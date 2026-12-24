@@ -1,5 +1,12 @@
 // An edit seen while it is still being dragged, before it is written: which values may be shown that way. The browser asks
 // before it sends one and the server before it relays one (docs/reference/WIRE.md `drag`).
+//
+// Every number and colour of the inspector is shown while it is dragged (test/client/editcommit-test.ts LE15). What waits for
+// the release, and why:
+//   - under a dragged terrain, the shoreline of the world's own water: where it lies and what kind it is are worked out over the
+//     whole ground, and its shader is made again (client/lib/water.js applyWater);
+//   - grass past twice what was planted: its meshes have no room for more (vegetation.js ROOM), so it stops there and is planted anew;
+//   - things stood on the ground at height 0: they are put on the new ground once, when the log says it.
 import { baseOf } from "./protocol/componentspec.js";
 import { schemaRefusal } from "./protocol/schema-check.js";
 import { isComponent } from "./protocol/fold.js";
@@ -13,14 +20,12 @@ export const SAMPLE_MS = 66, REPEAT_MS = 500, CLAIM_MS = 1500;
 /** How long a released value stays shown while the log's own is on its way. */
 export const SETTLE_MS = 1000;
 
-const WORLD = new Set(["sky", "environment"]);
-/** Would each step of a drag make the thing again (a stream dialled, a shader compiled: a fifth of a second a step, for everybody)? */
-const remade = (c, comp) => comp === "video" || comp === "particles" || comp === "water" || (comp === "zone" && c.water !== undefined);
+const WORLD = new Set(["sky", "environment", "terrain", "grass"]);
 
 /** Is `now` the logged `was` with only numbers changed, added or dropped? What a drag can do; and nobody can be shown words or
  *  pictures by a message that leaves no trace in the log. */
 function onlyNumbers(was, now) {
-  if (typeof now === "number") return was == null || typeof was === "number";
+  if (typeof now === "number") return was == null || typeof was === "number" || (Array.isArray(was) && was.every((n) => typeof n === "number"));
   if (Array.isArray(now)) return (was == null || (Array.isArray(was) && was.length === now.length)) && now.every((v, i) => onlyNumbers(was?.[i], v));
   if (isObj(now)) return (was == null || isObj(was)) && Object.keys(now).every((k) => onlyNumbers(was?.[k], now[k]));
   return now === was;
@@ -31,6 +36,6 @@ const poseOk = (t) => vec(t?.pos, (n) => n <= 1e5) && vec(t.scale, (n) => n >= 1
 /** May {id, comp, value} be shown over `c`, the record the log holds of that thing? */
 export function showable(c, { id, comp, value }) {
   if (!c || !isComponent(comp) || !isObj(value)) return false;
-  if (id === "@world" ? !WORLD.has(comp) : baseOf(comp) === "script" || remade(c, comp)) return false;
+  if (id === "@world" ? !WORLD.has(comp) : baseOf(comp) === "script") return false;
   return onlyNumbers(c[comp], value) && (comp === "transform" ? poseOk(value) : schemaRefusal(comp, value) === null);
 }

@@ -1,3 +1,4 @@
+// gate: needs=EIDOVERSE_DIR
 // The resident's local grass cap (#60), run headless.
 //
 //   bun test/client/grass-quality-test.ts
@@ -26,7 +27,7 @@ const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({
   name: "grass-stubs",
   setup(b) {
-    stubModule(b, /^(\.\.?\/)+core\.js$/, "export const scene={add(){},remove(){}}, ground={visible:true}, grid={visible:true}, axisLines={visible:true}, bus={on(){},emit(){}};");
+    stubModule(b, /^(\.\.?\/)+core\.js$/, "export * as THREE from 'three'; export const scene={add(){},remove(){}}, ground={visible:true}, grid={visible:true}, axisLines={visible:true}, bus={on(){},emit(){}};");
   },
 });
 
@@ -292,6 +293,23 @@ console.log("\nnever a verb (source-level)");
     !src.includes("net.js") && !src.includes("sendRequest") && !src.includes("sendOps"));
   check("grass_quality.js is dependency-free",
     !gq.includes("import "));
+}
+
+// ---- a standing terrain given other numbers (terrainmesh.js) ----
+{
+  const T3 = { ...(await import("three/webgpu")), ...(await import("three/tsl")) }; (globalThis as any).THREE = T3; globalThis.requestAnimationFrame ??= ((f: any) => setTimeout(f, 0)) as any; globalThis.cancelAnimationFrame ??= clearTimeout as any;
+  new Function(await Bun.file(`${process.env.EIDOVERSE_DIR}/eidoverse/terrain.js`).text())();   // the toolkit's own, which makes a new terrain
+  const { remold } = await import("../../client/lib/terrainmesh.js"), { shapedHeightAt, withShaping } = await import("../../shared/terrainshape.js"), make = (globalThis as any).makeTerrain;
+  const layers = (n: number) => Array.from({ length: n }, () => ({ map: new T3.Texture() })), far = (a: any, b: any, k: string) => { const x = a.mesh.geometry.attributes[k].array, y = b.mesh.geometry.attributes[k].array; return x.length !== y.length ? Infinity : x.reduce((m: number, v: number, i: number) => Math.max(m, Math.abs(v - y[i])), 0); };
+  const from = { seed: 1, size: 80, amplitude: 3, segments: 60, layers: layers(3) }, off: any = {};
+  for (const [what, to] of Object.entries({ relief: { ...from, amplitude: 7 }, "seed and flat middle": { ...from, seed: 9, flatRadius: 12 }, size: { ...from, size: 210 }, segments: { ...from, segments: 41 }, "one layer": { ...from, seed: 4, layers: layers(1) } }) as any) {
+    const t = make({ ...from, layers: to.layers }), fresh = make(to); await remold(t, to, to.segments);
+    off[what] = Math.max(...["position", "normal", "color"].map((k) => far(t, fresh, k)), Math.abs(t.heightAt(3.3, -7.1) - fresh.heightAt(3.3, -7.1)));
+  }
+  check("a terrain given other numbers stands as one made anew from them would, so who was here sees what who joins later sees (heights, normals, layers)", Object.values(off).every((x: any) => x < 1e-4), off);
+  const shaped = withShaping({ ...from, seed: 2 }, { mound: { type: "hill", x: 5, z: 5, radius: 6, height: 4 } }, {}), t = make(from); await remold(t, shaped, 60);
+  const p = t.mesh.geometry.attributes.position, base = make({ ...from, seed: 2 }).heightAt; let worst = 0; for (let i = 0; i < p.count; i++) worst = Math.max(worst, Math.abs(p.getY(i) - shapedHeightAt(base, shaped)(p.getX(i), p.getZ(i))));
+  check("...its hills and sculpting with it", worst < 1e-4 && Math.abs(t.heightAt(5, 5) - base(5, 5)) > 1, worst);
 }
 
 S.done();

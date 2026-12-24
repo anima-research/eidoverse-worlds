@@ -41,20 +41,22 @@ function plateTexture(state, why) {
     g.fillText(w.slice(0, cut).trim(), cv.width / 2, cv.height / 2 + 26); if (cut < w.length) g.fillText(w.slice(cut).trim(), cv.width / 2, cv.height / 2 + 54); }
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; return tex;
 }
-function quadOf(video, aspect) {
-  const w = video.width, h = w * aspect;
+/** The screen: 1 × 1, stood on its lower edge; fitQuad sizes it. */
+function quadOf(video) {
   const g = new THREE.Group(); g.name = 'video-quad'; g.userData.videoQuad = true;
   const M = video.lit === 'scene' ? THREE.MeshStandardMaterial : THREE.MeshBasicMaterial;
   const mat = new M(M === THREE.MeshStandardMaterial ? { roughness: 0.9, metalness: 0 } : {});
-  const geo = new THREE.PlaneGeometry(w, h); geo.translate(0, h / 2, 0);
+  const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0, 0.5, 0);
   const front = new THREE.Mesh(geo, mat), back = new THREE.Mesh(geo, mat);
   back.rotation.y = Math.PI; front.position.z = 0.001; back.position.z = -0.001;
   g.add(front, back); g.userData.mat = mat; g.userData.dispose = () => { geo.dispose(); mat.dispose(); };
   return g;
 }
+const fitQuad = (s) => s.quad?.scale.set(s.video.width, s.video.width * s.aspect, 1);
+const dropQuad = (s) => { if (s.quad) { s.quad.parent?.remove(s.quad); s.quad.userData.dispose(); s.quad = null; } };
 function show(s) {
   const root = entities.get(s.id); if (!root) return;
-  if (!s.quad) { s.quad = quadOf(s.video, s.aspect); root.add(s.quad); }
+  if (!s.quad) { s.quad = quadOf(s.video); fitQuad(s); root.add(s.quad); }
   const mat = s.quad.userData.mat;
   const want = s.state === 'playing' && s.tex ? s.tex : (s.plate?.userData?.key === `${s.state}|${s.why ?? ''}` ? s.plate : null) ?? (() => {
     s.plate?.dispose?.(); const t = plateTexture(s.state, s.why); t.userData.key = `${s.state}|${s.why ?? ''}`; s.plate = t; return t; })();
@@ -75,6 +77,11 @@ function closeConn(s, { tell = true } = {}) {
   if (s.el) { try { s.el.srcObject = null; s.el.remove(); } catch { /* fine */ } s.el = null; }
   s.tex?.dispose?.(); s.tex = null; s.lastFrame = 0; s.frames = 0;
 }
+/** The stream's sound from where the screen stands, or evenly everywhere (spatial: false). */
+function wireSound(s) {
+  const { gain, panner } = s.audio; gain.disconnect(); panner.disconnect();
+  if (s.video.spatial !== false) { gain.connect(panner); panner.connect(worldBusNode()); } else gain.connect(worldBusNode());
+}
 async function connect(s, rev) {
   if (typeof RTCPeerConnection !== 'function') { setState(s, 'blocked', 'this browser has no WebRTC'); return; }
   closeConn(s, { tell: true }); setState(s, 'connecting');
@@ -93,8 +100,7 @@ async function connect(s, rev) {
       // Chrome only feeds a remote WebRTC stream to Web Audio while a media element holds it: the muted <video> does
       const ctx = audioContext(); const src = ctx.createMediaStreamSource(stream); const gain = ctx.createGain(); gain.gain.value = 0;
       const panner = ctx.createPanner(); panner.panningModel = 'HRTF'; panner.distanceModel = 'linear'; panner.rolloffFactor = 0;
-      src.connect(gain); if (s.video.spatial !== false) { gain.connect(panner); panner.connect(worldBusNode()); } else gain.connect(worldBusNode());
-      s.audio = { src, gain, panner };
+      src.connect(gain); s.audio = { src, gain, panner }; wireSound(s);
     }
     if (ev.track.kind === 'video') { el.play().catch(() => {}); watchFrames(s, el, rev); }
   };
@@ -148,7 +154,7 @@ function watchFrames(s, el, rev) {
     if (!(mediaTime > lastMedia)) return true;
     lastMedia = mediaTime; s.lastFrame = performance.now(); s.attempt = 0; s.frames = (s.frames ?? 0) + 1;
     if (s.timer) { clearTimeout(s.timer); s.timer = null; }
-    if (el.videoWidth && el.videoHeight) { const a = el.videoHeight / el.videoWidth; if (Math.abs(a - s.aspect) > 1e-3) { s.aspect = a; if (s.quad) { s.quad.parent?.remove(s.quad); s.quad.userData.dispose(); s.quad = null; } } }
+    if (el.videoWidth && el.videoHeight) { const a = el.videoHeight / el.videoWidth; if (Math.abs(a - s.aspect) > 1e-3) { s.aspect = a; fitQuad(s); } }
     if (!s.tex) { s.tex = new THREE.VideoTexture(el); s.tex.colorSpace = THREE.SRGBColorSpace; }
     if (s.state !== 'playing') setState(s, 'playing'); else show(s); return true; };
   if (typeof el.requestVideoFrameCallback === 'function') { const f = (_now, meta) => { if (seen(meta?.mediaTime ?? el.currentTime)) el.requestVideoFrameCallback(f); }; el.requestVideoFrameCallback(f); }
@@ -181,14 +187,19 @@ bus.on('video-state', (m) => {
 function takeDown(id) {
   const s = screens.get(id); if (!s) return;
   screens.delete(id); closeConn(s, { tell: true });
-  if (s.quad) { s.quad.parent?.remove(s.quad); s.quad.userData.dispose(); }
+  dropQuad(s);
   s.plate?.dispose?.();
   queueMicrotask(reconsider);
 }
 function applyFrom(id, data, { fresh = false, why = 'comp' } = {}) {
   const n = data == null ? null : normalizeVideo(data, { clip: true });
   const prev = screens.get(id);
-  if (!fresh && prev && n?.ok && prev.video.source === n.video.source && prev.video.width === n.video.width && prev.video.lit === n.video.lit && prev.video.spatial === n.video.spatial) { prev.video = n.video; return; }
+  if (!fresh && prev && n?.ok && prev.video.source === n.video.source) {   // the same stream goes on playing: only another source is dialled
+    const was = prev.video; prev.video = n.video;
+    if (was.lit !== n.video.lit) { dropQuad(prev); show(prev); } else fitQuad(prev);
+    if (was.spatial !== n.video.spatial && prev.audio) wireSound(prev);
+    return;
+  }
   const rev = bump(id);
   _builds.push({ id, why: n == null ? `${why}: down` : why, at: Math.round(performance.now()) }); if (_builds.length > 200) _builds.shift();
   takeDown(id);

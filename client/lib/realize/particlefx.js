@@ -14,18 +14,21 @@ const _st = [0, 1], _ra = [1, 0, 0], _ua = [0, 1, 0], _cr = [1, 0, 0], _cu = [0,
  * Build the mesh for one resolved emitter. opts: {map (a texture or null), seed, name, budget () => 0..1 (the share
  * of particles this viewer has born: sim.ratio), colliders (default the world's) and
  * onCollision (makeSim's, for em.collision), far (m from the camera past which it isn't stepped or drawn; null: always, a world-wide pool)}.
- * Returns {mesh, sim, update(nowMs), setEmitting(on), dispose()}; update is what the frame loop calls.
+ * Returns {mesh, sim, update(nowMs), setEmitting(on), retune(em), dispose()}; update is what the frame loop calls, and retune
+ * takes the same emitter with other numbers (particlesim.js retunable) without a new material: nothing is compiled.
  */
 export function buildEmitter(em, { map = null, seed = 0, name = 'particles', budget = () => 1, colliders = WORLD_COLLIDERS, onCollision = null, far = FAR } = {}) {
   const { Fn, vec2, vec3, vec4, float, attribute, uniform, uv, texture, positionLocal, clamp, max, smoothstep, sin, cos, floor, mod } = TSL;
   const sim = makeSim(em, { seed, colliders, onCollision });
   const stretched = em.render.mode === 'stretched', sorted = em.render.sort !== 'index';
-  const n = sim.amount;
-  const order = new Uint32Array(n), keys = sorted ? new Float32Array(n) : null;
-  const geo = new THREE.PlaneGeometry(1, 1);
-  const A = (k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * k), k); a.setUsage(THREE.DynamicDrawUsage); return a; };
-  const aPos = A(3), aCol = A(4), aSa = A(4);   // size, angle, flipbook frame, length (× size along the quad's y: stretched)
-  geo.setAttribute('iPos', aPos); geo.setAttribute('iCol', aCol); geo.setAttribute('iSa', aSa);
+  let order, keys, geo, aPos, aCol, aSa;   // aSa: size, angle, flipbook frame, length (× size along the quad's y: stretched)
+  /** The quads for as many particles as the sim has room for. */
+  const makeRoom = () => {
+    const n = sim.capacity, A = (k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * k), k); a.setUsage(THREE.DynamicDrawUsage); return a; };
+    order = new Uint32Array(n); keys = sorted ? new Float32Array(n) : null; geo = new THREE.PlaneGeometry(1, 1);
+    geo.setAttribute('iPos', aPos = A(3)); geo.setAttribute('iCol', aCol = A(4)); geo.setAttribute('iSa', aSa = A(4)); return geo;
+  };
+  makeRoom();
   const additive = em.render.blend === 'add';
   const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
     blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, toneMapped: !additive });
@@ -56,9 +59,9 @@ export function buildEmitter(em, { map = null, seed = 0, name = 'particles', bud
     } else a = a.mul(smoothstep(float(0.5), float(0.12), uv().sub(0.5).length()));
     return a.sub(0.004).max(0.0);
   })();
-  const mesh = new THREE.InstancedMesh(geo, mat, n);
+  const mesh = new THREE.Mesh(geo, mat);   // drawn `count` times. Not an InstancedMesh: its matrices would build the pool's size into the shader
   mesh.frustumCulled = false; mesh.count = 0; mesh.name = name;
-  mesh.userData.noSupportCheck = true; mesh.userData.noClippingCheck = true; mesh.userData.noCamCollide = true;
+  mesh.userData.noSupportCheck = true; mesh.userData.noClippingCheck = true; mesh.userData.noCamCollide = mesh.userData.noMaterialOverride = true;
 
   let last = null;
   const update = (nowMs = performance.now()) => {
@@ -93,6 +96,7 @@ export function buildEmitter(em, { map = null, seed = 0, name = 'particles', bud
   return {
     mesh, sim, update,
     setEmitting: (on) => sim.setEmitting(on),
+    retune(next) { em = next; sim.retune(next); if (sim.capacity > order.length) { const old = geo; mesh.geometry = makeRoom(); mesh.count = 0; old.dispose(); } },
     dispose() { mesh.parent?.remove(mesh); geo.dispose(); mat.dispose(); },
   };
 }

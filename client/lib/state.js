@@ -62,12 +62,12 @@ function dress(id) {
   const values = Object.fromEntries([...(previews.get(id) ?? [])].map(([k, x]) => [k, x.value]));
   if (previews.size) logged ??= { ...state.st, entities: { ...state.st.entities } };
   const from = loggedView();
-  if (id === '@world') { state.st.sky = values.sky ?? from.sky; state.st.environment = values.environment ? environmentWithOldSky(values.environment, from.sky) : from.environment; return; }
+  if (id === '@world') { state.st.sky = values.sky ?? from.sky; state.st.terrain = values.terrain ?? from.terrain; state.st.grass = values.grass ?? from.grass; state.st.environment = values.environment ? environmentWithOldSky(values.environment, from.sky) : from.environment; return; }
   const rec = { ...from.entities[id] };
   for (const [k, v] of Object.entries(values)) if (k === 'transform') Object.assign(rec, { scale3: undefined }, tf({ transform: v })); else rec[idOut(k)] = v;
   state.st.entities[id] = rec;
 }
-/** Show `values` ({component: its whole value}) on a thing, or on @world (sky, environment), as `by`'s: whoever shows a component last has it. */
+/** Show `values` ({component: its whole value}) on a thing, or on @world (sky, environment, terrain, grass), as `by`'s: whoever shows a component last has it. */
 export function preview(by, id, values) {
   const was = state.st.entities[id]; if (!was && id !== '@world') return;
   const p = previews.get(id) ?? new Map(); previews.set(id, p);

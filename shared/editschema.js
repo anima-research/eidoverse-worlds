@@ -124,6 +124,8 @@ const INSTANCES_NOTHING = 'this draws no copies: give at: [[x, y, z], …] (copi
 const draftTrustButton = (name, live) => (isTrusted(name, live.trusted)
   ? { t: 'btn', k: 'trust', label: 'stop trusting it in this world', hint: `Takes ${name} off this world's trusted list: back to a draft (amber), offered under "drafts". Nothing stored changes.` }
   : { t: 'btn', k: 'trust', label: 'trust this in this world', hint: "Not engine-official, but used and trusted in this world: the owner's word (@world.trusted-components). It moves into the main Add Component list with a blue chip. The engine still doesn't read it." });
+/** What a model's material is where the page can't say: glTF's own defaults, and three's. */
+const MAT_BARE = { roughness: 1, metalness: 0, opacity: 1, emissiveStrength: 1 };
 const HAND = {
   Transform: { read: 'inspectSchema: the pos and rot groups', write: 'editOps: case pos, case rot, and the compose after the loop' },
   Sockets: {
@@ -203,8 +205,9 @@ const HAND = {
       const fields = own.slice(0, 12).map((m, i) => ({ t: 'color', k: `own|${m.slot}`, label: label(m, i), value: m.color ?? 0xffffff, disabled: true,
         hint: `The model's own material "${m.name}": roughness ${m.roughness ?? '—'}, metalness ${m.metalness ?? '—'}.` }));
       if (!own.length) fields.push({ t: 'info', k: 'own|none', label: 'model', value: 'its materials show once the model has loaded' });
-      const block = (pre, o, base, title) => {
-        const num = (k, lab, hint, hi = 1) => ({ t: 'text', k: `${pre}${k}`, label: lab, value: typeof o[k] === 'number' ? String(o[k]) : '', placeholder: base?.[k] != null ? `model's: ${base[k]}` : "model's own", hint: `${hint} 0 to ${hi}; blank keeps the model's own.` });
+      const block = (pre, o, base, title, every = false) => {
+        const num = (k, lab, hint, hi = 1) => ({ t: 'num', k: `${pre}${k}`, label: lab, value: o[k] ?? base?.[k] ?? MAT_BARE[k], ...(base && !every ? { def: base[k] ?? MAT_BARE[k] } : {}), min: 0, max: hi, step: 0.05, dp: 2,
+          hint: `${hint} 0 to ${hi}. ${typeof o[k] === 'number' ? "Set back to the model's own, it follows the model again" : "This is the model's own until you change it"}.` });
         if (title) fields.push({ t: 'info', k: `${pre}head`, label: '', value: title });
         fields.push({ t: 'color', k: `${pre}color`, label: 'colour', value: Number.isInteger(o.color) ? o.color : (base?.color ?? 0xffffff), hint: "Its base colour." },
           num('roughness', 'roughness', '0 is mirror-smooth, 1 is matte:'),
@@ -213,13 +216,13 @@ const HAND = {
           num('emissiveStrength', 'glow amount', 'How bright the glow is:', 20),
           num('opacity', 'opacity', '1 is solid, 0 is invisible:'),
           { t: 'btn', k: `${pre}reset`, label: "back to the model's own", hint: 'Removes this override.' }); };
-      if (ov) block('', ov, own[0], own.length > 1 ? 'every material' : null);
+      if (ov) block('', ov, own[0], own.length > 1 ? 'every material' : null, own.length > 1);
       const slotKeys = Object.keys(c).filter((k) => k.startsWith(`${MATK}:`) && c[k] && typeof c[k] === 'object');
       for (const k of slotKeys) { const slot = k.slice(MATK.length + 1); const at = own.findIndex((m) => m.slot === slot);
         if (own.length && at < 0) fields.push({ t: 'info', k: `slot|${slot}|gone`, label: slot.slice(0, 18), value: "this model has no such material any more: the override does nothing", hint: `hesperus/material:${slot}` },
           { t: 'btn', k: `slot|${slot}|reset`, label: 'remove it', hint: 'Removes the override for a material this model no longer has.' });
         else block(`slot|${slot}|`, c[k], own[at], `${label(own[at], at)} only`); }
-      if (!ov) fields.push({ t: 'btn', k: 'override', label: own.length > 1 ? 'change every material…' : 'override its look…', hint: "Change its colour, roughness, metalness, glow or opacity. Fields you leave blank keep the model's own." });
+      if (!ov) fields.push({ t: 'btn', k: 'override', label: own.length > 1 ? 'change every material…' : 'override its look…', hint: "Change its colour, roughness, metalness, glow or opacity. What you don't change stays the model's own." });
       if (own.length > 1) for (const [i, m] of own.slice(0, 12).entries()) if (!slotKeys.includes(`${MATK}:${m.slot}`))
         fields.push({ t: 'btn', k: `slot|${m.slot}|add`, label: `change ${label(m, i)} only…`, hint: `Override just the model's material "${m.name}".` });
       if (live.mayTrust === true) fields.push(isTrusted(MATK, live.trusted)
@@ -239,7 +242,8 @@ const HAND = {
         if (raw === null || raw === '') delete next[fk]; else if (Number.isInteger(n) && n >= 0 && n <= 0xffffff) next[fk] = n; else { errors.push(`material.${fk}: a colour`); return; } }
       else if (['roughness', 'metalness', 'opacity', 'emissiveStrength'].includes(fk)) {
         const t = String(raw ?? '').trim(); const hi = fk === 'emissiveStrength' ? 20 : 1;
-        if (!t) delete next[fk]; else { const n = Number(t); if (!Number.isFinite(n) || n < 0 || n > hi) { errors.push(`material.${fk}: a number from 0 to ${hi}, or blank`); return; } next[fk] = round(n, 3); } }
+        const own = live.materials ?? [], base = m ? own.find((x) => x.slot === m[1]) : own.length === 1 ? own[0] : null;
+        if (!t || (base && Number(t) === (base[fk] ?? MAT_BARE[fk]))) delete next[fk]; else { const n = Number(t); if (!Number.isFinite(n) || n < 0 || n > hi) { errors.push(`material.${fk}: a number from 0 to ${hi}, or blank`); return; } next[fk] = round(n, 3); } }
       else { errors.push(`material.${fk}: no such field`); return; }
       comps.set(ck, next);
     },
@@ -1385,7 +1389,7 @@ export function editOps(ent, id, edits, live = {}) {
         const n = num(f, raw); if (n == null) break;
         if (k.startsWith('pos.')) { next.pos = [...(next.pos ?? [0, 0, 0])]; next.pos['xyz'.indexOf(k[4])] = round(n, 4); }
         else if (k === 'turn') { const a = n * Math.PI / 360; next.q = [0, round(Math.sin(a), 6), 0, round(Math.cos(a), 6)]; }
-        else if (k === 'scale') next.scale = round(n, 4);
+        else if (k === 'scale') next.scale = [n, n, n].map((x) => round(x, 4));   // the registry's: three numbers
         else if (k.startsWith('scale.')) { const s3 = Array.isArray(next.scale) ? [...next.scale] : [next.scale ?? 1, next.scale ?? 1, next.scale ?? 1]; s3['xyz'.indexOf(k[6])] = round(n, 4); next.scale = s3; }
         else { errors.push(`${key}: no such field`); break; }
         comps.set('home', next);
