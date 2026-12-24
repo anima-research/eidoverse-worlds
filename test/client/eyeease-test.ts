@@ -2,7 +2,7 @@
 // little step", and one overshooting move on sitting down). Each path is what the body does, at 30, 60 and 144 fps:
 //   EE1 a pop never reaches the eye in one frame, it never passes where it is going, and it is there within half a second
 //   EE2 motion that explains itself is followed exactly: no lag on a slope, in a jump, a fall and its landing, on a cart
-// Red when: the spring starts with the pop's speed (overshoots), SLACK 0.02 → 1 (the bonk back), the `raw` line gone (the cart leaves the eye behind).
+// Red when: the spring starts with the pop's speed (overshoots), SLACK 0.02 → 1 (the bonk back), the `raw` line gone (the lift leaves the eye behind).
 import { suite } from '../gate/suite.ts';
 import { easeEye, makeEyeEase } from '../../client/lib/player/eyeease.js';
 const S = suite('eyeease');
@@ -37,5 +37,7 @@ for (const [name, body] of [
   const r = all((fps) => round(Math.max(...run(body, 4, fps).map((x) => Math.hypot(...x.p.map((v, i) => v - x.eye[i]))))));
   S.check(`EE2 ${name}: the eye is where the body puts it`, every(r, (x) => x <= 0.01), r);
 }
+{ const r = all((fps) => { const x = run((t) => ({ p: [t < 0.5 ? 0 : 5 * (t - 0.5), 1, 0], speed: 0 }), 2, fps).at(-1)!; return round(Math.abs(x.p[0] - x.eye[0])); });
+  S.check('EE2 a lift that goes from still to 5 m/s in one frame, its rider at speed 0: the eye has caught up, and stays', every(r, (x) => x <= 0.01), r); }
 { const s = makeEyeEase(); easeEye(s, [0, 1.5, 0], 1 / 60); S.check('EE2 a teleport takes the view along', easeEye(s, [30, 1.5, 0], 1 / 60)[0] === 30, null); }
 S.done();

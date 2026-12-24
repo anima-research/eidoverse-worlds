@@ -17,7 +17,7 @@ export function easeEye(s, p, dt, { speed = 0, vy = 0 } = {}) {
   for (const [axes, may] of [[[0, 2], flat], [[1], up]]) {
     // what of this frame's move is past the nearest it could have gone on by itself: anything from stopping to its own speed
     const past = (v) => { const step = axes.map((i) => v[i] * dt), n = step.reduce((a, x) => a + x * x, 0), k = n ? Math.min(1, Math.max(0, axes.reduce((a, i, q) => a + d[i] * step[q], 0) / n)) : 0; return axes.map((i, q) => d[i] - k * step[q]); };
-    const more = past(s.vel), goes = Math.hypot(...more) <= may || Math.hypot(...past(s.raw)) <= may;   // `raw`: or as the last frame went, so a cart that pulls away is followed from its second
+    const more = past(s.vel), goes = Math.hypot(...more) <= may || Math.hypot(...past(s.raw)) <= may;   // `raw`: or as the last frame went, so a lift that starts at full speed is followed from its second
     axes.forEach((i, q) => { if (!goes) s.off[i] -= more[q]; s.raw[i] = d[i] / dt; s.vel[i] = goes ? s.raw[i] : 0; });
   }
   const e = Math.exp(-RATE * dt);
