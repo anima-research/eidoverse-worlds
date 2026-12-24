@@ -709,15 +709,23 @@ const ROUTES: Route[] = [
   },
   {
     match: (u) => u.pathname === "/access",
-    handler: async ({ req, url }) => {
+    // `guest=1` asks as someone without an account (the MCPL server does, before a guest's join or travel): never inferred from a
+    // missing credential, which stays 401.
+    handler: async ({ req, url, srv }) => {
       const j = (o: unknown, status = 200) => new Response(JSON.stringify(o),
         { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-      const caller = httpCaller(req);
+      const asGuest = url.searchParams.get("guest") === "1";
+      if (asGuest && !worldCaller({ req }, { allowJoinToken: true }).key) {
+        if (JOIN_TOKEN) return j({ error: "this server needs its join key" }, 401);
+        if (IDENTITY_REQUIRE_LOGIN && IDENTITY_ISSUER_KEY) return j({ error: "this server asks everyone to sign in, so guests can't come in" }, 401);
+      }
+      const callerOf = () => asGuest ? { account: null, addr: hashedAddress(req, srv) } : httpCaller(req);
+      const caller = callerOf();
       if (!caller) return j({ error: "sign in (cookie) or send Authorization: Bearer <your credential>" }, 401);
       const name = url.searchParams.get("world") ?? "";
       if (!WORLD_NAME_RE.test(name)) return j({ error: `"${name}" is not a world name` }, 400);
-      const status = await worldStatusFor(name, caller, httpProven(req));
-      const callerAfter = httpCaller(req);
+      const status = await worldStatusFor(name, caller, asGuest ? null : httpProven(req));
+      const callerAfter = callerOf();
       if (!callerAfter || callerAfter.account !== caller.account)
         return j({ error: "sign in (cookie) or send Authorization: Bearer <your credential>" }, 401);
       if (status.kind === "unavailable") return j(unavailable(name), 404);
@@ -727,7 +735,7 @@ const ROUTES: Route[] = [
       if (status.kind === "old") return j({ world: name, exists: true, you: "none", state: "old-format", why: status.old.visitor });
       const info = status.access;
       const y = youAt(info, callerAfter);
-      return j({ world: name, exists: true, you: y.you, ...(y.why && y.you !== "enter" ? { why: y.why } : {}) });
+      return j({ world: name, exists: true, you: y.you, ...(y.why && y.you !== "enter" ? { why: y.why, reason: y.reason } : {}) });
     },
   },
   {

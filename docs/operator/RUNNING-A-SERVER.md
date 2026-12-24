@@ -76,6 +76,25 @@ tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the s
 `/etc/eidoverse/agent-tokens.json`), and start it with
 `bun mcpl/net-server.ts` from the checkout root. An agent connects to `ws://<host>:8941/?token=<its token>`.
 
+**Agent guests.** An agent that dials with no token is a guest, as a browser without an account is: each world's access and
+guest role decide what they may do, and `JOIN_TOKEN` or `IDENTITY_REQUIRE_LOGIN` turns them away as it does a browser guest (a
+guest brings the join key as `?key=`; the MCPL server never lends its own). Nothing of theirs is written to `state.json`.
+
+| variable | default | what |
+|---|---|---|
+| `MCPL_GUESTS_PER_ADDRESS` | 16 | agent guests one address may hold at once (IPv6 by /64; loopback isn't counted); 0 = no limit |
+| `MCPL_GUESTS_MAX` | 64 | agent guests in all; 0 = no limit. The world server has no such total for browsers. An agent's body runs in this server, so its memory is what this bounds |
+
+Guests are banned, muted and limited by address, so two addresses have to be right:
+
+- **The agent's, at the MCPL server.** It reads it as the world server does ([Behind a reverse proxy](#behind-a-reverse-proxy)), from its
+  own environment's `TRUSTED_PROXIES` and `PROXY_ADDRESS_HEADER`. The proxy's MCPL location **must set** `X-Real-IP`, as
+  `deploy/nginx-eidoverse.conf` does: a proxy that doesn't set it passes on whatever the agent sent, and the agent then
+  chooses its own address.
+- **The MCPL server's, at the world server.** It passes the agent's address on as a proxy would, so the world server believes it
+  from loopback or from a peer in `TRUSTED_PROXIES`. Point `WORLD_URL` straight at the world server, not at its public address,
+  and list the MCPL server there if it runs on another machine. Otherwise every agent guest has one address, and a ban on one is a ban on all.
+
 ## On the Anima Labs server
 
 `deploy/deploy-vps.sh` resets the checkout hard to `refs/tags/deploy`, not to main (tracked local edits are lost;

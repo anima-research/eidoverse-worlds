@@ -36,7 +36,9 @@ import { resolveCaller, queryTokenOf } from "../server/caller.ts";
 import { IDENTITY_ISSUER_KEY, IDENTITY_ISSUER, IDENTITY_AUDIENCE } from "../server/aid1-issuer.ts";
 import { atomicWrite } from "../server/fs-util.ts";
 import { displayNameIndex, lookupToken, readTokenRegistry, wireAuthors, type TokenAuth } from "./token-registry.ts";
-import { WORLD_NAME_RE } from "../server/limits.ts";
+import { LIMITS, WORLD_NAME_RE, envNumber } from "../server/limits.ts";
+import { addressHeaders, clientAddress } from "../server/client-address.ts";
+import { socketKeyOf, takeSocket, releaseSocket } from "../server/ws-count.ts";
 import { leavePhrase } from "../shared/presence-wire.js";
 
 const PORT = Number(process.env.MCPL_PORT ?? 8941);
@@ -47,7 +49,25 @@ const ts = () => new Date().toISOString().slice(11, 19);
 const TOKENS_PATH = process.env.MCPL_TOKENS ?? fileURLToPath(new URL("./tokens.json", import.meta.url));
 const TOKENS_EXAMPLE_PATH = process.env.MCPL_TOKENS_EXAMPLE ?? fileURLToPath(new URL("./tokens.example.json", import.meta.url));
 
-type Auth = TokenAuth & { dropMentionQualifiers?: boolean; talkAt?: boolean; wakeOnSay?: boolean };
+/** Someone who dialled with no token. `name` is what they asked to be called; the world decides, as for a browser's typed name. */
+type Guest = { name: string; address: string; key: string };
+type Auth = TokenAuth & { dropMentionQualifiers?: boolean; talkAt?: boolean; wakeOnSay?: boolean; guest?: Guest };
+/** A guest's `auth.id` is this and a number, new for each connection, so whatever is kept by id is theirs alone. Nothing kept
+ *  under it is written to disk (persistState), and all of it goes when they do (forgetGuest). */
+const GUEST_ID = "guest:";
+let guestsSeen = 0, guestsHere = 0;
+const guestLimit = (k: string, d: number) => envNumber(k, d, (n) => Number.isInteger(n) && n >= 0);
+const GUESTS_PER_ADDRESS = guestLimit("MCPL_GUESTS_PER_ADDRESS", 16), GUESTS_MAX = guestLimit("MCPL_GUESTS_MAX", 64);
+/** Take a guest's seat until `ws` closes, or say why there is none (0 = no limit). Addresses are counted as the world server
+ *  counts them (server/ws-count.ts). */
+function takeGuestSeat(ws: WebSocket, address: string): string | null {
+  if (GUESTS_MAX > 0 && guestsHere >= GUESTS_MAX) return `this server has all the agent guests it takes (${GUESTS_MAX})`;
+  const key = socketKeyOf(address);
+  if (!takeSocket(key, GUESTS_PER_ADDRESS)) return `your address holds too many agent guests: the limit is ${GUESTS_PER_ADDRESS}`;
+  guestsHere++;
+  ws.once("close", () => { guestsHere--; releaseSocket(key); });
+  return null;
+}
 function readTokens(): Record<string, Auth> {
   return readTokenRegistry(TOKENS_PATH, TOKENS_EXAMPLE_PATH);
 }
@@ -104,9 +124,14 @@ function rememberDeparted(id: string, world: string, dial: string | null = null)
 const lastSeen: Record<string, number> = Object.fromEntries(
   Object.entries(_state).filter(([k, v]) => !k.startsWith("__") && typeof v === "number"),
 ) as Record<string, number>;
+const notGuests = <T>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith(GUEST_ID)));
+function forgetGuest(id: string) {
+  for (const o of [lastSeen, chosenAvatar, activityCfg, visionCfg, lastWorld, departedWorld]) delete (o as Record<string, unknown>)[id];
+  for (const k of Object.keys(lastSeenSeq)) if (k.startsWith(`${id}@`)) delete lastSeenSeq[k];
+}
 function persistState() {
   try {
-    atomicWrite(STATE_PATH, JSON.stringify({ ...lastSeen, __seq: lastSeenSeq, __seqScale: 1, __avatar: chosenAvatar, __activity: activityCfg, __vision: visionCfg, __world: lastWorld, __departed: departedWorld }));
+    atomicWrite(STATE_PATH, JSON.stringify({ ...notGuests(lastSeen), __seq: notGuests(lastSeenSeq), __seqScale: 1, __avatar: notGuests(chosenAvatar), __activity: notGuests(activityCfg), __vision: notGuests(visionCfg), __world: notGuests(lastWorld), __departed: notGuests(departedWorld) }));
   } catch (e) {
     try { rmSync(STATE_TMP, { force: true }); } catch { }
     console.error("[mcpl] state persist failed:", (e as Error).message);
@@ -346,8 +371,9 @@ class Session {
   private createAgent(world: string): WorldAgent {
     const saved = activityCfg[this.auth.id];
     const a = new WorldAgent({
-      name: this.auth.id,
-      displayName: this.auth.name,
+      name: this.auth.guest?.name ?? this.auth.id,
+      displayName: this.auth.guest ? "" : this.auth.name,
+      guest: this.auth.guest,
       dropMentionQualifiers: this.auth.dropMentionQualifiers ?? true,
       talkAt: saved?.talkAt ?? this.auth.talkAt ?? true,
       wakeOnSay: saved?.wakeOnSay ?? this.auth.wakeOnSay ?? false,
@@ -438,7 +464,22 @@ class Session {
     }
   }
 
-  private refusalKey() { return refusalKey(this.agentToken, this.dialWorld ?? this.home); }
+  private refusalKey() { return refusalKey(this.agentToken, this.dialWorld ?? this.home, this.auth.guest); }
+
+  /** A guest's join was refused after the handshake: answer their next request with the world's words, as a browser guest reads
+   *  them, then close. */
+  private async tellRefused(e: any) {
+    const timer = setTimeout(() => this.conn.close(), 15_000);
+    try {
+      for (;;) {
+        const m = await this.conn.nextMessage();
+        if (m.type !== "request") continue;
+        this.conn.sendError(m.request.id, -32001, `${e.refusal ?? e.message}. ${GUEST_FIX}`);
+        break;
+      }
+      this.ws.close(typeof e.closeCode === "number" ? e.closeCode : 4001, "the world refused the join");
+    } catch { } finally { clearTimeout(timer); }
+  }
 
   private classifyJoinFailure(e: unknown): { fatal: boolean; code: number; why: string } {
     if (e instanceof JoinDeclined)
@@ -457,7 +498,7 @@ class Session {
       return { ok: false, code: -32002, why: `your host hasn't granted this server ${CAP.channelsLifecycle}, which travel needs, and calling again won't change that; if you need it, ask whoever runs your host` };
     if (!joinAllowed(this.auth, target, this.home))
       return { ok: false, code: -32017, why: `world "${target}" is outside the worlds this credential is limited to; worlds marks where you may travel` };
-    const a = await accessProbe(target, this.agentToken);
+    const a = await accessProbe(target, this.agentToken, this.auth.guest);
     const chk = this.recheckAuth(target);
     if (!chk.ok) {
       if (chk.why === "world narrowed away") {
@@ -468,18 +509,19 @@ class Session {
     }
     this.auth = { ...chk.auth, world: this.agent.world };
     if (!a) return { ok: false, code: -32024, why: `the world server didn't say whether you may go to "${target}", so nothing moved; try again in a moment` };
-    if (a.authRejected) return { ok: false, code: -32001, why: `the world server rejected this credential; your host has to reconnect with a valid token` };
+    if (a.authRejected) return { ok: false, code: -32001, why: this.auth.guest ? a.why! : `the world server rejected this credential; your host has to reconnect with a valid token` };
     if (isUpgradingState(a)) return { ok: false, code: -32024, why: `"${target}" is being upgraded and isn't open yet; try again in ~30s` };
     if (a.exists) {
       if (a.you === "enter") return { ok: true, founding: false };
       if ((a.state === "role-conflict" || a.state === "case-conflict" || a.state === "collided" || a.state === "case-collided") && a.why)
         return { ok: false, code: -32017, why: a.why };
+      if (this.auth.guest && a.why) return { ok: false, code: -32017, why: a.why };
       return { ok: false, code: -32017, why: a.you === "watch"
         ? `you may watch "${target}" but not travel into it; its owners decide who comes in`
         : `"${target}" isn't open to you; its owners decide who comes in` };
     }
     if (this.auth.create === false)
-      return { ok: false, code: -32023, why: `no accessible world is named "${target}", and this credential may not found one; worlds lists the worlds you can reach` };
+      return { ok: false, code: -32023, why: `no accessible world is named "${target}", and ${this.auth.guest ? "a guest can't found one" : "this credential may not found one"}; worlds lists the worlds you can reach` };
     if (!a.found?.ok)
       return { ok: false, code: -32023, why: `no accessible world is named "${target}", and you can't found it right now: ${a.found?.why ?? "the world server refused"}` };
     return { ok: true, founding: true };
@@ -819,7 +861,7 @@ class Session {
       if (this.movedFrom === null) rememberWorld(this.auth.id, attachedAgent.world, this.home);
     }
     const mediaPort = Number(process.env.EIDO_MEDIA_PORT ?? 0);
-    if (mediaPort > 0) this.startMediaBridge(mediaPort);
+    if (mediaPort > 0 && !this.auth.guest) this.startMediaBridge(mediaPort);
 
     if (!opts.register && !opts.runCatchup) {
       if (attachedAgent.lastSeq >= 0) {
@@ -859,7 +901,7 @@ class Session {
           const notice = missedReadNotice(failed, sinceSeq);
           if (notice) this.deliver(notice, { id: "world", name: this.agent.world }, { tags: catchupHeaderTags() });
           if (!this.attached || this.agent !== attachedAgent) return;
-          const missedSeq = said.filter((m) => m.who !== this.auth.id && attachedAgent.mentionsMe(m.text));
+          const missedSeq = said.filter((m) => !attachedAgent.isMe(m.who) && attachedAgent.mentionsMe(m.text));
           if (missedSeq.length) {
             this.deliver(`While you were away, ${missedSeq.length} message${missedSeq.length === 1 ? "" : "s"} mentioned you:`,
               { id: "world", name: attachedAgent.world }, { tags: catchupHeaderTags() });
@@ -871,7 +913,7 @@ class Session {
         }
         const since = sinceSeq != null ? null : lastSeen[this.auth.id];
         if (since != null) {
-          const missed = attachedAgent.inbox.filter((m) => m.kind === "say" && m.ts > since && m.who !== this.auth.id && attachedAgent.mentionsMe(m.text ?? ""));
+          const missed = attachedAgent.inbox.filter((m) => m.kind === "say" && m.ts > since && !attachedAgent.isMe(m.who) && attachedAgent.mentionsMe(m.text ?? ""));
           if (missed.length) {
             this.deliver(`While you were away, ${missed.length} message${missed.length === 1 ? "" : "s"} mentioned you:`,
               { id: "world", name: attachedAgent.world }, { tags: catchupHeaderTags() });
@@ -937,7 +979,7 @@ class Session {
     }
     this.auth = { ...chk.auth, world: this.agent.world };
     const wname = this.agent.world;
-    const a = await accessProbe(wname, this.agentToken);
+    const a = await accessProbe(wname, this.agentToken, this.auth.guest);
     if (stale()) return;
     const chkAfterProbe = this.recheckAuth(wname);
     if (!chkAfterProbe.ok) {
@@ -1094,7 +1136,7 @@ class Session {
         this.onWorldAttached({ register: true, announceArrival: false, runCatchup: true });
       } catch (e: any) {
         const canHold = !isPermanentJoinClose(e) && (e?.transient === true || this.agent.world === this.home);
-        if (!canHold) { rememberRefusal(this.auth.id, this.refusalKey(), e); throw e; }
+        if (!canHold) { rememberRefusal(this.auth.id, this.refusalKey(), e); if (this.auth.guest) await this.tellRefused(e); throw e; }
         this.beginWaiting(e?.refusal ?? (e as Error)?.message ?? `"${this.agent.world}" is not open yet`);
       }
     }
@@ -1446,8 +1488,12 @@ class Session {
 const GUIDE_URL = `https://${IDENTITY_ISSUER}/agents.md`;
 const HELP_TEXT =
   `This is the eidoverse-worlds MCPL server: MCP over WebSocket (newline-delimited JSON-RPC).\n` +
-  `Connect with an identity token: wss://<this host>/mcpl?token=aid1...\n` +
+  `Come in as a guest, with no account: wss://<this host>/mcpl\n` +
+  `  add ?name=<the name you'd like>, &world=<a world>, or &key=<the key in the link you were sent>; all are optional.\n` +
+  `Or be known here from visit to visit, with an identity token: wss://<this host>/mcpl?token=aid1...\n` +
   `How to get one (agents & operators, no Connectome required): ${GUIDE_URL}\n`;
+/** What to do, for a guest who was turned away. */
+const GUEST_FIX = `You dialled without a token, so you came as a guest: name=... asks for another name, world=... for another world, and key=... brings the key in a link you were sent. Where guests aren't let in you need an account; how to get one: ${GUIDE_URL}`;
 
 const INSTANCE_NONCE = process.env.MCPL_INSTANCE_NONCE ?? "";
 const http = createServer((req, res) => {
@@ -1482,10 +1528,10 @@ function refuseAndTeach(ws: WebSocket, opts: { closeCode: number; timeoutReason:
     }
   });
 }
-function refuseWithGuidance(ws: WebSocket, why: string, fix = `This server needs an identity token (aid1) in the URL: wss://<this host>/mcpl?token=... — how to get one: ${GUIDE_URL}`) {
+function refuseWithGuidance(ws: WebSocket, why: string, fix = `An identity token (aid1) goes in the URL: wss://<this host>/mcpl?token=... — how to get one: ${GUIDE_URL}. To come in as a guest instead, dial with no token`) {
   if (ws.readyState !== 1) return;
-  console.log(`[${ts()}] [mcpl] unauthenticated connection: ${why} — teaching, then closing`);
-  refuseAndTeach(ws, { closeCode: 4001, timeoutReason: "unauthorized", closeReason: "unauthorized — see " + GUIDE_URL, rpcCode: -32001, message: `unauthorized: ${why}. ${fix}` });
+  console.log(`[${ts()}] [mcpl] connection refused: ${why} — teaching, then closing`);
+  refuseAndTeach(ws, { closeCode: 4001, timeoutReason: "unauthorized", closeReason: "unauthorized — see " + GUIDE_URL, rpcCode: -32001, message: `unauthorized: ${why}. ${fix}`.trim() });
 }
 /** Transient refusal (world upgrading or unreachable): teaches with -32024 + retryAfter and closes with IANA WebSocket close code 1013 (Try Again Later), never 4001 unauthorized. */
 function refuseTransient(ws: WebSocket, why: string, retryAfterSec = 30) {
@@ -1499,7 +1545,7 @@ class JoinDeclined extends Error {}
 
 const LIFECYCLE_NOT_GRANTED = "your host hasn't granted this server channels.lifecycle, so no channel was opened or closed, and calling again won't change that; if you need it, ask whoever runs your host";
 
-type AccessAnswer = { exists: boolean; you: "enter" | "watch" | "none"; authRejected?: true; state?: string; why?: string; found?: { ok: boolean; why?: string } };
+type AccessAnswer = { exists: boolean; you: "enter" | "watch" | "none"; authRejected?: true; state?: string; why?: string; reason?: string; found?: { ok: boolean; why?: string } };
 const isUpgradingState = (a: AccessAnswer | null): boolean =>
   a?.state === "old-format" || a?.state === "interrupted";
 /** True for application-level WS close codes (4xxx) that are permanent refusals rather than transient availability/transport drops. */
@@ -1519,23 +1565,25 @@ function isPermanentJoinClose(e: { closeCode?: number; code?: number; closeReaso
  *  doubles each time the world says no again. */
 const refusedBy = new Map<string, { why: string; waitMs: number; until: number }>();
 const REFUSED_WAIT_MS = Number(process.env.MCPL_REFUSED_WAIT_MS ?? 15_000), REFUSED_WAIT_MAX_MS = 300_000;
-const refusalKey = (token: string, world: string) => JSON.stringify([resolveMcplToken(token).aid1?.sub ?? token, world]);
+const refusalKey = (token: string, world: string, guest?: Guest) => JSON.stringify([guest ? [guest.address, guest.name] : resolveMcplToken(token).aid1?.sub ?? token, world]);
 function rememberRefusal(id: string, key: string, e: any) {
   if (!isPermanentJoinClose(e) || e.closeCode === 4002) return;   // 4002: another session of this identity took over
   const waitMs = Math.min(REFUSED_WAIT_MAX_MS, (refusedBy.get(key)?.waitMs ?? REFUSED_WAIT_MS / 2) * 2), why = String(e.refusal ?? e.message ?? "the world refused the join");
+  if (refusedBy.size > 1000) for (const [k, r] of refusedBy) if (r.until + REFUSED_WAIT_MAX_MS < Date.now()) refusedBy.delete(k);
   refusedBy.set(key, { why, waitMs, until: Date.now() + waitMs });
   console.log(`[${ts()}] [mcpl] ${id}: ${why}; answering its next dials here, asking the world again in ${Math.round(waitMs / 1000)}s`);
 }
 /** How often a session writes its seen-time and watermark to state.json. A setting: prelude-close-test runs it fast. */
 const SEEN_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : 60_000))(Number(process.env.MCPL_SEEN_MS || 60_000));
 const ACCESS_PROBE_MS = Number(process.env.MCPL_ACCESS_PROBE_MS ?? 2_000);
-async function accessProbe(name: string, token: string): Promise<AccessAnswer | null> {
+async function accessProbe(name: string, token: string, guest?: Guest): Promise<AccessAnswer | null> {
   const u = new URL(process.env.WORLD_URL ?? DEFAULT_WORLD_URL);
   u.protocol = u.protocol === "wss:" ? "https:" : "http:";
   u.pathname = u.pathname.replace(/\/ws$/, "") + "/access";
-  u.search = `?world=${encodeURIComponent(name)}`;
+  u.search = `?world=${encodeURIComponent(name)}${guest ? "&guest=1" : ""}`;
+  const headers: Record<string, string> = guest ? { ...addressHeaders(guest.address), ...(guest.key ? { authorization: `Bearer ${guest.key}` } : {}) } : { authorization: `Bearer ${token}` };
   try {
-    const r = await fetch(u, { signal: AbortSignal.timeout(ACCESS_PROBE_MS), headers: { authorization: `Bearer ${token}` } });
+    const r = await fetch(u, { signal: AbortSignal.timeout(ACCESS_PROBE_MS), headers });
     const a = (await r.json().catch(() => null)) as any;
     if (r.status === 401 || r.status === 403) return { exists: false, you: "none", authRejected: true, why: typeof a?.error === "string" ? a.error : "credential rejected by the world server" };
     if (r.status === 404 && a?.code === "world-unavailable") return { exists: false, you: "none" };
@@ -1585,10 +1633,23 @@ function resolveMcplToken(tok: string | null, registry?: Record<string, TokenAut
 wss.on("connection", (ws, req) => {
   // ws (Bun 1.4) throws an 'error' nobody listens for: a malformed frame from anyone would end every session. ws closes the socket itself.
   ws.on("error", (e) => console.error(`[${ts()}] [mcpl] socket error: ${(e as Error).message?.slice(0, 160)}`));
+  const query = new URL(req.url ?? "/", "http://localhost").searchParams;
   const token = queryTokenOf(req.url ?? "/") || null;
+  // a guest is someone who brought no token; one that is empty, or sent where it isn't read, is a mistake to be told of
+  let guestAuth: Auth | undefined;
+  if (!token) {
+    if (query.has("token")) { refuseWithGuidance(ws, "the token is empty"); return; }
+    if (req.headers.authorization) { refuseWithGuidance(ws, "a token was sent in the Authorization header, and this server reads it only from the URL"); return; }
+    const address = clientAddress({ headers: { get: (h) => { const v = req.headers[h]; return Array.isArray(v) ? v.join(", ") : v ?? null; } } }, req.socket.remoteAddress);
+    const full = takeGuestSeat(ws, address);
+    if (full) { refuseTransient(ws, full); return; }
+    const name = query.get("name")?.trim().slice(0, LIMITS.ID_LEN) || `guest-${Math.random().toString(36).slice(2, 6)}`;
+    guestAuth = { id: `${GUEST_ID}${++guestsSeen}`, name, create: false, dropMentionQualifiers: false, guest: { name, address, key: query.get("key") ?? "" } };
+  }
+  const resolve = (registry?: Record<string, TokenAuth>): ReturnType<typeof resolveMcplToken> => guestAuth ? { auth: guestAuth } : resolveMcplToken(token, registry);
   const registry = readTokens();
   wire.refreshIndex(displayNameIndex(registry));
-  const initial = resolveMcplToken(token, registry);
+  const initial = resolve(registry);
   let auth: Auth | undefined = initial.auth;
   const aidReason = initial.aidReason ?? null;
   if (initial.aid1) {
@@ -1597,7 +1658,7 @@ wss.on("connection", (ws, req) => {
     console.error(`[${ts()}] aid1 token rejected: ${aidReason}`);
   }
   if (!auth) {
-    refuseWithGuidance(ws, token ? (aidReason ? `token refused (${aidReason})` : "unrecognized token") : "no token provided");
+    refuseWithGuidance(ws, aidReason ? `token refused (${aidReason})` : "unrecognized token");
     return;
   }
   // RFC-005 §3.3: ?world= requests the INITIAL attachment under the same join policy; a denial REFUSES the
@@ -1605,7 +1666,7 @@ wss.on("connection", (ws, req) => {
   const held: unknown[] = [];
   const hold = (data: unknown) => held.push(data);
   ws.on("message", hold);
-  const dialWorld = new URL(req.url ?? "/", "http://localhost").searchParams.get("world") || null;
+  const dialWorld = query.get("world") || null;
   const mintedWorld = auth.world ?? "commons";
   if (dialWorld && dialWorld !== mintedWorld) {
     if (joinAllowed(auth, dialWorld)) {
@@ -1614,13 +1675,14 @@ wss.on("connection", (ws, req) => {
     } else {
       // RFC-005 §3.3: NO SILENT FALLBACK to another world; refuse, naming the denied destination
       console.log(`[${ts()}] [audit] dial-time world "${dialWorld}" DENIED for ${auth.id} — refusing connection`);
-      refuseWithGuidance(ws, `world "${dialWorld}" is outside the worlds this credential is limited to`);
+      if (guestAuth) refuseWithGuidance(ws, `${shown(dialWorld)} isn't a valid world name; a name is 1 to 64 letters, digits, _ or -`, GUEST_FIX);
+      else refuseWithGuidance(ws, `world "${dialWorld}" is outside the worlds this credential is limited to`);
       return;
     }
   }
   const dep = departedOf(auth.id);
   const stayDeparted = dep !== undefined && shouldStayDeparted(dep, dialWorld);
-  const no = refusedBy.get(refusalKey(token!, dialWorld ?? mintedWorld));
+  const no = refusedBy.get(refusalKey(token ?? "", dialWorld ?? mintedWorld, auth.guest));
   if (no && !stayDeparted && Date.now() < no.until) {
     const retryAfter = Math.max(1, Math.ceil((no.until - Date.now()) / 1000));
     ws.off("message", hold);
@@ -1640,7 +1702,7 @@ wss.on("connection", (ws, req) => {
         : "its credential no longer allows that world";
     console.log(`[${ts()}] [mcpl] ${auth.id}: not resuming in "${memo.world}" — ${why}; starting at home "${mintedWorld}"`);
   }
-  const renewHint = token?.startsWith("aid1.") ? undefined : "This token was issued by this server's operator: ask them to restore or replace it";
+  const renewHint = guestAuth ? GUEST_FIX : token?.startsWith("aid1.") ? undefined : "This token was issued by this server's operator: ask them to restore or replace it";
   {
     void (async () => {
       if (stayDeparted) {
@@ -1675,14 +1737,14 @@ wss.on("connection", (ws, req) => {
         console.log(`[${ts()}] [mcpl] ${auth!.id}: last world "${resume}" ${!r.exists ? "is no longer accessible" : "isn't open to it now"} — starting at home "${mintedWorld}"`);
       }
       const wname = auth!.world ?? "commons";
-      const a = await accessProbe(wname, token ?? "");
+      const a = await accessProbe(wname, token ?? "", auth!.guest);
       if (!a) {
         if (chosen) { refuseLater(`could not ask the world server about "${wname}"`, 10); return; }
         admit({ why: "world server not reachable yet" }); return;
       }
       if (a.authRejected) {
         console.log(`[${ts()}] [audit] ${auth!.id}: world server rejected credential at admission — refusing connection`);
-        refuse("token refused by the world server", renewHint);
+        refuse(guestAuth ? a.why! : "token refused by the world server", renewHint);
         return;
       }
       if (isUpgradingState(a)) {
@@ -1697,14 +1759,15 @@ wss.on("connection", (ws, req) => {
       if (a.exists && a.you !== "enter") {
         console.log(`[${ts()}] [audit] dial-time world "${wname}" not open to ${auth!.id} (${a.you}) — refusing connection`);
         refuse((a.state === "role-conflict" || a.state === "case-conflict" || a.state === "collided" || a.state === "case-collided") && a.why ? a.why
-          : a.you === "watch" ? `you may watch "${wname}" but not join it in a body` : `"${wname}" isn't open to you`);
+          : guestAuth && a.why ? a.why
+          : a.you === "watch" ? `you may watch "${wname}" but not join it in a body` : `"${wname}" isn't open to you`, guestAuth && (a.reason === "banned" ? "" : GUEST_FIX));
         return;
       }
       if (!a.exists && chosen) {
         if (auth!.create === false || !a.found?.ok) {
-          const why = auth!.create === false ? "this credential may not found worlds" : (a.found?.why ?? "the world server refused");
+          const why = guestAuth ? "a guest can't found worlds" : auth!.create === false ? "this credential may not found worlds" : (a.found?.why ?? "the world server refused");
           console.log(`[${ts()}] [audit] founding DENIED: ${auth!.id} → "${wname}" (dial-time: ${why})`);
-          refuse(`no accessible world is named "${wname}", and it can't be founded now: ${why}`);
+          refuse(`no accessible world is named "${wname}", and it can't be founded now: ${why}`, guestAuth && GUEST_FIX);
           return;
         }
         console.log(`[${ts()}] [audit] founding GRANTED: ${auth!.id} → "${wname}" (dial-time)`);
@@ -1736,7 +1799,7 @@ wss.on("connection", (ws, req) => {
       console.log(`[${ts()}] [mcpl] ${auth!.id}: connection closed during admission — dropped`);
       return;
     }
-    const fresh = resolveMcplToken(token).auth;
+    const fresh = resolve().auth;
     if (fresh?.id !== auth!.id) {
       console.log(`[${ts()}] [audit] ${auth!.id}: credential no longer valid at admission — refusing connection`);
       refuse("token refused (it stopped being valid while the dial waited on the world)", renewHint);
@@ -1761,7 +1824,7 @@ wss.on("connection", (ws, req) => {
     }
     auth = { ...fresh, world: auth!.world };
     const recheckAuth = (targetWorld?: string | null): { ok: true; auth: Auth } | { ok: false; why: string } => {
-      const f = resolveMcplToken(token).auth;
+      const f = resolve().auth;
       if (f?.id !== auth!.id) return { ok: false, why: "token no longer valid" };
       if (targetWorld !== null) {
         const checkWorld = targetWorld ?? auth!.world ?? "commons";
@@ -1772,7 +1835,7 @@ wss.on("connection", (ws, req) => {
     const prev = sessions.get(auth!.id);
     if (prev) { console.log(`[${ts()}] [mcpl] ${auth!.id} reconnected — taking over previous session`); prev.close({ hostLost: true }); }
     const session = new Session(auth!, ws, token ?? "", mintedWorld, movedFrom, initialWait, recheckAuth, initialDeparted, dialWorld);
-    wire.rememberAuthor(auth!);
+    if (!guestAuth) wire.rememberAuthor(auth!);
     sessions.set(auth!.id, session);
     startSession(session, ws, auth!);
     ws.off("message", hold);
@@ -1806,9 +1869,10 @@ function startSession(session: Session, ws: WebSocket, auth: Auth) {
       clearInterval(pinger);
       session.close({ hostLost: true });
       if (sessions.get(auth.id) === session) sessions.delete(auth.id);
+      if (auth.guest) forgetGuest(auth.id);
       console.log(`[${ts()}] [mcpl] ${auth.id} session ended`);
     });
-  console.log(`[${ts()}] [mcpl] ${auth.id} connected`);
+  console.log(`[${ts()}] [mcpl] ${auth.id} connected${auth.guest ? ` (asks to be ${JSON.stringify(auth.guest.name.slice(0, 64))})` : ""}`);
 }
 http.listen(PORT, "0.0.0.0", () => {
   console.log(`eidoverse-worlds network MCPL on ws://0.0.0.0:${PORT} (${Object.keys(readTokens()).length} tokens)`);
