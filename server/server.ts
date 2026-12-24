@@ -18,6 +18,7 @@ import { bodyProfileForAvatarPath } from "./vrm-height.ts";
 import { standingYFromLyingRoot } from "../shared/presence-wire.js";
 import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
+import { catchUpRangeTrack } from "./range-track.ts";
 import { isWorldSaved } from "./world-log.ts";
 import { modelsOf } from "./sight.ts";
 import { bootNotice, noFoldRefusal, interruptedVisitorText } from "./old-worlds.ts";
@@ -910,8 +911,11 @@ const server = Bun.serve({
 });
 
 registerSystem({ name: "stage-frames", everyMs: FRAME_MS, fn: () => {
+  const frameNow = Date.now();
   for (const w of worlds.values()) {
     try {
+    // Clients standing still suppress pose frames for up to 5 s; keep any behind-lag rangeTrack catching up on tick.
+    for (const c of w.clients) if (!c.spectator && (c.surface ?? "world") === "world") catchUpRangeTrack(c, frameNow);
     if (w.dirty.size === 0) continue;
     // Commit relayed tracked+shown positions and re-gate standing reaches BEFORE serializing this frame,
     // so drawn hands and range/consent gating agree on the exact frame peers receive (zero 1-frame leak).

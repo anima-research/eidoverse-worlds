@@ -164,6 +164,24 @@ const basePose = (over: Record<string, unknown> = {}) => ({
     performance.now = origNow;
     dropRemote("idle-walker");
   }
+
+  // Server range-track catch-up during silence: 20 m behind, one pose, then silence — catches up within ~3 s on ticks.
+  const { stepRangeTrack, commitRelayedPose, catchUpRangeTrack, rangePairOf } = await import("../../server/range-track.ts");
+  const c: any = { id: "laggy", actorId: "a-laggy", lastPose: { p: [0, 0, 0] } };
+  stepRangeTrack(c, c.lastPose, 1_000);
+  commitRelayedPose(c);
+  c.lastPose = { p: [20, 0, 0] };
+  stepRangeTrack(c, c.lastPose, 1_050);
+  commitRelayedPose(c);
+  const afterOne = rangePairOf(c)?.tracked[0] ?? 0;
+  let caughtAtMs: number | null = null;
+  for (let ms = 50; ms <= 3_500; ms += 50) {
+    catchUpRangeTrack(c, 1_050 + ms);
+    if (caughtAtMs === null && Math.abs((rangePairOf(c)?.tracked[0] ?? 0) - 20) < 1e-3) caughtAtMs = ms;
+  }
+  check("S1 server rangeTrack 20 m behind catches up during silence within ~3 s on frame ticks",
+    afterOne < 10 && caughtAtMs !== null && caughtAtMs <= 3_000 && Math.abs((rangePairOf(c)?.tracked[0] ?? 0) - 20) < 1e-3,
+    { afterOne: +afterOne.toFixed(2), caughtAtMs, finalX: +(rangePairOf(c)?.tracked[0] ?? 0).toFixed(3) });
 }
 
 done();
