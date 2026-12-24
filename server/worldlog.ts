@@ -7,6 +7,7 @@ import { mkdirDurable, replaceDurable, syncDir, syncFile, syncTree } from "./dur
 import { DEFAULT_SPACE_M, spaceOf } from "../shared/protocol/consent.js";
 import { WORK_BUDGET, forkCopy, operatorRepair as authorityOperatorRepair, request as authorityRequest, actIndexOf, roleIn, isBanned, muteOf, sanctionsNow, effectiveIn, seniorOwnerOf, tick as authorityTick, settle as authoritySettle, checkpointNow as authorityCheckpointNow, presenceEvent, scriptsView, settleOrphans, reachAdmits, reachLetGo, noteRefused, expireRoles as authorityExpireRoles, drives as authorityDrives, inboxSeen } from "../shared/protocol/authority.js";
 import { authorityTime, METER_SCALE } from "./readmeter.ts";
+import { UNDO_DEPTH } from "../shared/requests.js";
 import { txnOutcome, txnRefusal, wedgedOf } from "../shared/protocol/authority/storage.js";
 import { LIMITS as SCRIPT_LIMITS } from "../shared/protocol/scriptrules.js";
 import { DISK } from "../shared/protocol/authority/ctx.js";
@@ -388,7 +389,7 @@ export class WorldLog {
   clientSnapshot(actor: string) {
     const X = actIndexOf(this.live); const E = this.live.entries;
     const acts: number[] = X.actsOf.get(actor) ?? [], mine: number[] = [];
-    for (let k = acts.length - 1; k >= 0 && mine.length < 40; k--) { const q = acts[k]; if (!["undo", "create-world", "throw", "drop", "leave", "move", "grab"].includes(E[q].verb) && !X.undone.has(q) && X.resultOf.has(q)) mine.push(q); }
+    for (let k = acts.length - 1; k >= 0 && mine.length < UNDO_DEPTH; k--) { const q = acts[k]; if (!["undo", "create-world", "throw", "drop", "leave", "move", "grab"].includes(E[q].verb) && !X.undone.has(q) && X.resultOf.has(q)) mine.push(q); }
     mine.reverse();
     return { ...clientSnapshotOf(this.live), mine, actor, names: this.names([...this.actors, actor]), holds: this.holds() };
   }

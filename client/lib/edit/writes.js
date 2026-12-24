@@ -125,7 +125,7 @@ function lockRounds(req) {
   return Math.max(8, seen.size);
 }
 const dropAct = (stack, act) => { const i = stack.lastIndexOf(act); if (i >= 0) stack.splice(i, 1); };
-const remember = (act) => { undoStack.push(act); if (undoStack.length > 200) undoStack.shift(); redoStack.length = 0; };
+const remember = (act) => { undoStack.push(act); if (undoStack.length > OP.UNDO_DEPTH) undoStack.shift(); redoStack.length = 0; };
 async function sendNow(req, { what = req.verb, record = true } = {}) {
   const posed = posedBy(req); const mine = [...new Set(posed.map(([id]) => id))]; const g = posed.length ? take(posed) : 0;
   bus.emit('edit-sending', { req, what });

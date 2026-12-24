@@ -42,6 +42,7 @@ const { openLive } = await import("../harness/labhost.ts");
 const { custodyAt } = await import("../../server/custody.ts");
 const SC = await import("../../server/statecache.ts");
 const { WorldLog } = await import("../../server/worldlog.ts");
+const { UNDO_DEPTH } = await import("../../shared/requests.js");
 
 let pass = 0, fail = 0;
 const ok = (cond, what, detail?) => { if (cond) pass++; else { fail++; console.log(`  FAIL ${what}${detail !== undefined ? ` — ${JSON.stringify(detail).slice(0, 600)}` : ""}`); } };
@@ -138,8 +139,8 @@ async function equivalent(label, dir, { writes = true, wantTail = true, mustWrit
     const E = La.live.entries, X = actIndexOf(La.live), hist = [];
     for (let i = E.length - 1; i >= 0; i--) { const e = E[i]; if (!e || e.kind !== "say" || e.body?.commit !== undefined) continue; hist.push(e.seq); }
     const paged = logReaders(La).pages.flatMap((p) => p.entries.map((x) => x.seq)).sort((a, b) => b - a);
-    const cuts = ["rowan", "ash"].filter((a) => J(La.clientSnapshot(a).mine) !== J((X.actsOf.get(a) ?? []).filter((q) => !["undo", "create-world", "throw", "drop", "leave", "move", "grab"].includes(E[q].verb) && !X.undone.has(q) && X.resultOf.has(q)).slice(-40)));
-    ok(!cr.length && ml && J(paged) === J(hist) && !cuts.length, `FP10 ${label}: creatorOf (born line), modlog (@world's index), chat pages (say index) and client cuts (newest 40) answer as their whole-log formulas`, { cr, ml, pages: paged.length, says: hist.length, cuts }); }
+    const cuts = ["rowan", "ash"].filter((a) => J(La.clientSnapshot(a).mine) !== J((X.actsOf.get(a) ?? []).filter((q) => !["undo", "create-world", "throw", "drop", "leave", "move", "grab"].includes(E[q].verb) && !X.undone.has(q) && X.resultOf.has(q)).slice(-UNDO_DEPTH)));
+    ok(!cr.length && ml && J(paged) === J(hist) && !cuts.length, `FP10 ${label}: creatorOf (born line), modlog (@world's index), chat pages (say index) and client cuts (newest UNDO_DEPTH) answer as their whole-log formulas`, { cr, ml, pages: paged.length, says: hist.length, cuts }); }
   ok(await wa.cacheChecked !== false, `FP2 ${label}: the re-derive agrees with the cache`);
   return { wa, wb, a, b };
 }
@@ -276,6 +277,12 @@ if (process.env.FP_FROM) { const dir = path.join(W, "from"); fs.mkdirSync(dir, {
   { const t0 = performance.now(); let same = true; for (let q = 1; q <= 5000; q++) same &&= J(on.b.entries[q]) === J(off.b.entries[q]); const walk = performance.now() - t0;   // review L20
     console.log(`  FP9 a reader walking 5000 prefix lines: ${walk.toFixed(0)} ms, ${onDisk(on.b)} lines left on disk after it`);
     ok(same && onDisk(on.b) === 0, "FP9 a reader walking the prefix line by line loads the rest at once after a few thousand (lazylog BULK), and reads what the whole-log boot reads", { left: onDisk(on.b) }); } }
+
+// ---- FP12 (R 12-23: "I ran out before I could reset the scene"): a join hands back enough of your acts to undo an afternoon ----
+{ const dir = path.join(W, "deep"); fs.mkdirSync(dir, { recursive: true }); const w = open(dir); grow(w, 60, "deep"); const id = Object.keys(w.state().entities).find((k) => k !== "@world");
+  for (let i = 0; i < 120; i++) { T += 900; request(w, "rowan", "set", { id, component: "label", value: `take ${i}` }); }
+  await settle(w); const { r: L } = await said(() => new WorldLog("deep")); const n = L.clientSnapshot("rowan").mine.length;
+  ok(n >= 120, "FP12 120 edits in a row are all there to undo after a reload (a join handed back 40)", { n }); }
 
 // ---- FP11 (review L18): the boot sweep's script peek reads the log in chunks, and finds the bytes across a chunk's edge ----
 { const D = await import("../../server/durable.ts"), f = path.join(root, "peek.jsonl"), M = 1 << 20, N = '"script:', E = M + N.length;   // E: the first read's size
