@@ -947,6 +947,8 @@ async function handle(msg, at) {
       bus.emit('roster');
       break;
 
+    case 'reports-open': net.reportsOpen = msg.n; bus.emit('reports-open', msg.n); break;
+
     case 'notice':
       toast(String(msg.text ?? ''), 'warn', 20000);
       logChat('*', String(msg.text ?? ''));

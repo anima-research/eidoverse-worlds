@@ -660,6 +660,9 @@ export class WorldAgent {
           case "notice":
             this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: String(msg.text ?? "") });
             break;
+          case "reports-open":
+            if (msg.n > 0) this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: `${msg.n} report(s) to look at: act {verb: "reports"}, then close-report {id}` });
+            break;
           case "moderated":
             this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: String(msg.text ?? "") });
             break;

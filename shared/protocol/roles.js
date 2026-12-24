@@ -251,6 +251,7 @@ export function personActions(me, them, state = {}) {
   // everyone's, on everyone, whatever either's rank: done on my own device
   if (!state.hiddenByMe) out.push(state.mutedByMe ? { id: "unmute-for-me", label: "Unmute for me" } : { id: "mute-for-me", label: "Mute for me" });
   out.push(state.hiddenByMe ? { id: "unhide", label: "Stop hiding" } : { id: "hide", label: "Hide" });
+  out.push({ id: "report", label: "Report…" });
   const has = (k) => (me.permissions ?? []).includes(k);
   const anyMod = MOD_POWERS.some(has) || has("grantRoles");
   const below = them.rank < me.rank;

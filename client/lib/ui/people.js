@@ -5,6 +5,7 @@ import * as R from '../../../shared/protocol/roles.js';
 import { plainRefusal } from '../../../shared/protocol/refusal.js';
 import { listOf, setListed, BLOCK_FOLLOW_WORDS } from '../player/consent.js';
 import { moderatorHeader } from './chat.js';
+import { reportForm } from './reportform.js';
 import { isHidden, isMuted, setHidden, hideWords } from '../hidden.js';
 
 let deps = { mentionPerson: () => {}, presenting: () => false, openModLog: () => {}, toast: () => {}, reach: null };
@@ -56,6 +57,7 @@ export function act(item, display, surface = 'card') {
     case 'history': return deps.openModLog(them.id);
     case 'unmute': return run('unmute', { who: them.id }, `unmute ${display}`);
     case 'hide': case 'unhide': case 'mute-for-me': case 'unmute-for-me': return forMe(item, display, them);
+    case 'report': return openReport(display, them, surface);
     case 'role': return roleMenu(display, surface);
     case 'reach': return reachMenu(display, surface);
     case 'reach-release': return deps.reach?.release(display);
@@ -96,7 +98,7 @@ export function sheetFor(display) {
   for (const it of items) {
     if (it.dim) { const p = document.createElement('p'); p.className = 'pm-dim'; p.textContent = it.label; sh.body.append(p); continue; }
     const b = document.createElement('button'); b.type = 'button'; b.className = `pm-row${it.danger || ['kick', 'ban'].includes(it.id) ? ' danger' : ''}`; b.textContent = it.label; b.dataset.act = it.id;
-    b.onclick = () => { if (!sh.armed) return; if (!VERB[it.id] && it.id !== 'role' && it.id !== 'reach') closeSheet(); act(it.id, display, 'sheet'); };
+    b.onclick = () => { if (!sh.armed) return; if (!VERB[it.id] && !['role', 'reach', 'report'].includes(it.id)) closeSheet(); act(it.id, display, 'sheet'); };
     sh.body.append(b);
   }
   sh.armed = false;
@@ -263,7 +265,7 @@ function openForm(verb, display, surface = 'card') {
   const btns = row('pm-btns'); const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'pm-cancel'; cancel.textContent = 'Cancel';
   const go = document.createElement('button'); go.type = 'button'; go.className = `pm-go${['kick', 'ban'].includes(verb) ? ' danger' : ''}`; go.textContent = VERB[verb];
   btns.append(cancel, go);
-  const done = () => { if (isCardSurface(surface)) closeCard(); else if (surface === 'sheet') closeSheet(); else surface.strip.innerHTML = ''; };
+  const done = () => closeForm(surface);
   cancel.onclick = (e) => { e.stopPropagation(); done(); };
   const strip = !isCardSurface(surface) && typeof surface === 'object';
   let armed = false;
@@ -279,12 +281,20 @@ function openForm(verb, display, surface = 'card') {
     const r = await run(verb, args, what);
     if (r?.ok) done(); else if (r?.refused) { let p = host.querySelector('.pm-err'); if (!p) { p = document.createElement('p'); p.className = 'pm-err'; host.insertBefore(p, btns); } p.textContent = plainRefusal(what, r); }
   };
+  showForm(host, surface);
+  if (isCardSurface(surface)) go.focus();
+  return host;
+}
+function openReport(display, them, surface) {
+  showForm(reportForm({ who: them.id, name: display, done: () => closeForm(surface) }), surface);
+}
+const closeForm = (surface) => { if (isCardSurface(surface)) closeCard(); else if (surface === 'sheet') closeSheet(); else surface.strip.innerHTML = ''; };
+function showForm(host, surface) {
   if (isCardSurface(surface)) { closeCard(); card = document.createElement('div'); card.id = 'person-form'; const c = document.createElement('div'); c.className = 'pm-card panel'; c.setAttribute('role', 'dialog'); c.append(host); card.append(c);
     card.addEventListener('pointerdown', (e) => { if (e.target === card) closeCard(); }); card.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeCard(); } });
-    document.body.append(card); go.focus(); }
+    document.body.append(card); }
   else if (surface === 'sheet') { const s2 = sheet(); s2.title.textContent = ''; s2.body.innerHTML = ''; s2.body.append(host); s2.root.hidden = false; s2.root.classList.add('open'); }
   else { surface.strip.innerHTML = ''; surface.strip.append(host); }
-  return host;
 }
 function openCanForm(display, surface) {
   const them = personOf(display); const cur = wc()[`roles:${them.id}`]?.can ?? {};

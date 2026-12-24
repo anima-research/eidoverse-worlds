@@ -68,6 +68,10 @@ export type Client = {
   maxHearingRadius?: number | null;
   /** who this participant hides, and those and the ones they muted, whose voice isn't sent to them (`unheard`); in memory, never told to anyone */
   hides?: Set<string>; unheard?: Set<string>;
+  /** its address's bucket (an IPv6 /64 is one), hashed: what a guest's reports are counted by */
+  addrBucket?: string | null;
+  /** the open-report count last told to this connection; null once it may no longer read them */
+  reportsTold?: number | null;
   speechStateKey?: string;
   /** Does this connection inspect (server/sight.ts)? Set at each snapshot; a change sends it a fresh cut. */
   sightAll?: boolean;

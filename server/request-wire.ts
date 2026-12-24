@@ -12,6 +12,7 @@ import { isOperator } from "./operators.ts";
 import { capture, recheck, type ReqCap } from "./request-capability.ts";
 import { isOwner, roleWords } from "../shared/protocol/roles.js";
 import { UPGRADE_MESSAGES } from "./upgrade.ts";
+import { REPORT_VERBS } from "./reports.ts";
 
 type Ctx = { c: Client; ws: { send(d: string): void }; now: number; expel: (w: World, target: Client, why: string, until?: number | null) => void; sweep?: (w: World) => void };
 type Any = any;
@@ -124,7 +125,7 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
     const reply = (r: Any) => { answered = true; ws.send(JSON.stringify({ type: "reply", id: rid, verb, ok: r.ok === true, ...(typeof r?.txn === "string" ? { txn: r.txn } : {}), reply: r })); };
     if (c.spectator && !READS.has(verb)) { reply({ ok: false, refused: { code: "spectator", reason: "spectators may read, not write", fix: "join embodied" } }); return; }
     const metered = READS.has(verb) || args.dry === true;
-    const metered_no = (no: Any) => { if (recordRefusal(c)) debugFor(w, c, "refused", { verb: verb.slice(0, 32), code: no.code, line: `${c.id}'s ${verb.slice(0, 32)} was refused (${no.code}): ${no.reason}`.slice(0, 300) }); reply({ ok: false, refused: no }); };
+    const metered_no = (no: Any) => { if (!Object.hasOwn(REPORT_VERBS, verb) && recordRefusal(c)) debugFor(w, c, "refused", { verb: verb.slice(0, 32), code: no.code, line: `${c.id}'s ${verb.slice(0, 32)} was refused (${no.code}): ${no.reason}`.slice(0, 300) }); reply({ ok: false, refused: no }); };
     if (metered) { const no = reads.check(c, Date.now()); if (no) { metered_no(no); return; } }
     const mark = metered ? reads.record(c, Date.now()) : null;
     if (verb === "consent") { const gone = goneListing(w, args); if (gone) { reply({ ok: false, refused: gone }); return; } }
@@ -136,7 +137,8 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
       { const gone = still(); if (gone) { reply({ ok: false, txn: "rolled-back", refused: { code: "superseded", reason: gone, fix: recheckFix(gone) } }); return; } }
       { const no = (metered ? reads.check(c, Date.now(), { timeOnly: true }) : null) ?? busy.check(c, Date.now()); if (no) { metered_no(no); return; } }
       const spent = busy.record(c, Date.now());
-      if (verb === "whois") { const t0 = performance.now(), r = whois(w, args); spent.ms = performance.now() - t0; if (mark) mark.ms = spent.ms; reply(r); return; }
+      const own = verb === "whois" ? () => whois(w, args) : Object.hasOwn(REPORT_VERBS, verb) ? () => REPORT_VERBS[verb](c, w, args) : null;
+      if (own) { const t0 = performance.now(), r = own(); spent.ms = performance.now() - t0; if (mark) mark.ms = spent.ms; reply(r); return; }
       let wasBanned = false;
       const r = await w.log.request(cap.actorId, verb, args, () => { if ((verb === "ban" || verb === "unban") && typeof args.who === "string") wasBanned = isBanned(w.log.live, String(args.who)); return still(); });
       const ms = (r && typeof r === "object" && authorityTime.get(r)) || 0; if (mark) mark.ms = ms; spent.ms = ms;
