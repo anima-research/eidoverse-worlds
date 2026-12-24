@@ -464,6 +464,16 @@ console.log("\na drag, over several things and the world, and somebody else's (d
   bob(text(3)); carol(); await pause("Bob silent, his claim not yet over", CLAIM - 300); const still = size(); carol(); await pause("…and over, while Carol drags the same sign", 500);
   check("LE13 Bob gone in the middle of a drag: back once he has been silent as long as a claim lasts", still === 3 && size() === 1.2 && shown("sign").pos[0] === 7, JSON.stringify([still, size(), shown("sign").pos]));
 
+  bob(text(3)); bus.emit("participant-teardown", "bob");
+  check("LE16 Bob gone from the world in the middle of a drag: back at once", size() === 1.2, JSON.stringify(size()));
+  // a hidden thing with a solid shape reaches somebody who may not inspect as that shape alone: it moves under them, and is neither boxed nor named
+  const { claimsNow } = await import("../../client/lib/edit/live-edit.js"), rights = H.myRights, named = () => Object.keys(claimsNow());
+  bob(text(3)); const seen = named(); bob([], true);
+  H.W.call("set", { id: "sign", component: "hidden", value: true }); H.sync();
+  H.myRights = { role: "basic", permissions: [] }; bob(text(3)); const [moved, told] = [size(), named()]; bob([], true); H.myRights = rights;
+  H.W.call("delete", { id: "sign", component: "hidden" }); H.sync();
+  check("LE17 a hidden thing's drag names nothing to somebody who can't inspect", seen.join() === "sign" && moved === 3 && told.length === 0, JSON.stringify([seen, moved, told]));
+
   k = H.samples.length; await live("s1", "light.intensity", 30); await pause("a drag held still for a while", 1200); const said = samples(k).length;
   endGesture();
   check("LE14 a drag held still is said again, so nobody takes it for gone", said >= 3 && said <= 4, JSON.stringify(said));
@@ -485,7 +495,9 @@ console.log("\na drag, over several things and the world, and somebody else's (d
   H.W.seed(Object.fromEntries(Object.entries(things).map(([k, v]: any, i) => [k, { pos: [i, 0, 60], ...v }])));
   for (const [component, value] of Object.entries({ environment: { ambientLightColor: 0x808080, fogLightColor: 0x808080 }, terrain: { kind: "noise", seed: 1, size: 80, amplitude: 2, segments: 100, flatRadius: 3, layers: [{ color: 0x557733, repeat: 16 }] }, grass: { species: "grass", width: 20, depth: 20, height: 0.4, density: 1 } })) H.W.call("set", { id: WORLD_ID, component, value });
   H.W.call("sky", { hours: 9 }); H.sync();
-  const unseen: string[] = [], walked = new Set<string>(); let n = 0;
+  const { wouldTake } = await import("../../shared/protocol/authority.js"), { showable } = await import("../../shared/live-edit.js"), W = H.W.world();
+  const relayed = (s: any) => s.ops.every((o: any) => showable(W.state().entities[o.id]?.c, o)) && wouldTake(W, H.W.owner, s.ops);   // server/messages.ts drag
+  const unseen: string[] = [], stopped: string[] = [], walked = new Set<string>(); let n = 0;
   for (const id of [...Object.keys(things), WORLD_ID]) for (const g of schemaFor(id).groups) for (const f of g.fields) {
     if (!DRAG.includes(f.t) || f.disabled) continue;
     if (id !== WORLD_ID && /^(pos|rot)$/.test(g.group) && id !== "v_box") continue;
@@ -493,9 +505,11 @@ console.log("\na drag, over several things and the world, and somebody else's (d
     walked.add(`${g.group}.${String(f.k).split(/[.|]/).at(f.k.startsWith("param|") ? 1 : 0)}`);
     const k = H.samples.length, was = JSON.stringify(H.state.st.entities[id] ?? H.state.st); await live(id, `${g.group}.${f.k}`, v);
     if (!H.samples.slice(k).some((s: any) => s.ops.length) || JSON.stringify(H.state.st.entities[id] ?? H.state.st) === was) unseen.push(`${id} ${g.group}.${f.k}`);
+    if (!H.samples.slice(k).filter((s: any) => s.ops.length).every(relayed)) stopped.push(`${id} ${g.group}.${f.k}`);
     endGesture();
   }
   check("LE15 every number and colour field of the inspector is shown while it is dragged, and said to the others", n > 150 && unseen.length === 0, `${n} walked; unseen: ${unseen.join(", ")}`);
+  check("LE15 …and the server passes every one of them on", stopped.length === 0, stopped.join(", "));
   const groupOf: any = { "gi-volume": "gi", "look-at": "look-at", "hesperus/material": "hmat" };
   const missed = Object.values(DESCRIPTORS).flatMap((d: any) => d.fields.filter((f: any) => DRAG.includes(f.ui?.t)).map((f: any) => `${groupOf[d.key] ?? d.key}.${String(f.k).split(".")[0]}`)).filter((x: string) => !walked.has(x));
   check("LE15 …with none left out of the walk: a new component's numbers need a thing above that has them", missed.length === 0, missed.join(", "));

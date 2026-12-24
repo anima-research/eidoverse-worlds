@@ -356,7 +356,7 @@ export function previewLook(key, value) {
   if (key === 'terrain') { if (value && !value.stageFloor && flatHeightOf(value) === null) previewGround({ terrain: value }); }
   else if (key === 'grass') { if (value) previewGround({ grass: value }); }
   else if (key === 'environment') previewEnvironment(value);
-  else previewSky({ ...value, ts: serverNow() }).catch((e) => report('sky preview', e));
+  else if (key === 'sky') previewSky({ ...value, ts: serverNow() }).catch((e) => report('sky preview', e));
 }
 
 /** Which default ground a world with no terrain stands on: the plain one it was made on, or the tiled one (core.js). */

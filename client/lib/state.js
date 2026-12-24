@@ -69,7 +69,7 @@ function dress(id) {
 }
 /** Show `values` ({component: its whole value}) on a thing, or on @world (sky, environment, terrain, grass), as `by`'s: whoever shows a component last has it. */
 export function preview(by, id, values) {
-  const was = state.st.entities[id]; if (!was && id !== '@world') return;
+  const was = Object.hasOwn(state.st.entities, id) ? state.st.entities[id] : null; if (!was && id !== '@world') return;
   const p = previews.get(id) ?? new Map(); previews.set(id, p);
   for (const [k, value] of Object.entries(values)) p.set(k, { by, value });
   dress(id);

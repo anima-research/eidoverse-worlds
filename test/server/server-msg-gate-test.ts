@@ -30,63 +30,81 @@ try {
     check("the sender isn't echoed", !got.me, JSON.stringify(got));
   }
 
-  // ---- 2. drag-q ----
+  // ---- 2. drag: a live drag is shown only where its release would be taken ----
   {
-    const out: any[] = [];
-    // u-blind builds but may not inspect (a stored inspect: false): you can't change what you can't read
-    const roles: Record<string, string> = { "u-builder": "builder", "u-visitor": "basic", "u-blind": "blind" };
-    const world: any = { name: "w", log: { rightsOf: (id: string) => ({ can: { build: (roles[id] ?? "basic") !== "basic", inspect: roles[id] === "builder" } }) }, broadcast: (m: any) => out.push(m) };
-    const ctx: any = { c: { id: "b", actorId: "u-builder", world, spectator: false }, ws: { send() {} }, now: Date.now(), expel() {} };
-    let n = out.length;
-    MESSAGES["drag"](ctx, { type: "drag", id: "crate", pos: [1, 0, 2], yaw: 0.3, q: [0, 0, 2, 2] });
-    const m = out.at(-1);
-    check("a usable q is relayed, normalized, with the yaw", out.length === n + 1 && !!m && Array.isArray(m.q) && Math.abs(m.q[2] - Math.SQRT1_2) < 1e-15 && Math.abs(m.q[3] - Math.SQRT1_2) < 1e-15 && m.yaw === 0.3, JSON.stringify(m));
-    for (const bad of [[0, 0, 0, 0], [1, 2, 3], "q", [NaN, 0, 0, 1]]) {
-      n = out.length;
-      MESSAGES["drag"](ctx, { type: "drag", id: "crate", pos: [1, 0, 2], yaw: 0.3, q: bad });
-      check(`a malformed q ${JSON.stringify(bad)} is not relayed (the yaw still is)`, out.length === n + 1 && !("q" in out.at(-1)) && out.at(-1).yaw === 0.3, JSON.stringify(out.at(-1)));
-    }
-    n = out.length;
-    MESSAGES["drag"](ctx, { type: "drag", id: "crate", pos: [1, 0, 2], yaw: 0.3 });
-    check("a yaw-only drag (an old client) relays exactly as before", out.length === n + 1 && !("q" in out.at(-1)), JSON.stringify(out.at(-1)));
-    for (const [sc, relayed] of [[[2, 1, 0.5], true], [[-1, 1, 1], true], [[-2, -0.5, 3], true], [[0, 1, 1], false], [[1e-5, 1, 1], false], [[1001, 1, 1], false], [[1, 1], false]] as const) {
-      n = out.length;
-      MESSAGES["drag"](ctx, { type: "drag", id: "crate", pos: [1, 0, 2], yaw: 0.3, scale: sc });
-      check(`a live scale ${JSON.stringify(sc)} is ${relayed ? "" : "not "}relayed`, out.length === n + 1 && (relayed ? JSON.stringify(out.at(-1).scale) === JSON.stringify(sc) : !("scale" in out.at(-1))), JSON.stringify(out.at(-1)));
-    }
-    n = out.length;
-    for (const who of ["u-visitor", "u-blind"]) MESSAGES["drag"]({ ...ctx, c: { id: "v", actorId: who, world, spectator: false } }, { type: "drag", id: "crate", pos: [9, 0, 9], yaw: 0, q: [0, 0, 0, 1] });
-    check("a basic-role participant's drag is not relayed (the door's role, by identity), nor a builder's who may not inspect", out.length === n, JSON.stringify(out.slice(n)));
-  }
+    const { scratchWorld } = await import("../harness/scratchworld.ts");
+    const { effectiveIn } = await import("../../shared/protocol/authority.js");
+    const D = scratchWorld("msg-gate"), W = D.world(), must = (r: any) => { if (!r.ok) throw new Error(JSON.stringify(r.refused)); return r; };
+    const world = (id: string, component: string, value: unknown, who = "olive") => must(D.call("set", { id, component, value }, who));
+    const LAMP = { kind: "spot", color: 0xffffff, intensity: 5, range: 6, shadows: true };
+    D.seed({ crate: { pos: [0, 0, 0] }, lamp: { pos: [0, 0, 0], light: LAMP, text: { text: "Hello", size: 1 }, particles: { effect: "fire", scale: 1, playing: false }, "motion:a": { type: "spin", axis: "y", degPerSec: 30 } },
+      vault: { pos: [5, 0, 0] }, shelf: { pos: [0, 1, 0], parent: { to: "vault", offset: [0, 1, 0] } } });
+    world("vault", "lock", true); world("@world", "environment", { fogDensity: 0.01, tonemapMode: "agx" }); world("@world", "sky", { hours: 12 });
+    // u-blind builds but may not inspect: you can't change what you can't read. A guest here builds; someone signed in moderates
+    world("@world", "role-defs", { blind: { rank: 20, can: { build: true, inspect: false } }, tidy: { rank: 21, can: { build: true, inspect: true, editOthers: false } } });
+    for (const [who, role] of [["bess", "builder"], ["cato", "moderator"], ["blin", "blind"], ["tess", "tidy"], ["vera", "basic"]]) world("@world", `roles:${who}`, { role });
+    world("@world", "default-role", { role: "builder", can: { editWorld: true }, guests: "builder" });
+    W.kindOf = (id: string) => (id.startsWith("anon") ? "anon" : "account");
+    const out: any[] = [], heard: any[] = [], room: any = { name: "w", log: { live: W, rightsOf: (id: string) => effectiveIn(W.state(), id, { anon: W.kindOf(id) === "anon" }) }, broadcast: (m: any, _: any, o: any) => { out.push(m); heard.push(o); } };
+    const send = (who: string, m: any, c: any = {}) => { const n = out.length; MESSAGES["drag"]({ c: { id: "b", actorId: who, world: room, spectator: false, ...c }, ws: { send() {} }, now: Date.now(), expel() {} } as any, { type: "drag", ...m }); return out.slice(n); };
+    const lines = W.entries.length;
 
-  // ---- 2b. values being dragged ----
-  {
-    const out: any[] = [];
-    const script = { src: `sha256:${"a".repeat(64)}`, scope: { ids: "self", comps: ["light"] }, on: ["timer"], every: 9000 };
-    const lamp = { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, light: { kind: "point", color: 0xffffff, intensity: 5, range: 6, daytime: "dim" }, text: { text: "Hello", size: 1 }, particles: { effect: "fire", scale: 1 }, "script:tick": script };
-    const st: any = { entities: { "@world": { born: 0, c: { "roles:u-owner": { role: "owner" }, "roles:u-builder": { role: "builder" }, environment: { fogDensity: 0.01, tonemapMode: "agx" } } }, lamp: { born: 1, c: lamp } } };
-    const world: any = { name: "w", log: { live: { state: () => st, entries: [] }, rightsOf: () => ({ can: { build: true, inspect: true } }) }, broadcast: (m: any) => out.push(m) };
-    const send = (who: string, ops: any[], end = false) => { const n = out.length; MESSAGES["drag"]({ c: { id: "b", actorId: who, world, spectator: false }, ws: { send() {} }, now: Date.now(), expel() {} } as any, { type: "drag", ops, ...(end ? { end: true } : {}) }); return out.slice(n); };
-    const env = { id: "@world", comp: "environment", value: { fogDensity: 0.03, tonemapMode: "agx" } };
+    // the pose of a thing dragged in the view
+    const pose = { id: "crate", pos: [1, 0, 2], yaw: 0.3 };
+    const m = send("bess", { ...pose, q: [0, 0, 2, 2] })[0];
+    check("a usable q is relayed, normalized, with the yaw", m?.by === "b" && Math.abs(m.q[2] - Math.SQRT1_2) < 1e-15 && Math.abs(m.q[3] - Math.SQRT1_2) < 1e-15 && m.yaw === 0.3, m);
+    for (const bad of [[0, 0, 0, 0], [1, 2, 3], "q", [NaN, 0, 0, 1], undefined]) { const r = send("bess", { ...pose, q: bad }); check(`a malformed q ${JSON.stringify(bad)} is not relayed (the yaw still is)`, r.length === 1 && !("q" in r[0]) && r[0].yaw === 0.3, r); }
+    for (const [scale, good] of [[[2, 1, 0.5], true], [[-1, 1, 1], true], [[-2, -0.5, 3], true], [[0, 1, 1], false], [[1e-5, 1, 1], false], [[1001, 1, 1], false], [[1, 1], false]] as const) {
+      const r = send("bess", { ...pose, scale }); check(`a live scale ${JSON.stringify(scale)} is ${good ? "" : "not "}shown`, good ? JSON.stringify(r[0]?.scale) === JSON.stringify(scale) : !r.length || JSON.stringify(r[0].scale) === "[1,1,1]", r); }
+    const big = "x".repeat(40000), r = send("bess", { ...pose, pos: big, yaw: big });
+    check("what is no position or heading is never passed on, however large", !JSON.stringify(r).includes("xxxx"), JSON.stringify(r).slice(0, 200));
+    for (const [what, who, drag] of [
+      ["by a visitor", "vera", pose], ["by a builder who may not inspect", "blin", pose], ["of another's thing, without editOthers", "tess", pose],
+      ["of a locked thing, by someone ranked below its lock", "bess", { ...pose, id: "vault" }], ["of a thing standing on a locked one", "bess", { ...pose, id: "shelf" }],
+      ["of the world itself", "olive", { ...pose, id: "@world" }], ["of a thing that isn't here", "olive", { ...pose, id: "ghost" }], ["of what every object has", "olive", { ...pose, id: "constructor" }],
+    ] as const) check(`a pose dragged ${what} is not relayed`, send(who, drag).length === 0, out.at(-1));
+    check("a locked thing dragged by its owner is: they are asked about the lock when they let go", send("olive", { ...pose, id: "vault" }).length === 1);
+    check("a voice or other extra connection drags nothing", send("bess", pose, { surface: "voice" }).length === 0);
+    const end = send("bess", { ...pose, id: "vault", end: true });
+    check("the end of a drag that was never shown says only that it is over", end.length === 1 && end[0].end === true && JSON.stringify(end[0].ops) === "[]" && !("pos" in end[0]), end);
+    send("bess", pose); const passing = heard.at(-1); send("bess", { ...pose, end: true });
+    check("a passing sample may be skipped for a socket with a backlog; the last one never is", passing?.skipSlow === true && heard.at(-1)?.skipSlow === false, [passing, heard.at(-1)]);
+
+    // values dragged in the inspector
+    const env = { id: "@world", comp: "environment", value: { fogDensity: 0.03, tonemapMode: "agx" } }, T = { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] };
+    const held = (id: string, comp: string) => W.state().entities[id].c[comp], light = held("lamp", "light"), sky = held("@world", "sky"), spin = held("lamp", "motion:a");   // a sample is the whole component as the log holds it
+    const { kind: _k, shadows: _s, ...bare } = light;
     for (const [what, who, op, relayed] of [
-      ["a light's brightness and colour", "u-builder", { id: "lamp", comp: "light", value: { ...lamp.light, intensity: 9, color: 0xff0000 } }, true],
-      ["where it stands", "u-builder", { id: "lamp", comp: "transform", value: { ...lamp.transform, pos: [1, 0, 0] } }, true],
-      ["the world's environment, by its owner", "u-owner", env, true],
-      ["the world's environment, by a builder without editWorld", "u-builder", env, false],
-      ["other words on a sign: shown to all, and in no log", "u-builder", { id: "lamp", comp: "text", value: { text: "Rude", size: 1 } }, false],
-      ["a component of words it hasn't got", "u-builder", { id: "lamp", comp: "label", value: "Rude" }, false],
-      ["another kind of light", "u-builder", { id: "lamp", comp: "light", value: { ...lamp.light, kind: "spot" } }, false],
-      ["a brightness the registry has no room for", "u-builder", { id: "lamp", comp: "light", value: { ...lamp.light, intensity: -4 } }, false],
-      ["a size of nothing", "u-builder", { id: "lamp", comp: "transform", value: { ...lamp.transform, scale: [0, 1, 1] } }, false],
-      ["a fire's size", "u-builder", { id: "lamp", comp: "particles", value: { effect: "fire", scale: 2 } }, true],
-      ["another effect", "u-builder", { id: "lamp", comp: "particles", value: { effect: "smoke", scale: 1 } }, false],
-      ["how often its script runs", "u-builder", { id: "lamp", comp: "script:tick", value: { ...script, every: 5000 } }, false],
-      ["a role", "u-owner", { id: "@world", comp: "roles:u-builder", value: { role: "builder", until: 1 } }, false],
-      ["a thing that isn't here", "u-builder", { id: "ghost", comp: "light", value: { intensity: 1 } }, false],
-    ] as const) { const got = send(who, [op]); check(`a dragged value, ${what}: ${relayed ? "" : "not "}relayed`, relayed ? got.length === 1 && got[0].by === "b" && JSON.stringify(got[0].ops) === JSON.stringify([op]) : got.length === 0, JSON.stringify(got)); }
-    const bad = send("u-builder", [env], true);
-    check("the last sample of a drag that may not be shown still says it is over, and shows nothing", bad.length === 1 && bad[0].end === true && bad[0].ops.length === 0, JSON.stringify(bad));
-    check("a sample too large to say often is not relayed", send("u-builder", Array.from({ length: 200 }, () => ({ id: "lamp", comp: "transform", value: lamp.transform }))).length === 0);
+      ["a light's brightness and colour", "bess", { id: "lamp", comp: "light", value: { ...light, intensity: 9, color: 0xff0000 } }, true],
+      ["where it stands", "bess", { id: "lamp", comp: "transform", value: { ...T, pos: [1, 0, 0] } }, true],
+      ["the world's environment, by its owner", "olive", env, true],
+      ["the world's environment, by a builder without editWorld", "bess", env, false],
+      ["the world's environment, by a guest where signed-in newcomers may", "anon-1", env, false],
+      ["…and by such a newcomer", "newt", env, true],
+      ["a sky of two colours", "olive", { id: "@world", comp: "sky", value: { ...sky, color: { stops: [{ at: 0, color: 255 }, { at: 1, color: 0 }] } } }, true],
+      ["a sky colour with no stops", "olive", { id: "@world", comp: "sky", value: { ...sky, color: { stops: [] } } }, false],
+      ["the world's sky, on a thing", "olive", { id: "lamp", comp: "sky", value: { hours: 3 } }, false],
+      ["other words on a sign: shown to all, and in no log", "bess", { id: "lamp", comp: "text", value: { text: "Rude", size: 1 } }, false],
+      ["a component of words it hasn't got", "bess", { id: "lamp", comp: "label", value: "Rude" }, false],
+      ["another kind of light", "bess", { id: "lamp", comp: "light", value: { ...light, kind: "point" } }, false],
+      ["a light with its kind and shadows left out", "bess", { id: "lamp", comp: "light", value: bare }, false],
+      ["a stopped fire, no longer said to be stopped", "bess", { id: "lamp", comp: "particles", value: { effect: "fire", scale: 1 } }, false],
+      ["a fire's size", "bess", { id: "lamp", comp: "particles", value: { effect: "fire", scale: 2, playing: false } }, true],
+      ["another effect", "bess", { id: "lamp", comp: "particles", value: { effect: "smoke", scale: 1, playing: false } }, false],
+      ["a brightness the registry has no room for", "bess", { id: "lamp", comp: "light", value: { ...light, intensity: -4 } }, false],
+      ["a size of nothing", "bess", { id: "lamp", comp: "transform", value: { ...T, scale: [0, 1, 1] } }, false],
+      ["another's motion slot (only its maker or an owner may write it)", "bess", { id: "lamp", comp: "motion:a", value: { ...spin, degPerSec: 300 } }, false],
+      ["…by the world's owner", "olive", { id: "lamp", comp: "motion:a", value: { ...spin, degPerSec: 300 } }, true],
+      ["a locked thing's place, by someone below its lock", "bess", { id: "vault", comp: "transform", value: { ...T, pos: [1, 0, 0] } }, false],
+      ["a role", "olive", { id: "@world", comp: "roles:bess", value: { role: "builder", until: 1 } }, false],
+      ["a thing that isn't here", "bess", { id: "ghost", comp: "light", value: { intensity: 1 } }, false],
+    ] as const) { const got = send(who, { ops: [op] }); check(`a dragged value, ${what}: ${relayed ? "" : "not "}relayed`, relayed ? got.length === 1 && got[0].by === "b" && JSON.stringify(got[0].ops) === JSON.stringify([op]) : got.length === 0, got); }
+    const bad = send("bess", { ops: [env], end: true });
+    check("the last sample of a drag that may not be shown still says it is over, and shows nothing", bad.length === 1 && bad[0].end === true && bad[0].ops.length === 0, bad);
+    check("a sample too large to say often is not relayed", send("bess", { ops: Array.from({ length: 200 }, () => ({ id: "lamp", comp: "transform", value: T })) }).length === 0);
+    check("none of it wrote a line, or counted against anybody", W.entries.length === lines && !W.refusedAt?.size, [W.entries.length - lines, W.refusedAt?.size]);
+    const t0 = performance.now(); for (let i = 0; i < 300; i++) send("bess", pose); const each = (performance.now() - t0) / 300;
+    check("asking costs a sample well under a millisecond or two", each < 3, each); console.log(`  ${each.toFixed(3)} ms a sample`);
   }
 
   // ---- 3. sfu-verb-gate (server/server.ts spectator/surface gate) ----

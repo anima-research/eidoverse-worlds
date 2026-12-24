@@ -23,7 +23,9 @@ import { inspects } from "../shared/protocol/perceive.js";
 import { SHADER_KB } from "../shared/shaderbudget.js";
 import { SAMPLE_BYTES, showable } from "../shared/live-edit.js";
 import { isObj } from "../shared/protocol/is.js";
-import { lacks } from "../shared/protocol/authority/gate.js";
+import { wouldTake } from "../shared/protocol/authority.js";
+import { transformOf } from "../shared/requests.js";
+import { enc } from "../shared/protocol/names.js";
 
 const ACTOR_ID = /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/;
 const liveBodyDefault = (live: any) => live.state?.()?.entities?.["@world"]?.c?.["body-default"] ?? {};
@@ -305,22 +307,23 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     else c.world.broadcast(typMsg, c);
   },
   "drag": ({ c, ws, now, expel }, msg) => {
-    if (!c.world || c.spectator) return;
-    // a live drag changes the world: build, and inspect (you can't change what you can't read: perceive.js inspects)
-    const actor = actorIdOf(c); { const r = c.world.log!.rightsOf(actor); if (!r.can.build || !inspects(r)) return; }
-    // values dragged in the inspector: each one the asker may write, and only what a drag can change (shared/live-edit.js).
-    // One that isn't takes the whole sample with it, as the release's request will be refused whole
-    if (Array.isArray(msg.ops)) {
-      const live = c.world.log!.live, st = live.state();
-      const ok = msg.ops.length > 0 && JSON.stringify(msg.ops).length <= SAMPLE_BYTES
-        && msg.ops.every((o: any) => isObj(o) && showable(st.entities[o.id]?.c, o) && !lacks(live, st, actor, { ...o, op: "set" }));
-      if (ok || msg.end === true) c.world.broadcast({ type: "drag", ops: ok ? msg.ops.map(({ id, comp, value }: any) => ({ id, comp, value })) : [], ...(msg.end === true ? { end: true } : {}), by: c.id }, c);
-      return;
-    }
-    const q = qNorm(msg.q);
+    if (!c.world || c.spectator || (c.surface ?? "world") !== "world") return;
+    // what a drag shows is the write its release would make, so it is asked the same question: may this person make it, with
+    // every rule a write meets (wouldTake); and only what a drag can change (shared/live-edit.js showable). One value that may
+    // not be shown takes the whole sample with it, as the release's request will be refused whole
+    const live = c.world.log!.live, actor = actorIdOf(c), end = msg.end === true, pose = !Array.isArray(msg.ops);
+    const record = (id: unknown) => { const all = live.state().entities; return typeof id === "string" && Object.hasOwn(all, id) ? all[id].c : null; };
+    // a pose dragged in the view is the transform it stands for, on a thing (never @world)
+    const thing = pose && typeof msg.id === "string" && msg.id !== "@world" ? enc(msg.id) : null, at = thing && record(thing)?.transform;
+    const ops = !pose ? msg.ops : at ? [{ id: thing, comp: "transform", value: transformOf({ ...at, scale3: at.scale }, msg) }] : [];
+    const ok = ops.length > 0 && JSON.stringify(ops).length <= SAMPLE_BYTES
+      && ops.every((o: any) => isObj(o) && showable(record(o.id), o)) && wouldTake(live, actor, ops);
+    if (!ok && !end) return;
     // `end: true` is the last sample of a drag: receivers drop the claim it carried (docs/reference/WIRE.md: a live drag is a claim)
-    const scale = Array.isArray(msg.scale) && msg.scale.length === 3 && msg.scale.every((n: unknown) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) >= 1e-4 && Math.abs(n) <= 1000) ? msg.scale : null;
-    c.world.broadcast({ type: "drag", id: msg.id, pos: msg.pos, yaw: msg.yaw, ...(q ? { q } : {}), ...(scale ? { scale } : {}), ...(msg.end === true ? { end: true } : {}), by: c.id }, c);
+    const last = { ...(end ? { end: true } : {}), by: c.id };
+    if (!ok || !pose) { c.world.broadcast({ type: "drag", ops: ok ? ops.map(({ id, comp, value }: any) => ({ id, comp, value })) : [], ...last }, c, { skipSlow: !end }); return; }
+    const { pos, q, scale } = ops[0].value, said = <T>(k: string, v: T) => (msg[k] !== undefined ? { [k]: v } : {});
+    c.world.broadcast({ type: "drag", id: msg.id, pos, ...(Number.isFinite(msg.yaw) ? { yaw: msg.yaw } : {}), ...(qNorm(msg.q) ? { q } : {}), ...said("scale", scale), ...last }, c, { skipSlow: !end });
   },
   "drive": ({ c, ws }, msg) => {
     if (!c.world || c.spectator || typeof msg.id !== "string") return;

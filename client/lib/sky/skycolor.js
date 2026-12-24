@@ -14,9 +14,10 @@ const vec = (a) => new THREE.Vector3(...a);
 export function setSkyColor(color) {
   const k = color == null ? '' : JSON.stringify(color);
   if (k === key) return false;
-  key = k; on = color != null;
+  const next = color == null ? null : gradientRamp(color, N);   // before anything is taken: a colour that can't be read changes nothing
+  key = k; on = next !== null;
   if (!on) return true;
-  ramp = gradientRamp(color, N);
+  ramp = next;
   // the soft light a colour all round gives level ground: its mean over the half sphere, by the cosine of the angle from up
   soft = [0, 0, 0]; let w = 0;
   for (let i = 0; i < N; i++) { const e = (i / (N - 1)) * Math.PI / 2, x = Math.sin(e) * Math.cos(e); w += x; for (let c = 0; c < 3; c++) soft[c] += ramp[i * 4 + c] * x; }

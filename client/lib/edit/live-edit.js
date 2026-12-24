@@ -52,11 +52,12 @@ const claims = new Map();   // thing → { by, box }: who is dragging it now
 const timers = new Map();   // key(by, thing) → what ends that preview: the drag's silence, or a release the log hasn't answered
 const key = (by, id = '') => `${by}\n${id}`;
 const told = () => bus.emit('claims', claimsNow());
-const later = (k, fn, ms) => { clearTimeout(timers.get(k)); timers.delete(k); if (ms) timers.set(k, setTimeout(fn, ms)); else fn(); };
+const later = (k, fn, ms) => { clearTimeout(timers.get(k)); timers.delete(k); if (ms) timers.set(k, setTimeout(() => { timers.delete(k); fn(); }, ms)); else fn(); };
 /** Probe/Hierarchy surface: who is editing what right now, by id. */
 export const claimsNow = () => Object.fromEntries([...claims].map(([id, c]) => [id, c.by]));
 const makeBox = () => { const b = new THREE.Box3Helper(new THREE.Box3(), 0xe0a33a); b.userData.noCamCollide = b.userData.overlay = true; scene.add(b); return b; };
 function claim(id, by) {
+  if (Edits.clientLevelFor(id) === 'none') return;   // sent for its solid shape alone (a hidden floor): it moves underfoot, and is neither boxed nor named
   const obj = entities.get(id), was = claims.get(id), c = was ?? { box: obj ? makeBox() : null };
   if (was?.by !== by) { c.by = by; claims.set(id, c); told(); }
   if (!obj || !c.box) return;
@@ -65,12 +66,12 @@ function claim(id, by) {
 }
 /** `by`'s drag of a thing is over: the log's value is back in `ms` (0: now), unless the log speaks first. */
 function letGo(id, by, ms) {
-  const c = claims.get(id); if (c?.by === by) { claims.delete(id); c.box?.removeFromParent(); told(); }
+  const c = claims.get(id); if (c?.by === by) { claims.delete(id); c.box?.removeFromParent(); c.box?.dispose(); told(); }
   later(key(by, id), () => endPreview(key(by), id), ms);
 }
 /** A pose sample (the gizmo's, a drag in the view) as the transform it stands for. */
 function poseOp({ id, pos, yaw, q, scale }) {
-  const c = id == null ? null : drawnBagOf(id), t = c?.transform;
+  const c = id == null || id === '@world' ? null : drawnBagOf(id), t = c?.transform;
   return c ? [{ id, comp: 'transform', value: transformOf({ ...t, scale3: t?.scale }, { pos: isFiniteVec3(pos) ? pos : null, q, yaw, scale }) }] : [];
 }
 bus.on('drag', (m) => {
@@ -80,4 +81,7 @@ bus.on('drag', (m) => {
   if (things.size) for (const id of things.keys()) letGo(id, by, SETTLE_MS);
   else for (const k of [...timers.keys()]) if (k.startsWith(key(by))) letGo(k.slice(key(by).length), by, 0);
 });
-bus.on('snapshot-adopted', () => { for (const k of [...timers.keys()]) { const [by, id] = k.split('\n'); letGo(id, by, 0); } });
+const over = (gone) => { for (const k of [...timers.keys()]) { const i = k.indexOf('\n'), by = k.slice(0, i), id = k.slice(i + 1); if (gone(by, id)) letGo(id, by, 0); } };
+bus.on('snapshot-adopted', () => over(() => true));
+bus.on('view-adopted', () => over((by, id) => id !== '@world' && !drawnBagOf(id)));   // hidden from me in the middle of it
+bus.on('participant-teardown', (who) => over((by) => by === String(who)));
