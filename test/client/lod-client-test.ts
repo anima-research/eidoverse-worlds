@@ -441,7 +441,8 @@ console.log('\n  same-tier keeps — shared libs, in-flight interleavings, the p
   // _phMat per walk-away/walk-back of the loft, live)
   spawnAt('pa', 400); await settle();   // far: a reservation with a sized stand-in, nothing loading
   const PA0 = watch(obj('pa'));
-  check('R9 setup: a far join stands a placeholder in', PA0?.userData.placeholder === true && untouched(PA0), JSON.stringify(PA0?.userData));
+  const phMeshes: any[] = []; PA0?.traverse((m: any) => { if (m.isMesh) phMeshes.push(m); });
+  check('R9 setup: a far join stands an invisible placeholder in (no grey loading box drawn)', PA0?.userData.placeholder === true && untouched(PA0) && phMeshes.length > 0 && phMeshes.every((m) => m.visible === false), JSON.stringify({ ud: PA0?.userData, vis: phMeshes.map((m) => m.visible) }));
   place('pa', 5); await beat(); drain();
   check('R9a promote: the model that lands discards the stand-in it replaces', obj('pa') !== PA0 && !obj('pa')?.userData.placeholder && discarded(PA0), JSON.stringify(disposals(PA0)));
   const PA1 = obj('pa'); place('pa', 400); await beat();

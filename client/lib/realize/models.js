@@ -96,6 +96,7 @@ function makePlaceholder(id, ent, g) {
   mesh.scale.set(Math.max(g.bbox.size?.[0] ?? 0.5, 0.05), Math.max(g.bbox.size?.[1] ?? 0.5, 0.05), Math.max(g.bbox.size?.[2] ?? 0.5, 0.05));
   mesh.position.set(...(g.bbox.center ?? [0, 0, 0]));
   mesh.castShadow = mesh.receiveShadow = false;
+  mesh.visible = false;
   mesh.userData.noWet = true;
   mesh.userData.noCloudShadow = true;
   grp.add(mesh);
