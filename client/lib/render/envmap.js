@@ -39,6 +39,16 @@ function ensureEnvRig() {
   blitScene.add(new THREE.Mesh(blitGeo, blitMat));
 }
 
+/** Draw flat into `target`. While a headset presents three would draw it from the eyes (render.js renderAside), and a throw must not
+ *  leave the renderer drawing into the environment. */
+function drawInto(target, sc, cam) {
+  const xr = renderer.xr, was = xr?.enabled, prev = renderer.getRenderTarget();
+  if (xr?.isPresenting) xr.enabled = false;
+  try { renderer.setRenderTarget(target); renderer.render(sc, cam); }
+  finally { renderer.setRenderTarget(prev ?? null); if (xr?.isPresenting) xr.enabled = was; }
+  if (target === envRT) envRT.texture.needsPMREMUpdate = true;
+}
+
 /** The persistent environment texture: assign it to scene.environment at boot and never assign anything else. */
 export function envTexture() {
   ensureEnvRig();
@@ -62,10 +72,7 @@ export function paintEnvironment(top, horizon, bottom) {
     paintScene = new THREE.Scene(); paintScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
   }
   paintTop.value.set(...top); paintHorizon.value.set(...horizon); paintBottom.value.set(...bottom);
-  const prev = renderer.getRenderTarget();
-  try { renderer.setRenderTarget(envRT); renderer.render(paintScene, blitCam); }
-  finally { renderer.setRenderTarget(prev ?? null); }   // a throw must not leave the renderer drawing into the environment
-  envRT.texture.needsPMREMUpdate = true;
+  drawInto(envRT, paintScene, blitCam);
   scene.environment = envRT.texture;
 }
 
@@ -94,11 +101,7 @@ export function paintSkyEnvironment(name, color, { first = null, below }) {
     p = { m, color, sc: new THREE.Scene().add(m), uBelow, cam: new THREE.PerspectiveCamera() }; skyPaints.set(name, p);
   }
   p.uBelow.value.set(...below);
-  const xr = renderer.xr, was = xr?.enabled, prev = renderer.getRenderTarget();
-  if (xr?.isPresenting) xr.enabled = false;   // while presenting, three would draw this from the eyes (render.js renderAside)
-  try { renderer.setRenderTarget(envRT); renderer.render(p.sc, p.cam); }
-  finally { renderer.setRenderTarget(prev ?? null); if (xr?.isPresenting) xr.enabled = was; }
-  envRT.texture.needsPMREMUpdate = true;
+  drawInto(envRT, p.sc, p.cam);
   scene.environment = envRT.texture;
 }
 
@@ -116,9 +119,7 @@ export async function environmentProbe() {
     probeRT = new THREE.RenderTarget(3, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false });
     probeRT.texture.colorSpace = THREE.LinearSRGBColorSpace; probeRT.texture.minFilter = probeRT.texture.magFilter = THREE.NearestFilter;
   }
-  const prev = renderer.getRenderTarget();
-  try { renderer.setRenderTarget(probeRT); renderer.render(probeScene, blitCam); }
-  finally { renderer.setRenderTarget(prev ?? null); }
+  drawInto(probeRT, probeScene, blitCam);
   const px = await renderer.readRenderTargetPixelsAsync(probeRT, 0, 0, 3, 1);
   const f = (i) => (px instanceof Uint16Array ? THREE.DataUtils.fromHalfFloat(px[i]) : px[i]);
   return [0, 1, 2].map((k) => [f(k * 4), f(k * 4 + 1), f(k * 4 + 2)]);
@@ -139,9 +140,5 @@ export function adoptEnvironment() {
 export function copyEnvironment(texture) {
   ensureEnvRig();
   blitTexNode.value = texture;
-  const prev = renderer.getRenderTarget();
-  renderer.setRenderTarget(envRT);
-  renderer.render(blitScene, blitCam);
-  renderer.setRenderTarget(prev ?? null);
-  envRT.texture.needsPMREMUpdate = true;
+  drawInto(envRT, blitScene, blitCam);
 }

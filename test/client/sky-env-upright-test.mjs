@@ -93,4 +93,12 @@ const elevs = [90, 43.8, 10, 0, -30, -90];
 check('U2 looking up the environment at elevation e finds the bake\'s sky at e (zenith, sun at 43.8°, horizon, ground)',
   verts.length > 0 && elevs.every((e) => close(seen(e), e, 1e-3)), elevs.map((e) => `${e}° → ${seen(e).toFixed(1)}°`));
 
+// U3: in a headset three draws from the eyes while xr.enabled is on, and a draw that throws must not leave the renderer on the map
+{ const xr = renderer.xr, draw = renderer.render, screen = { name: 'what was bound' }, seen = [];
+  renderer.render = () => { seen.push({ into: bound === env.renderTarget, eyes: xr.enabled }); throw new Error('a lost context'); };
+  Object.assign(xr, { isPresenting: true, enabled: true }); bound = screen;
+  for (const paint of [() => SB.paintEnvironment([0, 0, 0], [0, 0, 0], [0, 0, 0]), () => { scene.environment = bakeTarget.texture; SB.adoptEnvironment(); }]) { try { paint(); } catch { /* thrown on purpose */ } }
+  check('U3 the gradient and the copy of a bake are drawn flat in a headset, not from its eyes, and one that throws leaves the target and the eyes as they were', seen.length === 2 && seen.every((d) => d.into && !d.eyes) && bound === screen && xr.enabled === true, { seen, bound: bound?.name, eyes: xr.enabled });
+  renderer.render = draw; Object.assign(xr, { isPresenting: false, enabled: false }); bound = null; }
+
 S.done();
