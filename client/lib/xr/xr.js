@@ -1,11 +1,12 @@
 import { floorUnderLyingBody } from '../get-up.js';
-import { confirmCenter } from '../edit/confirm-center.js';
+import { confirmCenter, closeCenter } from '../edit/confirm-center.js';
 import { outOfMyView } from '../edit/my-view.js';
 import { installRenderListTolerance, THREE, renderer, camera, scene, XR_BOOT, PREF_HEADSET_SEEN, xrPixelRatio, DESKTOP_FOV } from '../core.js';
 import { decideEntryFailure } from './xr-entry-policy.js';
 import { withXREyes } from './xr-pass.js';
 import { installDualWarm } from './xr-warm.js';
 import { makeEntryEffects, handleEntryFailure } from './xr-entry-effects.js';
+import { makeSessionAsk } from './xr-entry-wait.js';
 import { installEntryClock } from './xr-frame-clock.js';
 import { chooseXRLayer, layerOverride, standaloneUA } from './xr-layer-choice.js';
 import { armPoseWatch } from './xr-pose-watch.js';
@@ -492,6 +493,28 @@ const entryEffects = makeEntryEffects({
   enter: (o) => enterVR(o), markAbsent: (v) => markXrAbsent(v),
 });
 let entryNo = 0;
+const askSession = makeSessionAsk({
+  request: (init) => navigator.xr.requestSession('immersive-vr', init),
+  stillWaiting: async () => {
+    tee(`[xr] enter #${sessionNo}: no answer from the browser or headset yet — asking whether to keep waiting`);
+    xrVeilShow(false);
+    const yes = await confirmCenter({
+      title: "Your headset isn't answering",
+      body: "Check that it's awake, and that SteamVR (or your headset's own app) is running and not showing an error. If it answers while you wait, you'll go straight in. If it stays stuck, restart that app and reload this page.",
+      ok: 'Keep waiting', cancel: 'Carry on without VR',
+    });
+    tee(`[xr] enter #${sessionNo}: ${yes ? 'still waiting' : 'the question was closed'}`);
+    if (yes) xrVeilShow(true, 'waiting for your headset');
+    return yes;
+  },
+  stopAsking: closeCenter,
+  unwanted: (s) => {
+    tee('[xr] the headset answered after the wait was given up — ending that session');
+    s.end().catch(() => {});
+    toast('your headset is answering now — click the visor to enter VR', 'info', 12000);
+  },
+  setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (t) => clearTimeout(t),
+});
 const cancelBusyRetry = (why) => entryEffects.cancel(why);
 async function enterVR({ retryOf = null } = {}) {
   if (entering) { tee(`[xr] enter refused: a session request is already in flight`); return; }
@@ -511,8 +534,9 @@ async function enterVR({ retryOf = null } = {}) {
     const optionalFeatures = ['local-floor', 'bounded-floor', 'hand-tracking'];
     try {
       installRenderListTolerance();
-      session = await navigator.xr.requestSession('immersive-vr',
-        gpu ? { requiredFeatures: ['webgpu'], optionalFeatures } : { optionalFeatures });
+      const got = await askSession(gpu ? { requiredFeatures: ['webgpu'], optionalFeatures } : { optionalFeatures });
+      if (!got) return;   // the person carried on without VR
+      session = got;
     } catch (e) {
       const next = handleEntryFailure({ effects: entryEffects, decide: decideEntryFailure,
                                         error: e, intent: myEntry, retryOf, gpu });
