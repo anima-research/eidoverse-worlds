@@ -669,6 +669,8 @@ async function shut(h: { ws: WebSocket }) {
     writeFileSync(tokensPath, JSON.stringify(reg));
     const a7 = await connectHost("nofound-token", RESUME);
     check("after its home claim changes, it starts at the new home, not the old memory", (await where(a7)) === "world:keep", String(await where(a7)));
+    const a7say = await a7.request("tools/call", { name: "say", arguments: { text: "for annex" } });
+    check("…and its first say there is stopped: it was in annex and didn't ask to move", a7say.result?.isError === true && /^Not sent.*"annex".*"keep"/.test(txt(a7say)), txt(a7say));
     a7.ws.close();
     reg["nofound-token"].world = "commons";
     writeFileSync(tokensPath, JSON.stringify(reg));   // read per connection attempt: the next dial sees it
@@ -883,6 +885,90 @@ async function shut(h: { ws: WebSocket }) {
     } finally {
       await upDoor.stop();
       proxy.stop(true);
+    }
+
+    // #591: after a restart the world server is silent for a while. An agent waits for the world it was IN, never in its
+    // home, and words meant for one room are never said in another.
+    {
+      let mode: "open" | "silent" | "gone" = "open";
+      const said: string[] = [], joined: string[] = [];
+      const front = Bun.serve<{ path: string; up?: WebSocket; queue: string[] | null }>({
+        port: 0, hostname: "127.0.0.1",
+        fetch(req, server) {
+          const u = new URL(req.url);
+          if (mode === "silent") return new Response("starting", { status: 503 });
+          if (u.pathname === "/access" && u.searchParams.get("world") === "annex" && mode === "gone") {
+            return Response.json({ world: "annex", exists: false, you: "none" });
+          }
+          if (u.pathname.endsWith("/ws") && server.upgrade(req, { data: { path: u.pathname + u.search, queue: [] } })) return;
+          const auth = req.headers.get("authorization");
+          return fetch(`http://127.0.0.1:${WPORT}${u.pathname}${u.search}`, { method: req.method, headers: auth ? { authorization: auth } : {}, body: req.body });
+        },
+        websocket: {
+          open(ws) {
+            const up = new WebSocket(`ws://127.0.0.1:${WPORT}${ws.data.path}`);
+            ws.data.up = up;
+            up.onopen = () => { for (const m of ws.data.queue ?? []) up.send(m); ws.data.queue = null; };
+            up.onmessage = (e) => { try { ws.send(typeof e.data === "string" ? e.data : new Uint8Array(e.data as ArrayBuffer)); } catch { } };
+            up.onclose = () => { try { ws.close(); } catch { } };
+          },
+          message(ws, msg) {
+            const s = String(msg);
+            if (/"type":"join"/.test(s)) joined.push(JSON.parse(s).world);
+            if (/secret-\d/.test(s)) said.push(s);
+            if (ws.data.queue) ws.data.queue.push(s); else ws.data.up?.send(s);
+          },
+          close(ws) { ws.data.up?.close(); },
+        },
+      });
+      const door = await startExtraDoor({ WORLD_URL: `ws://127.0.0.1:${front.port}/ws` }, "hold-last");
+      const channel = async (h: any) => (await h.request("channels/list", {})).result?.channels?.[0]?.id;
+      const settle = (h: any, want: string) => tryUntil(`attaches in ${want}`, async () => (await channel(h)) === `world:${want}`, { ms: 10_000, step: 100 });
+      const say = (h: any, text: string) => h.request("tools/call", { name: "say", arguments: { text } });
+      const toAnnex = async () => {
+        mode = "open";
+        const h = await connectHost("roamer-token", "&world=commons", "accept", door.port);
+        const t = txt(await h.request("tools/call", { name: "travel", arguments: { world: "annex" } }));
+        await shut(h);
+        joined.length = 0; said.length = 0;
+        return /Arrived in "annex"/.test(t);
+      };
+      try {
+        const setOut = await toAnnex();
+        mode = "silent";
+        const h1 = await connectHost("roamer-token", RESUME, "accept", door.port);
+        const mid = await say(h1, "secret-1");
+        const pub = await h1.request("channels/publish", { channelId: "world:annex", content: [{ type: "text", text: "secret-1" }] });
+        check("server silent: an agent last in a side world is held, and a say or a publish comes back plainly not sent",
+          setOut && h1.ws.readyState === WebSocket.OPEN && mid.result?.isError === true && /^Not sent.*annex/.test(txt(mid)) && /^Not sent/.test(pub.error?.message ?? ""),
+          { setOut, mid: txt(mid), pub: pub.error });
+        mode = "open";
+        const back = await settle(h1, "annex");
+        check("…and when the server answers it is back in that world, never in its home, and nothing was said",
+          !!back && joined.length > 0 && joined.every((w) => w === "annex") && said.length === 0, { back, joined, said });
+        await shut(h1);
+
+        await toAnnex();
+        mode = "silent";
+        const h2 = await connectHost("roamer-token", RESUME, "accept", door.port);
+        const let_go = new Promise<number>((resolve) => h2.ws.addEventListener("close", (ev) => resolve(ev.code)));
+        mode = "gone";
+        const code = await Promise.race([let_go, pause("a held session must not wait for a world that is gone", 8_000).then(() => 0)]);
+        const h3 = await connectHost("roamer-token", RESUME, "accept", door.port);
+        const home = await settle(h3, "commons");
+        const pub3 = (text: string) => h3.request("channels/publish", { channelId: "world:commons", content: [{ type: "text", text }] });
+        const [s1, s2, p1] = await Promise.all([say(h3, "secret-2"), h3.request("tools/call", { name: "act", arguments: { verb: "say", args: { text: "secret-3" } } }), pub3("secret-4")]);
+        const early = said.length;
+        await pause("calls sent together are all answered alike for 3 s; after that it has been told", 3_200);
+        const later = await say(h3, "secret-5");
+        check("the world turns out to be gone while held: the session is let go to dial again and starts at home; everything it says in that first moment is stopped, however it is sent, with both rooms named; then it can speak",
+          code === 1013 && !!home && [txt(s1), txt(s2), p1.error?.message ?? ""].every((t) => /^Not sent.*"annex".*"commons"/.test(t)) && early === 0 && later.result?.isError !== true && said.length > 0,
+          { code, home, s1: txt(s1), s2: txt(s2), p1: p1.error, early, later: txt(later) });
+        await shut(h3);
+      } finally {
+        await door.stop();
+        front.stop(true);
+      }
     }
 
     // Dedicated short-cap door so the hold cap never races the open-world rows above

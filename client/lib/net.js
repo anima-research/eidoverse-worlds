@@ -624,6 +624,9 @@ function showRefusal(text) {
   bus.emit('join-refused', { text });
 }
 
+/** The last word to someone who won't be dialled again: on the splash if they never got in (a toast is under it), else a toast. */
+const sayFinal = (text) => (everJoined ? toast(text, 'warn', 60000) : showRefusal(text));
+
 function onSocketClosed(ev) {
   const sock = ev?.target ?? null;
   failPending(sock);
@@ -645,7 +648,7 @@ function onSocketClosed(ev) {
     bus.emit('net', net);
     failSays();
     if (forgetRefusedWorld()) return;
-    toast(`you were removed from this world — ${reloadHint('reload if you believe you may return')}`, 'warn', 60000);
+    sayFinal(`you were removed from this world — ${reloadHint('reload if you believe you may return')}`);
     return;
   }
   if (ev.code === 4010) {
@@ -696,6 +699,7 @@ function onSocketClosed(ev) {
     return;
   }
   net.status = 'retrying';
+  waitBoot('');   // no longer "full": nobody answered
   net.downSince = downSince ?? performance.now();
   bus.emit('net', net);
   setTimeout(connect, redial.next());
@@ -957,7 +961,7 @@ async function onSnapshot(msg) {
   if (!msg.state) {
     replica.reset(); report('snapshot', new Error('the server sent no world snapshot (an old server?)'));
     net.joined = false; net.status = 'rejected'; bus.emit('net', net); failSays();
-    toast('this server is older than the page: nothing will load — reload once it is updated', 'warn', 60000);
+    sayFinal('this server is older than the page: nothing will load — reload once it is updated');
     intentionalClose = net.ws ?? true; try { net.ws?.close(4000); } catch { }
     return;
   }

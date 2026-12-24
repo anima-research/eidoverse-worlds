@@ -19,9 +19,13 @@ let el = null, bar = null, phaseEl = null, detailEl = null, tipEl = null;
 let done = false;
 let startedAt = performance.now();
 const marks = {};
+let waiting = '';     // a full world's words (waitBoot): the splash says them until the join gets in
+let ceiling = null;
+const armCeiling = () => { clearTimeout(ceiling); ceiling = setTimeout(() => finishBoot('timeout'), 45000); };
 
 export function markPhase(key, value = 1) {
   if (done) return;
+  if (key === 'connect') waitBoot('');
   const prev = state.get(key) ?? 0;
   if (value <= prev) return;
   state.set(key, Math.min(1, value));
@@ -81,7 +85,7 @@ function paint() {
   paintPeg(p, el);
   const pct = Math.floor(p * 100);
   bar.style.width = `${pct}%`;
-  phaseEl.textContent = currentLabel();
+  phaseEl.textContent = waiting || currentLabel();
   const b = bootBytes();
   const shownTotal = Math.max(b.total, b.done);
   detailEl.textContent = b.total > 0
@@ -144,7 +148,7 @@ export function initBoot({ world, name }) {
   const skip = el.querySelector('.sp-skip');
   skip.onclick = () => finishBoot('skipped');
   setTimeout(() => { if (!done) skip.classList.add('show'); }, 4000);
-  setTimeout(() => { if (!done) finishBoot('timeout'); }, 45000);
+  armCeiling();
 
   paint();
 }
@@ -195,15 +199,15 @@ export function refuseBoot(text) {
   if (sub) sub.textContent = "couldn't step in";
 }
 
-/** Nothing is pinned: the next successful join finishes it as usual. */
+/** A full world: its words hold the splash (no ceiling, no "go in anyway") until waitBoot('') ends the wait: a join got in, or the connection was lost. */
 export function waitBoot(text) {
-  const root = el ?? document.getElementById('splash');
-  if (!root || done) return false;
-  el = root;
-  const phase = root.querySelector('.sp-phase');
-  if (phase) { phase.textContent = String(text ?? ''); phase.setAttribute('role', 'status'); }
-  const sub = root.querySelector('.sp-sub');
-  if (sub) sub.textContent = 'waiting for room — trying again by itself';
+  if (!el || done) return false;
+  if (text === waiting) return true;
+  waiting = text;
+  el.classList.toggle('waiting', !!waiting);
+  phaseEl.setAttribute('role', 'status');
+  if (waiting) clearTimeout(ceiling); else armCeiling();
+  paint();
   return true;
 }
 
