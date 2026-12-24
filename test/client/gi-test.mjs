@@ -328,7 +328,7 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
   check('W2 …and should a three upgrade rename one, gridNodeProblem names it (replan turns GI off with that reason); three\'s node as it is has none',
     /_falloff/.test(G.gridNodeProblem(Renamed) ?? '') && G.gridNodeProblem(LP.LightProbeGridNode) === null, G.gridNodeProblem(Renamed));
   // ---- the volume's box (cold read 11-27, A7 A8): a turned host turns its zone; a volume with no extent on a side is no grid
-  const r4 = (x) => Math.round(x * 1e4) / 1e4, spans = (v) => G.worldBox(v).getSize(new T3.Vector3()).toArray().map(r4);
+  const r4 = (x) => Math.round(x * 1e4) / 1e4, spans = (v) => SRoom.worldBox(v).getSize(new T3.Vector3()).toArray().map(r4);
   const one = (q, scale = [1, 1, 1], size = [6, 3, 9]) => GB.giVolumesOf({ entities: { room: { c: { transform: { pos: [0, 1.5, 0], q, scale }, zone: { shape: 'box', size }, 'gi-volume': {} } } } })[0];
   const s90 = spans(one([0, Math.SQRT1_2, 0, Math.SQRT1_2])), s45 = spans(one([0, Math.sin(Math.PI / 8), 0, Math.cos(Math.PI / 8)]));
   check('V1 a room turned a quarter about y is looked for where it is (9 × 3 × 6 in world axes); turned 45°, in the world box that holds it ((6 + 9)/√2 a side)',

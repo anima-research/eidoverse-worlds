@@ -23,7 +23,7 @@ import { warmTwin, warmMeshes } from './twin-warm.js';
 import { warmDepth } from './warmqueue.js';
 import { aimOval, penumbraOf } from './ovalspot.js';
 import { discardNow } from './discard.js';
-import { roomObjects, moves, staticSet } from './static-room.js';
+import { roomObjects, moves, staticSet, toLocalOf, worldBox } from './static-room.js';
 import { settings } from '../settings.js';
 import { giBoxLines, disposeGiBoxLines } from './gioutline.js';
 import { foldOfView } from '../../../shared/zone.js';
@@ -81,10 +81,6 @@ let candidates = [], wanted = null, viewCheckAt = 0;   // the volumes with a bak
 let chain = new Set();   // every volume and what it hangs under: a change to any may move or change one
 const PLAN_MS = 250, RETRY_MS = 30000;   // a dragged volume follows at this pace; a server that was down is asked again after
 const touch = () => { dirty = true; };
-/** World → the volume's frame: its shift and turn, never its scale (the size has that). */
-const toLocalOf = (v) => new THREE.Matrix4().compose(new THREE.Vector3(...v.center), new THREE.Quaternion(...v.q).normalize(), new THREE.Vector3(1, 1, 1)).invert();
-/** The world box that holds a volume's turned one. */
-export const worldBox = (v) => new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(...v.size)).applyMatrix4(toLocalOf(v).invert());
 let changes = 0;   // counts what may change a bake's standing, so a card asks again after one
 onWorldChange((ev) => {
   if (ev.type === 'world') return;

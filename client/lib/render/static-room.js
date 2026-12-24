@@ -10,6 +10,11 @@ let objects = () => new Map();
 export function setRoomObjects(fn) { objects = fn; }
 export const roomObjects = () => objects();
 
+/** World → the frame of a volume ({center, q, size}: a gi-volume, a reflection-probe): its shift and turn, never its scale (the size has that). */
+export const toLocalOf = (v) => new THREE.Matrix4().compose(new THREE.Vector3(...v.center), new THREE.Quaternion(...v.q).normalize(), new THREE.Vector3(1, 1, 1)).invert();
+/** The world box that holds a volume's turned one. */
+export const worldBox = (v) => new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(...v.size)).applyMatrix4(toLocalOf(v).invert());
+
 // What moves is no part of a still picture, by the components that move it (shared/gibake.js movesWhole): the thing itself or
 // anything it hangs under. A lamp counts as the thing that holds it, so the light of a carried lantern is never left on the
 // walls it was baked beside.

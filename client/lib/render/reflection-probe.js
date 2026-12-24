@@ -27,7 +27,7 @@ import { warmTwin } from './twin-warm.js';
 import { aimOval, penumbraOf } from './ovalspot.js';
 import { discardNow } from './discard.js';
 import { glowScale } from './lightrig.js';
-import { staticSet, signatureOf, moves, touchesRoom } from './static-room.js';
+import { staticSet, signatureOf, moves, touchesRoom, toLocalOf, worldBox } from './static-room.js';
 import { foldOfView, reflectionProbesOf } from '../../../shared/zone.js';
 
 /** What one world may ask of a visitor: the probes nearest the view, each one's largest meshes and strongest lamps. */
@@ -163,8 +163,6 @@ const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const held = new Map();   // probe id -> { slot, sig, hour, at, from }: its picture, and where in the atlas
 let everDrawn = false;   // the world has stood loaded once: its programs exist
 let plans = [], job = null, dirtyAt = 0, waited = 0, off = null, lookAt = 0, shots = 0;
-const boxOf = (p) => { const b = new THREE.Box3(), q = new THREE.Quaternion(...p.q), h = p.size.map((x) => x / 2), c = new THREE.Vector3(...p.center), v = new THREE.Vector3();
-  for (let i = 0; i < 8; i++) b.expandByPoint(v.set(i & 1 ? h[0] : -h[0], i & 2 ? h[1] : -h[1], i & 4 ? h[2] : -h[2]).applyQuaternion(q).add(c)); return b; };
 const SHAPES = new Set(['reflection-probe', 'zone', 'disabled']);
 const touch = () => { dirtyAt = performance.now(); };
 onWorldChange((ev) => {
@@ -188,7 +186,7 @@ const hourNow = () => { const h = scene.children.find((l) => l.isHemisphereLight
 
 function replan(early) {
   dirtyAt = 0;
-  plans = off || !anyProbe(state.st) ? [] : reflectionProbesOf(foldOfView(state.st)).map((p) => ({ ...p, box: boxOf(p) }));
+  plans = off || !anyProbe(state.st) ? [] : reflectionProbesOf(foldOfView(state.st)).map((p) => ({ ...p, box: worldBox(p), toLocal: toLocalOf(p) }));
   if (!plans.length) { uninstall(); return; }
   if (!rig) install(early);
   for (const h of held.values()) h.look = true;   // its room may have changed: compared before it is photographed again
@@ -236,13 +234,12 @@ function stepShot() {
 }
 function fail(e) { off = String(e?.message ?? e).slice(0, 300); tee(`[probe] reflections indoors failed, off on this page: ${off}`); plans = []; uninstall(); }
 
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1);
 /** The boxes into the shader, by the order they win. */
 function write(now) {
   let n = 0;
   for (const p of plans) {
     const h = held.get(p.id); if (!h) continue;
-    rig.toBox.array[n].copy(_m.compose(_at.set(...p.center), _q.set(...p.q).normalize(), ONE).invert());
+    rig.toBox.array[n].copy(p.toLocal);
     rig.half.array[n].set(p.size[0] / 2, p.size[1] / 2, p.size[2] / 2, p.blend); rig.look.array[n].set(p.weight * clamp01((now - h.from) / EASE_MS), h.slot, 0, 0); n++;
   }
   rig.count.value = n;
