@@ -715,9 +715,9 @@ const ROUTES: Route[] = [
       const j = (o: unknown, status = 200) => new Response(JSON.stringify(o),
         { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
       const asGuest = url.searchParams.get("guest") === "1";
-      if (asGuest && !worldCaller({ req }, { allowJoinToken: true }).key) {
-        if (JOIN_TOKEN) return j({ error: "this server needs its join key" }, 401);
+      if (asGuest) {
         if (IDENTITY_REQUIRE_LOGIN && IDENTITY_ISSUER_KEY) return j({ error: "this server asks everyone to sign in, so guests can't come in" }, 401);
+        if (JOIN_TOKEN && !worldCaller({ req }, { allowJoinToken: true }).key) return j({ error: "this server needs its join key" }, 401);
       }
       const callerOf = () => asGuest ? { account: null, addr: hashedAddress(req, srv) } : httpCaller(req);
       const caller = callerOf();

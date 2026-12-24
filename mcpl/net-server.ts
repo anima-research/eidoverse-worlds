@@ -1570,6 +1570,7 @@ function rememberRefusal(id: string, key: string, e: any) {
   if (!isPermanentJoinClose(e) || e.closeCode === 4002) return;   // 4002: another session of this identity took over
   const waitMs = Math.min(REFUSED_WAIT_MAX_MS, (refusedBy.get(key)?.waitMs ?? REFUSED_WAIT_MS / 2) * 2), why = String(e.refusal ?? e.message ?? "the world refused the join");
   if (refusedBy.size > 1000) for (const [k, r] of refusedBy) if (r.until + REFUSED_WAIT_MAX_MS < Date.now()) refusedBy.delete(k);
+  if (refusedBy.size > 1000) refusedBy.delete(refusedBy.keys().next().value!);   // a guest can bring a new name each time: the oldest goes
   refusedBy.set(key, { why, waitMs, until: Date.now() + waitMs });
   console.log(`[${ts()}] [mcpl] ${id}: ${why}; answering its next dials here, asking the world again in ${Math.round(waitMs / 1000)}s`);
 }
