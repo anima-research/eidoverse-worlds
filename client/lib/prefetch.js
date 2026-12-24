@@ -3,6 +3,8 @@ import { bus, CONFIG, report } from './base.js';
 import { whenBooted } from './boot.js';
 import { whenCalm } from './render/governor.js';
 import { demandState, listLibrary, ktx2Capable, ktx2KeyReady } from './assets.js';
+import { prefetchSkipReason, shouldSkipPrefetch, prefetchAllowed, gatherPrefetchEnv } from './prefetch-policy.js';
+export { prefetchSkipReason, shouldSkipPrefetch, prefetchAllowed, gatherPrefetchEnv };
 
 const QUIET_MS = 1500;
 const SESSION_CAP = 600e6;
@@ -13,7 +15,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let abortNow = null;
 bus.on('demand', () => abortNow?.());
 
-const stats = { queued: 0, fetched: 0, bytes: 0, skipped: 0, preempted: 0, done: false };
+const stats = { queued: 0, fetched: 0, bytes: 0, skipped: 0, preempted: 0, done: false, skipReason: null };
 globalThis.__ewPrefetch = stats;
 
 async function quietWindow() {
@@ -82,18 +84,37 @@ async function buildQueue() {
 }
 
 export async function startPrefetch() {
-  if (CONFIG.renderer) return;
-  if (CONFIG.params.get('prefetch') === '0') return;
-  if (navigator.connection?.saveData) return;
+  const currentEnv = () => gatherPrefetchEnv({
+    renderer: CONFIG.renderer,
+    param: CONFIG.params.get('prefetch'),
+  });
+  const skip = prefetchSkipReason(currentEnv());
+  if (skip) {
+    stats.skipReason = skip;
+    if (skip !== 'renderer') console.log(`[prefetch] skipped (${skip})`);
+    return;
+  }
   await whenBooted();
   await whenCalm();
   await quietWindow();
+  const lateSkip = prefetchSkipReason(currentEnv());
+  if (lateSkip) {
+    stats.skipReason = lateSkip;
+    console.log(`[prefetch] skipped (${lateSkip})`);
+    return;
+  }
   const queue = await buildQueue().catch((e) => { report('prefetch', e); return []; });
   if (!queue.length) return;
   stats.queued = queue.length;
   const listed = queue.reduce((s, f) => s + f.size, 0);
   console.log(`[prefetch] ${queue.length} assets queued (~${(listed / 1e6).toFixed(0)}MB listed)`);
   while (queue.length) {
+    const midSkip = prefetchSkipReason(currentEnv());
+    if (midSkip) {
+      stats.skipReason = midSkip;
+      console.log(`[prefetch] stopped (${midSkip})`);
+      break;
+    }
     if (stats.bytes >= SESSION_CAP) { console.log('[prefetch] session cap reached'); break; }
     if (stats.fetched % 25 === 0 && (await quotaTight())) { console.log('[prefetch] storage quota tight — stopping'); break; }
     await quietWindow();
