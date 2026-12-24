@@ -1,6 +1,6 @@
 import { currentIncarnation } from "./transport.ts";
 import { voiceServiceState, markVoiceLive } from "./sfu-supervisor.ts";
-import { Sfu } from "./sfu.ts";
+import { Sfu, type VoiceRank } from "./sfu.ts";
 import { admitParticipant, applyConsentUpdate, nextIncarnation, relayIdentity,
   type RelayClaims, type LiveLegState } from "./relay-decision.ts";
 
@@ -37,7 +37,7 @@ export function sfuState(world: string): SfuWorldState {
       standingConsent: new Map(), admitted: new Set(),
     };
     const gate = speechGates.get(world);
-    if (gate) s.sfu.setSpeechGate(gate.gate, gate.posOf);
+    if (gate) s.sfu.setSpeechGate(gate.gate, gate.rankOf);
     worlds.set(world, s);
   }
   return s;
@@ -251,13 +251,13 @@ export function sfuSetPosition(world: string, legId: string, x: number, y: numbe
 /** Attach the world's authoritative SpeechGate (#67) to this world's SFU (lazily applied if SFU opens later). */
 const speechGates = new Map<string, {
   gate: (listenerId: string, speakerId: string) => boolean;
-  posOf: ((id: string) => [number, number, number] | null) | null;
+  rankOf: ((listenerId: string, speakerId: string, updateHysteresis?: boolean) => VoiceRank | null) | null;
 }>();
 export function setSfuSpeechGate(
   world: string,
   gate: ((listenerId: string, speakerId: string) => boolean) | null,
-  posOf: ((id: string) => [number, number, number] | null) | null = null,
+  rankOf: ((listenerId: string, speakerId: string, updateHysteresis?: boolean) => VoiceRank | null) | null = null,
 ) {
-  if (gate) speechGates.set(world, { gate, posOf }); else speechGates.delete(world);
-  worlds.get(world)?.sfu.setSpeechGate(gate, posOf);
+  if (gate) speechGates.set(world, { gate, rankOf }); else speechGates.delete(world);
+  worlds.get(world)?.sfu.setSpeechGate(gate, rankOf);
 }

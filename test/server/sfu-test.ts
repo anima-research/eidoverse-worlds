@@ -524,21 +524,62 @@ check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)
     JSON.stringify({ promoted, displacedOut, extra: crowd.extraNearby("L", now + 10) }));
 
   // Capped speakers stopping / expiring clears extra back to 0
-  check("extraNearby expires to 0 after quiet window", crowd.extraNearby("L", now + 5000) === 0);
+  check("extraNearby expires to 0 after quiet window", crowd.extraNearby("L", now + 2000) === 0);
 
-  // Authoritative posOf fallback (SpeechGate) ranks speakers even without sfu-pos
-  const gated = new Sfu();
-  const g: any = gated;
-  const coords: Record<string, [number, number, number]> = { L: [0, 0, 0] };
-  gated.createLeg("L", 1);
-  for (let i = 1; i <= 12; i++) { gated.createLeg(`p${i}`, 1); coords[`p${i}`] = [i, 0, 0]; }
-  gated.setSpeechGate(() => true, (id) => coords[id] ?? null);
-  const gHeard = Array.from({ length: 12 }, (_, i) => g.withinCap("L", `p${i + 1}`, now));
-  check("posOf fallback enforces nearest-10 cap and counts +2 nearby without sfu-pos",
-    gHeard.slice(0, 10).every(Boolean) && gHeard.slice(10).every((v) => !v) && gated.extraNearby("L", now) === 2,
-    JSON.stringify({ gHeard, extra: gated.extraNearby("L", now) }));
+  // 1. 10 silent open mics near you (RFC 6464 level=127) + 1 speaker farther off (level=20) → hear speaker, extra=0
+  {
+    const AUDIO_LVL = "urn:ietf:params:rtp-hdrext:ssrc-audio-level";
+    const roomS = new Sfu();
+    const rs: any = roomS;
+    const lis = roomS.createLeg("L", 1);
+    roomS.setPosition("L", 0, 0, 0, now);
+    const heardBy: string[] = [];
+    const fakeRtp = { header: {}, payload: Buffer.from([0xf8]) } as any;
+    const addSpk = (id: string, dist: number) => {
+      const leg = roomS.createLeg(id, 1);
+      roomS.setPosition(id, dist, 0, 0, now);
+      roomS.setConsent("L", id, true);
+      const route = lis.outbound.get(id)!;
+      (route.track as any).writeRtp = () => { heardBy.push(id); };
+      return leg;
+    };
+    const silentLegs = Array.from({ length: 10 }, (_, i) => addSpk(`q${i + 1}`, 1 + i * 0.2));
+    const talker = addSpk("farTalker", 15);
+    for (const sl of silentLegs) rs.fanout(sl, fakeRtp, { [AUDIO_LVL]: { v: false, level: 127 } }, now);
+    rs.fanout(talker, fakeRtp, { [AUDIO_LVL]: { v: true, level: 20 } }, now);
+    check("10 silent mics near you + 1 person talking farther off → you hear the speaker and extra=0",
+      heardBy.includes("farTalker") && !heardBy.some((id) => id.startsWith("q")) && roomS.extraNearby("L", now) === 0,
+      JSON.stringify({ heardBy, extra: roomS.extraNearby("L", now) }));
 
-  crowd.closeAll(); gated.closeAll();
+    // Packet WITHOUT RFC 6464 header counts as speech (fail-open)
+    heardBy.length = 0;
+    rs.fanout(silentLegs[0], fakeRtp, undefined, now);
+    check("packet without RFC 6464 header counts as speech (fail-open)", heardBy.includes("q1"), JSON.stringify(heardBy));
+    roomS.closeAll();
+  }
+
+  // 2. Singer on a stage 30 m away (gain=1, effectiveRadius=60) + 10 people chatting beside you (gain=1, effectiveRadius=20) → hear singer
+  {
+    const stageRoom = new Sfu();
+    const sr: any = stageRoom;
+    stageRoom.createLeg("L", 1);
+    const chatters = Array.from({ length: 10 }, (_, i) => `c${i + 1}`);
+    for (const id of [...chatters, "singer"]) stageRoom.createLeg(id, 1);
+    const ranks: Record<string, { audible: boolean; gain: number; effectiveRadius: number; distSq: number }> = {
+      singer: { audible: true, gain: 1, effectiveRadius: 60, distSq: 30 * 30 },
+    };
+    chatters.forEach((id, i) => { ranks[id] = { audible: true, gain: 1, effectiveRadius: 20, distSq: (1 + i * 0.1) ** 2 }; });
+    stageRoom.setSpeechGate(() => true, (_l, sp) => ranks[sp] ?? null);
+    for (const id of chatters) sr.withinCap("L", id, now);
+    const singerAdmitted = sr.withinCap("L", "singer", now);
+    const chatterReclaim = sr.withinCap("L", "c10", now);
+    check("singer on stage 30 m away (higher effectiveRadius) beats 10 chatters beside you",
+      singerAdmitted === true && chatterReclaim === false && stageRoom.extraNearby("L", now) === 1,
+      JSON.stringify({ singerAdmitted, chatterReclaim, extra: stageRoom.extraNearby("L", now) }));
+    stageRoom.closeAll();
+  }
+
+  crowd.closeAll();
 }
 
 room.closeAll(); r2.closeAll(); r3.closeAll();
