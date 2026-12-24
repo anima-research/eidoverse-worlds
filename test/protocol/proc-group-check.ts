@@ -629,10 +629,10 @@ if (win) { // PG40: the real run.ts on a stand-in suite (top of this file) whose
   const launcher = startSuite(suiteScript(IDLE, 200)); await launcher.closed; const bystander = launcher.kid();   // running before either gate, under a dead parent id
   const gate = async (mode: "exit" | "hang") => {
     const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pg40-")), "pid");
-    const c = spawn(process.execPath, [RUN, "procgroup"], { cwd: root, env: { ...process.env, PG40_STANDIN: mode, PG40_OUT: out, PROTOCOL_TIMEOUT_SCALE: "0.04" }, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const c = spawn(process.execPath, [RUN, "proc-group"], { cwd: root, env: { ...process.env, PG40_STANDIN: mode, PG40_OUT: out, PROTOCOL_TIMEOUT_SCALE: "0.04" }, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let said = ""; c.stdout!.on("data", (b) => { said += b.toString(); }); c.stderr!.on("data", (b) => { said += b.toString(); });
     const code = await new Promise((r) => c.on("close", r));
-    const left = Number(fs.existsSync(out) ? fs.readFileSync(out, "utf8") : NaN), line = said.split("\n").find((l) => /^== procgroup /.test(l))?.trim() ?? said.slice(-300);
+    const left = Number(fs.existsSync(out) ? fs.readFileSync(out, "utf8") : NaN), line = said.split("\n").find((l) => /^== proc-group /.test(l))?.trim() ?? said.slice(-300);
     const gone = Number.isFinite(left) && !!(await tryUntil("what the stand-in left is gone once its gate has ended", () => !running(left), { ms: 5000, step: 100 }));
     if (Number.isFinite(left) && !gone) spawnSync("taskkill", ["/PID", String(left), "/F"], { stdio: "ignore" });   // the row has failed; nothing of it outlives the suite
     return { code, left, gone, line, counted: Number(line.match(/killed (\d+) leftover/)?.[1] ?? 0), noJob: /could not create Windows job object/.test(said) };

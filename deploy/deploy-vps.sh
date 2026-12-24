@@ -139,7 +139,7 @@ if changed package.json bun.lock; then
 fi
 # chat bridge (services/chat-bridge) — optional service; deps on manifest change,
 # restarted below only where its unit is installed
-if changed services/chat-bridge/package.json services/chat-bridge/bun.lock; then
+if changed services/chat-bridge/package.json services/chat-bridge/bun.lock || [ ! -d services/chat-bridge/node_modules ]; then
   (cd services/chat-bridge && "$BUN" install)
 fi
 
