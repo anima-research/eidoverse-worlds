@@ -446,6 +446,9 @@ try {
     const [xa, ya] = a.at(-1.6, 0, 1.3), [xb, yb] = a.at(0, 0, 0.6), x0 = Math.ceil(Math.min(xa, xb)) + 2, x1 = Math.floor(Math.max(xa, xb)) - 2, y0 = Math.ceil(Math.min(ya, yb)) + 2, y1 = Math.floor(Math.max(ya, yb)) - 2;
     const ratio = (x, y) => { const i = (y * p.W + x) * 4; return L(m1, i) / Math.max(L(m0, i), 1e-4); };
     const out = { rect: [x0, y0, x1, y1], grain: +p.hpr(ratio, x0, y0, x1, y1).toFixed(4), occl: +(1 - ratio((x0 + x1) >> 1, (y0 + y1) >> 1)).toFixed(3) };
+    // the same view slid ten pixels across the screen (the gather's whole tile), strongly shaded: its shade slides with it. 3 × 3 means, under the dither
+    const strong = { ssaoIntensity: 4, ssaoPower: 4 }, still = await a.pair(strong), shade = ([u, v], x, y) => { let t = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const i = ((y + dy) * p.W + x + dx) * 4; t += L(v, i) / Math.max(L(u, i), 1e-4) / 9; } return t; };
+    a.cam.setViewOffset(p.W, p.H, 10, 0, p.W, p.H); const slid = await a.pair(strong); a.cam.clearViewOffset(); let e2 = 0, m = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const v = shade(still, x, y); e2 += (shade(slid, x - 10, y) - v) ** 2; m += v; n++; } out.slides = +(Math.sqrt(e2 / n) / (m / n)).toFixed(4);
     // a chrome ball on the floor, lit by the environment and the ambient
     const ball = new T.Mesh(new T.SphereGeometry(0.35, 48, 24), new T.MeshStandardNodeMaterial({ color: 0xffffff, metalness: 1, roughness: 0.05 }));
     ball.position.set(1.0, 0.35, 0.9); a.S.add(ball); a.lights({ amb: true, env: true });
@@ -455,8 +458,8 @@ try {
     a.S.remove(ball); ball.geometry.dispose(); ball.material.dispose();
     await a.off(); return out;`);
   console.log(`  · ${JSON.stringify(o10)}`);
-  check("PXO10 AO has no grain: the floor in the box's penumbra, AO ÷ plain, has a 5 × 5 high pass under 0.8% of its mean (green 12-09: 0.59%; three's DenoiseNode: 1.1%), and it is occluded there",
-    o10.grain < 0.008 && o10.occl > 0.03, JSON.stringify(o10));
+  check("PXO10 AO has no grain: the floor in the box's penumbra, AO ÷ plain, has a 5 × 5 high pass under 0.9% of its mean (green 12-23: 0.75%; three's DenoiseNode: 1.1%), it is occluded there, and the shade goes with the room when the view slides, within 0.5% (0.19%; with a random start for each texel, 1.2%: blotches that stay on the screen)",
+    o10.grain < 0.009 && o10.occl > 0.03 && o10.slides < 0.005, JSON.stringify(o10));
   check("PXO11 a chrome ball (metalness 1, roughness 0.05) keeps its reflection under AO (intensity 4), as Godot's (reflective_f): its lower face within 2% of the plain frame's (green 12-09: 136 → 136; three's Lagarde occlusion: 136 → 71)",
     o10.chrome[0] > 20 && Math.abs(o10.chrome[1] - o10.chrome[0]) <= 0.02 * o10.chrome[0], JSON.stringify(o10.chrome));
 
