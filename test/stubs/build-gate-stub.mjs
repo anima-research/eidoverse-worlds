@@ -32,7 +32,7 @@ export const THREE = {
   Group: Obj3,
   Mesh: class extends Obj3 { constructor() { super(); this.geometry = { dispose() {} }; this.material = { dispose() {} }; } },
   Object3D: Obj3,
-  Box3: class { constructor() { this.min = new V3(); this.max = new V3(); this._o = null; } setFromObject(o) { this._o = o; return this; } getSize() { return new V3(); } getCenter(out = new V3()) { return out.copy(this._o?.position ?? new V3()); } isEmpty() { return false; } },
+  Box3: class { constructor() { this.min = new V3(); this.max = new V3(); this._o = null; } setFromObject(o) { this._o = o; return this; } getSize() { return new V3(); } getCenter(out = new V3()) { return out.copy(this._o?.position ?? new V3()); } isEmpty() { return !!this._o?.userData.loading && !this.at; } setFromCenterAndSize(at) { this.at = at.toArray(); return this; } },
   // build.js's selection outline: outline.box.setFromObject(obj) + .visible + .userData
   Box3Helper: class extends Obj3 { constructor(box) { super(); this.box = box ?? { setFromObject() {} }; this.geometry = { dispose() {} }; this.material = { dispose() {} }; } },
   Plane: class { constructor() {} setFromNormalAndCoplanarPoint() { return this; } },
