@@ -27,7 +27,7 @@ import { solveAimChain, solvePositionIK } from "../../shared/body-reach.js";
 import { contactsFromGltf, gltfMeshBox } from "../../shared/contact.js";
 import { qRotate } from "../../shared/rot.js";
 import { suite } from "../gate/suite.ts";
-import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
+import { createTestWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { tryUntil } from "../gate/wait.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { ReachBody } from "../../mcpl/physics.ts";
@@ -325,7 +325,7 @@ function makeGlbFromJson(obj: unknown): Uint8Array {
 // ============================================================ 4. Live Three-Cloud Acceptance Test
 {
   const scratch = mkdtempSync(join(tmpdir(), "eido-3clouds-"));
-  foundWorlds(scratch, ["commons"]);
+  createTestWorlds(scratch, ["commons"]);
   const JOIN = "three-clouds-join-token";
   let srv: Awaited<ReturnType<typeof startServer>> | null = null;
   const agents: WorldAgent[] = [];

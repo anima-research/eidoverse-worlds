@@ -112,7 +112,7 @@ process.exit(1);
   }
   const preload = join(scratch, 'foreign.ts');
   writeFileSync(preload, `process.env.BENCH_NONCE = 'another-child';\n`);
-  { // ownedChild: one squatter-retry test for the single primitive backing startServer, startDoor, scratchSequencer & ownedWorld
+  { // ownedChild: one squatter-retry test for the single primitive backing startServer, startMcpl, scratchSequencer & ownedWorld
     const entry = join(scratch, 'echo-srv.ts');
     writeFileSync(entry, `if (process.env.HANG) await new Promise(() => {});
 Bun.serve({ port: Number(process.env.PORT), hostname: '127.0.0.1', fetch: () => Response.json({ nonce: process.env.NONCE }) });
@@ -161,7 +161,7 @@ Bun.serve({ port: Number(process.env.PORT), hostname: '127.0.0.1', fetch: () => 
     check(`${scenario}: fails with an evidence directory`, code === (scenario === 'nonce' ? 2 : 1) && !!dir && existsSync(dir), code === (scenario === 'nonce' ? 2 : 1) && dir ? '' : out + err);
     if (!dir || !existsSync(dir)) continue;
     try {
-      check(`${scenario}: server output survives cleanup`, readFileSync(join(dir, 'sequencer.log'), 'utf8').includes('sequencer on'));
+      check(`${scenario}: server output survives cleanup`, readFileSync(join(dir, 'sequencer.log'), 'utf8').includes('world server on'));
       check(`${scenario}: relay incarnation stays in the scratch directory`, existsSync(join(dir, 'relay-incarnation')));
       if (scenario === 'nonce') {
         check('readiness refuses a different responder nonce', err.includes("another sequencer's nonce"));

@@ -611,18 +611,18 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   const saved: any[] = [];
   const ctx = { ...ctxOf(ag), rememberActivity: (cfg: any) => saved.push(cfg) };
   const r0 = textOf(await handleTool(ctx, "activity", {}));
-  const r1 = textOf(await handleTool(ctx, "activity", { wake_on_say: true, earmuffs: 4 }));
-  const rBad = await handleTool(ctx, "activity", { wake_on_say: false, earmuffs: -1 });
-  const rOff = textOf(await handleTool(ctx, "activity", { earmuffs: 0 }));
-  ok(ag.wakeOnSay === true && ag.earmuffsRadius === null
-    && r0.includes("Wake-on-say: off") && r0.includes("Earmuffs: off")
-    && r1.includes("Wake-on-say: on") && r1.includes("Earmuffs: 4m")
+  const r1 = textOf(await handleTool(ctx, "activity", { wake_on_say: true, max_hearing_radius: 4 }));
+  const rBad = await handleTool(ctx, "activity", { wake_on_say: false, max_hearing_radius: -1 });
+  const rOff = textOf(await handleTool(ctx, "activity", { earmuffs: 0 }));   // legacy alias still works
+  ok(ag.wakeOnSay === true && ag.maxHearingRadius === null
+    && r0.includes("Wake-on-say: off") && r0.includes("Max hearing radius: off")
+    && r1.includes("Wake-on-say: on") && r1.includes("Max hearing radius: 4m")
     && rBad?.isError === true
-    && rOff.includes("Earmuffs: off")
-    && saved.length === 2 && saved[0]?.wakeOnSay === true && saved[0]?.earmuffs === 4 && saved[1]?.earmuffs === null
-    && wsSent.some((m) => m.type === "earmuffs" && m.radius === 4)
-    && wsSent.some((m) => m.type === "earmuffs" && m.radius === null),
-    "activity {wake_on_say, earmuffs} defaults off, sets/persists/clears both, and refuses invalid earmuffs without mutating",
-    { r0, r1, rBad: textOf(rBad), rOff, saved, wsSent, wakeOnSay: ag.wakeOnSay, earmuffs: ag.earmuffsRadius }); }
+    && rOff.includes("Max hearing radius: off")
+    && saved.length === 2 && saved[0]?.wakeOnSay === true && saved[0]?.maxHearingRadius === 4 && saved[1]?.maxHearingRadius === null
+    && wsSent.some((m) => m.type === "max-hearing-radius" && m.radius === 4)
+    && wsSent.some((m) => m.type === "max-hearing-radius" && m.radius === null),
+    "activity {wake_on_say, max_hearing_radius} (and legacy earmuffs alias) defaults off, sets/persists/clears both, and refuses invalid radius without mutating",
+    { r0, r1, rBad: textOf(rBad), rOff, saved, wsSent, wakeOnSay: ag.wakeOnSay, maxHearingRadius: ag.maxHearingRadius }); }
 
 console.log(`tool-replies-test: ${fails ? `${fails} failed` : "all ok"}`); process.exit(fails ? 1 : 0);

@@ -792,9 +792,9 @@ if (runs()) { for (const bad of [`<img src=x onerror="alert(1)">`, "Ann<b>", "x>
     const g = await sock(srv.port); const j = await g.join("garden", good);
     ok(!!j.snapshot, `NM …and an ordinary name with & ' or an emoji still gets in (${JSON.stringify(good)})`, j.errors);
     g.close(); }
-  const { nameAtDoor } = await import("../../server/display-names.ts");
-  ok(nameAtDoor("Ann<b>", { typed: true }).refused && nameAtDoor("Ann<b>", { typed: false }).name === "Ann\u2039b\u203A", "NM a name the identity service gave (not typed here) gets look-alikes (\u2039 \u203A) instead of its owner being turned away — never deleted, which could empty it or make a reserved name (upstream #224 review)",
-    [nameAtDoor("Ann<b>", { typed: true }), nameAtDoor("Ann<b>", { typed: false })]); }
+  const { checkDisplayName } = await import("../../server/display-names.ts");
+  ok(checkDisplayName("Ann<b>", { typed: true }).refused && checkDisplayName("Ann<b>", { typed: false }).name === "Ann\u2039b\u203A", "NM a name the identity service gave (not typed here) gets look-alikes (\u2039 \u203A) instead of its owner being turned away — never deleted, which could empty it or make a reserved name (upstream #224 review)",
+    [checkDisplayName("Ann<b>", { typed: true }), checkDisplayName("Ann<b>", { typed: false })]); }
 
 // ---- M3: the perf beacon keeps no raw address (security pass 3) ----
 if (runs("M3")) { const r = await fetch(`http://127.0.0.1:${srv.port}/perflog`, { method: "POST", headers: { "x-real-ip": "203.0.113.77" }, body: JSON.stringify({ kind: "load", ms: 1234 }) });

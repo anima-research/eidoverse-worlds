@@ -29,7 +29,7 @@ import { applyResettle, clearRefsTo, lastTouch, opsSaid, planResettle, resettleE
 import { AXES, POSITIVE_AXES } from "../../axes.js";
 import { ratedHoursAt } from "../../forecast.js";
 const guess = (...a) => UP.guess(...a);
-const guessThing = (...a) => UP.guessThing(...a);
+const guessEntity = (...a) => UP.guessEntity(...a);
 
 function changeShape(plan, cause, w) {
   const ops = plan.ops.map((o) => (o.op === "set" && "value" in o && o.salt === undefined ? { ...o, salt: nonce16(w) } : o));
@@ -50,15 +50,15 @@ function changeEntry(w, plan, cause) {
 }
 // a request's own entry records what the asker sent: an id the dispatch swapped (authority.js unseenAsMissing) goes back
 // to the name they gave, so the log reads as it would for a thing that isn't there
-const actEntry = (w, actor, verb, body) => ({ kind: "request", actor, verb, body: UP.unalias ? UP.unalias(body) : body });
-const actOf = (w, actor, verb, args, extra) => actEntry(w, actor, verb, { args: stripDry(args), ...(extra ?? {}) });
+const requestEntry = (w, actor, verb, body) => ({ kind: "request", actor, verb, body: UP.unalias ? UP.unalias(body) : body });
+const requestOf = (w, actor, verb, args, extra) => requestEntry(w, actor, verb, { args: stripDry(args), ...(extra ?? {}) });
 
 const NATIVE_WORLD = ["sky", "terrain", "grass", "water"];
 function dropImportedShadows(ctx, ops, verb) {
   if (ctx.cap || !ops.length) return ops;
-  const add = []; const wc = ctx.st.entities["@world"]?.c;
-  if (wc) for (const k of NATIVE_WORLD) { const imp = `imported:${k}`;
-    if (!(imp in wc) || ops.some((o) => o.id === "@world" && o.comp === imp)) continue;
+  const add = []; const worldComp = ctx.st.entities["@world"]?.c;
+  if (worldComp) for (const k of NATIVE_WORLD) { const imp = `imported:${k}`;
+    if (!(imp in worldComp) || ops.some((o) => o.id === "@world" && o.comp === imp)) continue;
     if (!ops.some((o) => o.id === "@world" && o.comp === k && (o.op === "set" || o.op === "delete"))) continue;
     add.push(delOp("@world", imp)); ctx.notes.push({ id: "@world", component: imp, why: `the imported world's leftover ${k} goes with the world's own ${k}` }); }
   if (verb === "undo") return add.length ? [...ops, ...add] : ops;
@@ -104,7 +104,7 @@ function commit(w, actor, verb, args, build) {
       ...(plan.vacate.length ? { vacates: plan.vacate.map((u) => ({ who: u.who, socket: u.socket })) } : {}),
       ...(settle?.occupants?.length ? { resettles: settle.occupants } : {}), ...(woke.length ? { wakes: woke } : {}), ...(lifted.length ? { lifts: lifted } : {}),
       ...warnOrNot(warnings(plan.after, [...ctx.refs])) }; }
-  const actE = { ...actOf(w, actor, verb, sent, CTX.operator && CTX.operator === actor && !ctx.cap ? { ...(ctx.actExtra ?? {}), operator: true } : ctx.actExtra), ...(ctx.cause !== undefined ? { cause: ctx.cause } : {}) };
+  const actE = { ...requestOf(w, actor, verb, sent, CTX.operator && CTX.operator === actor && !ctx.cap ? { ...(ctx.requestExtra ?? {}), operator: true } : ctx.requestExtra), ...(ctx.cause !== undefined ? { cause: ctx.cause } : {}) };
   const changeE = changeShape(plan, w.entries.length, w);
   const wakes = (ctx.launches ?? []).filter((b) => plan.after.entities[b.id]).map((b) => ({ kind: "physics", actor, cause: w.entries.length, verb: "launch", body: b }));
   const lifts = liftsOf(w, ctx, plan);
@@ -146,11 +146,11 @@ function letGoEdited(w, plan, act, st, after, actor, notes = []) {
     if (typeof to === "string") inboxPush(w.presence, who, { type: "vacated", socket: to, by: actor, why: `${saidTo(w, who)(to)}: ${why}`, ...(at ? { at } : {}) }); }
 }
 function offRefuse(st, id, what) { const k = offChain(st, id); if (k) refuse("disabled", k === id ? `${id} is switched off, so it can't be ${what}` : `${id} hangs under ${k}, which is switched off, so it can't be ${what}`, `an editor switches it back on: delete {id: '${k}', component: 'disabled'}`); }
-function notAThing(st, id, what) { const c = st.entities[id]?.c;
+function refuseSocket(st, id, what) { const c = st.entities[id]?.c;
   if (isSocketC(c)) refuse("not-a-thing", `${id} is a socket on ${c.parent?.to}, so it can't be ${what}`, `use {id: '${id}'} to sit or attach there, or let go of a thing that fits near it to snap it in`); }
-function needThing(ctx, id) {
+function needEntity(ctx, id) {
   const e = ctx.st.entities[id];
-  if (!e) refuse("not-found", `no thing called '${id}'`, "look lists what's here", { didYouMean: guessThing(String(id), ctx.st) });
+  if (!e) refuse("not-found", `no thing called '${id}'`, "look lists what's here", { didYouMean: guessEntity(String(id), ctx.st) });
   const by = id === "@world" ? null : madeBy(ctx.w, id);
   if (by && by !== ctx.actor && !ctx.__owned?.has(id)) { (ctx.__owned ??= new Set()).add(id); ctx.notes.push({ id, madeBy: by, why: `this is ${said(by)}'s; your change is attributed to you and shows in their "changes to my things"` }); }
   return e;
@@ -249,14 +249,14 @@ function buildCreate(ctx, a) {
 const serverWritten = (at) => refuse("server-written", `${at} is written by the server (on a copy of a blueprint, a duplicate or a rebase), not by hand`, "create {from: <blueprint hash or a thing's id>} makes a copy that carries it; update {copy, to} moves a copy to a newer record");
 const handWrite = (ctx, id, comp) => { if (defOf(comp)?.writtenBy === "server" && roleOf(ctx.st, ctx.actor) !== "owner") serverWritten(`${id}.${comp}`); };
 function buildSet(ctx, a) {
-  const e = needThing(ctx, a.id); handWrite(ctx, a.id, a.component);
+  const e = needEntity(ctx, a.id); handWrite(ctx, a.id, a.component);
   if (!isComponent(a.component)) refuse("shape", `'${a.component}' isn't a component name`, "§3.1: [a-z][a-z0-9-]*, optionally <domain>/, @<n> and :<key> (ASCII only)", { didYouMean: guess(String(a.component), Object.keys(COMPONENTS)) });
   const lt = lastTouch(ctx.w, a.id, a.component); const base = a.base === undefined ? undefined : versionSeq(ctx.w, a.base, "base");
   if (base !== undefined && lt && lt.seq > base) refuse("stale", `${a.id}.${a.component} changed since version ${base}: ${said(lt.actor)} set it at ${lt.seq}`, a.merge ? `inspect {id: '${a.id}'} for the current value and its new version, then re-send with that base` : `inspect {id: '${a.id}'} for the current value and version, then decide; or re-send without base and with merge: true to change only your fields`, { version: lt.seq, by: lt.actor });
   if (a.base === undefined && !a.merge && lt && lt.actor !== ctx.actor && a.component in e.c) ctx.notes.push({ id: a.id, component: a.component, overwrote: { by: lt.actor, seq: lt.seq }, why: "you replaced someone else's value without a base version; send base (from inspect) to be refused instead if it changed" });
   let v = a.merge ? merge7396(a.component === "sky" ? withoutDropped("sky", e.c.sky) : e.c[a.component], writtenRoles(a.id, a.component, a.value)) : a.value;
   if (a.component === "parent") {
-    if (v?.to && !ctx.st.entities[v.to]) refuse("not-found", `no thing called '${v.to}'`, "check the id: didYouMean lists the closest, and look shows what's around you", { didYouMean: guessThing(v.to, ctx.st) });
+    if (v?.to && !ctx.st.entities[v.to]) refuse("not-found", `no thing called '${v.to}'`, "check the id: didYouMean lists the closest, and look shows what's around you", { didYouMean: guessEntity(v.to, ctx.st) });
     if (v?.to && (v.to === a.id || ancestors(ctx.st, v.to).includes(a.id))) refuse("loop", `${a.id} can't be inside ${v.to}: that makes a loop`, `choose a parent that isn't ${a.id} or inside it`);
     const wt = worldT(ctx.st, a.id);
     const t = v?.to ? localFrom(ctx.st, v.to, wt) : wt;
@@ -277,7 +277,7 @@ function buildSet(ctx, a) {
 }
 
 function buildDelete(ctx, a) {
-  const e = needThing(ctx, a.id);
+  const e = needEntity(ctx, a.id);
   if (a.id === "@world" && a.component === "physics-engine") return buildEpoch(ctx, null, a);
   if (a.component !== undefined) {
     if (a.component === "parent" && e.c.parent) {
@@ -324,7 +324,7 @@ function buildDelete(ctx, a) {
 
 
 function buildTurn(ctx, a) {
-  const e = needThing(ctx, a.id); const st = ctx.st;
+  const e = needEntity(ctx, a.id); const st = ctx.st;
   const AX = POSITIVE_AXES;
   const ax0 = typeof a.axis === "string" ? AX[a.axis] : Array.isArray(a.axis) && a.axis.length === 3 && a.axis.every((v) => typeof v === "number" && Number.isFinite(v)) ? a.axis : null;
   const len = ax0 ? Math.hypot(...ax0) : 0;
@@ -348,7 +348,7 @@ function buildTurn(ctx, a) {
 }
 
 function buildPlace(ctx, a) {
-  const e = needThing(ctx, a.id);
+  const e = needEntity(ctx, a.id);
   const m = objectGeom(ctx.st, a.id); if (!m) refuse("shape", modelOf(e.c.model) ? `${a.id}'s model hasn't been measured here, so it has no size to place` : `${a.id} has no model or mesh, so it has no size to place`, "set its transform directly");
   if (!a.__made) admit(ctx.w, ctx.st, { actor: ctx.actor }, [setOp(a.id, "transform", COMPONENTS.transform.defaults)]);
   const st = ctx.st, cur = worldT(st, a.id), scale = cur.scale;
@@ -372,9 +372,9 @@ function buildPlace(ctx, a) {
   const relaxed = []; let pos, support;
   const centreOf = (id) => { const b = objectAabb(st, id); if (b) return [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2]; return worldT(st, id)?.pos; };
   const faceYaw = (p) => { if (!a.facing) return yaw; const tgt = Array.isArray(a.facing) ? [a.facing[0], 0, a.facing[1]] : centreOf(a.facing);
-    if (!tgt) refuse("not-found", `can't face '${a.facing}': facing takes a thing's id or an [x, z] point, not a direction word`, "e.g. facing: 'door-1', or facing: [0, -5] to face north-ish (−z)", { didYouMean: guessThing(String(a.facing), st) }); const d = [tgt[0] - p[0], tgt[2] - p[2]]; return Math.atan2(d[0], d[1]) + (a.away ? Math.PI : 0); };
+    if (!tgt) refuse("not-found", `can't face '${a.facing}': facing takes a thing's id or an [x, z] point, not a direction word`, "e.g. facing: 'door-1', or facing: [0, -5] to face north-ish (−z)", { didYouMean: guessEntity(String(a.facing), st) }); const d = [tgt[0] - p[0], tgt[2] - p[2]]; return Math.atan2(d[0], d[1]) + (a.away ? Math.PI : 0); };
   if (a.on) {
-    const surfs = objectSurfaces(st, a.on); if (!st.entities[a.on]) refuse("not-found", `no '${a.on}'`, "check the id: didYouMean lists the closest, and look shows what's around you", { didYouMean: guessThing(a.on, st) });
+    const surfs = objectSurfaces(st, a.on); if (!st.entities[a.on]) refuse("not-found", `no '${a.on}'`, "check the id: didYouMean lists the closest, and look shows what's around you", { didYouMean: guessEntity(a.on, st) });
     if (!surfs.length) refuse("no-surface", `${a.on} has no surface to put things on`, `measure {id: '${a.on}'} shows its surfaces`);
     const s = surfs[a.level ?? surfs.length - 1] ?? refuse("no-surface", surfs.length === 1 ? `${a.on} has one level, 0` : `${a.on} has levels 0–${surfs.length - 1}`,
       `level takes ${surfs.length === 1 ? "0" : `0–${surfs.length - 1}`} (measure {id: '${a.on}'} shows each), or leave it out for the top one`);
@@ -411,14 +411,14 @@ function buildPlace(ctx, a) {
     if (best.d > 0.01) relaxed.push(`moved ${r3(best.d)} m from where you asked to stay clear and fully supported`);
     pos = [best.x, s.y, best.z]; support = a.on; if (a.attach === undefined) a.attach = true;
   } else if (a.hang) {
-    const ft = worldT(st, a.hang), fb = objectAabb(st, a.hang); if (!fb) refuse("not-found", `no solid '${a.hang}'`, "", { didYouMean: guessThing(a.hang, st) });
+    const ft = worldT(st, a.hang), fb = objectAabb(st, a.hang); if (!fb) refuse("not-found", `no solid '${a.hang}'`, "", { didYouMean: guessEntity(a.hang, st) });
     yaw = qYaw(ft.q); const right = qrot(ft.q, [1, 0, 0]); const along = a.along ?? 0; const h = a.height ?? 0.5;
     if (h + m.size[1] * scale[1] > fb.max[1]) refuse("no-room", `${a.id} can't hang ${h} m up from ${a.hang}: its top is at ${r3(fb.max[1])} m`, "use a lower height");
     const fc = centreOf(a.hang); pos = [fc[0] + right[0] * along, h, fc[2] + right[2] * along]; support = a.hang; a.attach = true;
     { const [hx, hz] = half(yaw); const box = { min: [pos[0] - hx, h, pos[2] - hz], max: [pos[0] + hx, h + S[1], pos[2] + hz] };
       if (objectHits(box, st, a.hang, 0.01)) refuse("inside", `hanging there would put ${a.id} inside ${a.hang}'s solid parts`, `${a.hang} isn't something to hang from at that spot; hang from a frame or beam (find {query: 'frame'}), or use along to move clear`); }
   } else if (a.beside) {
-    const nb = objectAabb(st, a.beside); const nt = worldT(st, a.beside); if (!nb) refuse("not-found", `no solid '${a.beside}'`, "", { didYouMean: guessThing(a.beside, st) });
+    const nb = objectAabb(st, a.beside); const nt = worldT(st, a.beside); if (!nb) refuse("not-found", `no solid '${a.beside}'`, "", { didYouMean: guessEntity(a.beside, st) });
     yaw = qYaw(nt.q); const right = qrot(nt.q, [1, 0, 0]), fwd = qrot(nt.q, [0, 0, 1]); const dir = a.side === "left" ? -1 : 1;
     const nm = objectGeom(st, a.beside);
     const nh = nm.size[0] * nt.scale[0] / 2, mh = m.size[0] * scale[0] / 2, gap = a.gap ?? 0.005;
@@ -432,7 +432,7 @@ function buildPlace(ctx, a) {
     pos = p; support = supportBelow(st, p[0], p[2], p[1] + 0.01, fam).id; if (a.attach === undefined) a.attach = true;
     const sb = supportBelow(st, p[0], p[2], p[1] + 0.01, fam); if (Math.abs(sb.y - p[1]) > 0.02) refuse("unsupported", `there's nothing to stand on ${a.side ?? "right"} of ${a.beside}`, "try the other side, or 'on' with an offset");
   } else if (a.against) {
-    const b = objectAabb(st, a.against); if (!b) refuse("not-found", `no solid '${a.against}'`, "look lists what's here", { didYouMean: guessThing(a.against, st) });
+    const b = objectAabb(st, a.against); if (!b) refuse("not-found", `no solid '${a.against}'`, "look lists what's here", { didYouMean: guessEntity(a.against, st) });
     const thinX = b.max[0] - b.min[0] < b.max[2] - b.min[2];
     const c = [(b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2];
     const side = a.side ?? (thinX ? Math.sign(cur.pos[0] - c[0]) || 1 : Math.sign(cur.pos[2] - c[1]) || 1);
@@ -501,4 +501,4 @@ function buildPlace(ctx, a) {
   ctx.refs.add(a.id);
   return ops;
 }
-export { actEntry, actOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needThing, notAThing, offRefuse, outsideWorld, resolve, serverWritten };
+export { requestEntry, requestOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needEntity, refuseSocket, offRefuse, outsideWorld, resolve, serverWritten };

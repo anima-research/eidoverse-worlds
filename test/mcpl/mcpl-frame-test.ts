@@ -14,19 +14,19 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, startServer, startDoor } from "../harness/harness.ts";
+import { createTestWorlds, startServer, startMcpl } from "../harness/harness.ts";
 import { until, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-door-frame-"));
-foundWorlds(worldsDir, ["commons"]);
+createTestWorlds(worldsDir, ["commons"]);
 const tokensPath = join(worldsDir, "tokens.json");
 await Bun.write(tokensPath, JSON.stringify({ "doorframe-labtok": { id: "claude", name: "Claude", world: "commons" } }));
 
 const S = suite("door-frame"), { check } = S;
 
 let startedWorld: Awaited<ReturnType<typeof startServer>> | null = null;
-let door: Awaited<ReturnType<typeof startDoor>> | null = null;
+let door: Awaited<ReturnType<typeof startMcpl>> | null = null;
 let MPORT = 0, NONCE = "";
 const doorLog = () => { try { return door ? readFileSync(door.errPath, "utf8") : ""; } catch { return ""; } };
 
@@ -73,7 +73,7 @@ try {
     ...process.env, WORLDS_DIR: worldsDir, OPT_DIR: join(worldsDir, "opt"), SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath,
   }, worldsDir, { from: 21000, ms: 30_000, tag: "world" });
   if (startedWorld.dead) throw new Error(`world server failed to start (exit ${startedWorld.proc.exitCode}); logs at ${startedWorld.logPath}`);
-  door = await startDoor({
+  door = await startMcpl({
     ...process.env, WORLD_URL: `ws://127.0.0.1:${startedWorld.port}/ws`,
     MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
   }, worldsDir, { from: 23000, ms: 30_000, tag: "door" });

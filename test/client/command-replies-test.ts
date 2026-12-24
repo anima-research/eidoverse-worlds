@@ -20,7 +20,7 @@ const labels = new Map<string, string>();
 const modules: any = {
   'base.js': { CONFIG: { name: 'me' }, bus: { on: noop, emit: noop }, report: noop },
   'render/capture.js': { captureFrame: noop },
-  'world.js': { entities: new Map(), avatarMounts: mounts, bagOf: (id: string) => (labels.has(id) ? { label: labels.get(id) } : null), roleOf: noop, worldHasOwner: () => true },
+  'world.js': { entities: new Map(), avatarMounts: mounts, componentMapOf: (id: string) => (labels.has(id) ? { label: labels.get(id) } : null), roleOf: noop, worldHasOwner: () => true },
   'net.js': { net: { myId: 'me' }, identityOf: () => null, replica: { st: { entities: {} }, active: true }, replicaActive: () => true,
     sendRequest: async () => ({ ok: true }), sendMod: noop, sendPuppet: noop, sendWorldFork: noop, sendWorldFound: noop, sendWorldReset: noop,
     requestDebug: () => debugAnswer(), sendAnim: noop, sendDrag: noop },
@@ -67,13 +67,13 @@ debugAnswer = async () => ({ events: [{ ts: 0, kind: 'deny', verb: 'spawn' }] })
 said = await run('debug', '5');
 check('(control) /debug with one event prints it', said.length === 1 && /\[deny\] verb=spawn/.test(said[0]), JSON.stringify(said));
 
-// #285: the door opens on ?door (main.js firstRun), not on clearing ew-name, which only turns the name into a guest's
+// #285: the join screen opens on ?join (or legacy ?door, main.js firstRun), not on clearing ew-name, which only turns the name into a guest's
 said = await run('rename');
-check("/rename's hint says ?door re-opens the front door, a Discord-verified name being Discord's, and never to clear ew-name",
-  said.length === 1 && /\?door/.test(said[0]) && /front door/.test(said[0]) && /Discord/.test(said[0]) && !/ew-name/.test(said[0]) && !/authority/.test(said[0]), JSON.stringify(said));
+check("/rename's hint says ?join re-opens the join screen, a Discord-verified name being Discord's, and never to clear ew-name",
+  said.length === 1 && /\?join/.test(said[0]) && /join screen/.test(said[0]) && /Discord/.test(said[0]) && !/ew-name/.test(said[0]) && !/authority/.test(said[0]), JSON.stringify(said));
 const nameHelp = COMMANDS.find((c: any) => c.name === 'name')?.help ?? '';
-check("/name's help says the name is chosen at the front door by ?door (not 'the authority'), a Discord-verified one being Discord's",
-  /front door/.test(nameHelp) && /\?door/.test(nameHelp) && !/authority/.test(nameHelp) && /Discord/.test(nameHelp), nameHelp);
+check("/name's help says the name is chosen on the join screen by ?join (not 'the authority'), a Discord-verified one being Discord's",
+  /join screen/.test(nameHelp) && /\?join/.test(nameHelp) && !/authority/.test(nameHelp) && /Discord/.test(nameHelp), nameHelp);
 
 
 // /unstuck and /respawn: which answer of controller.js unstickMe / respawnAsked the reply tells apart. Not stuck and nothing

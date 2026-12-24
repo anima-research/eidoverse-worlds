@@ -42,12 +42,12 @@ const shotDir = (() => { const i = process.argv.indexOf('--shots'); return i > 0
 if (shotDir) mkdirSync(shotDir, { recursive: true });
 
 // the page joins emenu (joining never founds it) as its owner, so it builds: the wrench pin is live
-const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' }, worlds: ['emenu'], owner: 'emenudesk' });
+const world = await ownedWorld({ env: { SKIP_OPT_SWEEP: '1', TRUST_NAMES: '1' }, worlds: ['main-menu'], owner: 'emenudesk' });
 const { browser, close } = await launchBrowser();
 
 const settle = async (pg) => {
   await pg.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone') && !!globalThis.EW?.me?.(), null, { timeout: 120000 });
-  await until('the rail and the ∃ menu are built', () => pg.evaluate(() => !!document.querySelector('#dock button[data-toggles]') && !!document.getElementById('emenu')), { ms: 15000 });
+  await until('the rail and the ∃ menu are built', () => pg.evaluate(() => !!document.querySelector('#dock button[data-toggles]') && !!document.getElementById('main-menu')), { ms: 15000 });
   await pg.evaluate(() => document.getElementById('toasts')?.replaceChildren());
 };
 const shot = async (pg, file) => { if (shotDir) await pg.screenshot({ path: `${shotDir}/${file}` }); };
@@ -55,27 +55,27 @@ const box = (pg, sel) => pg.evaluate((s) => { const e = document.querySelector(s
   const cs = getComputedStyle(e); if (!r.width || cs.display === 'none' || e.hidden) return null;
   return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; }, sel);
 const state = (pg) => pg.evaluate(() => ({
-  menu: !document.getElementById('emenu').hidden,
-  sub: !document.getElementById('emenu-sub').hidden,
+  menu: !document.getElementById('main-menu').hidden,
+  sub: !document.getElementById('main-menu-sub').hidden,
   arranging: document.body.classList.contains('arranging'),
-  pins: Object.fromEntries([...document.querySelectorAll('#emenu-sub .mpin[data-pin]')].map((p) => [p.dataset.pin, p.disabled ? 'dead' : p.classList.contains('on')])),
+  pins: Object.fromEntries([...document.querySelectorAll('#main-menu-sub .mpin[data-pin]')].map((p) => [p.dataset.pin, p.disabled ? 'dead' : p.classList.contains('on')])),
   rail: Object.fromEntries([...document.querySelectorAll('#dock button[data-toggles]')].map((b) => [b.dataset.toggles, !b.hidden])),
-  lantern: !document.getElementById('lantern')?.hidden,
+  lantern: !document.getElementById('command-bar')?.hidden,
   glyphs: Object.fromEntries(['mic', 'ear'].map((k) => [k, getComputedStyle(document.getElementById(`${k}btn`)).display !== 'none'])),
-  pill: !document.getElementById('lantern-pill').classList.contains('unpinned'),
-  ls: { dock: JSON.parse(localStorage.getItem('ew-dock-pins') ?? 'null'), lantern: localStorage.getItem('ew-lantern-pinned'),
+  pill: !document.getElementById('command-bar-pill').classList.contains('unpinned'),
+  ls: { dock: JSON.parse(localStorage.getItem('ew-dock-pins') ?? 'null'), lantern: localStorage.getItem('ew-command-bar-pinned'),
     mic: localStorage.getItem('ew-mic-pinned'), ear: localStorage.getItem('ew-ear-pinned') },
 }));
 // what the stored choice says for one pin
-const stored = (s, id) => id === 'lantern' ? s.ls.lantern !== '0' : id.startsWith('glyph:') ? s.ls[id.slice(6)] !== '0' : (s.ls.dock ?? []).includes(id);
+const stored = (s, id) => id === 'command-bar' ? s.ls.lantern !== '0' : id.startsWith('glyph:') ? s.ls[id.slice(6)] !== '0' : (s.ls.dock ?? []).includes(id);
 // what the HUD shows for one pin (the rail button, the floating glyph, the resting line)
-const shown = (s, id) => id === 'lantern' ? s.pill : id.startsWith('glyph:') ? s.glyphs[id.slice(6)] : s.rail[id];
-const openMenu = async (pg) => { if (!(await state(pg)).menu) { await pg.click('#hud'); await until('the ∃ menu opens', async () => (await state(pg)).menu, { ms: 3000 }); } };
+const shown = (s, id) => id === 'command-bar' ? s.pill : id.startsWith('glyph:') ? s.glyphs[id.slice(6)] : s.rail[id];
+const openMenu = async (pg) => { if (!(await state(pg)).menu) { await pg.click('#menu-button'); await until('the ∃ menu opens', async () => (await state(pg)).menu, { ms: 3000 }); } };
 // hover opens it; a click opens it too (never shuts it) — the probe hovers, and clicks only if the hover did not take,
 // saying so (a hover that never opens is worth seeing)
 const openPanels = async (pg) => {
   await openMenu(pg);
-  const b = await box(pg, '#emenu .mrow[data-item="panels"]');
+  const b = await box(pg, '#main-menu .mrow[data-item="panels"]');
   await pg.mouse.move(b.cx - 4, b.cy); await pg.mouse.move(b.cx, b.cy);
   const hovered = !!(await tryUntil('Panels ▸ opens on hover', async () => (await state(pg)).sub, { ms: 1500 }));
   if (!hovered) { console.log('  · Panels ▸: the hover did not open it; clicking'); await pg.mouse.click(b.cx, b.cy); await until('Panels ▸ opens on a click', async () => (await state(pg)).sub, { ms: 3000 }); }
@@ -84,7 +84,7 @@ const openPanels = async (pg) => {
 // a pin pressed, and the state once that pin's highlight has moved off `was`
 const press = async (pg, id) => {
   const was = (await state(pg)).pins[id];
-  await pg.click(`#emenu-sub .mpin[data-pin="${id}"]`);
+  await pg.click(`#main-menu-sub .mpin[data-pin="${id}"]`);
   return (await tryUntil(`the ${id} pin turns`, async () => { const s = await state(pg); return s.pins[id] !== was ? s : null; }, { ms: 3000 })) ?? (await state(pg));
 };
 // the mouse leaves the menu: main-menu.js closes it AWAY_MS (450 ms) later, so the wait is on the menu going
@@ -97,39 +97,39 @@ try {
   const errs = [];
   pg.on('pageerror', (e) => errs.push(e.message));
   pg.on('dialog', (d) => d.dismiss().catch(() => {}));
-  await pg.goto(`${world.origin}/?world=emenu&name=emenudesk&key=${world.key}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await pg.goto(`${world.origin}/?world=main-menu&name=emenudesk&key=${world.key}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await settle(pg);
   await pg.mouse.move(900, 420);
   await shot(pg, '01-closed-1280x720.png');
 
-  // THE TOP LEVEL, hanging beside the opening button (#hud), ~4px off the rail's right edge
-  await pg.click('#hud');
+  // THE TOP LEVEL, hanging beside the opening button (#menu-button), ~4px off the rail's right edge
+  await pg.click('#menu-button');
   await until('the ∃ menu opens', async () => (await state(pg)).menu, { ms: 3000 });
-  const dock = await box(pg, '#dock'), hud = await box(pg, '#hud'), m = await box(pg, '#emenu'), mic = await box(pg, '#micbtn');
+  const dock = await box(pg, '#dock'), hud = await box(pg, '#menu-button'), m = await box(pg, '#main-menu'), mic = await box(pg, '#micbtn');
   const want = dock && hud && m && { l: Math.round(Math.max(4, Math.min(1280 - m.w - 4, dock.r + 4))), t: Math.round(Math.max(4, Math.min(720 - m.h - 4, hud.t))) };
   check('∃ opens the menu beside the opening button: 4px off the rail edge, tops aligned', want && Math.abs(m.l - want.l) <= 1 && Math.abs(m.t - want.t) <= 1, JSON.stringify({ dock, hud, m, want }));
   check('…over the mic/ear glyphs, and on top of them', mic && m.l < mic.r && m.r > mic.l && m.t < mic.b && m.b > mic.t
-    && await pg.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#emenu'), [mic.cx, mic.cy]), JSON.stringify({ m, mic }));
+    && await pg.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#main-menu'), [mic.cx, mic.cy]), JSON.stringify({ m, mic }));
   check('…and opening it is not HUD layout mode', !(await state(pg)).arranging);
-  const items = await pg.evaluate(() => [...document.getElementById('emenu').children].map((c) => c.dataset.item ?? (c.className === 'msep' ? '|' : '?')).join(' '));
+  const items = await pg.evaluate(() => [...document.getElementById('main-menu').children].map((c) => c.dataset.item ?? (c.className === 'msep' ? '|' : '?')).join(' '));
   check('top level: save load | panels lite | unstuck respawn | login help keys about', items === 'save load | panels lite | unstuck respawn | login help keys about', items);
   await shot(pg, '02-open-1280x720.png');
 
   // PANELS ▸
   const hovered = await openPanels(pg);
-  const sub = await box(pg, '#emenu-sub'), prow = await box(pg, '#emenu .mrow[data-item="panels"]'), m2 = await box(pg, '#emenu');
+  const sub = await box(pg, '#main-menu-sub'), prow = await box(pg, '#main-menu .mrow[data-item="panels"]'), m2 = await box(pg, '#main-menu');
   check('hovering Panels opens its flyout beside the menu, level with its row, inside the viewport',
     hovered === true && sub && Math.abs(sub.l - (m2.r + 2)) <= 1 && Math.abs(sub.t - (prow.t - 6)) <= 1 && sub.b <= 720 && sub.r <= 1280, JSON.stringify({ sub, prow, m2 }));
   await shot(pg, '03-panels-1280x720.png');
   const s0 = await state(pg);
   const live = Object.keys(s0.pins).filter((id) => s0.pins[id] !== 'dead');
-  check('the flyout lists live pins for the voice glyphs, the lantern, every window and the owner\'s wrench', ['glyph:mic', 'glyph:ear', 'lantern', 'chat', 'world', 'search', 'settings', 'edit'].every((id) => live.includes(id)), JSON.stringify(s0.pins));
+  check('the flyout lists live pins for the voice glyphs, the command bar, every window and the owner\'s wrench', ['glyph:mic', 'glyph:ear', 'command-bar', 'chat', 'world', 'search', 'settings', 'edit'].every((id) => live.includes(id)), JSON.stringify(s0.pins));
 
-  // PINS under a real mouse: a glyph, the lantern, a window, each turned and turned back with the menu and the flyout
+  // PINS under a real mouse: a glyph, the command bar, a window, each turned and turned back with the menu and the flyout
   // open throughout; the highlight, the stored choice and the HUD (a closed window's rail button, the floating glyph,
   // the resting line: each shows iff pinned, so every window is closed first) agree at every step
   await pg.evaluate(async () => { const F = await import('/lib/ui/windows.js'); for (const f of F.allFrames()) f.hide(); });
-  for (const id of ['glyph:mic', 'lantern', 'world', 'edit']) {
+  for (const id of ['glyph:mic', 'command-bar', 'world', 'edit']) {
     const start = (await state(pg)).pins[id], seen = [];
     for (let i = 0; i < 2; i++) { const st = await press(pg, id); seen.push(`${st.pins[id]}/${stored(st, id)}/${shown(st, id)}/${st.menu && st.sub ? 'open' : 'CLOSED'}`); }
     const wantSeen = [!start, start].map((v) => `${v}/${v}/${v}/open`);
@@ -150,7 +150,7 @@ try {
   // HUD LAYOUT MODE (chat back on screen, so the shot shows a frame wearing its arrange chrome)
   await pg.evaluate(async () => (await import('/lib/ui/windows.js')).getFrame('chat')?.show());
   await openPanels(pg);
-  await pg.click('#emenu-sub .mrow[data-layout]');
+  await pg.click('#main-menu-sub .mrow[data-layout]');
   let s = await tryUntil('layout mode turns on', async () => { const st = await state(pg); return st.arranging ? st : null; }, { ms: 3000 }) ?? await state(pg);
   check('Panels ▸ HUD layout mode turns arranging on, and the menu stays', s.arranging && s.menu && s.sub, JSON.stringify(s));
   await away(pg);
@@ -173,15 +173,15 @@ try {
 
   // HELP, ABOUT
   await openMenu(pg);
-  await pg.click('#emenu .mrow[data-item="help"]');
+  await pg.click('#main-menu .mrow[data-item="help"]');
   check('Help opens the help sheet and the menu goes', !!(await tryUntil('the help sheet opens', async () => (await pg.evaluate(() => document.getElementById('help').classList.contains('open'))) && !(await state(pg)).menu, { ms: 3000 })));
   await pg.keyboard.press('Escape');
   await tryUntil('the help sheet closes', () => pg.evaluate(() => !document.getElementById('help').classList.contains('open')), { ms: 3000 });
   await openMenu(pg);
-  { const b = await box(pg, '#emenu .mrow[data-item="about"]'); await pg.mouse.move(b.cx, b.cy); }
+  { const b = await box(pg, '#main-menu .mrow[data-item="about"]'); await pg.mouse.move(b.cx, b.cy); }
   const sha = await pg.evaluate(async () => String((await (await fetch('/version')).json()).sha).slice(0, 7));
-  const about = await tryUntil('About ▸ shows the build', async () => { const t = await pg.evaluate(() => document.getElementById('emenu-sub').textContent); return t.includes(`build ${sha}`) ? t : null; }, { ms: 5000 })
-    ?? await pg.evaluate(() => document.getElementById('emenu-sub').textContent);
+  const about = await tryUntil('About ▸ shows the build', async () => { const t = await pg.evaluate(() => document.getElementById('main-menu-sub').textContent); return t.includes(`build ${sha}`) ? t : null; }, { ms: 5000 })
+    ?? await pg.evaluate(() => document.getElementById('main-menu-sub').textContent);
   check('About ▸ shows the build /version reports', about.includes(`build ${sha}`), JSON.stringify({ sha, about }));
   await shot(pg, '05-about-1280x720.png');
   await away(pg);

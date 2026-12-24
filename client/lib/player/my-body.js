@@ -55,8 +55,8 @@ export function getMyAvatarPath() { return myAvatarPath ?? want; }
 export function getMyAvatarName() { return myAvatarName; }
 export function announceWorn(name, path) { if (name) bus.emit('avatar-worn', { name, path: path ?? null }); }
 
-/** The door (and the bad-key re-door) hands a choice here. `remember` is the
- *  first-run door's cache write; the bad-key path never persisted, and still
+/** The join screen (and the bad-key re-prompt) hands a choice here. `remember` is the
+ *  join screen's cache write; the bad-key path never persisted, and still
  *  doesn't. */
 export function chooseAvatar(path, name, { remember = false } = {}) {
   myAvatarPath = path; myAvatarName = name; setMyAvatarPath(path);

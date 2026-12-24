@@ -2,7 +2,7 @@
   "name": "client",
   "private": true,
   "license": "AGPL-3.0-only",
-  "description": "The browser client: static files the sequencer serves (entry: index.html, main.js).",
+  "description": "The browser client: static files the world server serves (entry: index.html, main.js).",
   "dependencies": {
     "@mintplex-labs/piper-tts-web": "1.0.4",
     "@pixiv/three-vrm": "^3.5.2",

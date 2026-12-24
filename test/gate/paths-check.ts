@@ -30,8 +30,6 @@ const ALLOW: [where: string, paths: string[] | null, why: string][] = [
   ["test/protocol/build-check.ts", ["client/lib/newscript.js"], "its fallback imports the planner by its pre-reorg name, for an older tree"],
   ["test/protocol/drive-check.ts", ["tools/protocol/import-v1/translate-v1.js"], "the translator's home in an older --tree"],
   ["docs/operator/RUNNING-A-SERVER.md", ["tools/protocol/run.ts", "/lib/capture.js", "tools/captionbot/captionbot.spool.jsonl", "client/voices"], "its crossing note names the pre-reorg paths a first deploy across the move has to deal with"],
-  ["shared/old-format.js", ["docs/TRANSLATING-OLD-WORLDS.md"], "the URL server/routes.ts serves that doc at"],
-  ["test/protocol/upgrade-check.ts", ["docs/TRANSLATING-OLD-WORLDS.md"], "the URL server/routes.ts serves that doc at"],
   ["test/client/named-pose-test.ts", ["defs/animations/idle.json"], "a file in the scratch asset library it builds"],
   ["test/mcpl/body-state-test.ts", ["defs/animations/idle.json", "defs/animations/sitting_normal_chair.json"], "files in the scratch asset library it builds"],
   ["test/protocol/describe-particles-check.ts", ["tools/protocol/import-v1/translate-v1.js", "client/lib/particlefx.js", "client/lib/emitters.js"], "their pre-reorg homes, for an older --tree"],

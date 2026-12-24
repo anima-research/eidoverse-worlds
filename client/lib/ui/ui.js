@@ -14,8 +14,8 @@ export function setLoadingItems(fn) { loadingItems = fn; }
 
 const $ = (id) => document.getElementById(id);
 export const el = {
-  hud: $('hud'), loading: $('loading'), toasts: $('toasts'), hint: $('hintbar'),
-  door: $('door'), help: $('help'), dock: $('dock'), touch: $('touch'),
+  menuButton: $('menu-button'), loading: $('loading'), toasts: $('toasts'), hint: $('hintbar'),
+  join: $('join-screen'), help: $('help'), dock: $('dock'), touch: $('touch'),
 };
 
 const liveToasts = new Map();
@@ -93,7 +93,7 @@ bus.on('loading', () => {
   ).join('\n');
 });
 
-export function setHud(parts) { el.hud.innerHTML = parts; }
+export function setHud(parts) { el.menuButton.innerHTML = parts; }
 
 const claims = new Map();
 let hovering = false;
@@ -109,7 +109,7 @@ export function claimStatus(id, { priority = 3, content = null, node = null, ton
 }
 export function releaseStatus(id) { const c = claims.get(id); if (!c) return; if (c.timer) clearTimeout(c.timer); claims.delete(id); showStatus(); }
 export const statusShown = () => winner()?.id ?? null;
-const pillYield = (on) => document.getElementById('lantern-pill')?.classList.toggle('yield', on);
+const pillYield = (on) => document.getElementById('command-bar-pill')?.classList.toggle('yield', on);
 function addCopy(h) {
   const b = document.createElement('button'); b.type = 'button'; b.className = 'hint-copy'; b.title = 'copy this message'; b.textContent = '⧉';
   b.onclick = (e) => { e.stopPropagation(); const t = [...h.childNodes].filter((n) => n !== b).map((n) => n.textContent).join('').trim();
@@ -237,8 +237,8 @@ document.addEventListener('mouseover', (e) => {
       y = Math.round(r.top + r.height / 2 - th / 2);
       x = Math.round(edge === 'left' ? r.right + 10 : r.left - tw - 10);
     }
-    if (host.closest?.('#emenu, #emenu-sub')) {
-      const menus = ['#emenu', '#emenu-sub'].map((q) => document.querySelector(q)).filter((m) => m && !m.hidden && getComputedStyle(m).display !== 'none')   /* not offsetParent: it is null for any fixed element */.map((m) => m.getBoundingClientRect());
+    if (host.closest?.('#main-menu, #main-menu-sub')) {
+      const menus = ['#main-menu', '#main-menu-sub'].map((q) => document.querySelector(q)).filter((m) => m && !m.hidden && getComputedStyle(m).display !== 'none')   /* not offsetParent: it is null for any fixed element */.map((m) => m.getBoundingClientRect());
       const right = Math.max(...menus.map((m) => m.right)), left = Math.min(...menus.map((m) => m.left));
       y = Math.round(Math.max(4, Math.min(r.top + r.height / 2 - th / 2, innerHeight - th - 4)));
       x = right + 10 + tw <= innerWidth - 4 ? Math.round(right + 10) : Math.round(left - tw - 10);
@@ -252,7 +252,7 @@ document.addEventListener('mouseout', (e) => {
 }, true);
 document.addEventListener('mousedown', tipHide, true);
 
-// paintHud rewrites #hud.title at 1Hz; while we hold the borrow, route the
+// paintHud rewrites #menu-button.title at 1Hz; while we hold the borrow, route the
 // refresh into the stash instead of re-arming the native tooltip mid-hover.
 new MutationObserver(() => {
   if (tipHost && !document.body.contains(tipHost)) return tipHide();
@@ -409,10 +409,10 @@ export const isOverlayOpen = () => document.querySelector('.scrim.open') !== nul
 document.addEventListener('keydown', (e) => {   // on document: before the window's cancel fallback (controller.js)
   if (e.key !== 'Escape') return;
   const open = document.querySelector('.scrim.open');
-  if (open && open.id !== 'door') { e.preventDefault(); closeOverlay(open); }
+  if (open && open.id !== 'join-screen') { e.preventDefault(); closeOverlay(open); }
 });
-for (const s of [el.door, el.help]) {
-  s.addEventListener('click', (e) => { if (e.target === s && s.id !== 'door') closeOverlay(s); });
+for (const s of [el.join, el.help]) {
+  s.addEventListener('click', (e) => { if (e.target === s && s.id !== 'join-screen') closeOverlay(s); });
 }
 
 /** Every window back where it started, and the lantern's resting line too (it is not a frame, but it moves in

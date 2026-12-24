@@ -1,6 +1,6 @@
 import { THREE } from '../core.js';
 import { orthonormalTurn } from '../parts.js';
-import { entities, bagOf } from '../world.js';
+import { entities, componentMapOf } from '../world.js';
 import { sendDrag } from '../net.js';
 import { reindexCollider } from '../colliders.js';
 import * as Sel from './selection.js';
@@ -10,7 +10,7 @@ import { inspectSchema, fieldAt } from '../../../shared/edit-schema.js';
 import { clickPick } from '../../../shared/protocol/objects.js';
 import { CLAIM_MS, SAMPLE_MS } from '../../../shared/live-edit.js';
 
-const pivotOf = (id) => { const p = bagOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : [0, 0, 0]; };
+const pivotOf = (id) => { const p = componentMapOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : [0, 0, 0]; };
 
 /** The ids `id` rides in the world's log, nearest first: its record's parent, that one's parent, and so on (a carrier with
  *  no record yet ends the chain after it; a loop ends it too). */

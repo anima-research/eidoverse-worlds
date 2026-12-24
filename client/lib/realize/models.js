@@ -10,7 +10,7 @@ import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider 
 import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight } from '../render/light-rig.js';
 import { makeLightGizmo, shapeLightGizmo, dropLightGizmo } from '../render/light-gizmo.js';
 import { lightOf, colliderOf, isMeshBag } from '../../../shared/components.js';
-import { entities, bagOf, drawnBagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
+import { entities, componentMapOf, drawnBagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
 import { restChainMatrix } from '../parts.js';
 import { compKeys } from '../../../shared/protocol/view.js';
 import { encName } from '../../../shared/protocol/names.js';
@@ -559,7 +559,7 @@ function emitCompBag(id) {
 /** comp {type:'hidden', data:true} = not drawn, still there (the collider, the mounts, the log all stand). */
 export function applyHidden(id) {
   const obj = entities.get(id);
-  if (obj) obj.visible = bagOf(id)?.hidden !== true && !isMineHidden(id) && !isolatedOut(id);
+  if (obj) obj.visible = componentMapOf(id)?.hidden !== true && !isMineHidden(id) && !isolatedOut(id);
   else if (standIns.has(id)) placeStandIn(id);
 }
 bus.on('myview', ({ id }) => applyHidden(id));
@@ -656,7 +656,7 @@ function placeStandIn(cid) {
   const g = standIns.get(cid); if (!g) return;
   const w = worldPose(state.st.entities, cid); if (!w) return;
   g.position.set(...w.pos); g.quaternion.set(...w.q); applyScale(g, w.scale ?? 1);
-  g.visible = bagOf(cid)?.hidden !== true && !isMineHidden(cid) && !isolatedOut(cid);
+  g.visible = componentMapOf(cid)?.hidden !== true && !isMineHidden(cid) && !isolatedOut(cid);
 }
 function pruneStandIn(cid) {
   const g = standIns.get(cid);

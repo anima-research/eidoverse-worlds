@@ -2,7 +2,7 @@ import * as THREE_ from 'three';
 export const THREE = THREE_;
 export const entities = new Map();
 export const bags = new Map();
-export const bagOf = (id) => bags.get(id) ?? null;
+export const componentMapOf = (id) => bags.get(id) ?? null;
 export const drags = [];
 export const sendDrag = (...a) => { drags.push(a); };
 export const reindexed = [];

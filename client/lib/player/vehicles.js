@@ -1,5 +1,5 @@
 import { bus, CONFIG } from '../base.js';
-import { entities, bagOf } from '../world.js';
+import { entities, componentMapOf } from '../world.js';
 import { avatarMounts } from './mounts.js';
 import { sendDrive } from '../net.js';
 import { readActions } from './input.js';
@@ -11,15 +11,15 @@ let vel = [0, 0, 0], lastSent = 0, level = 0, driving = null, local = null;
 
 /** The hull my seat drives (its id), or null: my mount is a helm (station.input {move: 'drive'}) on a thing with drive. */
 export function helmHull() {
-  const m = avatarMounts.get(CONFIG.name), c = m ? bagOf(m.to) : null;
+  const m = avatarMounts.get(CONFIG.name), c = m ? componentMapOf(m.to) : null;
   const host = c && isHelmC(c) ? c.parent?.to : null;
-  return host && driveOf(bagOf(host)) ? host : null;
+  return host && driveOf(componentMapOf(host)) ? host : null;
 }
 const _act = {};
 
 /** One frame at the helm: W/S thrust (or set the throttle), A/D steer, Space/C rise and sink (Space leaves a helm whose leaveBy lets a jump). */
 export function updateHelm(dt) {
-  const id = helmHull(), o = id ? entities.get(id) : null, spec = id ? driveOf(bagOf(id)) : null;
+  const id = helmHull(), o = id ? entities.get(id) : null, spec = id ? driveOf(componentMapOf(id)) : null;
   if (!o || !spec) { leaveHelm(); return false; }
   if (driving !== id) { driving = id; vel = [0, 0, 0]; level = 0; lastSent = 0; local = { pos: o.position.toArray(), q: o.quaternion.toArray() }; }
   const act = readActions(_act), push = -act.axisZ;

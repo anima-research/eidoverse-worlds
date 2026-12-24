@@ -18,7 +18,7 @@ import { scriptCeiling, scriptDefaults, scriptMemo } from "./scripts.js";
 import { CAPACITY, CAPACITY_CEILING } from "./capacity.js";
 import { SAY_MAX, admit, rateCheck, spokenOf } from "./gate.js";
 import { rigOf } from "../../default-lighting.js";
-import { actOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, commit } from "./writes.js";
+import { requestOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, commit } from "./writes.js";
 
 const FOUNDING_VERBS = {
   "create-world"(w, actor, a) {
@@ -58,7 +58,7 @@ const FOUNDING_VERBS = {
       ...(a.from?.seq !== undefined ? { parent: { world: a.from.world, seq: a.from.seq, head: a.from.head } } : {}),
       ...(requires.length ? { requires: [...requires] } : {}), ...(w.provenance?.() ? { provenance: w.provenance() } : {}) } });
     const plan = admit(w, w.state(), { actor, cap: { kind: "founding", ids: ops.map((o) => o.id), comps: ops.map((o) => o.comp) } }, ops);
-    changeEntry(w, plan, w.append(actOf(w, actor, "create-world", a)));
+    changeEntry(w, plan, w.append(requestOf(w, actor, "create-world", a)));
     return { ok: true, world: w.name, you: "owner", ...(a.ownerKey ? {} : { governance: "tier 0 is empty: this server's operator key is the world's top governance key (PROTOCOL §13). Founding with ownerKey (your own ed25519 key) puts you there instead; tier 0 can't be filled later" }) };
   },
 };

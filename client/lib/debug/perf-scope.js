@@ -629,7 +629,7 @@ export async function perfReceipt({ secs = RECEIPT_SECS } = {}) {
   const info = renderer.info;
   const receipt = {
     kind: 'perfscope-receipt', v: 2, at: new Date().toISOString(),
-    // origin + path only: the query carries the door key (?key=, base.js CONFIG.token)
+    // origin + path only: the query carries the join token (?key=, base.js CONFIG.token)
     page: location.origin + location.pathname,
     environment: environment(), quality: await quality(), frames,
     measured: { calls: info?.render?.calls, triangles: info?.render?.triangles,

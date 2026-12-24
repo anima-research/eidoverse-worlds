@@ -1,6 +1,6 @@
 import { THREE, scene } from '/lib/core.js';
 import { remotes } from '/lib/player/remotes.js';
-import { entities, bagOf, avatarMounts, socketWorldPos, mountTransform, seatSocket } from '/lib/world.js';
+import { entities, componentMapOf, avatarMounts, socketWorldPos, mountTransform, seatSocket } from '/lib/world.js';
 import { makeAvatar } from '/lib/avatar/avatar.js';
 import { seatClaim, SEAT_METHOD, MIN_PATCH_VERTS, MAX_PATCH_SPREAD_Y, nameFromAvatarPath, SEAT_CLIP_FILE } from '/shared/seat-core.js';
 import { vrmaShaLoaded } from '/lib/assets.js';
@@ -27,7 +27,7 @@ export function measureSeat(occupantId, { localAvatar = null } = {}) {
   const claim = seatClaim([seatPos.x, seatPos.y, seatPos.z], [_q.x, _q.y, _q.z, _q.w]);
   const seat = { world: seatPos.toArray().map((n) => +n.toFixed(4)) };
   seat.parentYaw = +claim.parentYaw.toFixed(4);
-  const t = bagOf(m.to)?.transform;
+  const t = componentMapOf(m.to)?.transform;
   seat.socketLocal = sock ? { pos: t?.pos ?? null, q: t?.q ?? null, name: ss.name, pose: ss.station?.anim ?? 'sitchair',
     part: sock.part ?? null, anchor: ss.station?.anchor ?? 'root' } : null;
   seat.mountOverrides = { offset: m.offset ?? null, yaw: m.yaw ?? null };

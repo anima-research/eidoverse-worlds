@@ -14,7 +14,7 @@
 //
 // Env:
 //   WORLD_URL      ws(s)://host/ws          (default ws://127.0.0.1:8940/ws)
-//   WORLD_TOKEN    door key                  (if the sequencer has one; JOIN_TOKEN accepted too, #41)
+//   WORLD_TOKEN    join token                (if the world server has one; JOIN_TOKEN accepted too, #41)
 //   WORLD_NAME     world to watch            (default commons)
 //   SPEAKERS       comma list of display names (the stream's `names`, not identity ids) to voice, or "*" for everyone who says
 //   VOICES_FILE    display name→voiceId map  (default voices.json beside this file)

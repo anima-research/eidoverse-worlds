@@ -215,7 +215,7 @@ function flipEar() {
 }
 
 function ensure() {
-  const hud = document.querySelector('#hud');
+  const hud = document.querySelector('#menu-button');
   if (!hud || (document.contains(micBtn) && document.contains(earBtn) && document.contains(xrBtn))) return;
   micBtn = document.createElement('span');
   micBtn.id = 'micbtn'; micBtn.style.cssText = 'cursor:pointer;display:inline-block;line-height:0;position:fixed;z-index:45;';
@@ -236,7 +236,7 @@ function ensure() {
 // ResizeObserver on the hud's box; the slow interval only catches what no observer sees (font swaps, zoom)
 let _hudRO = null, _hudSeen = null;
 function placeMic() {
-  const hud = document.querySelector('#hud');
+  const hud = document.querySelector('#menu-button');
   if (!hud || !micBtn) return;
   const r = hud.getBoundingClientRect();
   const edge = document.getElementById('dock')?.dataset.edge || 'left';

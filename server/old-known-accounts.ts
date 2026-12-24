@@ -6,7 +6,7 @@ const ACCOUNTISH = /^(human|agent|aid1|local|service):/;
 export type Known = { subs: string[]; from: string[] };
 
 /** name (any case) → what main recorded for it. `self`: the world being translated (its own log is read by the mapper). */
-export function mainKnowledge(worldsDir: string, { self }: { self?: string } = {}) {
+export function oldAccountsByName(worldsDir: string, { self }: { self?: string } = {}) {
   const by = new Map<string, Map<string, Set<string>>>();
   const note = (name: unknown, sub: unknown, from: string) => {
     if (typeof name !== "string" || !name || typeof sub !== "string" || !ACCOUNTISH.test(sub) || ACCOUNTISH.test(name)) return;

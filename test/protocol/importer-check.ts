@@ -60,7 +60,7 @@ const { custodyAt } = await import("../../server/custody.ts");
 const { custodyFileIn } = await import("../../server/key-files.ts");
 const { isMinted, directoryFor } = await import("../../server/directory.ts");
 const { bindIdentity } = await import("../../tools/operator/operator-bind.ts");
-const { HN_ISS } = await import("../../server/auth.ts");
+const { IDENTITY_ISSUER } = await import("../../server/auth.ts");
 const { emptyState: v1Empty, foldEntry: v1Fold } = await import("../../tools/import-v1/fold.js");
 const FEAT = await import("../../shared/protocol/features.js");
 
@@ -181,7 +181,7 @@ row("IM-I5", () => {
   const w = oldWorld([BASIC[0], { actor: "world", verb: "grant", args: { id: "Moth", role: "builder", sub: "agent:moth@home.test" } },
     { actor: "Moth", verb: "spawn", args: { id: "m", lib: "m.glb", pos: [0, 0, 0] } }]);
   const r = W1.translateV1World(w.src, w.dest); const subs = Object.values<any>(r.planned).flatMap((e) => e.subs);
-  ok(r.identities === 1 && JSON.stringify(subs) === JSON.stringify([`aid1:${HN_ISS}:agent:moth@home.test`]),
+  ok(r.identities === 1 && JSON.stringify(subs) === JSON.stringify([`aid1:${IDENTITY_ISSUER}:agent:moth@home.test`]),
     "IM-I5 a v1 agent's home-node sub is filed as the account a live join from this host's home node wears (aid1:<iss>:<sub>)", subs);
 });
 

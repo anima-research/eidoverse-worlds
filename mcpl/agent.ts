@@ -10,7 +10,7 @@ import type { ChatCache } from "./chat-cache.ts";
 
 import { type ActResult, type Entity, type Pose, bodyStructure, done, refused, isDown, RAGDOLL_ROOT_DROP, WORLD_READ_MS, isSocketRec } from "./agent-result.ts";
 export { voiceNote } from "./agent-senses.ts";
-import { clampEarmuffs, stepSpeechNotice } from "../shared/speech.js";
+import { clampMaxHearingRadius, stepSpeechNotice } from "../shared/speech.js";
 import { AgentSenses } from "./agent-senses.ts";
 export { GLIDE_ARRIVE_M } from "./agent-flight.ts";
 import { AgentFlight, type FlightEnd } from "./agent-flight.ts";
@@ -66,7 +66,7 @@ import { colliderFor } from "../shared/body-scale.js";
 import { recordComponents } from "../shared/protocol/view.js";
 import { modelWord } from "../shared/eido.js";
 import { drawnModel, MEMBERSHIP, rootOf } from "../shared/protocol/objects.js";
-import { handleOf, resolveThing } from "../shared/entity-ref.js";
+import { handleOf, resolveEntity } from "../shared/entity-ref.js";
 import { oldFormatWords } from "../shared/old-format.js";
 import { DEFAULT_BODY } from "../shared/avatar-defs.js";
 (globalThis as any).THREE = Object.assign({}, THREE_W, TSL);
@@ -240,7 +240,7 @@ export class WorldAgent {
   thingRef(raw: string): { id: string } | { refusal: string } | { none: true } {
     const q = String(raw ?? "").trim();
     if (!q || q.startsWith("$") || q.startsWith("@") || q.startsWith("sha256:") || /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/.test(q)) return q ? { id: q } : { none: true };
-    const r = resolveThing(q, [...this.entities.values()] as any[]);
+    const r = resolveEntity(q, [...this.entities.values()] as any[]);
     if ("id" in r) return { id: r.id };
     if ("ambiguous" in r) {
       const c = r.ambiguous.slice(0, 8).map((t: any) => this.thingLine(t.id));
@@ -413,11 +413,11 @@ export class WorldAgent {
   activityRadiusM = ACTIVITY_RADIUS_M;
   /** Whether facing/talk-at wakes this agent without an explicit mention (published as `talkAt: false` on pose when off). */
   talkAt = true;
-  /** Opt-in: wake on every heard `say` (humans or agents) within hearing/earmuffs range. Off by default. */
+  /** Opt-in: wake on every heard `say` (humans or agents) within hearing range. Off by default. */
   wakeOnSay = false;
   worldInfo: Record<string, unknown> = {};
   speechState: any = null;
-  earmuffsRadius: number | null = null;
+  maxHearingRadius: number | null = null;
   private lastPrivateZone: { id: string; label: string; notice?: string } | null = null;
   briefing: ReturnType<typeof resolveBriefing> = null;
   private resolveRelative: boolean;
@@ -745,8 +745,8 @@ export class WorldAgent {
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
             this.joined = true; this.redial.reset();
             this.speechState = null;
-            if (this.earmuffsRadius != null && this.ws?.readyState === 1) {
-              this.ws.send(JSON.stringify({ type: "earmuffs", radius: this.earmuffsRadius }));
+            if (this.maxHearingRadius != null && this.ws?.readyState === 1) {
+              this.ws.send(JSON.stringify({ type: "max-hearing-radius", radius: this.maxHearingRadius }));
             }
             if (this.hostStalled && this.ws?.readyState === 1) {
               this.ws.send(JSON.stringify({ type: "host-stalled", stalled: true }));
@@ -1731,7 +1731,7 @@ export class WorldAgent {
       }
     } catch (e) {
       if (this.avatar === avatar && this.bodyBonesFor !== avatar) this.bodyBonesFailedFor = avatar;
-      console.warn(`[door] couldn't read the bones of ${avatar}: ${(e as Error).message.replace(/^the world server answered /, "")}`);
+      console.warn(`[mcpl] couldn't read the bones of ${avatar}: ${(e as Error).message.replace(/^the world server answered /, "")}`);
     }
     return this.bodyBoneNames;
   }
@@ -2429,7 +2429,7 @@ export class WorldAgent {
 
   private notJoined(): Error {
     return new Error(this.closed
-      ? "this body's connection to the world has ended for good (the world removed or refused it, or the door closed it), so nothing was sent, and calling again won't change that"
+      ? "this body's connection to the world has ended for good (the world removed or refused it, or the server closed it), so nothing was sent, and calling again won't change that"
       : "this body is reconnecting to the world, so nothing was sent; it rejoins on its own once the world answers, so try again shortly");
   }
 
@@ -2510,7 +2510,7 @@ export class WorldAgent {
     const t = String(frame?.type ?? "");
     if (t !== "sfu-answer" && t !== "sfu-ice" && t !== "sfu-want-negotiate"
         && t !== "sfu-pos" && t !== "voice-consent") {
-      console.warn(`[door] refusing to forward non-media frame "${t}"`);
+      console.warn(`[mcpl] refusing to forward non-media frame "${t}"`);
       return;
     }
     this.ws.send(JSON.stringify(frame));
@@ -2751,12 +2751,12 @@ export class WorldAgent {
     return this.wakeOnSay;
   }
   private notePose(...a: Parameters<AgentSenses["notePose"]>) { return this.senses.notePose(...a); }
-  setEarmuffs(radius: number | null) {
-    this.earmuffsRadius = clampEarmuffs(radius);
+  setMaxHearingRadius(radius: number | null) {
+    this.maxHearingRadius = clampMaxHearingRadius(radius);
     if (this.joined && this.ws?.readyState === 1) {
-      this.ws.send(JSON.stringify({ type: "earmuffs", radius: this.earmuffsRadius }));
+      this.ws.send(JSON.stringify({ type: "max-hearing-radius", radius: this.maxHearingRadius }));
     }
-    return this.earmuffsRadius;
+    return this.maxHearingRadius;
   }
   private hearSay(...a: Parameters<AgentSenses["hearSay"]>) { return this.senses.hearSay(...a); }
   checkSky(...a: Parameters<AgentSenses["checkSky"]>) { return this.senses.checkSky(...a); }

@@ -29,7 +29,7 @@ Object.assign(process.env, { WORLDS_DIR: W, BACKUPS_DIR: B, OPT_DIR: OPT, SERVER
   BUN_OPTIONS: `--preload ${path.join(ENGINE, "test", "protocol", "one-shot-sim.ts").replaceAll("\\", "/")}` });   // the children's, never this process's (a backslash there is an escape)
 const { lookup } = await import("../../server/world-index.ts");
 const { UPGRADE_MESSAGES } = await import("../../server/upgrade.ts");
-const { hnSessions } = await import("../../server/auth.ts");
+const { identitySessions } = await import("../../server/auth.ts");
 const { runOneShot, FORCED } = await import("../../server/one-shot.ts");
 
 const T0 = 1790000000000;
@@ -77,7 +77,7 @@ let opN = 0;
 const ask = async (type: string, msg: any, mode: string, tag: string) => {
   const replies: any[] = [], account = OPS[opN++];
   const sid = opN.toString(16).padStart(64, "0");
-  hnSessions.set(sid, { sub: account, exp: Date.now() + 3600_000, name: `Op${opN}`, scopes: ["worlds:join"] });
+  identitySessions.set(sid, { sub: account, exp: Date.now() + 3600_000, name: `Op${opN}`, scopes: ["worlds:join"] });
   const ctx = { c: { sid }, ws: { send: (d: string) => replies.push(JSON.parse(d)) } };
   sim(mode, tag); const n = logged.length, t0 = performance.now();
   UPGRADE_MESSAGES[type](ctx as any, { id: 1, ...msg });

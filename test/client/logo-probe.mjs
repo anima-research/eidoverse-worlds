@@ -97,7 +97,7 @@ try {
     const pg = await ctx.newPage();
     await pg.goto(`${world.origin}/?world=logo&name=logo&key=${world.key}&lite=0`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await pg.evaluate(() => { globalThis.__ewEngineUp = true; });
-    const hud = await pg.evaluate(() => { const s = document.querySelector('#hud svg');
+    const hud = await pg.evaluate(() => { const s = document.querySelector('#menu-button svg');
       return s && { vb: s.getAttribute('viewBox'), w: s.getAttribute('width'), ds: [...s.querySelectorAll('path')].map((p) => p.getAttribute('d')), ids: s.querySelectorAll('[id]').length }; });
     check('∃ button: the hand-set 24 px master (viewBox 0 0 24 24, its three outlines, no ids)',
       hud && hud.vb === '0 0 24 24' && hud.w === '24' && JSON.stringify(hud.ds) === JSON.stringify(HUD24) && hud.ids === 0, JSON.stringify(hud));
@@ -111,7 +111,7 @@ try {
       // the button as the page styles it, beside both favicons at 1× and 2× (dark tab strip, light tab strip)
       await pg.evaluate((list) => {
         document.getElementById('splash').style.display = 'none';
-        const h = document.getElementById('hud'); Object.assign(h.style, { position: 'fixed', left: '16px', top: '16px' });
+        const h = document.getElementById('menu-button'); Object.assign(h.style, { position: 'fixed', left: '16px', top: '16px' });
         const d = document.createElement('div');
         Object.assign(d.style, { position: 'fixed', left: '80px', top: '12px', display: 'flex', gap: '10px', alignItems: 'center', zIndex: 1e6 });
         // each strip shows the variant its colour scheme would pick (the icon's own @media, resolved by hand here:

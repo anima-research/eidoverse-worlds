@@ -9,7 +9,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { freePort, startDoor } from "../harness/harness.ts";
+import { freePort, startMcpl } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, pause } from "../gate/wait.ts";
 import { generateKeyPairSync, createPublicKey, sign as cryptoSign } from "node:crypto";
@@ -44,7 +44,7 @@ const releaseAll = () => { hold = false; const open = waiting.every((h) => !h.re
 // the door's probe timeout, far past any hold here: the held answer is the one admit() acts on, never the timeout fallback
 const PROBE_MS = 60_000;
 let stub: ReturnType<typeof Bun.serve> | null = null;
-let startedDoor: Awaited<ReturnType<typeof startDoor>> | null = null;
+let startedDoor: Awaited<ReturnType<typeof startMcpl>> | null = null;
 let MPORT = 0;
 
 type Dial = { ws: WebSocket; answer: Promise<{ ok: boolean; err: string }>; closed: boolean };
@@ -79,7 +79,7 @@ try {
     if (shouldHold) await new Promise<void>((release) => waiting.push({ token, world, at, req, release }));
     return Response.json(accessReply(world));
   } });
-  startedDoor = await startDoor({
+  startedDoor = await startMcpl({
     ...process.env, WORLD_URL: `ws://127.0.0.1:${stub.port}/ws`, MCPL_TOKENS: tokensPath,
     MCPL_STATE: join(root, "state.json"), MCPL_INSTANCE_NONCE: `ar${process.pid}`, MCPL_ACCESS_PROBE_MS: String(PROBE_MS),
     MCPL_WAIT_FLOOR_MS: "400",

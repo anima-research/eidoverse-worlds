@@ -48,7 +48,7 @@ const onTop = (pg, m, sel) => pg.evaluate(([m, sel]) => {
   const o = document.querySelector(sel)?.getBoundingClientRect(); if (!o || !o.width) return true;
   const l = Math.max(m.l, o.left), r = Math.min(m.r, o.right), t = Math.max(m.t, o.top), b = Math.min(m.b, o.bottom);
   if (l >= r || t >= b) return true;
-  return !!document.elementFromPoint((l + r) / 2, (t + b) / 2)?.closest('#emenu, #emenu-sub');
+  return !!document.elementFromPoint((l + r) / 2, (t + b) / 2)?.closest('#main-menu, #main-menu-sub');
 }, [m, sel]);
 // a button by its words, clicked with the mouse (cdp-pw's selectors are querySelector's: no playwright :has-text)
 const clickText = async (pg, sel, text) => {
@@ -69,7 +69,7 @@ const clash = (pg) => pg.evaluate(() => {
   if (s.left < 0 || s.right > innerWidth || s.top < 0 || s.bottom > innerHeight) out.push('off-screen');
   return out;
 });
-const menuBox = (pg) => pg.evaluate(() => { const m = document.getElementById('emenu'); const r = m.getBoundingClientRect(); const tab = m.querySelector(':scope > .fr-head')?.offsetHeight ?? 0;
+const menuBox = (pg) => pg.evaluate(() => { const m = document.getElementById('main-menu'); const r = m.getBoundingClientRect(); const tab = m.querySelector(':scope > .fr-head')?.offsetHeight ?? 0;
   return { l: r.left, r: r.right, t: r.top - tab, b: r.bottom, hidden: m.hidden }; });
 const popOpen = (pg) => tryUntil('the chip popover opens', async () => { const p = await popState(pg); return p && !p.hidden ? p : null; }, { ms: 3000 });
 const popShut = (pg) => tryUntil('the chip popover folds', async () => (await popState(pg))?.hidden === true, { ms: 3000 });
@@ -107,7 +107,7 @@ try {
   const pop = await popState(pg), stopOpen = !!pop && !pop.hidden && !!(await chip(pg, 'gpu-stop')) && /^Graphics lost again/.test(pop.text);
   await lost('…every chip\'s text folded away until asked', pop?.hidden === true, JSON.stringify({ pop }), async () => (pop === null || stopOpen) && await gone());
   await lost('the graphics-reset chip is RED and shows the count gpulost recorded (×2)', gpu && gpu.level === 'err' && gpu.label === 'graphics reset ×2', JSON.stringify({ up, gpu }), async () => gpu === null && await gone());
-  const hud = await box(pg, '#hud'), strip = await box(pg, '#hudstatus'), ear = await box(pg, '#earbtn'), mic = await box(pg, '#micbtn');
+  const hud = await box(pg, '#menu-button'), strip = await box(pg, '#hudstatus'), ear = await box(pg, '#earbtn'), mic = await box(pg, '#micbtn');
   await lost('the strip sits on the ∃’s row: its first line’s centre is the ∃’s', hud && strip && gpu && Math.abs((gpu.t + gpu.b) / 2 - (hud.t + hud.b) / 2) <= 1.5, JSON.stringify({ hud, strip, gpu }), async () => gpu === null && await gone());
   await lost('…past the mic/ear glyphs', strip && strip.l >= Math.max(ear?.r ?? 0, mic?.r ?? 0), JSON.stringify({ strip, ear, mic }), async () => !strip && await gone());
   const cl0 = await clash(pg);   // no strip at all is n/a only when the page lost its device (no chip to lay out); any clash is red
@@ -160,14 +160,14 @@ try {
   const shownBefore = await framesOpen();
   await pg.mouse.click(900, 300); await pg.keyboard.press('Tab');
   await until('Tab puts the panels away', async () => (await framesOpen()) < shownBefore, { ms: 3000 });
-  await pg.click('#hud');
+  await pg.click('#menu-button');
   const menu = await until('the ∃ menu opens', async () => { const m = await menuBox(pg); return m.hidden ? null : m; }, { ms: 3000 });
   console.log('  · menu', JSON.stringify(menu));
   // the ∃ menu is a dropdown that opens OVER the ∃'s row (owner, 10-01: "over the mic/headphones/vr visor icons"): where
   // it meets the chips it is the thing on top
   const stripM = await box(pg, '#hudstatus');   // no strip: nothing to be on top of, so not a pass (n/a once the device is gone)
   await lost('the ∃ menu opens over the chips — on top wherever they meet', !!stripM && await onTop(pg, menu, '#hudstatus'), JSON.stringify({ menu, strip: stripM }), async () => !stripM && await gone());
-  await pg.click('#hud');
+  await pg.click('#menu-button');
   await until('the ∃ menu closes', async () => (await menuBox(pg)).hidden, { ms: 3000 });
   await pg.keyboard.press('Tab');   // the panels come back
   await until('Tab brings the panels back', async () => (await framesOpen()) === shownBefore, { ms: 3000 });

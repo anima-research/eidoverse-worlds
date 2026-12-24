@@ -471,7 +471,7 @@ try {
   check("a contact point the rig can't place says why it can't",
     armless.contacts?.forearm_l?.reason === "this rig can't place it: it lacks the point's bone, or its bones don't form a body frame to place it in", JSON.stringify(armless.contacts?.forearm_l));
   check("a door whose skeleton solver didn't load says it can read no body, and who can help",
-    noSolver.error === "probe's joints and contacts weren't read: this door couldn't load its skeleton solver, so it can evaluate no body, and calling again won't change that; if you need joints and contacts, ask whoever runs this door", noSolver.error);
+    noSolver.error === "probe's joints and contacts weren't read: this server couldn't load its skeleton solver, so it can evaluate no body, and calling again won't change that; if you need joints and contacts, ask whoever runs this server", noSolver.error);
   let turning = seen("turning", "body.vrm", standing());
   // read() takes its first observation before its first await, and its skeleton loads after this line runs
   const turned = new BodyStateReader(worldBase).read("turning", "contacts", undefined, (id: string) => id === "turning" ? turning : null);
@@ -624,7 +624,7 @@ try {
   const inFrame = await ask("a", "all", scene(reacher("a", { rightHand: { t: { p: [0, 1, 0.3], space: "b" } } }, { self: true }),
     seen("b", "body.vrm", standing(), { receivedAt: Date.now() - 10_000 })));
   check("a point in a stale body's frame says it has no current reading",
-    inFrame.reachEvaluation?.rightHand?.why === "b's body has no current reading on this door, so a point in their frame can't be placed now", JSON.stringify(inFrame.reachEvaluation));
+    inFrame.reachEvaluation?.rightHand?.why === "b's body has no current reading on this server, so a point in their frame can't be placed now", JSON.stringify(inFrame.reachEvaluation));
   const inUnreadFrame = await ask("a", "all", scene(reacher("a", { rightHand: { t: { p: [0, 1, 0.3], space: "b" } } }, { self: true }),
     seen("b", "body.vrm", standing({ pose: "kneel" }))));
   check("...but a point in the frame of one whose reading can't be read gives that reason, with no wait",
@@ -691,16 +691,16 @@ try {
   check("a target reach can't use says nothing was reached, and shows both forms",
     /^reach couldn't use that target, so nothing was reached: pass \{who, point\}/.test(unusable), unusable);
   const own = (await hand.reach("rightHand", { who: "hand", point: "head_top" })).text;
-  check("a reach this door can't check says whose body couldn't be set up: your own",
-    own === "right hand reaching toward your head_top — streamed, but unverified: your body couldn't be set up on this door (its model, or the door's skeleton solver, didn't load), so it can't check this reach", own);
+  check("a reach this server can't check says whose body couldn't be set up: your own",
+    own === "right hand reaching toward your head_top — streamed, but unverified: your body couldn't be set up on this server (its model, or the server's skeleton solver, didn't load), so it can't check this reach", own);
   const towardPoint = (await hand.reach("leftHand", { p: [0, 1, 0.3] })).text;
   check("...as the reacher, toward a point",
-    /— streamed, but unverified: your body couldn't be set up on this door \(its model, or the door's skeleton solver, didn't load\), so it can't check this reach$/.test(towardPoint), towardPoint);
+    /— streamed, but unverified: your body couldn't be set up on this server \(its model, or the server's skeleton solver, didn't load\), so it can't check this reach$/.test(towardPoint), towardPoint);
   hand.people.set("bo", { id: "bo", avatar: "bo.vrm", pose: standing({ p: [0, 0, 0.5] }) });
   hand.reaching.reachBodies.set("bo.vrm", null);
   const theirs = (await hand.reach("leftHand", { who: "bo", point: "shoulder_l" })).text;
   check("...or someone else's",
-    theirs === "left hand reaching toward bo's shoulder_l — streamed, but unverified: bo's body couldn't be set up on this door (its model, or the door's skeleton solver, didn't load), so it can't check this reach", theirs);
+    theirs === "left hand reaching toward bo's shoulder_l — streamed, but unverified: bo's body couldn't be set up on this server (its model, or the server's skeleton solver, didn't load), so it can't check this reach", theirs);
   const looped = { t: { who: "bo", point: "hand_l" } };
   hand.joined = true;
   hand.reaching.reachReading = { reaches: { rightHand: looped }, reachEvaluation: { rightHand: { ok: false, why: "cyclic-reach", reached: false } } };

@@ -168,7 +168,7 @@ async function ask(sid: string | null, type: string, body: any, ms = 60_000) {
 }
 const attic = oldWorld("attic"); const atticBefore = tree(attic);
 { const v = await joinOld(VIS, "attic"), a = await joinOld(null, "attic"), o = await joinOld(OP, "attic");
-  const want = (r: any, op: boolean) => r.closed?.code === 4005 && r.err?.refused?.code === "old-format" && r.err.refused.doc === "docs/TRANSLATING-OLD-WORLDS.md" && r.err.refused.upgrade === "operator-or-owner" && r.err.refused.operator === op && r.err.refused.may === op && r.err.refused.owner === undefined && typeof r.err.error === "string" && r.err.error.length > 10;
+  const want = (r: any, op: boolean) => r.closed?.code === 4005 && r.err?.refused?.code === "old-format" && r.err.refused.doc === "docs/operator/TRANSLATING-OLD-WORLDS.md" && r.err.refused.upgrade === "operator-or-owner" && r.err.refused.operator === op && r.err.refused.may === op && r.err.refused.owner === undefined && typeof r.err.error === "string" && r.err.error.length > 10;
   const nv = await joinOld(VIS, "no-such-attic"), na = await joinOld(null, "no-such-attic");
   const gone = (r: any, n: any) => r.closed?.code === 4005 && r.closed.reason === "world-unavailable" && r.err?.code === "world-unavailable" && !r.err.refused
     && JSON.stringify({ ...r.err, error: r.err.error.replace("attic", "W") }) === JSON.stringify({ ...n.err, error: n.err.error.replace("no-such-attic", "W") }) && n.closed?.code === 4005;

@@ -95,7 +95,7 @@ const ROWS: Row[] = [
     owner: ["server/caller.ts"], scope: [...walk("server"), ...walk("mcpl")],
     forbidden: [
       /\b(?:c|client|sock)\??\.auth\b/,
-      /^\s*auth\??\s*:\s*HnSession\b/,
+      /^\s*auth\??\s*:\s*IdentitySession\b/,
       /\bdata\??\.session\b/,
       /\bconst\s*\{[^}]*\bsession\b[^}]*\}\s*=\s*data\b/,
       /\.headers\.get\(\s*['"`]authorization['"`]\s*\)/i,

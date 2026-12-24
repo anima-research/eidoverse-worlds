@@ -10,7 +10,7 @@ import { rolesOf, roleDef } from "./protocol/roles.js";
 export const SPEECH_DEFAULTS = Object.freeze({ proximity: false, near: 3, radius: 20 });
 export const NEW_WORLD_SPEECH = Object.freeze({ proximity: true, near: 3, radius: 20 });
 export const SPEECH_HYSTERESIS = 1.10;
-export const EARMUFFS_MIN_M = 0.5;
+export const MAX_HEARING_RADIUS_MIN_M = 0.5;
 export const SPEECH_MAX_RADIUS = 200;
 
 const fin = Number.isFinite;
@@ -26,12 +26,12 @@ export function speechConfigOf(st) {
   return { proximity: raw.proximity === true, near, radius };
 }
 
-/** Clamp a listener's optional earmuffs radius (m), or null when off. */
-export function clampEarmuffs(radius) {
+/** Clamp a listener's optional max hearing radius (m), or null when off. */
+export function clampMaxHearingRadius(radius) {
   if (radius == null) return null;
   const n = Number(radius);
   if (!fin(n) || n <= 0) return null;
-  return Math.max(EARMUFFS_MIN_M, Math.min(SPEECH_MAX_RADIUS, n));
+  return Math.max(MAX_HEARING_RADIUS_MIN_M, Math.min(SPEECH_MAX_RADIUS, n));
 }
 
 const BUILTIN_PLURAL = { owner: "owners", moderator: "moderators", builder: "builders", basic: "basic members" };
@@ -128,12 +128,12 @@ export function stepSpeechNotice(prev, msg, worldKey = null) {
  * Evaluate audibility & perceived loudness (0..1) from speakerPos to listenerPos.
  * - `mode`: "text" (say/caption) or "voice" (SFU/WebAudio).
  * - `wasInRange`: applies SPEECH_HYSTERESIS (1.10×) to the exit rim so boundary steps never flap.
- * - `earmuffs`: listener-side narrow-only radius cap (never widens past world or volume rules).
+ * - `maxHearingRadius` (compat alias: `earmuffs`): listener-side narrow-only radius cap (never widens past world or volume rules).
  * - `bodilessListener`: spectator or unbound aux leg without readChat.
  * Privacy invariant (PB): EVERY containing volume's boundary multiplies `mult` when crossed, so an
  * enclosing higher-priority volume can never dissolve an inner `inOut === 0` (or `outIn === 0`) booth.
  */
-export function speechGain(cfg, volumes, speakerPos, listenerPos, { mode = "text", wasInRange = false, earmuffs = null, bodilessListener = false } = {}) {
+export function speechGain(cfg, volumes, speakerPos, listenerPos, { mode = "text", wasInRange = false, maxHearingRadius = null, earmuffs = null, bodilessListener = false } = {}) {
   const sp = pos3(speakerPos) ? speakerPos : null;
   const lp = pos3(listenerPos) ? listenerPos : null;
   const spkVols = sp ? audioVolumesAt(volumes, sp) : [];
@@ -156,10 +156,10 @@ export function speechGain(cfg, volumes, speakerPos, listenerPos, { mode = "text
   }
 
   const distance = !bodilessListener && sp && lp ? Math.hypot(sp[0] - lp[0], sp[1] - lp[1], sp[2] - lp[2]) : null;
-  const ear = clampEarmuffs(earmuffs);
+  const cap = clampMaxHearingRadius(maxHearingRadius ?? earmuffs);
   const rangedByWorld = mode === "voice" || cfg?.proximity === true || (fin(speakerZone?.audioRadius) && speakerZone.audioRadius > 0);
   const baseRadius = rangedByWorld ? effRadius : Infinity;
-  const effectiveRadius = ear != null ? Math.min(baseRadius, ear) : baseRadius;
+  const effectiveRadius = cap != null ? Math.min(baseRadius, cap) : baseRadius;
 
   if (mult <= 0) {
     return { audible: false, gain: 0, distance, speakerZone, listenerZone, effectiveRadius };

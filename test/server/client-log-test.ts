@@ -7,10 +7,10 @@ import { join } from "node:path";
 import { tryUntil } from "../gate/wait.ts";
 const wd = mkdtempSync(join(tmpdir(), "clientlog-worlds-")); const ld = join(wd, ".clientlogs");
 process.env.WORLDS_DIR = wd; process.env.CLIENTLOG_DIR = ld; process.env.JOIN_TOKEN = "test-door";
-const { foundWorlds } = await import("../harness/harness.ts");
-foundWorlds(wd, ["known"]);   // a world with a log (world.jsonl) = known
+const { createTestWorlds } = await import("../harness/harness.ts");
+createTestWorlds(wd, ["known"]);   // a world with a log (world.jsonl) = known
 const { route } = await import("../../server/routes.ts");
-const { hnSessions } = await import("../../server/auth.ts");
+const { identitySessions } = await import("../../server/auth.ts");
 const { ClientLogStore, ClientLogRate, ipBucketKey, scrub, boundLines, LIMITS } = await import("../../server/client-log.ts");
 const { tickStats } = await import("../../server/tick.ts");
 let n = 0;
@@ -21,7 +21,7 @@ const post = (q: string, body = "hello", headers: Record<string, string> = { aut
   route(new Request(`http://x/clientlog?${q}`, { method: "POST", body, headers: { "content-length": cl, ...headers } }), srv);
 const st = async (r: Response | Promise<Response>) => (await r).status;
 let sid = 0;
-const session = (sub = `human:u_${++sid}`) => { const id = sid.toString(16).padStart(64, "b"); hnSessions.set(id, { sub, name: "tester", scopes: ["worlds:join"], exp: Date.now() + 60_000 }); return { cookie: `ew_sess=${id}`, "sec-fetch-site": "same-origin" }; };
+const session = (sub = `human:u_${++sid}`) => { const id = sid.toString(16).padStart(64, "b"); identitySessions.set(id, { sub, name: "tester", scopes: ["worlds:join"], exp: Date.now() + 60_000 }); return { cookie: `ew_sess=${id}`, "sec-fetch-site": "same-origin" }; };
 const logs = (world: string) => existsSync(join(ld, world)) ? readdirSync(join(ld, world)).map((f) => readFileSync(join(ld, world, f), "utf8")).join("") : "";
 
 // ---- the door
@@ -118,7 +118,7 @@ ok(tickStats().systems.some((s) => s.name === "clientlog-retire" && s.everyMs ==
 ip = "10.0.4.1";
 ok(await st(post("world=madeup-9x", "from nowhere")) === 200 && !existsSync(join(ld, "madeup-9x")) && logs("~unknown").includes("from nowhere"), "W1 an unknown label is taken into '~unknown', never a directory of its own");
 ok(await st(post("world=KNOWN", "case variant")) === 200 && logs("~unknown").includes("case variant") && !logs("known").includes("case variant"), "W2 a case variant of a real world routes to ~unknown (asserted on content — path case aliases on macOS)");
-const long = "w".repeat(50); foundWorlds(wd, [long]); ip = "10.0.4.2";
+const long = "w".repeat(50); createTestWorlds(wd, [long]); ip = "10.0.4.2";
 ok(await st(post(`world=${long}`, "long name")) === 200 && existsSync(join(ld, long)), "W3 a 50-char world name (under the 64 limit) keeps its own directory");
 ok(!logs("~unknown").includes('"ip"') && !logs("~unknown").includes("10.0.4"), "W4 no address recorded");
 for (let i = 0; i < 64; i++) { ip = `10.0.5.${i + 1}`; await post(`world=label${i}`, "z"); }
@@ -132,7 +132,7 @@ ok(await get("/.clientlogs/known/human-u_test.log") !== 200 && await get("/world
 
 {
   ip = "10.0.7.1";
-  foundWorlds(wd, ["fresh"]);   // a known world with NO client-log directory yet
+  createTestWorlds(wd, ["fresh"]);   // a known world with NO client-log directory yet
   writeFileSync(join(ld, "fresh"), "");   // a file where the world's directory goes: blocks it on every OS, root included
   try { ok(await st(post("world=fresh", "into a wall", session())) === 500, "E1 unwritable log dir → 500, not a false ok"); }
   finally { rmSync(join(ld, "fresh"), { force: true }); }

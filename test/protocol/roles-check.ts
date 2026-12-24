@@ -172,7 +172,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["a lift needs rights over every record", "protocol/authority/moderation.js", "for (const rec of inForce) {", "for (const rec of inForce.slice(-1)) {", ["V2"]],
   ["nobody lifts their own", "protocol/authority/moderation.js", "if (a.who === actor) refuse(\"rank\", `you can't lift a ${verb} on yourself`", "if (false) refuse(\"rank\", `you can't lift a ${verb} on yourself`", ["V5"]],
   // a refusal appends nothing (scars L1), so V7 sees the text only with the mute gone and an append put back
-  ["a muted refusal isn't logged", "protocol/authority.js", [["\"banned\", \"muted\"]);", "\"banned\"]);"], ["    countRefused(w, actor);\n", "    countRefused(w, actor); w.append(actEntry(w, actor, verb, { refused: { code, args } }));\n"]], "", ["V7"]],
+  ["a muted refusal isn't logged", "protocol/authority.js", [["\"banned\", \"muted\"]);", "\"banned\"]);"], ["    countRefused(w, actor);\n", "    countRefused(w, actor); w.append(requestEntry(w, actor, verb, { refused: { code, args } }));\n"]], "", ["V7"]],
   // …and the count alone: a muted refusal logged without its values must still turn V7 red (logged > 0)
   ["custom ranks are range-checked on read", "protocol/roles.js", "|| d.rank < 1 || d.rank > 254) return null;", ") return null;", ["V9"]],
   ["seniority binds a capability's holder", "protocol/authority/gate.js", "const cap = who.cap; if (cap && cap.kind !== \"reaction\" && cap.kind !== \"script\") return;", "const cap = who.cap; if (cap) return;", ["V10"]],
@@ -195,7 +195,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["warn needs a reason", "protocol/authority/moderation.js", "if (typeof a.reason !== \"string\" || !a.reason.trim()) refuse(\"shape\", \"warn {who, reason}", "if (false) refuse(\"shape\", \"warn {who, reason}", ["M9"]],
   ["modlog merges role changes", "protocol/authority/moderation.js", "for (const o of opsQuiet(e)) if (o.id === \"@world\" && String(o.comp ?? \"\").startsWith(\"roles:\")) {", "for (const o of []) {", ["M9"]],
   ["modlog is for moderation powers", "protocol/authority/moderation.js", "modlog: (w, actor, a) => { const st = w.state(); if (!modHolder(st, actor) && roleOf(st, actor) !== \"owner\") refuse(", "modlog: (w, actor, a) => { const st = w.state(); if (false) refuse(", ["M9"]],
-  ["guests rank by their guest role", "protocol/roles.js", "wc[`roles:${id}`].role : anon ? guestRoleOf(wc) : newcomer)?.id ?? BASE;", "wc[`roles:${id}`].role : anon ? BASE : newcomer)?.id ?? BASE;", ["M10", "R6"]],
+  ["guests rank by their guest role", "protocol/roles.js", "worldComp[`roles:${id}`].role : anon ? guestRoleOf(worldComp) : newcomer)?.id ?? BASE;", "worldComp[`roles:${id}`].role : anon ? BASE : newcomer)?.id ?? BASE;", ["M10", "R6"]],
   // member is the basic role's earlier id (R 12-06): the fold reads it as basic (fold.js foldedValue → old-roles.js canonRoles)
   ["the fold reads member as basic", "protocol/fold.js", "    ent.c[comp] = foldedValue(id, comp, op.value); return;", "    ent.c[comp] = clone(op.value); return;", ["PL12", "PL16"]],
   ["entityBefore folds as the fold does", "protocol/authority/undo.js", "ent.c[o.comp] = foldedValue(id, o.comp, o.value);", "ent.c[o.comp] = clone(o.value);", ["PL12", "PL16"]],
@@ -1422,8 +1422,8 @@ const cases: Case[] = [
     good: (o) => o.every((x: boolean) => x === true) && o.length === 6 },
   { id: "PL31", what: "a collided world's reason names every id it made its own, each with what it has meant since (guest alone, basic and guest together, basic and member from different days), and a redacted role-defs is said too; every colliding id carries its day and words", async run() {
       const C = await import(TREE + "server/role-conflict.ts");
-      return { guest: C.collidedWhy(["guest"]), both: C.collidedWhy(["basic", "guest"]), dates: C.collidedWhy(["basic", "member"]), red: C.collidedWhy([C.REDACTED_ID, "basic"]),
-        each: RL.COLLIDING_IDS.map((id: string) => { const w = RL.COLLIDING?.[id]; return !!w && /^\d{4}-\d\d-\d\d$/.test(w.since) && C.collidedWhy([id]).includes(`'${id}' has been ${w.now}`); }) }; },
+      return { guest: C.roleConflictWhy(["guest"]), both: C.roleConflictWhy(["basic", "guest"]), dates: C.roleConflictWhy(["basic", "member"]), red: C.roleConflictWhy([C.REDACTED_ID, "basic"]),
+        each: RL.COLLIDING_IDS.map((id: string) => { const w = RL.COLLIDING?.[id]; return !!w && /^\d{4}-\d\d-\d\d$/.test(w.since) && C.roleConflictWhy([id]).includes(`'${id}' has been ${w.now}`); }) }; },
     good: (o) => o.guest === "Before 2026-12-06 it made its own role called 'guest'. Since then, 'guest' has been a reserved word, so the roles this world saved can't be read safely."
       && o.both === "Before 2026-12-06 it made its own roles called 'basic' and 'guest'. Since then, 'basic' has been the name of the lowest built-in role and 'guest' has been a reserved word, so the roles this world saved can't be read safely."
       && o.dates === "Before 2026-12-06 it made its own role called 'basic'. Since then, 'basic' has been the name of the lowest built-in role, so the roles this world saved can't be read safely. Before 2026-10-28 it made its own role called 'member'. Since then, 'member' has been a name for the lowest built-in role, so the roles this world saved can't be read safely."
@@ -1477,8 +1477,8 @@ const cases: Case[] = [
     good: (o) => o.b === "Maker and up" && o.c === "Crew and up" && o.n === "rank 120 and up" && o.o === "owners only" && o.d === "Builder and up" },
   { id: "PL7", what: "the doors: open (newcomers build) · public (newcomers play) · invite-only · watch", async run() {
       const A = await import(TREE + "shared/protocol/access.js");
-      return { doors: Object.keys(A.DOORS ?? {}).sort(), open: A.doorWrites?.("open")?.find((x: any) => x.component === "default-role")?.value?.role, pub: A.doorWrites?.("public")?.find((x: any) => x.component === "default-role")?.value?.role,
-        inv: A.doorWrites?.("invite-only")?.[0]?.value?.join, doorOpen: A.doorOf?.({ "default-role": { role: "builder" } }), doorPub: A.doorOf?.({}) }; },
+      return { doors: Object.keys(A.ACCESS_MODES ?? {}).sort(), open: A.accessModeWrites?.("open")?.find((x: any) => x.component === "default-role")?.value?.role, pub: A.accessModeWrites?.("public")?.find((x: any) => x.component === "default-role")?.value?.role,
+        inv: A.accessModeWrites?.("invite-only")?.[0]?.value?.join, doorOpen: A.accessModeOf?.({ "default-role": { role: "builder" } }), doorPub: A.accessModeOf?.({}) }; },
     good: (o) => JSON.stringify(o.doors) === '["invite-only","open","public","watch"]' && o.open === "builder" && o.pub === "basic" && o.inv === "listed" && o.doorOpen === "open" && o.doorPub === "public" },
   { id: "PL9", what: "entryOf: the renderers' credential watches at every door, never embodies, even where anyone may come in (review of #260, #610)", async run() {
       const A = await import(TREE + "shared/protocol/access.js");

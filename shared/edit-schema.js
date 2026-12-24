@@ -10,6 +10,7 @@ import { AXES, POSITIVE_AXES } from './axes.js';
 import { ESSENTIAL_NAMES, instanceOf, effectFor, effectBlobName, modernize, instanceProblem, paramShown, essentialNameOf, angleParam, unchangedStoredAt } from './particle-effects.js';
 import { readOut, readLine } from './a11y.js';
 import { COMPONENTS as SPEC, registered, outOfRange, rangeWords, statusOf, LIGHT_READS, lightReaders, lightDefault } from './protocol/component-spec.js';
+import { isObj } from './protocol/is.js';
 import { schemaRefusal } from './protocol/schema-check.js';
 import { componentsOf, addable, RECORDS, compRefusal, LIGHT_DEFAULTS, MESH_SHAPES, lightOf } from './components.js';
 import { draftsRead, readsDraft, isTrusted, toggleTrusted, TRUSTED, UNPROVEN_HINT } from './drafts.js';
@@ -102,7 +103,6 @@ function axisWrite(raw) {
   if (typeof raw === 'string' && raw.startsWith('[')) { let v; try { v = JSON.parse(raw); } catch {} return Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) ? v : null; }
   return AXES[String(raw).toLowerCase()] ? String(raw).toLowerCase() : null;
 }
-const isBag = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 function rowOf(card, k, bag, over = {}) {
   const f = fieldOf(card, k); const { def: offersDef, absent, sparse: _s, clears: _c, own: _o, wdp: _w, ...widget } = f?.ui ?? {};
   const t = over.t ?? widget.t;
@@ -112,9 +112,9 @@ function rowOf(card, k, bag, over = {}) {
   else value = value ?? absent ?? def;
   return { ...widget, t, k, value, ...(def !== undefined && offersDef !== false && t !== 'check' ? { def } : {}), ...(f?.doc && over.hint === undefined ? { hint: f.doc } : {}), ...over };
 }
-const compLight = (ent) => isBag(ent?.light);
+const compLight = (ent) => isObj(ent?.light);
 const lightReads = (kind, k) => Object.hasOwn(LIGHT_READS, kind) && LIGHT_READS[kind].includes(k);
-const compMesh = (ent) => isBag(ent?.mesh) && ent.model == null && MESH_SHAPES.includes(ent.mesh.shape);
+const compMesh = (ent) => isObj(ent?.mesh) && ent.model == null && MESH_SHAPES.includes(ent.mesh.shape);
 const uprightHint = (ent) => (ent?.q && Math.abs(ent.q[0]) < 1e-12 && Math.abs(ent.q[2]) < 1e-12 ? [0, ent.yaw ?? 0, 0] : null);
 const motionKeys = (ent) => Object.keys(recordComponents(ent)).filter((k) => (k === 'motion' || k.startsWith('motion:')) && ent[k] && typeof ent[k] === 'object' && MOTION_TYPES.includes(ent[k]?.type));
 
@@ -370,7 +370,7 @@ export function inspectSchema(ent, id, live = {}) {
     { t: 'info', k: 'reads', label: 'reads as', value: (() => { const r = readOut(c, { name: typeof c.label === 'string' ? c.label : null, sockets: live.world ? socketsIn(live.world, id) : null }); return [r.name ? `«${r.name}»` : '(no name)', readLine(r, { max: 120 })].filter(Boolean).join(': ') || '—'; })() },
   ] });
 
-  if (isBag(c.pivot) && Array.isArray(c.pivot.pos)) {
+  if (isObj(c.pivot) && Array.isArray(c.pivot.pos)) {
     const pp = c.pivot.pos; const box = live.box;
     groups.push({ group: 'pivot', label: 'pivot', types: ['pivot'], fields: [
       ...['x', 'y', 'z'].map((a, i) => ({ t: 'num', k: a, label: `pivot ${a}`, value: round(+pp[i] || 0), step: 0.05, dp: 2, unit: 'm', ...tf,
@@ -381,7 +381,7 @@ export function inspectSchema(ent, id, live = {}) {
     ] });
   }
 
-  const laKeys = Object.keys(c).filter((k) => (k === 'look-at' || k.startsWith('look-at:')) && isBag(c[k]));
+  const laKeys = Object.keys(c).filter((k) => (k === 'look-at' || k.startsWith('look-at:')) && isObj(c[k]));
   if (laKeys.length) {
     const AX = ['z', 'x', 'y'];
     const axOf = (f, dflt) => (typeof f === 'string' ? f : Array.isArray(f) ? axisName({ axis: f }, dflt, POSITIVE_AXES) : dflt);
@@ -452,7 +452,7 @@ export function inspectSchema(ent, id, live = {}) {
     groups.push({ group: 'mesh', label: 'mesh', types: ['mesh'], fields });
   }
 
-  if (isBag(c.zone)) {
+  if (isObj(c.zone)) {
     const z = c.zone, shape = ZONE_SHAPES.includes(z.shape) ? z.shape : null, size = Array.isArray(z.size) && z.size.length === 3 ? z.size : null;
     const Z = (k, over) => rowOf('Zone', k, z, over);
     const fields = [
@@ -466,10 +466,10 @@ export function inspectSchema(ent, id, live = {}) {
     groups.push({ group: 'zone', label: 'zone', types: ['zone'], fields });
   }
 
-  if (isBag(c['gi-volume'])) {
+  if (isObj(c['gi-volume'])) {
     const g = c['gi-volume'], V = (k, over) => rowOf('GiVolume', k, g, over);
     const fields = [V('spacing', { label: 'probe spacing' }), V('energy', { label: 'energy' }), V('bounces', { label: 'bounces' })];
-    const why = !(isBag(c.zone) && c.zone.shape === 'box' && c.zone.global !== true) ? '⚠ it reads a box zone: give this thing a box Zone (its extent)' : null;
+    const why = !(isObj(c.zone) && c.zone.shape === 'box' && c.zone.global !== true) ? '⚠ it reads a box zone: give this thing a box Zone (its extent)' : null;
     if (why) fields.unshift({ t: 'info', label: '', value: why });
     else {
       const b = typeof live.gi === 'function' ? live.gi(id) : g.bake ? null : { is: 'none' };   // render/gi.js bakeStatus; an agent's own (mcpl/tools.ts)
@@ -481,14 +481,14 @@ export function inspectSchema(ent, id, live = {}) {
     groups.push({ group: 'gi', label: 'GI volume', types: ['gi-volume'], fields });
   }
 
-  if (isBag(c['reflection-probe'])) {
-    const boxed = isBag(c.zone) && c.zone.shape === 'box' && c.zone.global !== true;
+  if (isObj(c['reflection-probe'])) {
+    const boxed = isObj(c.zone) && c.zone.shape === 'box' && c.zone.global !== true;
     groups.push({ group: 'reflection', label: 'reflection probe', types: ['reflection-probe'], fields: [{ t: 'info', k: 'reflects', label: '', value: boxed ? 'inside its zone, metal and glass reflect the room' : '⚠ it reads a box zone: give this thing a box Zone (its extent)',
       hint: 'The picture is taken from the middle of the box, and again when the room, its lamps or the hour change. Fit the box to the room and keep its middle clear. What moves is not in the picture' }] });
   }
 
-  if (isBag(c.mirror)) {
-    const flat = isBag(c.mesh) && c.mesh.shape === 'plane';
+  if (isObj(c.mirror)) {
+    const flat = isObj(c.mesh) && c.mesh.shape === 'plane';
     groups.push({ group: 'mirror', label: 'mirror', types: ['mirror'], fields: [{ t: 'info', k: 'mirrors', label: '', value: flat ? 'its upper face is a mirror' : '⚠ a mirror is flat: give this thing a plane mesh',
       hint: 'The arrow that points up out of the plane is the way the mirror looks. Everyone sees themselves in it. Each viewer chooses under Video how mirrors are drawn for them, and sees at most the two nearest working at once' }] });
   }
@@ -496,12 +496,12 @@ export function inspectSchema(ent, id, live = {}) {
   // the collider component (PROTOCOL §4), or the spawn verb's
   // legacy `collide` it overrides. Editing writes the component either way:
   // `collide` has no verb but spawn, and re-spawning would re-author the thing.
-  if (isBag(c.collider) || ent.collide != null) {
-    const shape = isBag(c.collider) ? c.collider.shape : ent.collide;
+  if (isObj(c.collider) || ent.collide != null) {
+    const shape = isObj(c.collider) ? c.collider.shape : ent.collide;
     const opts = ['mesh', 'box', 'sphere'];
-    groups.push({ group: 'collider', label: 'collider', ...(isBag(c.collider) ? { types: ['collider'] } : {}), fields: [
-      rowOf('Collider', 'shape', isBag(c.collider) ? c.collider : { shape }, { label: 'shape', options: (opts.includes(shape) ? opts : [...opts, String(shape)]).map((v) => ({ v, label: v })),
-        hint: isBag(c.collider) ? 'mesh = its triangles, box = its bounding box, sphere = a ball (rolls, under an engine that carries spheres); remove the component to let its size decide'
+    groups.push({ group: 'collider', label: 'collider', ...(isObj(c.collider) ? { types: ['collider'] } : {}), fields: [
+      rowOf('Collider', 'shape', isObj(c.collider) ? c.collider : { shape }, { label: 'shape', options: (opts.includes(shape) ? opts : [...opts, String(shape)]).map((v) => ({ v, label: v })),
+        hint: isObj(c.collider) ? 'mesh = its triangles, box = its bounding box, sphere = a ball (rolls, under an engine that carries spheres); remove the component to let its size decide'
           : 'set by its spawn; changing it here writes a collider component, which takes precedence' }),
     ] });
   }
@@ -551,7 +551,7 @@ export function inspectSchema(ent, id, live = {}) {
 
   if (socks.length) groups.push(HAND.Sockets.read(socks, live.world));
 
-  if (isBag(c.openable)) {
+  if (isObj(c.openable)) {
     const o = c.openable; const slides = Array.isArray(o.slide); const box = live.box; const O = (p, over) => rowOf('Openable', p, o, over);
     const fields = [
       O('open', { label: 'open', hint: 'its state now; anyone using it flips this (its reactions)' }),
@@ -651,7 +651,7 @@ export function inspectSchema(ent, id, live = {}) {
     groups.push({ group: 'picture', label: 'picture', types: ['picture'], fields });
   }
 
-  if (isBag(c.decal)) {
+  if (isObj(c.decal)) {
     const d = c.decal, tier = mediaTier(d.texture, 'image'), size = decalOf({ ...d, texture: 'store/images/x.png' }).size;
     const DE = (k, over) => rowOf('Decal', k, d, over);
     groups.push({ group: 'decal', label: 'decal', types: ['decal'], fields: [
@@ -671,7 +671,7 @@ export function inspectSchema(ent, id, live = {}) {
   if (c.sound && typeof c.sound === 'object') {
     const d = c.sound; const playing = d.playing !== false;
     const tier = mediaTier(d.src, 'audio');
-    const rings = isBag(c.reactions) && Object.values(c.reactions).some((h) => h?.kind === 'play');
+    const rings = isObj(c.reactions) && Object.values(c.reactions).some((h) => h?.kind === 'play');
     const SO = (k, over) => rowOf('Sound', k, d, over);
     const fields = [
       { t: 'info', label: 'state', value: playing ? (d.loop === false ? '▶ played (one-shot)' : '▶ playing') : '⏸ paused' },
@@ -696,7 +696,7 @@ export function inspectSchema(ent, id, live = {}) {
     groups.push({ group: 'sound', label: 'sound', types: ['sound'], fields });
   }
 
-  if (isBag(c.video)) {
+  if (isObj(c.video)) {
     const d = c.video;
     const VI = (k, over) => rowOf('Video', k, d, over);
     const fields = [
@@ -717,7 +717,7 @@ export function inspectSchema(ent, id, live = {}) {
     groups.push({ group: 'video', label: 'video', types: ['video'], fields });
   }
 
-  if (isBag(c.story)) {
+  if (isObj(c.story)) {
     const st = c.story;
     const ST = (k, over) => rowOf('Story', k, st, over);
     groups.push({ group: 'story', label: 'story', types: ['story'], fields: [
@@ -727,7 +727,7 @@ export function inspectSchema(ent, id, live = {}) {
     ] });
   }
 
-  if (isBag(c.text)) {
+  if (isObj(c.text)) {
     const tx = c.text; const D = SPEC.text.defaults;
     const lumaInt = (c) => (0.2126 * ((c >> 16) & 255) + 0.7152 * ((c >> 8) & 255) + 0.0722 * (c & 255)) / 255;
     const TX = (k, over) => rowOf('Text', k, tx, over);
@@ -747,7 +747,7 @@ export function inspectSchema(ent, id, live = {}) {
     ] });
   }
 
-  const scriptKeys = Object.keys(c).filter((k) => k.startsWith('script:') && isBag(c[k]));
+  const scriptKeys = Object.keys(c).filter((k) => k.startsWith('script:') && isObj(c[k]));
   if (scriptKeys.length) groups.push({ group: 'script', label: 'scripts', types: scriptKeys,
     fields: scriptKeys.map((k) => ({ t: 'check', k: k.slice(7), label: 'paused', value: c[k].paused === true,
       hint: 'stop this script without changing it (its source, scope and sponsor stay as they are); History and the world\'s scripts list say who paused it' })) });
@@ -756,7 +756,7 @@ export function inspectSchema(ent, id, live = {}) {
     for (const type of g.types) if (c[type] != null) g.fields.push({ t: 'json', k: `json|${type}`, label: g.types.length > 1 ? type : '', value: JSON.stringify(c[type], null, 2), collapsed: true, commit: `comp.${type}`, hint: `the whole ${type} component — a saved edit replaces it wholesale` });
   }
 
-  const claimed = new Set([...CLAIMED_KEYS.filter((k) => !(k === 'light' && !compLight(ent)) && !(k === 'mesh' && !compMesh(ent)) && !(k === 'collider' && !isBag(c.collider)) && !(k === 'motion' && !motionKeys(ent).includes('motion'))), 'disabled', 'clickthrough', ...(c.home && typeof c.home === 'object' && Array.isArray(c.home.pos) ? ['home'] : []), 'hesperus/material', LAYER_KEY, ...Object.keys(c).filter((k) => k.startsWith('hesperus/material:')), ...(c.physics && typeof c.physics === 'object' ? ['physics'] : []), ...laKeys, ...mk, ...scriptKeys]);
+  const claimed = new Set([...CLAIMED_KEYS.filter((k) => !(k === 'light' && !compLight(ent)) && !(k === 'mesh' && !compMesh(ent)) && !(k === 'collider' && !isObj(c.collider)) && !(k === 'motion' && !motionKeys(ent).includes('motion'))), 'disabled', 'clickthrough', ...(c.home && typeof c.home === 'object' && Array.isArray(c.home.pos) ? ['home'] : []), 'hesperus/material', LAYER_KEY, ...Object.keys(c).filter((k) => k.startsWith('hesperus/material:')), ...(c.physics && typeof c.physics === 'object' ? ['physics'] : []), ...laKeys, ...mk, ...scriptKeys]);
   const rest = Object.keys(c).filter((t) => !claimed.has(t) && t !== 'model' && t !== 'parent');
   const fields = rest.map((type) => ({ t: 'json', k: type, label: type, value: JSON.stringify(c[type], null, 2), hint: 'raw JSON — a saved edit replaces this type\'s data wholesale' }));
   if (!c.picture) fields.push({ t: 'btn', k: 'add:picture', label: '+ picture…', client: true, hint: 'upload an image and hang it on this thing (make sure you own the rights to it)' });
@@ -837,7 +837,7 @@ function componentSections(ent, groups, live = {}, id = '?') {
       }
       case 'Model': sec.info = [['model', String(ent.model)]]; break;
       case 'Collider':
-        if (inst.key != null || !isBag(ent?.collider)) sec.fields = claims('Collider', 'collider');
+        if (inst.key != null || !isObj(ent?.collider)) sec.fields = claims('Collider', 'collider');
         else sec.info = [['shape', `${String(ent.collide)} (overridden by the collider component)`]];
         sec.removable = inst.key != null;
         break;
@@ -936,7 +936,7 @@ function componentSections(ent, groups, live = {}, id = '?') {
   const model = components.find((c) => c.type === 'Model')?.params.lib;
   const lib = model != null ? String(model) : null;
   return { header: refs('flags', (f) => f.k === 'label' || f.k === 'hidden' || f.k === 'disabled' || f.k === 'description' || f.k === 'reads'), list: out, add,
-    model: lib, libLabel: lib != null ? libLabel(lib) : isBag(ent?.mesh) && MESH_SHAPES.includes(ent.mesh.shape) ? ent.mesh.shape : ent?.light ? 'light' : 'empty' };
+    model: lib, libLabel: lib != null ? libLabel(lib) : isObj(ent?.mesh) && MESH_SHAPES.includes(ent.mesh.shape) ? ent.mesh.shape : ent?.light ? 'light' : 'empty' };
 }
 
 /** The one request the "trust this in this world" button sends: @world.trusted-components with `name` toggled; an emptied list
@@ -959,19 +959,19 @@ const zoneShapes = (c) => (c?.['gi-volume'] !== undefined || c?.['reflection-pro
 export const MIRROR_SIZE = Object.freeze([1.2, 0.05, 2]);
 const NEEDS = {
   Zone: {
-    met: (ent) => isBag(ent?.zone) && ent.zone.shape === 'box' && ent.zone.global !== true,
+    met: (ent) => isObj(ent?.zone) && ent.zone.shape === 'box' && ent.zone.global !== true,
     plan: (ent, id, name) => {
       const box = { shape: 'box', size: [...ROOM_BOX] };
-      if (!isBag(ent?.zone)) return { ops: [OP.set(id, 'zone', box)], brings: `a ${ROOM_BOX.join(' × ')} m box zone (its extent)` };
+      if (!isObj(ent?.zone)) return { ops: [OP.set(id, 'zone', box)], brings: `a ${ROOM_BOX.join(' × ')} m box zone (its extent)` };
       return { choice: { need: 'Zone', prompt: `${name === 'GiVolume' ? 'a GI volume' : name === 'ReflectionProbe' ? 'a reflection probe' : `${article(name)} ${name}`} reads a box zone, and ${id}'s zone is ${ent.zone.global === true ? 'global' : `a ${ent.zone.shape}`} — make it a ${ROOM_BOX.join(' × ')} m box?`,
         options: [{ v: 'box', label: `make its zone a ${ROOM_BOX.join(' × ')} m box`, ops: [OP.set(id, 'zone', box)] }] } };
     },
   },
   Mesh: {   // a mirror's: the one component that needs a mesh, and it reads a plane
-    met: (ent) => isBag(ent?.mesh) && ent.mesh.shape === 'plane',
+    met: (ent) => isObj(ent?.mesh) && ent.mesh.shape === 'plane',
     plan: (ent, id) => {
       const s = ent?.mesh?.size, ops = [OP.set(id, 'mesh', { shape: 'plane', size: Array.isArray(s) ? [s[0], 0.05, s[2]] : [...MIRROR_SIZE] })];
-      if (!isBag(ent?.mesh)) return { ops, brings: `a ${MIRROR_SIZE[0]} × ${MIRROR_SIZE[2]} m plane (its glass)` };
+      if (!isObj(ent?.mesh)) return { ops, brings: `a ${MIRROR_SIZE[0]} × ${MIRROR_SIZE[2]} m plane (its glass)` };
       return { choice: { need: 'Mesh', prompt: `a mirror is flat, and ${id}'s mesh is a ${ent.mesh.shape}`, options: [{ v: 'plane', label: 'make its mesh a plane', ops }] } };
     },
   },
@@ -1081,13 +1081,13 @@ function addOwnOps(ent, id, name, value, live = {}) {
   }
   if (name === 'Openable') {
     if (c.openable != null) return { ops: [], errors: [`${id} already opens`] };
-    const rx = isBag(c.reactions) ? c.reactions : {};
+    const rx = isObj(c.reactions) ? c.reactions : {};
     return { ops: [OP.set(id, 'openable', { open: false, locked: false, angle: round(Math.PI / 2, 6), time: 1 }),
       ...(rx.open ? [] : [OP.set(id, 'reactions', { ...rx, open: { kind: 'toggle', unless: 'locked' } })])], errors: [] };
   }
   if (name === 'Video') {
     if (c.video != null) return { ops: [], errors: [`${id} already has a video`] };
-    const bag = typeof value === 'string' ? { source: value.trim() } : isBag(value) ? value : null;
+    const bag = typeof value === 'string' ? { source: value.trim() } : isObj(value) ? value : null;
     if (!bag) { const ids = admittedSources(live.videoStates);
       if (!ids.length) return { ops: [], errors: ['this server admits no video sources yet: its operator lists them in VIDEO_SOURCES'] };
       return { ops: [], errors: [], choice: { component: 'Video', need: 'source', prompt: 'Which stream should it show?', options: ids.map((v) => ({ v, label: v })) } }; }
@@ -1126,7 +1126,7 @@ export function removeOps(ent, id, key, value) {
 function removeOwnOps(ent, id, key) {
   const c = recordComponents(ent);
   if (key === 'motion' && c.motion) return { ops: [OP.unset(id, 'motion')], errors: [] };
-  if (key === 'openable' && c.openable != null && isBag(c.reactions)) {
+  if (key === 'openable' && c.openable != null && isObj(c.reactions)) {
     const keep = Object.fromEntries(Object.entries(c.reactions).filter(([, h]) => !((h?.kind === 'toggle' && (h.component ?? 'openable') === 'openable') || (h?.kind === 'set' && h.component === 'openable'))));
     const rx = Object.keys(keep).length === Object.keys(c.reactions).length ? [] : [Object.keys(keep).length ? OP.set(id, 'reactions', keep) : OP.unset(id, 'reactions')];
     return { ops: [...rx, OP.unset(id, 'openable')], errors: [] };
@@ -1171,8 +1171,8 @@ export function fieldAt(schema, key) {
   return g ? (g.fields.find((f) => f.k === key.slice(dot + 1)) ?? null) : null;
 }
 
-/** Turn edits into the fewest door ops that commit them (one gesture = one batch = one act). Numbers may be
- *  relative expressions; a number is written as typed, or refused (nothing written) where the door's range refuses it:
+/** Turn edits into the fewest authority ops that commit them (one gesture = one batch = one act). Numbers may be
+ *  relative expressions; a number is written as typed, or refused (nothing written) where the authority's range refuses it:
  *  a row's min/max bound its slider, never the value. Disabled fields refuse. Pure: never sends, never mutates `ent`. */
 // a view record as the fold holds it, for shared/protocol/objects.js originPlan: its local transform and its components
 const foldish = (v, world) => { const L = localOf(v, world); const s = Array.isArray(v.scale3) ? v.scale3 : [v.scale ?? 1, v.scale ?? 1, v.scale ?? 1];
@@ -1218,7 +1218,7 @@ export function editOps(ent, id, edits, live = {}) {
     if (f.deg) n = n / R2D;
     return n;
   };
-  const outOfDoor = (comp, path, x, key, deg = false) => {
+  const refuseOutOfRange = (comp, path, x, key, deg = false) => {
     const r = SPEC[comp]?.ranges?.[path]; if (!r || r.maxLen !== undefined || r.maxItems !== undefined) return false;
     const bad = Array.isArray(x) ? x.some((n) => typeof n === 'number' && outOfRange(r, n)) : typeof x === 'number' && outOfRange(r, x);
     if (!bad) return false;
@@ -1236,7 +1236,7 @@ export function editOps(ent, id, edits, live = {}) {
     else { if (raw === '' || raw == null) return false; v = String(raw);
       if (ui.closed && f?.options && !f.options.some((o) => o.v === v)) { errors.push(`${key}: one of ${f.options.map((o) => o.v).join(', ')} (got ${JSON.stringify(v)})`); return true; } }
     const w = toWire(card, k, v);
-    if (ui.t === 'num' && outOfDoor(DESCRIPTORS[card].key, d.path, w, key, !!ui.deg)) return true;
+    if (ui.t === 'num' && refuseOutOfRange(DESCRIPTORS[card].key, d.path, w, key, !!ui.deg)) return true;
     if (ui.sparse && v === editorDefault(card, k)) delete next[d.path]; else next[d.path] = w;
     for (const old of ui.clears ?? []) delete next[old];
     return true;
@@ -1265,7 +1265,7 @@ export function editOps(ent, id, edits, live = {}) {
       return;
     }
     const known = f || group === 'parent' || (group === 'pivot' && ['x', 'y', 'z', 'centre', 'base', 'reset'].includes(k)) || (group === 'comp' && k) || (group === 'sockets' && (k === 'del' || k.includes('|')))
-      || ((group === 'picture' || group === 'decal' || group === 'sound' || group === 'video') && !['upload'].includes(k)) || (group === 'light' && isBag(c.light) && !!fieldOf('Light', k));
+      || ((group === 'picture' || group === 'decal' || group === 'sound' || group === 'video') && !['upload'].includes(k)) || (group === 'light' && isObj(c.light) && !!fieldOf('Light', k));
     if (key === 'flags.guard') { errors.push('flags.guard: the guard flag no longer exists: when an old world is translated, each guard is merged into `lock`. To protect a thing now, set flags.lock (PROTOCOL §7 Locks)'); return; }
     if (!known) { errors.push(`${key}: no such field on ${id}`); return; }
     if (f?.disabled) { errors.push(`${key}: ${f.hint ?? 'read-only'}`); return; }
@@ -1320,7 +1320,7 @@ export function editOps(ent, id, edits, live = {}) {
         const was = lightOf({ light: c.light })?.kind ?? 'point', after = String(edits?.['light.kind'] ?? was);
         if (!f && fieldOf('Light', k) && Object.hasOwn(LIGHT_READS, after) && !lightReads(after, k)) { errors.push(`${key}: a ${after} light doesn't use ${k}. Only a ${lightReaders(k)} light does. To change the kind of light, set light.kind in the same edit`); break; }
         if (k === 'projector') { const v = String(raw ?? '').trim(); if (v) b.projector = v; else delete b.projector; const bad = v ? compRefusal('light', b, ent) : null; if (bad) errors.push(`${key}: ${bad}`); break; }
-        if (!writeField('Light', k, key, f ?? (isBag(c.light) && fieldOf('Light', k) ? rowOf('Light', k, b) : null), raw, b)) { errors.push(`${key}: no such field`); break; }
+        if (!writeField('Light', k, key, f ?? (isObj(c.light) && fieldOf('Light', k) ? rowOf('Light', k, b) : null), raw, b)) { errors.push(`${key}: no such field`); break; }
         // a light that takes the sky's sun starts coloured by the sky; an older one's colour was picked with the sun where it stands, and is left
         if (k === 'skyMode' && b.skyMode === 'light-and-sky' && b.atmosphere === undefined && lightOf({ light: c.light })?.skyMode !== 'light-and-sky') b.atmosphere = true;
         // a new kind takes its own default brightness (a lamp's 25.93 cd would be ten noon suns), unless this edit sets one
@@ -1329,7 +1329,7 @@ export function editOps(ent, id, edits, live = {}) {
       }
       case 'zone': {
         const b = bag('zone', () => ({ shape: 'box', size: [...ROOM_BOX] }));
-        if (/^size\.[xyz]$/.test(k)) { const n = num(f, raw); if (n == null || outOfDoor('zone', 'size', +n.toFixed(3), key)) break;
+        if (/^size\.[xyz]$/.test(k)) { const n = num(f, raw); if (n == null || refuseOutOfRange('zone', 'size', +n.toFixed(3), key)) break;
           b.size = [...(Array.isArray(b.size) && b.size.length === 3 ? b.size : ROOM_BOX)]; b.size['xyz'.indexOf(k.slice(-1))] = +n.toFixed(3); break; }
         if (k === 'shape') { const ok = zoneShapes(c); if (!ok.includes(raw)) { errors.push(`zone.shape: one of ${ok.join(', ')}${ok.length === 1 ? ' (an effect on it reads a box)' : ''}`); break; }
           b.shape = raw;
@@ -1341,13 +1341,13 @@ export function editOps(ent, id, edits, live = {}) {
       }
       case 'gi': {
         const b = bag('gi-volume', () => ({}));
-        if (k === 'bounces') { const n = num(f, raw); if (n == null || outOfDoor('gi-volume', 'bounces', n, key)) break; b.bounces = Math.round(n); break; }
+        if (k === 'bounces') { const n = num(f, raw); if (n == null || refuseOutOfRange('gi-volume', 'bounces', n, key)) break; b.bounces = Math.round(n); break; }
         if (!writeField('GiVolume', k, key, f, raw, b)) errors.push(`${key}: no such field`);
         break;
       }
       case 'mesh': {
         if (k === 'shape') { if (!MESH_SHAPES.includes(raw)) { errors.push(`mesh.shape: one of ${MESH_SHAPES.join(', ')}`); break; } writeField('Mesh', k, key, f, raw, bag('mesh', () => ({ shape: 'box', size: [1, 1, 1] }))); }
-        else if (/^size\.[xyz]$/.test(k)) { const n = num(f, raw); if (n == null || outOfDoor('mesh', 'size', +n.toFixed(3), key)) break; const b = bag('mesh', () => ({ shape: 'box', size: [1, 1, 1] })); b.size = [...(Array.isArray(b.size) && b.size.length === 3 ? b.size : [1, 1, 1])]; b.size['xyz'.indexOf(k.slice(5))] = +n.toFixed(3); }
+        else if (/^size\.[xyz]$/.test(k)) { const n = num(f, raw); if (n == null || refuseOutOfRange('mesh', 'size', +n.toFixed(3), key)) break; const b = bag('mesh', () => ({ shape: 'box', size: [1, 1, 1] })); b.size = [...(Array.isArray(b.size) && b.size.length === 3 ? b.size : [1, 1, 1])]; b.size['xyz'.indexOf(k.slice(5))] = +n.toFixed(3); }
         break;
       }
       case 'motion': {
@@ -1431,13 +1431,13 @@ export function editOps(ent, id, edits, live = {}) {
         const b = bag('picture', () => ({})); if (!b) { errors.push('picture: taken down in this same edit'); break; }
         if (!['src', 'description', 'lit', 'width'].includes(k)) { errors.push(`${key}: no such field`); break; }
         if (writeField('Picture', k, key, f, raw, b)) break;
-        if (k === 'width') { const n = num({ value: b.width ?? 1 }, raw); if (n == null || outOfDoor('picture', 'width', round(n), key)) break; b.width = round(n); }
+        if (k === 'width') { const n = num({ value: b.width ?? 1 }, raw); if (n == null || refuseOutOfRange('picture', 'width', round(n), key)) break; b.width = round(n); }
         else { const v = String(raw ?? '').trim(); if (v) b[k] = v; else if (k === 'description') delete b[k]; else b[k] = v; }
         break;
       }
       case 'decal': {
         const b = bag('decal', () => ({}));
-        if (/^size\.[xyz]$/.test(k)) { const n = num(f, raw); if (n == null || outOfDoor('decal', 'size', +n.toFixed(3), key)) break; b.size = decalOf({ ...b, texture: 'store/images/x.png' }).size; b.size['xyz'.indexOf(k.slice(5))] = +n.toFixed(3); break; }
+        if (/^size\.[xyz]$/.test(k)) { const n = num(f, raw); if (n == null || refuseOutOfRange('decal', 'size', +n.toFixed(3), key)) break; b.size = decalOf({ ...b, texture: 'store/images/x.png' }).size; b.size['xyz'.indexOf(k.slice(5))] = +n.toFixed(3); break; }
         if (writeField('Decal', k, key, f, raw, b)) break;
         if (k !== 'texture' && k !== 'description') { errors.push(`${key}: no such field`); break; }
         const v = String(raw ?? '').trim(); if (v || k === 'texture') b[k] = v; else delete b[k];
@@ -1446,7 +1446,7 @@ export function editOps(ent, id, edits, live = {}) {
       case 'sound': {
         if (k === 'silence') { bags.set('sound', null); break; }
         if (k === 'rings') {
-          const rx = { ...(comps.get('reactions') ?? (isBag(c.reactions) ? c.reactions : {})) };
+          const rx = { ...(comps.get('reactions') ?? (isObj(c.reactions) ? c.reactions : {})) };
           if (bool(raw)) { if (!Object.values(rx).some((h) => h?.kind === 'play')) rx[rx.ring ? 'play' : 'ring'] = { kind: 'play' }; }
           else for (const [a, h] of Object.entries(rx)) if (h?.kind === 'play') delete rx[a];
           comps.set('reactions', Object.keys(rx).length ? rx : null); break; }
@@ -1455,7 +1455,7 @@ export function editOps(ent, id, edits, live = {}) {
         else if (k === 'pause') { b.playing = false; }
         else if (writeField('Sound', k, key, f, raw, b)) { }
         else if (['volume', 'radius', 'near', 'pitch'].includes(k)) { const was = { volume: 0.8, radius: 12, near: 1.5, pitch: 1 }[k];
-          const n = num({ value: b[k] ?? was }, raw); if (n == null || outOfDoor('sound', k, round(n), key)) break; b[k] = round(n); }
+          const n = num({ value: b[k] ?? was }, raw); if (n == null || refuseOutOfRange('sound', k, round(n), key)) break; b[k] = round(n); }
         else if (k === 'src' || k === 'description') { const v = String(raw ?? '').trim(); if (v) b[k] = v; else if (k === 'description') delete b.description; else b[k] = v; }
         else errors.push(`${key}: no such field`);
         break;
@@ -1465,7 +1465,7 @@ export function editOps(ent, id, edits, live = {}) {
         const b = bag('video', () => ({})); if (!b) { errors.push('video: taken down in this same edit'); break; }
         if (writeField('Video', k, key, f, raw, b)) { /* written */ }
         else if (['volume', 'radius', 'near', 'width'].includes(k)) { const was = { volume: 0.8, radius: 12, near: 1.5, width: 4 }[k];
-          const n = num({ value: b[k] ?? was }, raw); if (n == null || outOfDoor('video', k, round(n), key)) break; b[k] = round(n); }
+          const n = num({ value: b[k] ?? was }, raw); if (n == null || refuseOutOfRange('video', k, round(n), key)) break; b[k] = round(n); }
         else if (k === 'source' || k === 'description' || k === 'lit') { const v = String(raw ?? '').trim(); if (v) b[k] = v; else if (k === 'description') delete b.description; else b[k] = v; }
         else errors.push(`${key}: no such field`);
         break;
@@ -1474,7 +1474,7 @@ export function editOps(ent, id, edits, live = {}) {
         if (k !== 'shape') { errors.push(`${key}: no such field`); break; }
         const why = compRefusal('collider', { shape: raw });
         if (why) { errors.push(`collider: ${why}`); break; }
-        comps.set('collider', { ...(isBag(c.collider) ? c.collider : {}), shape: raw });
+        comps.set('collider', { ...(isObj(c.collider) ? c.collider : {}), shape: raw });
         break;
       }
       case 'pivot': {
@@ -1492,17 +1492,17 @@ export function editOps(ent, id, edits, live = {}) {
       case 'look-at': {
         const bar = k.lastIndexOf('|'); const part = bar >= 0 ? k.slice(0, bar) : null; const fk = bar >= 0 ? k.slice(bar + 1) : k;
         const ck = part ? `look-at:${part}` : 'look-at';
-        const next = { ...(comps.get(ck) ?? (isBag(c[ck]) ? c[ck] : {})) };
+        const next = { ...(comps.get(ck) ?? (isObj(c[ck]) ? c[ck] : {})) };
         if (fk === 'target' || fk === 'target@') { if (raw == null || raw === '') { if (fk === 'target') { comps.set(ck, null); break; } else break; } next.target = String(raw); }
         else if ((fk === 'forward' || fk === 'up') && typeof raw === 'string' && raw.startsWith('[')) { let v; try { v = JSON.parse(raw); } catch {} if (!Array.isArray(v)) { errors.push(`${key}: x, y, z or [x, y, z]`); break; } next[fk] = v; }
         else if (writeField('LookAt', fk, key, f, raw, next)) { }
         else if (fk === 'up') next.up = String(raw);
-        else if (fk === 'speed' || fk === 'range') { const n = num({ value: next[fk] ?? (fk === 'speed' ? 240 : 12) }, raw); if (n == null || outOfDoor('look-at', fk, round(n), key)) break; next[fk] = round(n); }
+        else if (fk === 'speed' || fk === 'range') { const n = num({ value: next[fk] ?? (fk === 'speed' ? 240 : 12) }, raw); if (n == null || refuseOutOfRange('look-at', fk, round(n), key)) break; next[fk] = round(n); }
         else { errors.push(`${key}: no such field`); break; }
         comps.set(ck, next); break;
       }
       case 'story': case 'text': {
-        const next = { ...(comps.get(group) ?? (isBag(c[group]) ? c[group] : {})) };
+        const next = { ...(comps.get(group) ?? (isObj(c[group]) ? c[group] : {})) };
         if (group === 'story' && k === 'marks') { const ids = String(raw ?? '').split(/[\s,]+/).filter(Boolean); if (ids.length) next.marks = ids; else delete next.marks; }
         else if (k === 'title' || k === 'text') next[k] = String(raw ?? '');
         else if (group === 'text' && k === 'plate') { if (bool(raw)) next.background = Number.isInteger(next.background) ? next.background : 0x202020; else delete next.background; }
@@ -1512,7 +1512,7 @@ export function editOps(ent, id, edits, live = {}) {
         comps.set(group, next); break;
       }
       case 'script': {
-        if (!isBag(c[`script:${k}`])) { errors.push(`${key}: no script:${k} on ${id}`); break; }
+        if (!isObj(c[`script:${k}`])) { errors.push(`${key}: no script:${k} on ${id}`); break; }
         ops.push(OP.set(id, `script:${k}`, { paused: bool(raw) }, { merge: true }));
         break;
       }

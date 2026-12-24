@@ -64,7 +64,7 @@ const mk = async (name) => {
   pg.on('console', (m) => { if (/sfu|error/i.test(m.text())) console.log(`  [${name}] ${m.text().slice(0, 140)}`); });
   pg.on('pageerror', (e) => console.log(`  [${name}] PAGEERROR ${String(e).slice(0, 140)}`));
   await pg.goto(`${BASE}/?world=staging&key=${KEY}&name=${name}`);
-  // 🔴 THERE IS A FRONT DOOR. main.js calls start() ONLY from openDoor's
+  // 🔴 THERE IS A JOIN SCREEN. main.js calls start() ONLY from openJoinScreen's
   // onEnter (client/lib/ui/join-screen.js, button #d-go) — a probe that merely
   // LOADS the url sits at the panel forever while the HUD paints behind the
   // overlay. Click through like a participant.

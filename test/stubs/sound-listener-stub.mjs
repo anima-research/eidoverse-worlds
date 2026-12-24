@@ -13,7 +13,7 @@ export const bus = { on() {}, emit() {} };
 export const CONFIG = {};
 export const entities = new Map();
 export const bags = new Map();
-export const bagOf = () => null;
+export const componentMapOf = () => null;
 export const serverNow = () => 0;
 export const playWhenAllowed = () => {};
 export const volumeFor = () => 1;

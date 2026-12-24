@@ -39,7 +39,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["unpublished lines: publish only when the authority returned (no finally)", "server/world-log.ts", "    finally { this.publish(from, held); }\n    const o = txnOutcome(live, from, { threw: threw !== null, error: threw, refused: !!r && typeof r === \"object\" && r.ok === false, wedgedBefore });\n    if (threw !== null) {\n      console.error(", "    if (threw === null) this.publish(from, held);\n    const o = txnOutcome(live, from, { threw: threw !== null, error: threw, refused: !!r && typeof r === \"object\" && r.ok === false, wedgedBefore });\n    if (threw !== null) {\n      console.error(", ["T1"]],
   ["unknown called failure: a throw from a durable write reported rolled-back", "shared/protocol/authority/storage.js", "  if (newLog || newMod) return { outcome: \"ambiguous\"", "  if (false) return { outcome: \"ambiguous\"", ["T2"]],
   ["persist before publish: entries before the disk", "shared/protocol/authority/storage.js", "durably(\"log\", () => io.writeLine(line));", "entries.push(posAt(parsed, seq)); durably(\"log\", () => io.writeLine(line)); entries.pop();", ["T3c", "T3d"]],
-  ["the door decided at join only: recheck without it", "server/request-capability.ts", "  if (door) return", "  if (false) return", ["T4", "T5"]],
+  ["access decided at join only: recheck without it", "server/request-capability.ts", "  if (access) return", "  if (false) return", ["T4", "T5"]],
   ["recheck without the role", "server/request-capability.ts", "  if (role && w.log.roleOf(cap.actorId) !== cap.role) return", "  if (false) return", ["T4b"]],
   ["the identity recheck dropped: a connection that became someone else while waiting is not refused", "server/request-capability.ts", "  if (c.actorId !== cap.actorId ||", "  if (false &&", ["T6", "T6b"]],
   ["an await in the authority's commit", "shared/protocol/authority/writes.js", "function commit(w, actor, verb, args, build) {", "async function __m() { await 0; }\nfunction commit(w, actor, verb, args, build) {", ["T7"]],
@@ -197,7 +197,7 @@ const described = (W_, label) => Object.values(W_.w.log.live.state().entities).s
 // One held-gate fixture per row: the request is inside the await, `while` changes the world or the connection, the gate
 // opens. Each row is refused with its code and words, and nothing is written under any identity; the control writes.
 const WAITED = [
-  { id: "T4", what: "banned (the door)", code: "superseded", reason: /door/, while: (X, t) => ok(ownerDo(X, "ban", { who: t.c.actorId, reason: "test" })?.ok === true, "(T4 setup) the owner bans the asker while its request waits") },
+  { id: "T4", what: "banned (world access)", code: "superseded", reason: /no longer admits/, while: (X, t) => ok(ownerDo(X, "ban", { who: t.c.actorId, reason: "test" })?.ok === true, "(T4 setup) the owner bans the asker while its request waits") },
   { id: "T4b", what: "re-roled (a basic-role participant made a builder: admitted under the old role, never silently promoted)", asker: "bea", verb: "create", code: "superseded", reason: /role/,
     setup: (X, who) => ok(ownerDo(X, "set", { id: "@world", component: `roles:${who}`, value: { role: "basic" } })?.ok === true, "(T4b setup) the asker starts with the basic role"),
     while: (X, t) => ok(ownerDo(X, "set", { id: "@world", component: `roles:${t.c.actorId}`, value: { role: "builder" } })?.ok === true, "(T4b setup) the owner makes the asker a builder while its request waits") },

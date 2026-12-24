@@ -19,7 +19,7 @@ Object.assign(process.env, {
   AGENT_TOKENS_PATH: tokensPath, SESSIONS_PATH: join(root, "sessions.json"), KTX2_TOKTX: "",
 });
 const { handleUpload, UPLOADS_PER_MINUTE, uploadBudget, storeDisk } = await import("../../server/upload.ts");
-const { hnSessions } = await import("../../server/auth.ts");
+const { identitySessions } = await import("../../server/auth.ts");
 
 // a 2×2 grayscale PNG: the image door stores it as is, with no optimize pass and no build check; `seed` makes other bytes
 const pngOf = (seed = 0) => {
@@ -59,7 +59,7 @@ const elsewhere = await upload(ash, "203.0.113.50");
 check("the refused agent from another address is still refused (its window goes with it)", elsewhere.status === 429, `${elsewhere.status} ${elsewhere.text}`);
 // a signed-in person is an identity too
 const sid = "b".repeat(64);
-hnSessions.set(sid, { sub: "human:discord:7770001", name: "Reader", scopes: ["worlds:join"], exp: Date.now() + 600_000 });
+identitySessions.set(sid, { sub: "human:discord:7770001", name: "Reader", scopes: ["worlds:join"], exp: Date.now() + 600_000 });
 const person = await upload({ cookie: `ew_sess=${sid}`, "sec-fetch-site": "same-origin" }, ONE);
 check("a signed-in person, from that same address, is taken: their own window", person.status === 200, `${person.status} ${person.text}`);
 // ---- no identity: the address ----

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { OPT_DIR, ROOT } from "./config.ts";
 import { atomicWrite } from "./fs-util.ts";
 import { windowLimiter } from "./rate-window.ts";
-import { disposable } from "./oom-killable.ts";
+import { killFirstOnOom } from "./oom-killable.ts";
 import { sha256Bytes as sha256 } from "../shared/protocol/hash.js";
 
 export const CHECK_VERSION = 5;
@@ -172,7 +172,7 @@ function raceTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
 
 async function runWorker(file: string, scale: number): Promise<unknown> {
   const { runner, timeoutMs, graceMs, maxOut } = checkConfig;
-  const proc = Bun.spawn(disposable([process.execPath, runner, file, String(scale)]), { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(killFirstOnOom([process.execPath, runner, file, String(scale)]), { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
   const out = drain(proc.stdout as ReadableStream<Uint8Array>, maxOut);
   const err = drain(proc.stderr as ReadableStream<Uint8Array>, 8 << 10, true);
   let stopped = false;

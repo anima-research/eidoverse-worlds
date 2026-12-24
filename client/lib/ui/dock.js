@@ -3,9 +3,9 @@ import { makeFrame, getFrame } from './windows.js';
 import { fsvg, hasFill, rsvg, hasLine } from './icons.js';
 import { paint } from './markup.js';
 import { register as registerAction, get as getAction } from './actions.js';
-import { openLantern, closeLantern, isLanternOpen, CHORD } from './command-bar.js';
+import { openCommandBar, closeCommandBar, isCommandBarOpen, CHORD } from './command-bar.js';
 const $ = (id) => document.getElementById(id);
-const el = { hud: $('hud'), dock: $('dock') };
+const el = { menuButton: $('menu-button'), dock: $('dock') };
 
 const ID_ICON = { world: 'planet' };
 export const EMOJI_ICON = {
@@ -85,7 +85,7 @@ function addDockButton(entry) {
     paintDock();
   };
   b.dataset.toggles = id;
-  if (id === SEARCH_ENTRY.id) b.dataset.lanternToggle = '';
+  if (id === SEARCH_ENTRY.id) b.dataset.commandBarToggle = '';
   if (!entry.noAction) registerAction({
     id: `panel:${id}`, title: PANEL_TITLE[id] ?? DOCK_NAME[id]?.toLowerCase() ?? id, group: 'panels', icon, detail: 'open / close the panel',
     keywords: [id, 'panel', ...(PANEL_WORDS[id] ?? [])],
@@ -114,8 +114,8 @@ function initPanels() {
   return [{ id: 'profile', icon: 'user-circle' }];
 }
 export const SEARCH_ENTRY = { id: 'search', icon: 'magnifying-glass', label: 'Search & commands', noAction: true,
-  action: () => (isLanternOpen() ? closeLantern() : openLantern()), active: () => isLanternOpen() };
-bus.on('lantern', () => paintDock());
+  action: () => (isCommandBarOpen() ? closeCommandBar() : openCommandBar()), active: () => isCommandBarOpen() };
+bus.on('command-bar', () => paintDock());
 export const DOCK_NAME = { search: 'Search & commands', edit: 'Builder mode', 'world-settings': 'Manage world' };
 function dockTitle(entry, suffix = '') {
   const name = DOCK_NAME[entry.id] ?? (entry.id.charAt(0).toUpperCase() + entry.id.slice(1));
@@ -132,7 +132,7 @@ export function initDock(entries) {
   }
   dockEntries.sort((a, b) => ((a.last ? 100 : a.order ?? 0) - (b.last ? 100 : b.order ?? 0)));
   el.dock.innerHTML = '';
-  el.dock.appendChild(el.hud);
+  el.dock.appendChild(el.menuButton);
   for (const entry of dockEntries) addDockButton(entry);
   const grip = document.createElement('button');
   grip.className = 'dock-grip';
@@ -179,7 +179,7 @@ export function ensureDockEntry(entry) {
 }
 let menuHooks = { init() {}, paint() {} };
 export function bindMenu(hooks) { menuHooks = hooks; }
-/** Add (on) or remove (off) a dock entry after boot: Debug and Manage world follow your switches (your-rights). */
+/** Add (on) or remove (off) a dock entry after boot: Debug and Manage world follow your permissions (your-rights). */
 export function setDockEntry(entry, on) {
   const has = dockEntries.some((e) => e.id === entry.id);
   if (on && entry.pinOnce) { try { const k = `ew-dock-${entry.id}-seen`; if (!localStorage.getItem(k)) { localStorage.setItem(k, '1'); pins.add(entry.id); savePins(); } } catch {} }

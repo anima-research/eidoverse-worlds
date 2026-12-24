@@ -19,7 +19,7 @@ const { state: audio, audioContext } = stubAudioContext({ graph: false });
 const ticks = (n, what) => { const from = audio.reads; return tryUntil(`${n} onset ticks run ${what}`, () => audio.reads >= from + n); };
 mock.module(lib("audio/audio-ctx.js"), () => ({ audioContext }));
 // ui.js takes its HUD elements at load; flashHint is wrapped so the no-relay hint can be heard
-for (const id of ["hud", "loading", "toasts", "hintbar", "door", "help", "dock", "touch"]) { const d = document.createElement("div"); d.id = id; document.body.append(d); }
+for (const id of ["menu-button", "loading", "toasts", "hintbar", "join-screen", "help", "dock", "touch"]) { const d = document.createElement("div"); d.id = id; document.body.append(d); }
 const hints = [];
 const realUi = await import("../../client/lib/ui/ui.js");
 mock.module(lib("ui/ui.js"), () => ({ ...realUi, flashHint: (msg) => hints.push(msg) }));

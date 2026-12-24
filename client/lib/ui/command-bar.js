@@ -4,10 +4,10 @@ import { escapeHtml as esc } from './markup.js';
 import { bus } from '../base.js';
 import { moveLabel, commandIs, keyLabel } from '../../../shared/input.js';
 
-const SEEN_LS = 'ew-lantern-seen';
-export const LANTERN_SETTLE_MS = 60_000;
+const SEEN_LS = 'ew-command-bar-seen', LEGACY_SEEN_LS = 'ew-lantern-seen';
+export const COMMAND_BAR_SETTLE_MS = 60_000;
 const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent || '');
-export const CHORD = keyLabel('key:lantern', { mac: isMac });
+export const CHORD = keyLabel('key:command-bar', { mac: isMac });
 
 let root = null, input = null, listEl = null, pill = null;
 let pillState = 'neutral';   // 'expanded' (first 60 s unseen) -> 'glow' (icon-only glowing until clicked) -> 'neutral'
@@ -20,29 +20,29 @@ let prevFocus = null;
 let deps = { submit: () => {} };
 
 
-export const isLanternOpen = () => !!root && !root.hidden;
+export const isCommandBarOpen = () => !!root && !root.hidden;
 
-export function openLantern(text = '') {
+export function openCommandBar(text = '') {
   if (!root) return;
   if (root.hidden) prevFocus = document.activeElement;
   place();
   root.hidden = false;
   pill?.classList.add('open');
-  document.body.classList.add('lantern-open');
+  document.body.classList.add('command-bar-open');
   input.value = text;
   render.lastQ = null;
   render();
   input.focus();
   try { localStorage.setItem(SEEN_LS, '1'); } catch { /* private mode */ }
   setPillState('neutral');
-  bus.emit('lantern');
+  bus.emit('command-bar');
 }
 
-export function closeLantern() {
+export function closeCommandBar() {
   if (!root || root.hidden) return;
   root.hidden = true;
   pill?.classList.remove('open');
-  document.body.classList.remove('lantern-open');
+  document.body.classList.remove('command-bar-open');
   // only while the line still holds focus (a click that moved it elsewhere keeps it there), and only to
   // a field someone was typing in (the chat line): a focused button — the pill, the rail's search entry —
   // would take the next Enter or Space as its own click instead of letting it reach the world's keys
@@ -51,7 +51,7 @@ export function closeLantern() {
     else input.blur();
   }
   prevFocus = null;
-  bus.emit('lantern');
+  bus.emit('command-bar');
 }
 
 function iconHtml(icon) {
@@ -150,24 +150,24 @@ function select(i, byPerson) {
 function runRow(r) {
   const q = input.value.trim();
   if (!r) return;
-  if (r.kind === 'raw' || r.kind === 'say') { if (q) { closeLantern(); deps.submit(q); } return; }
+  if (r.kind === 'raw' || r.kind === 'say') { if (q) { closeCommandBar(); deps.submit(q); } return; }
   const a = r.action;
   if (typeof a.fill === 'string' && typeof a.run !== 'function') {
     input.value = a.fill; render(); input.focus(); return;
   }
-  closeLantern();
-  try { a.run(); } catch (e) { console.error(`[lantern] ${a.id} failed`, e); }
+  closeCommandBar();
+  try { a.run(); } catch (e) { console.error(`[command-bar] ${a.id} failed`, e); }
 }
 
 function onEnter() {
   const q = input.value.trim();
   if (q.startsWith('/') || moved || !q) { if (moved || q) runRow(rows[sel]); return; }
-  closeLantern(); deps.submit(q);
+  closeCommandBar(); deps.submit(q);
 }
 
-const POS_LS = 'ew-lantern-pos';
+const POS_LS = 'ew-command-bar-pos', LEGACY_POS_LS = 'ew-lantern-pos';
 let spot = null;
-try { spot = JSON.parse(localStorage.getItem(POS_LS) || 'null'); } catch { /* private mode */ }
+try { spot = JSON.parse(localStorage.getItem(POS_LS) || localStorage.getItem(LEGACY_POS_LS) || 'null'); } catch { /* private mode */ }
 let lastX = null;
 const PILL_B = 24, PILL_H = 36, EDGE = 8;
 const setVar = (k, v) => { const r = document.documentElement.style; if (v == null) r.removeProperty(k); else if (r.getPropertyValue(k) !== v) r.setProperty(k, v); };
@@ -211,7 +211,7 @@ function place() {
 /** Reset layout: the resting line goes back to its default spot. */
 export function resetPillPlace() {
   spot = null;
-  try { localStorage.removeItem(POS_LS); } catch { /* private mode */ }
+  try { localStorage.removeItem(POS_LS); localStorage.removeItem(LEGACY_POS_LS); } catch { /* private mode */ }
   place();
 }
 
@@ -249,9 +249,9 @@ function initPillDrag() {
 // but Ctrl/Cmd+K and the rail's search entry still open the lantern. QUIET = Tab put the panels away (windows.js
 // panelsToggle, relayed by ui.js): the pill goes and comes back with them. Either hides it, as a class (index.html:
 // display:none — the pill's own display:flex would beat [hidden]); the hint bar keeps the spot either way.
-const PIN_LS = 'ew-lantern-pinned';
+const PIN_LS = 'ew-command-bar-pinned', LEGACY_PIN_LS = 'ew-lantern-pinned';
 let pinned = true;
-try { pinned = localStorage.getItem(PIN_LS) !== '0'; } catch { /* private mode */ }
+try { const raw = localStorage.getItem(PIN_LS) ?? localStorage.getItem(LEGACY_PIN_LS); pinned = raw !== '0'; } catch { /* private mode */ }
 let quiet = false;
 export const pillPinned = () => pinned;
 export const pillQuiet = () => quiet;
@@ -270,11 +270,11 @@ const EMARK = () => fsvg('lantern', 20) || '∃';
 const SEARCH_MARK = () => rsvg('magnifying-glass', 18) || EMARK();
 
 /** Active controls read dynamically from shared/input.js BINDINGS at render time (never hard-coded strings). */
-export function lanternControls({ mac = isMac } = {}) {
+export function commandBarControls({ mac = isMac } = {}) {
   return [
     { keys: moveLabel().keys, label: 'move' },
     { keys: keyLabel('jump', { mac }), label: 'jump' },
-    { keys: keyLabel('key:lantern', { mac }), label: 'search' },
+    { keys: keyLabel('key:command-bar', { mac }), label: 'search' },
   ].filter((c) => c.keys);
 }
 
@@ -291,8 +291,8 @@ function setPillState(next) {
 }
 
 function paintPill() {
-  const controls = lanternControls();
-  const chord = keyLabel('key:lantern', { mac: isMac }) || CHORD;
+  const controls = commandBarControls();
+  const chord = keyLabel('key:command-bar', { mac: isMac }) || CHORD;
   const controlsText = controls.map((c) => `${c.keys} ${c.label}`).join(' · ');
   pill.title = pillState === 'expanded'
     ? `Search & commands (${chord})`
@@ -304,12 +304,12 @@ function paintPill() {
   pill.innerHTML = `<span class="lp-glyph" aria-hidden="true">${EMARK()}</span>${textHtml}`;
 }
 
-export function initLantern({ submit, settleMs = LANTERN_SETTLE_MS } = {}) {
+export function initCommandBar({ submit, settleMs = COMMAND_BAR_SETTLE_MS } = {}) {
   if (root) return;
   deps = { submit: submit ?? deps.submit };
 
   root = document.createElement('div');
-  root.id = 'lantern'; root.className = 'panel'; root.hidden = true;
+  root.id = 'command-bar'; root.className = 'panel'; root.hidden = true;
   root.innerHTML = `<div class="ln-head"><span class="ln-mark" aria-hidden="true">${SEARCH_MARK()}</span>`
     + '<input class="ln-input" type="text" autocomplete="off" spellcheck="false" aria-label="Search or say anything">'
     + '<kbd class="ln-esc">Esc</kbd></div>'
@@ -322,17 +322,17 @@ export function initLantern({ submit, settleMs = LANTERN_SETTLE_MS } = {}) {
   document.body.appendChild(root);
 
   pill = document.createElement('button');
-  pill.id = 'lantern-pill'; pill.className = 'panel'; pill.dataset.lanternToggle = '';
-  let seen = false; try { seen = localStorage.getItem(SEEN_LS) === '1'; } catch { /* private mode */ }
+  pill.id = 'command-bar-pill'; pill.className = 'panel'; pill.dataset.commandBarToggle = '';
+  let seen = false; try { seen = (localStorage.getItem(SEEN_LS) ?? localStorage.getItem(LEGACY_SEEN_LS)) === '1'; } catch { /* private mode */ }
   setPillState(seen ? 'neutral' : 'expanded');
   if (!seen && settleMs > 0) {
     settleTimer = setTimeout(() => { settleTimer = null; if (pillState === 'expanded') setPillState('glow'); }, settleMs);
   }
   paintRest();
-  pill.onclick = () => { if (dragged) { dragged = false; return; } isLanternOpen() ? closeLantern() : openLantern(); };
+  pill.onclick = () => { if (dragged) { dragged = false; return; } isCommandBarOpen() ? closeCommandBar() : openCommandBar(); };
   initPillDrag();
   document.body.appendChild(pill);
-  root.querySelector('.ln-esc').addEventListener('pointerdown', (e) => { e.preventDefault(); closeLantern(); });
+  root.querySelector('.ln-esc').addEventListener('pointerdown', (e) => { e.preventDefault(); closeCommandBar(); });
 
   input.addEventListener('input', render);
   input.addEventListener('keydown', (e) => {
@@ -341,7 +341,7 @@ export function initLantern({ submit, settleMs = LANTERN_SETTLE_MS } = {}) {
     else if (e.key === 'ArrowUp') { e.preventDefault(); select(sel - 1, true); }   // keys: none — the command bar's own ↑↓ through its rows
     else if (e.key === 'Enter') { e.preventDefault(); onEnter(); }
     else if (e.key === 'Tab') { e.preventDefault(); if (!e.shiftKey && rows[sel]?.kind !== 'say') runRow(rows[sel]); }
-    else if (e.key === 'Escape') { e.preventDefault(); closeLantern(); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeCommandBar(); }
   });
   for (const t of ['pointerdown', 'mousedown']) root.addEventListener(t, (e) => { if (e.target !== input) e.preventDefault(); });
   listEl.addEventListener('pointermove', (e) => {
@@ -354,14 +354,14 @@ export function initLantern({ submit, settleMs = LANTERN_SETTLE_MS } = {}) {
     if (r) runRow(rows[Number(r.dataset.i)]);
   });
   input.addEventListener('blur', () => setTimeout(() => {
-    if (isLanternOpen() && !root.contains(document.activeElement) && !document.activeElement?.closest?.('[data-lantern-toggle]')) closeLantern();
+    if (isCommandBarOpen() && !root.contains(document.activeElement) && !document.activeElement?.closest?.('[data-command-bar-toggle]')) closeCommandBar();
   }, 120));
 
   addEventListener('keydown', (e) => {
-    if (!commandIs(e, 'key:lantern') || e.altKey || e.shiftKey) return;   // the table binds it as Mod+K (Ctrl or ⌘)
+    if (!commandIs(e, 'key:command-bar') || e.altKey || e.shiftKey) return;   // the table binds it as Mod+K (Ctrl or ⌘)
     if (document.querySelector('.scrim.open')) return;
     e.preventDefault(); e.stopPropagation();
-    if (isLanternOpen()) closeLantern(); else openLantern();
+    if (isCommandBarOpen()) closeCommandBar(); else openCommandBar();
   }, true);
 
   place();

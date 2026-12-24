@@ -180,7 +180,7 @@ export class AgentReach {
     const path = self ? this.a.avatar : (person!.avatar || DEFAULT_BODY);
     const body = this.reachBodySync(path);
     if (body === undefined) return undefined;
-    if (!body) return { err: `${self ? "your" : `${t.who}'s`} body couldn't be set up on this door (its model, or the door's skeleton solver, didn't load), so it can't check this reach` };
+    if (!body) return { err: `${self ? "your" : `${t.who}'s`} body couldn't be set up on this server (its model, or the server's skeleton solver, didn't load), so it can't check this reach` };
     if (self) body.poseAt([this.a.pos.x, this.a.pos.y, this.a.pos.z], this.a.yaw, this.a.heldPose ?? null, 1, this.a.clip !== "ragdoll");
     else {
       const pose = person!.pose;
@@ -216,7 +216,7 @@ export class AgentReach {
     if ("err" in tp) return { state: "err", err: tp.err };
     const own = this.reachBodySync(this.a.avatar);
     if (own === undefined) return { state: "pending" };
-    if (!own) return { state: "err", err: "your body couldn't be set up on this door (its model, or the door's skeleton solver, didn't load), so it can't check this reach" };
+    if (!own) return { state: "err", err: "your body couldn't be set up on this server (its model, or the server's skeleton solver, didn't load), so it can't check this reach" };
     own.poseAt([this.a.pos.x, this.a.pos.y, this.a.pos.z], this.a.yaw, this.a.heldPose ?? null);
     const s = own.solve(limb, tp, { palm: entry.palm !== false });
     if (!s.ok) return { state: "err", err: s.why };

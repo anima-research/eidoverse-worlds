@@ -21,7 +21,7 @@ const STUBS: Record<string, string> = {
     export const camYaw = 0, camPitch = 0; export const setCamYaw = () => {}; export const updateFollowCamera = () => {};
     export const postures = []; export const setPosture = (p) => postures.push(p); export const setOccupyHook = () => {}; export const setMountedHook = () => {}; export const setRespawnHooks = () => {}; export const occupiedPositions = () => globalThis.__dm.occupied ?? [];
     globalThis.__dm.ctl = { myState, postures };`,
-  world: `export const avatarMounts = new Map(); export const entities = new Map(); export const bags = {}; export const bagOf = () => null;
+  world: `export const avatarMounts = new Map(); export const entities = new Map(); export const bags = {}; export const componentMapOf = () => null;
     export const socket = { host: 'balcony-chair', station: { action: 'sit' } };
     export const seatAt = { p: [4, 3.45, -2], yaw: 0 };
     export const mountTransform = (name, out) => { out.set(seatAt.p[0], seatAt.p[1], seatAt.p[2]); return { yaw: seatAt.yaw }; };

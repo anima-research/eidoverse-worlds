@@ -17,7 +17,7 @@
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import { scratch } from "../gate/common.ts";
-import { request, isBanned, worldOf, creatorOf, actIndexOf, actIndexFresh, entityBefore, fixtureIds } from "../../shared/protocol/authority.js";
+import { request, isBanned, worldOf, creatorOf, requestIndexOf, requestIndexFresh, entityBefore, fixtureIds } from "../../shared/protocol/authority.js";
 fixtureIds(true);   // the fixtures below seed the ids they read (R 10-17: a writer never chooses one; ids-check covers the refusal)
 import { fold, readLog, digest, opsOf, REDACTED } from "../../shared/protocol/fold.js";
 import * as AUTH from "../../shared/protocol/authority.js";
@@ -329,9 +329,9 @@ if (runs("UM0", "UM1", "UM2", "UM3", "UM4", "UM5", "UM6")) { const old = [{ seq:
     { seq: 7, ts: 8, actor: "ann", verb: "comp", args: { id: "tbl", type: "sockets", data: { perch: { pos: [0.45, 0.75, 0.25], yaw: 1.2 } } } }];
   const tr = translate(old, DOORKEYS()); const name = "tr-undolift";
   fs.writeFileSync(root + `worlds/${name}.jsonl`, tr.out.map((e) => JSON.stringify(e)).join("\n") + "\n");
-  const actOf = (verb, id) => tr.out.findIndex((e) => e?.verb === "imported" && e.body?.verb === verb && e.body.args?.id === id);
+  const requestOf = (verb, id) => tr.out.findIndex((e) => e?.verb === "imported" && e.body?.verb === verb && e.body.args?.id === id);
   const comps = tr.out.flatMap((e, i) => (e?.verb === "imported" && e.body?.verb === "comp" ? [i] : []));
-  const single = comps[0], mixed = comps[1], mount = actOf("mount", "bell"), box = actOf("spawn", "box");
+  const single = comps[0], mixed = comps[1], mount = requestOf("mount", "bell"), box = requestOf("spawn", "box");
   const resOf = (q) => tr.out.find((e) => e?.kind === "change" && e.cause === q);
   ok(opsOf(resOf(single)).length === 1 && opsOf(resOf(mixed)).map((o) => `${o.id} ${o.comp}`).join() === "tbl sockets,bell transform",
     "UM0 the fixture: one imported change of one op the lift rewrote, and one batch the lift rewrote half of", [opsOf(resOf(single)), opsOf(resOf(mixed))]);
@@ -348,7 +348,7 @@ if (runs("UM0", "UM1", "UM2", "UM3", "UM4", "UM5", "UM6")) { const old = [{ seq:
     "UM2 a mixed batch refuses whole too: the untouched sibling (bell transform) is not put back, no ok, no partial receipt, no change entry", [bx.r, bx.added.map((e) => e.kind), bx.st.entities.bell?.c.transform]);
   const m = tryUndo({ act: mount });
   ok(whole(m, mount, [[1, "bell", "parent"]]), "UM3 …an imported mount whose parent the lift rewrote (its transform it left) refuses whole, naming op 1", m.r);
-  const from = actOf("spawn", "tbl"); const rb = tryUndo({ actor: "ann", since: { seq: from, head: openWorld(root, name).headAt(from) }, confirm: true });
+  const from = requestOf("spawn", "tbl"); const rb = tryUndo({ actor: "ann", since: { seq: from, head: openWorld(root, name).headAt(from) }, confirm: true });
   ok(!rb.r.ok && rb.r.refused?.code === "undo-unavailable" && !rb.added.some((e) => e.kind === "change") && rb.same, "UM4 an owner's rollback over imported acts the lift rewrote refuses whole (nothing rolled back)", [rb.r, rb.added.map((e) => e.kind)]);
   const c = tryUndo({ act: box });
   ok(c.r.ok && c.r.undid?.act === box && !c.st.entities.box && c.added.some((e) => e.kind === "change"), "UM5 control: an imported act the lift never touched (box's spawn) undoes as before", c.r.refused ?? c.r);
@@ -426,7 +426,7 @@ if (runs("U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9")) { const dir = ro
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); };
   const flat = (x) => JSON.stringify(Object.fromEntries(Object.entries(x).filter(([k]) => !["entries", "bad", "pt"].includes(k)).map(([k, v]) => [k, v instanceof Map ? [...v].sort((a, b) => String(a[0]).localeCompare(String(b[0]))) : v instanceof Set ? [...v].sort() : v])));
   let steps = 0, firstBad = null;
-  const same = (what) => { steps++; const inc = flat(actIndexOf(w)), fresh = flat(actIndexFresh(readLog(fs.readFileSync(dir + "world.jsonl"))));
+  const same = (what) => { steps++; const inc = flat(requestIndexOf(w)), fresh = flat(requestIndexFresh(readLog(fs.readFileSync(dir + "world.jsonl"))));
     if (inc !== fresh && !firstBad) firstBad = [what, inc.slice(0, 300), fresh.slice(0, 300)]; };
   const step = (actor, verb, args = {}) => { const r = call(actor, verb, args); same(`${actor} ${verb}`); return r; };
   const purge = (values) => { now += 100; w.append({ kind: "redaction", actor: "system", body: { values } }); same("purge"); };
@@ -465,7 +465,7 @@ if (runs("U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9")) { const dir = ro
       if (j(a) !== j(b)) { bad = [q, id, j(a), j(b)]; break; } } }
   ok(!bad, `U7 entityBefore(id, seq) = fold(until: seq - 1) for every thing at all ${L.length} seqs (it reads a thing's own history)`, bad);
   ok(!firstBad, `U8 the incremental index = a fresh build after each of ${steps} steps (writes, undos, refusals, two purges)`, firstBad);
-  { const X = actIndexOf(w); ok(X.purged.has(b1.act) && X.purgedOps.size === 2, "U9 the index knows both purges (an act body and a set value)", [[...X.purged], [...X.purgedOps]]); } }
+  { const X = requestIndexOf(w); ok(X.purged.has(b1.act) && X.purgedOps.size === 2, "U9 the index knows both purges (an act body and a set value)", [[...X.purged], [...X.purgedOps]]); } }
 
 // ---- E: expect (§3a: a gesture settles as one act with expect on its starting values), duplicate, redo ----
 if (runs("E1", "E2", "E3", "E4", "E4b", "E5", "E6", "D1", "D2", "D3", "D4", "D5", "CA1", "CA2", "CA3", "CA4", "CA4b", "CA4c", "CA5", "CA6", "CA6b", "CA7", "R1", "R2", "R3")) { const dir = root + "expect/"; let now = clock.t + 6000;

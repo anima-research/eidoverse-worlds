@@ -1,4 +1,4 @@
-import { nameAtDoor } from "./display-names.ts";
+import { checkDisplayName } from "./display-names.ts";
 import { existsSync, readdirSync } from "node:fs";
 import { fileIncludes } from "./durable.ts";
 import { join } from "node:path";
@@ -8,9 +8,9 @@ import { featureDecision, KNOWN_FEATURES } from "../shared/protocol/features.js"
 const RENAME_COOLDOWN_MS = envNumber("RENAME_COOLDOWN_DAYS", 7) * 86400000;
 import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, PRESENCE_STALL_MS, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, INFERENCE_ALLOW_SOFTWARE_STREAM, UPLOAD_CAP } from "./config.ts";
 import { inferenceBudget } from "./inference-budget.ts";
-import { type HnSession, agentTokens, accountOf, worldCaller } from "./auth.ts";
+import { type IdentitySession, agentTokens, accountOf, worldCaller } from "./auth.ts";
 import { addrSanctionsFor, saveAddrSanctions, notPersisted } from "./moderation.ts";
-import { entryFor, doorOfWorld, whoOf, settleAccess, sweepAccess, setLoadedWorlds, unavailable, unavailableClose, toldOf, type Told, type Expel } from "./access.ts";
+import { entryFor, accessInfoOf, whoOf, settleAccess, sweepAccess, setLoadedWorlds, unavailable, unavailableClose, worldStatusFor, type WorldStatus, type Expel } from "./access.ts";
 import { isOperator, mintSetupToken } from "./operators.ts";
 import { setupLine } from "./setup.ts";
 import { resolveLibFile } from "./lib-file.ts";
@@ -21,15 +21,15 @@ import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, auth
 import { isWorldSaved } from "./world-log.ts";
 import { modelsOf } from "./sight.ts";
 import { bootNotice, noFoldRefusal, interruptedVisitorText } from "./old-worlds.ts";
-import { collidedVisitorText, caseCollidedOperatorText } from "./role-conflict.ts";
-import { warmIndex, collidedWorlds, caseCollidedWorlds, lookup } from "./world-index.ts";
+import { roleConflictVisitorText, caseConflictOperatorText } from "./role-conflict.ts";
+import { warmIndex, roleConflictWorlds, caseConflictWorlds, lookup } from "./world-index.ts";
 import { oldFormatRefused, provenWho } from "./upgrade.ts";
 import { detach } from "./detach.ts";
 import { releaseSocket } from "./ws-count.ts";
 import { backupsDirProblem } from "./backups.ts";
 import { isNativeSession } from "./native-login.ts";
 import { custodyFileIn, directoryFileIn } from "./key-files.ts";
-import { requestHandler, actorOf as actorIdOf, gagged, guestSanctionByAddress, requestAs } from "./request-wire.ts";
+import { requestHandler, actorOf as actorIdOf, dropsMutedCaption, guestSanctionByAddress, requestAs } from "./request-wire.ts";
 import { withoutOnceAnim } from "../shared/once-anim.js";
 import { FrameRecorder } from "./frames.ts";
 import { directoryFor, foldName, accountTag, nameTagKey } from "./directory.ts";
@@ -232,7 +232,7 @@ try {
   }
   if (woken) console.log(`[boot] ${woken} scripted world(s) woken — their scripts run with no one in the world`);
 } catch (err) { console.error("[boot] world sweep failed", err); }
-try { const notice = bootNotice(WORLDS_DIR, collidedWorlds(), caseCollidedWorlds()); if (notice) console.log(notice); } catch (err) { console.error("[boot] old-world notice failed", err); }
+try { const notice = bootNotice(WORLDS_DIR, roleConflictWorlds(), caseConflictWorlds()); if (notice) console.log(notice); } catch (err) { console.error("[boot] old-world notice failed", err); }
 try { await warmIndex((n) => worlds.has(n)); } catch (err) { console.error("[boot] access index failed", err); }
 { const bad = backupsDirProblem(WORLDS_DIR); if (bad) console.log(`[boot] ${bad}. Upgrades of old-format worlds refuse until it is moved.`); }
 
@@ -240,7 +240,7 @@ let nextClientNum = 1;
 const clients = new Map<unknown, Client>();
 function unmap(ws: unknown) { const c = clients.get(ws); if (c?.actorId && c.anonymous) directoryFor(WORLDS_DIR).release(c.actorId); clients.delete(ws); }
 screenshots.setClients(() => clients.values());
-screenshots.setAdmission((w, c) => entryFor(doorOfWorld(w), whoOf(c), "watch") === null);
+screenshots.setAdmission((w, c) => entryFor(accessInfoOf(w), whoOf(c), "watch") === null);
 inferenceBudget.configure({ allowSoftwareStream: INFERENCE_ALLOW_SOFTWARE_STREAM });
 screenshots.setFrameTimeout(SCREENSHOT_TIMEOUT_MS);
 screenshots.setSweepGrace(SCREENSHOT_SWEEP_GRACE_MS);
@@ -269,7 +269,7 @@ function sendGeomFollowup(w: World, c: Client, state: Record<string, unknown>) {
 function declarationOf(v: unknown): string | null {
   return typeof v === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(v) ? v : null;
 }
-function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, reason?: string): void }, msg: any, auth: HnSession | null): World | null {
+function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, reason?: string): void }, msg: any, auth: IdentitySession | null): World | null {
     const wname = String(msg.world ?? "commons");
     if (!WORLD_NAME_RE.test(wname)) {
       ws.send(JSON.stringify({ type: "error", error: `"${wname}" is not a world name — check the link that brought you here` }));
@@ -282,7 +282,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     c.id = c.id.replace(/[\u0000-\u001f\u007f]/g, "").trim();
     c.id = c.id.normalize("NFKC").replace(/\p{Cf}/gu, "").trim();
     {
-      const n = nameAtDoor(c.id, { typed: !auth });
+      const n = checkDisplayName(c.id, { typed: !auth });
       if (n.refused) {
         ws.send(JSON.stringify({ type: "error", error: n.refused }));
         ws.close(4004, "name has markup");
@@ -340,7 +340,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
         return null;
       }
       if (proven) { account = proven.account; agentName = proven.name; }
-      if (agentName) { c.id = nameAtDoor(agentName.slice(0, LIMITS.ID_LEN), { typed: false }).name; c.tokenVerified = true; }
+      if (agentName) { c.id = checkDisplayName(agentName.slice(0, LIMITS.ID_LEN), { typed: false }).name; c.tokenVerified = true; }
       const reservedAs = [...at.names].find((n) => foldName(n) === foldName(c.id)) ?? null;
       if (reservedAs && account !== `agent:token:${reservedAs}`) {
         console.log(`[perm] join refused: "${c.id}" is a reserved agent name (no proof of that enrolment)`);
@@ -348,7 +348,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
         c.ws.close?.(4004, "reserved name");
         return null;
       }
-      if (!account && TRUST_NAMES) { const keep = typeof msg.account === "string" ? nameAtDoor(msg.account.trim().slice(0, LIMITS.ID_LEN), { typed: false }).name : "";
+      if (!account && TRUST_NAMES) { const keep = typeof msg.account === "string" ? checkDisplayName(msg.account.trim().slice(0, LIMITS.ID_LEN), { typed: false }).name : "";
         account = `local:${(keep || c.id).toLowerCase()}`; }
       if (c.account !== undefined && c.account !== account) {
         ws.send(JSON.stringify({ type: "error", error: "this connection already joined as someone else — reconnect to join as another identity" }));
@@ -361,16 +361,16 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     const unavailableHere = () => { const u = unavailable(wname);
       ws.send(JSON.stringify({ type: "error", code: u.code, error: u.message })); c.ws.close?.(unavailableClose(!!(msg.spectate || msg.renderer)), u.code); return null; };
     { const dir = directoryFor(WORLDS_DIR);
-      const answer = (t: Told) => {
+      const answer = (t: WorldStatus) => {
         if (t.kind === "interrupted") { ws.send(JSON.stringify({ type: "error", error: interruptedVisitorText(wname) })); c.ws.close?.(4005, "interrupted conversion"); }
-        else if (t.kind === "collided") { ws.send(JSON.stringify({ type: "error", error: collidedVisitorText(wname, t.ids) })); c.ws.close?.(4005, "collided world"); }
-        else if (t.kind === "case-collided") { ws.send(JSON.stringify({ type: "error", error: caseCollidedOperatorText(wname, t.siblings) })); c.ws.close?.(4005, "case-collided world"); }
+        else if (t.kind === "role-conflict") { ws.send(JSON.stringify({ type: "error", error: roleConflictVisitorText(wname, t.ids) })); c.ws.close?.(4005, "role-conflict world"); }
+        else if (t.kind === "case-conflict") { ws.send(JSON.stringify({ type: "error", error: caseConflictOperatorText(wname, t.siblings) })); c.ws.close?.(4005, "case-conflict world"); }
         else if (t.kind === "old") { ws.send(JSON.stringify({ type: "error", error: t.old.visitor, refused: oldFormatRefused(t.old.kind, t.old.visitor, t.operator, t.owner) })); c.ws.close?.(4005, "old-format world"); }
         else if (t.kind === "unavailable") unavailableHere();
         return null; };
-      const told = toldOf(wname, { account: c.account ?? null, actorId: c.account ? dir.idOfSub(c.account) : null, trustedRenderer: !!c.trustedRenderer }, provenWho(c, msg));
-      if (told instanceof Promise) { detach(told.then(answer), "join", () => ws.send(JSON.stringify({ type: "error", about: "join", error: "the server could not check this world's door just now: try joining again" }))); return null; }
-      if (told.kind !== "door") return answer(told); }
+      const status = worldStatusFor(wname, { account: c.account ?? null, actorId: c.account ? dir.idOfSub(c.account) : null, trustedRenderer: !!c.trustedRenderer }, provenWho(c, msg));
+      if (status instanceof Promise) { detach(status.then(answer), "join", () => ws.send(JSON.stringify({ type: "error", about: "join", error: "the server could not check this world's access just now: try joining again" }))); return null; }
+      if (status.kind !== "available") return answer(status); }
     const w = getWorld(wname);
     c.renamed = false; c.renameRefused = undefined;
     const typed = c.id;
@@ -401,7 +401,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     if (c.renamed && c.actorId) directoryFor(WORLDS_DIR).markRenamed(c.actorId);
     {
       const here = [...w.clients].filter((o) => !o.spectator && (o.surface ?? "world") === "world" && o.actorId !== c.actorId).length;
-      const r = entryFor(doorOfWorld(w), whoOf(c), c.spectator ? "watch" : "embody", { here });
+      const r = entryFor(accessInfoOf(w), whoOf(c), c.spectator ? "watch" : "embody", { here });
       if (r) {
         console.log(`[world:${w.name}] join refused: ${c.id} — ${r.reason}`);
         ws.send(JSON.stringify({ type: "error", error: r.why, ...(r.until ? { until: r.until } : {}) }));
@@ -642,7 +642,7 @@ const server = Bun.serve({
         if (c.world) {
           const w = c.world;
           // On Bun 1.4.4, both idle timeouts (frozen client) and TCP drops arrive as 1006 (RFC 6455 §7.4.1, never sent on
-          // the wire). The MCPL door closes with 4001 ("host lost") when an agent's host session drops without calling leave.
+          // the wire). The MCPL server closes with 4001 ("host lost") when an agent's host session drops without calling leave.
           // Every clean WebSocket close (1000, 1001, 1005) is a deliberate departure ("left").
           const reason: LeaveReason = (code === 1006 || code === 4001) ? "timed-out" : "left";
           departClient(w, c, reason, "primary session gone");
@@ -666,7 +666,7 @@ const server = Bun.serve({
       const now = Date.now();
       if (!held && msg.type !== "leave") noteClientHeard(c, now);
       if (msg.type === "pong") return;
-      // host-stalled is sent only on state transitions by an MCPL door:
+      // host-stalled is sent only on state transitions by an MCPL server:
       // - Clearing a stall (`stalled === false` while currently stalled) is ALWAYS exempt from MSG_RATE so a
       //   recovering host bursting actions within 1 s of stalling can never stay stuck stalled.
       // - Setting `stalled === true` is exempt at most once per second (`c.hostStalledAt`), which still bounds
@@ -688,7 +688,7 @@ const server = Bun.serve({
       try {
       switch (msg.type) {
         case "host-stalled": {
-          // Self-only upstream host liveness (#530): an MCPL door reports when its attached host stops answering
+          // Self-only upstream host liveness (#530): an MCPL server reports when its attached host stops answering
           // transport WS pings, turning into the server's `presence { id, stalled }` without touching voluntary pose.presence.
           if (!c.world || c.spectator || (c.surface ?? "world") !== "world") break;
           if (typeof msg.stalled !== "boolean") break;
@@ -898,7 +898,7 @@ const server = Bun.serve({
         }
         default: {
           const h = requestHandler(msg.type) ?? (typeof msg.type === "string" && Object.hasOwn(MESSAGES, msg.type) ? MESSAGES[msg.type] : undefined);
-          if (h && !gagged(c, String(msg.type))) h({ c, ws, now, expel, sweep: sanctionSweep }, msg);
+          if (h && !dropsMutedCaption(c, String(msg.type))) h({ c, ws, now, expel, sweep: sanctionSweep }, msg);
         }
       }
       } catch (err) {
@@ -990,7 +990,7 @@ for (const sig of ["SIGINT", "SIGTERM", ...(process.platform === "win32" ? ["SIG
   });
 }
 
-console.log(`eidoverse-worlds sequencer on http://${HOST}:${PORT}`);
+console.log(`eidoverse-worlds world server on http://${HOST}:${PORT}`);
 console.log(`  library: ${LIBRARY_DIR}`);
 console.log(`  worlds:  ${WORLDS_DIR}`);
 { const t = mintSetupToken(); if (t) console.log(`  ${setupLine(t)}`); }

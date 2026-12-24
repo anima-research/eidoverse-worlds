@@ -1,6 +1,6 @@
 import type { Client, World } from "./world.ts";
 import { isOperator } from "./operators.ts";
-import { entryFor, doorOfWorld } from "./access.ts";
+import { entryFor, accessInfoOf } from "./access.ts";
 
 export type ReqCap = Readonly<{
   c: Client; w: World; gen: number | null; actorId: string; account: string | null; spectator: boolean; operator: boolean;
@@ -28,9 +28,9 @@ export function recheck(cap: ReqCap, now = Date.now(), { role = true } = {}): st
   if (isOperator(cap.account) !== cap.operator) return cap.operator
     ? "this account stopped being a server operator while the request waited (operator status changed); nothing was written"
     : "this account became a server operator while the request waited (operator status changed); nothing was written — send it again if you still mean it";
-  const door = entryFor(doorOfWorld(w), { account: cap.account, actorId: cap.actorId, addr: cap.addr, trustedRenderer: cap.trustedRenderer },
+  const access = entryFor(accessInfoOf(w), { account: cap.account, actorId: cap.actorId, addr: cap.addr, trustedRenderer: cap.trustedRenderer },
     cap.spectator ? "watch" : "embody", { now });
-  if (door) return `this world's door no longer lets this connection in (${door.reason}): ${door.why}; nothing was written`;
+  if (access) return `this world's access no longer admits this connection (${access.reason}): ${access.why}; nothing was written`;
   if (role && w.log.roleOf(cap.actorId) !== cap.role) return "your role here changed while the request waited; nothing was written — send it again if you still mean it";
   return null;
 }

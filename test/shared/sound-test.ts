@@ -75,7 +75,7 @@ check("describe never claims anything about the audio (no 'loud', 'hz', 'wavefor
   const vSpec = { source: "stage", volume: 1, near: 10, radius: 10 };
   const vDef = { source: "stage", volume: 1, radius: 1 };
   const vFlat = { source: "stage", volume: 1, near: 10, radius: 10, spatial: false };
-  const earRes = speechGain({ proximity: true, near: 9.5, radius: 10 }, [], [0, 0, 0], [4.875, 0, 0], { mode: "voice", earmuffs: 5 });
+  const earRes = speechGain({ proximity: true, near: 9.5, radius: 10 }, [], [0, 0, 0], [4.875, 0, 0], { mode: "voice", maxHearingRadius: 5 });
   const volRes = speechGain({ proximity: true, near: 3, radius: 20 }, [{ id: "v1", priority: 0, label: "room", inOut: 1, outIn: 1, audioNear: 9.5, audioRadius: 10, shape: "sphere", center: [0, 0, 0], q: [0, 0, 0, 1], toLocal: (p: number[]) => p, radius: 20 }], [0, 0, 0], [9.75, 0, 0], { mode: "voice" });
   check("#369: normalizeSound, normalizeVideo, and speechConfigOf clamp near at 95% of radius with notes so near always stays full volume",
     TAPER_START === 0.95

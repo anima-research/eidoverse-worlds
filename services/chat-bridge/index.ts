@@ -28,7 +28,7 @@ import { helloOf, refusalWords } from "../../shared/protocol/hello.js";
 //
 // Env:
 //   WORLD_URL      ws(s)://host/ws            (default ws://127.0.0.1:8940/ws)
-//   WORLD_TOKEN    door key                    (JOIN_TOKEN accepted too, #41)
+//   WORLD_TOKEN    join token                  (JOIN_TOKEN accepted too, #41)
 //   WORLD_NAME     world to mirror             (default commons)
 //   BRIDGE_ID      in-world identity           (default "discord")
 //   DISCORD_TOKEN  bot token                   (omit with DRY_RUN=1)

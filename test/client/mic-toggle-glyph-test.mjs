@@ -37,7 +37,7 @@ let ok = 0, bad = 0;
 const t = (n, cond) => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${n}`); };
 
 // ── 1. the HUD glyph: gold under the line was the bug ────────────────────────
-document.body.innerHTML = '<div id="hud"></div>';
+document.body.innerHTML = '<div id="menu-button"></div>';
 const vc = await import(lib('audio/voice-consent.js'));
 const ms = await import(lib('audio/mic-state.js'));
 // the transport carries whatever lane it is given: this suite is the gate's side (mic-room-hears-test.mjs runs the real one)

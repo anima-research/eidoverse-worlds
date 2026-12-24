@@ -429,7 +429,7 @@ try {
     b.setBuildMode(true); await new Promise((z) => setTimeout(z, 500)); sg.sceneSelect('hdsign'); await __drawnFor(700);   // the panels repaint on frames
     base.bus.emit('edit-righttab', 'attributes'); await __drawnFor(600);
     const box = () => { const at = document.querySelector('[data-frame="attributes"]'); const row = [...at.querySelectorAll('.sp-row')].find((r) => /hidden for all/.test(r.textContent)); return row?.querySelector('input[type=checkbox]'); };
-    const rec = () => w.bagOf('hdsign')?.hidden === true, tick = () => new Promise((z) => { requestAnimationFrame(() => z()); setTimeout(z, 100); });
+    const rec = () => w.componentMapOf('hdsign')?.hidden === true, tick = () => new Promise((z) => { requestAnimationFrame(() => z()); setTimeout(z, 100); });
     const watch = async (want) => { const out = []; const t0 = performance.now(); let at = -1; box()?.click();
       while (performance.now() < end && !(at >= 0 && out.length - at > 5)) { const o = w.entities.get('hdsign'); out.push([Math.round(performance.now() - t0), !!box()?.checked, !!o?.visible, rec()]); if (at < 0 && rec() === want) at = out.length - 1; await tick(); }
       const after = at < 0 ? [] : out.slice(at);
@@ -566,9 +566,9 @@ try {
   const before = await evalJson(`(() => { const line = ${insp}.querySelector('.sp-row.sp-title'), lb = ${lockBtn}, eb = [...${insp}.querySelectorAll('.sp-iconbtn button')].find((b) => /YOUR view/.test(b.title));
     return { title: line?.querySelector('input')?.value ?? null, sameLine: !!line && !!lb && !!eb && Math.abs(line.getBoundingClientRect().top - lb.getBoundingClientRect().top) < 8 && Math.abs(eb.getBoundingClientRect().top - lb.getBoundingClientRect().top) < 4, svg: lb?.querySelector('svg')?.innerHTML ?? null }; })()`);
   await evalJson(`(${lockBtn}?.click(), true)`);
-  const locked = await waitFor(`import('/lib/world.js').then((m) => !!m.bagOf('nlbox')?.lock)`);
+  const locked = await waitFor(`import('/lib/world.js').then((m) => !!m.componentMapOf('nlbox')?.lock)`);
   await drawnFor(400); const svg1 = await evalJson(`${lockBtn}?.querySelector('svg')?.innerHTML ?? null`);
-  await evalJson(`(${lockBtn}?.click(), true)`); await waitFor(`import('/lib/world.js').then((m) => !m.bagOf('nlbox')?.lock)`);
+  await evalJson(`(${lockBtn}?.click(), true)`); await waitFor(`import('/lib/world.js').then((m) => !m.componentMapOf('nlbox')?.lock)`);
   await page(`(await import('/lib/edit/build.js')).setBuildMode(false); const n = await import('/lib/net.js'); await n.sendRequest('delete', { id: 'nlbox' }); return true;`).catch(() => null);
   check("NL1 the Inspector's first line is the name as a title, with the eye and the padlock on it; the padlock locks it, and its icon changes", before.title === "Name box" && before.sameLine && locked && !!svg1 && svg1 !== before.svg, { before: { ...before, svg: !!before.svg }, locked, iconChanged: !!svg1 && svg1 !== before.svg });
   });
@@ -614,8 +614,8 @@ try {
   // 1.2 m ahead and 0.7 m to the side: the full run leaves WG's crate straight ahead of me, and a click found that instead
   const made = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'ctbox', model: '${CRATE}', components: { label: 'Through', grabbable: { enabled: true }, transform: { pos: [${me[0]} + Math.sin(${me[2]}) * 1.2 + Math.cos(${me[2]}) * 0.7, 0.9, ${me[1]} + Math.cos(${me[2]}) * 1.2 - Math.sin(${me[2]}) * 0.7], scale: 0.3 } } });`);
   check("(setup) a crate in front of me", made?.ok, made);
-  const seen = await waitFor(`import('/lib/world.js').then((m) => !!m.entities.get('ctbox') && !!m.bagOf('ctbox'))`, 15000); await sleep(600);   // realized, not just listed (the map holds null until the model is in)
-  const dbg = await page(`const w = await import('/lib/world.js'); return { has: w.entities.has('ctbox'), comps: w.bagOf('ctbox') ?? null, n: w.entities.size };`);
+  const seen = await waitFor(`import('/lib/world.js').then((m) => !!m.entities.get('ctbox') && !!m.componentMapOf('ctbox'))`, 15000); await sleep(600);   // realized, not just listed (the map holds null until the model is in)
+  const dbg = await page(`const w = await import('/lib/world.js'); return { has: w.entities.has('ctbox'), comps: w.componentMapOf('ctbox') ?? null, n: w.entities.size };`);
   check("(setup) the crate is realized in the page", seen && dbg?.has, { seen, dbg });
   const at = () => page(`const c = await import('/lib/core.js'), cu = await import('/lib/player/click-use.js'), w = await import('/lib/world.js'), T = c.THREE; const o = w.entities.get('ctbox'); o.updateWorldMatrix(true, true);
     const p = new T.Box3().setFromObject(o).getCenter(new T.Vector3()).project(c.camera), r = c.canvas.getBoundingClientRect(); return cu.thingAt(r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height);`);
@@ -636,7 +636,7 @@ try {
   const me = await evalJson(`import('/lib/player/controller.js').then((c) => [c.myState.pos.x, c.myState.pos.z])`);
   const made = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'clbox', model: '${CRATE}', components: { label: 'Claimed', transform: { pos: [${me[0]} + 1.5, 0, ${me[1]} + 1], scale: 0.3 } } });`);
   check("(setup) a crate to be dragged by someone else", made?.ok, made);
-  await waitFor(`import('/lib/world.js').then((m) => !!m.entities.get('clbox') && !!m.bagOf('clbox'))`, 15000); await sleep(400);
+  await waitFor(`import('/lib/world.js').then((m) => !!m.entities.get('clbox') && !!m.componentMapOf('clbox'))`, 15000); await sleep(400);
   await key("KeyE"); await sleep(600);   // build mode: the Hierarchy is up
   // Zed keeps sending drag samples while we wait for the Hierarchy to repaint. If the samples stopped, his claim would
   // lapse after 1.5 s.
@@ -792,23 +792,23 @@ try {
   await page(`(await import('/lib/edit/build.js')).setBuildMode(true); await new Promise((z) => setTimeout(z, 400)); (await import('/lib/edit/grip-edit.js')).openGripEditor('getool');
     const p = globalThis.__gripeditTest(); [...p.panel.querySelectorAll('button')].find((b) => b.textContent === '+ grip').click(); return true;`);
   // each grip write is waited for, never slept on: Windows CI took >1.5 s for one (GE1–GE3 alike)
-  const grip = (expr: string) => waitFor(`import('/lib/world.js').then((w) => { const g = w.bagOf('getool')?.grabbable?.grips; return !!(${expr}); })`);
+  const grip = (expr: string) => waitFor(`import('/lib/world.js').then((w) => { const g = w.componentMapOf('getool')?.grabbable?.grips; return !!(${expr}); })`);
   await grip(`g?.grip1 && globalThis.__gripedit()?.ghost`);
-  const opened = await page(`const w = await import('/lib/world.js'); return { grips: Object.keys(w.bagOf('getool')?.grabbable?.grips ?? {}), start: w.bagOf('getool')?.grabbable?.grips?.grip1?.pos ?? null, ed: globalThis.__gripedit(), gizmo: globalThis.__gizmo?.().attached ?? null };`);
+  const opened = await page(`const w = await import('/lib/world.js'); return { grips: Object.keys(w.componentMapOf('getool')?.grabbable?.grips ?? {}), start: w.componentMapOf('getool')?.grabbable?.grips?.grip1?.pos ?? null, ed: globalThis.__gripedit(), gizmo: globalThis.__gizmo?.().attached ?? null };`);
   check("GE1 the grabbable card's grip editor adds a grip and shows a ghost hand on it (and the main gizmo steps aside)", opened.grips.includes("grip1") && opened.ed?.name === "grip1" && opened.ed?.ghost && !opened.gizmo, opened);
   await page(`const t = globalThis.__gripeditTest(); t.proxy.position.y += 0.1; t.proxy.rotateZ(Math.PI / 2); t.controls.dispatchEvent({ type: 'dragging-changed', value: false }); return true;`);
   await grip(`g?.grip1?.pos && Math.abs(g.grip1.pos[1] - (${JSON.stringify(opened.start?.[1] ?? null)})) > 1e-6`);
-  const dragged = await page(`return (await import('/lib/world.js')).bagOf('getool').grabbable.grips.grip1;`);
+  const dragged = await page(`return (await import('/lib/world.js')).componentMapOf('getool').grabbable.grips.grip1;`);
   check("GE2 a drag of the ghost writes the grip in the thing's frame (0.1 m up at scale 0.25 is 0.4; a quarter turn about the palm's Z)", Math.abs(dragged.pos[1] - opened.start[1] - 0.4) < 0.01 && Math.abs(dragged.pos[0] - opened.start[0]) < 0.01 && Math.abs(Math.abs(dragged.q[2]) - Math.SQRT1_2) < 0.01, { start: opened.start, dragged });
   await page(`const p = globalThis.__gripeditTest().panel; [...p.querySelectorAll('button')].find((b) => b.textContent === 'mirror').click(); return true;`);
   await grip(`g?.['grip1-left']`);
-  const mirrored = await page(`return (await import('/lib/world.js')).bagOf('getool').grabbable.grips;`);
+  const mirrored = await page(`return (await import('/lib/world.js')).componentMapOf('getool').grabbable.grips;`);
   const L = mirrored["grip1-left"], Rg = mirrored.grip1;
   check("GE3 mirror writes the left hand's grip: x negated, y kept (the palm's turn isn't checked here)", !!L && L.hand === "left" && Math.abs(L.pos[0] + Rg.pos[0]) < 1e-3 && Math.abs(L.pos[1] - Rg.pos[1]) < 1e-3, { L, R: Rg });
   const tried = await page(`const c = await import('/lib/player/controller.js'), w = await import('/lib/world.js'), { THREE: T } = await import('/lib/core.js'), tp = await import('/lib/hand-actions.js'), n = await import('/lib/net.js');
     const ge = await import('/lib/edit/grip-edit.js'); const tc = globalThis.__gripeditTest(); [...tc.panel.querySelectorAll('.gripedit-row')].find((r) => r.textContent.startsWith('grip1') && !r.textContent.includes('left')).click();
     await new Promise((z) => setTimeout(z, 300)); const r = await [...tc.panel.querySelectorAll('button')].find((b) => b.textContent === 'try it').onclick();
-    await __drawnFor(2500); const o = w.entities.get('getool'); o.updateWorldMatrix(true, false); const g = w.bagOf('getool').grabbable.grips.grip1;   // the held tool follows the hand on frames
+    await __drawnFor(2500); const o = w.entities.get('getool'); o.updateWorldMatrix(true, false); const g = w.componentMapOf('getool').grabbable.grips.grip1;   // the held tool follows the hand on frames
     const gp = new T.Vector3(...g.pos).applyMatrix4(o.matrixWorld); const P = { p: new T.Vector3(), q: new T.Quaternion() }; const palm = tp.palmOf(n.net.you, 'right', P);
     return { ok: r?.ok ?? null, why: r?.refused?.reason ?? null, gap: palm ? +gp.distanceTo(P.p).toFixed(4) : null };`);
   check("GE4 try it: it is picked up by that grip, and the palm sits on the grip point (within 1 cm)", tried.ok && tried.gap !== null && tried.gap < 0.01, tried);
@@ -869,7 +869,7 @@ try {
     const at = document.querySelector('[data-frame="attributes"]'); const al = [...at.querySelectorAll('.sp-label')].map((l) => l.textContent.trim());
     const ag = [...at.querySelectorAll('.sp-group')].map((g) => g.textContent.slice(2).trim()); const ig = [...insp.querySelectorAll('.sp-group')].map((g) => g.textContent.slice(2).trim());
     (await import('/lib/base.js')).bus.emit('edit-righttab', 'inspector'); await new Promise((z) => setTimeout(z, 300));   // back to the Inspector whatever happens (VM2b measures it)
-    let removed = null; if (spinX) { spinX.click(); await new Promise((z) => setTimeout(z, 1500)); removed = !(await import('/lib/world.js')).bagOf('atbox')?.motion; }
+    let removed = null; if (spinX) { spinX.click(); await new Promise((z) => setTimeout(z, 1500)); removed = !(await import('/lib/world.js')).componentMapOf('atbox')?.motion; }
     (await import('/lib/edit/build.js')).setBuildMode(false);
     return { ag, ig, hiddenCheckbox: labels.includes('hidden'), parentInInspector: labels.includes('parent'), eye: eye?.title ?? null, hasEyeIcon, attr: al, spinX: !!spinX, removed };`);
   check("AT1 the Inspector has the my-view eye (with its icon) and no 'hidden' checkbox or parent row; Attributes has id, hidden for all, parent and every component as JSON", !r.hiddenCheckbox && !r.parentInInspector && r.eye && r.hasEyeIcon && ["id", "hidden for all", "parent", "motion", "label"].every((x) => r.attr.includes(x)), r);

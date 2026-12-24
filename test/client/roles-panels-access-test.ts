@@ -32,7 +32,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(
 for (const door of ["open", "public"]) {
   replica.st.entities["@world"].c = { access: { join: "listed" } }; sent.length = 0;
   const b = document.createElement("div"); document.body.append(b); _test.paintAccess(b);
-  (b.querySelector(`button[data-door="${door}"]`) as any).click(); await settle();
+  (b.querySelector(`button[data-access-mode="${door}"]`) as any).click(); await settle();
   const r = sent[0];
   check(`a1 the ${door} door sends one batch whose args are {requests: [2 sets]}, not {ops}`,
     sent.length === 1 && r.verb === "batch" && Array.isArray(r.args.requests) && r.args.requests.length === 2 && !("ops" in r.args), JSON.stringify(sent));
@@ -151,8 +151,8 @@ for (const door of ["open", "public"]) {
 {
   replica.st.entities["@world"].c = { access: { join: "anyone" }, "default-role": { role: "builder" } };
   const b = document.createElement("div"); document.body.append(b); _test.paintAccess(b);
-  const openBtn = b.querySelector('button[data-door="open"]');
-  const pubBtn = b.querySelector('button[data-door="public"]');
+  const openBtn = b.querySelector('button[data-access-mode="open"]');
+  const pubBtn = b.querySelector('button[data-access-mode="public"]');
   check("Manage world: active door preset gets .rp-on and aria-pressed=true (others do not)",
     openBtn?.classList.contains("rp-on") && openBtn?.getAttribute("aria-pressed") === "true"
     && !pubBtn?.classList.contains("rp-on") && pubBtn?.getAttribute("aria-pressed") === "false",

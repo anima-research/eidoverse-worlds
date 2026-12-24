@@ -522,7 +522,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   holds left from before a restart are set down (`return-held`, the system's request; `settleOrphans`), the same
   request a leave writes. A v1 world comes forward through the translator (`translate-v1@55`, §14), which writes today's spelling
   (the shape audit's rules, `tools/import-v1/shapes.js`) and lifts v1's `sockets` maps into socket
-  children with its own `lift-sockets {id, made, moved}` requests. The door refuses a write in a spelling renamed
+  children with its own `lift-sockets {id, made, moved}` requests. The authority refuses a write in a spelling renamed
   before release (`grabbable.pose`/`station.pose` → `anim`, a grip's `fingers` → `grasp`, a motion's old type
   word → `oscillate`, a picture's or sound's `alt`/`look` → `description`): it takes one spelling, and the
   translator's `renameFields` (tools/import-v1/shapes.js) writes the new one.
@@ -951,7 +951,7 @@ Speech in a world is public and **arrival-only**:
 - A participant receives speech only for the time they are present: the says the log stream carries after the snapshot they
   adopted at join. A join's snapshot replays no earlier line (its `state.recentChat` is always empty), and nothing
   said before a connection arrived is read back to it, by any route: the chat-history message, the authority's
-  `history` read, or a door built on them (an agent's catch-up). A connection's arrival is the log's seq at its join;
+  `history` read, or a server built on them (an agent's catch-up). A connection's arrival is the log's seq at its join;
   an identity with several connections here counts from the earliest one present. A reconnect is a new arrival.
 - Reading the master log's speech back past your own arrival is a permission, `readChat` (§7: a role holds it; owners
   hold every permission); a server operator (`SERVER_OPERATORS`) reads back only by a role here. Their join says how many lines the log holds
@@ -995,7 +995,7 @@ guest, member and role, together: `AGENTS.md`, Words.)
 2. **Ids carry no kind.** An identity's shape MUST NOT encode what holds it.
    A reader MUST NOT infer anything about a participant from its id.
 3. **A declared status, never an inferred one.** A participant MAY declare a
-   status at its door (`declares`, one short lowercase word of its own choosing,
+   status when connecting (`declares`, one short lowercase word of its own choosing,
    e.g. `"agent"` or `"ai"`; absent means **undeclared**, and no word is
    assumed in its place). It is presence:
    relayed as sent with the participant's arrival and in a joiner's list of
@@ -1017,7 +1017,7 @@ guest, member and role, together: `AGENTS.md`, Words.)
    different rules for declared agents (to admit only declared agents, to
    require a declaration, or to give declared agents their own rate) says so
    in a registered `@world` component that everyone can read, keyed on the
-   **declaration**. A host's own door policy (who may enrol, found worlds, or
+   **declaration**. A host's own admission policy (who may enrol, found worlds, or
    skip an account-age check) is outside this protocol, and it SHOULD be
    published as the host's terms, not as a hidden branch.
 6. **A false declaration is a moderation matter** (a report, a kick, a ban),
@@ -1144,16 +1144,16 @@ keeps `basic`'s entry and drops `member`'s. So nothing reading folded state sees
 patch is read so before it merges, and a `role-defs` write naming both is refused. A stored `guest` is no role,
 even in an old `role-defs`, and a `who` naming it admits owners only.
 
-A log is **collided** when any `set` of `@world.role-defs` in it gives `basic`,
+A log has a **role conflict** (historically called "collided") when any `set` of `@world.role-defs` in it gives `basic`,
 `guest` or `member` a custom shape (an integer `rank` 1–254). This holds even if
 that role was later deleted. Each of these ids was once free for a world's own
 role. Before 12-06, `basic` was free and `guest` was not yet reserved. Before
 10-28, `member` was free; from then until 12-06 it was the lowest built-in role. Its stored role words now read
 with another meaning, and nothing in the log marks when that meaning changed
-(the case §10's versioning rule names). A collided log is detected per op, on
+(the case §10's versioning rule names). A role-conflict log is detected per op, on
 the raw entries, so the fold and its digests don't change. A redacted
-`role-defs` value can't be checked, so it counts as collided too. A server
-doesn't serve a collided log: it says so at boot, anyone the world's door would
+`role-defs` value can't be checked, so it counts as a role conflict too. A server
+doesn't serve a role-conflict log: it says so at boot, anyone the world's access rules would
 show it to is told why in plain words when they try to join, and nothing is
 deleted. Repair, if wanted, is offline: a rewrite into a new log.
 
@@ -1220,14 +1220,14 @@ first, and the moderator log holds them. A kick does not bar anyone, because a k
 A participant is listed when the world holds a role row for them. An expired row does not count. A moderation power
 that reaches a participant only through `default-role` opens nothing. Listed owners and listed holders of a moderation power
 pass the join rule, the account age rule and the capacity limit. None of them gets past a ban. A server operator gets
-past every door. One function decides for every door (a join,
+past every access check. One function decides for every check (a join,
 a listing, an HTTP read, the re-check after any change to `access`,
 `default-role` or a role): a reference authority removes whoever may no
 longer be in the world, with close code 4010, and a client doesn't redial it.
 Joining never founds a world, and a guest can't found one (it would have no
-one to own it). A client offers four doors, presets that write `access` and the
+one to own it). A client offers four access modes, presets that write `access` and the
 newcomer role: open (newcomers build), public (newcomers hold the basic role),
-invite-only, and watch. (The first-protocol server wrote the same doors as
+invite-only, and watch. (The first-protocol server wrote the same modes as
 rungs below visitor, `none` and `spectator`, and `*` for everyone not named;
 §14 translates them to `access`, its `visitor` to `basic`, and a person's
 `spectator` or `none` grant to `imported-roles:<id>`, carried as it was.) **Two
@@ -1297,7 +1297,7 @@ role holds `build`). The *invoker* (whoever's request this is). The
 **Operator repair (narrow, recorded).** A server operator (an account the host names in `SERVER_OPERATORS`) enters every
 world, but its ordinary requests are judged by the world like anyone's. To mend a world whose owners are gone or locked
 out it has one more capability, reached only by the server's `operator-repair` message, never by a request word: `set`
-and `delete` of @world's door components (`roles:<id>`, `access`, `default-role`, `role-defs`) and `unban` (lifting a
+and `delete` of @world's access/role components (`roles:<id>`, `access`, `default-role`, `role-defs`) and `unban` (lifting a
 ban or a kick, its own included). These pass without the world's rights, keys, grant rule or the operator's own
 sanctions there; every other check (shape, value, `rolesCheck`, the last owner) still applies, and nothing else is
 opened. Each repair is the operator identity's own request whose body carries `operator: true` (an `unban`'s
@@ -1364,7 +1364,7 @@ one projection every reader goes through.
 
 - **Perception** is what a body in the room could notice. That is what is drawn and switched on, where it is and how big
   it is, what it says, and how it moves, glows and sounds. It is also what a thing visibly offers, like a seat or a
-  door's open, and what you learn by trying. Everyone has perception.
+  world is open to you, and what you learn by trying. Everyone has perception.
 - **Inspection** is how a thing was made. That is its components as stored, its scripts, hidden and switched-off things,
   edit locks, who made it, and the change history. Inspection takes the `inspect` permission. Where a `can` stores no
   value for it, it reads as `build` there ("Permissions", above), so a world that gave a role `build` before `inspect`
@@ -1567,7 +1567,7 @@ away from it.
   hashes), drops it when the model changes to one it can't hash (a fork's
   copy carries its parent's `model-hash` as it stood, or none), and nothing
   breaks when it is absent or the host's index is lost. An
-  `eido:sha256/<64 hex>` value stored before is still read. The door's one rewrite is a spelling,
+  `eido:sha256/<64 hex>` value stored before is still read. The authority's one rewrite is a spelling,
   not a resolution (shared/protocol/asset-ref.js `atWrite`): the first
   protocol's makeGrass knobs → the flora spelling, noted in the reply; an
   unknown grass preset is refused.
@@ -1699,7 +1699,7 @@ them, and the suite holds them to it), not part of conformance.
   `commitment` that no redaction names folds as *absent(redacted)*, like a redacted one,
   and is diagnosed `commitment-unredacted` naming its line. Nothing else follows:
   writes go on, and restoring the line is the operator's to do.
-- Redacting a `@world.role-defs` value makes the world collided for good (§7):
+- Redacting a `@world.role-defs` value makes the world a role-conflict log for good (§7):
   it can no longer be checked for a custom `basic`, `guest` or `member`.
 
 ## 13. Genesis and governance

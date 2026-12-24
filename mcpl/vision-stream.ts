@@ -1,5 +1,5 @@
 /**
- * MCPL door vision stream controller (docs/design/LOCAL-INFERENCE-STACK.md §2.1, §3.1, §3.4, §5 Slice 1c).
+ * MCPL server vision stream controller (docs/design/LOCAL-INFERENCE-STACK.md §2.1, §3.1, §3.4, §5 Slice 1c).
  *
  * Manages discrete low-rate MCPL frame streaming (0.1–15 fps JPEG/WebP) behind ONE session contract:
  *  - Calls `POST /inference/stream/start` on the world server to validate GPU budget admission.

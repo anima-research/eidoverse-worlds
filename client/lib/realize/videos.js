@@ -1,7 +1,7 @@
 import { THREE, camera } from '../core.js';
 import { bus } from '../base.js';
 import { sendJoined } from '../net.js';
-import { entities, bagOf } from '../world.js';
+import { entities, componentMapOf } from '../world.js';
 import { audioContext } from '../audio/audio-ctx.js';
 import { worldBusNode } from './sounds.js';
 import { isMineMuted, toggleMineMuted } from '../media-prefs.js';
@@ -235,7 +235,7 @@ export function tickVideos() {
 bus.on('comp', ({ id, type, data }) => { if (type === 'video') applyFrom(id, data); });
 bus.on('entity', ({ id, kind }) => {
   if (kind === 'remove' || kind === 'demote') { if (screens.has(id)) { bump(id); takeDown(id); } }
-  else if (kind === 'spawn') { const c = bagOf(id); if (c?.video) applyFrom(id, c.video, { fresh: true, why: 'spawn' }); }
+  else if (kind === 'spawn') { const c = componentMapOf(id); if (c?.video) applyFrom(id, c.video, { fresh: true, why: 'spawn' }); }
 });
 bus.on('world-reset', () => { clearVideos(); forgetAllSourceStates(sourceStates); });
 

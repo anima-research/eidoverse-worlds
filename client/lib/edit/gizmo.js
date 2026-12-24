@@ -1,6 +1,6 @@
 import { THREE, scene, camera, canvas } from '../core.js';
 import { bus } from '../base.js';
-import { entities, bagOf, onEditHold, childrenOf } from '../world.js';
+import { entities, componentMapOf, onEditHold, childrenOf } from '../world.js';
 import { net } from '../net.js';
 import { OBJECT_ROOTS } from '../../../shared/protocol/features.js';
 import { registerSystem } from '../render/frame-loop.js';
@@ -33,7 +33,7 @@ const proxy = new THREE.Object3D(); proxy.name = 'edit-gizmo-pivot';
 let groupSeat = false;
 let pivotFrame = null;
 const poseOf = (o) => ({ p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone() });
-const pivotOf = (id) => { const p = bagOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : null; };
+const pivotOf = (id) => { const p = componentMapOf(id)?.pivot?.pos; return Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) ? p : null; };
 function seatProxy() {
   const obj = attachedId && entities.get(attachedId); if (!obj) return;
   obj.updateWorldMatrix(true, false);
@@ -147,9 +147,9 @@ function endPivotDrag() {
     if (best) { p = best.h.map((v) => Math.round(v * 1e4) / 1e4); snapped = best.name; } }
   const data = p.every((v) => v === 0) ? null : { pos: p };
   // its origin moves there (shared/protocol/objects.js originPlan); what the helper can't carry yet keeps the old pivot
-  const o = data && (net.requires ?? []).includes(OBJECT_ROOTS) ? OP.setOrigin(id, bagOf(id), childrenOf(id).map((k) => [k, bagOf(k)]), p) : null;   // a world without objects keeps a pivot
+  const o = data && (net.requires ?? []).includes(OBJECT_ROOTS) ? OP.setOrigin(id, componentMapOf(id), childrenOf(id).map((k) => [k, componentMapOf(k)]), p) : null;   // a world without objects keeps a pivot
   if (o?.request) Edits.sendOps([o.request], { what: `origin of ${id}`, expect: false });
-  else if (data || bagOf(id)?.pivot) Edits.sendOps([data ? OP.set(id, 'pivot', data) : OP.unset(id, 'pivot')], { what: `pivot of ${id}`, expect: false });
+  else if (data || componentMapOf(id)?.pivot) Edits.sendOps([data ? OP.set(id, 'pivot', data) : OP.unset(id, 'pivot')], { what: `pivot of ${id}`, expect: false });
   flashHint(o?.request ? (snapped ? html`origin → <b>${snapped}</b>` : 'You moved its origin. What it draws stays where it is, and it now turns, scales and swings about the new origin.')
     : snapped ? html`pivot → <b>${snapped}</b>` : data ? `You moved its pivot, and the thing itself stays where it is.${o?.refused ? ` Its origin can't be moved, because ${o.refused}.` : ''}` : 'pivot back at the origin', 2600);
   bus.emit('pivot-set', { id, pos: p, snapped });

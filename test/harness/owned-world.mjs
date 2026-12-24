@@ -1,6 +1,6 @@
 // owned-world: a world server this run owns, proved by the nonce it echoes on /health. No browser: a suite that only needs
 // a server imports this, and test/harness/probe-harness.mjs re-exports it for the probes.
-import { ownedChild, serverHealthy, scratchState, foundWorlds } from './harness.ts';
+import { ownedChild, serverHealthy, scratchState, createTestWorlds } from './harness.ts';
 import { tryUntil } from '../gate/wait.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,7 +26,7 @@ export async function ownedWorld({ live = null, key = process.env.JOIN_KEY || 'd
   armScratchCleanup();
   let child;
   try {
-    foundWorlds(scratch, [...new Set(['staging', 'commons', ...worlds])], owner, extraEnv.OPT_DIR);
+    createTestWorlds(scratch, [...new Set(['staging', 'commons', ...worlds])], owner, extraEnv.OPT_DIR);
     child = await ownedChild({
       entry: 'server/server.ts',
       from: 8981,

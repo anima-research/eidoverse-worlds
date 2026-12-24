@@ -305,7 +305,7 @@ export class BodyStateReader {
     const loadBody = async (o: BodyObservation) => {
       const rig = await this.rig(o);
       const body = await ReachBody.fromSkeleton(rig.P, rig.parent, rig.gltf);
-      if (!body) throw new Error("this door couldn't load its skeleton solver, so it can evaluate no body, and calling again won't change that; if you need joints and contacts, ask whoever runs this door");
+      if (!body) throw new Error("this server couldn't load its skeleton solver, so it can evaluate no body, and calling again won't change that; if you need joints and contacts, ask whoever runs this server");
       const isHumanoid = Object.keys(rig.P).length > 0;
       let animation = null;
       if (isHumanoid && o.pose?.clip !== "ragdoll") {
@@ -426,7 +426,7 @@ export class BodyStateReader {
           const frame = e.t.space === "self" ? actorPose : other && freshness(other).status === "current" ? other.pose : null;
           if (frame) target = rootPoint(e.t.p, frame);
           else why = unread ? `${e.t.space}'s body can't be read here, so a point in their frame can't be placed: ${unread}`
-            : `${e.t.space}'s body has no current reading on this door, so a point in their frame can't be placed now`;
+            : `${e.t.space}'s body has no current reading on this server, so a point in their frame can't be placed now`;
         }
         const key = reachKey(owner, limb), prior = this.solveHistory.get(key), at = Date.now();
         const history = prior?.generation === actor.observation.generation && sameReach(prior.entry, e) ? prior : null;

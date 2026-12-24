@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isWorldDir, isPreNamesDir, isSwapUnfinished, swapRecovery, worldDirConflict } from "./live-host.ts";
 import { notPlainIn, notPlainWords } from "./backups.ts";
-import { collidedBootLine, caseCollidedBootLine } from "./role-conflict.ts";
+import { roleConflictBootLine, caseConflictBootLine } from "./role-conflict.ts";
 import { WORLD_CLI_RE, foldWorldName } from "../shared/world-name.js";
 
 export type OldWorldKind = "translatable" | "pre-names";
@@ -98,12 +98,12 @@ export function interruptedSwapsIn(dir: string): string[] {
 }
 export const interruptedVisitorText = (name: string) => `"${name}" is in the middle of a one-time conversion that was interrupted, so it can't open yet. Whoever runs this server needs to finish it. Nothing is lost.`;
 
-/** `collided` / `caseCollided`: the index's collided worlds (world-index.ts), so no log is read here. */
-export function bootNotice(dir: string, collided: { name: string; ids: string[] }[] = [], caseCollided: string[][] = []): string {
-  const ccNames = new Set(caseCollided.flat());
+/** `roleConflicts` / `caseConflicts`: the index's conflicted worlds (world-index.ts), so no log is read here. */
+export function bootNotice(dir: string, roleConflicts: { name: string; ids: string[] }[] = [], caseConflicts: string[][] = []): string {
+  const ccNames = new Set(caseConflicts.flat());
   const half = [...interruptedSwapsIn(dir).filter((n) => !ccNames.has(n)).map((n) => `[boot] world "${n}" is NOT being served: ${swapRecovery(n, `WORLDS_DIR=${shellWord(dir)} ${TOOL}`)}`),
-    ...collided.filter((c) => !ccNames.has(c.name)).map((c) => collidedBootLine(c.name, c.ids)),
-    ...caseCollided.map((siblings) => caseCollidedBootLine(siblings))].join("\n");
+    ...roleConflicts.filter((c) => !ccNames.has(c.name)).map((c) => roleConflictBootLine(c.name, c.ids)),
+    ...caseConflicts.map((siblings) => caseConflictBootLine(siblings))].join("\n");
   const old = oldWorldsIn(dir).filter((o) => !ccNames.has(o.name));
   if (!old.length) return half;
   const blocks = old.map((o) => {

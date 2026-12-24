@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, startServer, startDoor } from "../harness/harness.ts";
+import { createTestWorlds, startServer, startMcpl } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil, pause } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -18,7 +18,7 @@ import { WorldAgent } from "../../mcpl/agent.ts";
 // survive-a-miss assertion must FAIL.
 const PING_SEC = 1, MISSES = Number(process.env.KEEPALIVE_MISSES ?? 5);
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-keepalive-"));
-foundWorlds(worldsDir, ["commons"]);   // joining never founds a world
+createTestWorlds(worldsDir, ["commons"]);   // joining never founds a world
 // a scratch token registry: "dev-token" is in the tracked example, which the registry refuses to honour anywhere
 const tokensPath = join(worldsDir, "tokens.json");
 await Bun.write(tokensPath, JSON.stringify({ "keepalive-labtok": { id: "claude", name: "Claude", world: "commons" } }));
@@ -26,7 +26,7 @@ const S = suite("keepalive");
 const check = (name: string, ok: unknown, extra?: unknown) => S.check(name, ok, extra);
 
 let world: Awaited<ReturnType<typeof startServer>> | null = null;
-let startedDoor: Awaited<ReturnType<typeof startDoor>> | null = null;
+let startedDoor: Awaited<ReturnType<typeof startMcpl>> | null = null;
 let MPORT = 0;
 
 /** Minimal masked client text frame (payloads here are well under 64KiB). */
@@ -89,7 +89,7 @@ try {
     PRESENCE_STALL_MS: "600",
   }, worldsDir, { from: 8957, ms: 20_000, tag: "world" });
   if (world.dead) throw new Error(`world server failed to start (exit ${world.proc.exitCode}); logs at ${world.logPath}`);
-  startedDoor = await startDoor({
+  startedDoor = await startMcpl({
     ...process.env, WORLD_URL: `ws://127.0.0.1:${world.port}/ws`,
     MCPL_PING_SEC: String(PING_SEC), MCPL_PING_MISSES: String(MISSES), MCPL_STALL_MISSES: "1",
     MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",

@@ -127,7 +127,7 @@ function place() {
   const edge = editTop ? 'left' : (document.getElementById('dock')?.dataset.edge || 'left');
   strip.dataset.edge = edge;
   strip.classList.toggle('in-bar', !!editTop);
-  const hud = visible(document.getElementById('hud'));
+  const hud = visible(document.getElementById('menu-button'));
   if ((!hud && !editTop) || !chips.size) { if (openId) placePop(); return; }
   const glyphs = ['#micbtn', '#earbtn', '#xrbtn'].map((s) => visible(document.querySelector(s))).filter(Boolean);
   const vert = edge === 'left' || edge === 'right';
@@ -153,7 +153,7 @@ function place() {
     let lo = hud.left, hi = hud.right;
     for (const g of glyphs) if (g.top <= cy && g.bottom >= cy) { lo = Math.min(lo, g.left); hi = Math.max(hi, g.right); }
     let end = edge === 'right' ? 0 : innerWidth;
-    const pill = visible(document.getElementById('lantern-pill'));
+    const pill = visible(document.getElementById('command-bar-pill'));
     if (pill && pill.top <= cy && pill.bottom >= cy) end = edge === 'right' ? Math.max(end, pill.right + GAP) : Math.min(end, pill.left - GAP);
     const room = Math.max(80, edge === 'right' ? lo - GAP - end : end - hi - GAP - 4);
     strip.style.maxWidth = `${Math.round(room)}px`;
@@ -199,7 +199,7 @@ function paintOffline(downSince) {
 
 export function paintHud(status, downSince = null) {
   paintOffline(downSince);
-  const hud = document.getElementById('hud');
+  const hud = document.getElementById('menu-button');
   if (!hud) return;
   hud.classList.toggle('net-live', status === 'live');
   hud.classList.toggle('net-wait', status === 'connecting' || status === 'retrying');

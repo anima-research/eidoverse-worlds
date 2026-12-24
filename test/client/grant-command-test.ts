@@ -13,7 +13,7 @@ const world: any = { c: {} };
 const modules: any = {
   'base.js': { CONFIG: { name: 'owner' }, bus: { on: noop, emit: noop }, report: noop },
   'render/capture.js': { captureFrame: noop },
-  'world.js': { entities: new Map(), avatarMounts: new Map(), bagOf: () => null, roleOf: noop, worldHasOwner: () => true },
+  'world.js': { entities: new Map(), avatarMounts: new Map(), componentMapOf: () => null, roleOf: noop, worldHasOwner: () => true },
   'net.js': { net: { myId: 'owner' }, identityOf: (n: string) => (n === 'wren' ? 'u-wren' : null), replica: { st: { entities: { '@world': world } }, active: true }, replicaActive: () => true,
     sendRequest: async () => answer, sendMod: noop, sendPuppet: noop, sendWorldFork: noop, sendWorldFound: noop, sendWorldReset: noop, requestDebug: noop, sendAnim: noop, sendDrag: noop },
   'player/remotes.js': { remotes: new Map() },
@@ -81,7 +81,7 @@ check('/epoch still sends the physics-engine set the help teaches', sent.at(-1)?
   world.c = { 'role-defs': { basic: { name: 'Regular' } } };
   for (const w of ['members', 'visitors']) { await cmd('access', w);
     const m = messages.join(' ');
-    check(`/access ${w} sends nothing and teaches the four doors`, sent.length === 0 && new RegExp(`'${w}' isn't one of the doors`).test(m) && ['invite-only', 'watch', 'public', 'open'].every((d) => m.includes(`${d} (`)), m); }
+    check(`/access ${w} sends nothing and teaches the four access modes`, sent.length === 0 && new RegExp(`'${w}' isn't an access mode`).test(m) && ['invite-only', 'watch', 'public', 'open'].every((d) => m.includes(`${d} (`)), m); }
   const m = messages.join(' ');
   check('…naming the newcomer roles from the registry (a renamed basic role reads as its name)', /newcomers get the Regular role/.test(m) && /newcomers with an account get the Builder role; guests start with the Regular role/.test(m), m);
   await cmd('access', 'public');

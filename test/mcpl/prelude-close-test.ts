@@ -3,7 +3,7 @@
 // (G2-059). A proxy in front of a scratch world holds the door's history request, so the close lands inside the await.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratchSequencer, startDoor } from "../harness/harness.ts";
+import { scratchSequencer, startMcpl } from "../harness/harness.ts";
 import { until, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 
@@ -48,12 +48,12 @@ writeFileSync(examplePath, "{}");
 // a cursor for this agent in this world, so the prelude asks the world what was said since it
 writeFileSync(statePath, JSON.stringify({ __seq: { "late-reader@commons": 0 } }));
 let ws: WebSocket | undefined;
-let started: Awaited<ReturnType<typeof startDoor>> | undefined;
+let started: Awaited<ReturnType<typeof startMcpl>> | undefined;
 const doorLog = () => { try { return started ? readFileSync(started.logPath, "utf8") : ""; } catch { return ""; } };
 const seen = (): number | undefined => { try { return JSON.parse(readFileSync(statePath, "utf8"))["late-reader"]; } catch { return undefined; } };
 
 try {
-  started = await startDoor({
+  started = await startMcpl({
     ...process.env, HN_ISSUER_KEY: "", MCPL_INSTANCE_NONCE: h.NONCE,
     WORLD_URL: `ws://127.0.0.1:${proxy.port}/ws`, WORLD_TOKEN: "", EIDO_MEDIA_PORT: "0",
     MCPL_TOKENS: tokenPath, MCPL_TOKENS_EXAMPLE: examplePath, MCPL_STATE: statePath,

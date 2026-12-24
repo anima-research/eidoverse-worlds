@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, readdirSync, copyFileSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { scratchBench, readSequencerLog, mkCheck, bold, dim, sleep, ROOT, foundWorlds } from "../../test/harness/harness.ts";
+import { scratchBench, readSequencerLog, mkCheck, bold, dim, sleep, ROOT, createTestWorlds } from "../../test/harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 
 const HEADED = process.argv.includes("--headed");
@@ -153,7 +153,7 @@ function joinDriver(world: string, id: string): Promise<Driver> {
 const stamp = Math.random().toString(36).slice(2, 7);
 const WORLDS = { std: `defsmoke-std-${stamp}`, novel: `defsmoke-novel-${stamp}`,
   preset: `defsmoke-preset-${stamp}`, bogus: `defsmoke-bogus-${stamp}` };
-foundWorlds(join(SCRATCH, "worlds"), Object.values(WORLDS), "defsdriver");
+createTestWorlds(join(SCRATCH, "worlds"), Object.values(WORLDS), "defsdriver");
 for (const [kind, name] of Object.entries(WORLDS)) {
   const d = await joinDriver(name, "defsdriver");
   await d.verb("terrain", { size: 64 });

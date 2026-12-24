@@ -1,6 +1,6 @@
 import { fold, cloneState, isE, opsQuiet } from "../shared/protocol/fold.js";
 import { worldOf } from "../shared/protocol/authority.js";
-import { actIndexOf, seedActIndex } from "../shared/protocol/authority/undo.js";
+import { requestIndexOf, seedRequestIndex } from "../shared/protocol/authority/undo.js";
 import { guestScan } from "../shared/protocol/authority/capacity.js";
 import { ckptScanOf, orphanScan } from "../shared/protocol/authority/script-run.js";
 import { seedPurgedSeqs } from "../shared/protocol/authority/storage.js";
@@ -48,7 +48,7 @@ export const viewsCarried = (st: Any, X: LogIndex) => st?.status === "ok" && X.p
 /** The views at the log's head, as JSON (the scans are advanced to the head first; the guests' scan on a copy, since its kinds
  *  are read at its first real use). `sf`: the live sim folder's view, carried only when it holds no engine (a fold of the log). */
 export function captureViews(w: Any, X: LogIndex, sf: Any) {
-  const n = w.entries.length, x = actIndexOf(w), G0 = w.__guests;
+  const n = w.entries.length, x = requestIndexOf(w), G0 = w.__guests;
   const G = guestScan(w, G0 ? { n: G0.n, made: new Map(G0.made), pending: new Map(), ids: new Map() } : { n: 0, made: new Map(), pending: new Map(), ids: new Map() });
   const k = ckptScanOf(w); const o = orphanScan(w, (w.__orphans ??= { n: 0, lifted: new Map(), parentOf: new Map() }));
   const simOk = sf && !sf.sim && sf.spec === null && !sf.foreign && !sf.lifted?.size && !Object.keys(sf.launched ?? {}).length && !sf.unknownEpoch && !sf.unknownHold;
@@ -64,7 +64,7 @@ export function seedViews(w: Any, X: LogIndex, V: Any, st: Any) {
   const n = V.n;
   X.touching = mapIn(V.touch); X.actors = new Set(V.actors); X.says = undelta(V.says); X.ckpts = [...V.ckpts]; X.lastChange = V.lastChange; X.purges = 0; X.speechActiveSince = V.speechActiveSince ?? null; X.n = n;
   const r = V.act.resultOf, resultOf = new Map(); for (let i = 0; i < r.length; i += 2) resultOf.set(r[i], r[i + 1]);
-  seedActIndex(w, n, { actsOf: mapIn(V.act.actsOf), resultOf, undone: new Set(V.act.undone), changes: undelta(V.act.changes), touch: mapIn(V.touch),
+  seedRequestIndex(w, n, { actsOf: mapIn(V.act.actsOf), resultOf, undone: new Set(V.act.undone), changes: undelta(V.act.changes), touch: mapIn(V.touch),
     rests: undelta(V.act.rests), restAfter: new Map(V.act.restAfter), lastAct: V.act.lastAct }, st);
   w.__ever.n = n; w.__ever.ids = new Set(V.ever);
   seedPurgedSeqs(w, n);

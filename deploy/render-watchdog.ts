@@ -1,7 +1,7 @@
 import { health as healthAt, tally, type Health } from "./render-health.ts";
 
-const SHOW_URL = process.env.SHOW_URL;
-if (!SHOW_URL) { console.error("set SHOW_URL (e.g. https://eidoverse.animalabs.ai)"); process.exit(1); }
+const SERVER_URL = process.env.SERVER_URL ?? process.env.SHOW_URL;
+if (!SERVER_URL) { console.error("set SERVER_URL (e.g. https://eidoverse.animalabs.ai)"); process.exit(1); }
 const WORLD = process.env.WORLD ?? "commons";
 const KEY = process.env.RENDERER_TOKEN ?? process.env.KEY ?? process.env.JOIN_TOKEN ?? "";
 const PORT = Number(process.env.PORT ?? 9223);
@@ -13,10 +13,10 @@ const MAX_UPTIME_MIN = Number(process.env.MAX_UPTIME_MIN ?? 180);
 const CHECK_SEC = Number(process.env.CHECK_SEC ?? 20);
 const STRIKES = Number(process.env.STRIKES ?? 3);
 const BOOT_GRACE_SEC = Number(process.env.BOOT_GRACE_SEC ?? 45);
-const VERSION_URL = `${SHOW_URL}/client-version`;
+const VERSION_URL = `${SERVER_URL}/client-version`;
 
 const ROAM = /^(1|true|yes)$/i.test(process.env.ROAM ?? "");
-const URL = `${SHOW_URL}/?world=${WORLD}&renderer&lite=0&name=mac-gpu-${ROAM ? "roam-" : ""}${WORLD}` + (ROAM ? "&roam" : "") + (KEY ? `&key=${KEY}` : "");
+const URL = `${SERVER_URL}/?world=${WORLD}&renderer&lite=0&name=mac-gpu-${ROAM ? "roam-" : ""}${WORLD}` + (ROAM ? "&roam" : "") + (KEY ? `&key=${KEY}` : "");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const log = (m: string) => console.log(`[watchdog ${new Date().toISOString().slice(11, 19)}] ${m}`);
 const sh = async (cmd: string) => (await new Response(Bun.spawn(["bash", "-c", cmd]).stdout).text()).trim();
@@ -51,7 +51,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, async () => { log("shutting down — killing renderer"); await killTree(); process.exit(0); });
 }
 
-log(`watching ${SHOW_URL}/?world=${encodeURIComponent(WORLD)}&renderer  (credential redacted; mem cap ${MEM_CAP_GB}GB, max uptime ${MAX_UPTIME_MIN}m, check ${CHECK_SEC}s)`);
+log(`watching ${SERVER_URL}/?world=${encodeURIComponent(WORLD)}&renderer  (credential redacted; mem cap ${MEM_CAP_GB}GB, max uptime ${MAX_UPTIME_MIN}m, check ${CHECK_SEC}s)`);
 for (;;) {
   await launch();
   const started = Date.now();

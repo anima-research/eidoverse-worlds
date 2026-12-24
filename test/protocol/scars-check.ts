@@ -35,7 +35,7 @@ const opt = (k: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? a
 
 // [name, file under shared/, find, replace, rows]
 const MUTANTS: [string, string, string, string, string[]][] = [
-  ["a refused request is appended", "protocol/authority.js", "    countRefused(w, actor);\n", "    countRefused(w, actor); w.append(actEntry(w, actor, verb, { refused: { code, args } }));\n", ["L1"]],
+  ["a refused request is appended", "protocol/authority.js", "    countRefused(w, actor);\n", "    countRefused(w, actor); w.append(requestEntry(w, actor, verb, { refused: { code, args } }));\n", ["L1"]],
   ["a refused write costs no rate", "protocol/authority.js", "    countRefused(w, actor);\n", "", ["L8"]],
   ["a refusal's rate is forgotten at once", "protocol/authority/gate.js", "  return { acts: acts + refused, says, bytes: bytes + refused * REFUSED_BYTES };", "  return { acts, says, bytes };", ["L8"]],
   ["a refused presence act costs rate", "protocol/authority.js", "    if (PRESENCE_VERBS.has(verb) || (verb", "    if ((verb", ["L8"]],
@@ -264,11 +264,11 @@ const cases: Case[] = [
   { id: "Q1", what: "an owner named the engine's version; its cause act's body is purged (in memory, and as the stored {commitment} stub): the server never restamps it", run(s) { cast(s);
       const OLD = "eidosim@0.9.0";   // a version this server doesn't carry, of an engine it does: restampable unless the owner chose it
       const set = s.call("olive", "set", { id: "@world", component: "physics-engine", value: { engine: OLD } });
-      const actSeq = s.entries().findLastIndex((e: any) => e.kind === "request" && e.verb === "set");
-      const w = s.w(); clock.advance(100); w.append({ kind: "redaction", actor: "system", body: { values: [{ seq: actSeq }] } });
+      const requestSeq = s.entries().findLastIndex((e: any) => e.kind === "request" && e.verb === "set");
+      const w = s.w(); clock.advance(100); w.append({ kind: "redaction", actor: "system", body: { values: [{ seq: requestSeq }] } });
       s.reopen(); s.call("olive", "look", {});
       const restamp1 = s.entries().filter((e: any) => e.verb === "restamp-engine").length;
-      const w2 = s.reopen(); w2.entries[actSeq].body = { commitment: "0".repeat(64) }; s.call("olive", "look", {});
+      const w2 = s.reopen(); w2.entries[requestSeq].body = { commitment: "0".repeat(64) }; s.call("olive", "look", {});
       const restamp2 = s.entries().filter((e: any) => e.verb === "restamp-engine").length;
       const spec = s.w().state().entities["@world"].c["physics-engine"];
       return { set: show(set), restamp1, restamp2, engine: spec.engine }; },

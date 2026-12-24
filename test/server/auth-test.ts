@@ -15,7 +15,7 @@ import { generateKeyPairSync, createPublicKey, sign as cryptoSign } from "node:c
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, scratchState, startServer } from "../harness/harness.ts";
+import { createTestWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
 import { verifyToken } from "../../server/aid1.ts";
 import { accountTag, nameTagKey } from "../../server/directory.ts";
@@ -76,7 +76,7 @@ const snap = (s: Sock) => s.msgs.find((m) => m.type === "snapshot");
 
 // ---- boot scratch sequencer ----
 const worldsDir = mkdtempSync(join(tmpdir(), "ew-authtest-"));
-foundWorlds(worldsDir, ["authtest"]);   // joining never founds a world
+createTestWorlds(worldsDir, ["authtest"]);   // joining never founds a world
 // the agent enrolments (reserved names) are this run's own, not whatever the checkout's mcpl/tokens.json holds
 const tokensPath = join(worldsDir, "tokens.json");
 await Bun.write(tokensPath, JSON.stringify({ "authtest-claude-bearer": { id: "claude" } }));

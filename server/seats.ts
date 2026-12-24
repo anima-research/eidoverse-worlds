@@ -348,7 +348,7 @@ export class SeatStore {
     const val = validateProfile(record);
     if (!val.ok) return { ok: false, status: 422, why: val.why };
     if (record.review && record.review.status !== "proposed")
-      return { ok: false, status: 403, why: "this door writes proposals only — countersign is an operator act" };
+      return { ok: false, status: 403, why: "this endpoint writes proposals only — countersign is an operator act" };
     return this.withLock(() => {
       if (confirm) {
         const c = confirm();

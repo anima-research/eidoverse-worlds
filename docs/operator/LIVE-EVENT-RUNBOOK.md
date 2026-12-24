@@ -16,9 +16,9 @@ That is a box without the units in `deploy/`. With them, the unit runs the world
 
 | Env | Meaning | Event value |
 |---|---|---|
-| `JOIN_TOKEN` | The join token (the browser asks for it as the "door key"), checked at join + upload. **Empty = OPEN** (boot log shouts). | set it |
+| `JOIN_TOKEN` | The join token, checked at join + upload. **Empty = OPEN** (boot log shouts). | set it |
 | `TRUSTED_PROXIES` | Comma-separated peer addresses whose forwarded address the server believes (server/client-address.ts): `X-Real-IP`, or `X-Forwarded-For` under `PROXY_ADDRESS_HEADER=x-forwarded-for`. Loopback is always trusted; from any other peer the socket address is used — so a guest reaching the port directly can't pick or frame an address (every guest sanction and limiter keys on it). | unset (nginx is on loopback) |
-| `HN_NATIVE_ORIGIN` | This server's public origin, exactly (`https://<host>`, with a port if not the default). A signed-in WebSocket from a browser that sends no `Sec-Fetch-Site` opens only from this Origin (server/auth.ts ownOrigin); unset, it is the request's own scheme and Host, which behind nginx is not the public one. | `https://<host>` |
+| `IDENTITY_NATIVE_ORIGIN` | This server's public origin, exactly (`https://<host>`, with a port if not the default; legacy fallback: `HN_NATIVE_ORIGIN`). A signed-in WebSocket from a browser that sends no `Sec-Fetch-Site` opens only from this Origin (server/auth.ts ownOrigin); unset, it is the request's own scheme and Host, which behind nginx is not the public one. | `https://<host>` |
 | `RECORD_FRAMES` | `1` = append stage frames + roster deltas to `worlds/<w>/frames-<boot>-<n>.jsonl`. Clients see a ⏺ notice at join. One performance is one boot's segments in `<n>` order; each opens with a roster line, and `cat frames-<boot>-*.jsonl.gz \| gunzip` reads them as one stream. `/health` says `recording`: `"off"`, `"on"` or `"stopped"`, and while stopped `recordingStopped` says why. | `1` |
 | `FRAMES_SEGMENT_MB` / `FRAMES_KEEP_MB` | A recorded world's open segment closes at `FRAMES_SEGMENT_MB` (default 256) and is gzipped to `.jsonl.gz` in the background, one file at a time for the whole server, oldest first. A segment that a crash or restart left raw is gzipped once the world records again. A gzip starts only with room for it (a quarter of the raw size) above `FRAMES_MIN_FREE_MB`. Otherwise the segment stays raw, a log line says so, and the next close tries again. Raw segments count only against the disk. Past `FRAMES_KEEP_MB` (default 10000) of one world's gzipped segments, the server deletes the oldest, logging each one, and never the newest. Commons recorded about 2 GB a day raw in August. Set either absurdly high to lift it. The code is in server/frames.ts. | defaults |
 | `FRAMES_MIN_FREE_MB` | Under this much free space on the worlds disk (default 2048), recording pauses in every world, as journald's `SystemKeepFree` does. The log gets one error line and `/health` says `"stopped"`. The server checks every second and resumes by itself once there is room, with one log line. A failed write (`ENOSPC`, a permissions error) pauses recording the same way and is retried each second. The live frames to clients never wait on either. The ⏺ notice at join still shows. | default |
@@ -60,7 +60,7 @@ full re-copy loses certbot's edits. For #364, the change is the one `proxy_set_h
 in `location /`. Then run `sudo nginx -t && sudo systemctl reload nginx`.
 
 **This deploy note is for eidoverse-worlds#364, which puts native login on the server's own origin.** Do two things
-before you deploy it. First, set `HN_NATIVE_ORIGIN` to the public origin, as the table above describes. Second, add the
+before you deploy it. First, set `IDENTITY_NATIVE_ORIGIN` (legacy `HN_NATIVE_ORIGIN` also works) to the public origin, as the table above describes. Second, add the
 one new line of `nginx-eidoverse.conf` to the box's site file, so that nginx sends `X-Forwarded-Proto`. The paragraph above
 names the line. With the setting unset, main fell back to the origin of the Anima Labs server (eidoverse.animalabs.ai), and the server now uses the
 request's own origin instead. Behind nginx, the request's own origin is `http://127.0.0.1:8940`. In that case, a browser
@@ -99,8 +99,8 @@ The Anima Labs server (eidoverse.animalabs.ai) has no GPU — /screenshot is ans
 renderer client on antra's Mac, dialing OUT (no inbound access needed):
 
 ```sh
-SHOW_URL=https://eidoverse.animalabs.ai WORLD=<event-world> KEY=<join-token> \
-  deploy/run-mac-renderer.sh   # headless Chrome under render-watchdog.ts (restarts on hang, bloat, freeze or a client deploy)
+SERVER_URL=https://eidoverse.animalabs.ai WORLD=<event-world> KEY=<join-token> \
+  deploy/run-mac-renderer.sh   # headless Chrome under render-watchdog.ts (restarts on hang, bloat, freeze or a client deploy; legacy SHOW_URL also works)
 ```
 
 Verified: --headless=new WebGPU renders, remote VRMs load, /screenshot → PNG ~14ms.

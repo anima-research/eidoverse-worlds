@@ -303,7 +303,7 @@ function fitSeat() {
   const seat = els.top.firstElementChild;
   const bar = els.top.getBoundingClientRect();
   let right = bar.left;
-  for (const sel of ['#hud', '#micbtn', '#earbtn', '#xrbtn']) {
+  for (const sel of ['#menu-button', '#micbtn', '#earbtn', '#xrbtn']) {
     const e = document.querySelector(sel);
     if (!e || getComputedStyle(e).display === 'none') continue;
     const r = e.getBoundingClientRect();

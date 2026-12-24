@@ -963,7 +963,7 @@ for (const [thrown, words] of [
     failed(r) && said(r) === words, said(r));
 }
 ag.say = realSay;
-check('...and each throw is in the operator\'s log, naming the tool', logged.filter((l) => l.startsWith('[door] say threw:')).length === 4, logged.join(' | '));
+check('...and each throw is in the operator\'s log, naming the tool', logged.filter((l) => l.startsWith('[mcpl] say threw:')).length === 4, logged.join(' | '));
 // What the world's HTTP side answers, stood in for.
 const realFetch = globalThis.fetch;
 const serve = (handler: (url: string) => Response) => { globalThis.fetch = (async (u: any) => handler(String(u))) as any; };

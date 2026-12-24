@@ -18,7 +18,7 @@ import { commandIs, gestureOf, keyLabel } from '../shared/input.js';
 import * as Win from './lib/ui/windows.js';
 import { contributeThumbnail } from './lib/avatar/avatar-thumbnail.js';
 import { updateSky, updateAutoSystems, skyArgs, setCloudQuality, hideSkyForWater } from './lib/sky/sky.js';
-import { entities, buildsPending, anyBuildsPending, avatarMounts, roleOf, worldHasOwner, bagOf, bags, seatSocket, socketsOn, currentTerrainArgs, terrainEditBase, noteTerrainSent, terrainPending } from './lib/world.js';
+import { entities, buildsPending, anyBuildsPending, avatarMounts, roleOf, worldHasOwner, componentMapOf, bags, seatSocket, socketsOn, currentTerrainArgs, terrainEditBase, noteTerrainSent, terrainPending } from './lib/world.js';
 import { presence } from './lib/ui/presence.js';
 import { initWorldQuad } from './lib/xr/world-quad.js';
 import { foldParity } from './lib/debug/parity.js';
@@ -92,7 +92,7 @@ import {
 } from './lib/ui/ui.js';
 import { initDock, paintPresence } from './lib/ui/dock.js';
 import { setMenuSources } from './lib/ui/main-menu.js';
-import { openDoor } from './lib/ui/join-screen.js';
+import { openJoinScreen } from './lib/ui/join-screen.js';
 import { registerXRPanel } from './lib/xr/xr-panels.js';
 import { initDebug, updateDebug, toggleDebug } from './lib/debug/debug.js';
 
@@ -101,7 +101,7 @@ import { dragSim, updateBodyDrag, dragState } from './lib/ragdoll/body-drag.js';
 import { initChat, logChat, chatXRPanel, mentionPerson } from './lib/ui/chat.js';
 import { initPlates, updatePlates } from './lib/avatar/plate-card.js';
 import { bodyEngine, setBodyEngine, listBodyEngines } from './lib/ragdoll/body-sim.js';
-import { initThingPhysics, physicsApi, simShown, requestWithBody as thingPhysicsRequest, moveTracked, trackedPlace } from './lib/hand-actions.js';
+import { initHandActions, physicsApi, simShown, requestWithBody as handActionsRequest, moveTracked, trackedPlace } from './lib/hand-actions.js';
 import { initMods, tickMods, modsApi } from './lib/mods.js';
 import { initBoot, markPhase, finishBoot, bootDone, setBootAssets } from './lib/boot.js';
 import { protoStats, forgetBytes, loadingItems, bootBytes } from './lib/assets.js';
@@ -137,7 +137,7 @@ import { initXRKeyboard } from './lib/xr/xr-keyboard.js';
 import { initXRAsk } from './lib/xr/xr-ask.js';
 import { initCommands, saveScreenshot } from './lib/ui/commands/handlers.js';
 import { register as registerAction } from './lib/ui/actions.js';
-import { initLantern } from './lib/ui/command-bar.js';
+import { initCommandBar } from './lib/ui/command-bar.js';
 import { deriveLandmarks, debugMarkers, landmarkWorld } from './lib/avatar/landmarks.js';
 import { measureChain, solveChain } from './lib/avatar/reach-bone.js';
 import { canonicalPoint } from '../shared/contact.js';
@@ -194,7 +194,7 @@ initPeople({
   },
 });
 initRolesPanels();
-initLantern({ submit: chatApi.submit });
+initCommandBar({ submit: chatApi.submit });
 initActionBar();
 initXRKeyboard();
 initXRAsk();
@@ -237,9 +237,9 @@ if (isViewer) {
   markPhase('body', 1);
   start();
 } else {
-  const firstRun = CONFIG.params.has('door') || (!CONFIG.params.has('name') && localStorage.getItem('ew-name-set') !== '1');
+  const firstRun = CONFIG.params.has('join') || CONFIG.params.has('door') || (!CONFIG.params.has('name') && localStorage.getItem('ew-name-set') !== '1');
   if (firstRun) {
-    rosterLazy().then((roster) => openDoor({
+    rosterLazy().then((roster) => openJoinScreen({
       roster,
       needsKey: CONFIG.params.has('needkey'),
       login: loginUrl(),
@@ -272,8 +272,8 @@ if (globalThis.__ewLiteWhy === 'retry') statusChip({
 });
 
 bus.on('bad-key', () => {
-  toast('that door key was refused', 'err', 20000);
-  rosterLazy().then((roster) => openDoor({
+  toast('that join token was refused', 'err', 20000);
+  rosterLazy().then((roster) => openJoinScreen({
     roster, needsKey: true, login: loginUrl(),
     onEnter: ({ avatar, avatarName }) => {
       if (avatar) chooseAvatar(avatar, avatarName);
@@ -361,13 +361,13 @@ const remoteOccupied = (r) => {
 };
 setRespawnHooks({
   fold: () => replica.st ?? null,
-  send: (args) => thingPhysicsRequest('move', args),
+  send: (args) => handActionsRequest('move', args),
   ask: moveTracked,
   tracked: trackedPlace,
   occupied: () => [...remotes.values()].map(remoteOccupied).filter(Boolean),
   liveOccupied: () => [...remotes.values()].filter((r) => !r.stalled).map(remoteOccupied).filter(Boolean),
 });
-initThingPhysics({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
+initHandActions({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => photoMode || isDowned() });
 setInputAvailable(() => net.joined && !CONFIG.renderer);
 const _personRay = new THREE.Raycaster(), _personNdc = new THREE.Vector2();
@@ -730,7 +730,7 @@ setWaveClock(() => participants.serverNow());
 
 const EW = globalThis.EW = {
   me: () => getMe(), remotes, entities, myState, THREE, net, scene, camera, renderer, bus, sendRequest,
-  avatarMounts, serverNow, bagOf, bags,
+  avatarMounts, serverNow, componentMapOf, bags,
   seatSocket, socketsOn,
   skyArgs, setPosable, get posable() { return posable(); },
   ...poseCommands({ state: myState, sendPuppet, play: (a) => { getMe()?.playAnimation(a); sendAnim(a); } }),

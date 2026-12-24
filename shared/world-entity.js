@@ -7,6 +7,7 @@ import { R2D } from './euler.js';
 import { isGradient } from './gradient.js';
 import { TRUSTED } from './drafts.js';
 import { COMPONENTS as SPEC, materialize } from './protocol/component-spec.js';
+import { isObj } from './protocol/is.js';
 
 export const WORLD_ID = '@world';
 export const isWorldId = (id) => id === WORLD_ID;
@@ -15,7 +16,6 @@ const WEATHER_KEYS = ['weather', 'weatherK', 'transition', 'forecast', 'override
 const SKY_STAMPS = ['ts', 'seq', 'by'];
 const DEFAULT_TZ = 'America/Los_Angeles';
 
-const isBag = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 const omit = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 const round = (v, dp = 3) => +(+v).toFixed(dp);
@@ -34,17 +34,17 @@ export function worldComponents(st) {
   const { sky, environment, ground, terrain, grass } = worldState(st);
   const components = [];
   const stamps = {};
-  if (isBag(sky)) {
+  if (isObj(sky)) {
     components.push({ type: 'Sky', key: 'sky', params: omit(sky, [...WEATHER_KEYS, ...SKY_STAMPS]) });
     const w = pick(sky, WEATHER_KEYS);
     if (Object.keys(w).length) components.push({ type: 'Weather', key: 'sky', params: w });
     const s = pick(sky, SKY_STAMPS);
     if (Object.keys(s).length) stamps.sky = s;
   } else if (sky != null) components.push({ type: 'Sky', key: 'sky', raw: sky });
-  if (environment != null) components.push(isBag(environment) ? { type: 'Environment', key: 'environment', params: { ...environment } } : { type: 'Environment', key: 'environment', raw: environment });
-  if (ground != null) components.push(isBag(ground) ? { type: 'Ground', key: 'ground', params: { ...ground } } : { type: 'Ground', key: 'ground', raw: ground });
-  if (terrain != null) components.push(isBag(terrain) ? { type: 'Terrain', key: 'terrain', params: { ...terrain } } : { type: 'Terrain', key: 'terrain', raw: terrain });
-  if (grass != null) components.push(isBag(grass) ? { type: 'Grass', key: 'grass', params: { ...grass } } : { type: 'Grass', key: 'grass', raw: grass });
+  if (environment != null) components.push(isObj(environment) ? { type: 'Environment', key: 'environment', params: { ...environment } } : { type: 'Environment', key: 'environment', raw: environment });
+  if (ground != null) components.push(isObj(ground) ? { type: 'Ground', key: 'ground', params: { ...ground } } : { type: 'Ground', key: 'ground', raw: ground });
+  if (terrain != null) components.push(isObj(terrain) ? { type: 'Terrain', key: 'terrain', params: { ...terrain } } : { type: 'Terrain', key: 'terrain', raw: terrain });
+  if (grass != null) components.push(isObj(grass) ? { type: 'Grass', key: 'grass', params: { ...grass } } : { type: 'Grass', key: 'grass', raw: grass });
   return { id: WORLD_ID, components, stamps };
 }
 
@@ -76,15 +76,15 @@ function zoneNamed(text) {
   if (!t.includes('/')) return Intl.supportedValuesOf('timeZone').find((z) => z.toLowerCase().endsWith(`/${t.toLowerCase()}`)) ?? null;
   try { return new Intl.DateTimeFormat('en-US', { timeZone: t }).resolvedOptions().timeZone; } catch { return null; }
 }
-const realClock = (sky) => isBag(sky) && typeof sky.tz === 'string';
+const realClock = (sky) => isObj(sky) && typeof sky.tz === 'string';
 /** sky-verb args that re-author `sky` with `patch` applied (undefined in the patch deletes a key). The sky verb folds
  *  WHOLESALE, so everything standing rides along (the Weather component included), minus what the fold stamps itself
  *  (ts/seq/by, the override, a forecast's epoch/seq/by). A rated clock is re-anchored at `now` (unless the patch sets
  *  hours), so the day doesn't snap back to the hour it was last authored at: the weather fold's own rule. */
 export function skyReissue(sky, patch = {}, now = 0) {
-  const base = isBag(sky) ? omit(sky, [...SKY_STAMPS, 'override', ...Object.keys(SPEC.sky.dropped ?? {})]) : {};
-  if (isBag(base.forecast)) base.forecast = omit(base.forecast, ['epoch', 'seq', 'by']);
-  if (isBag(sky) && (sky.rate ?? 0) !== 0 && !('hours' in patch)) base.hours = round(ratedHoursAt(sky, now), 4);
+  const base = isObj(sky) ? omit(sky, [...SKY_STAMPS, 'override', ...Object.keys(SPEC.sky.dropped ?? {})]) : {};
+  if (isObj(base.forecast)) base.forecast = omit(base.forecast, ['epoch', 'seq', 'by']);
+  if (isObj(sky) && (sky.rate ?? 0) !== 0 && !('hours' in patch)) base.hours = round(ratedHoursAt(sky, now), 4);
   for (const [k, v] of Object.entries(patch)) { if (v === undefined) delete base[k]; else base[k] = clone(v); }
   return base;
 }
@@ -92,10 +92,10 @@ export function skyReissue(sky, patch = {}, now = 0) {
 /** The sky preset a world's Sky currently IS, by name, or null: every preset
  *  key matches and the Sky holds nothing the preset doesn't say. */
 export function skyPresetOf(sky, presets) {
-  if (!isBag(sky) || !isBag(presets)) return null;
+  if (!isObj(sky) || !isObj(presets)) return null;
   const own = omit(sky, [...WEATHER_KEYS, ...SKY_STAMPS]);
   for (const [name, p] of Object.entries(presets)) {
-    if (name === 'doc' || !isBag(p)) continue;
+    if (name === 'doc' || !isObj(p)) continue;
     const keys = Object.keys(p).filter((k) => !WEATHER_KEYS.includes(k));
     if (keys.every((k) => own[k] === p[k]) && Object.keys(own).every((k) => keys.includes(k) || own[k] === SPEC.sky.defaults?.[k])) return name;
   }
@@ -106,8 +106,8 @@ export function skyPresetOf(sky, presets) {
  *  preset's and nothing else. The Weather component is carried (the sky verb
  *  would otherwise wipe it); a preset that names weather itself wins. */
 export function pickSky(sky, preset) {
-  const weather = isBag(sky) ? pick(sky, ['weather', 'weatherK', 'transition', 'forecast']) : {};
-  if (isBag(weather.forecast)) weather.forecast = omit(weather.forecast, ['epoch', 'seq', 'by']);
+  const weather = isObj(sky) ? pick(sky, ['weather', 'weatherK', 'transition', 'forecast']) : {};
+  if (isObj(weather.forecast)) weather.forecast = omit(weather.forecast, ['epoch', 'seq', 'by']);
   return { ...clone(weather), ...omit(clone(preset) ?? {}, ['doc']) };
 }
 
@@ -149,7 +149,7 @@ const colorInt = (s) => (typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s) ? pa
 export function describeWorld(st, now = 0, { presets = null, clock = true } = {}) {
   const { sky, terrain, grass } = worldState(st);
   const parts = [];
-  if (isBag(sky)) {
+  if (isObj(sky)) {
     const h = hoursAt(sky, now);
     const name = skyPresetOf(sky, presets);
     const hm = clock ? ` ${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}` : '';
@@ -158,8 +158,8 @@ export function describeWorld(st, now = 0, { presets = null, clock = true } = {}
     const e = eanpa ? effectiveSky(sky, now) : {};
     if (e.weather) parts.push(`${e.weather}${e.source !== 'authored' ? ` (${e.source})` : ''}`);
   } else parts.push('no sky');
-  parts.push(isBag(terrain) ? `ground ${terrain.amplitude ?? 0} m relief` : 'flat ground');
-  if (isBag(grass)) parts.push(`${grass.preset ?? grass.species ?? (Array.isArray(grass.strokes) ? grass.strokes[0]?.species : null) ?? 'grass'} growing`);
+  parts.push(isObj(terrain) ? `ground ${terrain.amplitude ?? 0} m relief` : 'flat ground');
+  if (isObj(grass)) parts.push(`${grass.preset ?? grass.species ?? (Array.isArray(grass.strokes) ? grass.strokes[0]?.species : null) ?? 'grass'} growing`);
   return parts.join(' · ');
 }
 
@@ -179,7 +179,7 @@ export function worldSchema(st, live = {}) {
   const groups = [];
 
   const real = realClock(sky);
-  const s = isBag(sky) ? sky : {};
+  const s = isObj(sky) ? sky : {};
   const plain = s.system === 'skymesh', noClouds = plain ? { disabled: true, hint: 'the default sky draws no clouds: pick Eanpa above for them' } : ro;
   const skyFields = [
     { t: 'enum', k: 'system', label: 'kind', value: plain ? 'skymesh' : 'eidoverse', def: 'eidoverse', options: SKY_KINDS, ...ro, hint: ro.hint ?? 'Eanpa: clouds, weather and stars, and a heavier sky to draw (a server without it shows the default one). Default: a clear sky with a sun' },
@@ -188,7 +188,7 @@ export function worldSchema(st, live = {}) {
   ];
   for (const [k, label, min, softMax, step, def, unit] of SKY_NUMS) {
     const clocked = real && (k === 'hours' || k === 'rate');
-    const value = k === 'hours' ? round(isBag(sky) ? hoursAt(sky, now) : def, 2) : k === 'azimuth' ? (typeof s.azimuth === 'number' ? round(s.azimuth * R2D, 2) : def) : (typeof s[k] === 'number' ? s[k] : def);
+    const value = k === 'hours' ? round(isObj(sky) ? hoursAt(sky, now) : def, 2) : k === 'azimuth' ? (typeof s.azimuth === 'number' ? round(s.azimuth * R2D, 2) : def) : (typeof s[k] === 'number' ? s[k] : def);
     skyFields.push({ t: 'num', k, label, value, def, min, ...(k === 'hours' ? { max: 24 } : { softMax }), step, dp: step < 0.1 ? 2 : 1, ...(unit ? { unit } : {}),
       ...(clocked ? { disabled: true, hint: `the clock is real: the hour is ${s.tz ?? DEFAULT_TZ}'s` } : ro),
       ...(k === 'hours' && !clocked && (s.rate ?? 0) !== 0 ? { hint: ro.hint ?? 'the hour now — the day turns at the rate below; setting it re-anchors the day here' } : {}) });
@@ -199,8 +199,8 @@ export function worldSchema(st, live = {}) {
   if (sky != null) skyFields.push({ t: 'btn', k: 'remove', label: 'remove the sky', danger: true, hint: 'back to no sky: the dark (weather goes with it)', ...ro });
   groups.push({ group: 'sky', label: 'Sky', fields: skyFields });
 
-  const eff = isBag(sky) ? effectiveSky(sky, now) : null;
-  const f = isBag(sky?.forecast) ? sky.forecast : null;
+  const eff = isObj(sky) ? effectiveSky(sky, now) : null;
+  const f = isObj(sky?.forecast) ? sky.forecast : null;
   const wxFields = [
     { t: 'enum', k: 'state', label: 'weather', value: eff?.weather ?? 'clear', def: 'clear', options: WEATHERS.map((v) => ({ v, label: v })), ...ro,
       ...(f && !ro.hint ? { hint: 'a forecast governs: a pick holds until the next segment boundary, then the forecast resumes' } : {}) },
@@ -211,7 +211,7 @@ export function worldSchema(st, live = {}) {
   ];
   if (!plain) groups.push({ group: 'weather', label: 'Weather', fields: wxFields });   // the Eanpa sky's, shown on its card; the default one has none
 
-  const en = isBag(environment) ? environment : {};
+  const en = isObj(environment) ? environment : {};
   const envFields = ENV_NUMS.map(([k, label, min, softMax, step, def, unit]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
     min, max: limitsOf('environment', k).max ?? softMax, softMax, step, dp: step < 0.01 ? 3 : 2, ...(unit ? { unit } : {}), ...ro }));
   const ownAmbient = Number.isInteger(en.ambientLightColor);
@@ -257,7 +257,7 @@ export function worldSchema(st, live = {}) {
   groups.push({ group: 'ground', label: 'Ground', fields: [{ t: 'enum', k: 'style', label: 'default floor', value: GS.includes(ground?.style) ? ground.style : 'plain', def: 'plain', options: GS.map((v) => ({ v, label: v })), ...ro,
     hint: ro.hint ?? 'how the default floor looks in a world with a sky and no terrain. With no sky it is always tiles' }] });
 
-  const t = isBag(terrain) ? terrain : null;
+  const t = isObj(terrain) ? terrain : null;
   const lc = Array.isArray(t?.layers) ? t.layers[0]?.color : null; const layerColor = Number.isInteger(lc) ? lc : colorInt(lc);
   const T = (k) => limitsOf('terrain', k), G = (k) => limitsOf('grass', k), TD = materialize('terrain', { kind: 'noise' }).value;
   const terrainFields = t?.kind === 'flat' ? [{ t: 'info', label: 'flat ground', value: `level at ${t.height ?? 0} m` }] : t ? [
@@ -271,7 +271,7 @@ export function worldSchema(st, live = {}) {
   if (terrain != null) terrainFields.push({ t: 'btn', k: 'remove', label: 'remove the terrain', danger: true, hint: 'back to the default flat ground', ...rg });
   groups.push({ group: 'terrain', label: 'Terrain', fields: terrainFields });
 
-  const g = isBag(grass) ? grass : null;
+  const g = isObj(grass) ? grass : null;
   const grassFields = g ? [
     { t: 'info', label: 'planting', value: String(g.preset ?? g.species ?? (Array.isArray(g.strokes) ? g.strokes.map((x) => x?.species).filter(Boolean).join(', ') : null) ?? '?') },
     { t: 'num', k: 'density', label: 'density', value: g.density ?? 1, def: 1, ...G('density'), softMin: 0.05, softMax: 3, step: 0.05, dp: 2, ...ro },
@@ -362,7 +362,7 @@ export function worldEditOps(st, edits, live = {}) {
     }
   }
   const ops = [];
-  const dropForecast = noWeather && !noSky && isBag(sky?.forecast);
+  const dropForecast = noWeather && !noSky && isObj(sky?.forecast);
   if (noWeather) weather = dropForecast || noSky ? null : 'clear';
   if (noSky) { if (sky != null) ops.push(OP.unset(WORLD_ID, 'sky')); }
   else if (skyPatch || dropForecast) ops.push(skyOp(skyReissue(sky, dropForecast ? { ...skyPatch, ...Object.fromEntries(WEATHER_KEYS.map((k) => [k, undefined])) } : skyPatch, now)));
@@ -373,7 +373,7 @@ export function worldEditOps(st, edits, live = {}) {
   if (floor) ops.push(OP.set(WORLD_ID, 'ground', floor));
   if (noGround) { if (terrain != null) ops.push(OP.unset(WORLD_ID, 'terrain')); }
   else if (ground) ops.push(terrainOp({ ...clone(terrain), ...ground }));
-  if (mow) { if (isBag(grass)) ops.push(grassOp(null)); }
+  if (mow) { if (isObj(grass)) ops.push(grassOp(null)); }
   else if (grassPatch) ops.push(grassOp({ ...clone(grass), ...grassPatch }));
   if (untrust) { const next = (Array.isArray(live.trusted) ? live.trusted : []).filter((n) => !untrust.has(n)); ops.push(next.length ? OP.set(WORLD_ID, TRUSTED, { components: next }) : OP.unset(WORLD_ID, TRUSTED)); }
   return { ops, errors };
@@ -396,7 +396,7 @@ export function worldPick(st, kind, v, ctx = {}) {
   switch (kind) {
     case 'sky': {
       const p = ctx.presets?.[v];
-      if (!isBag(p) || v === 'doc') return { ops: [], errors: [`no sky preset "${v}"`] };
+      if (!isObj(p) || v === 'doc') return { ops: [], errors: [`no sky preset "${v}"`] };
       op = skyOp(pickSky(sky, p));
       break;
     }
@@ -406,7 +406,7 @@ export function worldPick(st, kind, v, ctx = {}) {
       break;
     case 'shape': case 'tint': {
       if (!(kind === 'shape' ? pal?.shapes?.[v] != null : pal?.tints?.[v])) return { ops: [], errors: [`no ground ${kind} "${v}"`] };
-      op = terrainOp(isBag(terrain) ? terrainArgs(pal, { [kind]: v }, terrain) : terrainArgs(pal, { shape: def.shape, tint: def.tint, seed: def.seed, [kind]: v }));
+      op = terrainOp(isObj(terrain) ? terrainArgs(pal, { [kind]: v }, terrain) : terrainArgs(pal, { shape: def.shape, tint: def.tint, seed: def.seed, [kind]: v }));
       break;
     }
     case 'plant': {
@@ -426,6 +426,6 @@ export function worldPick(st, kind, v, ctx = {}) {
 export function worldChoice(st, { pal, presets, now = 0 } = {}) {
   const { sky, terrain, grass } = worldState(st);
   const c = groundChoice(pal, terrain, grass);
-  return { sky: skyPresetOf(sky, presets), weather: isBag(sky) ? (effectiveSky(sky, now).weather ?? null) : null,
-    shape: c.shape, tint: c.tint, plant: isBag(grass) ? c.plant : null };
+  return { sky: skyPresetOf(sky, presets), weather: isObj(sky) ? (effectiveSky(sky, now).weather ?? null) : null,
+    shape: c.shape, tint: c.tint, plant: isObj(grass) ? c.plant : null };
 }

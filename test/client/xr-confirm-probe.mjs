@@ -323,15 +323,15 @@ const parts = {
     await pg.evaluate(async () => { const n = await import('./lib/net.js'); n.identities.set('probe-peer-1', 'u-probe-guest-1');
       const host = document.createElement('div'); host.id = 'probe-door'; document.body.append(host); (await import('./lib/ui/roles-panels.js'))._test.paintAccess(host); return true; });
     const door0 = await pg.evaluate(async () => JSON.stringify((await import('./lib/net.js')).replica.st?.entities?.['@world']?.c?.access ?? null));
-    await pg.evaluate(() => { document.querySelector('#probe-door button[data-door="invite-only"]').click(); return true; });
-    const r2 = await asked(/close the door/, 'R2: the door question is on the ask quad').then(() => true, () => false);
+    await pg.evaluate(() => { document.querySelector('#probe-door button[data-access-mode="invite-only"]').click(); return true; });
+    const r2 = await asked(/restrict access/i, 'R2: the access question is on the ask quad').then(() => true, () => false);
     const r2body = await pg.evaluate(() => globalThis.__px.ask.xrAskState()?.body ?? null);
-    const r2why = r2 ? null : await pg.evaluate(async () => { const n = await import('./lib/net.js'); const b = document.querySelector('#probe-door button[data-door="invite-only"]'); return { rights: n.net.myRights, you: n.net.you, ids: [...n.identities], btn: b ? { disabled: b.disabled, on: b.className } : null }; });
-    check('R2 in a headset, closing the door on someone with no role asks on the ask quad, counting them', r2 && /^1 person /.test(r2body ?? ''), JSON.stringify({ r2body, r2why, dialogs: dialogs.slice(nDialogs) }));
+    const r2why = r2 ? null : await pg.evaluate(async () => { const n = await import('./lib/net.js'); const b = document.querySelector('#probe-door button[data-access-mode="invite-only"]'); return { rights: n.net.myRights, you: n.net.you, ids: [...n.identities], btn: b ? { disabled: b.disabled, on: b.className } : null }; });
+    check('R2 in a headset, restricting access on someone with no role asks on the ask quad, counting them', r2 && /^1 person /.test(r2body ?? ''), JSON.stringify({ r2body, r2why, dialogs: dialogs.slice(nDialogs) }));
     let r2again = null;
     if (r2) {
       await pg.evaluate(async () => { (await import('./lib/net.js')).identities.set('probe-peer-2', 'u-probe-guest-2'); return true; });
-      await pg.evaluate(() => globalThis.__px.press(/close it/i));
+      await pg.evaluate(() => globalThis.__px.press(/restrict it/i));
       r2again = await S('R2: asked again, or the door question gone', () => { const st = globalThis.__px.ask.xrAskState(); return st ? (st.live !== false && st.body) : 'gone'; }).catch(() => null);
       if (r2again && r2again !== 'gone') await pg.evaluate(() => globalThis.__px.press(/keep it open/i));
     }

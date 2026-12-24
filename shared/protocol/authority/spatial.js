@@ -186,7 +186,7 @@ function groundOf(st) {
   return g;
 }
 function groundNow(st) {
-  const wc = st.entities["@world"]?.c; const t = groundArgs(wc); const w = worldWater(wc);
+  const worldComp = st.entities["@world"]?.c; const t = groundArgs(worldComp); const w = worldWater(worldComp);
   const level = waterParams({ water: w })?.level ?? null;
   if (!t || typeof t !== "object") return level === null ? FLAT : { ...FLAT, level };
   let g = GROUND.get(t);

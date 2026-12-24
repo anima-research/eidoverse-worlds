@@ -67,7 +67,7 @@ function modLine(w: World, by: string, verb: string, who: string) {
     : verb === "unmute" ? `${by} unmuted ${name}` : verb === "warn" ? `${by} warned ${name}` : `${by} lifted the ban on ${name}`;
 }
 const QUIET = new Set(["typing", "anim", "puppet", "bodydrag", "drag", "caption"]);
-export function gagged(c: Client, type: string): boolean {
+export function dropsMutedCaption(c: Client, type: string): boolean {
   const w = c.world; if (!w?.log || !c.actorId || !QUIET.has(type)) return false;
   return type === "caption" && !!w.log.mutedHere(c.actorId);
 }

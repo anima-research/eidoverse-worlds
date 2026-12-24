@@ -1,5 +1,5 @@
 import { THREE } from '../core.js';
-import { avatarMounts, mountTransform, bagOf, entities, findPart, seatSocket } from '../world.js';
+import { avatarMounts, mountTransform, componentMapOf, entities, findPart, seatSocket } from '../world.js';
 import { hostRestToLivePartWorld } from '../parts.js';
 import { bodyOf, evalPose, choosePose, reachWins } from '../../../shared/socket-body.js';
 import { socketSignals } from './socket-signals.js';
@@ -45,7 +45,7 @@ export function driveOccupied(av, occupantId, { dt, nowMs, path = null, local = 
   const sock = seat?.sock;
   const body = bodyOf(seat?.station);
   if (!body || seat.host == null) return null;
-  const comp = bagOf(seat.host);
+  const comp = componentMapOf(seat.host);
   const obj = entities.get(seat.host);
   const base = obj?.userData?.base ?? (obj ? { pos: obj.position.toArray(), yaw: obj.rotation.y } : null);
   const inp = m.in ? { ...(body.input.move !== 'none' ? { throttle: m.in.throttle, steer: m.in.steer } : {}), ...(body.input.look !== 'locked' ? { aimYaw: m.in.aimYaw, aimPitch: m.in.aimPitch } : {}) } : null;

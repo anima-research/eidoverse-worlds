@@ -39,7 +39,7 @@ export const seatCalls = [];   // remotes-lifecycle-test: a dropped body's seat 
 export const setBodySeat = (id, seat) => { seatCalls.push([id, seat]); };
 export const comps = new Map();
 export const entityMeta = new Map();
-export const bagOf = (id) => comps.get(id) ?? null;
+export const componentMapOf = (id) => comps.get(id) ?? null;
 export function* bags() { yield* comps; }
 export const metaOf = (id) => entityMeta.get(id) ?? null;
 export const entities = new Map();

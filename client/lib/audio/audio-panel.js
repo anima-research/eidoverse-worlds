@@ -4,7 +4,7 @@ import { createResetGroup } from '../ui/settings-reset.js';
 import { AUDIO_DEFAULTS, audioPrefs, setVolume, volumeFor, receivingVoice, setReceiveVoice,
   sttConsented, setSttConsent, isHushed, setHush,
   micFloor, setMicFloor, pttMode, setPttMode,
-  earmuffsRadius, setEarmuffsRadius } from './voice-consent.js';
+  maxHearingRadius, setMaxHearingRadius } from './voice-consent.js';
 import { gateUnavailable, ungatedConsent, allowUngated, gateLookahead } from './mic-gate.js';
 import { selfMonitor, selfMonitoring } from './mic-state.js';
 import { why } from '../debug-log.js';
@@ -213,44 +213,44 @@ function paint(body) {
   _sync.hear = hearRow.querySelector('input');
 
   const DEFAULT_EAR_M = 3;
-  let lastEar = earmuffsRadius() ?? DEFAULT_EAR_M;
-  const { row: earRangeRow, input: earInput, out: earOut } = kitSliderRow('Earmuffs range', {
+  let lastEar = maxHearingRadius() ?? DEFAULT_EAR_M;
+  const { row: earRangeRow, input: earInput, out: earOut } = kitSliderRow('Max hearing radius', {
     min: 0.5, max: 20, step: 0.5, value: lastEar, vW: '40px',
     hint: 'Narrow your hearing radius for voice and text.',
     fmt: (v) => `${Number(v).toFixed(1)} m`,
-    onInput: (v) => { const next = setEarmuffsRadius(v); if (next != null) lastEar = next; return next ?? v; },
+    onInput: (v) => { const next = setMaxHearingRadius(v); if (next != null) lastEar = next; return next ?? v; },
   });
   let earCb = null;
   const syncEar = () => {
-    const r = earmuffsRadius();
+    const r = maxHearingRadius();
     if (earCb) earCb.checked = r != null;
     earRangeRow.style.display = r == null ? 'none' : '';
     if (r != null) { lastEar = r; earInput.value = String(r); earOut.textContent = `${r.toFixed(1)} m`; }
     reset.sync();
   };
-  const earToggle = checkRow('Earmuffs',
+  const earToggle = checkRow('Limit hearing radius',
     'Limit voice and text hearing to a tight radius around you.',
-    earmuffsRadius() != null, (on) => {
-      setEarmuffsRadius(on ? lastEar : null);
+    maxHearingRadius() != null, (on) => {
+      setMaxHearingRadius(on ? lastEar : null);
       syncEar();
     });
   earCb = earToggle.querySelector('input');
   reset.bind(earToggle, {
-    get: () => earmuffsRadius(),
-    def: AUDIO_DEFAULTS.earmuffs,
+    get: () => maxHearingRadius(),
+    def: AUDIO_DEFAULTS.maxHearingRadius,
     eq: (a, b) => (a == null) === (b == null),
-    set: (v) => { setEarmuffsRadius(v); syncEar(); },
+    set: (v) => { setMaxHearingRadius(v); syncEar(); },
     repaint: syncEar,
   });
   reset.bind(earRangeRow, {
-    get: () => earmuffsRadius() ?? DEFAULT_EAR_M,
+    get: () => maxHearingRadius() ?? DEFAULT_EAR_M,
     def: DEFAULT_EAR_M,
-    eq: (a, b) => earmuffsRadius() == null || Math.abs(a - b) < 1e-3,
-    set: (v) => { if (earmuffsRadius() != null) setEarmuffsRadius(v); syncEar(); },
+    eq: (a, b) => maxHearingRadius() == null || Math.abs(a - b) < 1e-3,
+    set: (v) => { if (maxHearingRadius() != null) setMaxHearingRadius(v); syncEar(); },
     repaint: syncEar,
   });
   syncEar();
-  floorRow._unsubs.push(bus.on('audio:earmuffs', syncEar));
+  floorRow._unsubs.push(bus.on('audio:max-hearing-radius', syncEar));
 
   const volDials = new Map();
   const volRows = {};

@@ -54,14 +54,14 @@ function aimAt(w, st, id, g, a, hand) {
   if (lockedAll) refuse("locked", `${host}'s ${looked.length > 1 ? "sockets that fit are" : `${looked[0].x.name} socket is`} locked (${why})`, unlockFix(w, st, looked[0].no.lock), { lock: looked[0].no.lock });
   refuse("occupied", `${host}'s ${looked.length > 1 ? "sockets that fit are all taken" : `${looked[0].x.name} socket is taken`} (${why})`, "take out what's there first, or pick another socket");
 }
-const actEntry = (...a) => UP.actEntry(...a);
-const actOf = (...a) => UP.actOf(...a);
+const requestEntry = (...a) => UP.requestEntry(...a);
+const requestOf = (...a) => UP.requestOf(...a);
 const admit = (...a) => UP.admit(...a);
 const boundsOf = (...a) => UP.boundsOf(...a);
 const changeEntry = (...a) => UP.changeEntry(...a);
 const guess = (...a) => UP.guess(...a);
-const guessThing = (...a) => UP.guessThing(...a);
-const notAThing = (...a) => UP.notAThing(...a);
+const guessEntity = (...a) => UP.guessEntity(...a);
+const refuseSocket = (...a) => UP.refuseSocket(...a);
 const offRefuse = (...a) => UP.offRefuse(...a);
 const outsideWorld = (...a) => UP.outsideWorld(...a);
 const rateCheck = (...a) => UP.rateCheck(...a);
@@ -70,7 +70,7 @@ const warnings = (...a) => UP.warnings(...a);
 function returnHeld(w, actor, id, why, how, seq) {
   const st = w.state(); const t = st.entities["@world"]?.c["physics-engine"] ? st.entities[id]?.c.transform : null; let back;
   if (t) { const p = admit(w, st, { actor: "system", cap: { kind: "system", ids: [id], comps: ["transform"] } }, [setOp(id, "transform", t)]);
-    back = w.append(actEntry(w, "system", "return-held", { id, holder: actor, why })); changeEntry(w, p, back); }
+    back = w.append(requestEntry(w, "system", "return-held", { id, holder: actor, why })); changeEntry(w, p, back); }
   delete w.presence.holds[id];
   const act = seq ?? back;
   if (st.entities[id]) heldEvent(w, "release", id, { by: actor, how, ...(act !== undefined ? { seq: act } : {}) });
@@ -99,7 +99,7 @@ const EMBODIED_VERBS = {
       if (!may(st, actor, "build") && !back && !atASpawn(st, to)) { const all = spawnsOf(st);
         refuse("spawn", `this world's arrivals are within ${all.map((s) => `${s.radius} m of [${s.pos.join(", ")}]`).join(" or ")}`, "arrive there, then walk", { at: me?.at }); }
       rateCheck(w, actor);
-      const act = me ? w.append(actOf(w, actor, "move", { teleport: true, ...(fell ? { reason: FELL } : {}) })) : undefined;
+      const act = me ? w.append(requestOf(w, actor, "move", { teleport: true, ...(fell ? { reason: FELL } : {}) })) : undefined;
       if (fell) for (const id of mine) returnHeld(w, actor, id, FELL, "fell", act);
       w.presence.bodies[actor] = { at: to, ts: now, tokens: TRACK.cap, ...(size ? { size } : {}) }; leftOccupied(w, st, actor, to); w.savePresence();
       return { ok: true, at: to, ...(act !== undefined ? { recorded: true, act } : {}) };
@@ -122,8 +122,8 @@ const EMBODIED_VERBS = {
   grab(w, actor, a) {
     if (typeof a.id === "string" && a.id.startsWith("body:")) return BODY_VERBS.body(w, actor, { to: a.id, kind: "drag" });
     const me = body(w, actor); const sf = w.sim(); const st = w.state(); const e = st.entities[a.id];
-    if (!e) refuse("not-found", `no '${a.id}'`, "look lists what's here", { didYouMean: guessThing(a.id, st) });
-    notAThing(st, a.id, "picked up"); offRefuse(st, a.id, "picked up");
+    if (!e) refuse("not-found", `no '${a.id}'`, "look lists what's here", { didYouMean: guessEntity(a.id, st) });
+    refuseSocket(st, a.id, "picked up"); offRefuse(st, a.id, "picked up");
     const held = w.presence.holds[a.id];
     if (a.hand !== undefined && !["left", "right"].includes(a.hand)) refuse("shape", "hand is left or right", "");
     if (a.offset !== undefined && !offsetOk(a.offset)) refuse("shape", "offset is {pos: [x, y, z] (within 2 m), q: [x, y, z, w]}: where it sits in your hand", "a VR hand sends where it took hold");
@@ -179,16 +179,16 @@ const EMBODIED_VERBS = {
     if (dependents.length && spec && carried(spec) && !groundReady(st)) groundOf(st).height(0, 0);
     let act = null;
     if ((spec && carried(spec)) || dependents.length || carriedUp.length) rateCheck(w, actor);
-    const actOnce = () => (act ??= w.append(actOf(w, actor, "grab", a)));
-    if (carriedUp.length && plan) { changeEntry(w, plan, actOnce()); notes.push({ carried: carriedUp, why: `they were resting on ${a.id}, which carries: they ride along as its children now` }); }
-    if (spec && carried(spec)) { w.append({ kind: "physics", actor, cause: actOnce(), verb: live ? "catch" : "lift", body: { id: a.id } });
+    const requestOnce = () => (act ??= w.append(requestOf(w, actor, "grab", a)));
+    if (carriedUp.length && plan) { changeEntry(w, plan, requestOnce()); notes.push({ carried: carriedUp, why: `they were resting on ${a.id}, which carries: they ride along as its children now` }); }
+    if (spec && carried(spec)) { w.append({ kind: "physics", actor, cause: requestOnce(), verb: live ? "catch" : "lift", body: { id: a.id } });
       if (live) notes.push({ id: a.id, why: "caught it in the air (logged: the sim had it)" }); }
     if (dependents.length) {
       if (spec && carried(spec)) {
-        for (const k of dependents) w.append({ kind: "physics", actor, cause: actOnce(), verb: "launch", body: { id: k, p: worldT(st, k).pos.slice(), yaw: qYaw(worldT(st, k).q), ...(ENGINES[st.entities["@world"]?.c["physics-engine"]?.engine]?.rotates ? { q: worldT(st, k).q.slice() } : {}), v: [0, 0, 0], handled: [actor] } });
+        for (const k of dependents) w.append({ kind: "physics", actor, cause: requestOnce(), verb: "launch", body: { id: k, p: worldT(st, k).pos.slice(), yaw: qYaw(worldT(st, k).q), ...(ENGINES[st.entities["@world"]?.c["physics-engine"]?.engine]?.rotates ? { q: worldT(st, k).q.slice() } : {}), v: [0, 0, 0], handled: [actor] } });
         notes.push({ fell: dependents, why: `they were resting on ${a.id}; picking it up let them fall (physics will log where they land)` });
       } else {
-        changeEntry(w, plan, actOnce());
+        changeEntry(w, plan, requestOnce());
         notes.push({ setDown: dependents, why: `they were resting on ${a.id}; with no physics running they were set straight down` });
       }
     }
@@ -215,7 +215,7 @@ const EMBODIED_VERBS = {
     if (g?.release === "return" && g.home) {
       const ret = returnPlan(w, st, a.id, g);
       if (ret.plan) admit(w, st, { actor, cap: { kind: "handle", ids: [a.id], comps: ["transform", "parent"] } }, ret.plan.ops);
-      if (ret.plan) { rateCheck(w, actor); const act = w.append(actOf(w, actor, "put", a, { ...facts(), release: "return" }));
+      if (ret.plan) { rateCheck(w, actor); const act = w.append(requestOf(w, actor, "put", a, { ...facts(), release: "return" }));
         const back = returnHome(w, a.id, ret.plan, act); delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: "return", seq: act });
         return { ok: true, act, seq: back.seq, settled: { id: a.id, home: g.home }, handled: h.handled, release: "return", notes: [{ id: a.id, why: "its grabbable.release is return: it went home" }] }; }
     }
@@ -224,7 +224,7 @@ const EMBODIED_VERBS = {
       const hs = worldT(st, x.id).scale; const scale = t.scale.map((v, i) => r3(v / hs[i]));
       const ops = [setOp(a.id, "parent", { to: x.id }), setOp(a.id, "transform", { pos: [0, 0, 0], q: [0, 0, 0, 1], scale })];
       const plan = admit(w, st, { actor, cap: { kind: "handle", ids: [a.id], comps: ["transform", "parent"] } }, ops);
-      const act = w.append(actOf(w, actor, "put", a, { ...facts(), release: "snap", socket: x.where }));
+      const act = w.append(requestOf(w, actor, "put", a, { ...facts(), release: "snap", socket: x.where }));
       const seq = changeEntry(w, plan, act); delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: "snap", to: x.host, socket: x.name, in: x.id, seq: act });
       return { ok: true, seq, act, settled: { id: a.id, in: x.id }, handled: h.handled, release: "snap", notes: [{ id: a.id, snapped: x.where, why: `it fits ${x.host}'s ${x.name} socket (accepts ${x.sock.accepts.join(", ")})` }, ...(g?.returnAfter > 0 && g.home ? [{ id: a.id, goesHome: g.returnAfter, why: `left alone, it goes home in ${g.returnAfter} s (its grabbable returnAfter)` }] : []), ...snap.notes] };
     }
@@ -247,14 +247,14 @@ const EMBODIED_VERBS = {
       .filter((x) => !(x.with && w.presence.holds[x.with]));
     if (bad.length && a.pos === undefined && !stay && fliesIn(st, a.id)) return EMBODIED_VERBS.drop(w, actor, { id: a.id, pos: [pos[0], r3(h.pose.pos[1]), pos[2]] });
     if (bad.length) refuse("implausible", `physics wouldn't leave ${a.id} there: ${bad.map((b) => b.kind + (b.with ? ` ${idSaid(b.with)}` : b.above ? ` above ${idSaid(b.above)}` : b.into ? ` into ${idSaid(b.into)}` : "")).join("; ")}`, "a settlement is a claim the authority checks; put it where it would really rest, or leave pos out to set it straight down", { problems: bad });
-    const act = w.append(actOf(w, actor, "put", a, { ...facts(), ...(stay ? { release: "stay" } : {}) }));
+    const act = w.append(requestOf(w, actor, "put", a, { ...facts(), ...(stay ? { release: "stay" } : {}) }));
     const seq = changeEntry(w, plan, act);
     delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: stay ? "stay" : how, seq: act });
     return { ok: true, seq, act, settled: { id: a.id, pos }, handled: h.handled, ...(stay ? { release: "stay" } : {}), ...(snap.notes.length ? { notes: snap.notes } : {}) };
   },
   throw(w, actor, a) {
     if (!Array.isArray(a.v) || a.v.length !== 3 || a.v.some((n) => !Number.isFinite(n))) refuse("shape", "throw needs v: [x, y, z] in m/s", "e.g. v: [0, 3, 4] tosses it up and forward (+z)");
-    notAThing(w.state(), a.id, "thrown");
+    refuseSocket(w.state(), a.id, "thrown");
     const g = grabOf(w.state().entities[a.id]?.c);
     const why = !fliesIn(w.state(), a.id) ? (w.state().entities["@world"]?.c["physics-engine"] ? `${a.id} isn't physics {kind: 'dynamic'}, so it doesn't fly: it was set down` : "this world doesn't run physics, so it was set down")
       : g?.throw === 0 ? `${a.id} can't be thrown (its grabbable.throw is 0): it was let go` : g?.release === "return" ? null : undefined;
@@ -279,8 +279,8 @@ const EMBODIED_VERBS = {
   },
   punt(w, actor, a, blast = null) {
     const me = blast ? { at: blast.from } : body(w, actor); const st = w.state(); const e = st.entities[a.id];
-    if (!e) refuse("not-found", `no '${a.id}'`, "look lists what's here", { didYouMean: guessThing(a.id, st) });
-    notAThing(st, a.id, "punted"); offRefuse(st, a.id, "punted");
+    if (!e) refuse("not-found", `no '${a.id}'`, "look lists what's here", { didYouMean: guessEntity(a.id, st) });
+    refuseSocket(st, a.id, "punted"); offRefuse(st, a.id, "punted");
     const spec = flyingWorld(st);
     const ph = e.c.physics;
     if (ph?.kind !== "dynamic") refuse("not-dynamic", `${a.id} isn't something you can punt`, `a builder can make it so: set {id: '${a.id}', component: 'physics', value: {kind: 'dynamic'}}`);
@@ -303,7 +303,7 @@ const EMBODIED_VERBS = {
     if (sp > max) { const sent = v; v = v.map((n) => n * max / sp); notes.push({ field: "v", sent, kept: v.map(r3), why: `capped at ${max} m/s` }); }
     if (!flying) admit(w, st, { actor, cap: { kind: "handle", via: "punt", ids: [a.id], comps: ["transform", "parent"] } }, [...(e.c.parent ? [delOp(a.id, "parent")] : []), setOp(a.id, "transform", { pos: t.pos.map(r3), q: t.q, scale: t.scale })]);
     else rateCheck(w, actor);
-    const act = blast ? blast.act() : w.append(actOf(w, actor, "punt", a, { ...(flying ? { volley: true } : {}) }));
+    const act = blast ? blast.act() : w.append(requestOf(w, actor, "punt", a, { ...(flying ? { volley: true } : {}) }));
     if (flying) w.append({ kind: "physics", actor, cause: act, verb: "catch", body: { id: a.id } });
     const seq = w.append({ kind: "physics", actor, cause: act, verb: "launch", body: { id: a.id, p: here.map(noNeg0), yaw: flying && !b.q ? noNeg0(b.yaw) : qYaw(flying ? b.q : t.q), ...(ENGINES[sf.spec.engine]?.rotates ? { q: (flying ? b.q : t.q).slice(), ...(flying ? { w: b.w.slice() } : {}) } : {}), v: v.map(noNeg0), handled: [actor] } });
     return { ok: true, seq, act, flying: a.id, from: here.map(r3), v: v.map(r3), ...(flying ? { volley: true } : {}), ...(notes.length ? { notes } : {}), next: "wait (or any request) logs where it comes to rest" };
@@ -316,7 +316,7 @@ const EMBODIED_VERBS = {
     if (radius === null || power === null) refuse("shape", "radius and power are numbers", `radius ${BLAST.radius.min}–${BLAST.radius.max} m, power ${BLAST.power.min}–${BLAST.power.max} m/s`);
     const notes = [["radius", radius], ["power", power]].filter(([k, v]) => a[k] !== undefined && a[k] !== v).map(([k, v]) => ({ field: k, sent: a[k], kept: v, why: `held to ${BLAST[k].min}–${BLAST[k].max}` }));
     rateCheck(w, actor);
-    let act = null; const actOnce = () => (act ??= w.append(actOf(w, actor, "force", a, { radius, power })));
+    let act = null; const requestOnce = () => (act ??= w.append(requestOf(w, actor, "force", a, { radius, power })));
     const punted = [], skipped = [], sf = w.sim();
     if (st.entities["@world"]?.c["physics-engine"]) {
       const near = [];
@@ -325,7 +325,7 @@ const EMBODIED_VERBS = {
         const f = p && falloff(a.at, p, radius, power); if (f && f.mag >= BLAST.min) near.push([id, f]); }
       near.sort((x, y) => x[1].d - y[1].d);
       for (const [id, f] of near.slice(0, BLAST.things)) {
-        try { const r = EMBODIED_VERBS.punt(w, actor, { id, power: f.mag }, { from: a.at, act: actOnce }); punted.push({ id, v: r.v }); }
+        try { const r = EMBODIED_VERBS.punt(w, actor, { id, power: f.mag }, { from: a.at, act: requestOnce }); punted.push({ id, v: r.v }); }
         catch (x) { if (!(x instanceof Refusal)) throw x; skipped.push({ id, code: x.code }); } }
     } else notes.push({ why: "this world runs no physics: things stay put" });
     const bodies = { shoved: 0, refused: 0 }, denied = [], from = w.presence.bodies[actor]?.at; let nFar = 0;
@@ -337,7 +337,7 @@ const EMBODIED_VERBS = {
       if (!g.ok) { bodies.refused++; if (g.code === "consent") denied.push(who); } else { g.deliver(); bodies.shoved++; } }
     if (denied.length) noteBlastRefusals(w, actor, denied, "shove");
     if (nFar) notes.push({ why: `${nFar} ${nFar === 1 ? "body" : "bodies"} left be: ${from ? "out of this world's range" : "you have no body here to measure this world's range"} (${bodyRangeOf(w.presence.bodyDefault)} m) from${from ? " you" : "; move first"}` });
-    actOnce();
+    requestOnce();
     return { ok: true, act, at: a.at, radius, power, bodies, punted, ...(skipped.length ? { skipped } : {}), ...(notes.length ? { notes } : {}) };
   },
   leave(w, actor) {

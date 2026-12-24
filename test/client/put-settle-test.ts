@@ -63,7 +63,7 @@ bus.on('pose-revert', ({ id }: any) => { const obj = S.entities.get(id), ent = s
 
 // me: a body at the origin facing +z (no VRM: the hand is in front of the chest, handOf's fallback)
 const me = { root: new THREE.Object3D(), vrm: null };
-tp.initThingPhysics({ myPos: () => me.root.position, me: () => me, camera: null, editing: () => false, myState: () => ({ yaw: 0 }) });
+tp.initHandActions({ myPos: () => me.root.position, me: () => me, camera: null, editing: () => false, myState: () => ({ yaw: 0 }) });
 const frame = () => { for (const fn of S.hostHooks) fn(); };
 const scene = new THREE.Scene();
 const crate = new THREE.Group(); crate.name = 'crate'; scene.add(crate);

@@ -8,7 +8,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { foundWorlds, saysIn, startServer, startDoor, kernelPort } from "../harness/harness.ts";
+import { createTestWorlds, saysIn, startServer, startMcpl, kernelPort } from "../harness/harness.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { until, came, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
@@ -18,7 +18,7 @@ import { LIMITS } from "../../server/limits.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
 
 const worldsDir = mkdtempSync(join(tmpdir(), "eido-typing-"));
-foundWorlds(worldsDir, ["commons"]);   // joining never founds a world
+createTestWorlds(worldsDir, ["commons"]);   // joining never founds a world
 // 🔴 the token registry REJECTS any key in the tracked example ("dev-token" among them): a scratch registry with a
 // test-only token is the fixture
 const tokensPath = join(worldsDir, "tokens.json");
@@ -36,7 +36,7 @@ const S = suite("typing-mcpl");
 const check = (name: string, ok: boolean, extra = "") => S.check(name, ok, extra);
 
 let startedWorld: Awaited<ReturnType<typeof startServer>> | null = null;
-let startedDoor: Awaited<ReturnType<typeof startDoor>> | null = null;
+let startedDoor: Awaited<ReturnType<typeof startMcpl>> | null = null;
 
 // ended from outside (SIGTERM, a timeout), the finally below never runs: end both children here too (the gate kills the
 // process group; a run by hand had left them on their ports)
@@ -49,7 +49,7 @@ try {
   if (startedWorld.dead) throw new Error(`world server failed to start (exit ${startedWorld.proc.exitCode}); logs at ${startedWorld.logPath}`);
   const WPORT = startedWorld.port;
   const MEDIA_PORT = kernelPort();
-  startedDoor = await startDoor({
+  startedDoor = await startMcpl({
     ...process.env, WORLD_URL: `ws://127.0.0.1:${WPORT}/ws`,
     MCPL_TOKENS: tokensPath, MCPL_STATE: tokensPath + ".state.json",
     EIDO_MEDIA_PORT: String(MEDIA_PORT),

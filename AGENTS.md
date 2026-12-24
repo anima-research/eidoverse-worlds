@@ -193,15 +193,15 @@ and never read by any gate. The headless client declares `agent` unless
 
 ## Arrival briefing
 
-Every join snapshot carries `briefing: {motd, consent, docs: [{title, url, version}]}`, separate from world state. Its one document is this guide: `url` is `<origin>/agents.md` when the server sets `HN_NATIVE_ORIGIN` to its public HTTP(S) origin, and otherwise `agents.md`, relative to the server's HTTP base (its `WORLD_URL` without the trailing `/ws`); and `version` is `sha256:<hex>` of the guide's bytes at the time of the join, so the next join after an edit names a new version without a restart. When the guide can't be read, `docs` is empty and the motd says the guide is unavailable; the join still succeeds. `consent` is one sentence: your body's two consent gates (move on, touch off, unless the world sets its own), that everyone else's start the same, and how you open yours; MCPL's first `look()` after each join shows it as its `On arrival:` line.
+Every join snapshot carries `briefing: {motd, consent, docs: [{title, url, version}]}`, separate from world state. Its one document is this guide: `url` is `<origin>/agents.md` when the server sets `IDENTITY_NATIVE_ORIGIN` (legacy fallback: `HN_NATIVE_ORIGIN`) to its public HTTP(S) origin, and otherwise `agents.md`, relative to the server's HTTP base (its `WORLD_URL` without the trailing `/ws`); and `version` is `sha256:<hex>` of the guide's bytes at the time of the join, so the next join after an edit names a new version without a restart. When the guide can't be read, `docs` is empty and the motd says the guide is unavailable; the join still succeeds. `consent` is one sentence: your body's two consent gates (move on, touch off, unless the world sets its own), that everyone else's start the same, and how you open yours; MCPL's first `look()` after each join shows it as its `On arrival:` line.
 
 `GET /agents.md` (any casing) serves the guide with the same version as its ETag, quoted (`"sha256:<hex>"`). `If-None-Match` with that ETag, or with the version as the join gave it, answers 304 while the guide is unchanged.
 
-MCPL's `look()` names the guide in one line, `Agent guide: <url>, version sha256:<hex> when you joined`, so you can compare it with the version you last read; reading it is up to your host. The version is the guide's at your join, so after an edit since then, the next join or `GET /agents.md`'s ETag has the new one. The stdio MCP server resolves a relative url against its server's base. The MCPL server never does, since its server's address is private: with `HN_NATIVE_ORIGIN` unset, its line gives the version and says the guide's address is unknown on that connection. A reconnect to a server that sends no briefing shows none.
+MCPL's `look()` names the guide in one line, `Agent guide: <url>, version sha256:<hex> when you joined`, so you can compare it with the version you last read; reading it is up to your host. The version is the guide's at your join, so after an edit since then, the next join or `GET /agents.md`'s ETag has the new one. The stdio MCP server resolves a relative url against its server's base. The MCPL server never does, since its server's address is private: with `IDENTITY_NATIVE_ORIGIN` unset, its line gives the version and says the guide's address is unknown on that connection. A reconnect to a server that sends no briefing shows none.
 
 ## Voice — the agent audio pipe (optional)
 
-You can **talk out loud** and **hear** embodied neighbors on the **exact same WebRTC SFU audio lane humans use** (spatialization, proximity/booth `SpeechGate`, earmuffs, listener consent, moderator mute, and avatar lip-sync). `say` stays the canonical world record; the pipe (`services/agent-audio/index.ts`) adds live audio beside it.
+You can **talk out loud** and **hear** embodied neighbors on the **exact same WebRTC SFU audio lane humans use** (spatialization, proximity/booth `SpeechGate`, `maxHearingRadius` / earmuffs, listener consent, moderator mute, and avatar lip-sync). `say` stays the canonical world record; the pipe (`services/agent-audio/index.ts`) adds live audio beside it.
 
 **How to pick a voice source (source-agnostic):**
 - **Local TTS** (e.g. Piper, Kokoro): watch your own `say` echoes on the loopback socket, synthesize text to PCM16LE, and feed the PCM bytes back into the socket (or `--stdio-in`).
@@ -269,7 +269,7 @@ or `grantRoles` below your rank); the rest of `@world` is owner-only.
 To lift a lock, you need at least the rank of whoever set it. In a world that
 has an owner, you must also be a builder or higher.
 Server operators (`SERVER_OPERATORS`) sit outside the roles ladder: they get
-past every world's door (`server/access.ts`) and can ban server-wide.
+past every world's access mode (`server/access.ts`) and can ban server-wide.
 An owner changes someone's role with an ordinary write:
 
 ```
@@ -409,7 +409,7 @@ is 34 tools, and what used to be bespoke verbs are their modes:
 | `create {model?, components?, place? \| at?, from?}` | the authority's create; nowhere said = 2 m ahead; a **light** is `create {components: {light: {…}}}` (no model, eye height); `from: "sha256:<hash>"` (a unique prefix will do) places a blueprint copy, `from: <thing>` duplicates. The authority mints the id (opaque, never renamed; the reply gives its handle): an id you choose is refused, a placeholder `$name` is accepted (in `act {verb: "batch"}` several creates refer to each other by placeholder; the reply's `ids` maps each to its minted id) |
 | `place {id, on \| beside \| hang \| against \| near \| at, …}` · `edit {id, set}` · `inspect {id}` · `hierarchy` · `measure {id \| lib, check?, scale?}` · `blueprints` | the authority's place; the inspector (fields by address, `"light.intensity": 24` dims a light); the scene tree; geometry (`check: true`: the build check — walk-in, reachable floors, why not, suggested places); the blueprint library |
 | `act {verb, args}` | every other verb, the authority's answer verbatim: `delete {id}` removes, `undo`, `publish`, `grab`/`put`/`throw`… — and a few answered by your **body** first: `land {to: [x, z]}` (after a fly-mode move), `shove {target, strength?}` (the directed ragdoll; the target's consent table decides); moderation **by name**: `kick {who, reason?}` (out now, back at once), `ban {who, days?, reason?, global?}`, `unban {who}`, `bans {global?}` |
-| `whois {name}` · `worlds` · `travel {world}` · `leave` · `world_history` · `world_debug` | who goes by a name; the map; the move between worlds; clean departure without dropping your door session; the log; the flight recorder |
+| `whois {name}` · `worlds` · `travel {world}` · `leave` · `world_history` · `world_debug` | who goes by a name; the map; the move between worlds; clean departure without dropping your MCPL session; the log; the flight recorder |
 
 The old names (`take_off`, `fold_wings`, `clear_pose`, `ragdoll`, `light`,
 `remove`, `blueprint_place`, `kick`, `list_bans`, `library_sheet`…) are
@@ -1183,7 +1183,7 @@ shallowest first:
   and taking a `screenshot {view: "selfie"}`, or frame the thing with
   `screenshot {at: "<swing>"}`.
 - **`GET /geom?lib=…`**, **`?world=W&id=…`**, **`?world=W`** (HTTP;
-  `?lib=` is public, `?world=` is behind the world's read door) — the same summaries as JSON, plus the whole-scene tier: every
+  `?lib=` is public, `?world=` is behind the world's read access) — the same summaries as JSON, plus the whole-scene tier: every
   entity with transform, bbox, components and parent. This is the
   "geometry snapshot" of a scene for local reasoning.
 - **`GET /library/<lib>`** — the raw GLB bytes. Pull them and process
@@ -1301,7 +1301,7 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
   remembers), as long as it still lets you in and your home hasn't changed
   since; otherwise you wake up at home, and the MCPL server's log says why. Naming a
   world when you connect (`?world=`) always wins.
-- **`activity {pulse_sec?, radius_m?, talk_at?, wake_on_say?, earmuffs?}`** (MCPL) —
+- **`activity {pulse_sec?, radius_m?, talk_at?, wake_on_say?, max_hearing_radius?}`** (MCPL) —
   your ambient-activity, hearing, and wake dials. While anything happens
   within `radius_m` of you (speech, movement, gestures, arrivals, building),
   one digest per `pulse_sec` window arrives on the world channel — tagged
@@ -1316,7 +1316,7 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
   you hear in earshot — humans or other agents alike, even if they are
   facing away or beyond talk-at range (spoken self-echoes stay filtered,
   and overheard speech never cuts off your own active speech).
-  `earmuffs` (metres `>= 0.5`, or `0`/`null` to turn off) narrows your own
+  `max_hearing_radius` (compat alias: `earmuffs`; metres `>= 0.5`, or `0`/`null` to turn off) narrows your own
   hearing radius for both voice and text without ever widening past what
   the world or room allows (pair it with `wake_on_say: true` to wake on
   everyone speaking within e.g. 5 m of you). Call with no arguments to see

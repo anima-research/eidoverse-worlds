@@ -52,7 +52,7 @@ const overrides: Record<string, Record<string, unknown>> = {
   'player/climb.js': { climbing: () => false, startClimb: () => ladder, cancelClimb() {} },
   'colliders.js': { resolveColliders: (p: any) => p, lastBlockedTop: () => null, findSeat: () => null, raySegment: () => null },
   'world.js': {
-    entities, avatarMounts, bags: () => things, bagOf: (id: string) => things.get(id) ?? null, drawnBagOf: (id: string) => things.get(id) ?? null,
+    entities, avatarMounts, bags: () => things, componentMapOf: (id: string) => things.get(id) ?? null, drawnBagOf: (id: string) => things.get(id) ?? null,
     comps: new Map(), entityMeta: new Map(), editHolds: new Set(), objectOfId: (id: string) => id,
     mountTransform: (_id: string, out: any) => (seated ? (out.set(0, 0.5, 0), { yaw: 0, pose: 'sit' }) : null),
     seatSocket: () => ({ host: null, station: { action: 'sit', leaveBy: seatLeaveBy, input: { move: seatMove } } }),
@@ -447,8 +447,8 @@ neutralPad(); seatMove = 'none'; avatarMounts.delete('me');
     window.dispatchEvent(ev);
     return ev;
   };
-  // Pre-entry door blocks F1; once closed, F1 works in Play and Build mode (even with an input focused)
-  const door = document.createElement('div'); door.id = 'door'; door.className = 'scrim open';
+  // Pre-entry join screen blocks F1; once closed, F1 works in Play and Build mode (even with an input focused)
+  const door = document.createElement('div'); door.id = 'join-screen'; door.className = 'scrim open';
   document.body.append(door);
   f1();
   assert.equal(Win.hudHidden(), false, 'F1 does not hide the HUD while the join door is open');
@@ -534,7 +534,7 @@ neutralPad(); seatMove = 'none'; avatarMounts.delete('me');
   for (const [name, el] of [['#micbtn', mic], ['#earbtn', ear], ['#xrbtn', xr], ['.edit-top', top]] as const) {
     assert.equal(el.matches(sel), true, `body.photo CSS hides ${name}`);
   }
-  for (const [name, el] of [['canvas', canvas], ['video', vid], ['#door', door], ['.xr-veil', veil]] as const) {
+  for (const [name, el] of [['canvas', canvas], ['video', vid], ['#join-screen', door], ['.xr-veil', veil]] as const) {
     assert.equal(el.matches(sel), false, `body.photo CSS keeps ${name}`);
   }
   Win.setHudHidden(false);

@@ -5,7 +5,7 @@ import { WORLDS_DIR, STATE_CACHE_EVERY, SIM_CHECKPOINT_EVERY, RATE_POLICY, FORK_
 import { directoryFor } from "./directory.ts";
 import { mkdirDurable, replaceDurable, syncDir, syncFile, syncTree } from "./durable.ts";
 import { DEFAULT_SPACE_M, spaceOf } from "../shared/protocol/consent.js";
-import { WORK_BUDGET, forkCopy, operatorRepair as authorityOperatorRepair, request as authorityRequest, actIndexOf, undoDepth, roleIn, isBanned, muteOf, sanctionsNow, effectiveIn, seniorOwnerOf, tick as authorityTick, settle as authoritySettle, checkpointNow as authorityCheckpointNow, presenceEvent, scriptsView, settleOrphans, reachAdmits, reachLetGo, noteRefused, expireRoles as authorityExpireRoles, drives as authorityDrives, inboxSeen } from "../shared/protocol/authority.js";
+import { WORK_BUDGET, forkCopy, operatorRepair as authorityOperatorRepair, request as authorityRequest, requestIndexOf, undoDepth, roleIn, isBanned, muteOf, sanctionsNow, effectiveIn, seniorOwnerOf, tick as authorityTick, settle as authoritySettle, checkpointNow as authorityCheckpointNow, presenceEvent, scriptsView, settleOrphans, reachAdmits, reachLetGo, noteRefused, expireRoles as authorityExpireRoles, drives as authorityDrives, inboxSeen } from "../shared/protocol/authority.js";
 import { authorityTime, METER_SCALE } from "./read-meter.ts";
 import { UNDO_DEPTH } from "../shared/requests.js";
 import { txnOutcome, txnRefusal, wedgedOf } from "../shared/protocol/authority/storage.js";
@@ -69,11 +69,11 @@ export type LogHost = {
 };
 
 /** What a person can do about a recheck's refusal: reconnecting and sending again helps only
- *  when the connection changed under the request; when the door, the role or operator status changed, sending again from
+ *  when the connection changed under the request; when world access, the role or operator status changed, sending again from
  *  a new connection meets the same answer. */
 export function recheckFix(reason: string): string {
   if (/became a server operator/.test(reason)) return "send it again if you still mean it, as the operator this account is now";
-  if (/door no longer lets|operator status changed|needs a server operator/.test(reason)) return "sending it again won't change this: what this account may do here changed";
+  if (/no longer admits|operator status changed|needs a server operator/.test(reason)) return "sending it again won't change this: what this account may do here changed";
   if (/role here changed/.test(reason)) return "send it again if you still mean it, under your role as it is now";
   return "reconnect, then send it again from the connection that is in the world now";
 }
@@ -375,7 +375,7 @@ export class WorldLog {
   }
   bannedHere(actor: string): boolean { return isBanned(this.live, actor); }
   private anon(actor: string) { return directoryFor(WORLDS_DIR).entry(actor)?.kind === "anon"; }
-  /** What this identity may do here, from the authority (roles.js effectiveOf): {role, name, rank, can, switches}. */
+  /** What this identity may do here, from the authority (roles.js effectiveOf): {role, name, rank, can, permissions}. */
   rightsOf(actor: string) { return effectiveIn(this.live.state(), actor, { anon: this.anon(actor) }); }
   /** A mute in force here (voice or chat): {until, by, reason?} or null. */
   mutedHere(actor: string, channel?: "voice" | "chat"): Any { return muteOf(this.live, actor, channel); }
@@ -387,7 +387,7 @@ export class WorldLog {
   /** What a client that folds the log adopts at join: the fold itself (shared/protocol/replica.js wireState), its head, and
    *  the asker's own acts that undo could still take back (newest last), so Ctrl+Z survives a reload. */
   clientSnapshot(actor: string) {
-    const X = actIndexOf(this.live); const E = this.live.entries;
+    const X = requestIndexOf(this.live); const E = this.live.entries;
     const acts: number[] = X.actsOf.get(actor) ?? [], mine: number[] = [];
     for (let k = acts.length - 1; k >= 0 && mine.length < UNDO_DEPTH; k--) { const q = acts[k]; if (X.undone.has(q) || !X.resultOf.has(q)) continue;   // the index first: an entry may be read off the disk
       const verb = E[q].verb; if (verb === "undo" ? undoDepth(this.live, q) % 2 === 0 : !["create-world", "throw", "drop", "leave", "move", "grab"].includes(verb)) mine.push(q); }

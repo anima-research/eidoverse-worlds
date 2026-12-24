@@ -497,7 +497,7 @@ export function makeFrame(id, opts = {}) {
         }
         if (!placed) {
           let below = 0;
-          for (const sel of ['#hudstatus', '#lantern-pill', '#micbtn', '#earbtn']) {
+          for (const sel of ['#hudstatus', '#command-bar-pill', '#micbtn', '#earbtn']) {
             const el = document.querySelector(sel); const g = el?.getBoundingClientRect();
             if (!g || !g.width || getComputedStyle(el).visibility === 'hidden' || g.top > innerHeight / 3) continue;
             if (g.left < state.x + state.w && state.x < g.right && g.top < state.y + hh && state.y < g.bottom) below = Math.max(below, g.bottom);
@@ -636,7 +636,7 @@ export const escapeHid = () => panelStash?.length ?? 0;
 /** A transient pop, an overlay or HUD layout mode is open ('pop' | 'overlay' | 'layout' | null): Tab leaves the panels
  *  alone then. Escape doesn't ask this: whoever closes something on Escape declines default (controller.js). */
 function popOpen() {
-  if (document.querySelector('.pf-pop, .dd-pop, .sp-ctx, .chat-gearpop:not([hidden]), #emenu:not([hidden]), #stpop:not([hidden])')) return 'pop';
+  if (document.querySelector('.pf-pop, .dd-pop, .sp-ctx, .chat-gearpop:not([hidden]), #main-menu:not([hidden]), #stpop:not([hidden])')) return 'pop';
   if (document.querySelector('.scrim.open')) return 'overlay';
   if (document.body.classList.contains('arranging')) return 'layout';
   return null;
@@ -706,7 +706,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (commandIs(e, 'key:hidehud') && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    if (document.querySelector('#door.open, #splash:not(.gone)')) return;
+    if (document.querySelector('#join-screen.open, #splash:not(.gone)')) return;
     const a = document.activeElement;
     const inField = !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable);
     if (!inField || hudHidden() || /^F\d+$/.test(e.key)) {

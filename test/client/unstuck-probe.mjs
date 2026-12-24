@@ -35,8 +35,8 @@ try {
   await pg.evaluate(async () => (await import('./lib/player/local-body.js')).goLimp());
   check('(setup) the body really is limp', !!(await tryUntil('limp', () => pg.evaluate(async () => (await import('./lib/player/local-body.js')).isDowned()), { ms: 5000, step: 100 })));
   const before = (await moves()).length;
-  await pg.evaluate(async () => (await import('./lib/ui/main-menu.js')).toggleEMenu(true));
-  await pg.click('#emenu .mrow[data-item="respawn"]');
+  await pg.evaluate(async () => (await import('./lib/ui/main-menu.js')).toggleMainMenu(true));
+  await pg.click('#main-menu .mrow[data-item="respawn"]');
   await tryUntil('at the origin', async () => { const p = await pos(); return Math.hypot(p.x, p.z) < 0.05 || null; }, { ms: 8000, step: 100 });
   await pause('a limp body would copy itself back over the move in this time', 1000);
   const up = await pg.evaluate(async () => { const C = await import('./lib/player/controller.js'); const me = (await import('./lib/player/my-body.js')).getMe();

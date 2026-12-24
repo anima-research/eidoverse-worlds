@@ -114,9 +114,13 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     });
     ws.send(JSON.stringify({ type: "history", reqId: msg.reqId ?? null, ...r, entries: c.world.sight.chatFor(c, r.entries) }));
   },
+  "max-hearing-radius": ({ c }, msg) => {
+    if (!c.world || c.spectator || (c.surface ?? "world") !== "world") return;
+    c.world.speechGate.setMaxHearingRadius(c, msg.radius ?? null);
+  },
   "earmuffs": ({ c }, msg) => {
     if (!c.world || c.spectator || (c.surface ?? "world") !== "world") return;
-    c.world.speechGate.setEarmuffs(c, msg.radius ?? null);
+    c.world.speechGate.setMaxHearingRadius(c, msg.radius ?? null);
   },
   "debug": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
