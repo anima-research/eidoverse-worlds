@@ -185,7 +185,7 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   const sc = worldSchema(st(), { now: now() });
   const own = new Map<string, string>(); const bad: string[] = [];
   for (const sec of sc.sections.list) for (const a of sec.fields) { if (!fieldAt(sc, a)) bad.push(`${a} is no field`); if (own.has(a)) bad.push(`${a} twice`); own.set(a, sec.title); }
-  check('seven cards (Sky, Weather, Environment, Ground, Terrain, Grass, Trusted components — R 10-12; Environment 12-07), every field address resolves and is owned once', canon(sc.sections.list.map((s: any) => s.title)) === canon(['Sky', 'Weather', 'Environment', 'Ground', 'Terrain', 'Grass', 'Trusted components']) && !bad.length && own.size > 12, bad.join(' · '));
+  check('six cards (Sky with its weather, Environment, Ground, Terrain, Grass, Trusted components — R 10-12, 12-23), every field address resolves and is owned once', canon(sc.sections.list.map((s: any) => s.title)) === canon(['Sky', 'Environment', 'Ground', 'Terrain', 'Grass', 'Trusted components']) && own.get('weather.state') === 'Sky' && !bad.length && own.size > 12, bad.join(' · '));
   // one edit is ONE request (inspect.js commitEdit / the agent's edit send OP.batch(ops)); `acts` counts what undo must take back
   const edit = (set: any) => {
     const r = worldEditOps(st(), set, { now: now() }); const was = JSON.parse(JSON.stringify(worldState(st())));
@@ -268,7 +268,7 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   edit({ 'sky.tz': 'new york' }); const city = st().sky?.tz, none = worldEditOps(st(), { 'sky.tz': 'PST' }, { now: now() });
   check('a city alone is enough, and a name nobody knows is said so instead of being stored', city === 'America/New_York' && !none.ops?.length && /no place called/.test(none.errors?.join() ?? ''), JSON.stringify([city, none]));
   edit({ 'sky.system': 'skymesh' }); const plain = worldSchema(st(), { now: now() });
-  check('a sky says its kind and can be switched; the plain one has no clouds to pick and no weather', fieldAt(plain, 'sky.system')?.value === 'skymesh' && st().sky?.system === 'skymesh' && /plain sky/.test(fieldAt(plain, 'sky.clouds')?.hint) && !fieldAt(plain, 'weather.state'), JSON.stringify(st().sky));
+  check('a sky says its kind and can be switched; the default one has no clouds to pick and no weather', fieldAt(plain, 'sky.system')?.value === 'skymesh' && st().sky?.system === 'skymesh' && /default sky/.test(fieldAt(plain, 'sky.clouds')?.hint) && !fieldAt(plain, 'weather.state'), JSON.stringify(st().sky));
   edit({ 'sky.system': 'eidoverse' });
   const e5 = edit({ 'sky.tz': '' });
   check('…and an empty timezone (was sky.clock authored) hands the parked rated clock back (rate 24)', st().sky.clock === undefined && st().sky.rate === 24 && e5.errors.length === 0 && e5.one.ok, canon(st().sky));
@@ -296,7 +296,7 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
   const txt = describeSchema(sc, { verbsHint: false });
   check('describeSchema reads it (what an agent\'s inspect prints)', /sky\.hours = /.test(txt) && /weather\.state = /.test(txt) && /terrain\.amplitude = /.test(txt) && /grass\.mow: action/.test(txt), txt.slice(0, 200));
   const empty = worldSchema(emptyView(), {});
-  check('an empty world still shows seven cards, defaults marked, saying how to grow ground and grass', empty.sections.list.length === 7 && empty.sections.list.every((s: any) => s.present === false)
+  check('an empty world still shows six cards, defaults marked, saying how to grow ground and grass', empty.sections.list.length === 6 && empty.sections.list.every((s: any) => s.present === false)
     && /Build ▸ World/.test(empty.sections.list.find((s: any) => s.type === 'Terrain').info[0][1]));
 }
 
@@ -320,7 +320,7 @@ console.log('\n4. the text tier (mcpl/tools.ts): inspect, edit and hierarchy spe
   const out = (r: any) => (r?.content ?? []).map((c: any) => c.text).join('\n');
   A.myRights = { permissions: ["build", "inspect", "editWorld"] };   // inspect @world is inspection (mcpl/tools.ts inspect)
   const insp = out(await HANDLERS.inspect(ag as any, { id: WORLD_ID }));
-  check('inspect @world: its components and its fields by address (five sampled), the environment\'s as stored', /\[@world\] the world entity/.test(insp) && /components: Sky, Weather \(default\), Environment, Ground, Terrain, Grass \(none\)/.test(insp) && /environment\.tonemapMode = neutral/.test(insp) && /sky\.clouds = cumulus/.test(insp) && /terrain\.amplitude = 2\.6/.test(insp), insp.slice(0, 300));
+  check('inspect @world: its components and its fields by address (five sampled), the environment\'s as stored', /\[@world\] the world entity/.test(insp) && /components: Sky, Environment, Ground, Terrain, Grass \(none\)/.test(insp) && /environment\.tonemapMode = neutral/.test(insp) && /sky\.clouds = cumulus/.test(insp) && /terrain\.amplitude = 2\.6/.test(insp), insp.slice(0, 300));
   const one = out(await HANDLERS.edit(ag as any, { id: WORLD_ID, set: { 'sky.hours': 6 }, dry: true }));
   check('edit @world (dry), one group: the sky tool carrying everything standing, and the door answers the dry run', /would send sky \{"hours":6,"clouds":"cumulus"[,}]/.test(one) && !/refused/.test(one), one);
   const ed = out(await HANDLERS.edit(ag as any, { id: WORLD_ID, set: { 'sky.hours': 6, 'terrain.amplitude': '+=1' }, dry: true }));
@@ -359,8 +359,8 @@ console.log('\nI95. removing the Weather removes it, forecast and all:');
   check('…and the Weather row has nothing to remove', fieldAt(worldSchema(W.view(), { now: Date.now() }), 'weather.remove') == null);
   check('the door\'s undo brings the forecast back', W.call('undo', {}).ok && !!W.view().sky?.forecast && W.view().sky?.weather === 'storm', JSON.stringify(W.view().sky));
   const M = scratchWorld('worldentity'); M.call('weather', { weather: 'rain' });
-  const r2 = worldEditOps(M.view(), { 'weather.remove': true }, { now: Date.now() });
-  check('with no forecast it is the clear weather it always was', canon(r2.ops) === canon([{ verb: 'weather', args: { weather: 'clear' } }]), JSON.stringify(r2));
+  const r2 = worldEditOps(M.view(), { 'weather.state': 'clear' }, { now: Date.now() });
+  check('with no forecast there is nothing to stop: clear is picked like any other, and no button offers it twice', !fieldAt(worldSchema(M.view(), { now: Date.now() }), 'weather.remove') && canon(r2.ops) === canon([{ verb: 'weather', args: { weather: 'clear' } }]), JSON.stringify(r2));
 }
 
 // 12-23 (R): rain could be on or off and nothing between

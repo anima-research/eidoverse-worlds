@@ -110,12 +110,11 @@ const worldRowFields = () => ({ t: 'list', k: 'wsel', rows: [{ id: WORLD_ID, ico
   title: 'the world itself: its sky, weather, rules and settings. Click to edit them in the Inspector.' }, ...envRows()] });
 const ENV = [
   { key: 'sky', label: 'Sky', icon: 'sun', gone: 'no sky (the dark and its stars)' },
-  { key: 'weather', label: 'Weather', icon: 'sparkle', gone: 'clear weather (a forecast stops too)' },
   { key: 'terrain', label: 'Terrain', icon: 'mountains', gone: 'the default flat ground' },
   { key: 'grass', label: 'Grass', icon: 'plant', gone: 'no grass' },
   { key: 'environment', label: 'Environment', icon: 'lightbulb', gone: 'the plain look: no fog, glow or ambient light of the world\'s own' },
 ];
-const hasWeather = () => state.st.sky?.system !== 'skymesh';   // the plain sky has none
+const hasWeather = () => state.st.sky?.system !== 'skymesh';   // the default sky has none
 const wxOf = () => !hasWeather() ? null : state.st.sky?.weather ?? state.st.sky?.override?.weather ?? null;
 function removeEnv(key) {
   const e = ENV.find((x) => x.key === key); if (!e) return;
@@ -126,9 +125,9 @@ function removeEnv(key) {
 }
 function envRows() {
   const mayLook = mayShape() !== false, mayTerrain = mayGround() !== false;
-  return ENV.filter((e) => (e.key === 'weather' ? wxOf() && wxOf() !== 'clear' : state.st[e.key] != null)).map((e) => { const may = e.key === 'terrain' ? mayTerrain : mayLook; return {
+  return ENV.filter((e) => state.st[e.key] != null).map((e) => { const may = e.key === 'terrain' ? mayTerrain : mayLook; return {
     id: `env:${e.key}`, icon: e.icon, label: e.label, indent: true, active: worldSel() && envFocus() === e.key,
-    sub: e.key === 'weather' ? wxOf() : undefined,
+    sub: e.key === 'sky' && wxOf() !== 'clear' ? wxOf() ?? undefined : undefined,
     title: `the world's ${e.label.toLowerCase()}: click to edit it in the Inspector${may ? `; ✕ removes it (${e.gone})` : ''}`,
     actions: may ? [{ k: 'envdel', label: '✕', danger: true, hover: true, title: `remove: ${e.gone}` }] : [] }; });
 }

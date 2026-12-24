@@ -181,7 +181,7 @@ export function worldSchema(st, live = {}) {
   const s = isBag(sky) ? sky : {};
   const plain = s.system === 'skymesh', noClouds = plain ? { disabled: true, hint: 'the default sky draws no clouds: pick Eanpa above for them' } : ro;
   const skyFields = [
-    { t: 'enum', k: 'system', label: 'kind', value: plain ? 'skymesh' : 'eidoverse', def: 'eidoverse', options: SKY_KINDS, ...ro, hint: ro.hint ?? 'Eanpa: clouds, weather and stars, and a heavier sky to draw (a server without it shows the plain one). Plain: a clear sky with a sun' },
+    { t: 'enum', k: 'system', label: 'kind', value: plain ? 'skymesh' : 'eidoverse', def: 'eidoverse', options: SKY_KINDS, ...ro, hint: ro.hint ?? 'Eanpa: clouds, weather and stars, and a heavier sky to draw (a server without it shows the default one). Default: a clear sky with a sun' },
     { t: 'text', k: 'tz', label: 'timezone', value: real ? (s.tz ?? DEFAULT_TZ) : '', suggest: 'timezone', placeholder: 'none: the hour below', ...ro,
       hint: ro.hint ?? `the time of day follows the real clock in this place (e.g. ${DEFAULT_TZ}, or just the city). Empty: the hour and rate below` },
   ];
@@ -203,12 +203,12 @@ export function worldSchema(st, live = {}) {
   const wxFields = [
     { t: 'enum', k: 'state', label: 'weather', value: eff?.weather ?? 'clear', def: 'clear', options: WEATHERS.map((v) => ({ v, label: v })), ...ro,
       ...(f && !ro.hint ? { hint: 'a forecast governs: a pick holds until the next segment boundary, then the forecast resumes' } : {}) },
-    ...(eff?.weather && eff.weather !== 'clear' ? [{ t: 'num', k: 'weatherK', label: 'strength', value: eff.k ?? 1, def: 1, min: 0, max: 1, step: 0.05, dp: 2, ...ro, hint: ro.hint ?? 'how much of this weather there is: a light rain at 0.4. For more than rain, pick a storm' }] : []),
-    { t: 'info', label: 'now', value: eff ? `${eff.weather ?? 'clear'} — ${eff.source === 'forecast' ? 'the forecast\'s' : eff.source === 'manual' ? `set by ${eff.by ?? '?'} until the next segment` : 'authored'}` : 'clear — no sky authored yet' },
+    ...(eff?.weather && eff.weather !== 'clear' ? [{ t: 'num', k: 'weatherK', label: 'weather strength', value: eff.k ?? 1, def: 1, min: 0, max: 1, step: 0.05, dp: 2, ...ro, hint: ro.hint ?? 'how much of this weather there is: a light rain at 0.4. For more than rain, pick a storm' }] : []),
+    ...(f ? [{ t: 'info', label: 'weather now', value: `${eff.weather ?? 'clear'} — ${eff.source === 'manual' ? `set by ${eff.by ?? '?'} until the next segment` : 'the forecast\'s'}` }] : []),
     ...(f ? [{ t: 'info', label: 'forecast', value: `seed ${f.seed ?? '?'} · ${(f.states ?? []).map((x) => (typeof x === 'string' ? x : x?.state)).join(', ')} · by ${f.by ?? '?'} — set or cleared by the authority's sky tool (its forecast)` }] : []),
-    ...(f || (eff?.weather && eff.weather !== 'clear') ? [{ t: 'btn', k: 'remove', label: 'remove the weather', danger: true, hint: f ? 'clear weather, and the forecast stops' : 'back to clear weather', ...ro }] : []),
+    ...(f ? [{ t: 'btn', k: 'remove', label: 'stop the forecast', danger: true, hint: 'and back to clear weather', ...ro }] : []),
   ];
-  if (!plain) groups.push({ group: 'weather', label: 'Weather', fields: wxFields });   // the Eanpa sky's: the plain one has none
+  if (!plain) groups.push({ group: 'weather', label: 'Weather', fields: wxFields });   // the Eanpa sky's, shown on its card (R 12-23); the default one has none
 
   const en = isBag(environment) ? environment : {};
   const envFields = ENV_NUMS.map(([k, label, min, softMax, step, def, unit]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,
@@ -297,6 +297,8 @@ export function worldSchema(st, live = {}) {
       fields: fields.filter((x) => x.k != null).map((x) => `${group}.${x.k}`), removable: false,
       info: fields.filter((x) => x.t === 'info' && x.value).map((x) => [x.label, x.value]), present: have.has(type) };
   });
+  const wx = list.findIndex((x) => x.key === 'weather');   // rows of the sky's card, under its clouds
+  if (wx >= 0) { const [w] = list.splice(wx, 1), sky = list.find((x) => x.key === 'sky'); sky.fields.splice(sky.fields.indexOf('sky.clouds') + 1, 0, ...w.fields); sky.info.push(...w.info); }
   return { id: WORLD_ID, world: true, groups, sections: { header: [], list, add: [], lib: null, libLabel: 'the world' } };
 }
 
