@@ -35,7 +35,15 @@ async function compileInto(into, start) {
 }
 /** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone
  *  (each one object or several), or its programs holding `features` (lightfeatures.js). `live()`: still wanted? */
-export async function warmTwin({ environmentNode = scene.environmentNode, light = null, without = null, features = null }, live) {
+export function warmTwin(change, live) {
+  // one change at a time, each made ahead of the scene the last one left: two made side by side are each ready alone, and the
+  // two together are programs nobody made (global illumination and an oval spotlight, 12-23: 5 s in one frame)
+  const mine = last.then(() => (live() ? makeAhead(change, live) : 0));
+  last = mine.catch(() => {}).then(() => new Promise(requestAnimationFrame));   // the caller makes its change first
+  return mine;
+}
+let last = Promise.resolve();
+async function makeAhead({ environmentNode = scene.environmentNode, light = null, without = null, features = null }, live) {
   const gone = new Set([].concat(without ?? [])), come = [].concat(light ?? []);
   const twin = new THREE.Scene(); twin.userData.worldTwin = true; twin.userData.lightFeatures = features;   // lit as the world is (clusterlights.js)
   for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];

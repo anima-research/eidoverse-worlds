@@ -567,6 +567,16 @@ try {
     let kinds; try { kinds = await warmTwin({ light: new p.THREE.PointLight(0xffffff, 1) }, () => true); } finally { r.compileAsync = make; } scene.remove(early); scene.remove(late); return { base, kinds };`);
   check("TW2 …and cover what came into the scene while they were being made", tw2.base > 0 && tw2.kinds === tw2.base + 1, JSON.stringify(tw2));
 
+  // TW3: two changes asked for together are made one after the other, so the second's shaders hold the first (made side by
+  // side, a room with a baked light and an oval spotlight froze for 5 s as both came on, 12-23)
+  const tw3 = await js(`const p = globalThis.__tp, { scene } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/twin-warm.js');
+    const m = new p.THREE.Mesh(new p.THREE.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; scene.add(m);
+    const a = new p.THREE.PointLight(0xffffff, 1), b = new p.THREE.PointLight(0xffffff, 1), r = p.renderer, make = r.compileAsync, sets = [];
+    r.compileAsync = function (o, c, s) { if (s?.userData?.worldTwin) { let k = ''; s.traverseVisible((x) => { if (x === a) k += 'a'; if (x === b) k += 'b'; }); sets.push([...k].sort().join('')); } return make.call(r, o, c, s); };
+    try { await Promise.all([warmTwin({ light: a }, () => true).then(() => scene.add(a)), warmTwin({ light: b }, () => true)]); } finally { r.compileAsync = make; scene.remove(a, m); }
+    return [...new Set(sets)];`);
+  check("TW3 …and of two changes asked for together, the second is made on top of the first", JSON.stringify(tw3) === '["a","ab"]', JSON.stringify(tw3));
+
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }
