@@ -15,7 +15,7 @@ import { stubResolve } from '../harness/stub.ts';
 const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({ name: 'settings-stubs', setup(b) {
   const OLD_ROOT = /\/client\/lib\/((ui|render|player)\/)?[^/]+$/;   // the importers these stubs were written for: files of the lib root before tier two
-  for (const m of ['core', 'base', 'assets', '(render/)?lightrig', '(xr/)?xrpanels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(player/)?remotes', '(player/)?reachnet', '(audio/)?mictoggle'])
+  for (const m of ['core', 'base', 'assets', '(xr/)?xrpanels', 'net', 'edit/catalog', '(avatar/)?avatar(-thumbnail)?', '(player/)?controller', '(player/)?remotes', '(player/)?reachnet', '(audio/)?mictoggle'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), (a) => (OLD_ROOT.test(a.importer.replace(/\\/g, '/')) ? { path: here('../stubs/settings-panels-stub.mjs') } : undefined));
 } });
 
@@ -234,7 +234,7 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   check('…and its restore', particles.options[0]?.text === 'Auto (now: Full)', particles.options[0]?.text);
 
   console.log('VIDEO — shadows / shadow resolution / antialiasing');
-  const res = sel('Shadow resolution');
+  const res = sel('Sun shadow resolution');
   res.value = '4096'; fire(res, 'change');
   check('shadow resolution 4096 is stored as a NUMBER', settings.get('shadows.sunResolution') === 4096, JSON.stringify(stored()));
   check('the hint says High (4096)', ui.el.hint.innerHTML.includes('High (4096)'), ui.el.hint.innerHTML);
@@ -252,15 +252,14 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   const lampSel = sel('Shadowed lamps');
   check('a "shadowed lamps" row offers auto, 1, 2, 4, 8 and follows the tier until chosen', !!lampSel && [...lampSel.options].map((o) => o.value).join(',') === 'auto,1,2,4,8' && lampSel.value === 'auto', lampSel && [...lampSel.options].map((o) => o.value));
   const lampHint = lampSel ? (row(lampSel).querySelector('.nm') as HTMLElement)?.title ?? '' : '';
-  check('…a choice this GPU cannot bind beside a fully mapped material is marked as capped (the stub fits 4)', !!lampSel && /fits 4/.test([...lampSel.options].find((o) => o.value === '8')?.text ?? '') && ![...lampSel.options].filter((o) => +o.value <= 4).some((o) => /fits/.test(o.text)), lampSel && [...lampSel.options].map((o) => o.text));
-  check('…its hint says the dial counts spots too, and what each kind costs (a point light six views, a spot one), still on reload', /spot/.test(lampHint) && /six views[^.]*point light|point light[^.]*six views/.test(lampHint) && /\bone (view )?for a spot|spot[^.]*\bone view/.test(lampHint) && /on reload/.test(lampHint), lampHint);
+  check('…its hint says what becomes of the lamps past the count', /next 15/.test(lampHint) && /not lit/.test(lampHint), lampHint);
   shadows.checked = false; fire(shadows, 'change');
   check('…hidden while shadows are off, like its neighbours', !!lampSel && row(lampSel).hidden === true);
   shadows.checked = true; fire(shadows, 'change');
   check('…and shown again with them', !!lampSel && row(lampSel).hidden === false);
   if (lampSel) { lampSel.value = '4'; fire(lampSel, 'change'); }
   check('choosing 4 stores shadows.lampCount as the NUMBER 4', stored()['shadows.lampCount'] === 4, JSON.stringify(stored()));
-  check('…and the row needs a reload (the casting slots are born at boot)', !!lampSel && !!row(lampSel).querySelector('button.reload'));
+  check('…and it applies live: the row offers no reload', !!lampSel && !row(lampSel).querySelector('button.reload'));
   check('antialiasing starts on', msaa.checked);
   msaa.checked = false; fire(msaa, 'change');
   check('unchecking stores render.msaa false', stored()['render.msaa'] === false, JSON.stringify(stored()));
@@ -281,20 +280,10 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   detail.value = 'high'; fire(detail, 'change');
   check('sky detail high is stored, and needs a reload (the sky reads it when it is next built)', settings.get('sky.detail') === 'high' && !!row(detail).querySelector('button.reload'));
   check('…its reload title names no address override (there is none)', !/address/.test((row(detail).querySelector('button.reload') as HTMLElement).title));
-  // bounce light and ambient occlusion need a reload only where the graphics card has no texture unit to spare (textureroom.js)
-  { const { countRoom } = await import('../../client/lib/render/textureroom.js');
-    const gi = [...body.querySelectorAll('.row')].find((r) => r.textContent!.includes('Global illumination'))!, chip = () => !!gi.querySelector('button.reload');
-    countRoom({ ao: false, gi: false, units: 1 }); settings.set('post.ao', 0); settings.set('gi.enabled', true);
-    check('global illumination offers no reload where there is room', !chip());
-    settings.set('post.ao', 100);
-    check('…and offers one where it waits for room', chip());
-    settings.set('post.ao', 0);
-    check('…which goes when another effect gives its room up', !chip());
-    settings.set('gi.enabled', null); settings.set('post.ao', null); }
   { const tierRow = row(sel('Quality')), before = settings.get('tier'), chip = () => !!tierRow.querySelector('button.reload');
-    for (const id of ['shadows.lampCount', 'sky.detail']) settings.set(id, null);   // left to the level
+    for (const id of ['sky.detail']) settings.set(id, null);   // left to the level
     settings.set('tier', 'medium'); check('quality at the booted level offers no reload', !chip());
-    settings.set('tier', 'ultra'); check('…and offers one when rows it moves (shadowed lamps, sky detail) wait for it', chip());
+    settings.set('tier', 'ultra'); check('…and offers one when rows it moves (sky detail) wait for it', chip());
     settings.set('tier', before); }
   { const models = sel('Model detail');
     stub.lod.askable = true;
@@ -336,7 +325,7 @@ console.log('VIDEO — every row is the registry\'s (client/lib/settings.js); th
   check('quad dispatch(quality.fullDetail) sets it', settings.get('quality.fullDetail') === true);
   check('…and the quad\'s full-detail check reads it back', quad.fields().find((x: any) => x.k === 'quality.fullDetail')?.value === true);
   quad.dispatch('shadows.enabled', false);
-  check('with shadows off the quad hides the rows that need them', !quad.fields().some((x: any) => x.label === 'Shadow resolution'));
+  check('with shadows off the quad hides the rows that need them', !quad.fields().some((x: any) => x.label === 'Sun shadow resolution'));
   quad.dispatch('shadows.enabled', true);
   quad.dispatch('render.scale', 'auto');
   check('quad auto clears the viewer\'s value', settings.source('render.scale') === 'tier');

@@ -3,7 +3,7 @@ import { CONFIG, bus } from '../base.js';
 import { busy as budgetBusy, setShare, budgetStats } from './framebudget.js';
 import { promoteTailPending } from '../realize/models.js';
 import { setCasterBudget, getCasterBudget, getCasterCeiling, casterCount,
-  shedLampShadows, lampShadowsShed, lampShadowsWanted, spotShadowsWanted } from './lightrig.js';
+  shedLampShadows, lampShadowsShed, lampShadowsWanted } from './lightrig.js';
 import { setEmitterQuality, emitterQuality, emitterCount } from '../realize/emitters.js';
 import { setGrassDensity, getGrassDensity, hasGrass } from '../terrain.js';
 import { setLodBias } from '../player/remotes.js';
@@ -44,7 +44,7 @@ settings.subscribe('models.detail', () => {
 });
 
 settings.subscribe('shadows.spotResolution', () => {
-  if (lowered('shadows.spotResolution')) reportSimplified('gov:shadowmaps', { what: 'spotlight shadow detail', why: 'frame budget' }); else clearSimplified('gov:shadowmaps');
+  if (lowered('shadows.spotResolution')) reportSimplified('gov:shadowmaps', { what: 'lamp shadow detail', why: 'frame budget' }); else clearSimplified('gov:shadowmaps');
 });
 
 const EMITTER_QUALITY = { full: 'auto', med: 'med', low: 'low' };
@@ -180,9 +180,9 @@ const LEVERS = [
     },
   },
   {
-    // shadow-map resolution before shadows: the spots' maps step down toward the row's floor (512)
+    // shadow-map resolution before shadows: the lamps' maps step down toward the row's floor (512)
     name: 'shadowmaps',
-    shed: () => spotShadowsWanted() && settings.shed('shadows.spotResolution'),
+    shed: () => lampShadowsWanted() && settings.shed('shadows.spotResolution'),
     restore: () => settings.restore('shadows.spotResolution'),
   },
   {

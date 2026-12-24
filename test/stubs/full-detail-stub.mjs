@@ -22,7 +22,6 @@ export const shadowsOn = () => true;
 export const shadowRes = () => 2048;
 // the shadow rungs: a lamp and a spot ask to cast; the last rung switches every lamp shadow at once
 export const lampShadowsWanted = () => state.lampsWant;
-export const spotShadowsWanted = () => state.lampsWant;
 export const lampShadowsShed = () => state.lampShed;
 export const shedLampShadows = (on) => { if (state.lampShed === !!on) return false; state.lampShed = !!on; return true; };
 // emitters.js

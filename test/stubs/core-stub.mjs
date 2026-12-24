@@ -21,9 +21,7 @@ class NodeMaterial extends THREE_RAW.Material { constructor(p) { super(); this.i
 class SpriteNodeMaterial extends THREE_RAW.SpriteMaterial { constructor(p) { super(p); this.isNodeMaterial = true; } }
 // groundecal.js's decal is a MeshBasicNodeMaterial (WebGPU only); its colorNode/opacityNode are plain properties here
 class MeshBasicNodeMaterial extends THREE_RAW.MeshBasicMaterial { constructor(p) { super(p); this.isNodeMaterial = true; } }
-// lightrig's casting slot takes pointshadow.js's PointShadowNode subclass headless (lamp-slot-policy-test.mjs)
-class PointShadowNode { constructor(light) { this.light = light; } }
-export const THREE = Object.freeze({ ...THREE_RAW, MeshPhysicalNodeMaterial, NodeMaterial, SpriteNodeMaterial, MeshBasicNodeMaterial, PointShadowNode });
+export const THREE = Object.freeze({ ...THREE_RAW, MeshPhysicalNodeMaterial, NodeMaterial, SpriteNodeMaterial, MeshBasicNodeMaterial });
 export const scene = { add() {}, remove() {} };
 export const ground = null;
 export const bus = { on() {}, emit() {} };
@@ -38,6 +36,8 @@ export const renderer = {
   _getShadowNodes: () => ({}),
   // the VR-alpha client's render.js wraps these at module scope (render census, curtain); inert here
   render() {}, compileAsync: async () => {}, setRenderTarget() {}, getRenderTarget: () => null,
+  // what drawing a lamp's shadow map asks (render/lampshadows.js); a test counts render()
+  getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, getRenderObjectFunction: () => null, setRenderObjectFunction() {}, getMRT: () => null, setMRT() {}, _textures: { updateRenderTarget() {}, updateTexture() {} },
   setAnimationLoop() {}, getSize: () => ({ width: 1, height: 1 }), setSize() {},
   xr: { enabled: false, isPresenting: false, getCamera: () => null, addEventListener() {}, removeEventListener() {} },
   info: { render: { calls: 0, triangles: 0 }, reset() {} }, backend: { isWebGLBackend: true },

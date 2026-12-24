@@ -221,7 +221,7 @@ try {
     const gone = !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost);
     globalThis.__ls.at = shadow;
     const gv = (await import('/lib/render/governor.js')).governorDebug();
-    return { url, error, gone, ...at, lampCasting: me?.casting ?? null, lampSlot: me?.slot ?? null, lampRung: gv.lampShadowsShed, sheds: gv.history.filter((h) => h.startsWith('−')).length };`);
+    return { url, error, gone, ...at, lampCasting: me?.casting ?? null, lampPlace: me?.place ?? null, lampRung: gv.lampShadowsShed, sheds: gv.history.filter((h) => h.startsWith('−')).length };`);
   const lsRead = async (name: string) => { const r = await lsShot(name), img = r.url ? shot(r.url, name) : null;
     const lit = img ? patch(img, r.lit[0], r.lit[1]) : null;
     return { ...r, url: undefined, g: img ? lum(patch(img, r.shadow[0], r.shadow[1])) : NaN, l: lit ? lum(lit) : NaN, lit,
@@ -250,7 +250,7 @@ try {
   row("LS2", "With the lamp's shadows turned off, that spot is as bright as the reference spot, and well brighter than it was.", pixelVerdict(Math.abs(lsOff.g - lsOff.l) <= 0.1 * lsOff.l && lsOff.g > 2 * lsOn.g, ls2), unseen(ls2), lsEv);
   row("LS4", "When the box moves, its lamp shadow moves with it: the new spot is dark and the old spot is lit again.", pixelVerdict(lsMoved.g < 0.5 * lsMoved.l && lsMoved.w > 0.9 * lsMoved.l, ls4), unseen(ls4), lsEv);
   row("LS5", "After the box moves while the lamp is out of the live view, a capture taken from over the lamp shows its shadow where the box is now.", pixelVerdict(lsSnap.g < 0.5 * lsSnap.l && lsSnap.w > 0.7 * lsSnap.l, ls5), unseen(ls5), lsEv);
-  // a world spot in the lamp's place, pointing straight down: its first casting spot converts a spot slot (one recompile)
+  // a world spot in the lamp's place, pointing straight down
   const spotMade = await js(`const net = await import('/lib/net.js'), g = globalThis.__ls; await net.sendRequest('delete', { id: g.id });
     const made = await net.sendRequest('create', { id: '$ls-spot', components: { transform: { pos: [g.L.x, g.L.y, g.L.z], q: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] }, light: { kind: 'spot', color: 0xffffff, intensity: 80, range: 10, angle: 1.2, inner: 1.1, important: true, daytime: 'full', shadows: true } } });
     g.id = made?.refs?.[0]?.id ?? null; return { ok: made?.ok && !!g.id, made };`);

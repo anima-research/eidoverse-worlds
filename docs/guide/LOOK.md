@@ -178,15 +178,17 @@ brighter than the ground that a plain average turned the ground black.
 
 A light is a thing with a `light` component: `point`, `spot` or `directional`.
 
-- **How many light at once.** The lamps that matter most to your view take the light pool (8 lamps and 2 spots by
-  default), and only pool lights cast shadows. Every other lamp still lights what it reaches, without a shadow. A viewer
-  draws up to 255 of these, and up to 32 where they overlap in one part of the view; past that the least important go
-  dark first. `important: true` puts a lamp ahead of the rest. A world never stores a count.
+- **How many light at once.** A viewer draws up to 255 lamps, and up to 32 where they overlap in one part of the view; past
+  that the least important go dark first. `important: true` puts a lamp ahead of the rest. A world never stores a count.
+- **How many throw shadows.** Lamps with `shadows` on: 8 at full detail on High and Ultra quality, 4 on Medium, 2 on Low, and
+  the next 15 with coarser shadows. The nearest have them, important ones first, and which way you look makes no difference.
+  Any past those are dark until you come nearer, because without a shadow a lamp shines through its walls. A lamp that need
+  not be stopped by walls costs less with `shadows` off.
 - **A picture in the light.** `projector` on a spotlight is a picture it shines through, like leaves or a window frame (Godot's
   `light_projector`; Unity and Resonite call it a cookie). Upload an image and give its path. White lets the light through, black
   or transparent stops it, and a colour tints it. It is upright with the light's +Y and stretched to a square round the cone, so
   draw it square. It works with or without shadows and on every renderer. A viewer keeps 16 different pictures, and lamps that
-  share one count once. On High quality a world with one draws one shadowed point lamp fewer, to make room.
+  share one count once.
 - **An oval beam.** Scale a spotlight more along X than Y, or the other way, and its beam is an oval, as Blender's is. The cone
   angle is the wider side's, and the other narrows in proportion. An even scale changes only the drawn shape, and so does Z. It works for a
   light that is a thing of its own. On a thing with a model or a shape the beam stays round, since the scale is that thing's, so

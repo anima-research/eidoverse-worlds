@@ -15,7 +15,7 @@
 //           shadow_bias / 100 × (diameter + pancake) × the disk, over the tile's depth span
 // shadow.mapSize is the atlas (shadows.sunResolution); a cascade's tile is half of it each way, as Godot's quadrants.
 import { Compatibility, DepthTexture, GreaterEqualCompare, LessEqualCompare, LinearFilter, NearestFilter, BasicShadowMap, PCFShadowMap,
-  ShadowNode, OrthographicCamera, Matrix4, Vector2, Vector3, Vector4, Frustum, WebGPUCoordinateSystem } from 'three/webgpu';
+  RedFormat, ShadowNode, OrthographicCamera, Matrix4, Vector2, Vector3, Vector4, Frustum, WebGPUCoordinateSystem } from 'three/webgpu';
 import { FOOTPRINT_TEXELS } from './shadowfilter.js';
 import { softSun } from './softshadow.js';
 import { Fn, If, float, mix, normalWorld, positionView, reference, renderGroup, shadowPositionWorld, smoothstep, uniform, vec3, vec4 } from 'three/tsl';
@@ -62,7 +62,7 @@ export class CascadedSunShadowNode extends ShadowNode {
     const depthTexture = new DepthTexture(w, h);
     depthTexture.name = 'SunAtlasDepth';
     depthTexture.compareFunction = builder.renderer.reversedDepthBuffer ? GreaterEqualCompare : LessEqualCompare;
-    const shadowMap = builder.createRenderTarget(w, h);
+    const shadowMap = builder.createRenderTarget(w, h, { format: RedFormat });   // three wants a colour beside the depth, which nothing reads: the smallest
     shadowMap.texture.name = 'SunAtlas';
     shadowMap.texture.type = shadow.mapType;
     shadowMap.depthTexture = depthTexture;

@@ -20,7 +20,7 @@ const MAIN: Record<string, { was: string; value: unknown }> = {
   "shadows.enabled": { was: "ew-shadows", value: true },               // lightrig.js: !== 'off'
   "shadows.sunResolution": { was: "ew-shadow-res", value: 2048 },      // lightrig.js: : 2048
   "shadows.casters": { was: "ew-shadow-casters", value: 24 },          // lightrig.js: : 24
-  "shadows.lampCount": { was: "ew-lamp-shadows", value: 1 },          // lightrig.js: one casting slot (the chain's LAMP_SHADOWS_DEFAULT)
+  "shadows.lampCount": { was: "ew-lamp-shadows", value: 4 },          // not main's 1: the lamps' maps share one texture now (12-23)
   "particles.density": { was: "ew-particles", value: "full" },         // governor.js: 'auto' = every sprite
   "avatars.updateRate": { was: "ew-avatar-detail", value: "full" },    // governor.js: 'auto' = lodBias 1
   "foliage.blend": { was: "ew-foliage", value: "soft" },               // foliage.js: 'auto' is soft off a headset
@@ -47,7 +47,7 @@ console.log("MEDIUM — a viewer who set nothing draws with main's defaults");
   { const u = makeSettings({ store: memStore() }), mine = makeSettings({ store: memStore({ "ew-settings": JSON.stringify({ v: 1, set: { tier: "high" } }) }) }), strong = makeSettings({ store: memStore() }), heard: any[] = [];
     strong.foundDevice("high"); u.subscribe("shadows.casters", (v: any) => heard.push(v)); u.foundDevice("low"); mine.foundDevice("low");
     check("the device's class moves Auto, live; only what the renderer was built with waits for a reload; a tier the viewer chose stays",
-      u.tier() === "low" && heard.join() === "6" && u.pendingReload("render.msaa") && strong.get("shadows.lampCount") === 2 && !strong.pendingReload("shadows.lampCount") && mine.tier() === "high" && mine.autoTier() === "low",
+      u.tier() === "low" && heard.join() === "6" && u.pendingReload("render.msaa") && strong.get("shadows.lampCount") === 8 && !strong.pendingReload("shadows.lampCount") && mine.tier() === "high" && mine.autoTier() === "low",
       { tier: u.tier(), heard, msaa: u.pendingReload("render.msaa"), lamps: [strong.get("shadows.lampCount"), strong.pendingReload("shadows.lampCount")], mine: mine.tier() }); }
   const viewer = Object.keys(MAIN).filter((id) => s.source(id) !== "tier");
   check("…and comes from the tier, not the viewer", viewer.length === 0, viewer);

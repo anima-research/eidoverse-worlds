@@ -24,20 +24,20 @@ export const SETTINGS = {
     label: 'Shadows',
     hint: 'Turn off cast shadows for the biggest frame-rate gain on slower GPUs.' },
   'shadows.sunResolution': { type: 'enum', values: [1024, 2048, 4096], tiers: { low: 1024, medium: 2048, high: 2048, ultra: 4096 },
-    was: 'ew-shadow-res', label: 'Shadow resolution', showIf: 'shadows.enabled',
-    hint: 'Sharpness of cast shadows. Changes live.' },
+    was: 'ew-shadow-res', label: 'Sun shadow resolution', showIf: 'shadows.enabled',
+    hint: 'Sharpness of the shadows the sun casts. Changes live.' },
   'shadows.casters': { type: 'enum', values: [6, 12, 24, 48, 96], tiers: { low: 6, medium: 24, high: 48, ultra: 96 },
     was: 'ew-shadow-casters', label: 'Shadow casters', showIf: 'shadows.enabled',
     hint: 'About how many nearby objects and bodies cast shadows at once.' },
   'shadows.spotResolution': { type: 'enum', values: [512, 1024, 2048], tiers: { low: 512, medium: 1024, high: 2048, ultra: 2048 },
     shed: { floor: 512 },
-    label: 'Spotlight shadow resolution', showIf: 'shadows.enabled',
-    hint: 'Detail of the shadows that spotlights cast, as the size of each spot’s shadow map. 1024 is the default, and 2048 sharpens the edges at four times the memory. auto lets the engine lower it while the frame rate is struggling. Changes live.' },
+    label: 'Lamp shadow resolution', showIf: 'shadows.enabled',   // the id is from when only spots had a size of their own: viewers have it stored
+    hint: 'Detail of the shadows that lamps cast. 1024 is the default, and 2048 sharpens the edges at four times the memory. auto lets the engine lower it while the frame rate is struggling. Changes live.' },
   'shadows.soft': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'Soft shadows by light size', showIf: 'shadows.enabled',
     hint: 'A light that a builder has given a size throws a shadow that is sharp where it touches and softer further away. Off draws those lights with the same edge as every other shadow, which costs less. It works with the WebGPU renderer only. Changes live, after a moment.' },
-  'shadows.lampCount': { type: 'enum', values: [1, 2, 4, 8], tiers: { low: 1, medium: 1, high: 2, ultra: 4 }, reload: true,
+  'shadows.lampCount': { type: 'enum', values: [1, 2, 4, 8], tiers: { low: 2, medium: 4, high: 8, ultra: 8 },
     was: 'ew-lamp-shadows', label: 'Shadowed lamps', showIf: 'shadows.enabled',
-    hint: 'How many lamps cast shadows at once, of the ones the world asks to (those whose light reaches the view first, then important ones; the rest still light). Each costs a shadow pass of everything its light reaches: six views for a point light, one for a spot. Set when the renderer is built, so it applies on reload.' },
+    hint: 'How many lamps cast shadows at full detail, of the ones the world asks to: important ones first, then the nearest. The next 15 cast softer, coarser ones, and any past those are not lit until you come closer, so that their light does not come through walls. Each takes graphics memory, and is drawn again only when something in its light moves. Changes live.' },
   // Godot's directional_shadow_max_distance (its default 100), the viewer's here: the sun is not a thing with a setting of its own
   'shadows.sunDistance': { type: 'enum', values: [50, 100, 200], default: 100, reload: true, label: 'Sun shadow distance', showIf: 'shadows.enabled',
     hint: 'How far from you the sun still casts shadows. Nearer makes them sharper, farther lets distant buildings keep theirs. Applies on reload.' },
@@ -71,7 +71,7 @@ export const SETTINGS = {
   // the baked light of a world's gi-volume (render/gi.js). Not a post effect: a grid is a light. Off on every tier until
   // drawing it has been measured on real devices, headsets among them (cold read of 11-27)
   'gi.enabled': { type: 'bool', default: false, label: 'Global illumination',
-    hint: 'Shows light from lamps bouncing off walls, floors and furniture, in rooms where a builder has baked it. Where a builder has set lamps to static, those lamps are then drawn from the bake and cost you almost nothing; with this off they are drawn live. Your browser downloads the baked light: a few kilobytes, or up to some megabytes for a room with a lightmap. It never bakes by itself. Off by default for now, because we have not measured it on headsets and laptops yet. Some graphics cards need a reload to make room for it, and then fewer lamps cast shadows. A world with no baked light looks the same either way.' },
+    hint: 'Shows light from lamps bouncing off walls, floors and furniture, in rooms where a builder has baked it. Where a builder has set lamps to static, those lamps are then drawn from the bake and cost you almost nothing; with this off they are drawn live. Your browser downloads the baked light: a few kilobytes, or up to some megabytes for a room with a lightmap. It never bakes by itself. Off by default for now, because we have not measured it on headsets and laptops yet. A world with no baked light looks the same either way.' },
   // a client may skip auto exposure (the low tier does: a pipeline and its measurement are a cost); worlds must look right
   // without it, which is exposure fixed at tonemapExposure × the sky's (render/autoexposure.js)
   'post.autoExposure': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'Auto exposure', showIf: 'post.enabled',

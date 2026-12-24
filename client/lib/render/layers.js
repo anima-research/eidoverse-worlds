@@ -1,14 +1,13 @@
 // Render layers, Godot's VisualInstance3D.layers as a light's shadow_caster_mask reads them (userData.renderLayers on a
-// mesh, default RENDER_LAYER_DEFAULT; userData.shadowCasterMask on a light, default every layer). Bodies are on
-// RENDER_LAYER_BODY, which world point lamps leave out (lightrig.js POINT_CASTER_MASK). No imports: pointshadow.js's
-// test drives it with real three, and the shadow cache and the point shadow node must apply the one rule.
+// mesh, default RENDER_LAYER_DEFAULT). Bodies are on RENDER_LAYER_BODY, which world point lamps leave out (lightrig.js
+// POINT_CASTER_MASK). The shadow cache and the drawing of the maps (lampshadows.js) apply the one rule.
 export const RENDER_LAYER_DEFAULT = 1, RENDER_LAYER_BODY = 1 << 1;
 /** The alpha cuts lightrig's shadow hook builds, each → the mask it was built on (a clone copies maskShadowNode by reference). */
 export const shadowCuts = new WeakMap();
 /** A material's shadow mask with any cut of ours taken off: what others should wrap. */
 export const shadowMaskBase = (n) => (shadowCuts.has(n) ? shadowCuts.get(n) : n);
-/** Whether `o` casts into `light`'s shadow map. */
-export const castsInto = (o, light) => ((o.userData?.renderLayers ?? RENDER_LAYER_DEFAULT) & (light?.userData?.shadowCasterMask ?? 0xFFFFFFFF)) !== 0;
+/** Whether `o` casts into the shadow map of a lamp with this caster mask. */
+export const castsInto = (o, mask) => ((o.userData?.renderLayers ?? RENDER_LAYER_DEFAULT) & mask) !== 0;
 /** Drawn for this viewer alone, over the world and not in it: name labels, panels, an editor's lines and boxes. A mirror leaves
  *  it out. Said by the thing (userData.isGizmo, userData.overlay) on it or on anything it hangs under, or by a material that
  *  draws through walls. */

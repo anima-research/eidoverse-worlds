@@ -120,9 +120,6 @@ export const lightRequests = new Map();
 export const requestLight = (key, spec) => { lightRequests.set(key, { ...spec }); };
 export const updateRequest = (key, patch) => { const r = lightRequests.get(key); if (r) Object.assign(r, patch); };
 export const releaseLight = (key) => { lightRequests.delete(key); };
-/** the spots the realizer declares casting (lightrig.js declareSpotCaster), switched on or not */
-export const spotCasters = new Set();
-export const declareSpotCaster = (key) => { spotCasters.add(key); };
 export const updateLight = () => {};
 export const disposeLight = () => {};
 
@@ -150,7 +147,6 @@ export const casterCount = () => 0;
 export const shedLampShadows = () => false;
 export const lampShadowsShed = () => false;
 export const lampShadowsWanted = () => false;
-export const spotShadowsWanted = () => false;
 export const fadingCount = () => 0;
 export const FADE_MS = 300;
 export const setEmitterQuality = () => false;

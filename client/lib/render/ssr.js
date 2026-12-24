@@ -28,9 +28,8 @@ const LINES = 1080;   // the blur is the same share of the screen at any size
 
 let TEX = null; const uLod = uniform(0);
 const picture = () => (TEX ??= texture(new THREE.Texture()));   // the scene's read of whichever view drew last (as ao.js's)
-// Its texture is one more in a lit material. Where a program may read only 16 (WebGL 2), lightrig.js spends them all, but only a
-// material with every one of its MATERIAL_SAMPLERS maps uses them all: that one keeps the probe's reflection, any other has one to spare.
-// (Counted into that budget instead, every world would lose a shadowed lamp at ultra, asked for reflections or not.)
+// Its texture is one more in a lit material: the last of the 16 a program may read (lightrig.js counts them), and only if no light
+// has been miscounted. So a material with every one of its own six maps keeps the probe's reflection, and any other reads this.
 const FULLY_MAPPED = 6; let units = 0;
 const spare = (material, renderer) => {
   const b = renderer.backend; units ||= Number(CONFIG.params.get('texunits')) || (b?.isWebGLBackend ? b.gl.getParameter(b.gl.MAX_TEXTURE_IMAGE_UNITS) : b?.device?.limits?.maxSampledTexturesPerShaderStage ?? 16);

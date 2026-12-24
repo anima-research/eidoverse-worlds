@@ -1,10 +1,11 @@
-import { THREE, scene, renderer } from '../core.js';
+import { THREE, scene } from '../core.js';
 import { CONFIG } from '../base.js';
 import { settings, LIGHT_BUDGET, lightBudget } from '../settings.js';
 import { castsInto } from './casters.js';
 
-// three redraws a shadow map every frame while shadow.autoUpdate is on; off, needsUpdate draws it once and three's
-// ShadowNode clears the flag after that draw, which is how a cached slot's hand-off is confirmed (c.draws).
+// A lamp's map is drawn when something it shows has changed, and not otherwise (Godot redraws a positional shadow only when it is
+// dirty). Once a frame, as the world's first view is about to be drawn, what each lamp's map would show is compared with what it
+// showed when it was drawn; the changed ones are drawn there and then, at most the budget of them in a frame.
 const SHADOW_CACHE = CONFIG.params.get('shadowcache') !== '0';
 export const shadowCacheOn = () => SHADOW_CACHE;
 export const SHADOW_UPDATE_BUDGET = LIGHT_BUDGET.medium.shadowUpdates;
@@ -14,28 +15,34 @@ let _shadowBudget = _budgetUrl ? Math.round(_budgetParam) : lightBudget().shadow
 export function setShadowUpdateBudget(k) { if (Number.isFinite(+k)) _shadowBudget = Math.max(1, Math.round(+k)); }
 export const shadowUpdateBudget = () => _shadowBudget;
 settings.subscribe('tier', () => { if (!_budgetUrl) _shadowBudget = lightBudget().shadowUpdates; });
-let _cl = [], _sc = [], _holderOf = () => null, _castsNow = () => false, _skip = null;
+let _places = () => [], _draw = () => {}, _skip = null;
+/** A place's record (shadowplaces.js), born with its map undrawn. */
 const newRecord = () => ({
   drawn: null, drawnMarks: [], cur: [], marks: [], force: 'first', staleSince: -1, reason: null, deforming: false,
-  pending: false, handoffs: 0, draws: 0, deferred: 0, times: [], deferTimes: [],
+  handoffs: 0, deferred: 0, times: [], deferTimes: [],
 });
-const _cachedLights = new Set();
-export const isCached = (l) => _cachedLights.has(l);
+const recordOf = (p) => (p.cache ??= newRecord());
+/** A map lost with its texture, and a lamp reading it: drawn in the next frame whatever the budget. */
+export const drawAtOnce = (p) => { recordOf(p).force = 'map'; };
 let _cacheHold = 0, _cacheArmed = false, _cacheFrame = 0, _rigNow = 0;
 export function armShadowCache(now) { _rigNow = now; _cacheArmed = true; }
 export function holdShadowCache(on) {
   if (on) { _cacheHold++; return; }
   if (_cacheHold === 0) return;
-  if (--_cacheHold === 0) for (const c of _sc) c.force ??= 'release';
+  if (--_cacheHold === 0) for (const p of _places()) recordOf(p).force ??= 'release';
 }
 
 const _ckS = new THREE.Sphere(), _ckV = new THREE.Frustum(), _ckM = new THREE.Matrix4();
-// over budget, a slot whose light reaches the view goes first, but one that does not waits at most this many frames
+// over budget, a lamp whose light reaches the view goes first, but one that does not waits at most this many frames
 const VIEW_FIRST_FRAMES = 30;
-const _aside = [];
-let _lightP = [], _lightR = [];
-const _ckT = new THREE.Vector3();
-const _onK = [];
+const _on = [], _axis = new THREE.Vector3(), _to = new THREE.Vector3();
+/** Whether a sphere at `at` (radius r) meets a lamp's light (`w`: a place's `want`): within its range, and a spot's cone. */
+export function lampReaches(w, at, r) {
+  const d = _to.copy(at).sub(w.pos).length();
+  if (d - r > w.far) return false;
+  if (!(w.angle > 0) || d <= r) return true;
+  return Math.acos(Math.max(-1, Math.min(1, _to.dot(_axis.set(0, 0, -1).applyQuaternion(w.q)) / d))) - Math.asin(Math.min(1, r / d)) <= w.angle;
+}
 function mark(c, tag) { c.marks.push(c.cur.length, tag); }
 function pushMaterial(c, m) {
   if (!m) { c.cur.push(null); return; }
@@ -64,19 +71,14 @@ function boundsOf(o) {
   _ckS.copy(s).applyMatrix4(o.matrixWorld);
   if (o.isSkinnedMesh) _ckS.radius *= 2;
 }
-let _seenMask = 1, _nOn = 0;
+let _seenMask = 1;
 // What three's shadow pass draws: its _projectObject skips an invisible object's subtree, and a shadow camera left on
 // layer 0 borrows the frame camera's layer mask.
 function visitCasters(o) {
   if (!o.visible || o === _skip) return;
   if (o.castShadow && o.geometry && (o.isMesh || o.isLine || o.isPoints) && (o.layers.mask & _seenMask) !== 0 && !(o.isInstancedMesh && o.count === 0)) {
     boundsOf(o);
-    for (let i = 0; i < _nOn; i++) {
-      const k = _onK[i];
-      if (_ckS.center.distanceTo(_lightP[k]) - _ckS.radius > _lightR[k]) continue;
-      if (_cl[k].isPointLight && !castsInto(o, _cl[k])) continue;   // a point lamp's shadowCasterMask (read by point lamps only: pointshadow.js)
-      pushCaster(_sc[k], o);
-    }
+    for (const p of _on) if (castsInto(o, p.want.mask) && lampReaches(p.want, _ckS.center, _ckS.radius)) pushCaster(p.cache, o);
   }
   const ch = o.children;
   for (let i = 0; i < ch.length; i++) visitCasters(ch[i]);
@@ -92,79 +94,63 @@ function diffReason(c) {
   for (let j = 0; j < c.marks.length && c.marks[j] <= i; j += 2) tag = c.marks[j + 1];
   return tag;
 }
-function handOff(c, pl) {
-  pl.shadow.needsUpdate = true;
-  c.handoffs++; c.times.push(_rigNow); c.pending = true;
+const _toDraw = [];
+function handOff(p) {
+  const c = p.cache; _toDraw.push(p);
+  c.handoffs++; c.times.push(_rigNow);
   const d = c.drawn ?? [], dm = c.drawnMarks;
   c.drawn = c.cur; c.drawnMarks = c.marks; c.cur = d; c.marks = dm;
   c.force = null; c.staleSince = -1;
 }
-const _dirtyK = [];
 function shadowCacheCheck(cam) {
-  _cacheFrame++;
-  _nOn = 0;
-  for (let k = 0; k < _cl.length; k++) {
-    const pl = _cl[k], c = _sc[k];
-    if (c.pending && !pl.shadow.needsUpdate) c.draws++;
-    c.pending = false;
+  _cacheFrame++; _on.length = _toDraw.length = 0;
+  for (const p of _places()) {
+    const c = recordOf(p);
     while (c.times.length && _rigNow - c.times[0] > 1000) c.times.shift();
     while (c.deferTimes.length && _rigNow - c.deferTimes[0] > 1000) c.deferTimes.shift();
-    if (!_castsNow(pl)) continue;
-    _onK[_nOn++] = k;
+    if (p.want?.on) _on.push(p);
   }
-  if (!_nOn || _cacheHold > 0) return;
+  if (!_on.length || _cacheHold > 0) return;
   _seenMask = cam?.layers?.mask ?? 1;
-  for (let i = 0; i < _nOn; i++) {
-    const k = _onK[i], pl = _cl[k], c = _sc[k];
+  for (const p of _on) {
+    const c = p.cache, w = p.want;
     c.cur.length = 0; c.marks.length = 0; c.deforming = false;
-    _lightP[k].setFromMatrixPosition(pl.matrixWorld);
-    _lightR[k] = pl.distance || pl.shadow.camera.far;
-    mark(c, 'holder'); c.cur.push(_holderOf(k));
-    if (pl.isSpotLight) {
-      mark(c, 'cone'); _ckT.setFromMatrixPosition(pl.target.matrixWorld); c.cur.push(_ckT.x, _ckT.y, _ckT.z, pl.angle, pl.shadow.focus);
-    }
-    mark(c, 'light'); c.cur.push(_lightP[k].x, _lightP[k].y, _lightP[k].z);
-    mark(c, 'range'); c.cur.push(pl.distance, pl.shadow.camera.near, pl.shadow.camera.far);
-    mark(c, 'map'); c.cur.push(pl.shadow.mapSize.x, pl.shadow.mapSize.y, pl.shadow.map, renderer.shadowMap.type);
-    mark(c, 'layers'); c.cur.push(_seenMask, pl.shadow.camera.layers.mask);
+    mark(c, 'holder'); c.cur.push(w.key);
+    if (w.angle > 0) { mark(c, 'cone'); c.cur.push(w.q.x, w.q.y, w.q.z, w.q.w, w.angle); }
+    mark(c, 'light'); c.cur.push(w.pos.x, w.pos.y, w.pos.z);
+    mark(c, 'range'); c.cur.push(w.far, w.bias, w.normalBias);
+    mark(c, 'layers'); c.cur.push(_seenMask, w.mask);
   }
   if (scene.children) visitCasters(scene);
   // never left undrawn for being out of view (captures draw from other poses, render-real LS5); only ordered after
   const view = cam?.projectionMatrix && cam.matrixWorldInverse;
   if (view) _ckV.setFromProjectionMatrix(_ckM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
-  let used = 0, nDirty = 0;
-  for (let i = 0; i < _nOn; i++) {
-    const k = _onK[i], pl = _cl[k], c = _sc[k];
-    const reason = c.force ?? (c.deforming ? 'deforming' : diffReason(c));
-    if (pl.shadow.needsUpdate) { c.reason = reason ?? 'gate'; handOff(c, pl); used++; continue; }
+  const waiting = []; let used = 0;
+  for (const p of _on) {
+    const c = p.cache, reason = c.force ?? (!SHADOW_CACHE ? 'off' : c.deforming ? 'deforming' : diffReason(c));
     if (!reason) { c.staleSince = -1; continue; }
     c.reason = reason;
+    if (reason === 'map' || !SHADOW_CACHE) { handOff(p); used++; continue; }   // the texture was made again under a lamp that is reading it: now, whatever the budget
     if (c.staleSince < 0) c.staleSince = _cacheFrame;
-    _aside[k] = view && _cacheFrame - c.staleSince < VIEW_FIRST_FRAMES && !_ckV.intersectsSphere(_ckS.set(_lightP[k], _lightR[k])) ? 1 : 0;
-    _dirtyK[nDirty++] = k;
+    c.aside = view && _cacheFrame - c.staleSince < VIEW_FIRST_FRAMES && !_ckV.intersectsSphere(_ckS.set(p.want.pos, p.want.far)) ? 1 : 0;
+    waiting.push(p);
   }
-  const order = _dirtyK.slice(0, nDirty).sort((a, b) => _aside[a] - _aside[b] || _sc[a].staleSince - _sc[b].staleSince || a - b);
-  for (const k of order) {
-    const c = _sc[k];
-    if (used < _shadowBudget) { handOff(c, _cl[k]); used++; } else { c.deferred++; c.deferTimes.push(_rigNow); }
-  }
+  waiting.sort((a, b) => a.cache.aside - b.cache.aside || a.cache.staleSince - b.cache.staleSince);
+  for (const p of waiting) if (used < _shadowBudget) { handOff(p); used++; } else { p.cache.deferred++; p.cache.deferTimes.push(_rigNow); }
 }
-/** Cache the shadow maps of `lights` (casting-shaped, in a fixed order): `holderOf(k)` names what light k draws for,
- *  `castsNow(l)` whether it draws at all, and `skip` is a subtree no casting map shows (the rig's own lights). */
-export function initShadowCache({ lights, holderOf, castsNow, skip }) {
-  _cl = lights; _holderOf = holderOf; _castsNow = castsNow; _skip = skip;
-  _sc = lights.map(newRecord);
-  _lightP = lights.map(() => new THREE.Vector3()); _lightR = lights.map(() => Infinity);
-  if (!SHADOW_CACHE || !lights.length) return;
-  for (const l of lights) _cachedLights.add(l);
+/** Keep the maps of `places()`: each place's `want` says how its lamp stands now (lampshadows.js draw) and whether it casts (`on`).
+ *  `draw(renderer, scene, camera, places)` draws those that changed, and is called every frame; `skip` is a subtree no map shows. */
+export function initShadowCache({ places, draw, skip }) {
+  _places = places; _draw = draw; _skip = skip;
   const before = scene.onBeforeRender;
   scene.onBeforeRender = function (r, sc, cam, ...rest) {
     if (typeof before === 'function') before.call(this, r, sc, cam, ...rest);
-    if (!_cacheArmed || sc !== scene || scene.overrideMaterial) return;
+    if (!_cacheArmed || sc !== scene || scene.overrideMaterial || r?._compilationPromises) return;   // a compile draws nothing: its pass would never come
     _cacheArmed = false;
     shadowCacheCheck(cam);
+    _draw(r, sc, cam, _toDraw);
   };
 }
-export const cacheRow = (j) => { const c = _sc[j]; return { handoffs: c.handoffs, redraws1s: c.times.length, draws: c.draws, deferred: c.deferred,
+export const cacheRow = (p) => { const c = recordOf(p); return { handoffs: c.handoffs, redraws1s: c.times.length, deferred: c.deferred,
   deferred1s: c.deferTimes.length, reason: c.reason, stale: c.staleSince >= 0, deforming: c.deforming }; };
 export const cacheState = () => ({ on: SHADOW_CACHE, budget: _shadowBudget, held: _cacheHold });

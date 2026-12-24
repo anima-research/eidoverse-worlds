@@ -3,10 +3,9 @@
 //   CL  a lamp lights a wall the same from the cluster grid as from a pool slot (a point lamp, a spot)
 //       and an oval spot (ovalspot.js) with a picture on it (light.projector), turned about its beam
 //   SA  no program samples more textures than a 16-unit device has: a fully mapped PBR mesh, terrain, water and grass,
-//       each lit by the sun's shadow, every lamp and spot shadow ultra is let draw, the grid and the world's ambient occlusion.
-//       The table it prints is the count per kind; whoever adds the 17th sampler sees SA1 fail here and not a black
-//       material on a Quest. If the count must give, the rig's
-//       FIXED_SAMPLERS is where to say so: shadowed lamps then go down first (lightrig.js lampShadowFit).
+//       each lit by the sun's shadow, ten shadowed lamps (more than ultra has whole layers for), the grid and the world's ambient occlusion.
+//       bounce light's unit is not in it. The table it prints is the count per kind; whoever adds one too many sees SA1
+//       fail here and not a black material on a Quest (lightrig.js counts them, above SHADOW_KERNEL_TEXELS)
 //   bun test/client/render-clusters-check.ts   (SHOT_DIR=<dir> keeps the frames)
 import fs from "node:fs";
 import { PNG } from "pngjs";
@@ -113,7 +112,7 @@ try {
     return { r, ns };
   };
   await js(`(await import('/lib/sky/sky.js')).applyEnvironment({ ssaoEnabled: true, ssrEnabled: true }); return true;`);
-  const lamps = await added("lamps (the world's own programs relinked with every shadow)", `${LAMPS} return rig.rigDebug().shadows.castingSlots + '+' + rig.rigDebug().shadows.spotCapacity;`);
+  const lamps = await added("lamps (the world's own programs relinked with every shadow)", `${LAMPS} return 'asked';`);
   const pbr = await added("a fully mapped PBR mesh", `${PBR} return true;`);
   const put = (component: string, value: unknown) => `const r = await (await import('/lib/net.js')).sendRequest('set', { id: '@world', component: '${component}', value: ${JSON.stringify(value)} }); return r.ok ? true : JSON.stringify(r.refused);`;
   const sky = await added("a clear noon sky", put("sky", { hours: 12, rate: 0, weather: "clear" }));
@@ -121,20 +120,22 @@ try {
   const water = await added("water", put("water", { level: 0.4 }));
   const grass = await added("grass", put("grass", { species: "grass", density: 1 }));
   for (const [k, v] of Object.entries({ lamps, pbr, sky, terrain, water, grass })) check(`(setup) ${k} was added and linked programs`, v.r !== false && typeof v.r !== "string" || v.r === lamps.r, `${JSON.stringify(v.r)}; ${v.ns.length} programs, samplers ${JSON.stringify(v.ns)}`);
-  check("(setup) ultra with 16 units: 2 shadowed lamps and 2 shadowed spots, ambient occlusion and screen reflections drawn", lamps.r === "2+2" && await js("return /ao.*ssr/.test(EW.post().passes);"), String(lamps.r));
+  const casting = await js("return (await import('/lib/render/lightrig.js')).rigDebug().shadows.wantsShadows.filter((w) => w.casting).length;");
+  check("(setup) ultra with 16 units: ten lamps cast, ambient occlusion and screen reflections drawn", casting === 10 && await js("return /ao.*ssr/.test(EW.post().passes);"), String(casting));
   const all: number[] = await js("return globalThis.__samplers(0);"), failed = all.filter((n) => n < 0).length, top = Math.max(...all);
-  console.log(`SAMPLERS at ultra (sun shadow + 2 lamp shadows + 2 spot shadows + grid + occlusion), ${UNITS} units: ${Object.entries(table).map(([k, v]) => `${k}: ${v}`).join("; ")}; most in any program ${top} of ${all.length} programs`);
+  console.log(`SAMPLERS at ultra (sun shadow + ten shadowed lamps + grid + occlusion), ${UNITS} units: ${Object.entries(table).map(([k, v]) => `${k}: ${v}`).join("; ")}; most in any program ${top} of ${all.length} programs`);
   check(`SA1 no program samples more than ${UNITS} textures (ultra: every shadow the tier draws, and the grid)`, top <= UNITS && failed === 0 && pbr.ns.length > 0, `most ${top}; ${failed} failed to link; per kind ${JSON.stringify(table)}`);
 
   // ---- a picture a spot shines through (cookies.js), turned about its beam, in a world of its own: it takes a texture unit in every program
   await open("&slots=4&tier=ultra", PICTURE_WORLD); await settle("the second world", 20, 20);
   await js(`(await import('/lib/render/cookies.js')).setCookieSource(async () => { const v = document.createElement('canvas'); v.width = v.height = 64; const g = v.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(8, 8, 20, 48); g.fillStyle = '#f00'; g.fillRect(28, 8, 28, 16); return v; });
-    const rig = await import('/lib/render/lightrig.js');   // two casting spots, one with the picture, beside the sun and the point slots born casting: every shadow map ultra has
+    const rig = await import('/lib/render/lightrig.js');   // two shadowed spots, one with the picture
     for (let i = 0; i < 2; i++) rig.requestLight('ck:s' + i, { authored: true, shadows: true, intensity: 1, range: 1, pos: [i, -80, 0], spot: { angle: 0.6, inner: 0.4 }, projector: i ? null : 'an F' }); return true;`); await settle("a lamp with a picture", 20, 20);
   same(await lit(`['spot', { intensity: 60, range: 9, color: 0xffffff, projector: 'an F', scale: [2, 0.8, 1], pos: [at.x + 1, at.y + 3.5, at.z + 1], q: [-0.2477, -0.0751, 0.2803, 0.9244], spot: { angle: 0.5, inner: 0.3 } }]`), "spot", "an oval spot shining through a picture lights", 12);   // the picture's hard edges: the grid keeps the cone as a cosine in 32 bits
   const full = await js(`const from = globalThis.__progs.length; ${PBR} return from;`); await settle("a fully mapped mesh under a picture", 20, 20);
   const under: number[] = await js(`return globalThis.__samplers(${full});`), any: number[] = await js("return globalThis.__samplers(0);");
-  check(`SA3 with a picture on a lamp a fully mapped mesh still samples no more than ${UNITS}: the picture's unit was a point lamp's shadow map`, under.length > 0 && Math.max(...any) <= UNITS && Math.min(...any) >= 0, `mesh ${JSON.stringify(under)}; most ${Math.max(...any)}`);
+  const still = await js("return (await import('/lib/render/lightrig.js')).rigDebug().shadows.wantsShadows.every((w) => w.casting);");
+  check(`SA3 with a picture on a lamp a fully mapped mesh still samples no more than ${UNITS}, and the lamps go on casting`, still === true && under.length > 0 && Math.max(...any) <= UNITS && Math.min(...any) >= 0, `mesh ${JSON.stringify(under)}; most ${Math.max(...any)}`);
   const errs: string[] = await js("return globalThis.__errs;");
   check("SA2 no page error while the shadowed room was built", errs.length === 0, errs.slice(0, 3).join(" | "));
 

@@ -50,7 +50,6 @@
 import { THREE } from '../core.js';
 import { tee } from '../base.js';
 import { settings } from '../settings.js';
-import { roomForAo } from './textureroom.js';
 import { screenWhite } from './tonemap.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
 import { pass, mrt, output, diffuseColor, texture, vec4, float, renderOutput } from 'three/tsl';
@@ -149,7 +148,6 @@ function aoWhyNot() {
   if (!settings.effective('post.enabled')) return 'off: this viewer\'s post effects';
   if (!(viewerAo() > 0)) return 'off: this viewer\'s ambient occlusion at 0%';
   if (!(SSAO.intensity > 0)) return 'no ambient occlusion asked: ssaoIntensity 0';
-  if (!roomForAo()) return 'no texture unit to spare: reload the page, and the lamp shadows make room';
   return null;
 }
 function ssilWhyNot() {

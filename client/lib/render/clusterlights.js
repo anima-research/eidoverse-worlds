@@ -1,8 +1,8 @@
 // clusterlights — the lamps past the light rig's pool, lit where they reach (clustered forward lighting; the grid's
-// arithmetic is render/clusterbin.js). The rig (lightrig.js) still gives its pool to the lamps that matter most to the
-// view, and every shadow is a pool light's; a lamp the pool has no place for used to light nothing, and is written here
-// instead: unshadowed, a point light or a spot, with three's own falloff and cone, so a lamp looks the same whichever
-// path lights it (render-clusters-check CL1).
+// arithmetic is render/clusterbin.js), and every lamp that throws shadows (lampshadows.js), wherever it stands. The rig
+// (lightrig.js) gives its pool to the shadowless lamps that matter most to the view; the rest are written here, a point
+// light or a spot, with three's own falloff and cone, so a lamp looks the same whichever path lights it
+// (render-clusters-check CL1). A shadow is read only where its lamp reaches: a pool light's was read by every lit pixel.
 //
 // One lights node for the world's scene, three's LightsNode with a loop added after the scene's own lights: a pixel finds
 // its cell from its world position and the drawing camera's matrices (never from screen pixels, so a capture, a mirror or
@@ -19,11 +19,11 @@ import { loopOval } from './ovalspot.js';
 
 // One float texture, 256 wide, holds both (one sampler: a lit material on a 16-unit device has none to spare, render-clusters-check SA1).
 // Rows 0..4, a column per lamp: [x y z range] [r g b decay] [toward-light axis, cos(cone)] [cos(inner cone), its cookie's layer + 1, cos and sin of its turn (cookies.js)]
-// [its oval's shares x, y (ovalspot.js)]. From row 5 the
+// [its oval's shares x, y (ovalspot.js)]. Rows 5..9: its shadow (lampshadows.js write). From row 10 the
 // grid, its texels in order (clusterbin.js).
-const TEX_W = 256, LIGHT_ROWS = 5, GRID_AT = TEX_W * LIGHT_ROWS * 4;
+const TEX_W = 256, SHADOW_ROW = 5, LIGHT_ROWS = 10, GRID_AT = TEX_W * LIGHT_ROWS * 4;
 
-export function makeClusterLights(THREE, TSL, mainScene, { features = null, g = GRID } = {}) {
+export function makeClusterLights(THREE, TSL, mainScene, { features = null, shadows = null, g = GRID } = {}) {
   const rows = LIGHT_ROWS + Math.ceil(gridLength(g) / 4 / TEX_W);
   const data = new Float32Array(TEX_W * rows * 4), count = new Uint8Array(g.nx * g.ny * g.nz);
   const lamps = data.subarray(0, TEX_W * 4);   // row 0: what binLights reads
@@ -35,6 +35,7 @@ export function makeClusterLights(THREE, TSL, mainScene, { features = null, g = 
   const shared = (u) => u.setGroup(TSL.renderGroup);
   const uCount = shared(TSL.uniform(0, 'int')), uVP = shared(TSL.uniform(new THREE.Matrix4()));
   const uDepth = shared(TSL.uniform(new THREE.Vector4())), uSlice = shared(TSL.uniform(new THREE.Vector2(0.15, 1)));
+  const shadowed = [];   // the lamps written last, for writeShadows
   let warned = false;
   const upload = (renderer, t) => { t.needsUpdate = true; if (renderer._textures?.updateTexture) renderer._textures.updateTexture(t);
     else if (!warned) { warned = true; console.warn('[clusterlights] this three has no renderer._textures.updateTexture: lamps past the pool may not follow the view'); } };
@@ -72,6 +73,8 @@ export function makeClusterLights(THREE, TSL, mainScene, { features = null, g = 
       const lit = builder.context.reflectedLight;
       lit.directDiffuse.toStack(); lit.directSpecular.toStack();   // declared out here, so the loop below adds to them (as three's ClusteredLightsNode)
       super.setupLights(builder, lightNodes);
+      const casts = shadows && builder.object?.receiveShadow === true && builder.renderer.shadowMap.enabled;   // as three's own lights
+      if (casts) { shadows.prepare(builder.renderer); shadows.watch(builder.observer); }
       const per4 = g.per >> 2, cookies = this.features?.has('cookies'), ovals = this.features?.has('oval');
       Fn(() => { const foot = cookies ? footprint() : null; If(uCount.greaterThan(0), () => {
         const p = vec4(positionWorld, 1), clip = uVP.mul(p), ndc = clip.xy.div(clip.w);
@@ -89,8 +92,8 @@ export function makeClusterLights(THREE, TSL, mainScene, { features = null, g = 
             if (ovals) If(share.x.notEqual(share.y), () => { cos.assign(loopOval(...loopFrame(c.xyz, d), c.xyz, share, toLamp.negate())); });
             const cone = TSL.smoothstep(c.w, d.x, cos);                                          // three's SpotLightNode.getSpotAttenuation; 1 for a point lamp
             const fall = TSL.getDistanceAttenuation({ lightDistance: dist, cutoffDistance: range, decayExponent: b.w });
-            builder.lightsNode.setupDirectLight(builder, { light: {}, shadowNode: null },
-              { lightDirection: cameraViewMatrix.mul(vec4(dirW, 0)).xyz.normalize(), lightColor: cookies ? b.rgb.mul(cone).mul(fall).mul(loopCookie(c.xyz, c.w, d, toLamp.negate(), foot, share)) : b.rgb.mul(cone).mul(fall) });
+            let light = b.rgb.mul(cone).mul(fall); if (cookies) light = light.mul(loopCookie(c.xyz, c.w, d, toLamp.negate(), foot, share)); if (casts) light = light.mul(shadows.shade(tex, col, SHADOW_ROW));
+            builder.lightsNode.setupDirectLight(builder, { light: {}, shadowNode: null }, { lightDirection: cameraViewMatrix.mul(vec4(dirW, 0)).xyz.normalize(), lightColor: light });
           });
         });
       }); }, 'void')();
@@ -103,14 +106,14 @@ export function makeClusterLights(THREE, TSL, mainScene, { features = null, g = 
   class ClusterLighting extends Base { getNode(scene) { if (scene === mainScene) return node; if (!scene.userData?.worldTwin) return super.getNode(scene);
     if (!twins.has(scene)) twins.set(scene, new ClusterLightsNode(scene.userData.lightFeatures ?? features)); return twins.get(scene); } }
 
-  const _fwd = new THREE.Vector3();
+  const _fwd = new THREE.Vector3(), put = (i, v) => { v = Math.fround(v); if (data[i] !== v) { data[i] = v; S.stale = true; } };
   return {
     lighting: THREE.LightsNode && THREE.Lighting ? new ClusterLighting() : null, max: g.max, node,
     /** This frame's lamps past the pool, best first. Each: {pos: Vector3, color: Color, intensity, range, decay, spot?: {dir: Vector3 (the way it shines), angle, penumbra, turn?: [cookie's layer + 1, cos, sin of its turn], oval?: [x, y]}}. */
     write(list) {
-      const n = Math.min(list.length, g.max), put = (i, v) => { v = Math.fround(v); if (data[i] !== v) { data[i] = v; S.stale = true; } };
+      const n = Math.min(list.length, g.max); shadowed.length = 0;
       if (n !== S.n) { S.n = n; S.stale = true; }
-      for (let i = 0; i < n; i++) { const L = list[i], o = i * 4, b = TEX_W * 4 + o, c = TEX_W * 8 + o, d = TEX_W * 12 + o, s = L.intensity;
+      for (let i = 0; i < n; i++) { const L = list[i]; shadowed.push(L); const o = i * 4, b = TEX_W * 4 + o, c = TEX_W * 8 + o, d = TEX_W * 12 + o, s = L.intensity;
         put(o, L.pos.x); put(o + 1, L.pos.y); put(o + 2, L.pos.z); put(o + 3, L.range || 0);
         put(b, L.color.r * s); put(b + 1, L.color.g * s); put(b + 2, L.color.b * s); put(b + 3, L.decay);
         if (L.spot) { _fwd.copy(L.spot.dir).normalize(); put(c, -_fwd.x); put(c + 1, -_fwd.y); put(c + 2, -_fwd.z);
@@ -119,6 +122,8 @@ export function makeClusterLights(THREE, TSL, mainScene, { features = null, g = 
         else { put(c, 0); put(c + 1, 1); put(c + 2, 0); put(c + 3, -2); put(d, -1.5); }   // every direction is inside this cone
       }
     },
+    /** The lamps' shadows, once this frame's maps are drawn: each lamp's `sh` ({place: {drawn}, shade}) and `size`, as lightrig.js keeps them. */
+    writeShadows() { shadowed.forEach((L, i) => shadows?.write((row, ch, v) => put(((SHADOW_ROW + row) * TEX_W + i) * 4 + ch, v), L.sh?.place?.drawn, L.sh?.shade, L.size ?? 0)); },
     /** What the last draw built: lamps written, grid builds so far, (lamp, cell) entries a full cell turned away, the build's ms. */
     state: () => ({ lamps: S.n, builds: S.builds, dropped: S.dropped, ms: +S.ms.toFixed(3), grid: [g.nx, g.ny, g.nz], per: g.per }),
   };
