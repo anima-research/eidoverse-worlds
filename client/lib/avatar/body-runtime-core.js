@@ -1,5 +1,5 @@
 // bodyruntime_core — the pure half of a body that brings its own runtime (avatar defs: `runtime`, shared/avatar-defs.js).
-// bodyruntime.js maps the declared kind to reviewed built-in code; this half knows the frame order and runs it, with no
+// body-runtime.js maps the declared kind to reviewed built-in code; this half knows the frame order and runs it, with no
 // DOM and no THREE of its own, so test/client/body-runtime-test.ts drives it headless.
 //
 // kind 'claude-robot-dof' (client/lib/avatar/body-runtimes/claude-robot-dof.js): a hardware-DOF runtime. Retargeted human clips

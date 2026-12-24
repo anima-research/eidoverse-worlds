@@ -318,12 +318,12 @@ export const HANG_MS = 300;
  *  silent only between chunks, while the next sentence is synthesized, and that dead air is mid-utterance. */
 export const SYNTH_HANG_MS = 700;
 /** A synth frame counts as sound above this RMS (-100 dBFS, under 16-bit audio's -96 dBFS floor; a quieter frame is
- *  still sent, and not counted). A synth lane has no gate; micstate.js reports it speaking while it sends sound, held for
+ *  still sent, and not counted). A synth lane has no gate; mic-state.js reports it speaking while it sends sound, held for
  *  SYNTH_HANG_MS, and tts.js's pacer records when the generator last took a frame over this (audibleAt). */
 export const SYNTH_AUDIBLE = 1e-5;
 
 /** The speech-onset gate: a block-minima noise floor, a fixed threshold with ~3 dB hysteresis and a HANG_MS hang-time.
- *  It sends no 🎙 (voicemouths.js, the cue's one writer, is told as micstate.js roomHears changes). `drive(open)` is the
+ *  It sends no 🎙 (voice-mouths.js, the cue's one writer, is told as mic-state.js roomHears changes). `drive(open)` is the
  *  transport's gain hand (it applies its own lane/mute authority first); `level()` returning 0 means muted: close,
  *  drop the speaking latch, learn nothing.
  *
@@ -340,7 +340,7 @@ export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
       _blockMin = Infinity, _blockStart = 0;
 
   const decide = (now) => { const h = held(); return h === null ? (_above || now <= _openUntil) : h; };
-  // every time here is performance.now(): a wall-clock step back would hold the hang, and the mic, open (micgate-onset-test.mjs)
+  // every time here is performance.now(): a wall-clock step back would hold the hang, and the mic, open (mic-gate-onset-test.mjs)
   const mono = () => performance.now();
   const apply = () => drive(decide(mono()));
   // an unreadable level is silence to the gate, and is told to the console (base.js warnRarely)

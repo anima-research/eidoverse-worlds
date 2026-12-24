@@ -6,7 +6,7 @@ export function reachRefusedWords(m, nameOf, chord) {
   return `your hand toward ${who} wasn't shown to anyone: ${refusalWords(who, m.class)}. ${refusalFix(m.class, chord)}`;
 }
 /** An act the authority let reach my body (`{type: "body", kind, spec}`: the body verb, which my lists and gates
- *  allowed) as the puppet message localbody.js already applies, or null when there is nothing to apply here.
+ *  allowed) as the puppet message local-body.js already applies, or null when there is nothing to apply here.
  *  spec is what the act carries (verbspec `body`): a pose is its bones (or {pose, merge}), an anim its tracks, a shove an
  *  optional {lean}. drag, occupy and carry are streamed live by the actor, not carried in one message. */
 export function bodyActAsPuppet(m) {

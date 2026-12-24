@@ -1,5 +1,5 @@
 // gate: lane=browser
-// capnotice-probe — the status strip (statuschips.js) in the real client: the visit's notices are small CHIPS on the
+// capnotice-probe — the status strip (status-chips.js) in the real client: the visit's notices are small CHIPS on the
 // ∃'s status line, past the mic/ear glyphs, not a card over the world. A graphics-reset chip is seeded the way a real
 // recovery leaves it (sessionStorage, read once by the next boot); the governor's quality-reduced chip is posted as the
 // governor posts it (REDUCED_CHIP: lod-client-test holds when). One desktop boot and one reload (12-06: it was four boots and ~4 min; the phone and
@@ -17,7 +17,7 @@
 //   "don’t show again" removes the chip and remembers it (ew-capnotice-dismissed) across a reload: a recovery seeded
 //   again before it shows no chip.
 // windows-latest's headless WebGPU drops the device after boot, and that real loss on top of the seeded ones takes the
-// graphics chip away (gpulost.js's stop rule) and opens the urgent 'graphics lost' notice in its place. The rows that need the chip are then n/a, never a pass, and only when
+// graphics chip away (gpu-lost.js's stop rule) and opens the urgent 'graphics lost' notice in its place. The rows that need the chip are then n/a, never a pass, and only when
 // the page says its device is gone AND the row's own precondition is missing (no chip, no strip, no reseed: checker's
 // lost, gpu-noise.ts lostVerdict). A row whose precondition held is red as ever, and so is any step that throws.
 // Cut 12-06 (wall time: two more boots, ~2 min): the phone rows (three chips clear of the rail at 390x844, the popover
@@ -90,7 +90,7 @@ try {
   await pg.goto(`${world.origin}/?world=capnotice&name=capdesk&key=${world.key}&lite=0`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone') && !!globalThis.EW?.me?.(), null, { timeout: 120000 });
   // windows-latest's headless WebGPU drops the device ~0.4 s after boot, and a real loss on top of the seeded ones is
-  // gpulost.js's stop rule: takeGpuRecovered gives nothing once the loss has fired, or the stop clears the chip for its
+  // gpu-lost.js's stop rule: takeGpuRecovered gives nothing once the loss has fired, or the stop clears the chip for its
   // own 'graphics lost' chip. So the wait ends on the chip, or on the page saying its device is gone; every row that
   // needs the chip is then n/a (checker's lost) only while the chip is missing, never a pass; a live device's is red.
   gone = () => askGpuGone((x) => pg.evaluate(x));
@@ -101,8 +101,8 @@ try {
   console.log('  ·', JSON.stringify({ backend, web, gpu }));
   check(`the WebGL 2 note is a chip exactly when the page runs WebGL (here: ${backend}); on WebGL a small amber chip (≤ 140×32), not a card`,
     backend === 'webgl' ? !!web && web.label === 'WebGL 2' && web.level === 'attn' && web.w <= 140 && web.h <= 32 && !(await pg.$('.capnotice:not(#lite-banner)')) : web === null, JSON.stringify({ backend, web }));
-  // #stpop exists only once a chip is posted, and the one notice that opens by itself is the urgent 'graphics lost' (capnotice.js
-  // ESSENTIAL: gpu-stop, posted when a real loss on top of the seeded ones hits gpulost.js's stop rule). Either is n/a only
+  // #stpop exists only once a chip is posted, and the one notice that opens by itself is the urgent 'graphics lost' (cap-notice.js
+  // ESSENTIAL: gpu-stop, posted when a real loss on top of the seeded ones hits gpu-lost.js's stop rule). Either is n/a only
   // when the page lost its device; any other open popover is red
   const pop = await popState(pg), stopOpen = !!pop && !pop.hidden && !!(await chip(pg, 'gpu-stop')) && /^Graphics lost again/.test(pop.text);
   await lost('…every chip\'s text folded away until asked', pop?.hidden === true, JSON.stringify({ pop }), async () => (pop === null || stopOpen) && await gone());

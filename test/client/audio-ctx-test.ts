@@ -90,7 +90,7 @@ check('audioContextState() reports the shared instance', mod.audioContextState()
 }
 
 // ── the regression guard ──────────────────────────────────────────────────────
-// The failure mode is not "audioctx.js breaks" — it is "somebody adds a direct
+// The failure mode is not "audio-ctx.js breaks" — it is "somebody adds a direct
 // construction somewhere else and this module stops being the only door."
 // Reading the source is the only way to see that from here.
 const clientDir = fileURLToPath(new URL('../../client/', import.meta.url));

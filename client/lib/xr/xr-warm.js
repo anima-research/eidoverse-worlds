@@ -21,7 +21,7 @@ export function installDualWarm({ THREE, renderer, camera, presenting }) {
     if (presenting()) {
       const prev = renderer.getRenderTarget();
       renderer.setRenderTarget(desktopTwin());
-      // compileAsync captures its context synchronously: restore before the first await (warmqueue.js's rule)
+      // compileAsync captures its context synchronously: restore before the first await (warm-queue.js's rule)
       try { return unculled(obj, () => { const p = compile(obj, camera, target); renderer.setRenderTarget(prev); return p; }); }
       finally { renderer.setRenderTarget(prev); }
     }

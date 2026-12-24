@@ -3,7 +3,7 @@
  * Spawns a real world server (VOICE_TRANSPORT=sfu), connects real client/lib/net.js +
  * client/lib/audio/voice-sfu-bridge.js + client/lib/audio/voice-sfu.js backed by a real
  * werift RTCPeerConnection, enables the mic + voice consent, swaps avatar via sendJoin()
- * on the live socket (the mybody.js path), and verifies on the real server (via both
+ * on the live socket (the my-body.js path), and verifies on the real server (via both
  * observer surface-transition broadcasts AND /relay-diag) that the old leg is retired,
  * the new leg passes sfu-answer/admitSfuLeg with publishing: true, voice-consent re-applies,
  * and no false connection-failed chat error is logged.
@@ -182,7 +182,7 @@ try {
       && consentAcks.some((a) => a.applied === true),
     JSON.stringify({ leg1, diag1, creds: creds.length, consentAcks }));
 
-  // Swap avatar on the live socket (the exact mybody.js:127 path) — net.joined never goes false.
+  // Swap avatar on the live socket (the exact my-body.js:127 path) — net.joined never goes false.
   const tBeforeSwap = transitions.length;
   const credsBeforeSwap = creds.length;
   const acksBeforeSwap = consentAcks.length;

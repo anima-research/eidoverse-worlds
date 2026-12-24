@@ -98,8 +98,8 @@ export function discoverable(door: Door | null, who: Who | null, now = Date.now(
 }
 /** What `who` may be told about `name`: `door` (a saved world discoverable to them), `interrupted` (a conversion stopped
  *  mid-swap) or `old` (an older format), else `unavailable`, what a missing world gets. Decided from the access index
- *  (worldindex.ts lookup: the same calls for every name, no world opened); the two diagnoses go only to the operator and,
- *  for an old world, its recognised owner (worldindex.ts ownerIn). `proven`: the account a credential proved, never a typed
+ *  (world-index.ts lookup: the same calls for every name, no world opened); the two diagnoses go only to the operator and,
+ *  for an old world, its recognised owner (world-index.ts ownerIn). `proven`: the account a credential proved, never a typed
  *  name. A Promise only while an old world's owners are still being read. */
 export type Told = { kind: "door"; door: Door } | { kind: "unavailable" } | { kind: "interrupted" } | { kind: "collided"; ids: string[] }
   | { kind: "case-collided"; siblings: string[] }

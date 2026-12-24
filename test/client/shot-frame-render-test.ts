@@ -6,7 +6,7 @@
 // but its fake renderer places no camera, so it passes whatever
 // client/lib/render/net-capture.js does with dist / height. This runs the shipped
 // capture() with only the browser boundary stubbed (core.js's camera, the
-// remotes map, capture.js, fp_view.js's composer, world.js) and checks the eye and the
+// remotes map, capture.js, fp-view.js's composer, world.js) and checks the eye and the
 // aim for third and selfie, with and without framing, that pitch reaches
 // composeFirstPerson, and that only the nested `frame` is read as framing: a
 // message that carries an image size's `height` keeps the default camera.
@@ -50,7 +50,7 @@ mock.module(lib("avatar/fp-view.js"), () => ({
   composeFirstPerson: (opts: Record<string, unknown>) => { composed.push(opts); return "frame"; },
   poseFirstPersonCamera: () => {},
 }));
-// net_capture.js also reads world.js's entities, for `at`
+// net-capture.js also reads world.js's entities, for `at`
 mock.module(lib("world.js"), () => ({ entities: new Map() }));
 const { capture } = await import("../../client/lib/render/net-capture.js");
 
@@ -150,7 +150,7 @@ for (const view of Object.keys(DEFAULT)) for (const [field, v] of [["pitch", 20]
       t.ok && isDefault !== honoured, t.shot ? `${fmt(t.shot.eye)} → ${fmt(t.shot.at)}` : JSON.stringify(composed.at(-1)?.pitch));
   }
 
-// ---- quality: a tier's look held for the one picture (render/shotlook.js), released after it, and the reply says how it was drawn
+// ---- quality: a tier's look held for the one picture (render/screenshot-quality.js), released after it, and the reply says how it was drawn
 {
   const NC: any = await import("../../client/lib/render/net-capture.js"), log: string[] = [];
   NC.setScreenshotLook?.({ hold: (q: string) => { log.push(`hold ${q}`); return () => log.push("release"); }, info: (q?: string) => ({ quality: q ?? "own" }) });

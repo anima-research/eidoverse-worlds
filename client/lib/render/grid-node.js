@@ -1,5 +1,5 @@
 // gridnode — the anti-aliased ground lines two materials share: the default ground's own tiles (core.js) and the
-// builder's grid overlay (edit/editgrid.js). Takes the TSL namespace as an argument, so it imports nothing.
+// builder's grid overlay (edit/edit-grid.js). Takes the TSL namespace as an argument, so it imports nothing.
 
 /** How strongly a line is drawn at `coord` (a node, in cells: a line stands at every whole number), 0..1. `px` is the
  *  line's width in screen pixels. Where cells shrink towards a pixel the lines fade out, not alias into moiré. */

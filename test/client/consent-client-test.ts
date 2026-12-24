@@ -20,7 +20,7 @@ const landed = (from: string, cls: string) => { const P: any = {}; const t = C.b
   return decide(P, from, 'me', cls).mode; };
 
 // 0. (review F2, R 10-28) a fresh client never chose: its sync leaves the authority's lists and the world's default alone.
-// Mutation (must go red): in consentsync.js send a gate whenever held !== want, or unlist every held id the client doesn't name.
+// Mutation (must go red): in consent-sync.js send a gate whenever held !== want, or unlist every held id the client doesn't name.
 /** an authority with Bob blocked by migration and a world default of move off; `send` is the authority's own consent verb */
 const authority = () => { const P: any = { consent: { me: { switch: 'accept', over: { 'u-bob': { shove: { mode: 'deny' } } } } }, consentShape: 3, bodyDefault: { move: false } }; migratePresence(P);
   delete P.consent.me.move;   // as if 'me' never chose a gate, so the world default answers
@@ -143,8 +143,8 @@ const run = async (reply: (n: number) => any, want = T({ move: false })) => {
   await s.sync(); check('a bodiless client sends nothing', sent.length === 0); }
 
 // 3. (house review of #260, client/lib I1) an act the authority delivered ({type: 'body', kind, spec}: the body verb, which
-// my lists and gates allowed) is APPLIED to my body: it becomes the puppet message localbody.js applies.
-// Mutation (must go red): in bodyact.js bodyActAsPuppet return null for every kind.
+// my lists and gates allowed) is APPLIED to my body: it becomes the puppet message local-body.js applies.
+// Mutation (must go red): in body-act.js bodyActAsPuppet return null for every kind.
 {
   const { bodyActAsPuppet, reachRefusedWords } = await import('../../client/lib/player/body-act.js');
   // (12-13) a browser's own refused reach was never said to it: now it is, by name, with the rule and this browser's key
@@ -229,7 +229,7 @@ const run = async (reply: (n: number) => any, want = T({ move: false })) => {
 // review 1.3: the switches show the gate in force: mine, else the authority's read (my table's, else the world's body-default), else the built-in
 { store.clear(); const G = await import('../../client/lib/player/consent.js?gates=world');
   const P: any = { consent: Object.create(null), bodyDefault: { touch: true } };
-  const send = async (_: string, a: any) => Object.keys(a).length ? setConsent(P, 'me', a) : { ok: true, table: tableOf(P, 'me'), world: { ...DEFAULT_GATES, ...worldGates(P.bodyDefault) } };   // bodyconsent.js's read
+  const send = async (_: string, a: any) => Object.keys(a).length ? setConsent(P, 'me', a) : { ok: true, table: tableOf(P, 'me'), world: { ...DEFAULT_GATES, ...worldGates(P.bodyDefault) } };   // body-consent.js's read
   const s = makeConsentSync({ table: G.bodyTable, send, toast: () => {}, on: () => {}, later: () => {}, held: G.noteHeld, landed: G.landed });
   check('1.3 before any read, a never-chosen Allow being posed and touched shows the built-in (off)', !G.gate('touch'));
   await s.sync();

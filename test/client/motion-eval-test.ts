@@ -1,6 +1,6 @@
 /**
  * motioneval parity fixture — #92 review B3: the motion.js refactor moved
- * every whole-entity closed form into motioneval.js, so this file pins the
+ * every whole-entity closed form into motion-eval.js, so this file pins the
  * evaluator against an INDEPENDENT reference implementation (Rodrigues
  * rotation matrices — a different formulation than the module's
  * quaternions, carried only in this test) plus scalar hand-math, across

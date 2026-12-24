@@ -295,7 +295,7 @@ console.log("\nnever a verb (source-level)");
     !gq.includes("import "));
 }
 
-// ---- a standing terrain given other numbers (terrainmesh.js) ----
+// ---- a standing terrain given other numbers (terrain-mesh.js) ----
 {
   const T3 = { ...(await import("three/webgpu")), ...(await import("three/tsl")) }; (globalThis as any).THREE = T3; globalThis.requestAnimationFrame ??= ((f: any) => setTimeout(f, 0)) as any; globalThis.cancelAnimationFrame ??= clearTimeout as any;
   new Function(await Bun.file(`${process.env.EIDOVERSE_DIR}/eidoverse/terrain.js`).text())();   // the toolkit's own, which makes a new terrain

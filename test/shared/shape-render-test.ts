@@ -487,7 +487,7 @@ await tryRow('MI', async () => {
   const W = scratchWorld('w2r-mi').seed({ a: { pos: [0, 1, 0] } }), put = (component: string, value: any) => W.call('set', { id: 'a', component, value });
   const none = put('mirror', {}); put('mesh', { shape: 'box', size: [1, 1, 1] }); const boxy = put('mirror', {}); put('mesh', { shape: 'plane', size: [1, 0.05, 2] }); const ok = put('mirror', {}), bent = put('mesh', { shape: 'sphere', size: [1, 1, 1] });
   check('MI1 a mirror needs a plane mesh beside it, and the plane stays one while it is a mirror', code(none) === 'needs' && code(boxy) === 'shape' && ok.ok && code(bent) === 'shape', [none.refused, boxy.refused, ok.refused, bent.refused]);
-  // the camera behind the glass (render/mirrorview.js): where the line from an eye to a thing's reflection crosses the glass, the picture holds that thing
+  // the camera behind the glass (render/mirror-view.js): where the line from an eye to a thing's reflection crosses the glass, the picture holds that thing
   const THREE = await import('three'), { mirrorView } = await import('../../client/lib/render/mirror-view.js');
   let seed = 7; const rnd = (a: number, b: number) => a + (b - a) * ((seed = (seed * 16807) % 2147483647) / 2147483647), V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   let worst = 0, depth = 0, seen = 0; const wrong: any[] = [];

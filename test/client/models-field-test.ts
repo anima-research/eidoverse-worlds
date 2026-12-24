@@ -99,7 +99,7 @@ const light = () => ({ pos: [0, 1, 0], light: { color: 0xffd9a0, intensity: 16, 
   check("an unrelated comp changes nothing",
     !collisionOwnedElsewhere({ ...model("x.glb"), lock: true }, false));
   check("missing entity is not a crash", !collisionOwnedElsewhere(undefined, false));
-  // house I243 (#260): collision off is collider {enabled: false} (componentspec; simlayer.js solidOff), never physics.kind
+  // house I243 (#260): collision off is collider {enabled: false} (componentspec; sim-layer.js solidOff), never physics.kind
   check("collider {enabled: false} gets no box", collisionOwnedElsewhere({ ...model("x.glb"), collider: { enabled: false } }, false));
   check("physics kind none still gets one (not simulated, still solid)", !collisionOwnedElsewhere({ ...model("x.glb"), physics: { kind: "none" } }, false));
   check("…a static body still does", !collisionOwnedElsewhere({ ...model("x.glb"), physics: { kind: "static" } }, false));

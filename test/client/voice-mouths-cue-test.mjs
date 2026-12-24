@@ -1,6 +1,6 @@
-// voicemouths.js: the 🎙 cue everyone sees over your head (sendTyping 'mic') is micstate.js roomHears(), the answer the
+// voice-mouths.js: the 🎙 cue everyone sees over your head (sendTyping 'mic') is mic-state.js roomHears(), the answer the
 // HUD glyph's gold gives, never a raw level of its own; and micstate sends no 🎙 of its own, so the cue has one writer.
-// Real: micstate.js, micgate.js, voiceconsent.js, voicemouths.js. Stubbed: an AudioContext whose analyser hears `room`,
+// Real: mic-state.js, mic-gate.js, voice-consent.js, voice-mouths.js. Stubbed: an AudioContext whose analyser hears `room`,
 // net.js (sendTyping records what the room was sent), my avatar, and the transport's carrier (setLaneCarrier).
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/voice-mouths-cue-test.mjs
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -34,7 +34,7 @@ const vc = await import(lib('audio/voice-consent.js'));
 const ms = await import(lib('audio/mic-state.js'));
 const mg = await import(lib('audio/mic-gate.js'));
 const { updateVoiceMouths } = await import(lib('audio/voice-mouths.js'));
-let carried = true;   // the transport carries the lane to the server (voicesfu.js registers the real one)
+let carried = true;   // the transport carries the lane to the server (voice-sfu.js registers the real one)
 ms.setLaneCarrier(() => carried);
 let frames = setInterval(() => updateVoiceMouths(), 16);   // the frame loop (main.js)
 const cue = () => wire === 'mic' && me.typing === 'mic';
@@ -83,7 +83,7 @@ ms.toggleMute(true); audio.room = 0.5; await pause('muted: a loud room has had t
 t('muted: no 🎙', hears(false) && noCue());
 ms.toggleMute(false); audio.room = 0.001; await tryUntil('quiet after unmute', () => noCue());
 
-// the server drops a moderator-muted speaker at ingress (voicesfubridge.js), whatever the gate does
+// the server drops a moderator-muted speaker at ingress (voice-sfu-bridge.js), whatever the gate does
 ms.setModeratorMute(true); audio.room = 0.5; await pause('a moderator mute, loud room: time to raise the 🎙', 400);
 t('a moderator\'s voice mute, the gate open: the room hears nothing and sees no 🎙', ms.micGateInfo().speaking === true && hears(false) && noCue());
 ms.setModeratorMute(false); await tryUntil('the mute lifted: the 🎙 is back', () => cue());
@@ -162,7 +162,7 @@ t(`...and ${mg.SYNTH_HANG_MS + 50} ms of it is past the hold: not heard`, hears(
 audio.room = 0.01; await tryUntil('the next sentence plays', () => cue());
 audio.room = 0; await tryUntil('a silent synth voice clears the 🎙 once its hang ends', () => !ms.roomHears() && noCue());
 t('synth voice silent: no 🎙', hears(false) && noCue());
-// the mic off with a synth provider swaps to the synth lane and keeps publishing it (voicesfu.js sfuMic(false)): the
+// the mic off with a synth provider swaps to the synth lane and keeps publishing it (voice-sfu.js sfuMic(false)): the
 // HUD glyph is gold there ("mic off — your synthesized voice is going out to the room"), so the 🎙 shows too
 window.__sfuMicOn = () => false; audio.room = 0.3;
 await tryUntil('a playing synth voice with the transport mic off, the lane carried: 🎙', () => cue());

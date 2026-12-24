@@ -1,6 +1,6 @@
 // test/protocol/determinism-check.ts — the fold and the sim own their numbers (PROTOCOL_v2 Covenant I; shared/sim-math.js is the
 // kernel). A host transcendental or a wall clock in the code every replica runs is a forked world: two correct engines may
-// differ in the last bit. This scans shared/protocol/fold.js, shared/eidosim.js, the sim layer (simlayer.js, replica.js) and
+// differ in the last bit. This scans shared/protocol/fold.js, shared/eidosim.js, the sim layer (sim-layer.js, replica.js) and
 // every module they reach by static relative import, and fails on a call of Math.sin/cos/tan/atan2/exp/log/pow/random,
 // Date.now or performance.now (comments stripped). Lines where such a call is legitimate are allowed by name in ALLOWED,
 // each with why; rot.js has its own row (test/shared/rot-test.ts). The authority (shared/protocol/authority/) is not scanned: it

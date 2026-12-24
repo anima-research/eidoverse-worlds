@@ -237,7 +237,7 @@ function ensureInspector() {
   return inspector;
 }
 const showSelbar = () => claimStatus('selection', { priority: 4, node: ensureInspector() });
-/** The selection bar as a surface other editors write to (socketedit.js paints its anchor line through this). */
+/** The selection bar as a surface other editors write to (socket-edit.js paints its anchor line through this). */
 export function setInspectorHtml(line) {
   paint(ensureInspector(), line);
   showSelbar();

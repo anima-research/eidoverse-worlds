@@ -1,6 +1,6 @@
 // decalpatch — the piece of the world's own surfaces a decal lies on: every triangle that faces the projector, cut to its box
 // (the maths of realize/decals.js; three's vectors only, so a test runs it without a renderer). The same way the body's ground
-// patch is made (avatar/groundecal.js, three's DecalGeometry), for a box at any angle, with the surfaces' own normals kept, so a
+// patch is made (avatar/ground-decal.js, three's DecalGeometry), for a box at any angle, with the surfaces' own normals kept, so a
 // poster on a round pillar is lit as the pillar is.
 import * as THREE from 'three';
 

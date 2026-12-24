@@ -51,7 +51,7 @@ they shared GPU assets but still submitted one draw per mesh per copy.
 
 ## Implementation and exclusions
 
-[draw_batches.js](../../client/lib/render/draw-batches.js) temporarily replaces source
+[draw-batches.js](../../client/lib/render/draw-batches.js) temporarily replaces source
 submissions during one synchronous render. Originals remain in their original
 hierarchies. Only their layer masks are suppressed; their children stay visible.
 Masks and temporary batch attachments are restored in `finally`, including if

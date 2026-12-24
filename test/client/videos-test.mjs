@@ -14,8 +14,8 @@
 //
 // Stubbed: RTCPeerConnection, the <video> element's play and requestVideoFrameCallback (the test presents frames), a
 // WebAudio context, net.js's sendJoined (the offers are counted), world.js (the entities), core.js (real three, a camera
-// at the origin), and the inspector, hint and world-bus modules as no-ops. videos.js, shared/video.js, mediaprefs.js and
-// base.js are the shipped modules. Every timer and performance.now run on a virtual clock (vtimers.ts) the test steps.
+// at the origin), and the inspector, hint and world-bus modules as no-ops. videos.js, shared/video.js, media-prefs.js and
+// base.js are the shipped modules. Every timer and performance.now run on a virtual clock (v-timers.ts) the test steps.
 //
 //   bun test/client/videos-test.mjs                 every row
 //   bun test/client/videos-test.mjs --only S3,S6    just those

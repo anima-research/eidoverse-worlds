@@ -204,7 +204,7 @@ function oldNorm(st: any, phys: any = null) {
   // declared (translate-v1@12, the shape audit's render-media-env family), written independently of tools/import-v1/shapes.js:
   // the sky's clock is a tz (clock 'real' + its parked clock as hours/rate/ts; no clock, no tz), azimuth radians, transition
   // and the forecast's dwell/transition, sun/fill/world gone, the registry's defaults written; the terrain's layer colours
-  // ints, the sim's defaults (terrainmath.js) written, its water the water component; grass through the reader's mapping,
+  // ints, the sim's defaults (terrain-math.js) written, its water the water component; grass through the reader's mapping,
   // a preset kept by its name (R 10-17)
   const isO = (v: any) => !!v && typeof v === "object" && !Array.isArray(v);
   if (isO(world.sky)) { const k: any = { ...world.sky };

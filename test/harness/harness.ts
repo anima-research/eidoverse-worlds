@@ -413,7 +413,7 @@ export function saysIn(msgs: any[]) {
 }
 
 /** Requests over a raw world socket: {type: "request", id, verb, args} → the reply (server/request-wire.ts), with the
- *  suite's names as placeholders and minted ids (idalias.ts). `ids.of(name)` reads a name as its id; ms: give up (null). */
+ *  suite's names as placeholders and minted ids (id-alias.ts). `ids.of(name)` reads a name as its id; ms: give up (null). */
 export function requester(ws: WebSocket, ms = 8000) {
   const ids = idAliases(), waiting = new Map<string, (r: any) => void>(); let n = 0;
   ws.addEventListener("message", (ev: MessageEvent) => { let m: any; try { m = JSON.parse(String(ev.data)); } catch { return; }
@@ -597,7 +597,7 @@ export async function browserBench(name: string, opts: ScratchOptions & { headed
   // recovery (client/lib/render/gpu-lost.js) answers a browser-destroyed device with a reload, which would yank the page out
   // from under a probe mid-check. Seed one recent loss so the rule "a second loss inside 2 min doesn't reload" applies:
   // the renderer stops (no leak), the page stays, and DOM/state probes run as before. Recovery itself is
-  // gpulost-test.mjs (pure), which doesn't load this.
+  // gpu-lost-test.mjs (pure), which doesn't load this.
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now()])); } catch {}" });
   // Load the owned health page and wait until it commits so an immediate evalJson never races about:blank.
   await cdp.send("Page.navigate", { url: pageURL });

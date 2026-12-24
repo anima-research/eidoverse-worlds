@@ -26,7 +26,7 @@ const allPeerLevels = () => {
 
 const VOICE_GATE = 0.045;
 
-// the 🎙 others see is roomHears(), told by micstate.js as it changes ('audio:room-hears'), so a press shorter than any
+// the 🎙 others see is roomHears(), told by mic-state.js as it changes ('audio:room-hears'), so a press shorter than any
 // poll shows too. Remotes drop a 'mic' 4 s after the last one (nameplate.js), so while it shows it is re-sent every
 // 1.5 s on its own timer, not the frame loop: rAF stops in a hidden tab while the mic keeps sending. 'off' takes it
 // down at once.

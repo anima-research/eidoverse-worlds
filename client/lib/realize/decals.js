@@ -1,6 +1,6 @@
 // decals — draws the `decal` component (shared/decal.js; Godot's Decal): a picture laid on whatever solid thing its box holds.
 //
-// How: the triangles inside the box that face the projector are cut out of the things there (render/decalpatch.js) and drawn again
+// How: the triangles inside the box that face the projector are cut out of the things there (render/decal-patch.js) and drawn again
 // just in front of themselves with the picture, lit as any surface is. Godot instead mixes a decal into the surface as it is
 // shaded, which would cost every lit material here two texture units and a loop; three's DecalGeometry is this way too. So a
 // decal's roughness is its own, not what is under it, and a transparent thing under one takes none.

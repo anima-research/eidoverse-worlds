@@ -87,7 +87,7 @@ async function startServer(tree: string, worlds: string, opt: string, tag: strin
   throw new Error(`${tag} server didn't come up (exit ${p.exitCode}): ${tail(s.errPath)}${tail(s.logPath)}`);
 }
 
-// G4-130: every server this suite starts; S* reads all their logs at the end (server.ts and requestwire.ts say "failed server-side")
+// G4-130: every server this suite starts; S* reads all their logs at the end (server.ts and request-wire.ts say "failed server-side")
 const started: { tag: string; log: string }[] = [];
 const serverFailures = () => started.flatMap(({ tag, log }) => [log, log + ".err"].filter((f) => fs.existsSync(f))
   .flatMap((f) => fs.readFileSync(f, "utf8").split("\n").filter((l) => /failed server-side/.test(l)).map((l) => `${tag}: ${l.slice(0, 200)}`)));

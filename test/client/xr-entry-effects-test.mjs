@@ -33,7 +33,7 @@ const weird = () => Object.assign(new Error('something else entirely'), { name: 
 // the REAL policy drives the effects, so the two are bound end to end
 const onBusy = (isRetry) => decideEntryFailure(busy(), { isRetry, gpu: false });
 
-// ── 0. the policy's own verdicts (xr_entry_policy.js), the rows §1–4 don't already prove through the effects. Mutations
+// ── 0. the policy's own verdicts (xr-entry-policy.js), the rows §1–4 don't already prove through the effects. Mutations
 // that turn a row red: busy detection drops the message test · absent detection dropped (either arm) · the gpu branch
 // moved AFTER the absent branch · retryIsCurrent `===` → `!==` or ignoring null
 console.log('\n— 0. the policy, on its own —');

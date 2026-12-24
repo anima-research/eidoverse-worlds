@@ -195,7 +195,7 @@ function qZTo(d) { const n = Math.hypot(...d); if (!(n > 0)) return [0, 0, 0, 1]
   if (z < -1 + 1e-9) return [0, 1, 0, 0]; const w = 1 + z, q = [-y, x, 0, w], m = Math.hypot(...q); return q.map((v) => +(v / m).toFixed(9)); }
 /** main's environment {floor, spawn, bounds, sky, particles, …} on `host` → {world: {spawn?, bounds?, sky?, terrain?}, things, left (no home:
  *  imported:environment), fields (what went where, for the report)}. `has`: what @world already holds (spawn, bounds, terrain). Main's own
- *  readings (watervolumes.js) are the defaults: a sky lights a sun at [0.4, 0.8, 0.2], #fff4df, 3. */
+ *  readings (water-volumes.js) are the defaults: a sky lights a sun at [0.4, 0.8, 0.2], #fff4df, 3. */
 export function environmentPartsOf(host, env, has = {}) {
   const world = {}, things = [], left = {}, fields = [], effects = [], clamped = [];
   const v3 = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
@@ -227,7 +227,7 @@ export function environmentPartsOf(host, env, has = {}) {
   return { world, things, left, fields, effects, clamped };
 }
 /** Every environment in a v1 state, as project() places it: [{id (as written), host, parts}]. Main drew only the first, by id in
- *  localeCompare order (watervolumes.js environmentSettings): it is mapped; any other rides whole as imported:environment, listed. */
+ *  localeCompare order (water-volumes.js environmentSettings): it is mapped; any other rides whole as imported:environment, listed. */
 export function environmentPlan(st) {
   const out = [], has = { terrain: st?.terrain != null };
   const ids = Object.keys(st?.entities ?? {}).filter((id) => st.entities[id]?.comp?.environment).sort((a, b) => a.localeCompare(b, "en"));
@@ -262,7 +262,7 @@ export function waterOfOld(d) {
   return { center: vec3(center, [0, 0, 0]), zone, water, ...(physics ? { physics } : {}), ...clampNote(sz, zone.size),
     ...(speed !== undefined ? { speed: physics ? { "physics-volume": physics, ...(f !== raw ? { clamped: { factorWas: +raw.toFixed(4), to: f, why: "a speed volume's factor is 0.05..10 (componentspec.js)" } } : {}) } : { dropped: `× ${f.toFixed(3)} of the stroke here, within ${SPEED_NEAR * 100}%` } } : {}) };
 }
-/** zone.size's bound per axis (componentspec.js zone); a main size past it is clamped and the report says so */
+/** zone.size's bound per axis (component-spec.js zone); a main size past it is clamped and the report says so */
 export const ZONE_MAX = 1e4;
 const clampNote = (was, to) => (was.some((x) => Math.abs(x) > ZONE_MAX) ? { clamped: { size: was, to, why: `a zone is at most ${ZONE_MAX} m along each axis` } } : {});
 /** A main water speed this close (as × the stroke) to the one a body swims at here is dropped, not written as a physics-volume. */

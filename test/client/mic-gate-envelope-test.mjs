@@ -1,10 +1,10 @@
-// micgate.js's gain envelope on an AudioParam that keeps time. mic-room-hears-test.mjs's stub applies every automation
+// mic-gate.js's gain envelope on an AudioParam that keeps time. mic-room-hears-test.mjs's stub applies every automation
 // at once and its cancel is a log entry, so it can check what was asked of the gain, not what the gain then does. Here
 // the param is a model of the Web Audio one (setValueAtTime, linearRampToValueAtTime, setTargetAtTime,
 // cancelScheduledValues, the value setter as a set at currentTime), read at any time on a clock the test holds, and the
 // wall clock (performance.now) is held beside it, so a press, a release and a mute land exactly where a row says.
 //
-// Real: micgate.js, base.js. Stubbed: audioctx.js (the context below) and the two clocks.
+// Real: mic-gate.js, base.js. Stubbed: audio-ctx.js (the context below) and the two clocks.
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/mic-gate-envelope-test.mjs
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { mock } from "bun:test";
@@ -135,7 +135,7 @@ adv(5.01);
 check('...shut 5 ms after the release', g() === 0, f(g()));
 
 // ── 8. #383's review, 13: the device let go of inside its cut, a new one attached and the gain opened: no jump up ────
-// micstate.js releaseMicrophone() cuts and then detaches, and detachSource() sets the gain to 0 at once; the envelope must
+// mic-state.js releaseMicrophone() cuts and then detaches, and detachSource() sets the gain to 0 at once; the envelope must
 // say so, or an open inside what would have been the cut's 5 ms starts from the ramp it never ran
 fresh(); press(); adv(100);
 mute(); mg.detachSource(); mg.attachSource(streamOf()); adv(2);

@@ -1,11 +1,11 @@
 // mirrors — a `mirror` on a flat thing (componentspec; VRChat's VRC_MirrorReflection, Resonite's CameraPortal in Mirror mode):
-// the upper face of its plane mesh shows the world from behind the glass. "Desktop view" (xr/xrmirror.js) is another thing: what a
+// the upper face of its plane mesh shows the world from behind the glass. "Desktop view" (xr/xr-mirror.js) is another thing: what a
 // headset's wearer sees, shown on the monitor.
 //
 // A working mirror draws the world once more for each eye, which makes it the dearest thing in a room: VRChat's makers are told to
 // leave theirs off until asked, cap them at 2048 px and offer a people-only one. Here nobody has to: a mirror works only while its
 // front is on your screen and within REACH, the two nearest at most, and is otherwise a pane of polished metal, which reflects
-// the sky or the room's reflection-probe and costs one quad. What it draws is cut to the part of the glass you see (mirrorview.js),
+// the sky or the room's reflection-probe and costs one quad. What it draws is cut to the part of the glass you see (mirror-view.js),
 // so a far one is cheap, and never larger than PX_CAP. How it is drawn is each viewer's own setting (render.mirrors): everything, at full
 // or half sharpness, only people (the metal behind them), or never.
 //
@@ -144,8 +144,8 @@ function eyeOf(g, i, w, h) {
   const e = (g.eyes[i] ??= { cam: Object.assign(new THREE.PerspectiveCamera(), { name: 'mirror', userData: { renderLane: 'mirror' } }), target: null });
   if (e.target?.samples !== renderer.samples) { e.target?.dispose(); e.target = null; }
   // the plain frame's own kind of target (three's framebuffer target), so the programs a plain frame made are found here; the
-  // records of what is drawn with them are a mirror's own (xr/xrpass.js)
-  e.target ??= Object.assign(new THREE.RenderTarget(w, h, { type: THREE.HalfFloatType, samples: renderer.samples, stencilBuffer: renderer.stencil }), { isWorldPass: true });   // isWorldPass: syncgate.js
+  // records of what is drawn with them are a mirror's own (xr/xr-pass.js)
+  e.target ??= Object.assign(new THREE.RenderTarget(w, h, { type: THREE.HalfFloatType, samples: renderer.samples, stencilBuffer: renderer.stencil }), { isWorldPass: true });   // isWorldPass: sync-gate.js
   e.target.texture.name = 'mirror';
   if (e.target.width !== w || e.target.height !== h) e.target.setSize(w, h);
   return e;

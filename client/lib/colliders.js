@@ -364,7 +364,7 @@ export function removeCollider(id) {
   }
   colliders.delete(id);
 }
-/** A thing in a hand or in the air (thingphysics.js) isn't where its collider was: take it out of the walking world's grid
+/** A thing in a hand or in the air (hand-actions.js) isn't where its collider was: take it out of the walking world's grid
  *  while it is (on = true), and put it back where it is now (on = false). The entry itself is kept. The suspension is the
  *  id's, not the entry's: a thing grabbed before its model is realized has no entry yet, and the fit that comes later
  *  (or a re-fit, or a tier swap) leaves it out of the grid until the release. */

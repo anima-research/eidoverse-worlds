@@ -44,7 +44,7 @@ function bodiesAt(c: Client, pt: number[]): Hit[] {
 }
 /** The world's range (@world.body-default.range), asked before consent so an answer out of range reads the same whatever
  *  `tc`'s gates. Measures the farther of each body's speed-bounded `tracked` and peer-visible `shown` positions so both
- *  must be in range. `held`: a drag under way, measured against the break distance instead (physconst.js BODY_BREAK). */
+ *  must be in range. `held`: a drag under way, measured against the break distance instead (phys-const.js BODY_BREAK). */
 export function rangeRefusal(c: Client, tc: Client, held = false): string | null {
   const bd = c.world?.log?.live?.state?.()?.entities?.["@world"]?.c?.["body-default"];
   const r = held ? bodyBreakOf(bd) : bodyRangeOf(bd);
@@ -99,7 +99,7 @@ export function reachHitsOf(c: Client, pose: Record<string, unknown> | null | un
 
 /** Takes out of `pose.reach` (in place) every limb aimed at a body out of range, cleared by a target-side barrier, or
  *  that hasn't consented to it. Then tells the authority which bodies a relayed limb rests on: a touch on record ends
- *  on the first packet without its hand (an absent reach is "nobody is reaching", reachwire.js).
+ *  on the first packet without its hand (an absent reach is "nobody is reaching", reach-wire.js).
  *
  *  `quiet`: the server re-holding a standing pose to the tables (after a request), not a packet the reacher sent: a limb that
  *  no longer may rest is taken out without a refusal said or an attempt recorded, no touch record is let go, and no

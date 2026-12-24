@@ -109,7 +109,7 @@ for (let i = 1; i <= 10; i++) {
     if (m.type === "capture") {
       const flat = m.frame ? Object.keys(m.frame).filter((k) => m[k] === m.frame[k]) : [];
       asked.push({ view: m.view, ...(m.frame === undefined ? {} : { frame: m.frame }), ...(flat.length ? { flat } : {}), ...(m.format === "jpeg" ? { size: { width: m.width, height: m.height, format: m.format } } : {}) });
-      // a quality asked is answered with how it was drawn (client render/shotlook.js lookInfo's shape): the world asks bounce light and GI
+      // a quality asked is answered with how it was drawn (client render/screenshot-quality.js lookInfo's shape): the world asks bounce light and GI
       // a quality of "low" is answered by a renderer whose note carries junk (any client may be a renderer: cold read S3)
       const render = m.frame?.quality === "low" ? { quality: "low", own: "high<script>", asked: true, backend: "webgl", passes: ["ao"], gi: "off" }
         : m.frame?.quality ? { quality: m.frame.quality, own: "high", asked: true, backend: "webgl", passes: ["ao", "glow", "ae", "smaa", "rm -rf /"], postFailed: false, msaa: true, shadows: true, gi: "off", world: { glow: true, ssil: true, giVolumes: 1 } } : undefined;

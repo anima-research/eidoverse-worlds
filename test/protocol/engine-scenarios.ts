@@ -42,7 +42,7 @@ const SCEN: Record<string, (w: string) => void> = {
   // knock-a-sleeper-2 is the knock: rowan steps into the crate's line first (engine-check EN10)
   "knock-a-sleeper": (w) => { call(w, "rowan", "grab", { id: "ball" }); call(w, "rowan", "throw", { id: "ball", v: [4, 1.5, 0] }); },
   "knock-a-sleeper-2": (w) => { call(w, "rowan", "move", { to: [0, 0, -0.2] }); call(w, "rowan", "grab", { id: "ball" }); call(w, "rowan", "throw", { id: "ball", v: [4, 1.5, 0] }); },
-  // the ground law (terrainmath.js) is part of the engine's result: a throw onto hilly ground holds it to its version too
+  // the ground law (terrain-math.js) is part of the engine's result: a throw onto hilly ground holds it to its version too
   "onto-hills": (w) => { call(w, "rowan", "set", { id: "@world", component: "terrain", value: { amplitude: 3, seed: 7 } }); call(w, "rowan", "grab", { id: "ball" }); call(w, "rowan", "throw", { id: "ball", v: [3, 3, 3] }); },
   "crate-slide": (w) => { call(w, "rowan", "move", { to: [2, 0, -0.5] }); call(w, "rowan", "grab", { id: "crate-1" }); call(w, "rowan", "throw", { id: "crate-1", v: [4, 0.5, 0] }); },
 };

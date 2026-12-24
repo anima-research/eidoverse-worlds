@@ -1,5 +1,5 @@
 // admitParticipant's eight refusal branches (#104 amendment 1's seven, less expiry, plus two), through the decision layer
-// AND the in-process SFU adapter, one table: this proves reusing relaydecision.ts is a real inheritance
+// AND the in-process SFU adapter, one table: this proves reusing relay-decision.ts is a real inheritance
 import { admitParticipant } from "../../server/relay-decision.ts";
 import { mintSfuCredential, admitSfuLeg, setSfuConsent, setSfuModeratorMute,
   revokeSfuLeg, sfuDiag, sfuState, registerSfuSender } from "../../server/sfu-adapter.ts";

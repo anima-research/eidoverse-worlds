@@ -19,7 +19,7 @@ class MeshPhysicalNodeMaterial extends THREE_RAW.MeshPhysicalMaterial {
 class NodeMaterial extends THREE_RAW.Material { constructor(p) { super(); this.isNodeMaterial = true; if (p) this.setValues(p); } }
 // avatar.js's nameplate is a SpriteNodeMaterial (WebGPU only); the plain sprite material stands in
 class SpriteNodeMaterial extends THREE_RAW.SpriteMaterial { constructor(p) { super(p); this.isNodeMaterial = true; } }
-// groundecal.js's decal is a MeshBasicNodeMaterial (WebGPU only); its colorNode/opacityNode are plain properties here
+// ground-decal.js's decal is a MeshBasicNodeMaterial (WebGPU only); its colorNode/opacityNode are plain properties here
 class MeshBasicNodeMaterial extends THREE_RAW.MeshBasicMaterial { constructor(p) { super(p); this.isNodeMaterial = true; } }
 export const THREE = Object.freeze({ ...THREE_RAW, MeshPhysicalNodeMaterial, NodeMaterial, SpriteNodeMaterial, MeshBasicNodeMaterial });
 export const scene = { add() {}, remove() {} };
@@ -37,7 +37,7 @@ export const renderer = {
   renderObject(...a) { this.drew?.push(a); },   // a test sets `drew` to see what reaches it
   // the VR-alpha client's render.js wraps these at module scope (render census, curtain); inert here
   render() {}, compileAsync: async () => {}, setRenderTarget() {}, getRenderTarget: () => null,
-  // what drawing a lamp's shadow map asks (render/lampshadows.js); a test counts render()
+  // what drawing a lamp's shadow map asks (render/lamp-shadows.js); a test counts render()
   getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, getRenderObjectFunction: () => null, setRenderObjectFunction() {}, getMRT: () => null, setMRT() {}, _textures: { updateRenderTarget() {}, updateTexture() {} },
   setAnimationLoop() {}, getSize: () => ({ width: 1, height: 1 }), setSize() {},
   xr: { enabled: false, isPresenting: false, getCamera: () => null, addEventListener() {}, removeEventListener() {} },
@@ -54,7 +54,7 @@ export const angleDelta = (a, b) => {
 };
 // real URLSearchParams: lightrig reads CONFIG.params.get('slots') at module scope; empty query = every default
 export const CONFIG = { params: new URLSearchParams(globalThis.location?.search ?? ''), name: 'test' };   // as base.js reads it
-// warmqueue.js needs the shader-node namespace and the sun (a MISSING export is a SyntaxError at import); a real
+// warm-queue.js needs the shader-node namespace and the sun (a MISSING export is a SyntaxError at import); a real
 // DirectionalLight, since lightrig configures its shadow fields at module scope
 export const sun = (() => {
   const l = new THREE_RAW.DirectionalLight(0xffffff, 1);

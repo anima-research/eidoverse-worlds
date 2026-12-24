@@ -5,7 +5,7 @@
 // Mutations that must turn a named check red:
 //   bodies.js: `const onMe = n === cur && !!getMe() && !getMe()?.isCapsule;` → `n === cur`
 //   bodies.js: drop the `!getMe()?.isCapsule` clause
-//   mybody.js: restore the unconditional same-path early return in wireAvatarSwitch (red in test/client/wiring-check.ts)
+//   my-body.js: restore the unconditional same-path early return in wireAvatarSwitch (red in test/client/wiring-check.ts)
 //   bodies.js: flushBodyPrefs drops the captured name (`setMyBodyPref(p.patch)`)
 import { plugin } from 'bun';
 import { stubResolve, stubModule } from '../harness/stub.ts';

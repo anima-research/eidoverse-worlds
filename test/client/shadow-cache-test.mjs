@@ -328,7 +328,7 @@ if (CASE) {
     globalThis.__renderWorld = () => { world.updateMatrixWorld(true); scene.onBeforeRender(renderer, scene, camera, null); };
     chair.position.z += 0.2; frames(2);
     chair.position.z -= 0.2;
-    const h0 = ho(A); captureFrame();   // no rig update between (the snap path: net_capture.js, outside the frame loop)
+    const h0 = ho(A); captureFrame();   // no rig update between (the snap path: net-capture.js, outside the frame loop)
     check('SN1 a capture right after a caster moves asks its lamp\'s map to redraw for that render', ho(A) - h0 === 1, { handoffs: ho(A) - h0, c: cache(A) });
     frames(3); }
 

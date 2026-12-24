@@ -1,4 +1,4 @@
-// clusterbin — which lamps reach which part of the view (the arithmetic of render/clusterlights.js; no imports, so a
+// clusterbin — which lamps reach which part of the view (the arithmetic of render/cluster-lights.js; no imports, so a
 // test runs it without a renderer). The view is cut into a grid of cells: nx × ny across the picture, nz slices in depth
 // that grow with distance (each slice `ratio` times as deep as the one before, as Godot's and three's cluster builders
 // slice). Each cell lists the lamps whose reach touches it, best first, at most `per`: a pixel then pays only for the

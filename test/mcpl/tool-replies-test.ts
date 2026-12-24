@@ -260,7 +260,7 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
   const all = Array.from({ length: 70 }, (_, i) => ({ seq: (i + 1) * 1000, ts: i, actor: "Bea", verb: "say", args: { text: `line ${i + 1}` } }));
   ag.lastSeq = 70000;
-  // the server's paging (worldlog.ts readHistory): the newest `limit` after `after`, before `before`, hasMore when older remain
+  // the server's paging (world-log.ts readHistory): the newest `limit` after `after`, before `before`, hasMore when older remain
   ag.history = async ({ after = -Infinity, before = Infinity, limit = 50 }: any) => { const m = all.filter((e) => e.seq > after && e.seq < before);
     const page = m.slice(-limit); return { entries: page, oldestSeq: page[0]?.seq ?? null, hasMore: m.length > page.length }; };
   const ctx = ctxOf(ag); const one = textOf(await handleTool(ctx, "catch_up", {})), two = textOf(await handleTool(ctx, "catch_up", {}));
@@ -539,7 +539,7 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
 { const { TOOLS } = await import("../../mcpl/tools.ts"); const { BLAST } = await import("../../shared/protocol/phys-const.js");
   const force = (TOOLS.find((t) => t.name === "act")?.description ?? "").match(/force \{at[^|]*/)?.[0] ?? "";
   ok(!/each body in radius/.test(force) && force.includes(`${BLAST.min} m/s`) && force.includes(`nearest ${BLAST.things}`), "G5-017 act's force text names the push floor and the loose-thing cap", force);
-  // ...and the other gates bodyverbs.js force applies: the world's body range from the caster, a world that runs physics,
+  // ...and the other gates body-verbs.js force applies: the world's body range from the caster, a world that runs physics,
   // and punt's own gates on each of the nearest things, none further off taking a refused one's place (bot #392 4)
   const { bodyRangeWords } = await import("../../shared/protocol/phys-const.js");
   ok(force.includes(bodyRangeWords()) && /runs physics/.test(force) && /punt's own gates/.test(force) && /none further off/.test(force),

@@ -146,7 +146,7 @@ const RAW = [
 // (.has / .get / .includes / [ ]), .keyCode / .which, a .key compared with a letter, an arrow or Space, a Digit regex
 // and reading a gamepad (getGamepads, .buttons[…]) are physical input. A site that reads its own keys on purpose (the
 // editor's tools, a text box's ↑↓, a dropdown's arrows, the headset's own buttons; Unity's scene view and Godot's editor
-// keep theirs outside the game's input map too) says so on the line where the read starts: `// keys: <keyhints.js id>`
+// keep theirs outside the game's input map too) says so on the line where the read starts: `// keys: <key-hints.js id>`
 // or `// keys: none — <why>`, the convention edit-chrome-test already lints.
 // (a line that builds a KeyboardEvent is a sender, not a reader: the VR keyboard types Enter)
 const CODE_ONLY = String.raw`(?:Key[A-Z]|Digit\d|Numpad\w+|Space|Slash|Backslash|Comma|Period|Minus|Equal|Backquote|Quote|Semicolon|(?:Shift|Control|Alt|Meta)(?:Left|Right)|Bracket(?:Left|Right))`;

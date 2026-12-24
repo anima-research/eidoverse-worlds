@@ -3,7 +3,7 @@
 // The real handlers.js and registry.js, with the door (edit/writes.js send), the replica and the person lookup stood in.
 // Mutation (must go red): in handlers.js /grant build the non-forever value as {role, can, until} alone again (I6), or
 // drop the `!role && !cur` refusal (I42).
-import '../fixtures/reach-frame-fixture.ts';   // stands in for the renderer cone handlers.js reaches (avatar.js, reachnet.js)
+import '../fixtures/reach-frame-fixture.ts';   // stands in for the renderer cone handlers.js reaches (avatar.js, reach-net.js)
 import { mock } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 const noop = () => {};

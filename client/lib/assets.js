@@ -452,7 +452,7 @@ export async function loadGLB(libPath, { tier = 'full' } = {}) {
   const obj = skeletonClone(proto);
   keepWhenDropped(obj, glbKey);
   registerFoliage(obj);
-  // all three compile paths go through the warm conductor (warmqueue.js): a bare compileAsync starves rAF
+  // all three compile paths go through the warm conductor (warm-queue.js): a bare compileAsync starves rAF
   if (compiledLibs.has(glbKey)) {
     await warm(`compile ${short}`, () => renderer.compileAsync(obj, camera, scene).catch(() => {}));
     return obj;

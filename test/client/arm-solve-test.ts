@@ -1,4 +1,4 @@
-// armsolve-test — the swivel arm solver (xrbody.js solveArm/relaxArm, Basis's BasisArmSolveCore port) on a
+// armsolve-test — the swivel arm solver (xr-body.js solveArm/relaxArm, Basis's BasisArmSolveCore port) on a
 // synthetic humanoid. What this proves, node-side, before a headset does: the hand lands on the grip (soft
 // reach at the end, never a pop); the elbow angle is CONTINUOUS across a wide sweep (no flip — the old pole
 // solver flipped at its singularity); the elbow stays outside the torso capsule when the hand crosses the

@@ -1,4 +1,4 @@
-// vrmic_policy — WHEN to ask for the microphone around VR, as pure functions. vrmic.js owns the effects (the 2D step,
+// vrmic_policy — WHEN to ask for the microphone around VR, as pure functions. vr-mic.js owns the effects (the 2D step,
 // getUserMedia, the in-headset message); this file owns the decisions, so a suite can drive every state × choice
 // without a browser (test/client/vr-mic-exec-test.mjs).
 //
@@ -10,7 +10,7 @@
 //               'granted' | 'denied' | 'prompt' | 'unknown' (no Permissions API / no 'microphone' name / it threw)
 //   remembered  what this browser chose at the 2D step before: null (never asked) | 'allow' | 'later'
 //   pending     VR could not get an answer and promised "you'll be asked when you leave VR" (the in-VR fallback)
-//   micOn       the desktop mic is live now (micstate.js): the browser has already said yes, whatever the query read
+//   micOn       the desktop mic is live now (mic-state.js): the browser has already said yes, whatever the query read
 
 export const MIC_CHOICE_KEY = 'ew-vr-mic-choice';
 export const MIC_PENDING_KEY = 'ew-vr-mic-pending';

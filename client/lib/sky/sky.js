@@ -1,4 +1,4 @@
-// Engine sky controller — deliberate built-in default (three.js SkyMesh, or skycolor.js's dome when the world picks its
+// Engine sky controller — deliberate built-in default (three.js SkyMesh, or sky-color.js's dome when the world picks its
 // own sky colour) with optional lazy-loaded cinematic -extras (/library/eidoverse/sky_worlds.js, sky_system.js,
 // weather_system.js, ringworld.js, ...). When -extras are not installed (404), the engine stays on SkyMesh cleanly
 // without treating their absence as a GPU fault.
@@ -105,7 +105,7 @@ function takeEngineHemi(ambient = 1) {
 const fogOwn = new THREE.Color(REST.haze), fogSet = new THREE.Color();   // the sky's own fog colour (what a sky or the rest last wrote), and what this file last wrote over it
 function applyWorldEnvironment() {
   const e = env(), share = skyShare();
-  if (restDark()) { sun.intensity = 0; restDarkened = true; } else if (restDarkened) { restDarkened = false; if (impl === null) { sun.color.setHex(REST.sun[0]); sun.intensity = REST.sun[1]; sun.position.set(...REST.sunAt); } }   // whole: a world's own sun may hold it now, and hands back what it finds (render/worldlook.js)
+  if (restDark()) { sun.intensity = 0; restDarkened = true; } else if (restDarkened) { restDarkened = false; if (impl === null) { sun.color.setHex(REST.sun[0]); sun.intensity = REST.sun[1]; sun.position.set(...REST.sunAt); } }   // whole: a world's own sun may hold it now, and hands back what it finds (render/active-sun.js)
   if (scene.fog) {
     scene.fog.density = e.fogDensity ?? REST.fog;
     if (!scene.fog.color.equals(fogSet)) fogOwn.copy(scene.fog.color);   // written since by a sky: its own, kept for when the world's colour is taken away
@@ -114,7 +114,7 @@ function applyWorldEnvironment() {
     setFogLayer(e.fogHeight ?? 0, e.fogHeightDensity ?? 0);
   }
   // × the viewer's brightness trim (settings view.brightness, stops: theirs, never the world's). Auto exposure, when drawn,
-  // multiplies this on the GPU (render/autoexposure.js); with it off or skipped, this is the exposure
+  // multiplies this on the GPU (render/auto-exposure.js); with it off or skipped, this is the exposure
   renderer.toneMappingExposure = skyOwn.exposure * (e.tonemapExposure ?? 1) * 2 ** (settings.effective('view.brightness') ?? 0);
   setTonemap(renderer, e.tonemapMode);   // and its curve (render/tonemap.js): set together, so they change together
   setAdjustments(e);   // and its colour adjustments, after that curve (render/adjust.js)
@@ -322,7 +322,7 @@ export async function setCloudQuality(level, { chosen = true, capFlip = false } 
 // the library's sky_system.js assigns globalThis.makeSkySystem and sky_worlds.js calls it in the same breath, so
 // intercepting the assignment is the only seam (the library's files stay untouched)
 let _realMakeSkySystem = null;
-let dressed = null;   // the library sky standing was built to draw the world's own colour (skycolor.js): what to call each frame, or null
+let dressed = null;   // the library sky standing was built to draw the world's own colour (sky-color.js): what to call each frame, or null
 Object.defineProperty(globalThis, 'makeSkySystem', {
   configurable: true,
   get() {
@@ -537,7 +537,7 @@ let skyOwned = [];
 let autoSystemsOwned = [];
 let buildAdds = null;   // the roots the build in flight has added through skyScene; null when none is recording
 // One proxy for the life of the page: the library keys its one-weather-per-scene registry on the scene it is handed,
-// and the light rig's weather seam (lightrig.js proxyFor) wraps this one in turn, so its adds arrive here too.
+// and the light rig's weather seam (light-rig.js proxyFor) wraps this one in turn, so its adds arrive here too.
 const skyScene = new Proxy(scene, {
   get(t, prop) {
     if (prop === 'add') return (...objs) => { if (buildAdds) for (const o of objs) buildAdds.add(o); t.add(...objs); return skyScene; };
@@ -674,7 +674,7 @@ async function finishSky(api) {
   if (!BAKED_TIERS[cloudQuality] && capPrebuiltFor !== api) prebuildCapBakeWhenHeadset(api);
 }
 
-/** No bake is coming, so what stands in for this sky is what its metal reflects, dimmed underfoot as it is drawn (sky_interim.js). */
+/** No bake is coming, so what stands in for this sky is what its metal reflects, dimmed underfoot as it is drawn (sky-interim.js). */
 function reflectStandIn() {
   const own = skyColorOn() && skyInner?.state?.palette, top = own ? own.zen : skyInner?.uniforms?.zenith?.value?.toArray?.(), horizon = own ? own.hor : skyInner?.uniforms?.horizon?.value?.toArray?.();
   if (top && horizon) reflectSky('stand-in', `refused ${skyColorKey()}`, standInReflected(top, horizon), { below: horizon.map((v) => v * 0.55) });
@@ -760,7 +760,7 @@ export const skyBusy = () => busyShown;
 export const skyForProbe = () => ({ api: skyApi, sys: skyInner });
 // The engine keeps one bake graph (sys._envBake) and disposes it whenever a bake with another key arrives, evicting
 // the giant bake program on every switch. three frees a program only when unused, so evicted graphs are kept (dispose
-// deferred, one per key) and a rebuild is a program-cache hit; all go at teardown. One bake at a time: sky_bakelock.js.
+// deferred, one per key) and a rebuild is a program-cache hit; all go at teardown. One bake at a time: sky-bake-lock.js.
 const serializeBakes = (sys) => serializeBakesWith(sys, { log: (l) => tee(l), report });
 function retainBakeGraphs(sys) {
   if (!sys || Object.getOwnPropertyDescriptor(sys, '_envBake')?.get) return;
@@ -1178,7 +1178,7 @@ function applyLive(a) {
 }
 
 // Where the plain skies (SkyMesh, the coloured one) put their sun: at the light the sky follows (light.skyMode light-and-sky or
-// sky-only: render/worldlook.js says where it points), else where the clock has it. A followed sun's height sets the
+// sky-only: render/active-sun.js says where it points), else where the clock has it. A followed sun's height sets the
 // sky's own day as the clock's would (low is warm), by the clock curve read backwards; hours still run the weather.
 let followDir = null, followDirty = false, lastFollowTick = 0;
 bus.on?.('sky-follow', ({ toward }) => { followDir = toward ? new THREE.Vector3(toward[0], toward[1], toward[2]).normalize() : null; followDirty = true; });
@@ -1188,7 +1188,7 @@ function sunPlace(hours, azimuth) {
   const day = Math.max(0, Math.sin(((hours - 6) / 12) * Math.PI)), elev = -8 + 68 * day, theta = azimuth ?? Math.PI;
   return { day, elev, theta, sunPos: new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), theta) };
 }
-/** The built-in sky in the world's own colour (skycolor.js), in SkyMesh's place: the same sun on the same clock. */
+/** The built-in sky in the world's own colour (sky-color.js), in SkyMesh's place: the same sun on the same clock. */
 function renderColorSky(a) {
   const prevImpl = impl; impl = 'skymesh';
   const { day, elev, theta, sunPos } = sunPlace(nowHours(), a.azimuth), bright = skyBrightness(elev), warmth = Math.pow(1 - day, 1.5);
@@ -1295,7 +1295,7 @@ function applyTuning(a, day, warmth = Math.pow(1 - day, 1.5), sunPos = null, sky
 let lastClockTick = 0;
 let updateFailures = 0;
 // the eye's world position: in XR the camera is a child of the rig, so camera.position is only the head's offset in it
-// (the baked dome reads it the same way, sky_baked.js updateBakedDome)
+// (the baked dome reads it the same way, sky-baked.js updateBakedDome)
 const _skyEye = new THREE.Vector3();
 export function updateSky(nowMs, t) {
   if (skyMesh) skyMesh.position.copy(camera.getWorldPosition(_skyEye));   // the sky rides the eye, so walking never reaches its edge

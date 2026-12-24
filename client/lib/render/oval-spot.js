@@ -9,7 +9,7 @@
 // Only a light that stands alone, by its own scale. On a thing with a model or a mesh the scale is the body's, and what a light
 // hangs under stretches that thing, not the beam: a streetlight made taller keeps its round pool of light.
 //
-// It is in the lit programs from the first oval spot (lightfeatures.js 'oval'). Beside one, a round spot still takes three's own
+// It is in the lit programs from the first oval spot (light-features.js 'oval'). Beside one, a round spot still takes three's own
 // cosine, not a recomputed one.
 import { THREE } from '../core.js';
 import { If, float, positionWorld, renderGroup, uniform, vec3, vec4 } from 'three/tsl';
@@ -34,7 +34,7 @@ export function aimOval(light, oval, q) {
 }
 /** The cosine the round cone's test is given: off the beam's axis, with x and y already divided by the oval's shares. */
 const cosine = (p) => p.z.div(p.length().max(1e-6));
-/** The same for a lamp of the grid (clusterlights.js): `X`, `Y` the lamp's right and up, `axis` toward it, `share` the oval, `off` lamp → here. */
+/** The same for a lamp of the grid (cluster-lights.js): `X`, `Y` the lamp's right and up, `axis` toward it, `share` the oval, `off` lamp → here. */
 export const loopOval = (X, Y, axis, share, off) => cosine(vec3(off.dot(X).div(share.x), off.dot(Y).div(share.y), off.dot(axis).negate()));
 
 // three's SpotLightNode asks here for its cone. The world's scene and its twins by feature; a room copied for a bake or a

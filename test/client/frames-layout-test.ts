@@ -4,7 +4,7 @@
 //
 // frames-resize-test covers the resize drag's finish path. This suite covers what the rest of windows.js
 // promises: a frame can never leave the viewport (8 px margins on drag and resize; a south resize stops 4 px up), the edge/corner
-// hit-tester tells edges from corners and reaches 6px outside a frame (resizeZoneAt is ui-menu.js's arrange-exit
+// hit-tester tells edges from corners and reaches 6px outside a frame (resizeZoneAt is main-menu.js's arrange-exit
 // guard), a frame resting on an edge rides that edge through a window resize, z-indexes stay inside the
 // [10..25] band under the dock, a LAYOUT_VERSION bump purges every stale ew-frame-* save ONCE, and Tab
 // closes/restores the open set only when nothing else owns the key (a focused field, a pop, claimEscape); Esc never does.
@@ -307,7 +307,7 @@ console.log("FRAMES — reset obeys the viewport rule");
 console.log("FRAMES — a hand-placed frame is never re-anchored");
 {
   // An x:'center' anchor must stop re-resolving once the frame is hand-placed (the `moved` latch): the
-  // action bar, the one x:'center' frame, calls _fit() 180ms after each repaint settles (actionbar.js
+  // action bar, the one x:'center' frame, calls _fit() 180ms after each repaint settles (action-bar.js
   // snapTo), which would undo the placement every time.
   const vw0 = innerWidth, vh0 = innerHeight;
   (window as any).innerWidth = 1000; (window as any).innerHeight = 700;
@@ -457,7 +457,7 @@ check("…and says that too (the hint stops)", quiet.join() === "closed,restored
   pop.remove();
 }
 {
-  // a status chip's popover (statuschips.js #stpop) claims the key while shown — its own handler folds it on Esc — and not while hidden
+  // a status chip's popover (status-chips.js #stpop) claims the key while shown — its own handler folds it on Esc — and not while hidden
   const sp = document.createElement("div"); sp.id = "stpop"; sp.hidden = true;
   document.body.appendChild(sp);
   check("a HIDDEN status-chip popover does not claim the key", escapeIsClaimed() === null, String(escapeIsClaimed()));
@@ -617,7 +617,7 @@ console.log("FRAMES — a shrink is not a decision: grow the window back and eve
     [stored.x, stored.y, stored.w, stored.h].join(",") === before[2], JSON.stringify(stored));
   (window as any).innerHeight = 700; window.dispatchEvent(new Event("resize"));
 
-  // A RIDER owns its frame's size (actionbar.js snapTo writes _state.w/h, then _fit).
+  // A RIDER owns its frame's size (action-bar.js snapTo writes _state.w/h, then _fit).
   // What it writes is the frame's size from then on, so a window resize must keep it
   // rather than re-projecting the size the frame had before the self-sizer spoke.
   const sizer: any = measurable(makeFrame("rt-sizer", { title: "sizer", x: 40, y: 400, w: 352, h: 32 })); sizer.show();

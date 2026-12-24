@@ -25,7 +25,7 @@ class Obj3 {
 }
 export let rayHits = [];
 export const setRayHits = (h) => { rayHits = h; };
-// EVERY class build.js and socketedit.js construct at import (socketedit adds its
+// EVERY class build.js and socket-edit.js construct at import (socketedit adds its
 // own Vector3 and two Matrix4s): each has to be constructible or nothing loads.
 export const THREE = {
   Vector3: V3,
@@ -71,7 +71,7 @@ export const shapeLightGizmo = (m, L) => { m.material?.color?.set?.(L.color); };
 export const dropLightGizmo = (m) => { m.parent?.remove(m); };
 export const makeLightGizmo = () => new THREE.Object3D();
 
-// world.js also exports findPart, which socketedit.js imports: build.js pulls in
+// world.js also exports findPart, which socket-edit.js imports: build.js pulls in
 // socketedit, so that module has to be remapped too or the REAL socketedit loads
 // and demands a symbol this stub never had.
 export const findPart = () => null;
@@ -114,7 +114,7 @@ export const sceneSelected = () => null;   // build.js: Del/X/F act on the inspe
 export const sceneDeselect = () => {};   // build.js: Esc / Edit ▸ deselect clear it
 export const claimEscape = () => {};
 
-// socketedit.js — build.js imports ten symbols from it
+// socket-edit.js — build.js imports ten symbols from it
 export const refreshSocketGizmos = () => {};
 export const resetSockets = () => {};
 export const armSocketPlacement = () => {};
@@ -126,7 +126,7 @@ export const socketMouseDown = () => false;
 export const socketKeyDown = () => false;
 export const updateSocketDrag = () => {};
 
-// ---- xrask.js (edit/writes.js): a headset is never presenting
+// ---- xr-ask.js (edit/writes.js): a headset is never presenting
 export const xrActive = () => false;
 export const chooseXR = async () => null;
 // ---- realize/structure.js (structure_ui): the cutaway switch, inert

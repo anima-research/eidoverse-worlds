@@ -1,11 +1,11 @@
 // voicesfu + voicesfubridge, executed: when the voice media path dies the bridge asks for a fresh credential and
-// reconnects, at most three times (2 s, 8 s, 20 s apart), and a live media path resets the count. voicesfu.js reports the
-// path's state from ICE (failed, or stalled in checking for 8 s, is dead; connected is live); voicesfubridge.js acts on it.
+// reconnects, at most three times (2 s, 8 s, 20 s apart), and a live media path resets the count. voice-sfu.js reports the
+// path's state from ICE (failed, or stalled in checking for 8 s, is dead; connected is live); voice-sfu-bridge.js acts on it.
 //
 // Stubbed: the browser boundary (RTCPeerConnection, a WebAudio context), net.js (the credential ask, voice consent, the
-// relay's send), and the chat, audio-unlock, remotes and controller modules as no-ops. voicesfu.js, voicesfubridge.js,
-// micstate.js, micgate.js, voiceconsent.js and voicesource.js are the shipped modules. The timers of 2 s and longer that
-// voicesfu.js and voicesfubridge.js set (the recovery waits, the 8 s stall) are held by the test and fired by hand, so a row
+// relay's send), and the chat, audio-unlock, remotes and controller modules as no-ops. voice-sfu.js, voice-sfu-bridge.js,
+// mic-state.js, mic-gate.js, voice-consent.js and voice-source.js are the shipped modules. The timers of 2 s and longer that
+// voice-sfu.js and voice-sfu-bridge.js set (the recovery waits, the 8 s stall) are held by the test and fired by hand, so a row
 // reads the schedule without waiting it out.
 //
 // Run: bun test/client/voice-sfu-recovery-test.mjs

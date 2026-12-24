@@ -59,7 +59,7 @@ export const headsetSeenRecently = () => {
 // adapter was requested xrCompatible, read off renderer.xr.enabled at init(), so the flag sets it BEFORE init below.
 // The backend is a CONSTRUCTION choice: an XR boot rides WebGPU-XR when the browser exposes XRGPUBinding (and WebGL
 // is not asked for: ?webgl=1 or the preference), and takes WebGL otherwise (on WebGPU without it the xrCompatible request can hang, and three does not fall back on its own).
-// The decision is a pure function, decideBackend in backend_choice.js, tested headless (test/client/render-boot-test.ts).
+// The decision is a pure function, decideBackend in backend-choice.js, tested headless (test/client/render-boot-test.ts).
 // ?xr is value-parsed: `?xr=1` boots XR, `?xr=0` and absence do not.
 export const WEBGPU_XR = 'XRGPUBinding' in globalThis;
 export const WEBGPU_POSSIBLE = typeof navigator !== 'undefined' && !!navigator.gpu;
@@ -115,7 +115,7 @@ renderer.setSize(innerWidth, innerHeight);
 globalThis.__xrShadowPatched = patchShadowNodeForXR(THREE.ShadowNode?.prototype);
 export const BASE_PIXEL_RATIO = Math.min(devicePixelRatio, CONFIG.spectate ? 1.5 : 2);
 renderer.setPixelRatio(BASE_PIXEL_RATIO);
-// #32 split vision: while presenting, the pixel ratio belongs to the XR layer — xrpixelratio.js says why.
+// #32 split vision: while presenting, the pixel ratio belongs to the XR layer — xr-pixel-ratio.js says why.
 export const xrPixelRatio = guardPixelRatioInXR(renderer);
 globalThis.__xrPixelRatioGuarded = !!xrPixelRatio;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -137,7 +137,7 @@ await renderer.init();
 if (AUTO_TIER) settings.foundDevice(classifyDevice(gatherDeviceInputs(renderer)));
 if (globalThis.__xrCtx) { const a = _xrGl?.getContextAttributes(); Object.assign(globalThis.__xrCtx, { used: !!_xrGl && renderer.backend?.gl === _xrGl, antialias: a?.antialias ?? null, threeWanted: renderer.currentSamples > 0 }); }
 globalThis.__xrPassSplit = separateXRPass(renderer);
-// An emulator's null eye framebuffer is the default framebuffer, not a WeakMap key (xr_nullfb.js). Installs only for a session whose layer has one — never on hardware.
+// An emulator's null eye framebuffer is the default framebuffer, not a WeakMap key (xr-null-fb.js). Installs only for a session whose layer has one — never on hardware.
 globalThis.__xrNullFb = tolerateNullXRFramebuffer(renderer);
 globalThis.__syncGate = installSyncGate(renderer, { tee: (l, now) => (now ? teeNow(l) : tee(l)), ...syncGateParams(CONFIG.params) });
 globalThis.__gpuLost = installGpuLostRecovery({ canvas, renderer, tee, onStop: (why, rule) => bus.emit('gpu-lost-stop', { why, rule }),
@@ -145,7 +145,7 @@ globalThis.__gpuLost = installGpuLostRecovery({ canvas, renderer, tee, onStop: (
 globalThis.__ewEngineUp = true;
 
 export const scene = new THREE.Scene();
-export { REST };   // the scene at rest (render/rest.js)
+export { REST };   // the scene at rest (render/scene-defaults.js)
 scene.background = new THREE.Color(REST.dark);
 scene.fog = new THREE.FogExp2(REST.haze, REST.fog);
 scene.fogNode = airFogNode(scene.fog);   // from the first frame: a fog node that comes later rebuilds every program
@@ -180,7 +180,7 @@ export function restScene() {
 // The default ground: what a world with no terrain stands on (the floor a body meets there is the authority's; this is
 // its picture). A plain dark floor (as dark as main's construct was in October: a desaturated blue-grey ink, so the seafoam HUD stands out without clashing; its lines a soft step lighter) with faint metre tiles and the two lines through the origin, so a walk across an empty world reads
 // as movement and has a middle. It is
-// content, drawn for everyone; the builder's grid is an overlay of its own (edit/editgrid.js), in build mode only.
+// content, drawn for everyone; the builder's grid is an overlay of its own (edit/edit-grid.js), in build mode only.
 // It has no edge and no horizon line: it is a disc that travels with the eye (its tiles stay where they are, read from
 // the world position), solid out to `solid` metres and then thinning to nothing by `end`, so what lies beyond it is
 // whatever stands behind: the scene's dark in the construct, the sky's own lower half under a sky. Its own haze (groundHaze) has taken nearly all of it before it thins.
@@ -198,14 +198,14 @@ const groundColor = () => {
 // a floor laid on the ground fades exactly as the ground does.
 const groundHaze = () => {
   const d = TSL.positionView.z.negate().mul(TSL.reference('density', 'float', scene.fog));   // view depth, as three's FogExp2 (nodes/fog/Fog.js getViewZNode)
-  const gone = withFogLayer(TSL.float(1).sub(TSL.exp(d.mul(d).negate())));   // and the world's fog layer (render/airfog.js)
+  const gone = withFogLayer(TSL.float(1).sub(TSL.exp(d.mul(d).negate())));   // and the world's fog layer (render/air-fog.js)
   return TSL.vec4(TSL.mix(TSL.output.rgb, TSL.reference('color', 'color', scene.fog), gone), TSL.output.a);
 };
 // It yields: pushed back in depth, so a floor laid flush on it (same height, another mesh) covers it cleanly. Two
 // coplanar meshes otherwise fight for every pixel.
 const groundMaterial = (more) => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, fog: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8, ...more });
   m.positionNode = groundFollow(); m.colorNode = groundColor(); m.outputNode = groundHaze(); return m; };
-/** While a world has water its optics are a fog node on the scene (realize/watervolumes.js), which a material that
+/** While a world has water its optics are a fog node on the scene (realize/water-volumes.js), which a material that
  *  fogs itself never meets. So the water hands its fog here as a wrapper round the air's, and the ground wears it over
  *  its own haze; `null` takes it off. Each change rebuilds the two ground programs, as the water's own install does. */
 export function groundUnderFog(wrap) { for (const m of [ground.material, groundRim.material]) { m.outputNode = wrap ? wrap(groundHaze()) : groundHaze(); m.needsUpdate = true; } }
@@ -217,7 +217,7 @@ groundRim.renderOrder = -10; groundRim.raycast = () => {};
 ground.add(groundRim);
 // they travel in the vertex shader, so their bounds say nothing (and XR per-eye culling misjudges huge planes): never culled
 for (const m of [ground, groundRim]) { m.receiveShadow = true; m.frustumCulled = false; }
-ground.userData.flatGround = true;   // what it draws: the plane y = its height, everywhere (groundecal.js reads it)
+ground.userData.flatGround = true;   // what it draws: the plane y = its height, everywhere (ground-decal.js reads it)
 // The plain ground: what stood here before the tiled one (a blue-grey disc under a 2 m grid and two lines through the
 // origin). A world made then, with a sky and no terrain, keeps it (realize/environment.js plainGroundOf). It hangs under
 // the tiled ground, so the ground's height and visibility are its own.

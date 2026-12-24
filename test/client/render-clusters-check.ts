@@ -1,11 +1,11 @@
 // gate: lane=browser timeout=480 os=linux
 // render-clusters-check — the lamps past the light pool, drawn by the real client in headless Chromium (WebGL 2):
 //   CL  a lamp lights a wall the same from the cluster grid as from a pool slot (a point lamp, a spot)
-//       and an oval spot (ovalspot.js) with a picture on it (light.projector), turned about its beam
+//       and an oval spot (oval-spot.js) with a picture on it (light.projector), turned about its beam
 //   SA  no program samples more textures than a 16-unit device has: a fully mapped PBR mesh, terrain, water and grass,
 //       each lit by the sun's shadow, ten shadowed lamps (more than ultra has whole layers for), the grid and the world's ambient occlusion.
 //       bounce light's unit is not in it. The table it prints is the count per kind; whoever adds one too many sees SA1
-//       fail here and not a black material on a Quest (lightrig.js counts them, above its light pools)
+//       fail here and not a black material on a Quest (light-rig.js counts them, above its light pools)
 //   bun test/client/render-clusters-check.ts   (SHOT_DIR=<dir> keeps the frames)
 import fs from "node:fs";
 import { PNG } from "pngjs";

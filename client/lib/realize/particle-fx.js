@@ -15,7 +15,7 @@ const _st = [0, 1], _ra = [1, 0, 0], _ua = [0, 1, 0], _cr = [1, 0, 0], _cu = [0,
  * of particles this viewer has born: sim.ratio), colliders (default the world's) and
  * onCollision (makeSim's, for em.collision), far (m from the camera past which it isn't stepped or drawn; null: always, a world-wide pool)}.
  * Returns {mesh, sim, update(nowMs), setEmitting(on), retune(em), dispose()}; update is what the frame loop calls, and retune
- * takes the same emitter with other numbers (particlesim.js retunable) without a new material: nothing is compiled.
+ * takes the same emitter with other numbers (particle-sim.js retunable) without a new material: nothing is compiled.
  */
 export function buildEmitter(em, { map = null, seed = 0, name = 'particles', budget = () => 1, colliders = WORLD_COLLIDERS, onCollision = null, far = FAR } = {}) {
   const { Fn, vec2, vec3, vec4, float, attribute, uniform, uv, texture, positionLocal, clamp, max, smoothstep, sin, cos, floor, mod } = TSL;

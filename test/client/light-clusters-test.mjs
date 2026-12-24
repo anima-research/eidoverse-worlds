@@ -1,4 +1,4 @@
-// THE LAMPS PAST THE POOL (client/lib/render/cluster-bin.js, clusterlights.js, lightrig.js writeClusters).
+// THE LAMPS PAST THE POOL (client/lib/render/cluster-bin.js, cluster-lights.js, light-rig.js writeClusters).
 //
 // A lamp the pool had no slot for lit nothing (missing-features A6). It is now listed in a grid of the view's cells and lit
 // where it reaches. Headless: the grid's arithmetic, and which lamps the rig sends to it. That a pixel is then the same

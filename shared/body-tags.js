@@ -1,7 +1,7 @@
 // bodytags — Non-Humanoid Resident-Body Tag Contract (#14, docs/design/NON-HUMANOID-BODY-CONTRACT.md).
 //
 // Pure, engine-neutral parser shared by browser (`client/lib/assets.js`, `avatar.js`), server (`upload.ts`,
-// `vrmheight.ts`), and headless MCPL (`rigbones.ts`, `physics.ts`, `body-state.ts`).
+// `vrm-height.ts`), and headless MCPL (`rig-bones.ts`, `physics.ts`, `body-state.ts`).
 //
 // Core principles:
 //  1. No privileged body categories (`isHumanoid`, `quadruped`, `avian`, etc.) — only tags.

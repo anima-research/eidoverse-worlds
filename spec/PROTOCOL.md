@@ -576,7 +576,7 @@ lives in whatever reads it — a renderer, the authority's checks, a script.
   its path (`structure`'s `levels[].apertures[][3]`: door, window, arch; wall
   axes 0..3; tile halves A, B). `nestedEnums` and `reservedKinds` are pinned: a `nestedEnums` member
   removed is a break like an enum's; `reservedKinds` is recorded (a change shows in the pin's diff) and the
-  reserved field names with it (`reservedFields`), but `reservedShape` is not in the pin yet (componentspec.js pinOf), and none is yet judged by the
+  reserved field names with it (`reservedFields`), but `reservedShape` is not in the pin yet (component-spec.js pinOf), and none is yet judged by the
   tripwire.
 - **Keyed names are instance or partition keys.** For instance keys
   (`script:`, `blueprints:`, `roles:`), an existing key may be changed or
@@ -809,7 +809,7 @@ copy that was updated and is published again keeps its parts' keys.
   and enters history only as a settlement or a launch (spec/PHYSICS.md §4). A
   disconnect settles at the last accepted state. (An `enter`/`leave`
   activation records *that* someone arrived or left, never who: the
-  authority strips the trigger and `event.by` from the request (scriptrun.js
+  authority strips the trigger and `event.by` from the request (script-run.js
   ANON_EVENTS). What a script itself writes about the arrival is the world's
   choice, visible in its scripts.)
 - **One mover.** A body has one mover (shared/mover.js) and the mover has
@@ -1359,7 +1359,7 @@ asked. Nothing is silently lost on either side.
 ### Perception and inspection
 
 Every kind of mind in a world follows one rule. Which component is which is marked on the registry itself
-(`componentspec.js`: `perceived`, and `sim` with the client line that reads it); `shared/protocol/perceive.js` holds the
+(`component-spec.js`: `perceived`, and `sim` with the client line that reads it); `shared/protocol/perceive.js` holds the
 one projection every reader goes through.
 
 - **Perception** is what a body in the room could notice. That is what is drawn and switched on, where it is and how big
@@ -1458,7 +1458,7 @@ Each activation that changes something is one `request` entry (actor `script:<en
 naming the source hash, sponsor, trigger, clock and seed) plus one
 all-or-nothing batch through the same `admit`. The request also names the
 engine it ran on (`engine`). An act is re-run under its api's counted limits
-(fuel, memory, stack, calls, ops, says, bodies, uses, ids: `scriptrules.js`
+(fuel, memory, stack, calls, ops, says, bodies, uses, ids: `script-rules.js`
 COUNTED_BY_API, never a reader's own defaults); a row never changes, and a new
 default is a new api's row. The act names no
 limits, and never a limit of time: wall time only guards the host's thread,

@@ -12,7 +12,7 @@
 //   no warm              → green (control)
 //   look-alike warm      → RED   (reproduces the bug)
 //   withXREyes warm      → green, and entry builds no scene pipeline, only the output quad (the warm still works)
-//   dual warm at load    → green (xrwarm.js path: a content warm on the desktop, then enter)
+//   dual warm at load    → green (xr-warm.js path: a content warm on the desktop, then enter)
 //
 // Run: bun test/client/xr-eye-binding-probe.mjs   (~30 s; run it under a memory guard)
 import { raw3Page, RAW3_IMPORTMAP, xrGLOrNa } from '../harness/probe-harness.mjs';

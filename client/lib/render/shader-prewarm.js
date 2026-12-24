@@ -65,7 +65,7 @@ async function compileInto(into, start, mine) {
   } finally { for (const f of undo) f(); }
 }
 /** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone
- *  (each one object or several), or its programs holding `features` (lightfeatures.js). `live()`: still wanted? */
+ *  (each one object or several), or its programs holding `features` (light-features.js). `live()`: still wanted? */
 export function warmTwin(change, live) {
   // one change at a time, each made ahead of the scene the last one left: two made side by side are each ready alone, and the
   // two together are programs nobody made (global illumination and an oval spotlight: 5 s in one frame). One that has
@@ -85,7 +85,7 @@ export function meshKey(o) {
 }
 async function makeAhead({ environmentNode = scene.environmentNode, light = null, without = null, features = null }, live) {
   const gone = new Set([].concat(without ?? [])), come = [].concat(light ?? []);
-  const twin = new THREE.Scene(); twin.userData.worldTwin = true; twin.userData.lightFeatures = features;   // lit as the world is (clusterlights.js)
+  const twin = new THREE.Scene(); twin.userData.worldTwin = true; twin.userData.lightFeatures = features;   // lit as the world is (cluster-lights.js)
   for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
   twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (!gone.has(o)) f(o); }); for (const l of come) f(l); };
   // looked over again until nothing new is there: a person or a model that finished loading meanwhile has shaders to make too
@@ -106,7 +106,7 @@ async function makeAhead({ environmentNode = scene.environmentNode, light = null
   }
   return seen.size;
 }
-/** Compile meshes that are not in the scene yet as they will draw in it (a mesh's lightmapped copy, render/gilightmap.js), one a
+/** Compile meshes that are not in the scene yet as they will draw in it (a mesh's lightmapped copy, render/gi-lightmap.js), one a
  *  turn of the warm queue, so putting them on costs no frame. `live()`: still wanted? */
 export async function warmMeshes(meshes, live) {
   const ways = await drawnInto();

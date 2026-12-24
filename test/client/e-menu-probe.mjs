@@ -8,7 +8,7 @@
 //   bun test/client/e-menu-probe.mjs [--shots <dir>]
 //
 // What must hold:
-//   the menu hangs beside the rail (ui-menu.js anchorBeside: the rail's right edge, its top), OVER the mic/headphones
+//   the menu hangs beside the rail (main-menu.js anchorBeside: the rail's right edge, its top), OVER the mic/headphones
 //     glyphs (on top of them); its top level reads Save world · Load world | Panels ▸ · Lite client | Unstuck ·
 //     Respawn | Log in · Help · Keys · About ▸;
 //   Panels ▸ opens on hover beside its row, inside the viewport; a voice glyph, the lantern, a window and the owner's
@@ -87,7 +87,7 @@ const press = async (pg, id) => {
   await pg.click(`#emenu-sub .mpin[data-pin="${id}"]`);
   return (await tryUntil(`the ${id} pin turns`, async () => { const s = await state(pg); return s.pins[id] !== was ? s : null; }, { ms: 3000 })) ?? (await state(pg));
 };
-// the mouse leaves the menu: ui-menu.js closes it AWAY_MS (450 ms) later, so the wait is on the menu going
+// the mouse leaves the menu: main-menu.js closes it AWAY_MS (450 ms) later, so the wait is on the menu going
 const away = async (pg) => { await pg.mouse.move(900, 420); return tryUntil('the menu goes on mouse-away', async () => !(await state(pg)).menu, { ms: 3000 }); };
 
 try {

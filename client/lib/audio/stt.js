@@ -24,11 +24,11 @@ let waitForSpeech = false, toldInChat = null;
 const keyAllows = () => !pttMode() || pttHeld() || draining;
 // the recognizer hears speech below the voice gate, which the room never does: a final result posts only if the room
 // heard you within HEARD_MS before it, since this session began (a final does not use that up: two quick phrases can
-// finalize together). micstate.js keeps when the room last heard you; a moderator's voice mute counts as heard
+// finalize together). mic-state.js keeps when the room last heard you; a moderator's voice mute counts as heard
 // (captions are says, which the moderator's chat mute governs).
 const HEARD_MS = 5000;
 let heardFrom = Infinity;
-// strictly after the session began: a look in the same millisecond as the reset is the old session's (micstate.js
+// strictly after the session began: a look in the same millisecond as the reset is the old session's (mic-state.js
 // _synthFrom has the same rule). The room hearing you right now always counts.
 const roomHeardLately = () => {
   if (roomHearsDespiteModerator()) return true;

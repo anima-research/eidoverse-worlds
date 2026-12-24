@@ -1,5 +1,5 @@
 // bun test/server/build-check-queue-test.ts — the build check's queue (server/
-// buildcheck-queue.ts) answers for the bytes it checked, and always gets its
+// build-check-queue.ts) answers for the bytes it checked, and always gets its
 // worker back:
 //   - a file replaced in place — same path, same size, its mtime put back —
 //     is checked again, not served the old file's report;

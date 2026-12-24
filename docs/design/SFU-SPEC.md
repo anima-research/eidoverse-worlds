@@ -105,7 +105,7 @@ N=12 → 11 outbound + 1 inbound per PC. Chosen over a single mixed track becaus
 
 **Consent = whether the pair's track is fed.** Fail-closed: a track exists but receives
 no RTP until consent flips. That maps exactly onto today's `UpdateSubscriptions` semantics
-and keeps `relaydecision.ts` unchanged.
+and keeps `relay-decision.ts` unchanged.
 
 ## The interface the transport must satisfy (so policy code doesn't move)
 

@@ -6,7 +6,7 @@
 //
 // R  render (was xr-render-errors-probe): every IWER session used to log `frame render TypeError: Invalid value used
 //    as weak map key at WebGLState.drawBuffers` ~0.5 s after entry. The emulator's XRWebGLLayer.framebuffer is null and
-//    three r186's WebGL backend keys a WeakMap on it (xr_nullfb.js); the throw landed between `xr.enabled = false;
+//    three r186's WebGL backend keys a WeakMap on it (xr-null-fb.js); the throw landed between `xr.enabled = false;
 //    autoClear = false` and their restore, so later frames drew the desktop camera, not the eyes. Checked over the
 //    session: no `frame …` report, XR and autoClear still on, XR-target draws >= app frames, and the fix installed only
 //    because this session's layer framebuffer is null (the unit half is the gated xr-nullfb).
@@ -20,7 +20,7 @@
 // P  press (was xr-panel-drag-probe): a trigger on EMPTY panel space is a press: drag it and the panel scrolls with the
 //    laser, release without dragging and it clicks; a checkbox clicks on release, and a drag started on it scrolls
 //    instead. Through domQuadsPress/Drag/Release, the path xr.js drives from the trigger.
-// E  glow (render/eyeglow.js): a PC headset's eyes get it, no blur tap leaves its own eye, and a panel stays as authored.
+// E  glow (render/vr-glow.js): a PC headset's eyes get it, no blur tap leaves its own eye, and a panel stays as authored.
 // X  resolution (was xr-res-probe): Settings › VR › resolution, stored as 70 before boot, is the factor three asks for and
 //    the session layer is created with; the row offers the four choices in order. One factor, one session (it is read
 //    once at entry); XR_RES_SCALES itself is xrpixelratio-test's row.
@@ -231,7 +231,7 @@ try {
       const cx = rc.left + rc.width / 2 - f.left, cy = rc.top + rc.height / 2 - f.top;
       let n4 = 0; const c4 = () => n4++; cb.c.addEventListener('click', c4, true);   // count activations, not parity (#470)
       const p4 = dq.domQuadsPress(rayAt(cb.qid, cx, cy));
-      out.early = cb.c.checked !== was || n4 > 0; out.pending = !!p4?.press;   // press, release and click are synchronous (domquad.js fire)
+      out.early = cb.c.checked !== was || n4 > 0; out.pending = !!p4?.press;   // press, release and click are synchronous (dom-quad.js fire)
       if (p4?.press) dq.domQuadsRelease(p4.press);
       out.flip = cb.c.checked !== was; out.clicks = n4; cb.c.removeEventListener('click', c4, true);
       if (out.flip) cb.c.click();
@@ -296,7 +296,7 @@ try {
   check('R6 state: the renderer is still presenting with XR on and autoClear restored', st.presenting && st.xrEnabled && st.autoClear, JSON.stringify({ presenting: st.presenting, xrEnabled: st.xrEnabled, autoClear: st.autoClear }));
   check('R7 eyes: at least as many XR-target draws as app frames in the session', st.appFrames > 0 && st.xrDraws >= st.appFrames, `${st.xrDraws} XR-target draws over ${st.appFrames} app frames (${st.frames} session callbacks)`);
 
-  // ── E: a world's glow in the eyes (render/eyeglow.js; ?xrglow=1 stands in for a PC's card and a held frame rate). Two
+  // ── E: a world's glow in the eyes (render/vr-glow.js; ?xrglow=1 stands in for a PC's card and a held frame rate). Two
   // white-hot balls: one the left eye alone sees (three's layer 1) hard against the seam between the eyes, one the right
   // eye alone sees (layer 2) far from it. The world is held and each frame read back in the task that drew it
   const e = await ev(async () => {

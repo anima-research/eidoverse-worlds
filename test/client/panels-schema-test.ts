@@ -136,7 +136,7 @@ console.log('PANELS — makeSchemaFrame holds a refresh while an input is focuse
   const inp = scroll.querySelector('input') as HTMLInputElement; inp.focus();
   set([{ t: 'text', k: 'a', label: 'a', value: 'two' }], edit);
   check('focused: the old input survives (caret kept)', scroll.querySelector('input') === inp && inp.value === 'one');
-  inp.blur();   // the queued state paints a tick after the blur (edit/fieldpanels.js holdUntilBlur), so the focus move lands first
+  inp.blur();   // the queued state paints a tick after the blur (edit/field-panels.js holdUntilBlur), so the focus move lands first
   check('blur: the queued state paints', await tryUntil('the queued state paints', () => (scroll.querySelector('input') as HTMLInputElement)?.value === 'two', { ms: 2000, step: 5 })); }
 
 console.log('PANELS — renderCanvas: regions carry the same action/payload');

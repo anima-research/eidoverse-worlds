@@ -38,7 +38,7 @@ console.log("a tracks loop");
 
 console.log("a reach held to two bodies");
 // Ann stands at the origin and Cal 0.1 m from her, so a point at chest height between them lands in both. Cal stands
-// further off, at x = 2, in the frame rows. The relay holds a reach to every body its point lands in (reachgate.ts
+// further off, at x = 2, in the frame rows. The relay holds a reach to every body its point lands in (reach-gate.ts
 // touched) and strips it if any of them refuses.
 const pose = (p: number[], extra: Record<string, unknown> = {}) => ({ p, yaw: 0, speed: 0, clip: "idle", ...extra });
 const reacher = (cal: number[], ann: Record<string, unknown> = {}) => {
@@ -151,7 +151,7 @@ check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0],
 }
 {
   // ...by its q normalised first, as the relay does: it admits a q whose squared length is within 0.02 of one
-  // (server/pose-check.ts) and normalises it before it unturns (reachgate.ts). Near the lying capsule's end, a point
+  // (server/pose-check.ts) and normalises it before it unturns (reach-gate.ts). Near the lying capsule's end, a point
   // that an unnormalised q would class otherwise is held as the relay holds it (bot #392 25)
   const { qRotate, qConj, qNorm } = await import("../../shared/rot.js");
   const s = Math.sqrt(1.019), q = [-Math.SQRT1_2 * s, 0, 0, Math.SQRT1_2 * s];

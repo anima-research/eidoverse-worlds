@@ -164,7 +164,7 @@ export function txnRefusal(o) {
   if (o.wedged) return { ok: false, txn: "rolled-back", refused: { code: "server-error", reason: `nothing it asked for was written: an earlier write to this world's ${o.file ?? "log"} failed, so what is on disk is unknown, and the world refuses ${o.file ? "moderation writes" : "writes"} until it is reopened from disk (reads still work)`, fix: REOPEN_FIX } };
   return { ok: false, txn: "rolled-back", refused: { code: "server-error", reason: "the server failed while handling the request; nothing it asked for was written", fix: "send it again; if it keeps failing, whoever runs this server can find why in its log" } };
 }
-// READBACK (verbclasses.js): the act fields the authority reads back for meaning (an
+// READBACK (verb-classes.js): the act fields the authority reads back for meaning (an
 // undo's chain, a use's capability, a script's sponsor, the request that named an engine build…). §12
 // lets the WHOLE body of a request, say or physics entry be purged, so every such read goes through readback(): the body, or
 // null when it is purged — named by a purge entry later in the log (the authority's in-memory entry still holds it), or

@@ -1,7 +1,7 @@
 // skycolor — a world's own sky colour (@world.sky.color: a flat colour or a gradient, shared/gradient.js), one ramp read by
 // all three skies: the detailed sky (dressDetailedSky: the asset library's own shader, unedited, handed the ramp through its
 // hooks), the built-in sky (a dome of ours in SkyMesh's place, with a sun and SkyMesh's clouds) and the plain stand-in of a
-// weak card (sky_interim.js, the ramp painted on its dome). How bright it is at an hour is one rule, shared/gradient.js skyBrightness.
+// weak card (sky-interim.js, the ramp painted on its dome). How bright it is at an hour is one rule, shared/gradient.js skyBrightness.
 import { THREE, TSL, scene, camera } from '../core.js';
 import { atFarPlane } from './sky-far.js';
 import { gradientRamp, skyBrightness } from '../../../shared/gradient.js';
@@ -69,7 +69,7 @@ const mixG = (rgb, s, w, k, tint) => { const g = (w.grey ?? 0) * k, d = 1 - (1 -
 export function dressDetailedSky(sys, weatherOf, tint) {
   if (!sys?.setSun || !sys.state) return null;
   const setSun = sys.setSun.bind(sys), u = uniforms();
-  Object.assign(sys.uniforms, { ourBright: u.bright, ourWeather: u.weather, ourTint: u.tint, ourLow: u.baseLow, ourHigh: u.baseHigh });   // held still with the library's own while a bake is drawn in slices (sky_baked.js skySnapshot)
+  Object.assign(sys.uniforms, { ourBright: u.bright, ourWeather: u.weather, ourTint: u.tint, ourLow: u.baseLow, ourHigh: u.baseHigh });   // held still with the library's own while a bake is drawn in slices (sky-baked.js skySnapshot)
   sys.setSun = (az, el) => {
     delete tint.zen; delete tint.hor; setSun(az, el);
     if (!on || !sys.state.palette) return;
@@ -135,7 +135,7 @@ export function showColorSky({ sunPos, sunColor, bright, clouds }) {
   updateColorSky();
   if (!mesh.parent) scene.add(mesh);
 }
-/** What the built-in sky puts in the reflection map, by world direction (render/envmap.js paintSkyEnvironment). */
+/** What the built-in sky puts in the reflection map, by world direction (render/env-map.js paintSkyEnvironment). */
 export const colorSkyReflected = () => (TSL?.uniform ? (reflected ??= plainSky(TSL.positionWorld.normalize(), false)) : null);
 export const colorSkyObject = () => mesh;
 /** Each frame: the dome rides the eye. */
@@ -145,14 +145,14 @@ export function hideColorSky() {
   mesh.removeFromParent(); mesh.geometry?.dispose?.(); mesh.material?.dispose?.(); mesh = null;
 }
 
-// ---- the stand-in (sky_interim.js) ------------------------------------------------------------------------------------
+// ---- the stand-in (sky-interim.js) ------------------------------------------------------------------------------------
 /** For a painted dome: the brightness now, and the colour (linear, at that brightness) at a height y = -1..1 on a unit sphere. */
 export function paintedAt() {
   const bright = TSL?.uniform ? uniforms().bright.value.toArray() : [1, 1, 1];
   return { bright, color: (y) => { const i = Math.round(Math.asin(Math.min(1, Math.max(0, y))) * (2 / Math.PI) * (N - 1)) * 4; return bright.map((b, c) => ramp[i + c] * b); } };
 }
 let uTop = null, uHorizon = null, twoColor = null;
-/** What a weak card's stand-in reflects, by world direction: our ramp, or the library's two colours of the hour as sky_interim.js paints them. */
+/** What a weak card's stand-in reflects, by world direction: our ramp, or the library's two colours of the hour as sky-interim.js paints them. */
 export function standInReflected(top, horizon) {
   if (!TSL?.uniform) return null;
   if (on) return TSL.vec4(skyColorNode(TSL.positionWorld.normalize()), 1);

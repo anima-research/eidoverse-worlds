@@ -25,7 +25,7 @@ export { registerCaster, releaseCaster, casterCasting, casterCount, getCasterCei
 const _slotsParam = Number(CONFIG.params.get('slots') ?? lightBudget().lamps);   // ?slots= is the lab's: any count to 16
 const N_SLOTS = Number.isFinite(_slotsParam) ? Math.max(0, Math.min(16, Math.round(_slotsParam))) : 8;
 
-// Lamps past the pool, and every lamp that throws shadows, light through the cluster grid (clusterlights.js): the pool below is
+// Lamps past the pool, and every lamp that throws shadows, light through the cluster grid (cluster-lights.js): the pool below is
 // only what is lit at full cost everywhere. ?clusters=0 is the pool alone, and no lamp shadows (the lab's A/B).
 const shadows = makeLampShadows();
 const clusters = CONFIG.params.get('clusters') === '0' ? null : makeClusterLights(THREE, TSL, scene, { features: lightFeatures, shadows });
@@ -40,7 +40,7 @@ const SHADOW_BIAS_TEXELS = 8;
 const SHADOW_FORWARD = -0.02;
 const SHADOW_UP = 0.15;
 const SHADOW_SIDE = 0;
-// A lamp's shadow depth is perspective (near 0.03, lampshadows.js), so a fixed depth bias grows with distance squared: -0.0005
+// A lamp's shadow depth is perspective (near 0.03, lamp-shadows.js), so a fixed depth bias grows with distance squared: -0.0005
 // is ~12 cm at 2.7 m, which floats a room's contact shadows; a world lamp's is far smaller.
 const BODY_DEPTH_BIAS = -0.0005;
 const WORLD_DEPTH_BIAS = -0.00002;
@@ -110,7 +110,7 @@ export const lampShadowState = () => ({ map: _dialMap, texels: _biasTexels, work
 // they are fixed on at boot and 'off' is shadow.intensity 0 with the depth pass stopped. A lamp's is a number in the lamps' table.
 const castsNow = (l) => Boolean(l?.castShadow && renderer.shadowMap.enabled && l.shadow && l.shadow.intensity > 0 && l.shadow.autoUpdate !== false);
 
-// ---- the lamps' shadows: who has a map (shadowplaces.js), and what each lamp shows meanwhile ----
+// ---- the lamps' shadows: who has a map (shadow-places.js), and what each lamp shows meanwhile ----
 // A lamp that asks for shadows is dark until its map is drawn, a frame or a few, and then comes on with its shadow: it never shines
 // through a wall first. One that was already lit and is now told to cast keeps shining, and its shadow fades in; told to stop, it
 // fades out. Where more lamps ask than there are places, near ones and
@@ -147,7 +147,7 @@ function placeLamps() {
 let _resize = false;   // the texture is to be made again before the next map is drawn
 const lampFar = (r) => (r.range > 0 ? r.range : UNBOUNDED_FAR);
 const UNBOUNDED_FAR = 100;   // a lamp with no range throws shadows this far
-/** How each place's lamp stands this frame: what its map is drawn from (lampshadows.js draw, shadowcache.js). */
+/** How each place's lamp stands this frame: what its map is drawn from (lamp-shadows.js draw, shadow-cache.js). */
 function aimPlaces() {
   const size = _room.near ? lampSize() : 1;
   for (const p of _places) if (p.want) p.want.on = false;
@@ -175,7 +175,7 @@ function stepShades(dt) {
     // else its first map is not drawn yet: it stays as it is, dark, or lit without a shadow
   }
 }
-/** The frame's maps, as the world's first view is about to be drawn (shadowcache.js): draw those that changed, then tell the lamps' table. */
+/** The frame's maps, as the world's first view is about to be drawn (shadow-cache.js): draw those that changed, then tell the lamps' table. */
 function drawPlaces(r, sc, cam, list) {
   if (cacheState().held) return;   // a measurement is running
   if (_resize) { _resize = false; shadows.resize(r, lampSize(), _room); }
@@ -209,7 +209,7 @@ export function setShadows(on) {
 renderer.shadowMap.enabled = true;
 // Godot draws a caster into shadow maps with its own culling (Light3D.shadow_reverse_cull_face false: front faces); three
 // draws the opposite side unless material.shadowSide is set, so it follows the material's side, set where three reads it
-// (Renderer.js calls _getShadowNodes just before it picks the shadow side; warmqueue.js configureFor too)
+// (Renderer.js calls _getShadowNodes just before it picks the shadow side; warm-queue.js configureFor too)
 // (the one place every caster's material passes: materials.js prepareObject never sees bodies, capsules, stems or editor
 // meshes). A blended surface with a map and no alphaTest (foliage.js's class) casts cut by its alpha (map.a × opacity) at
 // 0.1, as Godot casts a glTF BLEND material (imported as alpha with a depth pre-pass, whose shadow pass discards under 0.1):
@@ -251,7 +251,7 @@ export function setShadowRes(n) {
 }
 { const n = settings.get('shadows.sunResolution'); sun.shadow.mapSize.set(n, n); _dialMap = lampMapFor(n); }
 settings.subscribe('shadows.sunResolution', setShadowRes);
-// The sun's shadow: four cascades in one map (sunatlas.js), so one sampler. Normal bias in texels of a cascade's tile: Godot's
+// The sun's shadow: four cascades in one map (sun-atlas.js), so one sampler. Normal bias in texels of a cascade's tile: Godot's
 // DirectionalLight3D shadow_normal_bias default (light_3d.cpp:638)
 const CSM_FAR = settings.get('shadows.sunDistance');
 const CSM_MARGIN = 100;
@@ -265,7 +265,7 @@ export function sunCascades() {
 }
 
 const requests = new Map();
-/** A spot request's oval now, or null (ovalspot.js); the first one puts ovals in the lit programs. */
+/** A spot request's oval now, or null (oval-spot.js); the first one puts ovals in the lit programs. */
 function ovalNow(r) { const o = r.spot ? ovalOfHost(r.obj, r.scale) : null; if (o) wantLightFeature('oval'); return o; }
 setCookieUsers(() => new Set([...requests.values()].map((r) => r.projector).filter(Boolean)));
 let assignDirty = true;
@@ -279,7 +279,7 @@ export const lampBaked = (key) => { const r = requests.get(key); return !!r && !
 // A slot costs every lit pixel whether or not a lamp burns in it (Intel UHD: all lamps baked and 4 slots drew as 4 live
 // lamps did), so baking a lamp saves a viewer nothing unless the pool shrinks with it. While a bake holds lamps the pool is as
 // many slots as there are live lamps to fill them: the rest are PARKED, out of the scene, and three compiles for those left.
-// It shrinks after PARK_AFTER_MS of needing fewer, with the programs made ahead (twin-warm.js): no frame over 150 ms
+// It shrinks after PARK_AFTER_MS of needing fewer, with the programs made ahead (shader-prewarm.js): no frame over 150 ms
 // (RTX 4080). It does NOT grow back while the page lives, as the dark grid of gi.js stays: a light put back into the scene
 // froze the room 0.9 to 1.6 s each time, programs made ahead or not (Global illumination switched off, a person carrying a
 // lantern walking in). A lamp with no slot is lit by the cluster grid, which is why nothing is
@@ -326,7 +326,7 @@ export function requestLight(key, spec) {
   assignDirty = true;
   declareExtras(r);
 }
-/** What a request asks of every lit program (each of the first of its kind makes them again: lightfeatures.js). */
+/** What a request asks of every lit program (each of the first of its kind makes them again: light-features.js). */
 function declareExtras(r) {
   if (r.shadows && r.size > 0) askSoft('lamp');
   if (r.spot && r.projector && !_cookies) { _cookies = true; wantLightFeature('cookies'); }

@@ -196,4 +196,4 @@ ok(ran.invoked.some((d) => d.includes("planted.glb")), `SKIP_OPT_SWEEP unset: th
     `no-encoder exit 3 retires stale .deferred across --ktx2, spliced queue, --lod, queueOptimize, and rebuildAsset (left=${JSON.stringify(left)}, status=${JSON.stringify(status)})`); }
 rmSync(root, { recursive: true, force: true });
 console.log("optimize-pump: cases passed");
-process.exit(0);   // row 6's build check leaves its 96 s race timer pending (buildcheck-queue.ts runWorker)
+process.exit(0);   // row 6's build check leaves its 96 s race timer pending (build-check-queue.ts runWorker)

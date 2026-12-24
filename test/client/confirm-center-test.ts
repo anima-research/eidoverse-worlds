@@ -46,7 +46,7 @@ const enter = (target: Element | null = document.activeElement) => target?.dispa
   const field = document.createElement('input'); document.body.append(field);
   const q = C.chooseCenter({ title: 'consent', choices: [{ v: 'yes', label: 'Turn on' }, { v: 'no', label: 'Not now' }], cancel: 'dismissed' });
   let seen = false; field.addEventListener('keydown', () => { seen = true; });
-  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));   // what the VR keyboard's ⏎ sends (xrkeyboard.js enter)
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));   // what the VR keyboard's ⏎ sends (xr-keyboard.js enter)
   check("an Enter aimed at a text field outside the card doesn't answer the card", (await settled(q)) === 'unsettled' && C.confirmOpen(), String(await settled(q)));
   check('…and reaches the field it was aimed at', seen);
   C.closeCenter();
@@ -135,7 +135,7 @@ const enter = (target: Element | null = document.activeElement) => target?.dispa
   C.closeCenter(); const h = consent(); btn('Turn on')?.focus(); later(); space(false); later(); space(true); at(btn('Turn on'), 'click');
   check('…while a Space begun on the card once armed, held a while (repeats), answers at its keyup', (await settled(h)) === 'yes' && !C.confirmOpen(), String(await settled(h)));
 }
-{ // (review #359 10) max: null is no limit: the speech server's address (audio/ttsrow.js) was unlimited in main's prompt()
+{ // (review #359 10) max: null is no limit: the speech server's address (audio/tts-row.js) was unlimited in main's prompt()
   const long = 'ws://127.0.0.1:8927/?sig=' + 'a'.repeat(400);
   const a = C.askCenter({ title: 'Add a speech server', value: long, max: null });
   const inp = document.querySelector('#confirm-center input') as HTMLInputElement | null;

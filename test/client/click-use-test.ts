@@ -1,4 +1,4 @@
-// clickuse-test.ts — the mouse on things while holding one (R 10-17 20:26, live in the gym): right-clicking the crate she held
+// click-use-test.ts — the mouse on things while holding one (R 10-17 20:26, live in the gym): right-clicking the crate she held
 // still offered "pick up" beside "put down", and right-clicking the desk while holding a crate offered nothing to put it on.
 // Headless, through the real client/lib/player/click-use.js: every module it reaches that owns a renderer, the DOM or the network is
 // a stand-in served from this file (a bun plugin's virtual namespace); three and shared/ are real, so thingAt and aimPoint
@@ -27,7 +27,7 @@ const STUBS: Record<string, string> = {
     export const physicsApi = { mine: () => held.slice(), grabbable: (id) => (id === 'crate' || id === 'ball' ? { enabled: true } : null), inReach: () => true, whereFromMe: () => null,
       grab: (id) => calls.push(['grab', id]), put: (id, at) => calls.push(['put', id, at]), throw: () => calls.push(['throw']), punt: () => {}, canPunt: () => true, canPutAt: () => true };
     globalThis.__cu.tp = { held, calls };`,
-  // the real ui/useprompt.js (the E prompt) is imported below, beside the stand-in clickuse.js gets: these are its other imports
+  // the real ui/use-prompt.js (the E prompt) is imported below, beside the stand-in click-use.js gets: these are its other imports
   'up/world': `import { rootOf } from ${JSON.stringify(OBJECTS_PATH)}; export const entities = globalThis.__cu.world.entities; export const bagOf = (id) => globalThis.__cu.world.bags[id]; export const bags = () => Object.entries(globalThis.__cu.world.bags);
     export const objectOfId = (id) => rootOf((k) => globalThis.__cu.world.bags[k], String(id));`,
   'up/base': `export const bus = { on: () => {}, emit: () => {} };`,
@@ -145,7 +145,7 @@ world.bags['door-leaf'] = { parent: { to: 'door' }, 'object-root': {} };
 check('control: the same leaf with a root of its own is an object of its own', cu.thingAt(50, 50) === 'door-leaf', cu.thingAt(50, 50));
 world.bags['door-leaf'] = { parent: { to: 'door' } };
 
-// ---- the E prompt (the real ui/useprompt.js) measures reach to the object's shape, its parts included: a swing whose
+// ---- the E prompt (the real ui/use-prompt.js) measures reach to the object's shape, its parts included: a swing whose
 // root is the beam 3 m up, with its seat a part hanging 2.5 m below, is in reach of someone standing beside the seat
 const UPm: any = await import('../../client/lib/ui/use-prompt.js');
 UPm.initUsePrompt({ myPos: () => new THREE.Vector3(0, 0, 0), camera: core.camera, editing: () => false, busy: () => false });

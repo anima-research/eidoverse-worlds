@@ -102,8 +102,8 @@ const stopOnsetWatch = () => _onset.stop();
 onUngatedConsent(() => gateAudio());
 
 // A synth voice has no gate (gateFor passes it through): audible is speaking, held through the gaps between sentences
-// for SYNTH_HANG_MS (micgate.js), longer than the mic gate's hang. When it was last audible is the source's own record where it
-// keeps one (tts.js's pacer: `audibleAt` on the synthetic stream, voicesource.js), because the generator reaches WebRTC
+// for SYNTH_HANG_MS (mic-gate.js), longer than the mic gate's hang. When it was last audible is the source's own record where it
+// keeps one (tts.js's pacer: `audibleAt` on the synthetic stream, voice-source.js), because the generator reaches WebRTC
 // without the AudioContext, whose clock can stall while it plays. A source without one is sampled through the analyser
 // on each read. Only sound after _synthFrom counts: a mute or a new synth lane starts the hang afresh (strictly after,
 // so a frame stamped in the same millisecond as the boundary is the old side's). Times are performance.now(): a

@@ -72,7 +72,7 @@ export function actionsOf(id) {
     return { action, verb, ...(h.who ? { who: h.who } : {}), ...(barred ? { barred } : {}) };
   });
 }
-/** Use one action of one thing (the mouse: clickuse.js). The door's reply. */
+/** Use one action of one thing (the mouse: click-use.js). The door's reply. */
 export async function useThing(id, action, verb = action) {
   const req = OP.use(id, action), what = `${verb} ${id}`; const r = await requestWithBody(req.verb, req.args);
   if (r && !r.ok && r.refused) { const text = plain(what, r); flashHint(text, 4200, 'attn'); bus.emit('edit-refused', { what, refused: r.refused, text, agentText: text }); }

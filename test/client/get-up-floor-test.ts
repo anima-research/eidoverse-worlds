@@ -3,7 +3,7 @@
 //
 // While a body lies in a heap its root follows the hips a hips-height lower,
 // so on a stair landing or an upper floor the root is BELOW that floor.
-// localbody.js getUp used to stand the body at y = 0: on a landing its feet
+// local-body.js getUp used to stand the body at y = 0: on a landing its feet
 // started inside the solid stair, upstairs under the floor it lay on.
 // Checked with the real Bullet ragdoll on the committed skeleton fixture.
 import { plugin } from 'bun';
@@ -53,7 +53,7 @@ function fallAndGetUp(x: number, y: number, z: number, withHips = true, terrainA
   for (; k < 900 && !rd.done; k++) rd.step(1 / 60);
   falls.push({ at: [x, y, z], settled: !!rd.done, steps: k });
   av.root.updateMatrixWorld(true);
-  // getup.js reads the hips the way a VRM offers them (attached after the
+  // get-up.js reads the hips the way a VRM offers them (attached after the
   // doll settles: the doll reads this rig its own way)
   if (withHips) av.vrm ??= { humanoid: { getRawBoneNode: (n: string) => av.nodes?.[n] ?? null } };
   else av.vrm = undefined;
@@ -124,7 +124,7 @@ for (const [where, x, y, z, floor] of [
     && floorStillUnder({ y: NaN, root: [0, 0, 0] }, { x: 0, y: 0, z: 0 }) === undefined);
 }
 {
-  // getting up with no avatar to measure (localbody.js getUp): the floor it
+  // getting up with no avatar to measure (local-body.js getUp): the floor it
   // measured while it is still there, else its root raised by its size's reach
   const measured = { y: LANDING, root: [2.8, 0.74, -2.3] };
   check('with no avatar, a body still where it measured its floor stands on it',

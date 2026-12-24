@@ -14,7 +14,7 @@ export function fromHsv([h, s, v]) {
 }
 const RING = 0.82;   // the ring's inner edge, of its radius
 /** The wheel for one colour. `pick(c, done)` hears every step of a drag (done false), its end (done true), and an Esc in it (done
- *  null, `c` the colour it began on). `onEscape`: keyhints.js. */
+ *  null, `c` the colour it began on). `onEscape`: key-hints.js. */
 export function makeColorWheel(el, pick, onEscape) {
   const root = el('div', 'sp-wheel'), ring = el('div', 'sp-wheel-ring'), sq = el('div', 'sp-wheel-sq'), hueDot = el('div', 'sp-wheel-dot'), svDot = el('div', 'sp-wheel-dot');
   root.append(ring, sq, hueDot, svDot); root.tabIndex = 0;

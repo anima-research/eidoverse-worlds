@@ -873,7 +873,7 @@ console.log('\nISOLATION -- only the gated entry points (and physics.ts below th
   // and the client controller, on the same integrator (a human and an agent in
   // one sky must share physics or the bench proves nothing). What each must DO:
   // resolve a capability that defaults to deny, and refuse audibly.
-  // mcpl/physics.ts and mcpl/agent.ts import only leafforce.js (the leaf forces
+  // mcpl/physics.ts and mcpl/agent.ts import only leaf-force.js (the leaf forces
   // on the headless Bullet stand-in). They take no capability decision (their
   // caller already resolved one), so they are listed here rather than exempted
   // and the per-importer checks below skip them.

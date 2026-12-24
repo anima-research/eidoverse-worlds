@@ -76,7 +76,7 @@ function build(q) {
 }
 
 /** The quad's material: keeps out of the world's tone curve and applies the VR panel grade (exported for the probe). */
-// Every HTMLMesh (a frame's quad, the tip, the VR nameplate card in avatar/platecard.js) comes through here before its first draw: its texture's level is set at our
+// Every HTMLMesh (a frame's quad, the tip, the VR nameplate card in avatar/plate-card.js) comes through here before its first draw: its texture's level is set at our
 // call site, under the viewer's dial, in place of the vendored HTMLTexture's fixed 16.
 export const prepareQuadMaterial = (mesh) => {
   if (mesh.material.map) mesh.material.map.anisotropy = textureAnisotropy(renderer, 16);
@@ -208,7 +208,7 @@ function aim(handRay) {
 }
 let firing = null;   // while a quad click is dispatched: when the trigger press behind it began
 /** while a quad click is being dispatched (synchronously): when its trigger press began (performance.now), else null.
- *  The click comes at the release; a question's arm time (xrask.js) counts from the press */
+ *  The click comes at the release; a question's arm time (xr-ask.js) counts from the press */
 export const quadPressAt = () => firing;
 function fire(mesh, data, t = performance.now()) {
   const was = firing; firing = t;

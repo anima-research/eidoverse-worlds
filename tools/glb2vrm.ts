@@ -185,7 +185,7 @@ const TRIPO_MAP: Record<string, string> = {
 };
 
 // Finger bones are optional (many rigs have none), so they live outside the fail-fast TRIPO_MAP; a missing one is skipped.
-// ammodoll.js asks for these exact joints for finger physics. Tripo's *0 is the metacarpal: VRM has a slot for the
+// ammo-ragdoll.js asks for these exact joints for finger physics. Tripo's *0 is the metacarpal: VRM has a slot for the
 // thumb's only, so Index0/Middle0/Ring0/Pinky0 stay unmapped and Index1 is the proximal. VRM says "Little" for "Pinky".
 const TRIPO_DIGITS: Record<string, string> = (() => {
   const m: Record<string, string> = {};

@@ -18,7 +18,7 @@ let prepare = null;
 export const settleClock = { now: () => performance.now(), pause: (ms) => new Promise((res) => setTimeout(res, ms)) };
 export function setScreenshotReadiness(fn) { readiness = fn; }
 export function setScreenshotPrepare(fn) { prepare = fn; }
-/** A picture's look (render/shotlook.js, set by main.js): hold(quality) → release, and info(quality) → how it was drawn. */
+/** A picture's look (render/screenshot-quality.js, set by main.js): hold(quality) → release, and info(quality) → how it was drawn. */
 let look = { hold: () => () => {}, info: () => undefined };
 export function setScreenshotLook(l) { look = l; }
 function poseCamera(eye, lookAt) {

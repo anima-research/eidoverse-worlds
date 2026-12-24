@@ -1,4 +1,4 @@
-// particles-host-test — the ACTUAL browser host (client/lib/realize/emitters.js) with a stand-in GPU half (particlefx.js
+// particles-host-test — the ACTUAL browser host (client/lib/realize/emitters.js) with a stand-in GPU half (particle-fx.js
 // buildEmitter) and real THREE transforms. Ported from upstream #256's host test to this protocol's shapes (an instance
 // names an effect document; a thing carries one `particles`). What it pins:
 //

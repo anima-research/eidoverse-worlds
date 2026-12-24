@@ -110,7 +110,7 @@ function micTip({ on, hot, reason, synth, muted }) {
     : synth ? (hot ? 'mic on, but no microphone is open: your synthesized voice is going out to the room'
       : 'Your mic is on, but no microphone is open. A synthesized voice speaks for you instead (V does not control it)' + GOLD_NOTE)
     : pttMode() ? (pttHeld() ? 'Push-to-talk: you are holding the key, so your mic is on. Let go of it to stop' + GOLD_NOTE
-      // the key up and still gold: the release's tail (micgate.js), so "hold V to speak" would deny what is going out
+      // the key up and still gold: the release's tail (mic-gate.js), so "hold V to speak" would deny what is going out
       : hot ? 'You let go of push-to-talk, and the end of your last word is still being sent.'
       : 'Push-to-talk is ready: hold V (or X on the left VR controller) to speak.')
     : 'Your mic is on (V turns it off)' + GOLD_NOTE;
@@ -177,8 +177,8 @@ registerAction({ id: 'voice:mic', title: 'microphone on / off', group: 'voice', 
 registerAction({ id: 'voice:ear', title: 'hear voices on / off', group: 'voice', icon: 'headphones',
   keywords: ['ear', 'hush', 'deafen', 'headphones', 'listen', 'voice'], run: () => flipEar() });
 export const xrGlyph = (size = 16) => XR_SVG(xrLive()).replace('width="26" height="26"', `width="${size}" height="${size}"`);
-/** For the in-VR indicator (xrmicicon.js), which repaints when the key changes: one key per distinct glyph, so every
- *  input to MIC_SVG is in it. hot = your voice is going out (micstate.js roomHears, the HUD glyph's gold); hot-off = a
+/** For the in-VR indicator (xr-mic-icon.js), which repaints when the key changes: one key per distinct glyph, so every
+ *  input to MIC_SVG is in it. hot = your voice is going out (mic-state.js roomHears, the HUD glyph's gold); hot-off = a
  *  synth voice going out with the mic off; muted = on, but a self or moderator mute (the same glyph). ONE read of the
  *  state gives both the key and the glyph (`svg` draws from that read), so the two can't disagree. */
 export const micIndicator = () => {

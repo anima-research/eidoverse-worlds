@@ -129,7 +129,7 @@ const press = async (id = 'room', may = { ok: true }) => {
   return { said, wrote };
 };
 const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf().some((m) => m.isMesh && m.geometry === g.children[0].geometry);
-{ // the read-back the real card gives (gigrid.js coefficientsOf): every row marked with its number
+{ // the read-back the real card gives (gi-grid.js coefficientsOf): every row marked with its number
   core.renderer.getRenderTarget ??= () => null; core.renderer.setRenderTarget ??= () => {};
   core.renderer.readRenderTargetPixelsAsync = async (_rt, _x, _y, w, h) => { const px = new Uint16Array(w * h * 4), nx = w / 7; for (let r = 0; r < h; r++) for (let x = 0; x < w; x++) { px[(r * w + x) * 4] = 0x3800; if (x >= 6 * nx) px[(r * w + x) * 4 + 3] = T3.DataUtils.toHalfFloat(r + 1); } return px; };
 }
@@ -173,7 +173,7 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
   const next = bakeFor(St.state.st, 'room', 0x3400); edit((es) => { es.room['gi-volume'] = { bake: next }; }); await run(50);
   check('K9 …until it is baked again', gridsIn().length === 1 && gridsIn()[0] !== g0 && (await status()).is === 'baked', G.giDebug());
 
-  // twin-warm.js waits here for frames that draw the scene, and none comes (a page in the background: its frames are kept till it is back): a new grid stays on its way
+  // shader-prewarm.js waits here for frames that draw the scene, and none comes (a page in the background: its frames are kept till it is back): a new grid stays on its way
   const raf = globalThis.requestAnimationFrame, first = gridsIn()[0]; core.renderer._objects = { get() {} }; const kept = []; globalThis.requestAnimationFrame = (f) => kept.push(f);
   const third = bakeFor(St.state.st, 'room', 0x3000); edit((es) => { es.room['gi-volume'] = { bake: third }; }); await run(50);
   const waiting = G.giDebug().coming === 'room' && gridsIn()[0] === first && !first.disposed, late = LP.made.at(-1); edit((es) => { es.room['gi-volume'] = { bake: next }; }); await run(50);
@@ -378,7 +378,7 @@ check('G10 the frame loop steps it, hands it the world\'s objects, and EW.gi rea
     LP.made.length === 0 && /EXT_color_buffer_float/.test(G.giDebug().off ?? '') && /EXT_color_buffer_float/.test(no.said.say), [G.giDebug(), no.said]);
 }
 
-{ // ---- a static lamp (light.bakeMode): its own light is traced into the probes (gidirect.js), and it is undrawn only where that bake is shown
+{ // ---- a static lamp (light.bakeMode): its own light is traced into the probes (gi-direct.js), and it is undrawn only where that bake is shown
   // Each row seen red (12-23). R1: sees() answering true; the lamp's own thing shadowing it; the cone left out of reach(). R2: one basis
   // term's sign. R3: TAPS 1. S1: every lamp baked whole, not only static ones in the box. S2: lampsNow not asked again after a change;
   // clear() not telling the rig. L1: glass let in; dark faces given texels. L2: the second look at edges off. L3: the half texel
@@ -423,7 +423,7 @@ check('G10 the frame loop steps it, hands it the world\'s objects, and EW.gi rea
   say.unbaked = await shown({}); say.again = await shown(baked); dial(false); await run(60); say.offAgain = ['fixed'].map((k) => LR.lampBaked(`complight:${k}`)).join();
   check('S2 a viewer shown that bake does not draw the lamp it holds; with the setting off, the bake gone, or the lamp moved since, the lamp is drawn live (nobody stands unlit), and put back it is undrawn again',
     same(say, { off: 'false,false,false', on: 'true,false,false', lamps: 1, moved: 'false,false,false', back: 'true,false,false', unbaked: 'false,false,false', again: 'true,false,false', offAgain: 'false' }), say);
-  // ---- the lightmap the same bake lays over still, flat-faced meshes (gilightmap.js)
+  // ---- the lightmap the same bake lays over still, flat-faced meshes (gi-lightmap.js)
   const M = await import('../../client/lib/render/gi-lightmap.js'), LMF = await import('../../shared/gi-lightmap.js');
   const slab = (w, hgt, d, x, y, z) => { const m = new T3.Mesh(new T3.BoxGeometry(w, hgt, d), new T3.MeshStandardMaterial()); m.position.set(x, y, z); m.updateMatrixWorld(true); return m; };
   // a 4 × 3 × 4 m box about the origin: a floor whose top is the box's bottom face, a lamp 2 m above its middle, a small slab between them, and a ball

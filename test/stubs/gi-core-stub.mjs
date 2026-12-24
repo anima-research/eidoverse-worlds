@@ -3,6 +3,6 @@
 // asking which group a uniform rides could not fail.
 export * from './core-stub.mjs';
 import { TSL as BASE, THREE as BASE_THREE } from './core-stub.mjs';
-export const THREE = Object.freeze({ ...BASE_THREE, QuadMesh: class { render() {} } });   // what reads a bake back (render/gigrid.js)
+export const THREE = Object.freeze({ ...BASE_THREE, QuadMesh: class { render() {} } });   // what reads a bake back (render/gi-grid.js)
 const GROUPS = { renderGroup: { group: 'render' }, objectGroup: { group: 'object' }, frameGroup: { group: 'frame' } };
 export const TSL = new Proxy({}, { get: (_t, k) => GROUPS[k] ?? BASE[k] });

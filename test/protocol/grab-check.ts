@@ -80,7 +80,7 @@ const MUTANTS: [string, string, string | [string, string, string?][], string, st
   ["an aimed put: a release-return thing isn't docked", "protocol/authority/body-verbs.js", "if (aimed && g?.release === \"return\" && g.home) refuse(", "if (false) refuse(", ["R6a"]],
   ["a snap of a returnAfter thing says when it goes home", "protocol/authority/body-verbs.js", "...(g?.returnAfter > 0 && g.home ? [{", "...(false ? [{", ["R6a"]],
   ["snapping: a drop in a physics world snaps instead of flying", "protocol/authority/body-verbs.js", "|| (g && w.presence.holds[a.id]?.by === actor && snapTarget(st, a.id, g, a.pos ?? w.presence.holds[a.id].pose.pos).to);", ";", ["R9"]],
-  // the socket child's own component (sockbody.js checkSocket: the one call site)
+  // the socket child's own component (socket-body.js checkSocket: the one call site)
   ["socket.accepts/radius are checked", "socket-body.js", "if ((r = checkAccepts(v, at))) return r;", "", ["R8"]],
   ["the hold record keeps hand and grip or offset", "protocol/authority/body-verbs.js", "...(facing !== null ? { facing } : {}), handled, ...how };", "...(facing !== null ? { facing } : {}), handled };", ["H1", "H4"]],
   ["a named grip must exist", "protocol/authority/manipulate.js", "if (!g.grips[a.grip]) refuse(\"no-grip\", `it has no grip called '${a.grip}'`, `its grips: ${names.join(\", \")}`", "if (false) refuse(\"no-grip\", `it has no grip called '${a.grip}'`, `its grips: ${names.join(\", \")}`", ["H2"]],
@@ -181,7 +181,7 @@ function session(o: any = {}) {
   const walk = (actor: string, to: number[]) => { for (let i = 0; i < 40; i++) { const at = W().presence.bodies[actor]?.at; if (!at) return call(actor, "move", { to });
     const d = Math.hypot(to[0] - at[0], to[2] - at[2]); if (d < 1e-9) return { ok: true }; const k = Math.min(1, 3.5 / d);
     const r = call(actor, "move", { to: [at[0] + (to[0] - at[0]) * k, to[1], at[2] + (to[2] - at[2]) * k] }, 1000); if (!r.ok) return r; } };
-  // a restart: the same log, a new door; presence as the host kept it (a copy: persisted, as test/harness/file-host.ts; fresh: in memory, as livehost.ts)
+  // a restart: the same log, a new door; presence as the host kept it (a copy: persisted, as test/harness/file-host.ts; fresh: in memory, as live-host.ts)
   const reopen = (presence: any) => { w = openWorld(name, { ...o, presence: JSON.parse(JSON.stringify(presence ?? { bodies: {}, holds: {} })) }); return w; };
   return { name, call, walk, reopen, w: W, advance: (ms: number) => { clock.advance(ms); }, entries: () => W().entries };
 }

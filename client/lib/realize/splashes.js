@@ -1,6 +1,6 @@
 // splashes — the water answering the bodies in it: samples every drawn body once a frame (shared/splash-logic.js says what
 // it does), rings the water (ripples.js) and throws drops from it: bursts emitted into three world-wide particlesim pools
-// (particlefx.js) whose drops streak along their flight, keep a share of the thrower's way, and ring the water where they
+// (particle-fx.js) whose drops streak along their flight, keep a share of the thrower's way, and ring the water where they
 // land. From socketteer's #265. Visual only, per viewer, nothing on the wire.
 
 import { THREE, scene, renderer, camera } from '../core.js';

@@ -92,7 +92,7 @@ try {
   await terrain(PLAIN);
   await need(async () => Math.abs((await state()).y - plainAt(P[0], P[1])) < 1e-4, 'the newer plain terrain');
   failing = false;
-  // its retry is due when the grid's backoff ends (terrainshape.js gridRetryIn, 1 s doubling, world.js's floor 250 ms):
+  // its retry is due when the grid's backoff ends (terrain-shape.js gridRetryIn, 1 s doubling, world.js's floor 250 ms):
   // the window is that backoff and 1.5 s more, so a retry that would build has had its turn
   const due = await evalJson(`import('/shared/terrain-shape.js').then((t) => t.gridRetryIn('${REF_B}'))`);
   await pause("the superseded heightmap's retry coming due, with no build, is the test", due + 1500);

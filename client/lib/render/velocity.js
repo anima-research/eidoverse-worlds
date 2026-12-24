@@ -4,7 +4,7 @@
 import { THREE } from '../core.js';
 import { Fn, vec4, uniform, output, screenSize, smoothstep, max, positionLocal, positionPrevious, normalLocal, modelViewMatrix, modelWorldMatrix, materialReference, morphReference, skinning, batch, instancedMesh, subBuild } from 'three/tsl';
 
-/** The camera's position last frame (taa.js sets it), for a positionPreviousNode that rides the camera (sky/construct.js). */
+/** The camera's position last frame (taa.js sets it), for a positionPreviousNode that rides the camera (sky/default-sky.js). */
 export const cameraPositionPrevious = uniform(new THREE.Vector3());
 /** The camera's screen motion since last frame, 0 … 1 through the sprite gate's own curve (taa.js sets it): a sprite still on
  *  screen over a moving background takes the mask (TR3), and an eased stop lets it go (TR4). */

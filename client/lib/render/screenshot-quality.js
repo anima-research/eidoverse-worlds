@@ -1,4 +1,4 @@
-// shotlook — what an agent's screenshot may ask of the renderer's look (render/net_capture.js setScreenshotLook): a quality tier held
+// shotlook — what an agent's screenshot may ask of the renderer's look (render/net-capture.js setScreenshotLook): a quality tier held
 // for one picture, and a note on how the picture was drawn, read from what was built (post.js postDebug, gi.js giDebug), not
 // from the dials (shared/shot-frame.js cleanRender, shotRenderLine).
 import { renderer } from '../core.js';

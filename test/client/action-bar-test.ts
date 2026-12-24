@@ -91,7 +91,7 @@ check('3 posture tiles + 6 action tiles = 9', tiles().length === 9, `${tiles().l
 check('postures lead, in sit/stand/lie order', tiles().slice(0, 3).map((t) => t.dataset.posture).join() === 'sit,stand,lie');
 check('gestures follow in ANIM_ORDER with their number key', tiles().slice(3).every((t, i) => t.dataset.anim === ANIM_ORDER[i] && t.title === `${ANIM_ORDER[i]} — key ${i + 1}`));
 // minW is widthFor(1), not widthFor(3): a real resize clamps at f.minW (windows.js), so a wider floor makes ONE
-// column unreachable by drag whatever snapTo computes. snapTo floors cols at 1 (actionbar.js `Math.max(1, …)`).
+// column unreachable by drag whatever snapTo computes. snapTo floors cols at 1 (action-bar.js `Math.max(1, …)`).
 check('default frame is 9×1: w=widthFor(9)=352, h=ROW_H, minW=widthFor(1) so 1 column is draggable', f.opts.w === 352 && f.opts.w === widthFor(9) && f.opts.h === ROW_H && f.opts.minW === widthFor(1), JSON.stringify(f.opts));
 check('an XR panel registers with 3 postures + 6 gestures', xrPanels.length === 1 && xrPanels[0].fields().map((x: any) => x.k).join() === 'sit,stand,lie,' + ANIM_ORDER.join());
 
@@ -173,7 +173,7 @@ console.log('ACTIONBAR — B2: a clamp that cannot help stands down (antra-tess 
   card.remove();
 
   // ANCHOR-AWARENESS IN roomFor(), bound by a RIGHT-DOCKED RAIL. Every selector in the list reads `dataset.edge`
-  // (ui-dock.js applyDockEdge sets the rail's; the glyphs and the strip copy it), so any can be right-anchored at
+  // (dock.js applyDockEdge sets the rail's; the glyphs and the strip copy it), so any can be right-anchored at
   // runtime. At 1280 with the rail at [1238..1280]:
   //     anchor-aware  {left:0, right:42}    -> room 1222   bar keeps 352
   //     bare g.right  {left:1280, right:0}  -> room  -16   bar floors to 48

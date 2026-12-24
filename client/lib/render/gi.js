@@ -5,10 +5,10 @@
 // the placed lights near it), never the live scene: baking the live scene hung the page.
 // No stored bake or the setting off (its default): three's grid code never loads and nothing is built.
 // A STATIC lamp (light.bakeMode) is baked whole: its bounce as any lamp's, and its own light added to the probes by rays against
-// the room's triangles (gidirect.js), since a probe's picture never holds the lamp itself. Where a viewer is shown that bake the
-// lamp leaves the light rig (lightrig.js setBakedLamps), and where they are not (the setting off, no bake, a lamp changed since)
+// the room's triangles (gi-direct.js), since a probe's picture never holds the lamp itself. Where a viewer is shown that bake the
+// lamp leaves the light rig (light-rig.js setBakedLamps), and where they are not (the setting off, no bake, a lamp changed since)
 // it is drawn live: nobody stands in a lit room unlit. The same bake lays a LIGHTMAP over the room's still, flat-faced meshes
-// (gilightmap.js): the static lamps' light and shadows texel by texel, where probes are too coarse. It is a second file the
+// (gi-lightmap.js): the static lamps' light and shadows texel by texel, where probes are too coarse. It is a second file the
 // bake's own file names, fetched by whoever is shown the bake; a mesh it does not fit any more keeps the probes' light.
 import { THREE, TSL, scene, camera, renderer, backendName } from '../core.js';
 import { bus } from '../base.js';
@@ -168,7 +168,7 @@ function show(vol, bake) {
   const at = is(lit) ? lit : coming;
   if (at) { place(at.grid, vol, bake.counts); at.energy = vol.energy; const was = at.dark; at.dark = false; if (at === lit) { lampsNow(); if (was) void mapNow(); } return; }
   const grid = new LPG(...vol.size, ...bake.counts); grid.texture = atlasOf(bake); place(grid, vol, bake.counts);
-  // one light more or less is another program for every lit material: they are made ahead (twin-warm.js), while what lit the room goes on
+  // one light more or less is another program for every lit material: they are made ahead (shader-prewarm.js), while what lit the room goes on
   const next = coming = { id: vol.id, bake: vol.bake, file: bake, grid, energy: vol.energy, lamps: 0 };
   void warmTwin({ light: grid, without: lit?.grid ?? null }, () => coming === next).catch(() => {}).then(() => { if (coming === next) { free(lit); lit = next; coming = null; scene.add(grid); stamps.grid = Math.round(performance.now()); lampsNow(); void mapNow(); } });
 }
@@ -225,7 +225,7 @@ async function replan() {
 
 // ---- the bake: a builder's button (edit/gi-card.js) ----
 let making = null, waited = 0;   // { id, vol, grid, room, steps, i, done(error?) }
-/** The room as it stands round the volume (gigrid.js), copied: {meshes, lights} of static-room.js. */
+/** The room as it stands round the volume (gi-grid.js), copied: {meshes, lights} of static-room.js. */
 function roomCopy({ meshes, lights }, toLocal) {
   const sc = new THREE.Scene(); sc.background = new THREE.Color(0, 0, 0);
   for (const x of meshes) {
@@ -298,7 +298,7 @@ async function lampLight(half, vol, counts, set, lights, bakeIt) {
   }
   bakeIt.late = 0.3; return { sh: toHalf(sh), bounce, room, lamps, toLocal };
 }
-/** The room's lightmap (gilightmap.js): {bytes, width, height, density, meshes} or null when no still mesh of flat faces stands in the box. */
+/** The room's lightmap (gi-lightmap.js): {bytes, width, height, density, meshes} or null when no still mesh of flat faces stands in the box. */
 async function lightmapFor(vol, counts, set, things, { bounce, room, lamps, toLocal }, bakeIt) {
   const objs = roomObjects(), roots = new Set([...objs.values()].filter(Boolean)), hashOf = new Map(things.map((x) => [x.id, x.hash])), under = new Map();
   const found = set.meshes.filter(mappable).map((mesh) => { const id = entityOf(mesh), obj = id != null ? objs.get(id) : null; if (!obj || !hashOf.has(id)) return null;
@@ -365,7 +365,7 @@ function syncOutlines() {
 /** The frame loop's step: show what is stored when the volumes, the setting or the view changed; bake one probe when the frame
  *  budget allows. Neither while a headset session presents: a grid that is there goes on lighting the room. */
 export function updateGi() {
-  if (globalThis.__gpuLost?.fired) return;   // a lost device draws nothing (gpulost.js)
+  if (globalThis.__gpuLost?.fired) return;   // a lost device draws nothing (gpu-lost.js)
   const t = performance.now(), xr = renderer.xr?.isPresenting === true;
   if (candidates.length > 1 && !starting && t - viewCheckAt > 500) { viewCheckAt = t; if (nearestView(candidates).id !== wanted) touch(); }
   if (!xr && making?.room && making.i < making.steps) stepBake();

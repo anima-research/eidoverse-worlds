@@ -1,6 +1,6 @@
 // bun test/server/pose-handler-test.ts — the pose fence (server/pose-check.ts sanePose), and that it is PRODUCT-BOUND: the real "pose" message handler
 // (server/messages.ts) neither updates lastPose nor stages a frame for a malformed sample, and does both
-// for a finite one. Deleting sanePose() from the handler turns this red; so does deleting posecheck.ts.
+// for a finite one. Deleting sanePose() from the handler turns this red; so does deleting pose-check.ts.
 // a scratch dir of its own, removed at the end; an inherited WORLDS_DIR is someone's worlds and is left alone
 const ownDir = process.env.WORLDS_DIR ? null : (process.env.WORLDS_DIR = require("node:fs").mkdtempSync(require("node:os").tmpdir() + "/pose-handler-"));
 process.env.JOIN_TOKEN ??= "test-door";
@@ -34,7 +34,7 @@ ok(sent.length === 0, "the pose handler answers nothing on the socket");
   }
   sent.length = 0; }
 
-// the typing handler (same file) relays only allow-listed states: 'off' (voicemouths.js, the 🎙 taken down) passes, so a
+// the typing handler (same file) relays only allow-listed states: 'off' (voice-mouths.js, the 🎙 taken down) passes, so a
 // remote clears the cue at once; an unknown state is relayed as plain typing
 { const relayed: any[] = [];
   const t: any = { id: "c1", world: { name: "w", clients: [], actors: new Map(), broadcast: (m: any) => relayed.push(m) } };

@@ -112,7 +112,7 @@ function backendHint() {
   const backend = backendName();
   const forced = CONFIG.params.has('webgl') || CONFIG.params.has('webgpu');
   // HISTORY, not presence: nothing clears this when a headset is unplugged, and isSessionSupported stays
-  // optimistic after one is switched off (mictoggle.js). So the copy says what is known: a headset was USED here.
+  // optimistic after one is switched off (mic-toggle.js). So the copy says what is known: a headset was USED here.
   const autoTail = headsetSeenRecently()
     ? (WEBGPU_XR ? 'A headset has been used here before, and this browser supports WebGPU VR, so Auto uses WebGPU.'
                  : 'A headset has been used here before, so Auto uses WebGL 2 so VR enters without reloading.')

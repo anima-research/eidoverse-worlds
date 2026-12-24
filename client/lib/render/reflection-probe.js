@@ -8,7 +8,7 @@
 //
 // One texture, in the sky's place. A lit material on WebGL 2 may read 16 and a lamp-lit one already does, so the rooms' pictures
 // and the sky's reflection share one atlas, bound where the sky's own map was: no unit more. A world with no probe has none of
-// this in its shaders; its first one compiles its lit materials again, once (twin-warm.js:
+// this in its shaders; its first one compiles its lit materials again, once (shader-prewarm.js:
 // ahead, a material a frame).
 //
 // Per fragment, in the order the boxes win (shared/zone.js reflectionProbesOf), each taking what those before it left, the sky

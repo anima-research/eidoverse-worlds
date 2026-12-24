@@ -1,11 +1,11 @@
 // The SFU transport publishes the GATED stream, never the raw device. The gate is the privacy control: mute,
-// push-to-talk and the noise gate all act on the gain between the device and the wire (micgate.js), so a publish of the
+// push-to-talk and the noise gate all act on the gain between the device and the wire (mic-gate.js), so a publish of the
 // raw device would let a muted person be heard. sfu-mic-intent-race runs only the consented ungated lane, where the
 // published track IS the device track, so it can't tell the two apart; this suite runs the gated lane.
 //
 // Stubbed: the browser boundary (RTCPeerConnection, and a WebAudio context whose MediaStreamDestination yields a track
 // of its own, distinct from the device's), voiceSource() as a deferred acquisition the test resolves by hand, and
-// net.js, ui/chat.js and audiounlock.js as no-ops. voicesfu.js, micstate.js and micgate.js are the shipped modules, and
+// net.js, ui/chat.js and audio-unlock.js as no-ops. voice-sfu.js, mic-state.js and mic-gate.js are the shipped modules, and
 // ungated consent is never given, so a gate that failed to build refuses the publish (the setup rows catch that).
 // Each of the three ways a track reaches a sender (bare addTrack, our own sendonly sender, the inactive floor) is a lane;
 // a transceiver is named by its role, so a lane says which branch chose it, and lane B offers the floor first.

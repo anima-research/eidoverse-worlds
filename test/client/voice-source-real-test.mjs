@@ -4,8 +4,8 @@
 //
 // Only the BROWSER SURFACE is stubbed — navigator.mediaDevices and the minimum
 // WebAudio the synth path touches. The decision logic under test is the real
-// one, so reverting the micWanted fix in voicesource.js makes this go red.
-// voicesource.js takes `report` from base.js — a real import still wants a real DOM. happy-dom is already the repo's
+// one, so reverting the micWanted fix in voice-source.js makes this go red.
+// voice-source.js takes `report` from base.js — a real import still wants a real DOM. happy-dom is already the repo's
 // pattern for this (test/client/tts-fault-test.ts, test/client/chat-log-test.ts).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { suite } from "../gate/suite.ts";
@@ -53,12 +53,12 @@ let s = await voiceSource();
 check('mic available and wanted → microphone', s.kind === 'microphone' && gumCalls === 1);
 
 // 2. THE FIX: mic switched off + provider available → synth, WITHOUT opening a device.
-// The REAL provider contract (voicesource.js synthStream): start() returns a
+// The REAL provider contract (voice-source.js synthStream): start() returns a
 // TRACK, which synthStream() wraps in a MediaStream and marks .synthetic.
 setSynthProvider({ available: () => true, start: () => ({ kind: 'audio', stop() {} }) });
 gumCalls = 0;
 s = await voiceSource({ micWanted: false });
-// 🔴 ASSERT THE POSITIVE (.synthetic === true), not "not a microphone": voicesfu.js's re-acquire-after-synth guard
+// 🔴 ASSERT THE POSITIVE (.synthetic === true), not "not a microphone": voice-sfu.js's re-acquire-after-synth guard
 // branches on the flag
 check('mic OFF + provider → synthetic source', !!s && s.synthetic === true);
 check('mic OFF source is NOT a microphone', s.kind !== 'microphone');

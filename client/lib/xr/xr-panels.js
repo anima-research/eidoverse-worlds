@@ -14,7 +14,7 @@ let shown = false;
 const _rc = new THREE.Raycaster();
 const _m = new THREE.Matrix4();
 
-/** Opt a frame into VR. fields() → edit/fieldpanels.js field specs (no closures);
+/** Opt a frame into VR. fields() → edit/field-panels.js field specs (no closures);
  *  dispatch(action, payload) is the frame's own edit function. */
 export function registerXRPanel(def) {
   if (!def?.id || typeof def.fields !== 'function' || typeof def.dispatch !== 'function') return false;
@@ -146,7 +146,7 @@ export function xrPanelsAt(handRay) {
 }
 
 /** Trigger down: {dist, press} or null. On the DOM quads a press on a non-interactive spot becomes drag-to-scroll
- *  (domquad.js); the canvas quads click at once, as before. */
+ *  (dom-quad.js); the canvas quads click at once, as before. */
 export function xrPanelsPress(handRay) {
   if (domQuadsEnabled()) return domQuadsPress(handRay);
   const dist = xrPanelsPick(handRay, true);

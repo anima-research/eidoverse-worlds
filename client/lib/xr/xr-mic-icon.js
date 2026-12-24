@@ -14,7 +14,7 @@ function paint({ state: st, svg }) {
   const panel = (css.getPropertyValue('--panel-rgb').trim() || '5 20 20').split(/\s+/).join(',');
   g.clearRect(0, 0, 128, 128);
   g.beginPath(); g.arc(64, 64, 60, 0, Math.PI * 2); g.fillStyle = `rgba(${panel},0.85)`; g.fill();
-  // a glyph drawn before is drawn here, in this turn (svgimage.js); a first one when it has loaded, unless a later paint has taken over
+  // a glyph drawn before is drawn here, in this turn (svg-image.js); a first one when it has loaded, unless a later paint has taken over
   const mine = ++painted;
   svgImage(svg(84), (img) => { if (mine !== painted) return; g.drawImage(img, 22, 22, 84, 84); tex.needsUpdate = true; });
   tex.needsUpdate = true;

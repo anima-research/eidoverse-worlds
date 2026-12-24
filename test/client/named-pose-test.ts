@@ -293,7 +293,7 @@ async function child(p: string) {
 async function browserOwnerPart() {
   const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
   GlobalRegistrator.register();
-  globalThis.fetch = (async () => new Response("[]")) as any;   // mybody.js's roster read
+  globalThis.fetch = (async () => new Response("[]")) as any;   // my-body.js's roster read
   const { mock } = await import("bun:test");
   const THREE = await import("../../client/node_modules/three/build/three.module.js");
   const TSL = await import("../../client/node_modules/three/build/three.tsl.js");
@@ -335,7 +335,7 @@ async function browserOwnerPart() {
   mock.module(base + "avatar/avatar.js", () => ({ makeAvatar: async () => body(WING_BONES) }));
   const stamped: any[] = [];   // contributeThumbnail's calls: the avatar rank's stamp at a switch (the call site; avatar-stamp-test holds the stamp)
   mock.module(base + "avatar/avatar-thumbnail.js", () => ({ contributeThumbnail: (...a: any[]) => { stamped.push(a); } }));
-  let onSwitch: any = null;   // catalog.js's switch seam, as it is: one handler, mybody.js's
+  let onSwitch: any = null;   // catalog.js's switch seam, as it is: one handler, my-body.js's
   const catalog = { setMyAvatarPath() {}, wireAvatarSwitch(fn: any) { onSwitch = fn; }, switchAvatar: (p: string, n: string) => onSwitch?.(p, n) };
   mock.module(base + "edit/catalog.js", () => catalog);
 

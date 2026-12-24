@@ -15,7 +15,7 @@
 //     do; only a posture change eases; a gesture, held pose or ragdoll keeps the live anchor;
 //   the real Nameplate methods (on an Avatar) — the rest crown measured in model units, scaled live, written in the ROOT's frame (turned,
 //     moved, scaled), the old 1.95 with nothing to measure, and the own-body clearance measured from the new anchor;
-//   the plate's size and fade (platesize.js) — see its section at the end.
+//   the plate's size and fade (plate-size.js) — see its section at the end.
 
 import { plugin } from 'bun';
 import { stubResolve } from '../harness/stub.ts';

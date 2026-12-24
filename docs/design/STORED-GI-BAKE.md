@@ -103,10 +103,10 @@ in a baked lamp's light), and one thing more: where the bake is not shown, the l
 
 1. *The probes hold the static lamps' own light.* A probe's picture of the room never contains the lamp, so the lamp is added
    by arithmetic: for each probe, each static lamp that reaches it and sees it (a ray against the still room's triangles,
-   `render/gidirect.js`, three-mesh-bvh) adds its light from its direction. A probe stands for the cell round it (the mean of
+   `render/gi-direct.js`, three-mesh-bvh) adds its light from its direction. A probe stands for the cell round it (the mean of
    8 points), so a narrow spot between two probes still lights a person walking through. This is what lights people, props,
    and every surface without a lightmap.
-2. *A lightmap for still, flat-faced meshes* (`render/gilightmap.js`): a wall, a floor, a box, a column, a low-poly building:
+2. *A lightmap for still, flat-faced meshes* (`render/gi-lightmap.js`): a wall, a floor, a box, a column, a low-poly building:
    any plain opaque mesh of at most 64 planes and 20,000 triangles. Each plane is one chart, laid flat by projection, so
    nothing is unwrapped and no dependency was added. 20 texels a metre (our 11-28 measurement), fewer if the room would not
    fit 2048 × 2048. Each texel asks each static lamp whether it sees it (so the answer has no noise and needs no denoiser;
@@ -129,9 +129,9 @@ static after the bake, a static lamp standing outside the box (it is baked as a 
 what it lights beyond would go dark), a lamp on something that moves. So an out of date bake is still shown, as before, and a
 lamp changed since comes back live beside its old baked light until somebody bakes again; the card says out of date.
 
-**The pool shrinks with it** (`lightrig.js`). A light slot costs every lit pixel whether a lamp burns in it or not (11-28).
+**The pool shrinks with it** (`light-rig.js`). A light slot costs every lit pixel whether a lamp burns in it or not (11-28).
 While a bake holds lamps, the pool is as many slots as there are live lamps; the rest are taken out of the scene after 20 s of
-needing fewer, their programs made ahead (`twin-warm.js`): no frame over 150 ms. They are not put back while the page lives:
+needing fewer, their programs made ahead (`shader-prewarm.js`): no frame over 150 ms. They are not put back while the page lives:
 putting a light back froze the room 0.9 to 1.6 s each time, made ahead or not. A lamp with no slot is lit by the cluster grid,
 without a shadow of its own. With no bake ever shown nothing is parked, and a reload brings every slot back.
 

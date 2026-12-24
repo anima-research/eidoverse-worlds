@@ -362,7 +362,7 @@ function openPop(anchor, f, pick) {
 
 /** The row's menu as a BUTTON, for VR where there is no right-click (Resonite's inspector does the same).
  *  It opens exactly what a right-click on the row opens. CSS shows it only on a frame staged for a headset
- *  (#xr-stage: domquad.js), so the desktop row is unchanged. */
+ *  (#xr-stage: dom-quad.js), so the desktop row is unchanged. */
 function menuButton(row) {
   const b = el('button', 'sp-ctxbtn', '⋯'); b.tabIndex = -1; b.title = 'menu'; b.setAttribute('aria-label', 'menu for this row');
   b.onpointerdown = (e) => e.stopPropagation();
@@ -531,7 +531,7 @@ function roundRect(g, x, y, w, h, r) {
   g.arcTo(x, y + h, x, y + h - r, r); g.lineTo(x, y + r); g.arcTo(x, y, x + r, y, r); g.closePath();
 }
 
-/** Resolve a UV hit (0..1, v measured from the top) against regions (xrpanels.js). */
+/** Resolve a UV hit (0..1, v measured from the top) against regions (xr-panels.js). */
 export function hitRegion(regions, canvas, u, v) {
   const x = u * canvas.width, y = v * canvas.height;
   const r = regions.find((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) ?? null;

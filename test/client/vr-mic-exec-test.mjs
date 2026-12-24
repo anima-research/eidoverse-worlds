@@ -1,6 +1,6 @@
 // vrmic-exec-test — the EFFECTS of client/lib/xr/vr-mic.js, executed with a fake clock: the flows whose promise is "the
 // mic ask never blocks entering VR, and a promise made in VR is kept after it". section 0 drives the pure
-// decisions; test/client/vr-mic-probe.mjs drives the real client in a browser. This file sits between: the shipped vrmic.js,
+// decisions; test/client/vr-mic-probe.mjs drives the real client in a browser. This file sits between: the shipped vr-mic.js,
 // stubbed only at the browser/transport boundary (permissions, getUserMedia, micstate, voicesfu, the toast layer).
 //
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/vr-mic-exec-test.mjs
@@ -13,11 +13,11 @@
 //   2 (cont.) an unanswered Allow was remembered as 'allow', so every later press went straight in and never asked again;
 //   2b. a browser answer after the bound left the card saying "hasn't answered"
 //   5. with no navigator.permissions.query the grant watcher set its flag and never cleared it
-//   0. the policy itself (vrmic_policy.js) against an independent table; each mutation below turns the named row red:
+//   0. the policy itself (vr-mic-policy.js) against an independent table; each mutation below turns the named row red:
 //      'unknown' treated as straight-in → "never asked + unknown asks" · remembered checked before pending → "a VR promise
 //      outranks an earlier not-now" · denied asked instead of hinted → "denied goes straight in, with the settings hint" ·
 //      in-VR 'try' on granted → "granted in VR just toggles" · inVrAfterTry ignores micOn → "a live mic after the try is ok"
-//   6. section 0's table, executed: what vrmic.js does is what the policy decides
+//   6. section 0's table, executed: what vr-mic.js does is what the policy decides
 import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
@@ -234,7 +234,7 @@ console.log('\n— 5b. the desktop mic is already live —');
     JSON.stringify({ went, scrims: scrims(), pending: localStorage.getItem(MIC_PENDING_KEY), choice: localStorage.getItem(MIC_CHOICE_KEY) }));
   mic.on = false; if (scrims()) closeCard();
 }
-// ── 6. vrmic.js does what the policy decides: every pre-VR row, the in-VR turn-on per state and every after-exit row, executed through its effects ──
+// ── 6. vr-mic.js does what the policy decides: every pre-VR row, the in-VR turn-on per state and every after-exit row, executed through its effects ──
 const asState = (s) => s === 'unknown' ? 'not-a-state' : s;   // micPermissionState maps any other answer to 'unknown'
 console.log('\n— 6. the policy table, executed —');
 {

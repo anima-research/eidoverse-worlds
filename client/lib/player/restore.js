@@ -8,7 +8,7 @@ import { standingYFromLyingRoot } from '../../../shared/presence-wire.js';
 export function restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }) {
   // a remembered pose can carry null (JSON has no NaN): only finite numbers are a place; anything else is the origin
   const fin = (v, fb = 0) => (Number.isFinite(v) ? v : fb);
-  holdHeightUntilSolid();   // the floor it wakes on may still be downloading (arrivalhold.js)
+  holdHeightUntilSolid();   // the floor it wakes on may still be downloading (arrival-hold.js)
   myState.q = r.q; myState.locomotion = r.locomotion;
   myState.pos.set(fin(r.p[0]), fin(r.p[1]), fin(r.p[2]));
   myState.yaw = r.yaw ?? 0;

@@ -66,7 +66,7 @@ export function worldDirConflict(dir: string, name: string): string | null {
   return variant ?? exact;
 }
 /** Does `dir` hold a world (current saved world, old-format log, pre-names log, or interrupted in-place swap)?
- *  Shared by worldindex.ts and tools/world.ts so case-collision detection uses one predicate everywhere. */
+ *  Shared by world-index.ts and tools/world.ts so case-collision detection uses one predicate everywhere. */
 export function isWorldBearing(dir: string): boolean {
   try { if (!fs.lstatSync(dir).isDirectory()) return false; } catch { return false; }
   return isSwapUnfinished(dir) || isWorldDir(dir) || isPreNamesDir(dir) || fs.existsSync(path.join(dir, "log.jsonl"));

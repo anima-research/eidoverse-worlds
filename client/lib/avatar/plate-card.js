@@ -177,7 +177,7 @@ export function platePick(handRay, cam, far = 40) {
   return best ? { id: best, dist: bestD, obj: bestLab } : null;
 }
 /** VR, a trigger press (xr.js, after no panel took it): on the open card's quad, the press becomes mousedown → mouseup →
- *  click at the hit's uv on the card's real DOM (the vendored HTMLMesh forwards them, as domquad.js does for the panels),
+ *  click at the hit's uv on the card's real DOM (the vendored HTMLMesh forwards them, as dom-quad.js does for the panels),
  *  so the card's buttons (⋯ and its strip's rows) answer the trigger as they answer the mouse. The distance, or null. */
 export function platePress(handRay, far = 40) {
   if (!d || !vr || !cardFor || !xrMesh?.visible) return null;

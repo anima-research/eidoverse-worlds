@@ -37,7 +37,7 @@ export function saveServerBans(): string | null {
 /** The ban list as stored, made current. A record from before accounts carried the principal's bare `sub`: a signed-in
  *  person's account is that sub still, but an aid1 agent's is now `aid1:<iss>:<sub>`, so such a record is kept with
  *  `legacySub` and matches the aid1 account whose sub it names. A name-keyed record with neither is
- *  bound to the one account main recorded for that name (`known`: mainknew.ts); one
+ *  bound to the one account main recorded for that name (`known`: old-known-accounts.ts); one
  *  main's records bind to no one account is never enforced (it would hit namesakes): kept in `pending`, listed. */
 export function restoreBans(raw: Record<string, BanRec>, refused: Record<string, BanRec> = {}, { known = () => null, pending = {} }: { known?: (name: string) => Known | null; pending?: Record<string, BanRec & { why: string }> } = {}): Record<string, BanRec> {
   const out: Record<string, BanRec> = {}; const dropped: string[] = [], bound: string[] = [];

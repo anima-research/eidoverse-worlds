@@ -1,6 +1,6 @@
 // gate: lane=browser
 // sky-banded-bake-test — the REAL bandedBakeRender (client/lib/sky/sky-baked.js) on real three and a software GPU, on a
-// bare page (core.js, base.js, warmqueue.js stubbed): strips are byte-identical to one full-quad draw, one per frame,
+// bare page (core.js, base.js, warm-queue.js stubbed): strips are byte-identical to one full-quad draw, one per frame,
 // budgeted, between XR frames, cancelled at teardown. Why: owner 09-23, an 89 s one-draw boot bake lost the context.
 // One sky across strips: sky-domes-test's refresh block.
 // Mutations (must go red): strip uvs a texel off; four equal strips; every strip in one frame; xr.enabled not restored
@@ -101,7 +101,7 @@ const S = suite('sky-banded-bake');
 const check = (n, ok, d) => S.check(n, ok, d);
 const BACKEND = process.platform === 'win32' ? 'webgpu' : 'webgl';
 const R = await raw3Page(PAGE);
-// sky_baked.js's neighbours: later routes win over raw3Page's file route
+// sky-baked.js's neighbours: later routes win over raw3Page's file route
 for (const [path, body] of Object.entries(STUBS)) await R.page.route(`http://localhost${path}`, (route) => route.fulfill({ body, contentType: 'text/javascript' }));
 let r;
 try { r = await R.result(90_000, `backend=${BACKEND}`); } finally { await R.close(); }
@@ -110,7 +110,7 @@ else {
   console.log('  ', JSON.stringify(r));
   const { plain, budgeted: b, presenting: p, teardown: t } = r;
   check(`the page drew on the ${BACKEND} backend`, r.backend === BACKEND, r.backend);
-  // the cost-weighted cuts for this size and budget (sky_bands.js; why they fall where they do: sky-bands-test)
+  // the cost-weighted cuts for this size and budget (sky-bands.js; why they fall where they do: sky-bands-test)
   check('bands: bandCuts gives 14 cost-weighted strips and the bake draws 14, rows 0,13,24,33,41,47,51,55,57,59,61,62,63,64,128',
     plain.n === 14 && r.cuts.join(',') === '0,13,24,33,41,47,51,55,57,59,61,62,63,64,128', `${plain.n} strips, cuts at rows ${r.cuts.join(',')}`);
   check('…and each strip is drawn in a frame of its own', plain.drawnAt.length === plain.n && new Set(plain.drawnAt).size === plain.n, `drawn in frames ${plain.drawnAt.join(',')}`);

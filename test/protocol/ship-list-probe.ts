@@ -56,7 +56,7 @@ const waitDisk = async (pred: () => boolean, ms = 8000) => (await tryUntil("the 
 // - Frames. Some things move only when the page draws a frame: a gate's swing, a pose easing in, the camera gliding, a
 //   thing carried or set down, a panel's repaint. A loaded runner can go seconds without drawing (CI logged gaps of
 //   2.6 s and 11 s). So a wait before reading one of these counts drawn time, not wall time. Each frame adds what
-//   frameloop.js adds to its own clock: the time since the last frame, at most 100 ms, and nothing after a gap of over
+//   frame-loop.js adds to its own clock: the time since the last frame, at most 100 ms, and nothing after a gap of over
 //   2 s. drawnFor(ms) waits until the page has drawn for ms, and never less than ms of wall time, so it is never shorter
 //   than the sleep it replaced. untilDrawn(what, probe, ms) polls probe until it holds, or until the page has drawn for
 //   ms. If the page stops drawing, drawnFor gives up after ms plus 20 s of wall time, and untilDrawn after ms plus 30 s.
@@ -217,13 +217,13 @@ try {
   });
   // ---- V: a moderator's warning in a headset ----
   await stage("V", async () => {
-  // the input emulated at its seam: renderer.xr says it's presenting (xrask.js xrActive reads exactly this)
+  // the input emulated at its seam: renderer.xr says it's presenting (xr-ask.js xrActive reads exactly this)
   await page(`const c = await import('/lib/core.js'); Object.defineProperty(c.renderer.xr, 'isPresenting', { get: () => true, configurable: true }); return true;`);
   await page(`const b = await import('/lib/base.js'); b.bus.emit('warned', { by: 'Mod Rowan', reason: 'please keep the music down' }); return true;`);
   check("V1 in a headset, a moderator's warning rides the XR quad (title and reason), with its button", await waitFor(`import('/lib/xr/xr-ask.js').then((m) => { const s = m.xrAskState(); return !!s && /^From a moderator of world ‹.+›, not from Eidoverse$/.test(s.title) && /Mod Rowan warned you: please keep the music down/.test(s.body) && s.choices.includes('ok'); })`, 4000),
     await evalJson(`import('/lib/xr/xr-ask.js').then((m) => m.xrAskState())`));
   check("V2 …and not the DOM card nobody could see", !(await evalJson(`!!document.querySelector('#confirm-center') && getComputedStyle(document.querySelector('#confirm-center')).display !== 'none' && /warned you/.test(document.querySelector('#confirm-center').textContent)`)));
-  await waitFor(`import('/lib/xr/xr-ask.js').then((m) => m.xrAskState()?.live === true)`, 4000);   // a press counts once the question can be answered (xrask.js, ARM_MS)
+  await waitFor(`import('/lib/xr/xr-ask.js').then((m) => m.xrAskState()?.live === true)`, 4000);   // a press counts once the question can be answered (xr-ask.js, ARM_MS)
   await page(`const m = await import('/lib/xr/xr-ask.js'); m.xrAnswer('ok'); const c = await import('/lib/core.js'); delete c.renderer.xr.isPresenting; return true;`);
   check("V3 OK answers it", await evalJson(`import('/lib/xr/xr-ask.js').then((m) => m.xrAskState() === null)`));
   });
@@ -265,7 +265,7 @@ try {
   await page(`(await import('/lib/scene-graph.js')).sceneSelect('gate'); return true;`);
   await waitFor(`import('/lib/scene-graph.js').then((m) => m.sceneSelected() === 'gate')`);
   // a card is its header row (div.sp-f-group holding the .sp-group button) and the rows after it, up to the next header
-  // row (edit/fieldpanels.js)
+  // row (edit/field-panels.js)
   const card = `(() => { const h = [...${insp}.querySelectorAll('.sp-group')].find((g) => /Openable/.test(g.textContent)); if (!h) return null; const box = document.createElement('div');
     for (let n = h.parentElement.nextElementSibling; n && !n.classList.contains('sp-f-group'); n = n.nextElementSibling) box.append(n.cloneNode(true)); box.__live = h; return box; })()`;
   const cardBtn = (re: string) => `(() => { const h = [...${insp}.querySelectorAll('.sp-group')].find((g) => /Openable/.test(g.textContent));
@@ -751,7 +751,7 @@ try {
   check("PR3 …and nothing is left pending once the entry is in", real?.ok && Object.keys(real.pending ?? {}).length === 0, real?.pending);
   // PR4: the page's clock STEPS (a wall clock that jumps against the page's monotonic one: an estimate left on the old
   // offset folds the launch at the authority's tick and draws it ~50 ticks early, i.e. not at all). The step is made on
-  // purpose: performance.timeOrigin (read only by serverclock.js) moves back 1.6 s, so the page's "now" is 1.6 s behind
+  // purpose: performance.timeOrigin (read only by server-clock.js) moves back 1.6 s, so the page's "now" is 1.6 s behind
   // the authority's, as after a real jump. No prediction, no lag: once the answer is in, the throw must still leave the hand at once
   // (the launch's own stamp floors the clock and the client re-measures at once)
   const stepped = await (async () => { await mk('prbox2'); return page(`const t = await import('/lib/hand-actions.js'), w = await import('/lib/world.js'), T = (await import('/lib/core.js')).THREE;

@@ -1,5 +1,5 @@
 // platecard — the hover card beside a nameplate (client/lib/avatar/plate-card.js), the real module under happy-dom with real
-// three: the plates are sprites in a scene, projected by the module itself; only base.js and xr/domquad.js are stubbed.
+// three: the plates are sprites in a scene, projected by the module itself; only base.js and xr/dom-quad.js are stubbed.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/plate-card-test.ts
 // Ported from nameplate-card-probe (deleted 12-06): its card rows, without a browser. Its render rows (a wall hides the
 // plate, its own body does not cut it, bubbles on top) are gated nowhere now: typing-pill-test holds the sprites' depth

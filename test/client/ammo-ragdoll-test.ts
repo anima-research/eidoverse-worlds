@@ -4,7 +4,7 @@
 //   bun test/client/ammo-ragdoll-test.ts           # committed fixtures, no private VRM
 //   bun test/client/ammo-ragdoll-test.ts --fleet   # additionally exercise installed fleet
 //
-// Interface parity is the contract (bodysim.js): everything downstream must
+// Interface parity is the contract (body-sim.js): everything downstream must
 // be unable to tell which engine produced the pose. So: falls come to rest,
 // captures are finite sparse local-quat poses, pins hang and release, shoves
 // land mid-tumble, corpses kick, the root lies down, and the wasm objects are

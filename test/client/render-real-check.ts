@@ -234,7 +234,7 @@ try {
   await moveBox(1.2); await settle("the box moved", 5, 10);
   const lsMoved = await lsRead("ls-moved");
   // the live view pinned 40 m off, facing away from the lamp, while the box moves back; then one capture from over the lamp
-  // with no frame between (net_capture.js's snap path and the XR mirror render outside the frame camera's view)
+  // with no frame between (net-capture.js's snap path and the XR mirror render outside the frame camera's view)
   await js(`const { THREE, camera } = await import('/lib/core.js'), g = globalThis.__ls;
     const P = g.L.clone().add(new THREE.Vector3(40, 3, 0)), T = P.clone().add(new THREE.Vector3(10, 0, 0));
     const a = camera.updateMatrixWorld.bind(camera); g.unpin = () => { camera.updateMatrixWorld = a; };

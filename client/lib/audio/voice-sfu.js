@@ -56,7 +56,7 @@ function attach(id, track) {
   const stream = new MediaStream([track]);
   s.audio.srcObject = stream;
   s.stream = stream;
-  // autoplay policy: a real user's first join needs the unlock queue (audiounlock.js)
+  // autoplay policy: a real user's first join needs the unlock queue (audio-unlock.js)
   playWhenAllowed(s.audio, id);
 }
 

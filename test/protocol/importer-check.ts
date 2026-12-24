@@ -395,7 +395,7 @@ row("IM-W5", () => {
     "IM-W5 a scaled host's water and air boxes are main's size in metres: the host keeps its scale, its children's zones are read through it (main: size × the host's scale), no correction needed", o);
 });
 
-row("IM-W6", () => {   // main's water box stayed world-axis-aligned on a turned host (watervolumes.js: q discarded)
+row("IM-W6", () => {   // main's water box stayed world-axis-aligned on a turned host (water-volumes.js: q discarded)
   const L = seqd([BASIC[0], { actor: "Ann", verb: "spawn", args: { id: "barge", lib: "b.glb", pos: [0, -10, 0], yaw: Math.PI / 2 } },
     { actor: "Ann", verb: "comp", args: { id: "barge", type: "water", data: { center: [0, 0, 0], size: [20, 2, 4] } } }]);
   const T = TV1.translate(L).final.translated, st = { entities: Object.fromEntries(Object.entries(T).map(([id, c]) => [id, { c }])) }, z = ZN.zonesOf(st);

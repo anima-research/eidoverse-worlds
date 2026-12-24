@@ -29,7 +29,7 @@ export function parentIdOf() { return null; }
 export function declareOccupyState() {}
 export function clearOccupyState() {}
 export function occupyCorrectionFor() { return null; }
-// reachnet.js
+// reach-net.js
 export function applyRemoteReach() {}
 export function noteReachEvents() {}
 export function clearMyReach() {}
@@ -37,7 +37,7 @@ export function clearMyReachesAt() { return false; }
 export function noteReachRefused() {}
 export function incomingReaches() { return []; }
 export const myReachBag = null;
-// poseclips.js — reached through assets.js in the composed tree (#197 normalises pose clips through
+// pose-clips.js — reached through assets.js in the composed tree (#197 normalises pose clips through
 // it); the recovery path never parses one, so these only need to exist.
 export function syncClipPhase() {}
 export async function parsePoseAnimation() { return null; }
@@ -46,10 +46,10 @@ export function retargetPoseAnimation() { return null; }
 export function applyWingFoldPresence() {}
 export function applyOwnedWingFold() {}
 export function wingFoldPresence() { return null; }
-// xrbody.js — #197 has remotes.js apply remote XR poses. It reaches windows.js (and a DOM) through
+// xr-body.js — #197 has remotes.js apply remote XR poses. It reaches windows.js (and a DOM) through
 // its own cone, and the capsule recovery path never applies a pose, so it is replaced wholesale.
 export function applyRemoteXR() {}
-export function xrHandWorld() { return null; }   // occupybody.js: a socket's vr policy asks where a tracked hand is
+export function xrHandWorld() { return null; }   // occupy-body.js: a socket's vr policy asks where a tracked hand is
 export function resetFingers() {}
 export const xrBodyDebug = () => null;
 // shared/presence-wire.js — same: #197 wires presence through it; recovery never sends one.
@@ -58,7 +58,7 @@ export function applyStalledWire() { return false; }
 export function presenceMark(p) { return p?.stalled ? 'away' : (p?.presence ?? 'present'); }
 export function presenceLabel(p) { return p?.stalled ? 'connection stalled' : (p?.presence ?? 'present'); }
 export const STALL_WORD = 'connection stalled';
-export function applyVoiceWire() {}   // mic / hear ride the same packet (platecard.js); recovery never reads them
+export function applyVoiceWire() {}   // mic / hear ride the same packet (plate-card.js); recovery never reads them
 export function presenceWire() { return null; }
 export function applyBodyWire() { return false; }   // this body's size / plate lift — recovery applies nothing
 export const clampBodyScale = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(4, Math.max(0.25, v)) : 1);

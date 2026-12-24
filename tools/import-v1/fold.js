@@ -1,6 +1,6 @@
 // tools/protocol/import-v1/fold.js — the OLD (v1) fold, kept only so an old world's log can be read once and translated
 // into a v4 world (translate-v1.js, translate-d3.js beside it). Nothing at runtime imports this directory
-// (tools/protocol/nov1-check.ts enforces it): the server, the client and the agent run v4 only.
+// (tools/protocol/no-v1-check.ts enforces it): the server, the client and the agent run v4 only.
 //
 // Every timestamp comes off the entry, so a fold is a pure function of the log. The old protocol's spec
 // (spec/PROTOCOL.md, spec/fixtures/*) is what it was written against.

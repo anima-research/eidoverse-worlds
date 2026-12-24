@@ -215,7 +215,7 @@ console.log("\n— speakOwnSays: the bridge, and the mic-live discard policy —
   // mic beats TTS: with the mic live, typed says are DISCARDED (declared policy).
   // Post-cutover the transport is the SFU bridge; the policy code asks
   // window.__sfuMicOn() first (tts.js speakOwnSays), so the stub installs the same pair
-  // the real bridge does (voicesfubridge.js __sfuMicOn / __sfuMic) — a boolean the hook flips
+  // the real bridge does (voice-sfu-bridge.js __sfuMicOn / __sfuMic) — a boolean the hook flips
   // and reports honestly. micstate.toggleMic routes through the hook.
   const voice = await import("../../client/lib/audio/mic-state.js");
   let stubMicOn = false;
@@ -223,7 +223,7 @@ console.log("\n— speakOwnSays: the bridge, and the mic-live discard policy —
   (globalThis as unknown as { window: Record<string, unknown> }).window.__sfuMic = async () => {
     stubMicOn = !stubMicOn;
     // The real transport routes the device through micstate's gate and reports
-    // liveness (voicesfu.js: gateFor, then setMicLive) — the lane is what makes micOn() true and
+    // liveness (voice-sfu.js: gateFor, then setMicLive) — the lane is what makes micOn() true and
     // what registers the mic producer that outranks the synth. Mirror both.
     if (stubMicOn) { voice.gateFor(new (globalThis as Record<string, any>).MediaStream()); voice.setMicLive(true); }
     else { voice.gateRelease(); voice.setMicLive(false); }

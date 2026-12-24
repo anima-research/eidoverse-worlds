@@ -2,7 +2,7 @@
 // (sky.js) and shadow-depth variants (below, driven by lightrig's casterPass). Concurrency is one: the GPU process
 // compiles one thing at a time while frames keep presenting (a 2-wide lane let compiles fight each other).
 //
-// Between items, one nextFrame (loadwork.js): a real requestAnimationFrame yield while the page draws (scheduler.yield
+// Between items, one nextFrame (load-work.js): a real requestAnimationFrame yield while the page draws (scheduler.yield
 // starves rAF on Chromium); a hidden tab, or a stopped frame clock's watchdog, resolves it without a frame. Errors are swallowed
 // but counted in warmStats(); warmDepth and warmLit catch their own compile rejections, so those count as done.
 
@@ -107,7 +107,7 @@ function warmTarget() {
     const depthTexture = new THREE.DepthTexture(4, 4);
     depthTexture.compareFunction = renderer.reversedDepthBuffer
       ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
-    scratchRT = new THREE.RenderTarget(4, 4, { format: THREE.RedFormat });   // as sunatlas.js and lampshadows.js make theirs
+    scratchRT = new THREE.RenderTarget(4, 4, { format: THREE.RedFormat });   // as sun-atlas.js and lamp-shadows.js make theirs
     scratchRT.texture.type = sun.shadow.mapType;
     scratchRT.depthTexture = depthTexture;
   }

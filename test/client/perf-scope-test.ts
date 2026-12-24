@@ -3,10 +3,10 @@
 // teardown counts, the texture-bytes estimate (mip factor, bpp, compressed payloads, hidden-LOD textures),
 // the receipt, the loupe's switch, and render.js's measured drawStats feed. Each block names the product
 // line that must turn it red:
-//   · applyTint skipping fabric when solid (perfscope.js `if (fabric && !solidOn) continue`) → "solid tints the fabric"
-//   · setMode('off') leaving overlays behind (perfscope.js `if (mode === 'off') clearTint()`) → "off tears every overlay down"
-//   · texBytes without the mip factor (perfscope.js `(hasMips ? 4 / 3 : 1)`)                → "texture VRAM counts the mip chain"
-//   · the receipt's page keeping its query (perfscope.js `location.origin + location.pathname`) → "the receipt carries no credential"
+//   · applyTint skipping fabric when solid (perf-scope.js `if (fabric && !solidOn) continue`) → "solid tints the fabric"
+//   · setMode('off') leaving overlays behind (perf-scope.js `if (mode === 'off') clearTint()`) → "off tears every overlay down"
+//   · texBytes without the mip factor (perf-scope.js `(hasMips ? 4 / 3 : 1)`)                → "texture VRAM counts the mip chain"
+//   · the receipt's page keeping its query (perf-scope.js `location.origin + location.pathname`) → "the receipt carries no credential"
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/perf-scope-test.ts
 import { fileURLToPath } from "node:url";

@@ -1,5 +1,5 @@
 // gate: tail=3
-// mictoggle.js: the HUD glyph is gold on the gate's own decision (micstate.js micGateInfo), never a level of its own.
+// mic-toggle.js: the HUD glyph is gold on the gate's own decision (mic-state.js micGateInfo), never a level of its own.
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/mic-toggle-glyph-test.mjs
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { mock } from "bun:test";
@@ -86,7 +86,7 @@ t('consented raw lane, PTT key up: not gold, and the raw track is off', gold() =
 vc.setPttMode(false);
 t('setup: back to voice activation, the raw track is on', !!(await tryUntil('the raw lane reopens', () => rawTrack.enabled)));
 ms.toggleMute(true);
-rawTrack.enabled = true; ms.setMicLive(true);   // what voicesfu.js sfuMic(true) does to a device it still holds
+rawTrack.enabled = true; ms.setMicLive(true);   // what voice-sfu.js sfuMic(true) does to a device it still holds
 t('muted raw lane: the transport re-enabling it and reporting live (unchanged) closes it at once', rawTrack.enabled === false);
 ms.toggleMute(false);
 t('setup: unmute reopens the raw lane', !!(await tryUntil('the raw lane reopens on unmute', () => rawTrack.enabled)));
@@ -107,7 +107,7 @@ t('re-consented: the glyph is gold', !!(await tryUntil('the re-consented raw lan
 mg.allowUngated(false);
 noGraph = false;
 
-// ── 3. a synth voice has no gate (micstate.js gateFor passes it through): the room hears whatever it plays ──
+// ── 3. a synth voice has no gate (mic-state.js gateFor passes it through): the room hears whatever it plays ──
 window.__sfuMicOn = () => true;   // the transport publishes the synth lane; micOn() is false for synth (no device)
 ms.setMicLive(false);
 const synthTrack = { kind: 'audio', enabled: true, stop() {} };
@@ -134,7 +134,7 @@ ms.toggleMute(false);
 t('synth voice unmuted: its track is on again', synthTrack.enabled === true);
 await tryUntil('an unmuted playing synth voice is gold again', () => gold());
 t('synth voice unmuted: gold again', gold() === true);
-ms.setLaneEnabled(false);   // the transport turns the lane off (voicesfu.js sfuMic(false) with no provider)
+ms.setLaneEnabled(false);   // the transport turns the lane off (voice-sfu.js sfuMic(false) with no provider)
 ms.toggleMute(true); ms.toggleMute(false);
 t('mute and unmute never re-enable a synth track the transport turned off', synthTrack.enabled === false);
 ms.toggleMute(true);

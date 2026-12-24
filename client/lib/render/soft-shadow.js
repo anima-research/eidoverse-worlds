@@ -5,7 +5,7 @@
 //
 // A lamp of radius s, a blocker at depth b and a receiver at depth r: seen from the lamp the penumbra is s (1/b − 1/r) wide each
 // way, in tangent units. The sun's: tan(half its angular size) × (r − b), in metres. Never narrower than the fixed filter's
-// disk (shadowfilter.js), so a contact is as sharp as any other shadow's and never sharper than the map can hold.
+// disk (shadow-filter.js), so a contact is as sharp as any other shadow's and never sharper than the map can hold.
 //
 // No noise. Godot turns its disk by a random angle at each pixel, which looks like frosted glass here,
 // and a pattern fixed to the screen crawls when things move. The disk is a fixed Vogel spiral instead, whose taps fall at even
@@ -38,7 +38,7 @@ const sync = () => { for (const k of ['lamp', 'sun']) wantLightFeature(`soft-${k
 settings.subscribe('shadows.soft', sync);
 /** A light with a size is casting: 'lamp' or 'sun'. The first of a kind puts the soft filter in every lit program. */
 export function askSoft(kind) { if (!asked.has(kind)) { asked.add(kind); sync(); } }
-/** The sun's angular size, radians (render/worldlook.js). */
+/** The sun's angular size, radians (render/active-sun.js). */
 export function softenSun(light, angle) { light.shadow.softSize = angle > 0 ? Math.tan(angle / 2) : 0; if (angle > 0) askSoft('sun'); }
 
 const softly = (builder, kind) => builder.renderer.backend?.isWebGPUBackend === true && builder.renderer.reversedDepthBuffer !== true && holds(builder, `soft-${kind}`);
@@ -59,7 +59,7 @@ const along = (k0, k) => { const c = k0.min(-0.02); return c.div(k.min(c.mul(0.2
 
 /** A lamp's shadow by its size, or null where the program holds no soft shadows. `ray`: lamp to receiver, in the world's axes;
  *  `texel`: one of its map's, in tangent units; `project(ray)` where a ray lands in its map ({z: its depth, …}), `compare(there, z)` and
- *  `inverse(there)`, 1 / the depth stored there (lampshadows.js, for a spot and a point lamp alike). `sharp`: the filter with no size. */
+ *  `inverse(there)`, 1 / the depth stored there (lamp-shadows.js, for a spot and a point lamp alike). `sharp`: the filter with no size. */
 export function softLamp(builder, { ray, size, texel, project, compare, inverse }, sharp) {
   if (!softly(builder, 'lamp')) return null;
   return either(size, sharp, () => {
@@ -84,7 +84,7 @@ export function softLamp(builder, { ray, size, texel, project, compare, inverse 
   });
 }
 
-/** One cascade of the sun's atlas (sunatlas.js): `node` the cascades, `i` which. */
+/** One cascade of the sun's atlas (sun-atlas.js): `node` the cascades, `i` which. */
 export const softSun = (node, i, sharp) => Fn(({ depthTexture, shadowCoord, shadow, depthLayer }, builder) => {
   const plain = () => sharp({ depthTexture, shadowCoord, shadow, depthLayer });
   if (!softly(builder, 'sun')) return plain();

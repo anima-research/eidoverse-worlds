@@ -1,4 +1,4 @@
-// eyeglow-standing — may this headset session have glow (eyeglow.js)? No imports: the governor reads it once a second, and a
+// eyeglow-standing — may this headset session have glow (vr-glow.js)? No imports: the governor reads it once a second, and a
 // test drives it without a GPU. A session earns it: EARN_S seconds in a row, once its shaders are ready, at the headset's full
 // rate without it. A session that then falls short loses it until the next one: glow that comes and goes is its own annoyance.
 export const EARN_S = 3;

@@ -13,7 +13,7 @@
 // Harness: test/shared/blueprint-test.ts's pattern (a scratch world dir, identities with roles, requests through request(), the
 // fold read back), over openLive (server/live-host.ts, through test/harness/lab-host.ts) rather than test/harness/scratch-world.ts's filehost, for two reasons
 // the list needs: scripts run only with a sandbox (openLive's default is QuickJS, SANDBOX), and blobs are PER WORLD DIR
-// there (<dir>/blobs, livehost.ts blobDir) where filehost's store is per ROOT (filehost.ts storeDir) — C2 is a test of exactly that.
+// there (<dir>/blobs, live-host.ts blobDir) where filehost's store is per ROOT (file-host.ts storeDir) — C2 is a test of exactly that.
 // @ts-nocheck
 import "../harness/fixture-ids.ts";   // fixtures seed the ids they read (R 10-17: writers never choose ids)
 import fs from "node:fs";

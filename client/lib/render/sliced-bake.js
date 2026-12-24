@@ -1,6 +1,6 @@
 // slicedbake — bake a full-screen material into a texture in strips, one a frame: a picture that takes the GPU too long in
 // one draw can trip the system's watchdog, and in a headset any long frame is felt. The owner says where the strips are cut
-// (equal cost, not equal height: sky/sky_bands.js) and keeps the target; docs/design/SKY-SERVICES.md.
+// (equal cost, not equal height: sky/sky-bands.js) and keeps the target; docs/design/SKY-SERVICES.md.
 import { THREE } from '../core.js';
 import { tee } from '../base.js';
 import { spent, turn } from './frame-budget.js';

@@ -11,7 +11,7 @@
 //   SC  the Inspector's "Add Script…" makes a script: upload, then ONE act (script:<name> + its use reaction); another
 //       person's use runs it (bob, a builder here); the Inspector lists it
 //   The group drag of several selected things is multi-move-probe.ts, on the same bench (build-bench.ts).
-// The writes go through the real edit code (structure_ui.js, build.js, scriptcard.js, edit/panels.js); gestures are
+// The writes go through the real edit code (structure-ui.js, build.js, script-card.js, edit/panels.js); gestures are
 // driven at their seams (a mousedown on the canvas, synthetic keydowns, the card's own buttons), as client-check does.
 // @ts-nocheck
 import { sleep } from "../harness/harness.ts";
@@ -247,7 +247,7 @@ try {
       await waitDisk(() => lastOf()?.end === true && Math.abs(lastOf().scale?.[0] - 1.5) < 1e-3) && Math.abs((await sx()) - 1.5) < 1e-3 && g4?.ends === 1 && g4writes.length === 0 && myActs().length === n0,
       { last: lastOf(), here: await sx(), ends: g4?.ends, writes: g4writes, acts: myActs().slice(n0).map((x) => x.e.body?.args) });
 
-    // SD-M: the mesh drag. The box alone is in this viewer's view for it (myview.js isolate: the others aren't drawn or
+    // SD-M: the mesh drag. The box alone is in this viewer's view for it (my-view.js isolate: the others aren't drawn or
     // clickable, so the press can land only on the box), at a point on its mesh, on the canvas, with no gizmo handle hot
     await evalJson(`Promise.all([import('/lib/edit/my-view.js'), import('/lib/world.js')]).then(([v, w]) => (v.setIsolate(['${box}'], () => null, [...w.entities.keys()]), true))`);
     check("SD (setup) the view holds still for 5 frames before the press is aimed", await still());

@@ -1,6 +1,6 @@
 // gilightmap — a gi-volume's lightmap on a page: which of the room's still meshes get one, how each is laid out, how its texels
 // are lit (a builder's bake), and how a stored one is put on the meshes it was made for (any viewer shown the bake). The file
-// and the layout arithmetic are shared/gi-lightmap.js; the rays are gidirect.js's.
+// and the layout arithmetic are shared/gi-lightmap.js; the rays are gi-direct.js's.
 //
 // The shape, and why:
 // - WHICH: a plain, opaque, lit mesh made of flat faces (at most MAX_CHARTS planes: a wall, a floor, a box, a column, a
@@ -11,7 +11,7 @@
 //   there is no noise and no denoiser), and takes the room's bounce light from the probes the same bake has just made.
 // - A face no part of which is inside the volume's box (the outside of a room's walls: a third of a room's atlas) gets no
 //   texels of its own: it shares one dark texel.
-// - A mesh that holds a lightmap is not lit by the probe grid as well (gigrid.js): the texels hold what the probes would give.
+// - A mesh that holds a lightmap is not lit by the probe grid as well (gi-grid.js): the texels hold what the probes would give.
 import { THREE } from '../core.js';
 import { chartsOf, chartTexels, pack, packRGB9E5, unpackRGB9E5, MAX_SIDE, MAX_MESHES, MAX_TRIANGLES } from '../../../shared/gi-lightmap.js';
 import { lit, HALF_MAX } from './gi-direct.js';
@@ -74,7 +74,7 @@ export function cornersOf(m, plan) {
   return uv;
 }
 
-// ---- the room's bounce light at a point, from the probes just baked (what gigrid.js's shader reads, on the processor) ----
+// ---- the room's bounce light at a point, from the probes just baked (what gi-grid.js's shader reads, on the processor) ----
 const _sh = new Float64Array(27);
 /** `sh`: Float32Array probes × 27 (stored order), the bounce alone. out[0..2] += what a surface at `p` facing `n` receives. */
 function addBounce(sh, counts, size, falloff, p, n, out) {
@@ -95,7 +95,7 @@ function addBounce(sh, counts, size, falloff, p, n, out) {
 // ---- lighting the texels ----
 const TILE = 16, _p = new THREE.Vector3(), _q = new THREE.Vector3(), _n = new THREE.Vector3(), _d = new THREE.Vector3(), _ray = new THREE.Ray(), _e = [0, 0, 0];
 /** Light a laid-out room, a chart's row at a time: a generator that yields its progress (0..1) and returns the atlas (Uint32Array,
- *  RGB9E5). `lamps`: gidirect.js lampsIn's, each with `own` as indices into the ROOM's meshes; `room`: roomTriangles's;
+ *  RGB9E5). `lamps`: gi-direct.js lampsIn's, each with `own` as indices into the ROOM's meshes; `room`: roomTriangles's;
  *  `bounce`: {sh, counts, size, falloff} or null. */
 export function* light(plan, room, lamps, bounce) {
   const W = plan.width, H = plan.height, rgb = new Float32Array(W * H * 3), have = new Uint8Array(W * H), step = 1 / plan.density;

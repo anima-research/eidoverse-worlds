@@ -20,7 +20,7 @@ const WHY_TEXT = {
   default: 'lite client \u2014 chat, the action bar, and who\u2019s here',
 };
 
-/** The way into the 3D world: the person's choice, saved, the address left clean (litechoice.js says why). */
+/** The way into the 3D world: the person's choice, saved, the address left clean (lite-choice.js says why). */
 export function tryFullWorld() { chooseClient(false); }
 
 let restored = null;

@@ -1,9 +1,9 @@
 // Test stand-in for the renderer-bound edge of the settings panels' import cone — see
 // test/client/settings-panels-test.ts. ONE file answers for core.js, base.js, materials.js,
-// xrpanels.js, net.js, catalog.js, avatar.js, controller.js, capnotice.js,
-// assets.js and mictoggle.js (the names never collide), so the suite drives the REAL
-// ui.js / windows.js / edit/fieldpanels.js / presence.js / stylepanel.js / videopanel.js /
-// profile.js / bodies.js / mybody.js against a recorder instead of a GPU.
+// xr-panels.js, net.js, catalog.js, avatar.js, controller.js, cap-notice.js,
+// assets.js and mic-toggle.js (the names never collide), so the suite drives the REAL
+// ui.js / windows.js / edit/field-panels.js / presence.js / style-panel.js / video-panel.js /
+// profile.js / bodies.js / my-body.js against a recorder instead of a GPU.
 //
 // core-stub's bus is inert (`on() {}`); these panels are wired THROUGH the bus
 // (presence:me → the dock dot, avatar-worn → the bodies list), so this one is real.
@@ -22,7 +22,7 @@ export const CONFIG = { params: new URLSearchParams(), name: 'tester', world: 't
 export const calls = [];
 const rec = (name) => (...a) => { calls.push([name, ...a]); };
 
-// ---- xrpanels.js: the quad registry, kept so the suite can drive a panel's dispatch
+// ---- xr-panels.js: the quad registry, kept so the suite can drive a panel's dispatch
 export const xrPanels = new Map();
 export const registerXRPanel = (p) => { xrPanels.set(p.id, p); calls.push(['registerXRPanel', p.id]); };
 
@@ -51,17 +51,17 @@ export const makeAvatar = async (who, path) => ({ id: who, vrm: { scene: { trave
 export const contributeThumbnail = rec('contributeThumbnail');
 
 // ---- controller.js
-export const armFlightForBody = () => '';   // mybody.js arms flight through this (it returns the toast to show)
+export const armFlightForBody = () => '';   // my-body.js arms flight through this (it returns the toast to show)
 export const folded = () => false;
 
-// ---- capnotice.js
+// ---- cap-notice.js
 
-// ---- assets.js (ui.js reads the byte ledger for the splash; videopanel.js asks whether reduced tiers can be fetched)
+// ---- assets.js (ui.js reads the byte ledger for the splash; video-panel.js asks whether reduced tiers can be fetched)
 export const loadingItems = () => [];
 export const lod = { askable: true };
 export const lodNegotiable = () => lod.askable;
 
-// ---- mictoggle.js (ui.js's dock glyphs; nothing here toggles a real mic)
+// ---- mic-toggle.js (ui.js's dock glyphs; nothing here toggles a real mic)
 export const flipMic = rec('flipMic');
 export const flipEar = rec('flipEar');
 export const micLive = () => false;
@@ -69,8 +69,8 @@ export const earOn = () => false;
 export const glyphPinned = () => false;
 export const setGlyphPinned = rec('setGlyphPinned');
 export const micGlyph = () => '';
-export const micIndicatorState = () => 'off';   // ui-menu.js keys the mic row's repaint on it
-export const micIndicator = () => ({ state: 'off', svg: () => '' });   // ui-menu.js takes the mic row's key and glyph from one read
+export const micIndicatorState = () => 'off';   // main-menu.js keys the mic row's repaint on it
+export const micIndicator = () => ({ state: 'off', svg: () => '' });   // main-menu.js takes the mic row's key and glyph from one read
 export const earGlyph = () => '';
 export const xrGlyph = () => '';
 export const xrGlyphAvailable = () => false;
@@ -79,4 +79,4 @@ export const flipXr = rec('flipXr');
 
 // base.js's 'avatar-worn' normaliser — profile.js → bodies.js reads it through this stub (VR PR)
 export { wornNameOf } from '../../client/lib/base.js';
-// lightrig.js: the shadowed-lamps row marks a count this GPU cannot bind (a 16-unit context: dial 8 does not fit)
+// light-rig.js: the shadowed-lamps row marks a count this GPU cannot bind (a 16-unit context: dial 8 does not fit)

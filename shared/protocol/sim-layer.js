@@ -44,7 +44,7 @@ export function worldPose(st, id) {
 /** A thing's live world pose: walks up the parent chain until the first ancestor where `liveOf(k)`
  *  returns a live world pose `{ pos, q?, scale? }`, then composes local transforms below it via composePose().
  *  When `liveOf(k)` omits `q` or `scale`, falls back to `worldPose(st, k)` (needed because live holds/bodies
- *  operate in world scale, not local transform scale — bodyverbs.js:198). */
+ *  operate in world scale, not local transform scale — body-verbs.js:198). */
 export function liveWorldPose(st, id, liveOf = null) {
   if (!st?.entities?.[id]) return null;
   const chain = [];

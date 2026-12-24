@@ -57,7 +57,7 @@ const floorHint = () => !gateUnavailable()
       'tick ‘Transmit ungated’ below' + (micLive() ? '.' : ' and turn your mic back on.');
 const PTT_KEY = 'Transmit only while holding V (or X on the left VR controller). This turns off voice activation, so ' +
   'the sensitivity marker below is not used. ';
-// the tail is micgate.js LOOKAHEAD (50 ms) and a 5 ms cut; with no graph yet (null) the device's lookahead isn't known
+// the tail is mic-gate.js LOOKAHEAD (50 ms) and a 5 ms cut; with no graph yet (null) the device's lookahead isn't known
 const pttHint = () => PTT_KEY + (gateUnavailable() || gateLookahead() === false
   ? 'When you let go, your mic and the gold bar turn off at once.'
   : gateLookahead() === null ? 'When you let go, your mic and the gold bar turn off. If this device supports it, ' +
@@ -130,7 +130,7 @@ function micFloorRow(onLook = () => {}, onChange = () => {}, onUserDrag = () => 
     lvl.style.width = `${Math.min(100, Math.max(0, (20 * Math.log10(Math.max(level, 1e-6)) + 60) / 60 * 100))}%`;
     const next = roomHears();
     const now = performance.now();
-    // a change seen here first is told (mictoggle.js repaints the glyph, and through it the menus and the VR indicator)
+    // a change seen here first is told (mic-toggle.js repaints the glyph, and through it the menus and the VR indicator)
     if (next !== hot) { hot = next; paintLive(); bus.emit('mic:hears', next); }
     else if (now - lookAt >= 125) { lookAt = now; paintLive(); }
   };

@@ -103,7 +103,7 @@ const settle = async () => { for (let i = 0; i < 6; i++) { M.residencySweep?.();
   check('…with NO gizmo mesh inside the model itself (it would join the collider, the lamp scan, the caster scan); the bulb\'s gizmo hangs on the child', !lampGizmo && !!lampLight?.children.some((c: any) => c.userData.gizmo));
   realBus.emit('build-mode', false);
   check('…and leaving build mode takes them off again, with the lights still lit', ball('pivot') === 0 && ball('lamp-light') === 0 && !!rq('pivot') && !!rq('lamp-light'), JSON.stringify([ball('pivot'), ball('lamp-light')]));
-  // where the rig puts a request's light (lightrig.js worldPosOf): its object's world position, else its parked pos
+  // where the rig puts a request's light (light-rig.js worldPosOf): its object's world position, else its parked pos
   const lit = (id: string) => { const r = rq(id); if (!r) return null; const p = r.obj ? r.obj.getWorldPosition(new stub.THREE.Vector3()).toArray() : r.pos; return p?.map((x: number) => +x.toFixed(6) + 0); };
   // F1 (10-12): a child's record pos is carrier-LOCAL. With no realized carrier to mount into, it waits mounted in the
   // far lamp's STAND-IN, a bare Group at the lamp's folded world pose, so its own transform stays local like every

@@ -1,6 +1,6 @@
 // Desktop view while presenting. The desktop canvas goes black in VR (WebXR owns the framebuffer), so after the eye
 // render this draws the scene once more onto the canvas from a desktop camera: 'first' = where the headset looks,
-// 'third' = behind and above the body. Settings › VR › desktop view (vrpanel.js).
+// 'third' = behind and above the body. Settings › VR › desktop view (vr-panel.js).
 //
 // three's XRManager sizes the CanvasTarget to the XR layer for the whole session, so a canvas pass would draw through
 // a target the size of both eyes; for this pass only the CanvasTarget gets the canvas's real size back.

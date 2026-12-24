@@ -47,7 +47,7 @@ const CHUNK_MS = 20;
 const canSynthesize = () => typeof MediaStreamTrackGenerator !== 'undefined';
 
 /** The live generator track, rebuilt if it ended; a rebuild notifies voicesource's hooks, and voicesfubridge's hook says
- *  when it re-publishes. A new synth track reaches a sender only through micstate.js gateFor, which applies mute to it. */
+ *  when it re-publishes. A new synth track reaches a sender only through mic-state.js gateFor, which applies mute to it. */
 export function ensureGenerator() {
   if (genTrack && genTrack.readyState === 'live') return genTrack;
   const replacing = !!genTrack;
@@ -257,7 +257,7 @@ export function startPacer() {
     for (let n = 0; n + FRAME <= owed; n += FRAME) {
       const data = new Float32Array(FRAME);
       fillSpeech(data);
-      // what was written is what the senders carry: the HUD's "your voice is going out" reads it (micstate.js micGateInfo),
+      // what was written is what the senders carry: the HUD's "your voice is going out" reads it (mic-state.js micGateInfo),
       // because the analyser that could measure the track runs on the AudioContext clock this pacer exists to avoid
       let sq = 0;
       for (let k = 0; k < FRAME; k++) sq += data[k] * data[k];

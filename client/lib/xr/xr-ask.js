@@ -19,7 +19,7 @@ function paintFrame() {
   const h = document.createElement('div'); h.className = 'ask-title'; h.textContent = q.title; api.body.appendChild(h);
   if (q.body) { const p = document.createElement('div'); p.className = 'ask-body'; p.textContent = q.body; api.body.appendChild(p); }
   if (q.input) {
-    // a few words: the VR keyboard (xrkeyboard.js) types into the last-focused text input and its ⏎ is an Enter keydown here
+    // a few words: the VR keyboard (xr-keyboard.js) types into the last-focused text input and its ⏎ is an Enter keydown here
     const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'ask-input'; inp.autocomplete = 'off'; inp.spellcheck = false;
     if (q.input.max != null) inp.maxLength = q.input.max;   // null: no limit
     inp.placeholder = q.input.placeholder; inp.value = q.input.value;
@@ -76,7 +76,7 @@ export function xrAskTick() { if (pending && pending.shownAt == null && (perf.fr
 function answer(q, i, e) { if (pending === q && q.choices[i] && armed(q, e)) settle(q.choices[i].v); }
 function dispatch(action) { const m = /^c:(\d+):(\d+)$/.exec(String(action)); if (m && pending && pending.id === Number(m[1])) answer(pending, Number(m[2])); }
 registerXRPanel({ id: 'ask', title: 'question', fields, dispatch });
-// the house centre card (edit/confirmcenter.js) asks here whenever a headset is presenting: confirmCenter, chooseCenter
+// the house centre card (edit/confirm-center.js) asks here whenever a headset is presenting: confirmCenter, chooseCenter
 // and askCenter callers need no headset branch of their own
 setHeadsetAsk({ active: xrActive, choose: (q) => chooseXR(q), ask: (q) => askXR(q) });
 // entering: a desk card still open is dismissed (nobody can see it now, and it must not take a key meant for the headset);
@@ -102,7 +102,7 @@ export function initXRAsk() {
 /** chooseCenter's contract ({title, body, choices: [{v, label}], cancel, focus} → the chosen v), on a VR quad; `focus`
  *  names the choice a keyboard's Enter gives at first (none: nothing is focused, so a notice never takes the keys). Asked while
  *  another question is open, it waits its turn: replacing the open one would answer it with its cancel, and a consent
- *  question (audio/voiceconsent.js) must be answered by a person, not by a moderator's warning arriving. */
+ *  question (audio/voice-consent.js) must be answered by a person, not by a moderator's warning arriving. */
 export function chooseXR({ title, body = '', choices = [], cancel = null, focus = null } = {}) {
   if (!choices.length) return Promise.resolve(cancel);
   return new Promise((resolve) => show({ title, body, choices, cancel, focus, resolve }));

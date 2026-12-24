@@ -1,4 +1,4 @@
-// skyfog — the world's fog layer (environment.fogHeight, render/airfog.js) over the sky. The skies are not fogged by
+// skyfog — the world's fog layer (environment.fogHeight, render/air-fog.js) over the sky. The skies are not fogged by
 // distance, and never were; but a layer you stand in hides the horizon and thins towards overhead, and one you look down
 // on reaches out to the horizon, and a clear sky down to the ground would cut it off in a line. So one dome is drawn over
 // whichever sky is up, in the fog's colour, as thick as the layer is along that way out to FAR. There is none until a world asks.

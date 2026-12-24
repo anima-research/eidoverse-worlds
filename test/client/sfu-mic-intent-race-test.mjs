@@ -8,8 +8,8 @@
 // Only the browser boundary is stubbed: RTCPeerConnection, the WebAudio
 // context (gate graph unbuildable → consented ungated lane, so the published
 // track IS the device track and its enabled flag is the wire), and
-// voiceSource() as a deferred acquisition we resolve by hand. voicesfu.js,
-// micstate.js, micgate.js and voiceconsent.js are the shipped modules.
+// voiceSource() as a deferred acquisition we resolve by hand. voice-sfu.js,
+// mic-state.js, mic-gate.js and voice-consent.js are the shipped modules.
 //
 // Run: bun test/client/sfu-mic-intent-race-test.mjs
 import { fileURLToPath } from "node:url";

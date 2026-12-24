@@ -67,7 +67,7 @@ import { avatarMounts } from './player/mounts.js';
 export { avatarMounts };
 /** A body's seat is presence, not logged: its owner's pose frame carries `seat: {to: <socket id>}` while seated, so
  *  every receiver sets it from the frame and clears it when a frame comes without one. An older frame's {to: <host>,
- *  slot} names the host's socket child of that name (shared/socket-body.js resolveSeat). My own is set by localbody.js. */
+ *  slot} names the host's socket child of that name (shared/socket-body.js resolveSeat). My own is set by local-body.js. */
 export function setBodySeat(id, seat) {
   const cur = avatarMounts.get(id);
   const to = seat?.to ? seatSocketId(seat) : null;
@@ -166,7 +166,7 @@ export function applyTerrainState(args) {
       if (await regroundBuilt(a, segs)) { builtFor = full; groundStands(a, key, full); } }).catch((e) => report('world build (terrain)', e));
   } else buildTerrain(args, key, segs, full);
 }
-/** Can the terrain that stands take these args as it is (terrainmesh.js), without a new material? */
+/** Can the terrain that stands take these args as it is (terrain-mesh.js), without a new material? */
 const canRemold = (args) => !!built?.mesh && built.made === madeOf(args) && shapeReady(shapeParams(args));
 /** Give the standing terrain these args' numbers and colours. False: it was taken away meanwhile. */
 async function regroundBuilt(a, segs) {

@@ -6,7 +6,7 @@
 // in popErrorScope" and the sky's detached finish reports "sky finish". Three suites (colour-picker-probe, water-cross,
 // level-dive) dropped any error whose text merely contained "popErrorScope" or "sky finish", on a live device too, so a
 // real error that happened to say either was swallowed; comps-parity had no filter and failed on the noise alone. Here
-// the two texts are dropped only once the page's GPU is gone, by gpulost.js's verdict (it fires for a lost WebGL context
+// the two texts are dropped only once the page's GPU is gone, by gpu-lost.js's verdict (it fires for a lost WebGL context
 // or WebGPU device, the browser's 'destroyed' included) or three's (renderer._isDeviceLost, set for any other
 // reason: what froze clone-discard's counts on windows-latest, run 45874280243). On a live GPU every error counts.
 // GPU_NOISE matches either phrase anywhere in an error's text, not the whole text: each suite's collector adds its own
@@ -17,7 +17,7 @@
 //   check("no page errors …", real.length === 0, JSON.stringify({ gpuGone, dropped, real }));   …and `note` on the suite's last line
 
 export const GPU_NOISE = /Instance dropped in popErrorScope|\bsky finish\b/;
-/** the page's own verdict: true once gpulost.js or three has seen its context or device go. Read off core.js's globals
+/** the page's own verdict: true once gpu-lost.js or three has seen its context or device go. Read off core.js's globals
  *  (__gpuLost, _r: both set right after its one top-level await), never by importing core.js: on a page that has not
  *  loaded it (a lite page, a boot that died) an import would start a renderer in the page being judged */
 export const GPU_GONE_EXPR = "!!(globalThis.__gpuLost?.fired || globalThis._r?._isDeviceLost)";

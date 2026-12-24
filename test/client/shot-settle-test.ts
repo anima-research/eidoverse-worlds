@@ -2,14 +2,14 @@
 //
 //   bun test/client/shot-settle-test.ts
 //
-// net_capture.js settle() waits for a just-arrived renderer's world to finish loading before it captures (no half
+// net-capture.js settle() waits for a just-arrived renderer's world to finish loading before it captures (no half
 // builds). It used to stop at a fixed 20 s while the server would wait 40 s for a summoned roamer, so a world that
 // finished loading at 22 s became a failed first screenshot (2026-10-24). Each screenshot now carries `wait` from the server
 // (server/screenshots.ts dispatch), and settle uses it.
 //
-// The real net_capture.js + real fp_view.js, in a fresh process per case, with its browser-only imports (core.js,
+// The real net-capture.js + real fp-view.js, in a fresh process per case, with its browser-only imports (core.js,
 // remotes.js, capture.js, world.js) stubbed and the readiness probe scripted: the world becomes ready after `readyAt`
-// own clock, which runs virtual (net_capture.js settleClock): each 250 ms pause moves it at once, so the times are exact.
+// own clock, which runs virtual (net-capture.js settleClock): each 250 ms pause moves it at once, so the times are exact.
 
 import { join } from "node:path";
 import { suite } from "../gate/suite.ts";
@@ -85,7 +85,7 @@ console.log("settleBudget");
 
 console.log("draw-on-demand prepare (bounded by remaining budget, at shot pose across all 4 views)");
 {
-  // Runs real net_capture.capture() + real fp_view.js (no fp_view mock!) with setScreenshotPrepare:
+  // Runs real net_capture.capture() + real fp-view.js (no fp_view mock!) with setScreenshotPrepare:
   // mode='fast' checks all 4 views ('at', 'third', 'selfie', 'first') pose camera identically for prepare & draw;
   // mode='hang' never resolves and must refuse right at the remaining budget with "shaders still compiling".
   function prepCase(mode: "fast" | "hang", msgExtra: Record<string, unknown>, readyAt: number, wait: number) {

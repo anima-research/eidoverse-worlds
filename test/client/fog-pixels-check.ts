@@ -1,5 +1,5 @@
 // gate: lane=browser os=linux
-// fog-pixels — the world's fog layer (environment.fogHeight, fogHeightDensity; client/lib/render/air-fog.js, sky/skyfog.js) as
+// fog-pixels — the world's fog layer (environment.fogHeight, fogHeightDensity; client/lib/render/air-fog.js, sky/sky-fog.js) as
 // pixels, on the client's own renderer in headless Chromium (WebGL 2: its WebGPU device is lost at once). The world is the
 // construct (no sky). The fog is white, the tone curve linear and the things black and unlit, so a pixel's linear value IS
 // the share the fog took from it, and is held to the law: 1 − exp(−density × the metres of the view inside the layer).

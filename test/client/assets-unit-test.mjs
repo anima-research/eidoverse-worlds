@@ -1,4 +1,4 @@
-// test/client/assets-unit-test.mjs — assets.js & bodygate.js unit contracts consolidated from fetchbytes, vrm-license,
+// test/client/assets-unit-test.mjs — assets.js & body-gate.js unit contracts consolidated from fetchbytes, vrm-license,
 // and bodygate (identical core-stub + loadwork-stub + Happy-DOM harness).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/assets-unit-test.mjs
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
@@ -108,7 +108,7 @@ console.log('\nVRM LICENSE');
     check('VRM 0.x still loads, its meta read as 0.x', vrm?.meta?.metaVersion === '0', err?.message); }
 }
 
-// ---- 3. Body-first gate (bodygate.js + loadGLB) ----
+// ---- 3. Body-first gate (body-gate.js + loadGLB) ----
 {
   const GLTF = new TextEncoder().encode(JSON.stringify({ asset: { version: '2.0' }, scenes: [{ nodes: [] }], scene: 0 }));
   fetchHandler = async (path) => /\.glb/.test(path)

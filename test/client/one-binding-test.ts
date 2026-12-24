@@ -73,7 +73,7 @@ const ROWS: Row[] = [
   // exempt: breadcrumbs is a boot trace, sent before the join on purpose
   { name: "the world socket is written by net.js's senders (sendJoined), never raw", owner: ["client/lib/net.js"], scope: walk("client").filter((f) => /\.(js|mjs)$/.test(f)),
     exempt: ["client/lib/debug/breadcrumbs.js"], forbidden: [/\bnet\.ws\??\.send\(/] },
-  // the world-name grammar: one owner (shared/world-name.js) across browser, server, MCPL, and tools (videosources.ts is mediamtx stream paths)
+  // the world-name grammar: one owner (shared/world-name.js) across browser, server, MCPL, and tools (video-sources.ts is mediamtx stream paths)
   { name: "the world-name grammar is shared/world-name.js's", owner: ["shared/world-name.js"], scope: [...files, ...walk("tools")], exempt: ["server/video-sources.ts"],
     forbidden: [(l) => l.includes("[a-z0-9_-]{1,64}"), (l) => l.includes("[A-Za-z0-9_-]{1,64}"), (l) => l.includes("[a-z0-9][a-z0-9_-]{0,63}"),
       (l) => l.includes("[A-Za-z0-9][A-Za-z0-9_-]{0,63}"), (l) => l.includes("[a-z0-9][a-z0-9-]{2,31}")],

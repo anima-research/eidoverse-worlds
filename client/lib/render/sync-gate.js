@@ -3,7 +3,7 @@
 // three's WebGL backend builds a pipeline the first time a frame meets a render object it has no program for, and on
 // that path (promises === null) the LINK_STATUS read blocks until the driver has linked (measured: up to a minute).
 // KHR_parallel_shader_compile lets the link be polled, but three only polls inside compileAsync. The warms
-// (assets.js, avatar.js, sky.js, warmqueue.js) keep builds off that path; this is the backstop for what they miss.
+// (assets.js, avatar.js, sky.js, warm-queue.js) keep builds off that path; this is the backstop for what they miss.
 //
 // With the extension present, a render-path build is handed three's polling branch; three itself skips drawing the
 // object until its program links (Pipelines.isReady), so it pops in late instead of stopping the world. Without the

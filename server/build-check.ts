@@ -36,7 +36,7 @@ const EAVE_M = 1.0;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /** Check the GLB at `file`. `C` is client/lib/colliders.js, `THREE` its three
- *  (the caller loads them behind the core.js stub — see buildcheck-run.ts). */
+ *  (the caller loads them behind the core.js stub — see build-check-run.ts). */
 export async function checkModel(file: string, C: any, THREE: any, { scale = 1 } = {}): Promise<CheckReport> {
   const t0 = performance.now();
   const warnings: Warning[] = [];

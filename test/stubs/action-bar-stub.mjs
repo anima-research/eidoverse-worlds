@@ -1,5 +1,5 @@
-// actionbar-test substitutes this for every neighbour actionbar.js imports except icons.js (pure). ONE file,
-// resolved for windows.js / avatar.js / controller.js / mybody.js / xrpanels.js / base.js — each module's
+// actionbar-test substitutes this for every neighbour action-bar.js imports except icons.js (pure). ONE file,
+// resolved for windows.js / avatar.js / controller.js / my-body.js / xr-panels.js / base.js — each module's
 // names are disjoint, so one export table serves them all. Everything is a recorder the test reads.
 
 // ---- base.js: the bus
@@ -12,7 +12,7 @@ export const bus = {
 export const CONFIG = { name: 'tester' };
 export function report() {}
 
-// ---- windows.js: a frame that carries the refs actionbar.js rides (_state, _paint, show)
+// ---- windows.js: a frame that carries the refs action-bar.js rides (_state, _paint, show)
 export const frames = [];
 export function makeFrame(key, opts = {}) {
   const el = document.createElement('div');
@@ -48,16 +48,16 @@ export function sitHere() { postureCalls.push('sitHere'); }
 export function standUp() { postureCalls.push('standUp'); }
 export const getPosture = () => null;
 
-// ---- mybody.js
+// ---- my-body.js
 export const played = [];
 export const getMe = () => ({ playOnce: (n) => played.push(n) });
 
-// ---- xrpanels.js
+// ---- xr-panels.js
 export const xrPanels = [];
 export function registerXRPanel(p) { xrPanels.push(p); }
 
 // ---- windows.js: chromeCost is RE-EXPORTED FROM THE REAL MODULE, not stubbed.
-// This suite drives the real actionbar.js against recorders, and roomFor()'s whole
+// This suite drives the real action-bar.js against recorders, and roomFor()'s whole
 // job is the anchor arithmetic chromeCost() performs. A stubbed copy would make
 // every assertion a statement about THIS FILE rather than about the product.
 // The specifier goes through client/lib/ on purpose: actionbar-test's resolver

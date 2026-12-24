@@ -1,6 +1,6 @@
 // scenegraph-scripts-test — the scene graph's 📜 scripts section tells a roster read that got no answer from a world with no scripts (#291).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/scene-graph-scripts-test.ts
-// The real scenegraph.js, its client imports stood in; requestDebug answers, rejects, or answers again as each case sets.
+// The real scene-graph.js, its client imports stood in; requestDebug answers, rejects, or answers again as each case sets.
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 GlobalRegistrator.register();
 import { mock } from 'bun:test';

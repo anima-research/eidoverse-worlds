@@ -158,7 +158,7 @@ console.log("\nthe channel box (step 3): rotations undo by q, and the editor rea
   check("…and one Ctrl+Z brings both back", ub.ok && c("r1").model === "swing.glb" && c("r1").collider?.shape === "box", JSON.stringify([ub.refused, c("r1")]));
 }
 
-// house review of #260, client/lib I23: a scrubbed RUN of channels (edit/fieldpanels.js commitRun → edit/panels.js __run) went to
+// house review of #260, client/lib I23: a scrubbed RUN of channels (edit/field-panels.js commitRun → edit/panels.js __run) went to
 // commitMany for the primary thing only, and a World run was dropped. commitMany takes the multi-select (each thing from
 // its own record) and the world (worldEditOps over every field at once: two sky fields are ONE sky, where two planEdits
 // would each re-author the whole sky and the second undo the first) — one request, one Ctrl+Z, either way.

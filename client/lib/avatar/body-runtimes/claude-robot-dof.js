@@ -672,7 +672,7 @@ function wristSolve(q, W) {
 // and a held forearm lost its twist (ask_me's right at 24 fps: a 93 deg pop). keepArmPose(vrm), right after
 // mixer.update, keeps the clip's pose of the bones the arm pass reads (the clavicles, which rehomeBody folds into the upper
 // arms, the upper arms, the forearms, the hands); the frame loop has the mixer write every bound value first
-// (bodyruntime_core.js), so what it keeps is the clip's, not the pass's:
+// (body-runtime-core.js), so what it keeps is the clip's, not the pass's:
 //   mixer.update(dt); writeAll(mixer); keepArmPose(vrm); rehomeBody(...); ...; applyArmDOF(...); ...
 const ARM_POSE_BONES = ['Shoulder', 'UpperArm', 'LowerArm', 'Hand'].flatMap((b) => ['left' + b, 'right' + b]);
 const _armPose = new WeakMap();

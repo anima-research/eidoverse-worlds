@@ -1,16 +1,16 @@
 // eyeglow — a world's glow in a PC headset. The eye pass itself is untouched: three draws the scene for the eyes as it does with
 // no glow, into its own half-float picture, and the glow is made from that picture and laid over it in the output pass, before
 // the tone curve (deband.js hands that pass over). So glow coming or going compiles no material of the world's, and the panels
-// keep their colours (panelmark.js): they neither glow nor are glowed over. The other post effects stay off in a headset.
+// keep their colours (ui-tonemap-bypass.js): they neither glow nor are glowed over. The other post effects stay off in a headset.
 //
 // Both eyes share that picture, side by side. A plain blur would carry a lamp at the edge of one eye's view into the other eye,
 // where nothing is: so no tap leaves its own eye (WebXR-JP's three-vr-posteffects does the same). Three's kernels
 // and Godot's levels, as on the desktop, drawn smaller (EyeBloom.setSize).
 //
 // Who gets it: a WebGL session (a WebGPU one draws each eye to a layer of its own, behind Chrome flags today) whose graphics
-// card is a PC's (xr/pcheadset.js). And only once the session has earned it: a frame dropped in a headset makes people ill, so
+// card is a PC's (xr/pc-headset.js). And only once the session has earned it: a frame dropped in a headset makes people ill, so
 // glow waits until the plain picture has held the headset's rate for a few seconds, eases in, and if the session then falls
-// short of the rate it goes for the rest of that session (eyeglow-standing.js, called by the governor: the first thing it sheds there).
+// short of the rate it goes for the rest of that session (vr-glow-eligibility.js, called by the governor: the first thing it sheds there).
 // ?xrglow=1 skips the card and the wait (a test, an emulator), ?xrglow=0 keeps it off.
 import { THREE, renderer } from '../core.js';
 import { CONFIG, tee } from '../base.js';
@@ -81,7 +81,7 @@ let built = null, armed = false, failed = null, forSession = null;
 const blank = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
 function build() {
   const u = glowUniforms(), raw = texture(blank.texture), px = uniform(new THREE.Vector2());
-  const cover = (t) => t.a.oneMinus().mul(0.5).clamp(0, 1);   // a panel's share of the pixel (panelmark.js)
+  const cover = (t) => t.a.oneMinus().mul(0.5).clamp(0, 1);   // a panel's share of the pixel (ui-tonemap-bypass.js)
   const glow = new EyeBloom(raw, 1, 0, 1);
   glow.updateBeforeType = THREE.NodeUpdateType.NONE;   // drawn by eyeOutput below (draw), before the pass that reads it
   glow.highPassFn = glowHighPass(u, (input) => input.rgb.mul(u.exp).mul(cover(input).oneMinus()));

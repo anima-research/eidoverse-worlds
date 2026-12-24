@@ -79,7 +79,7 @@ export async function setHeightField(fn: ((x: number, z: number) => number) | nu
   m.terrain.setTerrain(fn ? { mesh: null, heightAt: fn } : null);
 }
 
-/** Hand the sim the world's water, so a body that falls in floats (ammodoll.js, via terrain.js's seam):
+/** Hand the sim the world's water, so a body that falls in floats (ammo-ragdoll.js, via terrain.js's seam):
  *  {level, sample(x, z), time()} — the agent's own water analysis and wave clock — or null. */
 export async function setWaterField(f: { level: number; sample: (x: number, z: number) => unknown; time: () => number } | null) {
   const m = await loadSim();
@@ -266,7 +266,7 @@ export function withoutColliders<T>(ids: Iterable<string>, fn: () => T): T {
   try { return fn(); } finally { for (const id of out) C.suspendCollider(id, false); }
 }
 
-/** The route planner's view of the world (navgrid.js): the feet's own surfaceUnder and resolveColliders. Null while
+/** The route planner's view of the world (nav-grid.js): the feet's own surfaceUnder and resolveColliders. Null while
  *  unloaded. */
 export function navProbe(heightAt: (x: number, z: number) => number): NavProbe | null {
   if (!simMods) { void loadSim(); return null; }
@@ -395,7 +395,7 @@ export class HeadlessBody {
       : m.rig.makeAvatar(P, { vrm0: this.vrm0 });
   }
 
-  /** This body's water, read on every step it floats (ammodoll.js _water) — set by its agent, so a body
+  /** This body's water, read on every step it floats (ammo-ragdoll.js _water) — set by its agent, so a body
    *  floats on its own world's water whatever another agent in the process last handed setWaterField. */
   waterSource: (() => { level: number; sample: (x: number, z: number) => unknown; time: () => number } | null) | null = null;
 

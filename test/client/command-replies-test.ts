@@ -2,7 +2,7 @@
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/command-replies-test.ts
 // The real handlers.js and registry.js, with net.js's requestDebug stood in (grant-command-test's harness).
 // #291: /debug tells an unanswered flight-recorder read from an empty recorder. #285: /rename and /name's help name what reopens the door.
-import '../fixtures/reach-frame-fixture.ts';   // stands in for the renderer cone handlers.js reaches (avatar.js, reachnet.js)
+import '../fixtures/reach-frame-fixture.ts';   // stands in for the renderer cone handlers.js reaches (avatar.js, reach-net.js)
 import { mock } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

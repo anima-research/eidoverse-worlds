@@ -1,4 +1,4 @@
-// WHICH LAMPS THROW SHADOWS, AND WHAT THE REST DO (client/lib/render/shadow-places.js, lightrig.js, lampshadows.js).
+// WHICH LAMPS THROW SHADOWS, AND WHAT THE REST DO (client/lib/render/shadow-places.js, light-rig.js, lamp-shadows.js).
 //
 // R, 12-23, in a closed room of three shadowed spots: "this strange effect where the light doesn't shine through the wall at some
 // angles, but rotate just a bit and it does". Two lamps could cast at once and the view chose which. What this pins:

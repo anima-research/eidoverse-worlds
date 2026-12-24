@@ -365,7 +365,7 @@ export class WorldLog {
   }
   /** Every identity this world knows: the actors its log names, the roles it holds, the people its moderator log
    *  names, and everyone whose body it remembers (they were here, even if they never wrote anything). A name lookup —
-   *  requestwire.ts whois — is scoped to these, never the whole directory. */
+   *  request-wire.ts whois — is scoped to these, never the whole directory. */
   knownIds(): Set<string> {
     const out = new Set<string>([...this.actors, ...Object.keys(this.poses)]);
     for (const k of Object.keys(this.live.state().entities?.["@world"]?.c ?? {})) if (k.startsWith("roles:")) out.add(k.slice(6));

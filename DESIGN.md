@@ -182,7 +182,7 @@ inventory, are not built yet.
 asset manifest. Everything arrives through the log, at runtime:
 - Uploads are content-addressed (`store/<hash>`: hash = identity = cache key, immutable,
   upload-anytime, never stale, never deleted while referenced by any log). A library model is
-  referenced by its path, with its bytes' hash beside it as `model-hash` (componentspec.js `model`).
+  referenced by its path, with its bytes' hash beside it as `model-hash` (component-spec.js `model`).
 - The fold treats component values as opaque — the server never restarts
   for content.
 - Ingestion happens while standing in the world: an upload is stored by its

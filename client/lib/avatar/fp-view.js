@@ -54,7 +54,7 @@ export function resolveFirstPersonAnchor({ head, bounds, name = "this body" } = 
  *                 rendering needs a separately designed re-entrant exclusion.
  *
  *  The body is hidden strictly around synchronous render() and setOwnVisible(true) runs in finally (true means "as it
- *  was": net_capture.js keeps an already-hidden body hidden) — an
+ *  was": net-capture.js keeps an already-hidden body hidden) — an
  *  exclusion that survived a throw would leave the body invisible to every
  *  OTHER viewer of this renderer's scene. */
 /** Pose `camera` to the first-person eye and gaze without drawing (so draw-on-demand preparation compiles the shot's own frustum). */

@@ -10,7 +10,7 @@
 //           next (scene_forward_clustered.glsl pssm_blend), and the far end fades out from fade_start 0.8 of the max
 //           (the same shader's fade_from / fade_to): no hard line where a cascade or the shadow ends
 //   kernel  with blend_splits Godot keeps the PCF kernel at its full texel count in every split (blur_factor term 1,
-//           scene_forward_clustered.glsl:2570): shadowfilter.js's 5×5 in texels of the atlas, the same in every tile
+//           scene_forward_clustered.glsl:2570): shadow-filter.js's 5×5 in texels of the atlas, the same in every tile
 //   bias    normal bias in each cascade's own texels (light_storage.cpp normal_bias × shadow_texel_size), depth bias
 //           shadow_bias / 100 × (diameter + pancake) × the disk, over the tile's depth span
 // shadow.mapSize is the atlas (shadows.sunResolution); a cascade's tile is half of it each way, as Godot's quadrants.
@@ -49,7 +49,7 @@ export class CascadedSunShadowNode extends ShadowNode {
     this.cams = []; this.matrices = []; this.viewports = [];
     // per cascade: (begin, end, blend start, normal bias) and its depth bias, read by the shader each render (not where one begins: fit's own)
     this.data = []; this.bias = []; this.texel = [];
-    // for a sun with a size (softshadow.js): each tile's rectangle in the atlas (y down), its width and depth span in metres, the light's axes
+    // for a sun with a size (soft-shadow.js): each tile's rectangle in the atlas (y down), its width and depth span in metres, the light's axes
     this.softBox = []; this.softSpan = []; this.axes = [new Vector3(), new Vector3(), new Vector3()];
     for (let i = 0; i < o.cascades; i++) {
       this.cams.push(new OrthographicCamera()); this.matrices.push(new Matrix4()); this.viewports.push(new Vector4());

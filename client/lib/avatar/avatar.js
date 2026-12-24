@@ -196,7 +196,7 @@ export class Avatar {
     this._composed = new Map();
     this.shadow = makeBlobShadow();
     this.root.add(this.shadow);
-    // the ground cue: a projected decal (groundecal.js, Godot's Decal on three's DecalGeometry) where it can be built,
+    // the ground cue: a projected decal (ground-decal.js, Godot's Decal on three's DecalGeometry) where it can be built,
     // the flat sprite above only past the decal's triangle cap. In world space, seen only while the body is.
     this.groundDecal = new THREE.Mesh(new THREE.BufferGeometry(), groundDecalMaterial(this.shadow.material.map));
     this.groundDecal.renderOrder = 1; this.groundDecal.matrixAutoUpdate = false;   // world-space patch; culled by its sphere
@@ -1209,14 +1209,14 @@ export class Avatar {
     }
   }
 
-  /** This body's chosen size (bodyscale.js). True when it changed. */
+  /** This body's chosen size (body-scale.js). True when it changed. */
   setUserScale(u) {
     const v = clampBodyScale(u);
     if (v === (this.userScale ?? 1)) return false;
     this.userScale = v; this._applyBodyScale();
     return true;
   }
-  /** The VR device fit (xr-scale.js puppetScale, 1/k), composed under the chosen size. xrbody.js sets it while
+  /** The VR device fit (xr-scale.js puppetScale, 1/k), composed under the chosen size. xr-body.js sets it while
    *  presenting; xr.js puts it back to 1 when the session ends. */
   setPuppetScale(p) {
     const v = p > 0 && Number.isFinite(p) ? p : 1;
@@ -1234,7 +1234,7 @@ export class Avatar {
     this.plate._ownClear = null;
     if (this._chains) for (const key of [...this._chains.keys()]) this._chains.set(key, measureChain(this, key));
   }
-  /** Metres the nameplate hangs over the measured crown, at the authored size (bodyscale.js plateLift). 0 = auto. */
+  /** Metres the nameplate hangs over the measured crown, at the authored size (body-scale.js plateLift). 0 = auto. */
   setPlateY(m) {
     const v = clampPlateY(m);
     if (v === (this.plateY ?? 0)) return false;
@@ -1272,7 +1272,7 @@ export class Avatar {
   }
 
   /** Hide/show this avatar's body mesh, lamps, and ground shadow while keeping its nameplate and a small ghost-diamond
-   *  marker visible so nobody is ever completely invisible (distanceguard.js, #559). */
+   *  marker visible so nobody is ever completely invisible (distance-guard.js, #559). */
   setBodyHidden(hidden) {
     const next = !!hidden;
     if (next === this._bodyHidden) return;
@@ -1554,7 +1554,7 @@ function makeBlobShadow() {
   return m;
 }
 
-/** The body of last resort (capsulebody.js): a real Avatar over a capsule puppet — labels, gestures, the XR arm
+/** The body of last resort (capsule-body.js): a real Avatar over a capsule puppet — labels, gestures, the XR arm
  *  solver and the wire all work on it. Never throws; never waits on the network (its clips are fetched best-effort). */
 export function makeCapsuleAvatar(id) {
   const av = new Avatar(id, makeCapsuleVrm(), {});
@@ -1604,7 +1604,7 @@ export async function makeAvatar(id, libPath, { full = false, urgent = false } =
     if (vrmWarmed(vrm)) {
       loadNote(`avatar ${id}: compile skipped — pooled body, pipelines already warm`);
     } else {
-      // through the warm conductor (warmqueue.js), mesh by mesh with a frame between: the body's MToon set in one
+      // through the warm conductor (warm-queue.js), mesh by mesh with a frame between: the body's MToon set in one
       // gulp is a compile stall. frustumCulled off defeats the compile walk's culling while the body is detached.
       await warm(`avatar ${id}`, async () => {
         const meshes = [];

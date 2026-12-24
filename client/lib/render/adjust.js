@@ -1,7 +1,7 @@
 // adjust — the world's colour adjustments: Godot's Environment adjustment_enabled, _brightness, _contrast, _saturation. The owner's
 // look, on the finished picture after the tone curve, with Godot's maths and order (tonemap.glsl): brightness multiplies the linear
 // picture, contrast and saturation work on the encoded one, then the dither. In every output pass (the plain one and a headset's:
-// panelmark.js; the post pipeline's: post.js), so it costs no pass, and three plain numbers when a world asks for none. The panels
+// ui-tonemap-bypass.js; the post pipeline's: post.js), so it costs no pass, and three plain numbers when a world asks for none. The panels
 // in the world keep their colours. A viewer whose post effects are off sees the picture without it. Not the viewer's own
 // view.brightness, which is an exposure, before the curve. Godot's adjustment_color_correction (a lookup table) is not here.
 import * as THREE from 'three';

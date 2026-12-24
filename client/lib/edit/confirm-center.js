@@ -1,7 +1,7 @@
 let open = null;
 const waiting = [];   // asks made while a card was open, in order: { go, cancel, resolve }
-let headset = null;   // { active() → bool, choose(q) → Promise<v>, ask(q) → Promise<string|null> } — xr/xrask.js
-/** xr/xrask.js: while `active()`, the questions below are asked on the headset's quad, not on the desk */
+let headset = null;   // { active() → bool, choose(q) → Promise<v>, ask(q) → Promise<string|null> } — xr/xr-ask.js
+/** xr/xr-ask.js: while `active()`, the questions below are asked on the headset's quad, not on the desk */
 export function setHeadsetAsk(h) { headset = h; }
 const inHeadset = () => { try { return !!headset?.active(); } catch { return false; } };
 /** answer the open desk card with its cancel (a dismissal, never a yes): a headset session starting, or a question
@@ -14,7 +14,7 @@ const next = () => waiting.shift()?.go();
  *  before it (a double-press on a card that just closed, whose buttons sat where these are; a chat line's Enter as the
  *  consent card appears). Browsers do the same for their permission prompts (Chromium's input-event activation
  *  protector, ~500 ms). Such input is dropped, not kept for later. A dismissal (Esc, the backdrop, closeCenter) is no
- *  answer and is never held back. xr/xrask.js holds the headset's quad to the same time. */
+ *  answer and is never held back. xr/xr-ask.js holds the headset's quad to the same time. */
 export const ARM_MS = 450;
 // when an input happened: the event's own time (a key that waited behind a busy main thread still arrived early), else now
 export const inputAt = (e) => { const n = performance.now(), t = e?.timeStamp; return Number.isFinite(t) && t > 0 ? Math.min(t, n) : n; };

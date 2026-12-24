@@ -1,12 +1,12 @@
 // Settings panels (desktop UI): the style dial, the video rows, the profile's presence and the bodies list, through the
-// REAL stylepanel/videopanel/profile/bodies/mybody/presence/ui/windows/fieldpanels.js with only the renderer-bound edge
+// REAL stylepanel/videopanel/profile/bodies/mybody/presence/ui/windows/field-panels.js with only the renderer-bound edge
 // stubbed (test/stubs/settings-panels-stub.mjs). Each block names the product line that must turn it red:
-//   · setPanelAlpha not persisted (stylepanel.js)          → "survives a re-apply from storage"
-//   · renderer select without needsReload (videopanel.js) → "grows the reload button"
-//   · a row not generated from the registry (videopanel.js)  → "auto is first and says what it is now"
+//   · setPanelAlpha not persisted (style-panel.js)          → "survives a re-apply from storage"
+//   · renderer select without needsReload (video-panel.js) → "grows the reload button"
+//   · a row not generated from the registry (video-panel.js)  → "auto is first and says what it is now"
 //   · presence dispatch not reaching setPresence (profile.js) → "presence() is busy" / "dock dot"
-//   · announceWorn not emitting avatar-worn (mybody.js)          → "announceWorn emits avatar-worn with the name (the switch site and the initial body call it)"
-//   · "never allow" waiting on a re-read (consentpanel.js)     → "never allow folds the row at once"
+//   · announceWorn not emitting avatar-worn (my-body.js)          → "announceWorn emits avatar-worn with the name (the switch site and the initial body call it)"
+//   · "never allow" waiting on a re-read (consent-panel.js)     → "never allow folds the row at once"
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/settings-panels-test.ts
 import { fileURLToPath } from "node:url";

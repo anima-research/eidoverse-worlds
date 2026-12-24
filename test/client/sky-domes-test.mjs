@@ -1,6 +1,6 @@
-// sky-domes-test — the REAL client/lib/sky/sky-baked.js live-dome hold and cadence bakes, and the REAL sky_interim.js
+// sky-domes-test — the REAL client/lib/sky/sky-baked.js live-dome hold and cadence bakes, and the REAL sky-interim.js
 // gradient, the neighbours sky-lifecycle-test fakes. Only their own neighbours are fakes: core.js (a real three scene and camera, a
-// renderer that is never drawn with), base.js (a recording bus), warmqueue.js and framebudget.js.
+// renderer that is never drawn with), base.js (a recording bus), warm-queue.js and frame-budget.js.
 //
 // The cadence bake (owner 09-27: VR sky 'banding'): a bake is drawn in strips across many frames, and each strip used to
 // march the clouds at its own frame's time, so strip edges were seams. Every strip must draw at the sky time and sun the
@@ -113,8 +113,8 @@ console.log('A cadence bake draws every strip at the sky time and sun its cycle 
 
 console.log('A clear→cloudy graph refresh bakes its strips at one sky time and sun; the off tier (noClouds) never refreshes into a cloud branch.');
 {
-  // the engine (the sky suites' fake) after a cloudless first bake, behind the real bake lock (sky_bakelock.js serializeBakes, as sky.js installs it):
-  // the lock installs the BAKE_INTERCEPT sky_baked.js's refresh hands it
+  // the engine (the sky suites' fake) after a cloudless first bake, behind the real bake lock (sky-bake-lock.js serializeBakes, as sky.js installs it):
+  // the lock installs the BAKE_INTERCEPT sky-baked.js's refresh hands it
   const W = 256, H = 128;
   const uniforms = { time: { value: 100 }, sunDir: { value: new THREE.Vector3(0.3, 0.8, 0.1) } };
   globalThis.requestAnimationFrame = (cb) => setTimeout(() => { uniforms.time.value += 0.5; uniforms.sunDir.value.x += 0.001; cb(performance.now()); }, 0);

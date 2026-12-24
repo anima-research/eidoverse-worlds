@@ -162,7 +162,7 @@ try {
 
   // ---- B5: play hints in builder mode ----
   await stage("B5", async () => {
-    // the seat is made and realized in builder mode; leaving it re-reads the offer next frame (localbody.js build-mode), not ~5 frames on (#318 Ubuntu: 0.85 fps)
+    // the seat is made and realized in builder mode; leaving it re-reads the offer next frame (local-body.js build-mode), not ~5 frames on (#318 Ubuntu: 0.85 fps)
     await buildMode(true);
     check("(setup) a bench beside me, with its seat child", (await make("bench5", "label: 'Bench',", near(0.9, 0)))?.ok
       && (await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { components: { parent: { to: 'bench5' }, transform: { pos: [0, 0.5, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: 'seat' }, station: { action: 'sit' } } });`))?.ok);
@@ -211,7 +211,7 @@ try {
     const focus = await evalJson(`document.activeElement?.textContent ?? ''`);
     check("S1a 'Delete anyway' is not the focused answer", !/Delete anyway/.test(focus), focus);
     await shot("S1-locked-X");
-    await waitFor(`document.querySelector('#confirm-center')?.dataset.armed !== undefined`);   // the card counts no key in its first moment (confirmcenter.js ARM_MS)
+    await waitFor(`document.querySelector('#confirm-center')?.dataset.armed !== undefined`);   // the card counts no key in its first moment (confirm-center.js ARM_MS)
     await press("Enter"); await sleep(1200);
     check("S1b Enter on the question deletes nothing", !!disk().entities[NODE.get("lockd")] && !(await evalJson(`!!document.querySelector('#confirm-center')`)));
   });

@@ -1,4 +1,4 @@
-// Test stand-in for client/lib/core.js as gputime.js sees it: a WebGL2-ish backend with a fake timer extension, and a
+// Test stand-in for client/lib/core.js as gpu-time.js sees it: a WebGL2-ish backend with a fake timer extension, and a
 // scene whose traverse yields the test's lights. `em` drives the extension: answer=false leaves every query pending;
 // answer=true makes an ended query read `ns`; disjoint is the driver's GPU_DISJOINT flag; noExt hides the extension.
 export const lights = [];

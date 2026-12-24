@@ -1,5 +1,5 @@
 // server/role-conflict.ts — a COLLIDED log (PROTOCOL §7): one whose role-defs ever gave basic, guest or member a custom rank, or was
-// redacted. Its stored role words can't be read safely, so it isn't served; nothing is deleted. The index detects it (worldindex.ts readDoor).
+// redacted. Its stored role words can't be read safely, so it isn't served; nothing is deleted. The index detects it (world-index.ts readDoor).
 import { COLLIDING, collidingIn } from "../shared/protocol/roles.js";
 
 /** Stands for a role-defs value that was redacted: it can't be checked, so it counts as collided. */

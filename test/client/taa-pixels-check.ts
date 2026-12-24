@@ -11,9 +11,9 @@
 // Mutations (must go red, by hand): velocity.js's setupPosition patch removed (TV2, TV3, TV5); its `positionPreviousNode`
 // branch dropped (TV6); velocityOutput writing transparent surfaces too (TV7); skinning() dropped from the patch (TV4); the
 // velocity projected through the jittered matrix (TV1); taa.js's clip gamma × 100 (TG1, TC1); its disocclusion dropped (TG2);
-// post.js drawStill's accumulation dropped (TS1); the reactive mask ignored (TR1); lightgizmo.js's fog: false dropped (TZ1);
+// post.js drawStill's accumulation dropped (TS1); the reactive mask ignored (TR1); light-gizmo.js's fog: false dropped (TZ1);
 // auto exposure handed a node with no texture (TA1); the scene pass left to three's FRAME pull under TAA (TS2); the reactive
-// mask's motion gate dropped (TR2); sunatlas.js's test of a cascade's own tile dropped (SV1); NDC's y taken into UV unflipped (TG3); the camera gate dropped (TR3); the camera gate binary
+// mask's motion gate dropped (TR2); sun-atlas.js's test of a cascade's own tile dropped (SV1); NDC's y taken into UV unflipped (TG3); the camera gate dropped (TR3); the camera gate binary
 // (any change: 1) (TR4); TAA fed the scene colour without the bounce, or auto exposure handed it (TB1); taa.js's own
 // cam.updateMatrixWorld() in jitter dropped (TJ1); a row's subject removed (its subject check: TR1 without its sprite);
 // helpers.js: layers.js drawnLast always false (TH1), its clear alpha left at 1 or its depth fill dropped (TH2), the bare depth in the fill (TH3).
@@ -559,7 +559,7 @@ try {
   console.log(`  · TH3 ${JSON.stringify(th3)}`);
   check("TH3 lines along a room's corners do not flicker at rest under TAA", th3.ready === true && th3.lines > 150 && th3.flicker < 0.05 * th3.lines, JSON.stringify(th3));
 
-  // TW1: a light change's shaders made ahead (render/twin-warm.js) while TAA draws write the picture's every output. WebGPU
+  // TW1: a light change's shaders made ahead (render/shader-prewarm.js) while TAA draws write the picture's every output. WebGPU
   // refuses one that leaves an output out, and its surface is not drawn at all (12-23)
   const tw1 = await js(`const p = globalThis.__tp, { scene, camera } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/shader-prewarm.js');
     const m = new p.THREE.Mesh(new p.THREE.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; scene.add(m);

@@ -1,6 +1,6 @@
 // ONE AudioContext for the whole page. Chrome caps a document at roughly six and a refused
 // context never throws, it just never sounds. Remote voices don't play through it (only their level
-// analysers live here, voicesfu.js): voicesfubridge.js sets each speaker's <audio> volume.
+// analysers live here, voice-sfu.js): voice-sfu-bridge.js sets each speaker's <audio> volume.
 let ctx = null;
 
 const onGesture = () => { if (ctx?.state === 'suspended') ctx.resume().catch(() => {}); };

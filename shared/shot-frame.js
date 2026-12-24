@@ -30,7 +30,7 @@ export const normalizeShotQuality = (v) => (typeof v === 'string' && SHOT_QUALIT
 const PASSES = { ao: 'ambient occlusion', ssil: 'bounce light (SSIL)', taa: 'TAA', glow: 'glow', ae: 'auto exposure', smaa: 'SMAA' };
 const GI = { none: 'none (no GI volume here)', off: 'off', unsupported: 'not supported here', drawn: 'drawn', unbaked: 'on, but no baked light is shown (none stored near the view, or still loading)' };
 const bool = (v) => (typeof v === 'boolean' ? v : undefined);
-/** A renderer's note on how it drew a picture (client render/shotlook.js lookInfo), kept to what each field may be: any client may
+/** A renderer's note on how it drew a picture (client render/screenshot-quality.js lookInfo), kept to what each field may be: any client may
  *  be a renderer, so nothing it sends reaches an agent's reply unless it is one of the known values. null for no usable note. */
 export function cleanRender(r) {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return null;

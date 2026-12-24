@@ -39,7 +39,7 @@ const PARAM_RE = /^param\.[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
 const isSignal = (s) => typeof s === 'string' && (SIGNALS.includes(s) || PARAM_RE.test(s));
 const MAX_BLEND = 16, MAX_POSES = 16, LIM = 1e4;
 
-/** What an action means when the station says nothing more: the pose it holds. The registry's defaults (componentspec.js
+/** What an action means when the station says nothing more: the pose it holds. The registry's defaults (component-spec.js
  *  station), applied at WRITE, so a stored station always holds its pose and editing this table never re-poses a seat.
  *  The anchor defaults to the ROOT for every action (where seats put a body before anchors existed). */
 export const ACTION_DEFAULTS = Object.fromEntries(['sit', 'ride', 'drive', 'lie', 'kneel', 'stand'].map((action) => {
@@ -125,7 +125,7 @@ function applyHostLinear(host, v) {
   return qRotate(host.quat, [v[0] * s[0], v[1] * s[1], v[2] * s[2]]);
 }
 
-/** Where a body lands when leaving a seat (browser localbody.js and headless agent.ts share this rule):
+/** Where a body lands when leaving a seat (browser local-body.js and headless agent.ts share this rule):
  *  1. explicit authority `at` (`vacated.at`) — returned verbatim (`fromAt: true`, caller skips grounding);
  *  2. declared `exit` (`station.exit`, [x, y, z] or [x, y, z, yaw] in `host`'s frame) when `host` resolves;
  *  3. 0.7 m along `seat.yaw` from `seat.pos`, checking clearance out to `0.7 + radius` (`MOVER.body.radius`)

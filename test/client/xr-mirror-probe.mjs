@@ -1,6 +1,6 @@
 // gate: lane=browser
 // xr-mirror-probe — Settings › VR › desktop view draws the scene onto the canvas at the CANVAS's size while presenting.
-// The bug (xrmirror.js header): three's XRManager gives the renderer's CanvasTarget the XR layer's size for the whole
+// The bug (xr-mirror.js header): three's XRManager gives the renderer's CanvasTarget the XR layer's size for the whole
 // session, so every canvas pass drew through an intermediate target the size of both eyes. IWER sizes its layer from
 // the canvas, which hides that; this probe makes the mismatch a real headset has by calling three's own
 // _setXRLayerSize with a big layer after entry. Real client + IWER, empty world (no sky).
@@ -10,13 +10,13 @@
 // never draws under it, and headless it stays up 10–15 s), the mirror's pass count, its killed flag.
 // Time: every step races one deadline (its budget, or what is left of the probe's 270 s, whichever is first: the gate kills
 // at 300 s), and a missed one fails naming the step and what it had seen. The page's modules are imported ONCE: a dynamic
-// import() of a module the page already has still resolves only some frames later (xrmirror.js: 11 frames, 5.5 s alone;
+// import() of a module the page already has still resolves only some frames later (xr-mirror.js: 11 frames, 5.5 s alone;
 // 12-14), and a software-rendered frame under a full gate is 3 s, so the per-step imports were most of a 300 s timeout.
 // Not checked: what the desktop SHOWS. Under IWER the eye render itself lands on the canvas (its layer framebuffer is
-// null: xr_nullfb.js), so a screenshot can't tell the mirror's pixels from the eyes'; the pass spy is the evidence.
-// Mutations (must go red): in xrmirror.js onCanvas, drop `ct._width = cw / pr; ct._height = ch / pr;` (the canvas-sized
+// null: xr-null-fb.js), so a screenshot can't tell the mirror's pixels from the eyes'; the pass spy is the evidence.
+// Mutations (must go red): in xr-mirror.js onCanvas, drop `ct._width = cw / pr; ct._height = ch / pr;` (the canvas-sized
 // rows); in tickXRMirror, drop `xrPrefs.mirror === 'off' ||` (the off row); in xr-prefs.js, ignore ew-xr-prefs (the off
-// row); make the killswitch need 300 slow frames, or 31 (the killswitch rows). Rows B (the banner): in xrmirror.js, show 'In VR'
+// row); make the killswitch need 300 slow frames, or 31 (the killswitch rows). Rows B (the banner): in xr-mirror.js, show 'In VR'
 // before a session (B1), no sync at entry (B2), no xr:prefs listener (B4; B3 was folded into it, 12-07), left:40% (B5), 'In VR' over the killed
 // banner (B6), no hide at exit (B7).
 import { launchBrowser, ownedWorld, checker, iwerInit, visorShown, enterVR, xrGLOrNa, evalTimeout } from '../harness/probe-harness.mjs';
@@ -62,7 +62,7 @@ try {
     while (rd.xrCurtainOn() && performance.now() - t0 < ms) await new Promise((f) => requestAnimationFrame(f));
     R._setXRLayerSize(lw, lh);   // what a real headset's layer does at session start
     // spy: the canvas intermediate target's size at each canvas render. Recorded in a finally: a canvas pass that
-    // THROWS partway (HEAD's did, before xrmirror.js) has still sized the target by then
+    // THROWS partway (HEAD's did, before xr-mirror.js) has still sized the target by then
     const seen = globalThis.__mirrorSeen = [];
     const orig = R.render.bind(R);
     R.render = (sc, cam) => { const canvasPass = !R.xr.enabled && R.getRenderTarget() === null && (R.getOutputRenderTarget?.() ?? null) === null;
@@ -108,7 +108,7 @@ try {
   check('mode "third" draws too, through the same canvas-sized path', third.passes >= 4 && third.seen.length > 0 && third.seen.every((s) => s === setup.canvas), JSON.stringify(third));
 
   // THE KILLSWITCH: every frame forced over 30 ms, hold off → the mirror turns itself off and says so. The hold kept the
-  // count at 0 (xrmirror.js), so the kill comes on the 30th slow tick after the release: 29 passes drawn, the 30th not
+  // count at 0 (xr-mirror.js), so the kill comes on the 30th slow tick after the release: 29 passes drawn, the 30th not
   // (bot #453 14: the count used to run on through the held modes, so a slow host's release killed at once)
   // the kill needs 30 frames (the product's rule) and 4 after: a frame each, however long a frame takes here. Out of time
   // it throws with the count so far; it never lifts the slow frames early (a 90 s cap once did, 12-14: 27 passes, then the

@@ -10,7 +10,7 @@ const isWho = isWhoValue;
 export const HOLDS = COMPONENTS.grabbable.enums.hold;
 /** The hold poses every body knows by name (an anim may name any pose or clip; these are the built-in ones). */
 export const HOLD_POSES = ['hand', 'carry', 'torch', 'pistol', 'shoulder'];
-/** An anim names a pose or clip (same grammar as sockbody.js CLIP_RE). */
+/** An anim names a pose or clip (same grammar as socket-body.js CLIP_RE). */
 export const ANIM_RE = /^[A-Za-z][A-Za-z0-9_-]{0,47}$/;
 export const HANDS = ['left', 'right', 'either'];
 export const ROLES = ['primary', 'secondary'];
@@ -22,7 +22,7 @@ export const RESERVED_KEYS = COMPONENTS.grabbable.reservedFields;
 export const GRIP_KEYS = ['pos', 'q', 'hand', 'role', 'grasp', 'part'];
 export const DEFAULT_WHO = materialize('grabbable', {}).value.who;
 export const DEFAULTS = Object.freeze({ ...materialize('grabbable', {}).value, anim: null, grips: Object.freeze({}), home: null, fits: Object.freeze([]), use: null, prompt: null, fx: null });
-/** The authority's hand reach (physconst.js REACH): a range past it is granted as a pull (the thing flies to the hand). */
+/** The authority's hand reach (phys-const.js REACH): a range past it is granted as a pull (the thing flies to the hand). */
 export const HAND_REACH = REACH;
 /** A free socket takes a released thing that fits within this many metres of it, unless it says otherwise. */
 export const SOCKET_RADIUS = 0.15;
@@ -231,7 +231,7 @@ export function checkGrabbable(v, at = 'grabbable') {
   return null;
 }
 
-/** A socket's `accepts`/`radius`, checked (sockbody.js calls this for each socket). */
+/** A socket's `accepts`/`radius`, checked (socket-body.js calls this for each socket). */
 export function checkAccepts(sk, sat) {
   if (sk.accepts !== undefined && !(Array.isArray(sk.accepts) && sk.accepts.length >= 1 && sk.accepts.length <= MAX_FITS && sk.accepts.every((x) => typeof x === 'string' && WORD_RE.test(x))))
     return bad('shape', `${sat}.accepts is 1 to ${MAX_FITS} keywords: a released thing whose grabbable.fits shares one snaps in`);
@@ -239,7 +239,7 @@ export function checkAccepts(sk, sat) {
   return null;
 }
 
-/** An unknown key in `v` refused with a did-you-mean (sockbody.js shares it). */
+/** An unknown key in `v` refused with a did-you-mean (socket-body.js shares it). */
 export function checkKeys(at, v, allowed, what) {
   for (const k of Object.keys(v)) if (!allowed.includes(k)) { const dym = nearMiss(k, allowed);
     return bad('schema', `${at}: unknown key '${k}'${dym.length ? `; did you mean '${dym[0]}'?` : ''}`, `${what} takes: ${allowed.join(', ')}`, dym); }

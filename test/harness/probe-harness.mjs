@@ -21,7 +21,7 @@ import { SKY_GUARD, skyGuard } from './sky-guard.mjs';
 /** One fresh Chromium (SFU_TEST_CHROME, else findChrome). `mic: true` adds fake-media flags. */
 export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: extra = [], viewport: asked = null, cspExpected = false } = {}) {
   // no GPU watchdog: a software-rendered sky bake is a 4–7 s frame here, and the watchdog's kill loses every page's
-  // WebGL context (gpulost.js then reloads the page mid-probe, 11-03)
+  // WebGL context (gpu-lost.js then reloads the page mid-probe, 11-03)
   const args = ['--disable-gpu-watchdog', ...(mic ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
     '--autoplay-policy=no-user-gesture-required'] : []), ...extra];
   const b = await connectBrowser({ args, ...(process.env.SFU_TEST_CHROME ? { exe: process.env.SFU_TEST_CHROME } : {}) });
@@ -31,7 +31,7 @@ export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: 
   // touch is a precondition: the dock leaves the left edge only when body has class 'touch'. BOOT_CHECK_TOUCH=1 turns it on.
   const seeds = [
     // a lost context stays lost: headless software GL loses the page's WebGL context minutes in, and windows-latest's WebGPU
-    // device ~0.4 s after boot; seeded at gpulost.js's own stop rule, the page stays (a reload would start a probe's state over)
+    // device ~0.4 s after boot; seeded at gpu-lost.js's own stop rule, the page stays (a reload would start a probe's state over)
     [() => { try { if (!sessionStorage.getItem('ew-gpu-lost')) sessionStorage.setItem('ew-gpu-lost', JSON.stringify([Date.now() - 1000, Date.now() - 500])); } catch { /* opaque origin */ } }],
     ...(vrMicChoice ? [[(v) => { try { if (!localStorage.getItem('ew-vr-mic-choice')) localStorage.setItem('ew-vr-mic-choice', v); } catch { /* opaque origin */ } }, vrMicChoice]] : [])];
   const page = () => b.page({ viewport, touch: process.env.BOOT_CHECK_TOUCH === '1', permissions: mic ? ['microphone'] : [], initScripts: seeds });
@@ -51,7 +51,7 @@ export async function launchBrowser({ mic = false, vrMicChoice = 'later', args: 
 
 export { ownedWorld, proveOwned } from './owned-world.mjs';
 
-/** A lost device opens capnotice's urgent 'Graphics lost again' notice by itself (gpu-stop, capnotice.js ESSENTIAL), over
+/** A lost device opens capnotice's urgent 'Graphics lost again' notice by itself (gpu-stop, cap-notice.js ESSENTIAL), over
  *  whatever lies under #stpop; windows-latest loses every full client's device. A probe that reads layout folds it as a
  *  user would, a real click on its 'got it' (the chip stays). Resolves true if it was open and is now folded; any other
  *  open popover is left alone. */
@@ -86,9 +86,9 @@ export function checker() {
 export const liveArg = (argv = process.argv.slice(2)) => argv.find((a) => /^https?:\/\//.test(a)) ?? null;
 
 /** Resolves once the page is in the world: the client's own `net.joined` (set on the snapshot, client/lib/net.js
- *  onSnapshot). The mic badge is no proxy for it — `#micbtn` mounts hidden until pinned (mictoggle.js
+ *  onSnapshot). The mic badge is no proxy for it — `#micbtn` mounts hidden until pinned (mic-toggle.js
  *  applyPairVisibility), so a visibility wait on it never returns. Resolves to the list of reloads the page makes
- *  from here on (URL + seconds since join): a reload (gpulost.js after a lost headless context) starts the page's
+ *  from here on (URL + seconds since join): a reload (gpu-lost.js after a lost headless context) starts the page's
  *  state over, so a row read after one is not about the product — a probe checks the list is empty. */
 export async function waitJoined(pg, { timeout = 90000 } = {}) {
   const t0 = Date.now();
@@ -178,7 +178,7 @@ async function pageState(pg, errs = []) {
   return `${typeof s === 'string' ? s : JSON.stringify(s)}; page errors while waiting: ${errs.length ? errs.slice(0, 5).join(' | ') : 'none'}`;
 }
 
-/** The WebGL 2 context a page asks for. `xr`: an ?xr=1 boot's (core.js asks with xrCompatible: true; backend_choice.js forces
+/** The WebGL 2 context a page asks for. `xr`: an ?xr=1 boot's (core.js asks with xrCompatible: true; backend-choice.js forces
  *  WebGL); `plain`: a page that forces WebGL without XR at creation (three's forceWebGL; renderer.init() asks before xr.enabled). */
 const GL_ASKS = {
   xr: { attrs: { alpha: true, depth: true, stencil: false, xrCompatible: true }, page: 'an ?xr=1 boot', call: "getContext('webgl2', { xrCompatible: true })" },
@@ -218,7 +218,7 @@ export async function xrGLOrNa(name, page, { check, na, done, say = console.log 
 }
 
 /** Click the real visor and wait until three presents. The page must be an XR boot (`&xr=1`): on a host with WebGPU the
- *  click otherwise reloads to WebGL and never presents (backend_choice.js), so a probe without it is red on a GPU host
+ *  click otherwise reloads to WebGL and never presents (backend-choice.js), so a probe without it is red on a GPU host
  *  and green on a GPU-less one (xr-res on macOS, CI 42190828916). Refused on every host. */
 export async function enterVR(pg, { timeout = 30000 } = {}) {
   const xrBoot = await pg.evaluate(() => new URLSearchParams(location.search).get('xr') === '1');

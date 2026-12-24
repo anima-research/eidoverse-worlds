@@ -1,4 +1,4 @@
-// panelmark — UI drawn in the world (the VR panels, the curtain, the mic plate: xr/quadcolour.js) keeps the colour its design
+// panelmark — UI drawn in the world (the VR panels, the curtain, the mic plate: xr/quad-colour.js) keeps the colour its design
 // tokens say, whatever tone curve and exposure the world has. The curve runs in one pass over the finished frame, so no
 // material can opt out of it by itself, and undoing it in the panel's shader only works for colours the curve can make:
 // Khronos Neutral has no input that comes out as a bright orange, so #ffc46b came out white. Drawing panels in a pass of
@@ -19,7 +19,7 @@ export function markPanel(m, rgb, alpha) {
   m.blendSrcAlpha = THREE.OneFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor; m.blendEquationAlpha = THREE.ReverseSubtractEquation;   // frame × (1 − a) − a
   return m;
 }
-/** The frame `raw` through the output pass: the scene (`scene`: its colour, when something was laid over it: eyeglow.js) by the
+/** The frame `raw` through the output pass: the scene (`scene`: its colour, when something was laid over it: vr-glow.js) by the
  *  tone curve and the world's colour adjustments (adjust.js), the panels as they are, then the encode. */
 export const keepPanels = (raw, toneMapping, colorSpace, scene = raw.rgb) => {
   const c = raw.a.oneMinus().mul(0.5).clamp(0, 1), empty = max(raw.r, max(raw.g, max(raw.b, raw.a.abs()))).equal(0);

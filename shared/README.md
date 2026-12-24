@@ -11,8 +11,8 @@ moving a mirrored pair into this directory is how a mirror is retired.
 Constraints, on purpose:
 
 - **Pure and dependency-free.** No three, no DOM, no Bun APIs, no
-  `Date.now()` of its own — callers pass `now` (known exceptions: terrainshape.js's retry timing,
-  bodyscale.js saveBodyPrefs' stamp, refusal.js's `now` defaults). If it can't run in all three
+  `Date.now()` of its own — callers pass `now` (known exceptions: terrain-shape.js's retry timing,
+  body-scale.js saveBodyPrefs' stamp, refusal.js's `now` defaults). If it can't run in all three
   runtimes untouched, it doesn't belong here. One exception: the script
   sandbox's isolation (`protocol/sandbox.js` :30 and :293–306, and
   `protocol/sandbox-child.js`, the process it spawns) uses node/Bun, loaded
@@ -26,13 +26,13 @@ Constraints, on purpose:
   root). The server serves this directory as static files, like client code.
 
 Landmarks: `forecast.js` (day clock, weather policy, the sky fold),
-`components.js` (the component library), `editschema.js` (what can be edited
+`components.js` (the component library), `edit-schema.js` (what can be edited
 on a thing, for every surface), `particles.js` (the `particles` component's
 meaning), and `protocol/` — the protocol core: `protocol/fold.js` (the reference fold, conformance-tested against
 `spec/conformance/` by `bun test/gate/run.ts conformance`), `protocol/authority.js`
-(the authority and its one gate), `protocol/componentspec.js` (the component registry),
+(the authority and its one gate), `protocol/component-spec.js` (the component registry),
 `protocol/replica.js` (what a client folds), `protocol/sandbox.js` (scripts) and
-`protocol/simlayer.js` (physics beside the fold). spec/PROTOCOL.md is their
+`protocol/sim-layer.js` (physics beside the fold). spec/PROTOCOL.md is their
 contract.
 
 Who imports what (2026-11-08): most modules have two or three runtimes as
@@ -41,8 +41,8 @@ importers, but not all.
   (`sandbox-child.js` is spawned by path), `protocol/{verbspec,verbclasses,refusalcodes,scriptrules,assetref}.js`,
   `skydefs`, `structdefs`, `uidefs`, `floradefs`, `flora-presets`, `blast`.
 - **client only (7)**: `credits`, `flightpilot`, `lookat`, `particlesim`, `reach`, `structure-edit`, `terrainlayers`.
-- **no runtime importer**: `protocol/kernelspec.js` (the kernel pin's pure half, read by
-  test/protocol/kernel-check.ts) and `protocol/scriptaudit.js` (an auditor's re-run, docs/guide/SCRIPTS.md).
+- **no runtime importer**: `protocol/kernel-spec.js` (the kernel pin's pure half, read by
+  test/protocol/kernel-check.ts) and `protocol/script-audit.js` (an auditor's re-run, docs/guide/SCRIPTS.md).
 
 `conformance/{motion,water}.json` aren't code: they are vectors the native (Unreal) port reproduces; CONTRIBUTING
 "Where a file goes" says where every vector lives.

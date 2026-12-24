@@ -101,7 +101,7 @@ try {
     !sawHost(UNTRUSTED) && !st1.audio && st1.sb === "untrusted" && st1.pb === "untrusted" && st1.plate && st1.els === 0, { since: outside.slice(n0), st1 });
   const s2 = await empty("hostradio", [0, 0, -6], { sound: { src: `https://${TRUSTED}/live/party.mp3` } });
   check("PRIV3 control: a trusted host's link IS requested (the detector would have seen one)", s2?.ok && await waitFor(`Promise.resolve(true)`) && await (async () => { for (let i = 0; i < 40 && !sawHost(TRUSTED); i++) await sleep(100); return sawHost(TRUSTED); })(), outside.slice(n0));
-  await evalJson(`(() => { document.querySelector('#sec-safety-tab')?.click(); return true; })()`);   // the row itself, not the pref's setter (videopanel.js 🛡 safety)
+  await evalJson(`(() => { document.querySelector('#sec-safety-tab')?.click(); return true; })()`);   // the row itself, not the pref's setter (video-panel.js 🛡 safety)
   const clicked = await waitFor(`(() => { const cb = document.querySelector('#sec-safety input[type=checkbox]'); if (!cb || cb.checked) return false; cb.click(); return true; })()`, 4000);
   const pref = await page(`return (await import('/lib/media-prefs.js')).allowUntrusted();`);
   const both = () => [".png", ".mp3"].every((x) => outside.some((u) => u.includes(UNTRUSTED) && u.endsWith(x)));

@@ -1,6 +1,6 @@
 // ground-sit-test — bare /sit sits right where you stand (#152): it never takes a seat in reach, and /sit ground
 // (or /sit here) is the same ground sit even beside a thing called "ground". Seats are taken by name (/sit <thing>)
-// or by X. Drives the REAL handlers.js, registry.js and localbody.js; every other import is a stand-in derived
+// or by X. Drives the REAL handlers.js, registry.js and local-body.js; every other import is a stand-in derived
 // from their import lines (harness from atomantic's PR #165). controller.js sitHere (the ground sit itself, and the
 // sit tile) is posture-tiles-test's.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/ground-sit-test.ts
@@ -99,7 +99,7 @@ for (const words of ['', 'ground', ' GROUND ', 'here']) {
 check('G1 bare /sit beside a chair, and /sit ground|here beside a ground-bench: the ground sit where you stand, no seat asked for',
   Object.values(sat).every((s: any) => s.asked.length === 0 && s.groundSits === 1 && s.mounted === null), JSON.stringify(sat));
 
-// getting off to sit (controller.js sitHere's hook, as localbody.js registers it): you end sitting where getting off puts you
+// getting off to sit (controller.js sitHere's hook, as local-body.js registers it): you end sitting where getting off puts you
 const off: Record<string, unknown> = {};
 for (const how of ['at once', 'after a leave clip']) {
   reset(); avatarMounts.set('me', { to: how === 'at once' ? 'chair-seat' : 'swing-seat' });
@@ -122,7 +122,7 @@ check('G3 /sit <name> with no free seat or unknown/short name logs a clear messa
   && shortRes.postures.length === 0 && shortRes.groundSits === 0 && shortRes.chats.some((c) => /nothing here called "ch"/.test(c)),
   JSON.stringify({ rockRes, shortRes }));
 
-// G4-G6: real localbody.js trySitOn + dismountMe wired to real shared/protocol/authority.js
+// G4-G6: real local-body.js trySitOn + dismountMe wired to real shared/protocol/authority.js
 {
   const D = await import('../../shared/protocol/authority.js');
   const P = await import('../../shared/protocol/perceive.js');

@@ -31,7 +31,7 @@
  * later, a frame too, and that a late sample brings the browser's estimate,
  * and the lite client's, down by the leak for the time between the two
  * samples' handling, the `at` each is given (the browser's raw estimate,
- * before serverclock.js slews what the screen shows toward it), the lite
+ * before server-clock.js slews what the screen shows toward it), the lite
  * client's being the same clock. Where a check
  * finer than a millisecond reads a clock, it reads it with performance.now()
  * held still or brackets each read with reads just before and after, so a
@@ -278,7 +278,7 @@ console.log("\n— the browser takes the clock as its server clock —\n");
     mock.module(`${import.meta.dir}/../../client/lib/${m}.js`, () => stubs);
   }
   const remotesMod: any = await import("../../client/lib/player/remotes.js");
-  // The estimate itself, before serverclock.js slews what the screen shows toward it (clockDebug().best): the
+  // The estimate itself, before server-clock.js slews what the screen shows toward it (clockDebug().best): the
   // arithmetic checks below read this, as machine time plus the best offset.
   const { clockDebug } = await import("../../client/lib/server-clock.js");
   const rawNow = () => performance.timeOrigin + performance.now() + clockDebug().best;
@@ -511,7 +511,7 @@ console.log("\n— the browser takes the clock as its server clock —\n");
   }
 
   // The lite client keeps no clock of its own: net.js hands participants_lite's noteServerTime the one-way samples and reads
-  // serverclock.js's serverNow for round trips, so two estimates there would part (audit 10-22 #10).
+  // server-clock.js's serverNow for round trips, so two estimates there would part (audit 10-22 #10).
   const lite: any = await import("../../client/lib/ui/participants-lite.js");
   const sc: any = await import("../../client/lib/server-clock.js");
   check("the lite client's server clock is serverclock.js's (noteServerTime, serverNow), not a copy that can drift",

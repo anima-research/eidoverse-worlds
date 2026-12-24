@@ -3,7 +3,7 @@
 //   bun test/protocol/climb-env-check.ts                 every case
 //   bun test/protocol/climb-env-check.ts --only K1,K3    just those
 //   bun test/protocol/climb-env-check.ts --tree <dir>    against another checkout's shared/ and server/pose-check.ts (a mutant, or the base);
-//                                                        motioneval.js, durable.ts and custody.ts stay this checkout's
+//                                                        motion-eval.js, durable.ts and custody.ts stay this checkout's
 //   bun test/protocol/climb-env-check.ts --mutants       remove each rule in turn (a copy of the tree): its cases must go red
 // @ts-nocheck
 import "../harness/fixture-ids.ts";

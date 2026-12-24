@@ -184,7 +184,7 @@ try {
     check("...kept for the next body, and read again once its avatar's bytes change (avatar-updated)", once === 1 && seen.length === 2, `${once} read(s), then ${seen.length}`);
     ag4.close();
     // a skeleton whose avatar changed while it downloaded isn't kept: the read in flight is what forgetReadings forgets
-    // (the skeleton is built from rigbones.ts's one read of the file's JSON, as the rig and stature are)
+    // (the skeleton is built from rig-bones.ts's one read of the file's JSON, as the rig and stature are)
     const { forgetReadings } = await import("../../mcpl/rig-bones.ts");
     seen.length = 0;
     let release!: () => void; const held = new Promise<void>((r) => { release = r; });

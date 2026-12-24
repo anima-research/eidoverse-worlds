@@ -28,8 +28,8 @@ import { worldPose, ancestors } from '../../../shared/hierarchy.js';
 import { MEMBERSHIP, objectInView } from '../../../shared/protocol/objects.js';
 
 const RETRY_AFTER_MS = 30_000;
-/** Is this entity's model still on its way here (arrivalnear.js stillArriving)?
- *  arrivalhold.js holds a restored body's height while one near it is. A
+/** Is this entity's model still on its way here (arrival-near.js stillArriving)?
+ *  arrival-hold.js holds a restored body's height while one near it is. A
  *  stand-in counts only while the sweep will or may load it: within its
  *  residency radius, or of a size the geom has yet to give, and not while a
  *  failed load backs off (residencySweep). */
@@ -43,7 +43,7 @@ export const modelArriving = (id) => {
 };
 /** A placed model's footprint on the ground, from the geom the server sent for
  *  its model, at its world pose as the renderer places it (worldPose: a child's
- *  record is local to its carrier); unbounded until it has (arrivalnear.js
+ *  record is local to its carrier); unbounded until it has (arrival-near.js
  *  footprintOf), and unbounded for a model with a whole-body motion, or on a
  *  carrier with one, which may have carried it anywhere from its folded pose. Read from the fold, which
  *  holds the motion before the model has loaded. */
@@ -458,7 +458,7 @@ function syncCompLight(id) {
   if (!L || offIn(state.st.entities, id)) { dropCompLight(id); return; }
   const host = entities.get(id) ?? null;
   let cl = compLights.get(id);
-  if (L.kind === 'directional') {   // the sun is render/worldlook.js's (shared/zone.js lookOf); here only its gizmo, no rig slot
+  if (L.kind === 'directional') {   // the sun is render/active-sun.js's (shared/zone.js lookOf); here only its gizmo, no rig slot
     if (!cl) { cl = { key: `complight:${id}` }; compLights.set(id, cl); } else releaseLight(cl.key);
   } else {
     const spec = lightSpec(id, ent, L, host);

@@ -52,7 +52,7 @@ prerequisite is missing (nothing was compared) · **3** over the threshold but i
 ## What is compared, and what is deliberately not
 
 - **Spectator, nobody present.** The browser joins with `?spectate` (`client/lib/base.js` → `net.js`;
-  `localbody.js` spawns no body for a spectator) in a scratch *copy* of each world that nobody else is in. So there
+  `local-body.js` spawns no body for a spectator) in a scratch *copy* of each world that nobody else is in. So there
   are no bodies, name tags or chat bubbles in frame: presence-only regions are **absent rather than masked**, and the
   harness asserts `present[]` is empty from the server's own snapshot before any frame. Pixel parity is blind to
   presence-only regions; this makes that blindness explicit and checked rather than papered over.
@@ -60,7 +60,7 @@ prerequisite is missing (nothing was compared) · **3** over the threshold but i
   clocks, and a panel regression is a UI diff, not a surface one. `--keep-ui` puts it back.
 - **Clock pinned.** `Date.now()` inside the page is pinned to the old tree's commit time at page start and advances
   from there (override with `--pin-clock <ms>`; `--no-pin-clock` turns it off). It holds only what reads `Date.now()`:
-  `sky.js` now takes the sun's hour and the forecast from `serverNow()` (`serverclock.js`, `performance.timeOrigin`
+  `sky.js` now takes the sun's hour and the forecast from `serverNow()` (`server-clock.js`, `performance.timeOrigin`
   plus the server's offset), which the pin doesn't reach, so a time-dependent sky can still differ between two runs.
 - **Fixed cameras**, two per world by default (`wide` at 0,7,14 → 0,1,0; `eye` at 6,1.6,6 → 0,1.2,−2). Add more with
   `--camera gym:stage=3,2,8/0,1,0`. The camera is placed by `Runtime.evaluate` on `core.js`'s exported `camera`

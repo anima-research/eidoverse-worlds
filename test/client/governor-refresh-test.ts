@@ -21,7 +21,7 @@ plugin({ name: 'governor-refresh-stub', setup(b) {
     '^\\.\\./core\\.js$', '^\\.\\./assets\\.js$', '^\\.\\./colliders\\.js$', '^(\\.\\.?/)+(render/)?light-gizmo\\.js$', '^\\.\\./world\\.js$',
     '^(\\.\\.?/)+(render/)?materials\\.js$'])
     stubResolve(b, new RegExp(f), () => ({ path: STUB }));
-  // the real frameloop.js (P5) imports breadcrumbs.js, whose only import is net.js: a leaf stands in for it
+  // the real frame-loop.js (P5) imports breadcrumbs.js, whose only import is net.js: a leaf stands in for it
   stubResolve(b, /^\.\.\/net\.js$/, (a) => (/[\\/]debug[\\/]breadcrumbs\.js$/.test(a.importer) ? { path: fileURLToPath(new URL('../stubs/net-leaf-stub.mjs', import.meta.url)) } : undefined));
 } });
 const mem = new Map<string, string>();
@@ -180,7 +180,7 @@ check('P3 fps 0 (no window measured yet): the background share is 0.2, as before
   const at50 = hist().slice(h1).some((h) => /grace held/.test(h));
   FB.reportPending('governor-refresh-test', 0);
   check('P4 loading grace logs a held slow second at 60 Hz (22 fps) but not at 50 Hz, where 22 fps is not slow', at60 && !at50, { at60, at50 }); }
-// M20: the REAL frame loop feeds the estimator (frameloop.js is stubbed for the governor above; imported here by its
+// M20: the REAL frame loop feeds the estimator (frame-loop.js is stubbed for the governor above; imported here by its
 // absolute path, which the stub's specifier patterns do not match, so this is the module the client runs)
 { R.resetRefresh();
   let cb: any = null; (globalThis as any).requestAnimationFrame = (f: any) => { cb = f; return 1; };

@@ -1,4 +1,4 @@
-// spoken-say-door-test.ts — the load-bearing receipt for #100 (r4, Antra's B2).
+// spoken-say-mcpl-test.ts — the load-bearing receipt for #100 (r4, Antra's B2).
 // Drives the ACTUAL advertised MCPL surface (initialize → tools/call "say") against
 // an owned scratch sequencer + door, and watches the world socket for what truly
 // lands in the log: a tool dispatch that rebuilt {text} bare would strip the valid

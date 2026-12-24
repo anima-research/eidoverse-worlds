@@ -1,20 +1,20 @@
 // gate: lane=browser
 // bun test/client/xr-quad-soft-swap-probe.mjs — THE VR PANELS' SOFT SWAP, IN THE REAL CLIENT.
 //
-// domquad.js (the default VR panels) used to build an HTMLMesh per frame at EVERY entry — each one
+// dom-quad.js (the default VR panels) used to build an HTMLMesh per frame at EVERY entry — each one
 // rasterising its whole frame synchronously on the main thread, for quads that start hidden — and throw
 // them all away at exit. Now: staged every session, built on first show, kept across sessions. And the
 // ring's 'panels' slot was dead on this path (its xr:panels listener was registered only below the domquad
 // return in xrPanelsEnter). What this binds, each with the mutation that must turn it red:
 //   lazy        — no quad is built at entry            (mutate: setVisible(q, true) at entry)
-//   ring        — the ring's real 'panels' act reaches the quads  (mutate: xrpanels.js subscribes no 'xr:panels' on the
+//   ring        — the ring's real 'panels' act reaches the quads  (mutate: xr-panels.js subscribes no 'xr:panels' on the
 //                 domquad path). The smoke pass checks it by a hide (nothing built); the full matrix by showing all nine
 //   kept        — a re-entry reuses the SAME meshes    (mutate: drop(q) at exit)
 //   returned    — every element is back on the desktop after exit, its observer suspended
 //   ring lit    — the ring reads shown quads as open (xrPanelOpen → domQuadOpen)
-//   one by id   — domQuadShow(debug) opens that quad alone, built lazily  (mutate: domquad.js domQuadShow shows every quad)
+//   one by id   — domQuadShow(debug) opens that quad alone, built lazily  (mutate: dom-quad.js domQuadShow shows every quad)
 //   re-staged   — a re-entry stages every XR frame again, each element off the desktop  (mutate: the probe's enter(2) skips the
-//                 visor click; domquad.js domQuadsEnter skips stageEl for one kept frame at a re-entry)
+//                 visor click; dom-quad.js domQuadsEnter skips stageEl for one kept frame at a re-entry)
 //   debug live  — the Debug pane opened in VR keeps its frame timing live  (mutate: debug.js updateDebug, drop `&& !inXR` from `hidden`)
 // NOT covered here: whether xrPanelsExit drops the ring subscription (on this path a leaked toggle after exit is inert
 // by construction — exit nulls the staged quads — so no observable here could fail); the ?canvasquads fallback path (kept/disposePanel/stale repaint) and domquad's resize rebuild

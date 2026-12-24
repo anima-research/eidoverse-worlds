@@ -72,7 +72,7 @@ registerEngine({
     // Our own session, not predict(): predict() ignores wasmPaths (CDN fetches, no offline use). TtsSession is a
     // singleton that ignores voiceId after the first construction, so drop the instance before each load.
     if (e.TtsSession._instance) e.TtsSession._instance = null;
-    // The phonemizer is ours too (piperphon.js): the library rebuilds it on every call. docs/research/piper-voice-engine.md.
+    // The phonemizer is ours too (piper-phon.js): the library rebuilds it on every call. docs/research/piper-voice-engine.md.
     const hasGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
     const ort = await (async () => {
       if (hasGpu) {

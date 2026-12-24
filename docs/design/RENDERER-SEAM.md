@@ -30,7 +30,7 @@ vector/quaternion/matrix math. The renderer-coupled remainder — 30 modules,
 
 1. **The import chokepoint (good).** At the inventory, only five files imported a
    `three` specifier directly (by 2026-11 eighteen under client/lib do, e.g.
-   `render/draw_batches.js`, `avatar/platecard.js`, `water.js`, `xr/pointer.js`):
+   `render/draw-batches.js`, `avatar/plate-card.js`, `water.js`, `xr/pointer.js`):
    `core.js` (three + tsl, re-exported as the whole namespace), `assets.js` (loaders), `colliders.js` + `debug.js`
    (three-mesh-bvh), `realize/structure.js` (BufferGeometryUtils).
    Everything else then reached three through `core.js` — a WIDE seam, but a
@@ -50,7 +50,7 @@ shape for months:
 
 - **realize/** — the designated scene writers, several already three-free
   (`environment`, `social`, `causes`), with pure planning halves beside
-  the impure ones (`models_field.js`: "No THREE, no DOM, no scheduler").
+  the impure ones (`models-field.js`: "No THREE, no DOM, no scheduler").
   The healthiest seam in the codebase.
 - **materials.js `prepareMaterial()`** — one entry point rewrites node
   graphs; callers know nothing about TSL.
@@ -60,7 +60,7 @@ shape for months:
 - **warmqueue** — one serialized conductor for the compiles routed through
   `warm()`; some (the live sky domes, XR, avatars) still call `compileAsync`
   directly.
-- **terrain.js `heightAt()`**, **frameloop.js `registerSystem`** (render is
+- **terrain.js `heightAt()`**, **frame-loop.js `registerSystem`** (render is
   just a system named 'render'), and **bodysim ENGINES** — which is the
   MODEL: a Map of named engines behind a tiny selection API, lazily
   loaded, floor engine always present. The renderer seam should look
@@ -78,7 +78,7 @@ shape for months:
 - `world.js` — one inline `renderer.compileAsync` that BYPASSES the
   warmqueue conductor (arguably a latent bug: the concurrency-1 queue
   exists precisely to stop compiles fighting).
-- `governor.js` + `grassdiag.js` — two independent owners of
+- `governor.js` + `grass-diag.js` — two independent owners of
   `renderer.setPixelRatio`.
 - `core.js` policy (MSAA, tone mapping, colorspace, far plane) living in
   the module every file imports.
@@ -91,7 +91,7 @@ shader over the merged global namespace, vendored), assets.js (994 — the
 whole loader pipeline), sky.js (1150 — deliberate built-in SkyMesh +
 OMI_environment_sky gradient default, with optional lazy-loaded `-extras`
 cinematic sky modules behind the seam), colliders.js (857 — MeshBVH IS the data structure),
-flora.js (784), debug.js (727), sky_baked.js (523), materials.js (358 —
+flora.js (784), debug.js (727), sky-baked.js (523), materials.js (358 —
 mutates colorNode on every material in the world), core.js (282 — small,
 but it IS the seam and currently leaks the namespace).
 

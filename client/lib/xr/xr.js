@@ -536,7 +536,7 @@ async function enterVR({ retryOf = null } = {}) {
     scaleState.samples.length = 0; scaleState.locked = false; scaleState.firstAt = 0; scaleState.k = 1; scaleState.source = 'fallback'; loadSavedScale();
     bus.emit('xr:loop');
     const tReq = performance.now();
-    // the window.rAF shim (xr_frame_clock.js): installed before setSession so its restore runs ahead of three's 'end';
+    // the window.rAF shim (xr-frame-clock.js): installed before setSession so its restore runs ahead of three's 'end';
     // `saved` is the page's first capture, re-passed every entry (test/client/xr-session-lifecycle-test.mjs)
     sessionEnded = false;
     frameClock = installEntryClock({
@@ -1054,7 +1054,7 @@ export async function initXR() {
       if (presenting) { leaveVR('visor'); return; }
       // just after a leave, a controller trigger IS a click wherever the pointer sits: refuse re-entry for 1.5 s
       if (performance.now() - lastLeaveAt < 1500) { tee('[xr] visor: enter ignored (left VR less than 1.5 s ago)'); return; }
-      // ASK FOR THE MIC ON THE FLAT PAGE FIRST, where the browser can show it; a fresh click then enters (vrmic.js)
+      // ASK FOR THE MIC ON THE FLAT PAGE FIRST, where the browser can show it; a fresh click then enters (vr-mic.js)
       void vrMicPreflight(visorEnter);
     },
     live: () => presenting,

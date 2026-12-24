@@ -10,7 +10,7 @@ const here = (f: string) => fileURLToPath(new URL(f, import.meta.url));
 plugin({ name: 'build-gate-stubs', setup(b) {
   for (const m of ['core', 'base', 'assets', '(render/)?light-gizmo', 'world', 'colliders', 'terrain', 'net', '(player/)?controller', '(ui/)?ui', '(ui/)?windows', 'socket-edit', '(edit/)?inspect', '(xr/)?xr-ask', 'select-outline'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: here('../stubs/build-gate-stub.mjs') }));
-  // the building realizer (three.js materials and the GPU) behind structure_ui.js is not under test
+  // the building realizer (three.js materials and the GPU) behind structure-ui.js is not under test
   stubResolve(b, /^\.\.?\/realize\/structure\.js$/, () => ({ path: here('../stubs/build-gate-stub.mjs') }));
 } });
 

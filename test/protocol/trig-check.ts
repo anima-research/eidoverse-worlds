@@ -3,7 +3,7 @@
 // file, not a pointer at code). spec/conformance/trig.json holds inputs and the exact float64 bits of sin, cos and atan2
 // that every reader must produce; the reference (shared/sim-math.js) must reproduce them. --write regenerates from it.
 // The file names its law's version (LAW): a change meant to alter the outputs is a new version, so --write refuses to change
-// a pinned output under the version already in the file (bump LAW), and TRV holds the same against git (pinhistory.ts).
+// a pinned output under the version already in the file (bump LAW), and TRV holds the same against git (pin-history.ts).
 //   bun test/protocol/trig-check.ts [--write]
 import fs from "node:fs";
 import { sinT, cosT, atan2T, SIMMATH_ID } from "../../shared/sim-math.js";

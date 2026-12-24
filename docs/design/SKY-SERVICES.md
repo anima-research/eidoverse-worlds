@@ -15,7 +15,7 @@ card long enough for the system to reset it, and in a headset any long frame is 
 
 - **The service** takes a material, a camera, a target and the strips' edges. It compiles away from the frame, draws one
   strip a frame inside the shared frame budget, stops if its owner is gone, and stays out of a headset's frames.
-- **The sky keeps** what only it knows: that rows near the horizon cost more (`sky_bands.js`), that every strip must see the
+- **The sky keeps** what only it knows: that rows near the horizon cost more (`sky-bands.js`), that every strip must see the
   sun and wind of one moment, how two finished bakes fade into each other, and when to bake again.
 - **Who is next:** indoor reflections and stored bounce light.
 

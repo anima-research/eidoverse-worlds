@@ -31,7 +31,7 @@ const dryExtent = uniformArray(Array.from({length:MAX_AIR},()=>new THREE.Vector4
 // bit s of a fogSlots mask, in integers: a float exp2 is approximate on a GPU (macOS CI's WP7 named 32; water-cross WP8)
 export const clears = (mask, s) => int(mask).shiftRight(int(s)).bitAnd(int(1)).equal(int(1));
 // Portable TSL (not raw WGSL): the same shader must compile on the WebGL backend too (a headset without WebGPU-XR
-// forces WebGL, backend_choice.js).
+// forces WebGL, backend-choice.js).
 // Segment a→b clipped to the box lo..hi, as [t0, t1] along the segment; t1 <= t0 means a miss.
 const rayBox = Fn(([a, b, lo, hi]) => {
   const t0 = float(0).toVar(), t1 = float(1).toVar(), miss = bool(false).toVar();

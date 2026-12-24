@@ -334,7 +334,7 @@ console.log('\nTHE GROUND CUE LIES ON WHAT IS UNDER IT -- Godot\'s Decal on thre
 }
 
 console.log('\nTHE DEFAULT GROUND IS A PLANE -- the decal on a world with no terrain (cold read F5, 12-08)');
-// A PLACED DECAL'S PATCH (render/decalpatch.js; the `decal` component), the same idea for a box at any angle
+// A PLACED DECAL'S PATCH (render/decal-patch.js; the `decal` component), the same idea for a box at any angle
 { const { clipInto, patchGeometry } = await import('../../client/lib/render/decal-patch.js');
   const half = new THREE.Vector3(0.5, 0.4, 0.5), I = new THREE.Matrix4(), cut = (g, m = I) => { const out = []; return { fits: clipInto(out, g, m, half), out }; };
   const tri = (o) => { let a = 0; for (let i = 0; i < o.length; i += 18) { const [p, q, r] = [0, 6, 12].map((k) => new THREE.Vector3(o[i + k], o[i + k + 1], o[i + k + 2])); a += q.sub(p).cross(r.sub(p)).length() / 2; } return a; };

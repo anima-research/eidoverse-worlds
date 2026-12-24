@@ -1,5 +1,5 @@
 // Is this VR session drawn by a PC's graphics card, or by a headset's own chip? A PC headset gets a world's glow and a
-// standalone one stays plain (render/eyeglow.js), as VRChat's Android clients draw no post-processing.
+// standalone one stays plain (render/vr-glow.js), as VRChat's Android clients draw no post-processing.
 //
 // WebXR does not say. Neither does the user agent: Quest Browser asks for sites as "X11; Linux x86_64", and so do Chrome and
 // Samsung Internet on Android XR, which are told from a Linux desktop only by a client hint (formFactors "XR") that Firefox

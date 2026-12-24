@@ -17,7 +17,7 @@ const W = `shotat-${Math.random().toString(36).slice(2, 7)}`;
 const world = await ownedWorld({ worlds: [W], owner: 'agent', env: { TRUST_NAMES: '1' } });   // the agent owns W, so its create is admitted
 const AUTH = { headers: { authorization: `Bearer ${world.key}` } };   // /screenshot is behind the world's door (routes.ts mayRead)
 
-// the join: a world founded before boot, replica: true, writes as {type: 'request'} (server.ts admitJoin; requestwire.ts)
+// the join: a world founded before boot, replica: true, writes as {type: 'request'} (server.ts admitJoin; request-wire.ts)
 const ws = new WebSocket(world.origin.replace('http', 'ws') + '/ws');
 await new Promise((r) => (ws.onopen = r));
 const replies = new Map(); let joined = null;

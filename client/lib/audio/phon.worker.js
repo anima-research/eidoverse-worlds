@@ -1,4 +1,4 @@
-/** The phonemizer worker (driven by piperphon.js).
+/** The phonemizer worker (driven by piper-phon.js).
  *
  *  Why a Worker: the emscripten build loads espeak-ng's data with synchronous XHR, which is
  *  the slow deprecated path on the main thread (~27 s) and the fast legal one in a Worker.

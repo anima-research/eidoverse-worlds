@@ -1,4 +1,4 @@
-// test/client/edit-chrome-test.mjs — build-mode editor tabs & modifier keyhint contracts (edit/tabs.js, edit/keyhints.js).
+// test/client/edit-chrome-test.mjs — build-mode editor tabs & modifier keyhint contracts (edit/tabs.js, edit/key-hints.js).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/edit-chrome-test.mjs
 import fs from 'node:fs';
 import path from 'node:path';

@@ -1,5 +1,5 @@
-// The sensitivity meter tells the truth about the gate (audiopanel.js micFloorRow): gold is the gate's decision
-// (gateThreshold, dB-mapped, voiceconsent.js, plus its hang), the bar is the level the gate reads, and it still moves while
+// The sensitivity meter tells the truth about the gate (audio-panel.js micFloorRow): gold is the gate's decision
+// (gateThreshold, dB-mapped, voice-consent.js, plus its hang), the bar is the level the gate reads, and it still moves while
 // muted. The stub microphone feeds the real gate.
 //
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/mic-meter-gate-test.mjs
@@ -15,7 +15,7 @@ mock.module(at('../../client/lib/ui/ui.js'), () => ({
   flashHint: () => {},
   makeSection: (title, build, opts = {}) => { const el = document.createElement('div'); el.id = `sec-${opts.id}`; document.body.appendChild(el); build(el); return el; },
 }));
-// ttsrow.js is the real module: its tick is a row of the audio panel built by its own build(), and the teardown loop below clicks it
+// tts-row.js is the real module: its tick is a row of the audio panel built by its own build(), and the teardown loop below clicks it
 let level = 0;   // the RMS the stub microphone hears
 mock.module(at('../../client/lib/audio/audio-ctx.js'), () => ({
   audioContext: () => ({
@@ -79,11 +79,11 @@ ms.toggleMute(false);
 await tryUntil('unmuted, a loud level reads live again', () => GOLD.test(lvl.style.background));
 t('unmuted: live again', GOLD.test(lvl.style.background), lvl.style.background);
 
-// a synth voice has no gate: the bar goes gold when it plays, as the HUD glyph does (mictoggle-glyph-test.mjs)
+// a synth voice has no gate: the bar goes gold when it plays, as the HUD glyph does (mic-toggle-glyph-test.mjs)
 level = 0.0005;
 await tryUntil('the device goes quiet and the bar leaves gold, so the synth row starts from warm', () => WARM.test(lvl.style.background));
 t('setup: the bar is warm before the synth voice', WARM.test(lvl.style.background), lvl.style.background);
-// mic off with no synth provider (voicesfu.js sfuMic(false)): the device stays held, but the mic is off, so the bar is empty
+// mic off with no synth provider (voice-sfu.js sfuMic(false)): the device stays held, but the mic is off, so the bar is empty
 // (as on main), unlike mute, where it keeps moving for tuning
 const { bus } = await import('../../client/lib/base.js');
 level = vc.micFloor();

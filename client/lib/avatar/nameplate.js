@@ -60,7 +60,7 @@ const makeLabel = (name) => {
   s.userData.aspect = box.h / box.w;
   s.userData.pillH = box.pillH / box.w;
   s.userData.pill = box.pillW / box.w;
-  // whether the viewer can see it, for the hover card (platecard.js): a GPU occlusion query, a frame or two old
+  // whether the viewer can see it, for the hover card (plate-card.js): a GPU occlusion query, a frame or two old
   s.occlusionTest = true;
   s.onBeforeRender = noteOccluded;
   return s;

@@ -169,7 +169,7 @@ const head0 = w.log.seq;
 { const out = reachTo(sly, { who: "Nobody", point: "chest_front" });
   ok(out && !out.reach, "RG8 a hand toward someone who isn't here is stripped", out); }
 
-// RG21 (review of #260): a point in one body's frame is drawn where it lands in the world (reachnet.js resolves it
+// RG21 (review of #260): a point in one body's frame is drawn where it lands in the world (reach-net.js resolves it
 // in their frame), so a point given in Vic's frame that rests inside Tom is held to Tom's table
 { const out = reachTo(sly, { p: [-0.62, 1.2, 0.05], space: "Vic" });   // Vic stands at the origin, yaw 0: that is Tom's middle
   ok(out && !out.reach, "RG21 a point in Vic's frame that lands inside Tom is stripped", out);
@@ -182,7 +182,7 @@ const head0 = w.log.seq;
   ok(out && !out.reach, "RG22 a point in Sly's own frame, turned by q, that lands inside Vic is stripped", out);
   pose(sly, { p: [0.6, 0, 0], yaw: 0 }); }
 
-// RG23: a `space` point is metres at any body size (docs/guide/BODY-STATE.md; reachnet.js localToWorld on the unscaled root);
+// RG23: a `space` point is metres at any body size (docs/guide/BODY-STATE.md; reach-net.js localToWorld on the unscaled root);
 // only the frame's own capsule grows with the body. Vic at 2×
 { const big = pose(vic, { p: [0, 0, 0], yaw: 0, scale: 2 });
   ok(big?.scale === 2, "(RG23 setup) Vic stands at 2×", big);

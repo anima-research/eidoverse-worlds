@@ -71,7 +71,7 @@ const realizedHost = (ids: string[]) => `import('/lib/world.js').then((w) => [${
   !w.entities.has(id) ? 'absent' : !w.entities.get(id) ? 'reserved' : w.entities.get(id).userData?.placeholder ? 'placeholder' : 'realized'))`;
 const allRealized = (ids: string[]) => waitFor(`${realizedHost(ids)}.then((h) => h.every((s) => s === 'realized'))`);
 const hostsOf = async (ids: string[]) => { const h = await evalJson(realizedHost(ids)); return Object.fromEntries(ids.map((id, i) => [id, h?.[i] ?? null])); };   // for a row's detail
-// a seat as trySitOn finds it (localbody.js nearestSeat): its world point, null until the socket is folded and its host has an object (world.js socketWorldPos)
+// a seat as trySitOn finds it (local-body.js nearestSeat): its world point, null until the socket is folded and its host has an object (world.js socketWorldPos)
 const seatAt = (sock: string, host: string) => `Promise.all([import('/lib/world.js'), import('three'), ${realizedHost([host])}]).then(([w, T, h]) => ({ host: h[0], sock: !!w.seatSocket('${sock}'), at: w.socketWorldPos('${sock}', new T.Vector3())?.toArray() ?? null }))`;
 const waitDisk = async (pred: () => boolean, ms = 8000) => (await tryUntil("the log on disk", pred, { ms })) !== undefined;
 // a press is a keydown AND a keyup: a held D (Alt+D) or Delete would otherwise walk the body on, and the view with it
@@ -84,7 +84,7 @@ const barrier = () => page(`return (await (await import('/lib/net.js')).sendRequ
 // the centre dialog and the Hierarchy, as a person sees them
 const dlgTitle = `(document.querySelector('#confirm-center #cc-title')?.textContent ?? null)`;
 const dlgBtns = `[...document.querySelectorAll('#confirm-center .cc-btns button')].map((b) => b.textContent)`;
-// the card counts no press in its first moment (confirmcenter.js ARM_MS): a person's press comes once it can be answered
+// the card counts no press in its first moment (confirm-center.js ARM_MS): a person's press comes once it can be answered
 const dlgArmed = () => waitFor(`document.querySelector('#confirm-center')?.dataset.armed !== undefined`);
 const dlgClick = async (re: string) => { await dlgArmed(); return evalJson(`[...document.querySelectorAll('#confirm-center .cc-btns button')].find((b) => /${re}/.test(b.textContent))?.click(), true`); };
 const hier = `document.querySelector('[data-frame="hierarchy"]')`;
@@ -981,7 +981,7 @@ try {
     check("GR5 a flat terrain edit's echo releases it: the next terrain to land is the edit base", JSON.parse(gr5)?.height === 1, gr5);
     await evalJson(`(window.__gp.remove(), true)`); }
 
-  // ---- EG: the builder's grid is an editor's overlay (edit/editgrid.js): drawn in builder mode only, for this viewer
+  // ---- EG: the builder's grid is an editor's overlay (edit/edit-grid.js): drawn in builder mode only, for this viewer
   // only, on the level the ground stands at. The ground a visitor sees carries no grid of its own ----
   { const grid = () => page(`const g = await import('/lib/edit/edit-grid.js'); await g.editGridShown().ready; const s = g.editGridShown(); return { shown: s.shown, y: s.y, wanted: g.editGridWanted(), kept: localStorage.getItem('ew-edit-grid') };`);
     const mode = (on: boolean) => evalJson(`import('/lib/edit/build.js').then((m) => m.setBuildMode(${on}, { quiet: true }))`);
@@ -1008,9 +1008,9 @@ try {
     check("ST setup: the seat is on my client where I could sit on it (its socket folded, its host in my scene)", await waitFor(`${stSeat}.then((s) => !!s.at)`), await evalJson(stSeat));
     const tried = await page(`return (await import('/lib/player/local-body.js')).trySitOn('ststool');`);   // false: no seat found
     const sat = await waitFor(`${mine}.then((t) => t === 'ststool-seat')`);
-    // a refused `use` only reaches chat (localbody.js trySitOn), so an unseated row carries the chat's tail
+    // a refused `use` only reaches chat (local-body.js trySitOn), so an unseated row carries the chat's tail
     const said = sat ? null : await evalJson(`document.querySelector('#chatlog')?.innerText.slice(-300) ?? null`);
-    // seated, my presence carries a q (the frame reachgate.ts turns its capsule by); shape only: this socket isn't rotated
+    // seated, my presence carries a q (the frame reach-gate.ts turns its capsule by); shape only: this socket isn't rotated
     const seatedQ = await waitFor(`import('/lib/player/controller.js').then((m) => Array.isArray(m.myState.q) && m.myState.q.length === 4)`, 3000);
     check("ST0 seated, my state carries a 4-element q (shape only; the value isn't checked against the socket)", seatedQ, await evalJson(`import('/lib/player/controller.js').then((m) => m.myState.q ?? null)`));
     const off = await page(`return JSON.stringify((await (await import('/lib/net.js')).sendRequest('set', { id: 'ststool-seat', component: 'disabled', value: true })).ok);`);

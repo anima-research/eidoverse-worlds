@@ -420,7 +420,7 @@ console.log("log out");
   [g.localStorage, g.sessionStorage] = was;
   check("forgetRememberedWorlds clears the browser's and the tab's world, and nothing else",
     !lm.has("ew-world") && !sm.has("ew-world-tab") && lm.get("ew-name") === "helen");
-  // ui-menu.js is DOM shell and does not import headless; read logOut from source instead
+  // main-menu.js is DOM shell and does not import headless; read logOut from source instead
   const ui = readFileSync(join(ROOT, "client/lib/ui/main-menu.js"), "utf8");
   const logOut = ui.match(/async function logOut\(\) \{[\s\S]*?\n\}/)?.[0] ?? "";
   // a statement of its own at the function's top level (two-space indent, not in a comment or a branch), before the reload

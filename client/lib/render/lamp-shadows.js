@@ -1,4 +1,4 @@
-// lampshadows — the maps of every shadowed lamp, in ONE depth texture, read by the lamps' loop (clusterlights.js).
+// lampshadows — the maps of every shadowed lamp, in ONE depth texture, read by the lamps' loop (cluster-lights.js).
 //
 // A material may read 16 textures, so a texture for each lamp would let two cast at once on most cards, and one more or fewer
 // would make every program again. Here a lamp's shadow is a few numbers in the lamps' table: which square of the texture, and how the map was drawn. How many
@@ -6,7 +6,7 @@
 //
 // The shape is Godot's (one positional shadow atlas for omni and spot lights, read inside its clustered loop) and Unity URP's (the
 // additional lights' atlas, a point light six squares of it). What differs is that the squares are layers of a depth array, one a
-// lamp, so a lamp's map is cleared by its own render pass while the still ones beside it stay as they are (shadowcache.js); in one
+// lamp, so a lamp's map is cleared by its own render pass while the still ones beside it stay as they are (shadow-cache.js); in one
 // flat texture a pass clears all of it or nothing. three r186 renders into a layer (setRenderTarget) and samples one (.depth);
 // its own TileShadowNode is a sun's, and draws every layer every time.
 //
@@ -42,7 +42,7 @@ export function makeLampShadows() {
   let ready = false;
   /** Before a program that reads the texture is built: it exists, and it is an array. */
   function prepare(renderer) { if (ready) return; ready = true; if (!renderer.hasCompatibility?.(Compatibility.TEXTURE_COMPARE)) depth.minFilter = depth.magFilter = NearestFilter; renderer._textures.updateRenderTarget(target); }
-  /** Make the texture for these places (shadowplaces.js placesFor) at `size` texels a layer. Every map in it is gone. */
+  /** Make the texture for these places (shadow-places.js placesFor) at `size` texels a layer. Every map in it is gone. */
   function resize(renderer, size, room) {
     const layers = room.near ? layersOf(room) : 2, px = room.near ? size : 1; if (px === S.size && layers === S.layers) return false;
     S.size = px; S.layers = layers; S.made++;
@@ -53,7 +53,7 @@ export function makeLampShadows() {
 
   // ---- drawing ----
   const cam = new PerspectiveCamera(), wipe = new Scene(), flat = new OrthographicCamera(); let material = null, mask = 0xFFFFFFFF;
-  function build() {   // as three's own shadow material (ShadowBaseNode): warmqueue.js warms programs for this very state
+  function build() {   // as three's own shadow material (ShadowBaseNode): warm-queue.js warms programs for this very state
     material = new NodeMaterial(); material.name = 'ShadowMaterial'; material.colorNode = vec4(0, 0, 0, 1); material.isShadowPassMaterial = true; material.blending = NoBlending; material.fog = false;
     // a smaller square of a layer cannot be cleared by its pass: it is wiped to the far plane by a sheet across it
     const m = new NodeMaterial(); m.name = 'shadow wipe'; m.vertexNode = vec4(positionGeometry.xy.mul(2), 1, 1); m.colorNode = vec4(0, 0, 0, 1); m.depthFunc = AlwaysDepth; m.blending = NoBlending; m.fog = false; m.lights = false;
@@ -71,7 +71,7 @@ export function makeLampShadows() {
     if (!material) build();
     const was = { target: renderer.getRenderTarget(), face: renderer.getActiveCubeFace(), mip: renderer.getActiveMipmapLevel(), fn: renderer.getRenderObjectFunction(), mrt: renderer.getMRT(), clear: renderer.autoClear, xr: renderer.xr.enabled,
       bg: scene.background, bgNode: scene.backgroundNode, over: scene.overrideMaterial, name: scene.name, auto: scene.matrixWorldAutoUpdate };
-    renderer.setMRT(null); renderer.xr.enabled = false;   // the lamp's view, not the head's (xr/xrshadow.js)
+    renderer.setMRT(null); renderer.xr.enabled = false;   // the lamp's view, not the head's (xr/xr-shadow.js)
     scene.background = scene.backgroundNode = null; scene.overrideMaterial = material; scene.name = 'Lamp shadows'; scene.matrixWorldAutoUpdate = false;   // the frame has just updated them
     renderer.setRenderObjectFunction((...a) => drawObject(renderer, ...a)); cam.layers.mask = view.layers.mask;
     try {

@@ -1,4 +1,4 @@
-// predict-pending-test.ts — a predicted release (thingphysics.js planRelease/predict) is PRESENTATION only: whereIs never
+// predict-pending-test.ts — a predicted release (hand-actions.js planRelease/predict) is PRESENTATION only: whereIs never
 // answers from the provisional body (bot #574), and a guess no entry confirms within PENDING_MS is dropped even when no
 // sim update arrives (bot #575). Headless, through the real client/lib/hand-actions.js over put-settle-test's stubs, with a
 // REAL eidosim epoch (shared/sim.js) for the replica's sim so the launch folds into the copy.

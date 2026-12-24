@@ -119,7 +119,7 @@ try {
       there && dist <= 3 && dist2 <= 3, JSON.stringify({ error: gf2.error, floor: F, ground: G, dist, floor2: F2, ground2: G2, dist2 })); }
 
   // ---- CL: this world has no terrain, so with its sky removed it is the construct: no sky is drawn, and the scene stands
-  // at rest (core.js REST) as it does before any sky, under the construct's own dome (sky/construct.js), which is never
+  // at rest (core.js REST) as it does before any sky, under the construct's own dome (sky/default-sky.js), which is never
   // shown under a sky ----
   const rest = () => js(`const { scene, sun, hemi, REST } = await import('/lib/core.js'), sky = await import('/lib/sky/sky.js'), con = await import('/lib/sky/default-sky.js');
     return { dark: REST.dark.toString(16).padStart(6, '0'), haze: REST.haze.toString(16).padStart(6, '0'), dome: con.constructSkyShown(), envNow: await (await import('/lib/sky/sky-baked.js')).environmentProbe(), want: REST.env, env: scene.environment?.name ?? null, exposure: (await import('/lib/core.js')).renderer.toneMappingExposure, bg: scene.background?.isColor ? scene.background.getHexString() : null, fog: scene.fog.color.getHexString(),
@@ -253,7 +253,7 @@ try {
     wet?.ok && skyUp?.ok && dry?.ok && noSky?.ok && base0.dome === true && under.dome === false && dryUnderSky.dome === false && dryUnderSky.impl !== null && dryNoSky.dome === true,
     JSON.stringify({ under: under.dome, dryUnderSky: [dryUnderSky.dome, dryUnderSky.impl], dryNoSky: dryNoSky.dome, wet: wet?.ok ?? wet, dry: dry?.ok ?? dry }));
 
-  // SU: a directional light is the sun (render/worldlook.js, shared/zone.js lookOf), through main's own frame (the sky, then the look):
+  // SU: a directional light is the sun (render/active-sun.js, shared/zone.js lookOf), through main's own frame (the sky, then the look):
   // a turning thing turns it, and deleting the light hands back the sun it found, here with no sky to rewrite it (cold read B1)
   const sunNow = () => js(`const { sun } = await import('/lib/core.js'); for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
     return { d: sun.position.clone().normalize().toArray(), len: sun.position.length(), i: sun.intensity, c: sun.color.getHex() };`);

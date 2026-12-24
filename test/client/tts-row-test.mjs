@@ -1,5 +1,5 @@
-// ttsrow-test: the audio panel's TTS section, executed headlessly (client/lib/audio/tts-row.js + ttslist.js, tts.js, micstate.js,
-// voiceengines.js and engine-piper.js's file matching shipped). Stubbed: the browser's file pickers and storage, net.js,
+// ttsrow-test: the audio panel's TTS section, executed headlessly (client/lib/audio/tts-row.js + tts-list.js, tts.js, mic-state.js,
+// voice-engines.js and engine-piper.js's file matching shipped). Stubbed: the browser's file pickers and storage, net.js,
 // the voice store, and the Piper engine's load.
 //   bun test/client/tts-row-test.mjs
 import { fileURLToPath } from 'node:url';

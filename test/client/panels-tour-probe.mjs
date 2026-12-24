@@ -8,7 +8,7 @@
 // settings-panels-test holds both for makeSection (World's and Settings' tabs): "clicking the <x> tab shows its pane
 // ALONE" and "the lantern action section:settings:<x> opens the frame on the <x> tab"; debug-tabs-test holds Debug's.
 // Slimmed 12-06 from the 1280+390 tour (200 s): the ∃ menu's Panels ▸ rows are dock-test's and emenu-probe's; the desktop
-// size never overflowed. It found World ▸ ground's phone overflow (groundpanel.js heightmapRow, fixed 12-06).
+// size never overflowed. It found World ▸ ground's phone overflow (ground-panel.js heightmapRow, fixed 12-06).
 import { launchBrowser, ownedWorld, checker, foldGpuStop } from '../harness/probe-harness.mjs';
 import { SKY_GUARD } from '../harness/sky-guard.mjs';
 import { until, tryUntil } from '../gate/wait.ts';

@@ -1,6 +1,6 @@
 // posture-tiles-test substitutes this for controller.js's client-side neighbours (core / base / terrain /
 // colliders / chat / ui). ONE file: each module's names are disjoint, so one export table serves them all.
-// shared/* and fp_view.js are pure and load for real. Everything here is a recorder or a knob the test sets.
+// shared/* and fp-view.js are pure and load for real. Everything here is a recorder or a knob the test sets.
 import * as THREE_RAW from '../../client/node_modules/three/build/three.module.js';
 import * as TSL_RAW from '../../client/node_modules/three/build/three.tsl.js';
 
@@ -34,7 +34,7 @@ export const raySegment = () => Infinity;
 export const world = { seat: null, inside: null };   // seat: { id, x, y, z, yaw } → findSeat returns it; inside: (x, y, z) → bool, bodyRoom's knob
 export const bodyRoom = (x, y, z) => { const inside = !!world.inside?.(x, y, z); return { inside, room: !inside }; };
 export function findSeat() { return world.seat; }
-// arrivalhold.js: nothing is arriving here (its real module pulls in the whole models realizer)
+// arrival-hold.js: nothing is arriving here (its real module pulls in the whole models realizer)
 export const heightHeld = () => false; export const heldFloor = () => null; export function holdHeightUntilSolid() {} export function releaseHeightHold() {}
 
 // ---- chat.js / ui.js

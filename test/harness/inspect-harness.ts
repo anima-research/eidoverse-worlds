@@ -5,11 +5,11 @@
 //   net.js     sendRequest → the scratch world, as the signed-in person `actor`; replica.st = the authority's state (kept in
 //              sync after every request, as the live client's fold is); replicaActive → true; sendDrag and sendDragged record
 //   world.js   the realized objects (a Map the test fills)
-//   ui.js, confirmcenter.js   toasts and hints recorded; the lock dialog answers `H.choose`
-//   xrask.js   a headset is never presenting (the ask goes to confirmcenter)
+//   ui.js, confirm-center.js   toasts and hints recorded; the lock dialog answers `H.choose`
+//   xr-ask.js   a headset is never presenting (the ask goes to confirmcenter)
 //   realize/models.js (from inspect.js)  boxOf → null (the realizer is three.js and the GPU; not under test)
 //   core.js    three.js without a renderer (inspect.js reads THREE; nothing here draws)
-//   emitters.js, material_draft.js   no stored effect document is loaded; a realized object's materials → none
+//   emitters.js, material-draft.js   no stored effect document is loaded; a realized object's materials → none
 // client/lib/render/load-work.js (reached through realize/structure.js) starts a frame-gap watch on requestAnimationFrame at import:
 // headless, the clock never answers (a timer-backed shim would re-arm forever and hold the process open).
 // @ts-nocheck

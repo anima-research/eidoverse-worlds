@@ -4,8 +4,8 @@
 //
 // The picture fills the square round the cone, as Godot's does, upright with the lamp's +Y, read as someone looking out from the
 // lamp sees it. White lets the light through, black stops it, a colour tints it, and what is transparent stops it. It costs
-// nothing until a world has one (lightfeatures.js 'cookies'), and works whether or not the lamp casts shadows (Godot's needs
-// them), in the pool or in the grid past it (clusterlights.js), on both renderers.
+// nothing until a world has one (light-features.js 'cookies'), and works whether or not the lamp casts shadows (Godot's needs
+// them), in the pool or in the grid past it (cluster-lights.js), on both renderers.
 //
 // Spotlights only: a point lamp's picture would need a whole sphere of it (Godot folds one in two halves), another mapping to
 // draw and to explain. light.projector is refused on one.
@@ -40,7 +40,7 @@ async function fill(src, e) {
     g.drawImage(img, 0, 0, COOKIE_PX, COOKIE_PX); img.close?.();
     if (layers.get(src) !== e) return;
     const t = arrayTexture(); t.image.data.set(g.getImageData(0, 0, COOKIE_PX, COOKIE_PX).data, e.layer * COOKIE_PX * COOKIE_PX * 4);
-    t.addLayerUpdate(e.layer); t.needsUpdate = true; renderer._textures?.updateTexture?.(t);   // by hand, as the lamp grid's (clusterlights.js): a still object asks for nothing
+    t.addLayerUpdate(e.layer); t.needsUpdate = true; renderer._textures?.updateTexture?.(t);   // by hand, as the lamp grid's (cluster-lights.js): a still object asks for nothing
     e.ready = true;
   } catch (err) { if (layers.get(src) === e) layers.delete(src); failed.add(src); console.warn(`[cookies] ${src} could not be had: its lamp shines without it`, err?.message ?? err); }
 }

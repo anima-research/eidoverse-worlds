@@ -3,7 +3,7 @@
 // emulated CONTROLLERS are posed so their target rays point where the probe wants, and everything after that is the
 // product's own frame: xr.js's per-hand laser loop → platecard.platePick → the hover timer → the card's quad.
 //
-//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/labs/xr-plate-card.lab.mjs      (one Chrome at a time; run it when platecard.js, xr.js's plate pick or the occlusion query change)
+//   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/labs/xr-plate-card.lab.mjs      (one Chrome at a time; run it when plate-card.js, xr.js's plate pick or the occlusion query change)
 //
 // What must hold:
 //   the laser resting on a remote's plate opens that person's card, only after HOVER_MS, and draws out to the plate at
@@ -16,7 +16,7 @@
 //   leaving VR drops the quad and puts the desktop card back as it was.
 // The gate's part is xr-pointer-probe.mjs's rows C (the card opened by hover, placed, sized, drawn, closed), sharing its boot.
 // Mutations, each seen red (12-06): in xr.js, never pick a plate (`const seen = null`: the open row and all after it);
-// in platecard.js followXR, no pill half-width in the offset (beside the plate), no lookAt (facing), scale × 1.2 (size);
+// in plate-card.js followXR, no pill half-width in the offset (beside the plate), no lookAt (facing), scale × 1.2 (size);
 // in index.html, show the mention button in VR (the mention row).
 import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa } from '../harness/probe-harness.mjs';
 import { helloOf } from '../../shared/protocol/hello.js';
@@ -211,7 +211,7 @@ try {
   // ---- 4. a panel in front claims the laser -------------------------------------------------------------------------
   const pan = await ev(pg, async () => {
     const T = __h.T, dq = __h.dq, id = dq.domQuadIds().includes('settings') ? 'settings' : dq.domQuadIds()[0];
-    dq.domQuadShow(id, true);   // built and shown synchronously (domquad.js setVisible)
+    dq.domQuadShow(id, true);   // built and shown synchronously (dom-quad.js setVisible)
     const mesh = dq.domQuadMesh(id), from = __h.handFrom('right'), to = __h.plateOf('vrmute');
     // a SMALL panel 0.3 m down the hand's laser: it blocks the laser but not the eye's line to the plate, so the plate's
     // occlusion query stays clear and a red here is about the claim (a full-size panel also hid the plate from the eye,

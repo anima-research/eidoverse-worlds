@@ -41,7 +41,7 @@ let blendU = null;
 let front = 0;
 let bakeGen = 0;
 export const bakeGeneration = () => bakeGen;
-let strips = null;   // the re-bake's strips (render/slicedbake.js)
+let strips = null;   // the re-bake's strips (render/sliced-bake.js)
 let bakeCam = null;
 let pinnedCloudsOn = null;
 /** Whether the pinned bake graph has a cloud branch (nothing in client/ reads it; sky.js's fence respells 'clear'
@@ -84,7 +84,7 @@ function atSkySnapshot(snap, draw) {
   try { return draw(); } finally { snap.forEach(([u, , obj], i) => { if (obj) u.value.copy(keep[i]); else u.value = keep[i]; }); }
 }
 /** A bake option (a symbol, so the engine never reads it) carrying `() => restore`, installed inside the bake lock right
- *  before that bake runs (sky_bakelock.js), so a renderAsync interceptor can't catch another bake. */
+ *  before that bake runs (sky-bake-lock.js), so a renderAsync interceptor can't catch another bake. */
 export const BAKE_INTERCEPT = Symbol.for('ew.bakeIntercept');
 let bootBakeSkyT = null;
 const cadenceMs = () => Math.max(cfg.intervalMs, lastCycleMs > 0 ? lastCycleMs + 2500 : 0);
@@ -100,7 +100,7 @@ let cfg = {
 
 export { bandCuts } from './sky-bands.js';
 
-/** The boot bake as bands: the bake scene's quad into `target`, cost-weighted strips one a frame (render/slicedbake.js), every
+/** The boot bake as bands: the bake scene's quad into `target`, cost-weighted strips one a frame (render/sliced-bake.js), every
  *  strip drawn with the sky of the moment the first was. Returns the band count. */
 export async function bandedBakeRender(r, bakeScene, bakeCam, target, { cloudPasses = cfg.cloudPasses, passTexelBudget = cfg.passTexelBudget, nextFrame, budget = false, alive, sys = null } = {}) {
   const material = bakeScene.children?.[0]?.material;
@@ -238,7 +238,7 @@ export function requestBake() {
 }
 
 // ── XR: bakes move off the presented frame ──────────────────────────────
-// A secondary render inside an XR frame corrupts it (render/slicedbake.js outsideXRFrame), so while presenting, band
+// A secondary render inside an XR frame corrupts it (render/sliced-bake.js outsideXRFrame), so while presenting, band
 // renders and env blits run from a setTimeout pump between XR frames, one band per XR_BAKE_SPACING_MS. Fades stay
 // per-frame. If the pump ever throws, baking freezes for the session and says so once.
 const XR_BAKE_SPACING_MS = 40;

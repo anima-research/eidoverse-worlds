@@ -378,7 +378,7 @@ export const WIDGETS = {
     },
   },
   color: {
-    // One swatch opens the picker in place: a wheel (colorwheel.js), red, green and blue and the hex to type, and the last
+    // One swatch opens the picker in place: a wheel (color-wheel.js), red, green and blue and the hex to type, and the last
     // colours used. A drag on the wheel is seen as it goes and written once. A click anywhere else closes it.
     dom(f, D) { const { row, setLabel, edit, el, stepper } = D;
       const hex = FACTS.hex;

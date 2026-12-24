@@ -10,7 +10,7 @@
 //   dimmed  — partial opacity (a disabled range, a dead row) lands as the browser composites it: group, multiplied
 //   vr-a    — Settings › Style › VR panel opacity: default 1 (opaque pass), lower → the quad's panel alpha, reset → 1
 //   caption — World › Mods' .sec-cap captions paint as headings (capitals, bold, their tint, a rule above all but the first)
-//   grade   — the VR panel grade (Settings › VR saturation/contrast) against quadgrade.js's pure-math twin
+//   grade   — the VR panel grade (Settings › VR saturation/contrast) against quad-grade.js's pure-math twin
 // On Chromium the engine runs WebGPURenderer's WebGL 2 backend in the headset too (owner, 09-30), so this headless
 // path IS the user path for the output transform. What it can't show: the headset's own compositor/display.
 // THE GATE RUNS THE SMOKE PASS: raster, swatch, squares, panel, dimmed, vr-a (default, 0.6, back to 1), caption, and
@@ -22,8 +22,8 @@
 // linked (renderer.compileAsync).
 // Mutations, each seen red (12-06): in htmlmesh.js EIDO (10), no swatch for a colour input (style); EIDO (9), only
 // display:none skipped (sky); EIDO (12), no opacity layer (dimmed, dimmed real); no uppercase (caption capitals); in
-// index.html, a first caption with its rule (caption rule); in audiopanel.js, PTT never dims (dimmed real, desktop); in
-// domquad.js applyPanelAlpha, the material never transparent (vr-a blends); in quadcolour.js, no panel mark (colour,
+// index.html, a first caption with its rule (caption rule); in audio-panel.js, PTT never dims (dimmed real, desktop); in
+// dom-quad.js applyPanelAlpha, the material never transparent (vr-a blends); in quad-colour.js, no panel mark (colour,
 // grade), saturation fixed at 1 (grade).
 // Run one headless browser at a time; clouds are forced off before boot here.
 import { launchBrowser, ownedWorld, checker, iwerInit, xrGLOrNa, evalTimeout } from '../harness/probe-harness.mjs';
@@ -81,7 +81,7 @@ try {
   const backend = await ev(async () => (await import('./lib/core.js')).backendName());
   console.log(`  · backend: ${backend}`);
 
-  // ── dimmed, a REAL control: Settings › Audio's mic-sensitivity row, which push-to-talk dims to .45 (audiopanel.js
+  // ── dimmed, a REAL control: Settings › Audio's mic-sensitivity row, which push-to-talk dims to .45 (audio-panel.js
   // dimFloor), the state made through the UI's own path (the PTT checkbox). On the desktop the dimming IS the row's CSS
   // opacity, which Chrome composites (the fixture rows below compare Chrome's compositing with the quad's pixel for
   // pixel). In VR it is measured as the row's mean contrast against its own background, dimmed ÷ live: blending is
@@ -384,7 +384,7 @@ try {
       return names.map((_, i) => Array.from(t2.getImageData(Math.round(((i + 0.5) / cols.length) * g.width), Math.round(g.height / 2), 1, 1).data).slice(0, 3)); };
     const exp0 = renderer.toneMappingExposure; if (exposureSet != null) renderer.toneMappingExposure = exposureSet;
     // the quad's program linked before the read: on a host with KHR_parallel_shader_compile (macOS, ANGLE on Metal)
-    // syncgate.js links a new program off the render path and three skips the draw until it has, so a read taken
+    // sync-gate.js links a new program off the render path and three skips the draw until it has, so a read taken
     // straight away is the empty canvas (CI 47816299028: three such reads agreed, the old "steady" rule, and every
     // swatch read black). compileAsync resolves once the link has.
     await renderer.compileAsync(sc, cam);
@@ -439,7 +439,7 @@ try {
   console.log(`  · head-locked plate: ${mp.names.map((k, i) => `${k} ${mp.want[i]}→#${mp.got[i].map((v) => v.toString(16).padStart(2, '0')).join('')}`).join(', ')}; depth ${JSON.stringify(mp.depth)}`);
   check('colour: a head-locked plate (blended, depth off) shows the token colours too, and keeps its depth settings',
     rowsP.every((r) => r.d <= 4) && mp.depth.test === false && mp.depth.write === false, `${rowsP.map((r) => `${r.k} Δ${r.d}`).join(', ')} ${JSON.stringify(mp.depth)}`);
-  // environment.tonemapMode: the panels are kept out of the world's curve (render/panelmark.js), so every token is itself under each
+  // environment.tonemapMode: the panels are kept out of the world's curve (render/ui-tonemap-bypass.js), so every token is itself under each
   for (const k of ['agx', 'neutral', 'reinhard', 'linear', 'aces']) {
     const set = await ev(async (k) => (await import('./lib/render/tonemap.js')).setTonemap((await import('./lib/core.js')).renderer, k), k);
     const mk = await measure(0.78), rowsK = mk.names.map((n, i) => ({ n, d: Math.max(...hexRgb(mk.want[i]).map((v, j) => Math.abs(v - mk.got[i][j]))) }));

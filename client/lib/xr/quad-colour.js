@@ -3,9 +3,9 @@
 // WebGPURenderer ignores material.toneMapped: tone mapping and the sRGB encode happen in one output pass over the whole
 // frame, so panel pixels went through the world's curve at its exposure and read washed out
 // (test/client/xr-quad-colour-probe.mjs). The quad marks its pixels and the output pass leaves them as authored
-// (render/panelmark.js), under every environment.tonemapMode and exposure alike.
+// (render/ui-tonemap-bypass.js), under every environment.tonemapMode and exposure alike.
 // On top, a VR-only saturation/contrast grade in sRGB space, quads only (never the design tokens or the desktop);
-// quadgrade.js holds its JS twin: test/client/xr-unit-test.mjs tests the twin, test/client/xr-quad-colour-probe.mjs
+// quad-grade.js holds its JS twin: test/client/xr-unit-test.mjs tests the twin, test/client/xr-quad-colour-probe.mjs
 // holds the GPU's output to it.
 import * as THREE from 'three';
 import { GRADE_DEFAULT, GRADE_RANGE, LUMA, loadGrade, clampTo, storeGrade } from './quad-grade.js';

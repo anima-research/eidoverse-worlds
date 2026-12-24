@@ -1,5 +1,5 @@
 // multi-cards — several things selected: the Inspector's cards for all of them (client/lib/edit/panels.js), headless on the
-// real authority (test/harness/inspect-harness.ts). Real: panels.js, fieldpanels.js, inspect.js, writes.js, the schema, the
+// real authority (test/harness/inspect-harness.ts). Real: panels.js, field-panels.js, inspect.js, writes.js, the schema, the
 // selection, the authority. The rest of what panels.js imports from the page answers nothing.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/multi-cards-test.ts
 // @ts-nocheck

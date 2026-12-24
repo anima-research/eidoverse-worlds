@@ -9,5 +9,5 @@ export const LOD_HYST = 0.25;
 
 export const residencyRadiusFor = (diag) => R_BASE + diag * DIAG_K;
 /** The closest distance 'auto' ever shows the reduced tier: the band edge less its hysteresis. The eco dial and
- *  device pressure halve it (lod_policy.js PRESSURE_EDGE). */
+ *  device pressure halve it (lod-policy.js PRESSURE_EDGE). */
 export const lodNearest = (diag) => residencyRadiusFor(diag) * LOD_FRACTION * (1 - LOD_HYST);

@@ -2,7 +2,7 @@
 // xr-confirm-probe — a question asked in a headset is answered in the headset: the wiring, in the gate. The client's yes/no
 // asks went to the browser's confirm() (speech-to-text consent, log out, closing the door) or to the DOM centre card, neither
 // of which an immersive session draws. Real client + IWER; the answers go through domQuadsPick, the same laser path the
-// trigger uses, on the `ask` quad (xr/xrask.js).
+// trigger uses, on the `ask` quad (xr/xr-ask.js).
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/xr-confirm-probe.mjs
 // Two parts at once, each its own browser and owned world: the desk card's keys, turn and arm time (D, E1, E3, DS, DH: no
 // row reads a frame, so three's loop is stopped), and in a headset the consent question (C), a text question on the VR
@@ -10,9 +10,9 @@
 // matrix (A4, A5, Q, E2, E4, S1-S5, L, R4, X, XH, XS, XT) is test/labs/xr-confirm.lab.mjs, run by hand; the rules
 // themselves are the headless confirmcenter, voiceconsent and lock-strength suites'.
 // Every wait is on the page's own state (wait.ts until): the question on the quad, a promise settled, a quad shown.
-// Mutations (must go red): in edit/confirmcenter.js confirmCenter, drop the `headset?.active()` branch (C, R); in
-// xr/xrask.js, drop the text field's Escape (A6); in edit/writes.js, take the drag snapshot after the reply (L1x);
-// confirmcenter.js arm()'s `clicked` returns armed(e) (DH); drop `!e.repeat` from Escape in onKey (E3); in arm()'s
+// Mutations (must go red): in edit/confirm-center.js confirmCenter, drop the `headset?.active()` branch (C, R); in
+// xr/xr-ask.js, drop the text field's Escape (A6); in edit/writes.js, take the drag snapshot after the reply (L1x);
+// confirm-center.js arm()'s `clicked` returns armed(e) (DH); drop `!e.repeat` from Escape in onKey (E3); in arm()'s
 // `spaced`, return on a repeat first (DS-DS4).
 import { launchBrowser, checker, xrGLOrNa } from '../harness/probe-harness.mjs';
 import { askKit } from '../harness/xr-ask-kit.mjs';
@@ -80,7 +80,7 @@ const parts = {
     await pg.evaluate(() => { document.querySelector('#probe-behind')?.remove(); return true; });
     check('D7 letters typed after a control behind the desk text card took focus go into the card\'s field, not that control', d7.behind === '' && d7.card === 'ab' && d7.answer === null, JSON.stringify(d7));
 
-    // D4 (review #359 10): the speech server's address, from the real caller (audio/ttsrow.js addEndpoint), is as long as
+    // D4 (review #359 10): the speech server's address, from the real caller (audio/tts-row.js addEndpoint), is as long as
     // it is: main's prompt() had no limit, and a signed URL runs past 300 characters
     await pg.evaluate(async () => { const host = document.createElement('div'); host.id = 'probe-tts'; document.body.append(host); (await import('./lib/audio/tts-row.js')).ttsSection(host); return true; });
     await S('D4: the voice list offers "add a speech server"', () => [...document.querySelectorAll('#probe-tts .vl-add')].some((r) => /speech server/.test(r.textContent)));
@@ -94,7 +94,7 @@ const parts = {
     await pg.evaluate(() => { document.querySelector('#probe-tts')?.remove(); return true; });
     check('D4 a speech server address longer than 300 characters is typed whole into the desk card', typedLen === long.length, `${typedLen} of ${long.length}`);
 
-    // D5 (cold read of #359's fixes): a question can't be answered in its first moment (confirmcenter.js ARM_MS). An Enter
+    // D5 (cold read of #359's fixes): a question can't be answered in its first moment (confirm-center.js ARM_MS). An Enter
     // that lands as the desk consent card appears was meant for what was there before (sending a chat line, a card that
     // just closed): on its focused Keep it off it was a remembered no that nobody gave. Ignored, not queued: the card stays
     // open, unanswered, and later answers only what is pressed then
@@ -145,7 +145,7 @@ const parts = {
     // (a trusted click, detail 0). That press began before the card was there: let go once the card can be answered, it
     // answers nothing. Real keys (CDP), the three shapes of card: confirmCenter (OK focused), the consent question (Keep it off
     // focused: a remembered no), the lock question (✓ Move anyway focused: a write through the lock).
-    // Mutation: confirmcenter.js arm()'s `spaced` ignores repeats (`if (e.repeat) return;` first)
+    // Mutation: confirm-center.js arm()'s `spaced` ignores repeats (`if (e.repeat) return;` first)
     const deskOpen = (kind) => pg.evaluate(async (k) => {
       const C = await import('./lib/edit/confirm-center.js'), vc = await import('./lib/audio/voice-consent.js');
       const p = k === 'confirm' ? C.confirmCenter({ title: 'Log out?' })
@@ -231,7 +231,7 @@ const parts = {
     const { pg, dialogs, errs, install, S, ENTER, enterDown, enterUp, ESC, escDown, escUp, SP, spDown, spUp, R, settledR, askTitle, asked, inVR, outVR, stored, fresh, startConsent } = k;
     await inVR();
 
-    // C: the guarded action — turning on speech-to-text asks for consent first (audio/voiceconsent.js)
+    // C: the guarded action — turning on speech-to-text asks for consent first (audio/voice-consent.js)
     await pg.evaluate(async () => globalThis.__px.track('c', (await import('./lib/audio/voice-consent.js')).ensureSttConsent()));
     await asked(/speech-to-text/, 'the consent question is on the ask quad');
     const c = await pg.evaluate(() => ({ state: globalThis.__px.ask.xrAskState(), quadOpen: globalThis.__px.dq.domQuadOpen('ask'), settledEarly: globalThis.__r.c }));
@@ -309,7 +309,7 @@ const parts = {
 
     // ---- the real callers in a headset (review #359 12, 13): each one's question rides the ask quad, nothing native ----
     const nDialogs = dialogs.length;
-    // speech server (audio/ttsrow.js addEndpoint → askCenter)
+    // speech server (audio/tts-row.js addEndpoint → askCenter)
     await pg.evaluate(async () => { const host = document.createElement('div'); host.id = 'probe-tts'; document.body.append(host); (await import('./lib/audio/tts-row.js')).ttsSection(host); return true; });
     await S('R1: the voice list offers "add a speech server"', () => [...document.querySelectorAll('#probe-tts .vl-add')].some((r) => /speech server/.test(r.textContent)));
     await pg.evaluate(() => { [...document.querySelectorAll('#probe-tts .vl-add')].find((r) => /speech server/.test(r.textContent)).click(); return true; });
@@ -318,7 +318,7 @@ const parts = {
     await pg.evaluate(() => { document.querySelector('#probe-tts')?.remove(); return true; });
     check('R1 in a headset, adding a speech server asks for its address on the ask quad', r1, dialogs.slice(nDialogs).join(' | '));
 
-    // closing the door with people here who have no role (ui/rolespanels.js → confirmCenter's headset branch); two stand-ins
+    // closing the door with people here who have no role (ui/roles-panels.js → confirmCenter's headset branch); two stand-ins
     // for people present, as net.js identities holds them. (review #359 6) one more arrives while it is asked: asked again
     await pg.evaluate(async () => { const n = await import('./lib/net.js'); n.identities.set('probe-peer-1', 'u-probe-guest-1');
       const host = document.createElement('div'); host.id = 'probe-door'; document.body.append(host); (await import('./lib/ui/roles-panels.js'))._test.paintAccess(host); return true; });
@@ -339,7 +339,7 @@ const parts = {
     await pg.evaluate(async () => { const n = await import('./lib/net.js'); n.identities.delete('probe-peer-1'); n.identities.delete('probe-peer-2'); document.querySelector('#probe-door')?.remove(); return true; });
     check('…and a second person arriving while it was asked is asked about again (2 people), the door still open after Keep it open', /^2 people /.test(r2again ?? '') && door1 === door0, JSON.stringify({ r2again, door0, door1 }));
 
-    // log out (ui/ui-menu.js logOut → confirmCenter): the menu's own action, as a signed-in person has it
+    // log out (ui/main-menu.js logOut → confirmCenter): the menu's own action, as a signed-in person has it
     await pg.evaluate(async () => { (await import('./lib/base.js')).CONFIG.authed = true; (await import('./lib/ui/actions.js')).get('menu:login').run(); return true; });
     const r3 = await asked(/log out/, 'R3: the log out question is on the ask quad').then(() => true, () => false);
     if (r3) { await pg.evaluate(() => globalThis.__px.press(/^stay$/i)); await S('R3: answered', () => !globalThis.__px.ask.xrAskState()); }

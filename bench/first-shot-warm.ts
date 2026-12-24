@@ -3,7 +3,7 @@
 // draw does not); then every frame system stops, so nothing moves, and the first snapshot (captureFrame) is compared,
 // pixel by pixel, with one taken after warm draws: five draws, each followed by the warm queue settling, so draw
 // batching and shadow casters have come up. It fails if the two differ, if the frame loop drew while idle, or if the
-// first snapshot deferred a shader link (syncgate.js: a deferred link skips its object's draw).
+// first snapshot deferred a shader link (sync-gate.js: a deferred link skips its object's draw).
 //   EIDOVERSE_DIR=<library> [SFU_TEST_CHROME=<chrome>] bun bench/first-shot-warm.ts
 //   FIRST_SHOT_WEBGL=1  the WebGL2 backend, for a host whose software WebGPU loses the device on a full draw
 //   TRACE=1             echo the page's console, navigations and crashes

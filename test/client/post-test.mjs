@@ -1,5 +1,5 @@
 // post-test — the post-processing pipeline (client/lib/render/post.js) as the live frame meets it: the REAL render.js
-// renderWorld, the REAL draw_batches.js, settings.js and post.js, real three r186 node objects (RenderPipeline, pass,
+// renderWorld, the REAL draw-batches.js, settings.js and post.js, real three r186 node objects (RenderPipeline, pass,
 // BloomNode), and a recording renderer in place of the GPU. What a pipeline DRAWS is post-pixels' (a real headless
 // browser). What is pinned here is the shape of every frame, and the numbers handed to the GPU:
 //   · environment glow (Godot's Environment glow_*) absent / glowEnabled false / junk, or the viewer's post effects off or

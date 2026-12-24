@@ -94,7 +94,7 @@ console.log("SKY PANEL — every shared select commits what it shows");
     for (const o of [...sel.options].map((x) => x.value)) {
       sel.value = o; sel.dispatchEvent(new Event("change")); (body.querySelector("button.dirty") as HTMLButtonElement | null)?.click();
       const sent = S.sent.at(-1)?.[1] ?? {}; tried.push(`${name}=${o}`);
-      // the clock's '' is "authored (slider)": the commit carries no clock and no tz (skypanel.js ck.onchange)
+      // the clock's '' is "authored (slider)": the commit carries no clock and no tz (sky-panel.js ck.onchange)
       const ok = o === "" ? sent.clock === undefined && sent.tz === undefined : JSON.stringify(sent).includes(JSON.stringify(o));
       if (!ok) dead.push(`${name}=${o}`); } }
   check("(setup) the clock select offers the stub's clock and the authored option, among ≥ 6 options tried", tried.includes("clock=Europe/Paris") && tried.includes("clock=") && tried.length >= 6, tried.join(", "));

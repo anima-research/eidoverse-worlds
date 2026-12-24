@@ -10,9 +10,9 @@
 //   exit     — unaffected (the session ends and the page answers), the note is gone, the flat page then asks
 //   late     — the hung request finally resolves after the retraction: the device is stopped, never published
 // The decisions themselves (granted and denied go straight in, an unanswered Allow still offers "Enter VR", a late
-// answer's tracks stopped) are the gated vrmic-exec's, on the shipped vrmic.js with a fake clock; this file is the part
+// answer's tracks stopped) are the gated vrmic-exec's, on the shipped vr-mic.js with a fake clock; this file is the part
 // only a browser shows: the real visor, getUserMedia's real tracks, the note's plate on the camera, a real exit.
-// Mutations, each seen red (12-06): in vrmic.js, don't stop the Allow's tracks (Allow: every track stopped); hang the
+// Mutations, each seen red (12-06): in vr-mic.js, don't stop the Allow's tracks (Allow: every track stopped); hang the
 // note on the camera's parent (head-locked); skip quadMaterial on the plate (the colour-material row); skip retract()
 // (the intent retracted, late); skip setPending(true) (the flag, the flat page's ask); the try's race resolves 'settled'
 // (the timeout row).
@@ -87,7 +87,7 @@ try {
   if (!boot.xrbtn) throw new Error('boot gate failed');
   check('mic is off by default', (await mic()).micOn === false, JSON.stringify(await mic()));
   // the privacy row's witness, three ways: a call of window.__sfuMic (the toggle's entry), a 5 ms tick of the intent or
-  // the mic on (the end state alone misses one the voice gate drops: voicesfu.js sfuPublish), and getUserMedia's count
+  // the mic on (the end state alone misses one the voice gate drops: voice-sfu.js sfuPublish), and getUserMedia's count
   // (exactly one, the Allow's own). relayMic and an imported sfuMic(true) skip the wrap: one held for a tick shows in the
   // tick (10beb0846's mutant, red as wanted: true and seen 3); one retracted inside 5 ms with no stream yet never asked
   // for the device, and one that asks is the second getUserMedia (bot #453 2)
@@ -156,7 +156,7 @@ try {
     check('in VR: the note rides the camera (head-locked), in front of the eyes', /Camera/.test(v.noteParent ?? '') && v.noteZ < 0, JSON.stringify({ parent: v.noteParent, z: v.noteZ }));
     check('in VR: the flag for the next flat-page moment is set', p.pending === '1', JSON.stringify(p.pending)); }
   saveUrl('vrmic-note-in-vr-texture', await ev(() => globalThis.__vrmic?.noteCanvas?.toDataURL('image/png')));
-  // (no desktop shot here: headless, the mirror pauses itself for cost — xrmirror.js — so the desktop shows its banner, not the eyes)
+  // (no desktop shot here: headless, the mirror pauses itself for cost — xr-mirror.js — so the desktop shows its banner, not the eyes)
 
   // ── exit: unaffected, then the flat page asks ──
   { const e = await endSession('after the in-VR fallback'); check('exit: the session ends and the page answers (the fallback does not hold it)', e.ok, `${e.s} s`); }

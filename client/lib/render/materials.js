@@ -190,7 +190,7 @@ function upgradeTransmissive(mesh, m) {
       else nm[k] = v;
     }
     nm.name = m.name;
-    // transmission composites against the backdrop, so the material must be in the transparent pass (warmqueue.js
+    // transmission composites against the backdrop, so the material must be in the transparent pass (warm-queue.js
     // already treats transmission > 0 as transparent)
     nm.transparent = true;
     nm.needsUpdate = true;

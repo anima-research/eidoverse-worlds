@@ -1,7 +1,7 @@
 // gate: lane=browser
 // getting up and rejoining after going limp, in a real browser: the body
 // stands on the floor it lay on — a stair landing, an upper floor — through
-// the shipping call sites (localbody.js getUp; a reload's restore through the
+// the shipping call sites (local-body.js getUp; a reload's restore through the
 // server's settledPose and main.js), not at height 0 and not at its root,
 // which lies below that floor.
 //   bun test/client/get-up-browser-probe.ts [--headed]
@@ -232,7 +232,7 @@ try {
   // not at its root. A 2× body, whose size is remembered too: its step-up is twice as long (1.6m), and a settled heap
   // lies within it, so its root is placed past it (sinkRoot). The remembered floor (presence `floor` → settledPose)
   // wakes it on the dais; without that rewrite it wakes at its root, out of the step-up's reach, and stays under it.
-  // Its size is chosen as Profile › Avatar chooses it (mybody.js setMyBodyPref): saved for this body in this browser, so the
+  // Its size is chosen as Profile › Avatar chooses it (my-body.js setMyBodyPref): saved for this body in this browser, so the
   // reloaded page wears it again, as a real reload does
   await evalJson(`(async () => { (await import('/lib/player/my-body.js')).setMyBodyPref({ scale: 2 }); })()`);
   await standAt(2.0, DAIS + 0.05, 0.8);

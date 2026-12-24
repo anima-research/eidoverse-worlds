@@ -13,7 +13,7 @@ export function setShadowUpdateBudget(k) { if (Number.isFinite(+k)) _shadowBudge
 export const shadowUpdateBudget = () => _shadowBudget;
 settings.subscribe('tier', () => { _shadowBudget = lightBudget().shadowUpdates; });
 let _places = () => [], _draw = () => {}, _skip = null;
-/** A place's record (shadowplaces.js), born with its map undrawn. */
+/** A place's record (shadow-places.js), born with its map undrawn. */
 const newRecord = () => ({
   drawn: null, drawnMarks: [], cur: [], marks: [], force: 'first', staleSince: -1, reason: null, deforming: false,
   handoffs: 0, deferred: 0, times: [], deferTimes: [],
@@ -135,7 +135,7 @@ function shadowCacheCheck(cam) {
   waiting.sort((a, b) => a.cache.aside - b.cache.aside || a.cache.staleSince - b.cache.staleSince);
   for (const p of waiting) if (used < _shadowBudget) { handOff(p); used++; } else { p.cache.deferred++; p.cache.deferTimes.push(_rigNow); }
 }
-/** Keep the maps of `places()`: each place's `want` says how its lamp stands now (lampshadows.js draw) and whether it casts (`on`).
+/** Keep the maps of `places()`: each place's `want` says how its lamp stands now (lamp-shadows.js draw) and whether it casts (`on`).
  *  `draw(renderer, scene, camera, places)` draws those that changed, and is called every frame; `skip` is a subtree no map shows. */
 export function initShadowCache({ places, draw, skip }) {
   _places = places; _draw = draw; _skip = skip;

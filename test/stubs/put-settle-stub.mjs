@@ -1,4 +1,4 @@
-// Stand-in for every client module thingphysics.js reaches that owns a renderer, a socket or the DOM (test/client/put-settle-test.ts).
+// Stand-in for every client module hand-actions.js reaches that owns a renderer, a socket or the DOM (test/client/put-settle-test.ts).
 // base.js (the bus) and state.js (the fold's view and its change events) stay REAL: the contract under test is a change
 // event arriving while a hold is on, and what the next frames draw.
 export const entities = new Map();
@@ -25,7 +25,7 @@ export const pressFxOn = () => [];
 export const clockRtt = () => null;
 export const plain = (what, r) => `${what}: ${r?.refused?.code ?? ''}`;
 export const nameOf = (id) => id;
-export const called = (id) => nameOf(id) ?? String(id);   // plainwords.js: a thing's spoken name (thingphysics' hints, R 10-17)
+export const called = (id) => nameOf(id) ?? String(id);   // entity-names.js: a thing's spoken name (thingphysics' hints, R 10-17)
 export const html = (s, ...v) => s.raw.map((x, i) => x + (v[i] ?? '')).join('');
 export const xrActive = () => false;
 export let clock = 0;

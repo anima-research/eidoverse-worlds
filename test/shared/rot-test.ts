@@ -95,7 +95,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   check("…and the scan catches the shape either way round and leaves Math.imul alone", LCG.test("seed = (seed * 1103" + "515245 + 12345) & 0x7fffffff") && LCG.test("seed = (1103" + "515245 * seed + 12345) & 0x7fffffff") && !LCG.test("Math.imul(seed, 1103" + "515245)"));
 }
 
-// ---- 3. role-grammar (shared/protocol/roles.js, grab.js, sockbody.js) ----
+// ---- 3. role-grammar (shared/protocol/roles.js, grab.js, socket-body.js) ----
 {
   check("roles.js exports isRoleId", typeof (R as any).isRoleId === "function");
   const isRoleId = (R as any).isRoleId ?? (() => null);
@@ -110,7 +110,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   check("the built-in ids are roles; a custom role's id is roles.js's grammar", R.BUILTIN_IDS.every((x: string) => isRoleId(x)) && isRoleId("dj") && isRoleId("none") && !isRoleId("banned"));
 }
 
-// ---- 4. layers (shared/layers.js + editschema.js) ----
+// ---- 4. layers (shared/layers.js + edit-schema.js) ----
 {
   const W = {
     floor: { model: "m/floor.glb", physics: { kind: "static", shape: [[-1, 0, -1], [1, 0.1, 1]] }, transform: { pos: [0, 0, 0], scale: [30, 1, 30] } },

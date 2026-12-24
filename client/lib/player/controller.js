@@ -54,7 +54,7 @@ export function armFlight(boneNames, identity = 'me') {
 }
 const knownWingless = () => Array.isArray(flightBones) && !inspectBody(flightBones).canAnimateWings;
 
-/** Arm flight for the body on screen (mybody.js setMe, every swap): its node names (the renderer moves any node named
+/** Arm flight for the body on screen (my-body.js setMe, every swap): its node names (the renderer moves any node named
  *  [LR]_Wing_(Upper|Lower)[_n], wings.js _findWings, and the agent reads every glTF node), or null (unknown) for a capsule or a read
  *  that throws. Returns the toast to show: none while flying (F lands) or folded (F refuses). */
 export function armFlightForBody(av, identity = 'me') {
@@ -789,7 +789,7 @@ export function updateMe(dt, me) {
 const STANDING_CLIPS = new Set(['idle', 'walk', 'run', 'jump', 'climb']);
 const _headWp = new THREE.Vector3(), eyeEase = makeEyeEase();
 
-/** `carried`: what moves the body isn't its own feet (localbody.js: a ride, a limp body). */
+/** `carried`: what moves the body isn't its own feet (local-body.js: a ride, a limp body). */
 export function updateFollowCamera(dt, me, carried = false) {
   if (xrPresenting()) { resetEye(eyeEase); return; }
   const headY = deskEyeY(me?.userScale);
@@ -931,19 +931,19 @@ export function updateSpectator(dt, remote) {
 
 export function setCamYaw(v) { camYaw = Math.atan2(Math.sin(v), Math.cos(v)); }
 export function setCamPitch(v) { camPitch = THREE.MathUtils.clamp(v, -0.9, 1.2); }
-/** How the camera looks at me, and putting it back (camview.js: a refresh keeps it). Never the editor's far camera. */
+/** How the camera looks at me, and putting it back (cam-view.js: a refresh keeps it). Never the editor's far camera. */
 export const camView = () => ({ yaw: camYaw, pitch: camPitch, dist: Math.min(camDist, PLAY_DIST) });
 export function setCamView({ yaw, pitch, dist }) { setCamYaw(yaw); setCamPitch(pitch); camDist = THREE.MathUtils.clamp(dist, 0, PLAY_DIST); firstPerson = camDist < 0.4; }
 export function setPosture(p) { posture = p; }
 let mountedHook = () => false, offToSitHook = () => false;
-/** fn: am I on a seat; offToSit: get off it and sit where that puts me, false when the seat keeps me (localbody.js dismountMe) */
+/** fn: am I on a seat; offToSit: get off it and sit where that puts me, false when the seat keeps me (local-body.js dismountMe) */
 export function setMountedHook(fn, offToSit) { if (typeof fn === 'function') mountedHook = fn; if (typeof offToSit === 'function') offToSitHook = offToSit; }
 let worldFold = () => null, respawnSend = () => {}, askMove = async () => null, trackedAt = () => null, limpAt = () => null, rise = () => {}, occupiedHook = () => [], liveOccupiedHook = () => occupiedHook();
 export const occupiedPositions = () => occupiedHook();
 /** fold: the world's state; send: a fall's move (sent after the body lands); ask: a move asked before the body goes
  *  (client/lib/hand-actions.js moveTracked), answered {ok, at?} or {ok: false, refused}, null when nothing answered;
- *  tracked: where the authority has my body ([x, y, z], thingphysics.js trackedPlace), null when it tracks none.
- *  limp: where a limp body would stand ({x, y, z}, localbody.js standingPlace), null when it isn't limp; rise: gets it up
+ *  tracked: where the authority has my body ([x, y, z], hand-actions.js trackedPlace), null when it tracks none.
+ *  limp: where a limp body would stand ({x, y, z}, local-body.js standingPlace), null when it isn't limp; rise: gets it up
  *  (getUp), run only once a move is agreed, so a refused or needless one leaves it lying, as an agent's (agent.ts placeBody). */
 export function setRespawnHooks({ fold, send, ask, tracked, limp, rise: up, occupied, liveOccupied } = {}) {
   if (typeof fold === 'function') worldFold = fold; if (typeof send === 'function') respawnSend = send; if (typeof ask === 'function') askMove = ask;

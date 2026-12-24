@@ -1,5 +1,5 @@
 // namereveal — HOLD to see every name. While held, every nameplate in range draws through everything,
-// at full legibility, out to ~60 m (platesize.js says how); release, and they ease back. Hold, not toggle: it is a
+// at full legibility, out to ~60 m (plate-size.js says how); release, and they ease back. Hold, not toggle: it is a
 // glance ("who is that, over there?"), and a toggle left on is a wall of labels you forgot you asked for.
 //
 // Sources are independent — the desktop key, the "always show names" setting, a timed pulse from the action list — and the reveal is on
@@ -7,7 +7,7 @@
 //
 // THE KEY: N ("names") — no Ctrl/Alt/Meta (Shift+N reveals too), bound nowhere else in the client (Alt is taken three times over, and a bare Alt
 // release focuses the menu bar in Windows browsers). Ignored while typing and on autorepeat; released on blur, since
-// a keyup never arrives when focus leaves with the key down (mictoggle.js's stuck-key class).
+// a keyup never arrives when focus leaves with the key down (mic-toggle.js's stuck-key class).
 import { revealRamp, revealEase } from './plate-size.js';
 import { register } from '../ui/actions.js';
 import { commandIs, keyLabel } from '../../../shared/input.js';

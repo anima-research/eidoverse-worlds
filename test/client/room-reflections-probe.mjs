@@ -18,7 +18,7 @@ const { browser, page } = await launchBrowser({ viewport: { width: 320, height: 
 try {
   const pg = await page(), errs = []; pg.on('pageerror', (e) => errs.push(String(e).slice(0, 200))); pg.on('console', (m) => { if (m.type() === 'error' && /TSL|THREE|shader|INVALID/i.test(m.text())) errs.push(m.text().slice(0, 200)); });
   await pg.addInitScript(SKY_GUARD);
-  // slots=0: the room's lamp is lit by the cluster grid (render/clusterlights.js), as every lamp past the pool is
+  // slots=0: the room's lamp is lit by the cluster grid (render/cluster-lights.js), as every lamp past the pool is
   await pg.goto(`${world.origin}/?world=lab&name=labby&key=${world.key}&lite=0&webgl=1&slots=0`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await pg.waitForFunction(() => document.getElementById('splash')?.classList.contains('gone') && !!globalThis.EW?.me?.(), null, { timeout: 200000 });
   const ev = (f, a) => evalTimeout(pg, f, a, 200000), wait = (what, f, ms = 90000) => until(what, () => pg.evaluate(f), { ms, step: 100 });

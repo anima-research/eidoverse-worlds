@@ -304,7 +304,7 @@ function buildDelete(ctx, a) {
     const now = supportBelow(after, (b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, b.min[1], familyOf(after, id));
     const t = worldT(after, id); ops.push(followUp(setOp(id, "transform", { ...t, pos: [t.pos[0], r3(t.pos[1] - (b.min[1] - now.y)), t.pos[2]] }))); setDown.push({ id, onto: now.id }); ctx.refs.add(id); }
   if (setDown.length) ctx.notes.push({ setDown, why: "they were resting on what you deleted, so they were set down on what's below" });
-  // as grab does (bodyverbs.js): a dynamic thing parented to something that stays, whose box TOUCHES one of the deleted
+  // as grab does (body-verbs.js): a dynamic thing parented to something that stays, whose box TOUCHES one of the deleted
   // things' tops, falls from rest (a zero-velocity launch, logged after the change), since the engine never wakes a
   // sleeper when its second support goes. Held, flying, locked (or under a lock) things stay; so does everything while
   // the ground is still loading, said so.

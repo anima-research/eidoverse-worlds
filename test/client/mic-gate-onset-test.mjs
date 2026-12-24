@@ -1,4 +1,4 @@
-// micgate.js makeOnsetGate, driven one 20ms tick at a time on a clock we hold. One tick over the line opens the gate:
+// mic-gate.js makeOnsetGate, driven one 20ms tick at a time on a clock we hold. One tick over the line opens the gate:
 // that's deliberate. The gate's clock is performance.now (monotonic); the wall clock (Date.now) is stepped under it.
 // Run: BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/mic-gate-onset-test.mjs
 import { GlobalRegistrator } from "@happy-dom/global-registrator";

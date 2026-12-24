@@ -115,7 +115,7 @@ export async function openVoice(entry, { allowPrompt = false } = {}) {
   return out;
 }
 
-/** Whether remembering is possible here (no showOpenFilePicker, as in Firefox/Safari: ttsrow.js offers no local file there). */
+/** Whether remembering is possible here (no showOpenFilePicker, as in Firefox/Safari: tts-row.js offers no local file there). */
 export const canRemember = () =>
   typeof indexedDB !== 'undefined' && typeof window !== 'undefined'
   && typeof window.showOpenFilePicker === 'function';

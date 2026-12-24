@@ -60,14 +60,14 @@ export async function askKit({ page: openPage = null } = {}) {
   const R = (name) => pg.evaluate((n) => globalThis.__r[n], name);                            // a tracked promise's value
   const settledR = (name, what) => S(what, (n) => globalThis.__r[n] !== 'unsettled' && globalThis.__r[n] !== undefined, name);
   const askTitle = () => pg.evaluate(() => globalThis.__px.ask.xrAskState()?.title ?? null);
-  // …and drawn: a press in the frame that showed it doesn't count (xrask.js answer), as no person could have seen it yet
+  // …and drawn: a press in the frame that showed it doesn't count (xr-ask.js answer), as no person could have seen it yet
   const asked = (re, what) => S(what, (src) => { const st = globalThis.__px.ask.xrAskState(); return new RegExp(src, 'i').test(st?.title ?? '') && st.live !== false; }, re.source, 240000);
   // in the headset, with the quads mounted (on xr:domquads, after the session starts; each mesh is built when first shown)
   const inVR = async () => { if (!(await xrOn())) await enterVR(pg); await install(); await S('the ask and keyboard quads are mounted', () => ['ask', 'keyboard'].every((id) => globalThis.__px.dq.domQuadIds().includes(id))); };
   const outVR = async () => { if (await xrOn()) await exitVR(pg); };
 
   const stored = () => pg.evaluate(() => { try { return JSON.parse(localStorage.getItem('eido.audio.prefs') || '{}').sttConsent ?? null; } catch { return 'unreadable'; } });
-  // never asked: the stored prefs cleared, as another tab of this world would (voiceconsent.js reads them again); a
+  // never asked: the stored prefs cleared, as another tab of this world would (voice-consent.js reads them again); a
   // headset question a row left open is dismissed by leaving VR, as a person taking the headset off does
   const fresh = async () => {
     if (await pg.evaluate(() => !!globalThis.__px?.ask?.xrAskState())) await outVR();

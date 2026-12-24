@@ -1,4 +1,4 @@
-// lightrig.js's shadows, three sequences, one suite: casters FADE in and out of the budget; the sun's cascades,
+// light-rig.js's shadows, three sequences, one suite: casters FADE in and out of the budget; the sun's cascades,
 // the caster budget and the light slots rank from the camera's WORLD position (VR parents the camera to the rig); the
 // resident's shadow switch governs the sun and the lamps alike. lightrig reads the shadow preference AT IMPORT, so those
 // boot cases each run as a child (`--case <name>`).
@@ -118,7 +118,7 @@ console.log('MATERIALS — one mask node, marked');
   const basic = new THREE.MeshBasicMaterial(); basic.isNodeMaterial = true; basic.isMeshBasicNodeMaterial = true;
   mats.prepareMaterial(basic);
   check('an unlit material is not marked (hard flip)', basic.userData.shadowFade !== true);
-  // realize/material_draft.js clones a prepared material: NodeMaterial.copy carries maskShadowNode AND userData, then prepareMaterial runs again
+  // realize/material-draft.js clones a prepared material: NodeMaterial.copy carries maskShadowNode AND userData, then prepareMaterial runs again
   const clone = new THREE.NodeMaterial(); clone.roughness = 0.5; clone.metalness = 0; clone.maskShadowNode = a.maskShadowNode; clone.userData = { ...a.userData };
   clone.colorNode = a.colorNode; clone.roughnessNode = a.roughnessNode;
   mats.prepareMaterial(clone);

@@ -1198,7 +1198,7 @@ export class WorldAgent {
 
   private tick() { inWorld(this.world, () => this.tickInWorld()); }
   private respawning = false;
-  /** Break free of a drag, as a person's getUp does (client bodydrag.js revokeDragged): tell the dragger, take the body back. */
+  /** Break free of a drag, as a person's getUp does (client body-drag.js revokeDragged): tell the dragger, take the body back. */
   private breakFree() {
     if (!this.draggedBy) return;
     this.ws?.send(JSON.stringify({ type: "bodydrag", target: this.draggedBy, end: true }));

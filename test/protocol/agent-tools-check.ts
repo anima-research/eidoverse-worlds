@@ -304,7 +304,7 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   ok(JSON.stringify(yard?.agents) === JSON.stringify([ag.name]) && yard.people?.length === 2, "AT12 /worlds' agents lists the declared agent; people is everyone", yard); }
 { const vic = await sock("Vic"); const vx = ag.pos.x + 1, vz = ag.pos.z;
   vic.at(vx, vz); const seesVic = await tryUntil("the agent sees Vic beside it", () => [...ag.people.values()].some((p) => p.pose?.p && Math.hypot(p.pose.p[0] - vx, p.pose.p[2] - vz) < 0.01), { ms: 3000, step: 20 });
-  ok(!!seesVic, "(AT3 setup) the agent folds Vic's pose beside it");   // beside the agent (act shove is forwarded at any distance unless the world sets one: physconst.js BODY_RANGE)
+  ok(!!seesVic, "(AT3 setup) the agent folds Vic's pose beside it");   // beside the agent (act shove is forwarded at any distance unless the world sets one: phys-const.js BODY_RANGE)
   const sw = await vic.req("consent", { move: false }); ok(sw?.ok, "(AT3 setup) Vic turns her move gate off (its default is on)", sw);
   const no = await call("act", { verb: "shove", args: { target: "Vic" } });
   ok(no.isError && /shove/.test(T(no)) && /consent|nobody/.test(T(no)), "AT3a Vic's body refuses: act shove is refused, and the tool says so as an error naming the class", T(no));

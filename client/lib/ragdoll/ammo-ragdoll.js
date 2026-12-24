@@ -898,9 +898,9 @@ export class AmmoRagdoll extends BodyEngineBase {
     return n;
   }
 
-  /** Push WING_TUNING into the running wings, no rebuild (ammodoll-dressing.js). */
+  /** Push WING_TUNING into the running wings, no rebuild (ammo-ragdoll-dressing.js). */
   retuneWings() { return retuneWings(this); }
-  /** Push HAIR_TUNING into the running hair, no rebuild (ammodoll-dressing.js). */
+  /** Push HAIR_TUNING into the running hair, no rebuild (ammo-ragdoll-dressing.js). */
   retuneHair() { return retuneHair(this); }
 
   /** Live per-axis joint angles against their bounds, in anatomical coordinates (the centering midpoint added back). */
@@ -1005,7 +1005,7 @@ export class AmmoRagdoll extends BodyEngineBase {
     for (const body of this._bodies) body.activate();
   }
 
-  /** Drag-release handover in the house packed format (rigmeasure.js snapshotPacker; the far side may be the
+  /** Drag-release handover in the house packed format (rig-measure.js snapshotPacker; the far side may be the
    *  verlet): joint names, positions and endpoint velocities (v + ω × r). */
   snapshot() {
     if (this._freed) return null;

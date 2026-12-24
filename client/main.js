@@ -154,7 +154,7 @@ if (CONFIG.params.has('mintthumbs')) {
 const isViewer = CONFIG.spectate || CONFIG.renderer;
 
 setResidencyFocus(() => myState?.pos ?? null);
-setScreenshotLook({ hold: holdLook, info: lookInfo });   // an agent's screenshot quality (render/shotlook.js)
+setScreenshotLook({ hold: holdLook, info: lookInfo });   // an agent's screenshot quality (render/screenshot-quality.js)
 setScreenshotReadiness(async (follow) => {
   const r = residencyDebug(), warm = warmStats();
   const body = !!remotes.get(follow)?.avatar, builds = anyBuildsPending();
@@ -508,7 +508,7 @@ registerSystem('lookat', () => tickLookAt());
 registerSystem('texts', () => tickTexts());
 registerSystem('decals', (dt, t, now) => tickDecals(now));
 registerSystem('openable', () => tickOpenables());
-registerSystem('sky', (dt, t, now) => { updateSky(now, t); applyWorldLook(); });   // a directional light's sun, over the sky's (render/worldlook.js)
+registerSystem('sky', (dt, t, now) => { updateSky(now, t); applyWorldLook(); });   // a directional light's sun, over the sky's (render/active-sun.js)
 registerSystem('materials', (dt, t, now) => updateMaterials(now));
 registerSystem('rig', (dt, t, now) => updateRig(now));
 registerSystem('sounds', () => tickSounds(), { every: 2 });

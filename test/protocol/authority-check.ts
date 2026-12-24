@@ -52,7 +52,7 @@ const clock = labClock();
 const callAt = (world: string) => (actor, verb, args = {}) => { clock.advance(100); return request(openWorld(root, world), actor, verb, args); };
 
 // a translation written into this server's worlds carries THIS door's keys: the authority refuses to sign for a world whose
-// genesis names another sequencer (round-2 R5); filehost.ts keeps custody at <root>/keys/custody.json
+// genesis names another sequencer (round-2 R5); file-host.ts keeps custody at <root>/keys/custody.json
 const DOORKEYS = () => { const cu = custodyAt(root + "keys/custody.json"); return { key: cu.sequencer(), operator: cu.operator() }; };
 
 // ---- N: names ----
@@ -679,7 +679,7 @@ if (runs("SK1")) { let now = clock.t + 7400; const dir = root + "oldsky/", K = L
     "SK1 a sky stored with exposure 1 and fog 0.444 looks 0.007992 before a weather change, after it (environment holds it, the sky doesn't), after its undo (taken, not refused for the old fields) and after the redo",
     { fogs: [f0, f1, f2, f3], held, back, rain: rain.refused ?? rain.notes, undo: undo.refused ?? undo.notes, redo: redo.refused ?? redo.notes }); }
 
-// SK2: the same for its old gradient (view.js, componentspec.js withoutDropped): read as a two-stop colour, and carried as one by any write that keeps the sky
+// SK2: the same for its old gradient (view.js, component-spec.js withoutDropped): read as a two-stop colour, and carried as one by any write that keeps the sky
 if (runs("SK2")) { let now = clock.t + 7450; const dir = root + "oldgrad/", K = LABKIND; let w = openLive(dir, "oldgrad", { kindOf: K, now: () => now });
   const call = (actor, verb, args = {}) => { now += 100; return request(w, actor, verb, args); }; const gradient = { top: [0.0685, 0.0232, 0.2542], horizon: [1, 0.1946, 0.4793], bottom: [0, 0, 0] };
   call("ann", "create-world", { title: "oldgrad" });

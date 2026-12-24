@@ -7,12 +7,12 @@ import { seedPurgedSeqs } from "../shared/protocol/authority/storage.js";
 import { simFolder } from "../shared/protocol/sim-layer.js";
 
 type Any = any;
-/** Every file whose code shapes a view (statecache.ts foldKey hashes them: a change to any refuses every cache). */
+/** Every file whose code shapes a view (state-cache.ts foldKey hashes them: a change to any refuses every cache). */
 export const VIEW_FILES = ["./fold-views.ts", "./live-host.ts", "../shared/protocol/authority/undo.js", "../shared/protocol/authority/capacity.js",
   "../shared/protocol/authority/script-run.js", "../shared/protocol/authority/storage.js", "../shared/protocol/authority/rights.js",
   "../shared/protocol/sim-layer.js"];
 
-/** The host's own views (livehost.ts): id → the change seqs touching it, actors in first-seen order, say seqs, sim checkpoint
+/** The host's own views (live-host.ts): id → the change seqs touching it, actors in first-seen order, say seqs, sim checkpoint
  *  seqs, the last change seq, and how many redaction entries the log holds. */
 export function logIndex() {
   const X = { touching: new Map<string, number[]>(), actors: new Set<string>(), says: [] as number[], ckpts: [] as number[], lastChange: -1, purges: 0, speechActiveSince: null as number | null, n: 0,

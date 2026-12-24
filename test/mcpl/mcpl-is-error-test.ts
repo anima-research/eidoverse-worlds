@@ -583,7 +583,7 @@ for (const [end, later] of [['timed out aloft', 'climb_to'], ['there', 'climb_to
     waiting && gliding && flaring && cleared && failed(r) && /^taken over at [0-9.]+m by a later call$/.test(said(r)) && ok(landed),
     `cleared ${cleared}; ${said(r)}; landing: ${said(landed)}`);
 }
-// Flight acts don't wait on the body's bones (only a folded take_off does: flightcap.js asks no body), so a landing's
+// Flight acts don't wait on the body's bones (only a folded take_off does: flight-cap.js asks no body), so a landing's
 // glide sets its course at once; this replaced a race that existed only while the glide waited for a bone read.
 {
   await relaunch(); ag.flight.stamina = 1e6;

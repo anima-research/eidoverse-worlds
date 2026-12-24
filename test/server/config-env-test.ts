@@ -50,7 +50,7 @@ for (let i = 0; i < Math.max(...cases.map((c) => c.length)); i++) {
 // EIDO_METER_SCALE scales a served world's script wall backstop too, and never lifts a per-connection time cap past its 10 s window (Carbon 12-16)
 { const got = read({ EIDO_METER_SCALE: "5" }); rows++;
   if (got.v.sw !== 1500 || got.v.rms !== 7500 || got.v.bms !== 8000) { fail++; console.error(`FAIL EIDO_METER_SCALE=5: script wall ${got.v.sw} (want 1500, 300 ms × 5), read cap ${got.v.rms} (want 7500), busy cap ${got.v.bms} (want 8000, under the window)`); } }
-// a count (limits.ts LIMITS, clientlog.ts) is a whole number: a fraction falls back with the warning (EW_PAGE_MAX=1.5 left every page unbounded)
+// a count (limits.ts LIMITS, client-log.ts) is a whole number: a fraction falls back with the warning (EW_PAGE_MAX=1.5 left every page unbounded)
 { const got = read({ EW_ID_LEN: "1.5", CLIENTLOG_IP_PER_10MIN: "0.5" }); rows++;
   if (got.v.l !== 64 || got.v.c !== 30 || !got.warn.includes('EW_ID_LEN="1.5" is not valid') || !got.warn.includes('CLIENTLOG_IP_PER_10MIN="0.5" is not valid')) { fail++; console.error(`FAIL a fractional count: got l=${got.v.l} c=${got.v.c}, want 64 and 30 with warnings`); } }
 // the screenshot settings' old SNAP_* names (shared/shims.js) are still read, each said once with its new name; the new name wins when both are set

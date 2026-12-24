@@ -10,7 +10,7 @@
 //   WR5 (control) with a live core, fast foliage warms it
 //   WR6 two clones of one material: whichever is discarded before the warm runs, the other's core is warmed
 //   WR7 warmLit stops for a body let go mid-warm, as warmDepth does
-// Real warmqueue.js and foliage.js over the core stub; renderer.compileAsync records what it was handed.
+// Real warm-queue.js and foliage.js over the core stub; renderer.compileAsync records what it was handed.
 //   bun test/client/warm-release-test.mjs
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { plugin } from 'bun';

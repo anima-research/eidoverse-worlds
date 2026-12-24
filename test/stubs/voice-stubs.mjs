@@ -1,4 +1,4 @@
-// Substitutes for the modules voice.js/stt.js/voiceconsent.js touch, so the
+// Substitutes for the modules voice.js/stt.js/voice-consent.js touch, so the
 // consent lifecycle can be executed without a GPU, a socket, or a DOM canvas.
 // Same doctrine as chat-core-stub.mjs: only what the code under test uses.
 const handlers = new Map();

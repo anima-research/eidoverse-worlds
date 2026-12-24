@@ -5,7 +5,7 @@
 // The reference (shared/terrain-math.js, shared/forecast.js) must reproduce them bit for bit. --write regenerates.
 // Each law names its version (LAWS: the ground's, the sky's, as the registry's sky.law says forecast@1): a change meant to
 // alter a law's pinned output is a new version, so --write refuses to change it under the version already in the file, and
-// LWV holds the same against git (pinhistory.ts).
+// LWV holds the same against git (pin-history.ts).
 //   bun test/protocol/laws-check.ts [--write]
 import fs from "node:fs";
 import { createHash } from "node:crypto";

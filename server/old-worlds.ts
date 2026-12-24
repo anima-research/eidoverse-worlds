@@ -98,7 +98,7 @@ export function interruptedSwapsIn(dir: string): string[] {
 }
 export const interruptedVisitorText = (name: string) => `"${name}" is in the middle of a one-time conversion that was interrupted, so it can't open yet. Whoever runs this server needs to finish it. Nothing is lost.`;
 
-/** `collided` / `caseCollided`: the index's collided worlds (worldindex.ts), so no log is read here. */
+/** `collided` / `caseCollided`: the index's collided worlds (world-index.ts), so no log is read here. */
 export function bootNotice(dir: string, collided: { name: string; ids: string[] }[] = [], caseCollided: string[][] = []): string {
   const ccNames = new Set(caseCollided.flat());
   const half = [...interruptedSwapsIn(dir).filter((n) => !ccNames.has(n)).map((n) => `[boot] world "${n}" is NOT being served: ${swapRecovery(n, `WORLDS_DIR=${shellWord(dir)} ${TOOL}`)}`),

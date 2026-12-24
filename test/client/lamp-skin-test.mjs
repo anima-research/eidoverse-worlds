@@ -82,7 +82,7 @@ function makeBody() {
 const { root, chest, mesh, scene0 } = makeBody();
 rig.requestLight('lamp:test:0', { obj: mesh, offset: BULB.clone(), keep: true, intensity: 8, range: 10, shadows: true });
 // ZERO THE NUDGE for the geometry checks below. The shipped defaults move the
-// bulb off its bone (lightrig.js SHADOW_FORWARD / SHADOW_UP), which changes the
+// bulb off its bone (light-rig.js SHADOW_FORWARD / SHADOW_UP), which changes the
 // sweep and the height. The nudge has its own section at the end; these checks
 // are about the BIND-POSE bug, so they measure from a clean zero.
 rig.setLampShadow({ forward: 0, up: 0, side: 0 });

@@ -8,7 +8,7 @@
 //      fail LEGIBLY, and a seed that is deterministic, persistent and shared.
 //   2. LIFECYCLE    — attach → replace → remove → late join, with no duplicate
 //      per-frame hooks and no leaked GPU resources, driven against a stand-in
-//      with the real builder's shape (particlefx.js buildEmitter: a handle
+//      with the real builder's shape (particle-fx.js buildEmitter: a handle
 //      with update and dispose(); the stub counts the disposes).
 //   3. PERCEPTION   — what look() says, and what a live change narrates as.
 
@@ -83,7 +83,7 @@ check("instanceOf keeps every live key an older value said (retired origin read 
 // ---- 2. lifecycle ----------------------------------------------------------
 console.log("\nlifecycle — attach, replace, remove, late join, no hook growth\n");
 
-// Stand-in for the host's build (emitters.js build, over particlefx.js buildEmitter): a handle with update and dispose(),
+// Stand-in for the host's build (emitters.js build, over particle-fx.js buildEmitter): a handle with update and dispose(),
 // the stub's dispose counting so the registry's retire can be seen. Like the real build it pushes its own update into the
 // hook array (the registry never pushes, only releases). A browserless run can't load the real one (THREE, core.js's scene).
 type Sys = { update: () => void; disposed: number; count: number; seed?: number; inScene: boolean; took?: any };

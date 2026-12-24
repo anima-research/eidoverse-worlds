@@ -3,7 +3,7 @@
 A script is JavaScript that lives in the world and runs on the server, with nobody connected if it must. It is a
 component on a thing, `script:<name>`, and every change it makes is an ordinary result that the authority's one gate
 (`admit`) checks, exactly as it checks yours. Law: spec/PROTOCOL.md §8. Code: `shared/protocol/authority/scripts.js` (standing) and
-`scriptrun.js` (running), `shared/protocol/sandbox.js` (the sandbox),
+`script-run.js` (running), `shared/protocol/sandbox.js` (the sandbox),
 `shared/protocol/script-rules.js` (limits and rules shared with auditors), `shared/protocol/script-audit.js` (a reader's re-run).
 
 ## The loop
@@ -190,7 +190,7 @@ long as it rides; that field is reserved today (a write is refused), so no held 
 A timer's or a presence event's act has `cause` = the entry that made its sponsor. Replay never runs code: the fold
 reads 814. An auditor may: `shared/protocol/script-audit.js` folds to the body's `seq`, re-runs the source with the recorded event,
 clock (the act's `ts`), `seed`, presence `reads` and counted limits, and compares the writes. The counted limits are
-the act's api's frozen ones (`scriptrules.js` COUNTED_BY_API), never the auditor's own. No authority records limits on
+the act's api's frozen ones (`script-rules.js` COUNTED_BY_API), never the auditor's own. No authority records limits on
 an act, so an act that carries a `limits` field, or whose `api` is anything but absent (api 1) or a whole number with a row there, is
 flagged `limits`. A re-run that fails is flagged `rerun`, whatever the failure (`fuel`, `memory`, `stack`, `calls`,
 `thrown`, `syntax`, `sandbox`, …) and whatever `engine` the act names, except that these are `skipped`: an act that read a

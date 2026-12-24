@@ -3,7 +3,7 @@
 //
 // Why not a browser probe: headless Chromium can't compile the cloud programs (they exhaust a 7 GB machine), so every
 // real-sky probe either skips the cloudy tiers or never reaches them. The state machine doesn't need them. Here sky.js
-// runs as shipped; only its NEIGHBOURS are fakes: the renderer, sky_baked.js (dome hold/park/attach), the Skye module
+// runs as shipped; only its NEIGHBOURS are fakes: the renderer, sky-baked.js (dome hold/park/attach), the Skye module
 // loader (a fake makeSky/makeSkySystem with two domes), the interim gradient, the boot/loading gates. The pure pieces
 // it composes run for real: sky_swapchain (one swap at a time, latest wins), sky_bakelock (one bake at a time, the
 // post-bake step inside the lock), shared/forecast.

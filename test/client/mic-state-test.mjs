@@ -1,4 +1,4 @@
-// micstate.js + micgate.js EXECUTED, one process: the transport seam, every micstate.js export (row E20 holds that; micgate's
+// mic-state.js + mic-gate.js EXECUTED, one process: the transport seam, every mic-state.js export (row E20 holds that; micgate's
 // own setMonitorDelay isn't called), the ungated lane, release. Stubs stop at
 // the browser boundary (AudioContext, net); `ctx` picks which AudioContext the next gateFor meets. PTT: mic-ptt-test.mjs.
 import { fileURLToPath } from "node:url";
@@ -134,7 +134,7 @@ m.toggleMute(true);
 vc.setPttMode(true); vc.setPttMode(false);
 check("U18 mode exit while muted does NOT reopen the raw lane", track.enabled === false);
 m.toggleMute(false);
-// the transport's mic OFF outranks the key (Mica, round 3): voicesfu.js sfuMic's order, verbatim; the onset ticks are real
+// the transport's mic OFF outranks the key (Mica, round 3): voice-sfu.js sfuMic's order, verbatim; the onset ticks are real
 const transportMicOff = () => { track.enabled = false; m.setMicLive(false); };
 const transportMicOn = () => { track.enabled = true; m.setMicLive(true); };
 vc.setPttMode(true);
@@ -188,7 +188,7 @@ const synth = mkStream("synth", true);
 check("R11 synthetic source bypasses the gate (lane === source)", m.gateFor(synth) === synth);
 m.releaseMicrophone();
 check("R12 synthetic release stops the generator (it IS the device)", synth._t.stopped);
-// the synth lane's room watch (micstate.js watchSynth) stops with it: each of its 20 ms looks reads the lane's tracks
+// the synth lane's room watch (mic-state.js watchSynth) stops with it: each of its 20 ms looks reads the lane's tracks
 { let looks = 0; const get = synth.getAudioTracks; synth.getAudioTracks = () => { looks++; return get(); };
   await pause('five turns of a running 20 ms watch', 100);
   synth.getAudioTracks = get;
@@ -228,7 +228,7 @@ check("E16 setLaneEnabled(false) runs: the synth lane's track is off, and on aga
   const toldAtUnmute = told.slice();
   check("E16b a sounding synth lane under a moderator's voice mute: roomHears() is false, roomHearsDespiteModerator() is true",
     before === true && muted[0] === false && muted[1] === true, JSON.stringify({ before, muted }));
-  // the one watch (micstate.js watchRoom): the change is told in the same turn, and when each answer was last true is kept
+  // the one watch (mic-state.js watchRoom): the change is told in the same turn, and when each answer was last true is kept
   check("E16c the mute and its lifting are each told on 'audio:room-hears' at once, with no timer turn between",
     JSON.stringify(toldAtMute) === "[false]" && JSON.stringify(toldAtUnmute) === "[false,true]", JSON.stringify({ toldAtMute, toldAtUnmute }));
   check("E16d roomHeardAt(): the last look that saw the room hearing (1000), and now for despiteModerator (1020: the voice still reaches the server)",

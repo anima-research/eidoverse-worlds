@@ -784,7 +784,7 @@ export class SpeechGate {
   }
 
   /** Script `on: ["say"]` gate (#67 PD + PB, #505):
-   *  - A `readChat`-sponsored script hears every say (booth triggers are still anonymized by `scriptrun.js`).
+   *  - A `readChat`-sponsored script hears every say (booth triggers are still anonymized by `script-run.js`).
    *  - Inside ANY `inOut === 0` privacy booth (or fail-private grace hold), NO non-`readChat` script hears it (even one placed inside).
    *  - In a pure legacy world (no proximity, no `audio-volume`s, no live grace/flood holds), all scripts hear open-air speech.
    *  - Otherwise a non-`readChat` script hears what a listener at its entity's `worldPose` would hear under the exact same

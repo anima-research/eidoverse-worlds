@@ -1,9 +1,9 @@
-// ui-dock.js and ui-menu.js — the dock rail, the ∃ menu, pins, and the registerPanel mod seam, run headless against the REAL
+// dock.js and main-menu.js — the dock rail, the ∃ menu, pins, and the registerPanel mod seam, run headless against the REAL
 // module (windows.js, icons.js and dropdown.js real underneath it; see dock-stub.mjs for what is not).
 //
 //   bun test/client/dock-test.ts
 //
-// What the rail promises (ui-dock.js's own comment): an icon rides the rail while its window is OPEN or while it
+// What the rail promises (dock.js's own comment): an icon rides the rail while its window is OPEN or while it
 // is PINNED; otherwise it hides. Pinning lives in the ∃ menu, and so does the layout lock. A mod that calls
 // registerPanel() gets the same door as a built-in — a frame, a rail button, a menu row, a pin — and a
 // duplicate id is refused, not doubled. And rail chrome never rides emoji: the four upstream rail labels
@@ -46,13 +46,13 @@ const { bus } = await import("../stubs/dock-stub.mjs");
 const { fsvg } = await import("../../client/lib/ui/icons.js");
 const { makeFrame, getFrame, isLocked } = await import("../../client/lib/ui/windows.js");
 // a returning person's storage from before the action bar's rename (ad90009f, 10-17): pins and frame state under its old
-// id. The old id is ui-dock.js's ACTIONBAR_OLD_ID (the word lives on that one line, names-check E3); a literal copy here would
-// be a second spelling, so it is read the only way that does not import ui-dock.js first: from the source line.
-// Seeded after windows.js has stamped its layout version (so the frame key is not purged) and before ui-dock.js reads pins.
+// id. The old id is dock.js's ACTIONBAR_OLD_ID (the word lives on that one line, names-check E3); a literal copy here would
+// be a second spelling, so it is read the only way that does not import dock.js first: from the source line.
+// Seeded after windows.js has stamped its layout version (so the frame key is not purged) and before dock.js reads pins.
 const OLD = /export const ACTIONBAR_OLD_ID = '(\w+)';/.exec(await Bun.file(here("../../client/lib/ui/dock.js")).text())![1];
 const RENAMED_FRAME = JSON.stringify({ x: 336, y: 10, w: 352, h: 32 });
 localStorage.setItem("ew-dock-pins", JSON.stringify(["search", "profile", "world", "chat", OLD, "debug", "settings", "edit"]));
-// the pin list a FRESH install gets (ui-dock.js), read from the source like OLD: the seed above is what a saved install reads instead
+// the pin list a FRESH install gets (dock.js), read from the source like OLD: the seed above is what a saved install reads instead
 const DEFAULT_PINS: string[] = JSON.parse(/const DEFAULT_PINS = (\[[^\]]*\]);/.exec(await Bun.file(here("../../client/lib/ui/dock.js")).text())![1].replace(/'/g, '"'));
 localStorage.setItem(`ew-frame-${OLD}`, RENAMED_FRAME);
 // the rail, the ∃ menu and the frames are three modules; the menu binds itself to the dock as it loads
@@ -152,7 +152,7 @@ check("window.eido.ui.registerPanel is the exported seam", (window as any).eido?
 console.log("DOCK — EMOJI_ICON: rail chrome never rides emoji");
 // world is upstream-labelled '🧱' (main.js), but 🧱 means BUILD — catalog.js's
 // build section wears the hammer correctly. The world PANEL is a planet, so the
-// entry id overrides the emoji (ui-dock.js ID_ICON). Live report, #185.
+// entry id overrides the emoji (dock.js ID_ICON). Live report, #185.
 const RAIL: [string, string, string][] = [["chat", "💬", "chat-circle"], ["world", "🧱", "planet"], ["actions", "👋", "hand-waving"], ["debug", "🐞", "bug"]];
 for (const [id, emoji, icon] of RAIL) {
   const b = btn(id)!;
@@ -267,7 +267,7 @@ check("∃ click opens it — a dropdown now, NOT arranging (HUD layout mode is 
 top("panels")!.click();
 check("Panels ▸ opens its flyout", sub().hidden === false && top("panels")!.classList.contains("subopen"));
 check("voice rows lead: mic, ears, VR", ["glyph:mic", "glyph:ear", "glyph:xr"].every((k) => !!row(k)));
-{ // the mic row follows the HUD glyph as it changes (mictoggle.js announces 'mic:indicator'), not at the 2 s sweep
+{ // the mic row follows the HUD glyph as it changes (mic-toggle.js announces 'mic:indicator'), not at the 2 s sweep
   const { __setMicIndicator } = await import("../stubs/dock-stub.mjs") as any;
   const drawnKey = () => row("glyph:mic")!.querySelector("svg")?.getAttribute("data-key");
   __setMicIndicator("hot"); bus.emit("mic:indicator", "hot");
@@ -305,7 +305,7 @@ check("the wrench has a row while gated open", !!row("edit"));
   check("…and the rail's search entry is untouched by it", btn("search")!.hidden === false);
   pin("lantern")!.click();
   check("clicking again pins it back", L.pillPinned() && pin("lantern")!.classList.contains("on"));
-  // every way in that also closes it is a TOGGLE to the lantern's blur (commandbar.js): a held click on one of these used to
+  // every way in that also closes it is a TOGGLE to the lantern's blur (command-bar.js): a held click on one of these used to
   // close the lantern on blur and reopen it on release (measured in the browser, 10-01)
   check("the rail's search entry and the menu's lantern and search rows are lantern toggles",
     ["search"].every((id) => btn(id)!.hasAttribute("data-lantern-toggle")) && row("lantern")!.hasAttribute("data-lantern-toggle") && row("search")!.hasAttribute("data-lantern-toggle"));
@@ -356,7 +356,7 @@ check("the wrench has a row while gated open", !!row("edit"));
   const wasGate = editGate;
   // OBSERVE WHAT THE PRODUCT OBSERVES: the rail, not storage (storage lags `pins`,
   // which hydrates from DEFAULT_PINS while the key is absent). paintDock hides an
-  // action button iff `!active && !pins.has(id)` (ui-dock.js), so with the gate
+  // action button iff `!active && !pins.has(id)` (dock.js), so with the gate
   // open and the mode off, visible == pinned.
   const isPinned = () => { editGate = true; bus.emit("frames"); return btn("edit")!.hidden === false; };
   // Re-QUERY the pin button every time: emenuKey() omits a gated-closed action
@@ -439,7 +439,7 @@ check("the wrench has a row while gated open", !!row("edit"));
     pin(id)!.click();   // back where it started
   }
 }
-{ // RESET LAYOUT puts the lantern's resting line back too (it moves in HUD layout mode, commandbar.js)
+{ // RESET LAYOUT puts the lantern's resting line back too (it moves in HUD layout mode, command-bar.js)
   localStorage.setItem("ew-lantern-pos", JSON.stringify({ x: 0.2, b: 300 }));
   const reset = [...sub().querySelectorAll(".mrow")].find((r) => /reset layout/.test(r.textContent!)) as HTMLButtonElement;
   reset.click();
@@ -747,13 +747,13 @@ console.log("DOCK — #481 Escape closers: closing one is never also a cancel");
 // ============================================================ the wrench's auto-pin across a RELOAD (from dock-boot-test)
 // the session above cannot see a boot: the edit gate's first rights report is where you START, not a grant/revoke edge
 {
-bus.emit("your-rights");   // settle the session's ui-dock.js instance on its current gate, so its own edge never writes the shared pins key below
+bus.emit("your-rights");   // settle the session's dock.js instance on its current gate, so its own edge never writes the shared pins key below
 const saved = () => JSON.parse(localStorage.getItem("ew-dock-pins") ?? "null");
 const CHROME = `<button id="hud" class="emark">∃</button><div id="dock" class="panel"></div><div id="emenu" class="panel" hidden></div>
   <div id="loading" class="panel"></div><div id="toasts"></div><div id="hintbar" class="panel"></div><div id="touch"></div>
   <div id="door" class="scrim"><div class="sheet panel"></div></div><div id="help" class="scrim"><div class="sheet panel"></div></div>`;
 
-// one "page load": a fresh ui-dock.js instance (the query string makes Bun evaluate it again) over the same localStorage
+// one "page load": a fresh dock.js instance (the query string makes Bun evaluate it again) over the same localStorage
 let boots = 0;
 async function boot(gate: { open: boolean }) {
   document.body.innerHTML = CHROME;

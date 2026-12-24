@@ -81,7 +81,7 @@ try {
   check('the sky does not own the water sheet', !owned.includes(sheet), owned.map((o) => o.name || o.type));
   check('…nor its underside', !owned.includes(under));
 
-  // a dive: watervolumes.js calls this every frame while the camera is below a surface
+  // a dive: water-volumes.js calls this every frame while the camera is below a surface
   under.visible = true;   // showUnderside, eye under the level
   sky.hideSkyForWater(true);
   check('under water, the sheet is still drawn', sheet.visible === true);

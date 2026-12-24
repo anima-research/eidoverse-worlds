@@ -190,7 +190,7 @@ export function diffReach(prevBag, bag, selfId) {
 }
 
 /** Classify an active incoming reach from either a live IK solve (`solved: { ok?, gap?, bound?, reached?, why? }`)
- *  or the reacher's wire attestation (`entry.reached`). Shared by browser UI (`reachnet.js`) and `body_state` so
+ *  or the reacher's wire attestation (`entry.reached`). Shared by browser UI (`reach-net.js`) and `body_state` so
  *  both doors agree on `contact` vs `out_of_range` vs `tracking`. */
 export function classifyIncomingReach(solved, entry, whyUnsolved = undefined) {
   if (solved && solved.ok !== false && Number.isFinite(solved.gap)) {

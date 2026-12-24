@@ -1,4 +1,4 @@
-// skypanel-state-test substitutes this for every module skypanel.js imports except rows.js, statelines.js and
+// skypanel-state-test substitutes this for every module sky-panel.js imports except rows.js, override-status.js and
 // shared/forecast.js (pure, used for real). `S` is the sky the test drives.
 const handlers = new Map();
 export const bus = {

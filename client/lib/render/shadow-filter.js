@@ -28,7 +28,7 @@ export function taps5(uv, k) {
   return out;
 }
 
-/** The sun's atlas: Castaño's 5×5 over shadow.mapSize. The lamps run the same taps in lampshadows.js. */
+/** The sun's atlas: Castaño's 5×5 over shadow.mapSize. The lamps run the same taps in lamp-shadows.js. */
 export const pcf5 = Fn(({ depthTexture, shadowCoord, shadow, depthLayer }) => {
   const size = reference('mapSize', 'vec2', shadow).setGroup(renderGroup);
   let sum = float(0);

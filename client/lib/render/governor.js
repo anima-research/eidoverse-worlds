@@ -144,7 +144,7 @@ const LEVERS = [
   },
   {
     name: 'pixels',
-    // in a headset the ratio scales each EYE'S VIEWPORT, not the resolution (xrpixelratio.js): not a lever there
+    // in a headset the ratio scales each EYE'S VIEWPORT, not the resolution (xr-pixel-ratio.js): not a lever there
     shed() {
       if (renderer.xr?.isPresenting) return false;
       if (pixelRatio <= 0.7) return false;

@@ -41,7 +41,7 @@ const now = () => pinned(Date.now()) + 500;   // the authority's clock (scratchw
 const ROOT = join(import.meta.dir, '..', '..');
 const PRESETS = JSON.parse(readFileSync(join(ROOT, 'defs/sky/_presets.json'), 'utf8'));
 const PAL = JSON.parse(readFileSync(join(ROOT, 'defs/ground/_palette.json'), 'utf8'));
-// one world change, as worldentity.js spells it, sent to the door
+// one world change, as world-entity.js spells it, sent to the door
 const terrainReq = (v: any) => ['set', { id: WORLD_ID, component: 'terrain', value: v }] as const;
 const grassReq = (v: any) => (v == null ? ['delete', { id: WORLD_ID, component: 'grass' }] : ['set', { id: WORLD_ID, component: 'grass', value: v }]) as const;
 

@@ -913,7 +913,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       const pid = SB.isolationStats().next; if (!pid) return { pid: null };
       process.kill(pid, "SIGSTOP"); Bun.sleepSync(100);
       const { r, ms, act } = timedUse(s, "vic", { id: "box", action: "go" });
-      const fails = s.w().presence.scripts?.["box|calm"]?.fails ?? 0;   // before `next`: a run that succeeds resets it (scriptrun.js)
+      const fails = s.w().presence.scripts?.["box|calm"]?.fails ?? 0;   // before `next`: a run that succeeds resets it (script-run.js)
       const next = s.call("vic", "use", { id: "box", action: "go" }, 2000);
       return { r: st(s, r), why: r.script?.why, act, ms: Math.round(ms), fails, next: st(s, next) }; },
     good: (o) => o.r === "unavailable unavailable" && /too busy/.test(o.why) && o.act === null && o.ms < BACK_MS && o.fails === 0 && o.next === "ran" },   // act null: a starved run isn't billed to its sponsor (Carbon 12-16)
@@ -926,7 +926,7 @@ console.log(JSON.stringify(r.ops?.[0]?.value ?? r)); process.exit(0);\n`);   // 
       const pid = SB.isolationStats().next; if (!pid) return { pid: null };
       process.kill(pid, "SIGSTOP"); Bun.sleepSync(100);
       const { r, ms, act } = timedUse(s, "vic", { id: "box", action: "go" });
-      const fails = s.w().presence.scripts?.["box|calm"]?.fails ?? 0;   // before `next`: a run that succeeds resets it (scriptrun.js)
+      const fails = s.w().presence.scripts?.["box|calm"]?.fails ?? 0;   // before `next`: a run that succeeds resets it (script-run.js)
       const next = s.call("vic", "use", { id: "box", action: "go" }, 2000);
       s.call("bob", "create", { id: "spin", model: "crate", place: { at: [2, 0] } });
       install(s, "bob", "spin", "loop", onUse(`const n = 8e4; const t = "a".repeat(2 * n); t.indexOf("a".repeat(n) + "b");`), { scope: { ids: "self", comps: ["t/n"] }, on: ["use"] });

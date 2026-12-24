@@ -2,7 +2,7 @@
 //
 //   bun test/client/xr-panels-test.ts
 //
-// renderCanvas paints fields to a 2D canvas and returns HIT REGIONS; xrpanels.js
+// renderCanvas paints fields to a 2D canvas and returns HIT REGIONS; xr-panels.js
 // turns a laser UV-hit into a region and dispatches the SAME edit() the
 // desktop calls. No browser here: the 2D context is a recorder (fillText /
 // fillRect / strokeRect are no-ops that count), because what this binds is

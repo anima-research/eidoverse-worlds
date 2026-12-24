@@ -5,7 +5,7 @@
 // What this binds, all headless (a recording 2D context; three's non-GPU build via the core stub):
 //   A. one set of tokens, kept twice: the `--e-*` block in client/index.html equals client/lib/edit/theme.js,
 //      key for key — change one without the other and this goes red.
-//   B. The VR painter (edit/fieldpanels.js renderCanvas, theme 'edit' → edit/paint.js) keeps the VR floor:
+//   B. The VR painter (edit/field-panels.js renderCanvas, theme 'edit' → edit/paint.js) keeps the VR floor:
 //      every hit target >= 34 canvas px tall; no line < 2 px (stroke width after the transform, and
 //      no hairline fillRect); every glyph >= 17 px; no MAPPED pictograph (theme.js PICTO_ICON) handed to fillText
 //      (an unmapped one in a user's label still is, and can paint nothing without the font).
@@ -28,7 +28,7 @@ plugin({
     stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: here("../stubs/core-stub.mjs") }));
     stubResolve(b, /^(\.\.?\/)+base\.js$/, () => ({ path: here("../stubs/core-stub.mjs") }));
     stubResolve(b, /^(\.\.?\/)+(xr\/)?dom-quad\.js$/, () => ({ path: here("../stubs/xr-panels-dom-quad-stub.mjs") }));
-    // main's makePanel swaps the quad's material through quadcolour.js (a MeshBasicNodeMaterial: three's WebGPU
+    // main's makePanel swaps the quad's material through quad-colour.js (a MeshBasicNodeMaterial: three's WebGPU
     // build only, absent from the headless three.module.js). D asks about the texture, which the swap keeps as
     // its map — so the swap is an identity here; its own colour is test/client/xr-quad-colour-probe.mjs's to measure.
     stubResolve(b, /^(\.\.?\/)+(xr\/)?quad-colour\.js$/, () => ({ path: "quadcolour", namespace: "edittheme-stub" }));
@@ -182,7 +182,7 @@ console.log("\nD. the quad's texture is sRGB (xrpanels.makePanel, the real modul
   const tex = got[0]?.material?.map;
   check("a CanvasTexture exists on the quad", !!tex?.isTexture, String(got.length));
   check("its colorSpace is SRGBColorSpace (unmarked, #1e1e21 rendered rgb(97,97,103))", tex?.colorSpace === THREE.SRGBColorSpace, String(tex?.colorSpace));
-  // main paints a canvas quad when it is first SHOWN (xrpanels.js showPanel; a hidden quad is only marked stale)
+  // main paints a canvas quad when it is first SHOWN (xr-panels.js showPanel; a hidden quad is only marked stale)
   check("a hidden quad is not painted yet", xr.xrPanelsDebug().regions.find((r: any) => r.id === "insp-t")?.n === 0);
   xr.showXRPanel("insp-t", true);
   const reg = xr.xrPanelsDebug().regions.find((r: any) => r.id === "insp-t");

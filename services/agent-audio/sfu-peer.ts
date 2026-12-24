@@ -257,7 +257,7 @@ export class SfuPeer {
     }
   }
 
-  /** True only when both ICE and DTLS have reached connected state (matches client voicesfu.js). */
+  /** True only when both ICE and DTLS have reached connected state (matches client voice-sfu.js). */
   isConnected(): boolean {
     return !!this.pc && this.connState === "connected";
   }

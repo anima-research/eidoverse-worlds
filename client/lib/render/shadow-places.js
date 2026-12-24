@@ -1,4 +1,4 @@
-// shadowplaces — which shadowed lamps have a map, and which map (no imports: a test runs it alone). lampshadows.js draws the maps.
+// shadowplaces — which shadowed lamps have a map, and which map (no imports: a test runs it alone). lamp-shadows.js draws the maps.
 //
 // A place is a square of the lamps' one depth texture. The `near` places are a whole layer each. When more lamps ask than there are
 // near places, one more layer is cut into FAR_PLACES smaller squares, and the lamps further off have those: a quarter of the
@@ -30,7 +30,7 @@ export function makePlaces({ near, far }) {
 }
 
 const free = (places, near) => places.find((p) => p.near === near && p.lamp === null) ?? null;
-const take = (s, p) => { p.lamp = s; p.drawn = p.cache = null; s.next = p; };   // cache: what its map showed (shadowcache.js)
+const take = (s, p) => { p.lamp = s; p.drawn = p.cache = null; s.next = p; };   // cache: what its map showed (shadow-cache.js)
 /** Give up what a lamp holds. */
 export function letGo(s) { for (const p of [s.place, s.next]) if (p?.lamp === s) { p.lamp = null; p.drawn = null; } s.place = s.next = null; }
 /** The map a lamp was waiting for is drawn: it reads that one from now on. */
@@ -38,7 +38,7 @@ export function arrive(s) { const old = s.place; s.place = s.next; s.next = null
 
 /** Seat the lamps that ask. Each: {s: {place, next, leaving}, tier, gap, key}: `gap` the metres from the viewer to where its light ends
  *  (below 0: they stand in it), `tier` 0 first. `s.next` is a place to draw, `s.place` the one it reads; `s.leaving` is set on a
- *  lamp there is no room for, whose place is its own until its light has faded (lightrig.js). */
+ *  lamp there is no room for, whose place is its own until its light has faded (light-rig.js). */
 export function seatLamps(asking, places) {
   const by = (bonus) => (a, b) => a.tier - b.tier || (a.gap - bonus(a)) - (b.gap - bonus(b)) || (a.key < b.key ? -1 : 1);
   const ranked = [...asking].sort(by((x) => (x.s.place || x.s.next ? STAY_M : 0))), room = places.length - (places.at(-1)?.near === false ? 1 : 0), kept = ranked.slice(0, room);

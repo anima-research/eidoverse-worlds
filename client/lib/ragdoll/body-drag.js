@@ -203,7 +203,7 @@ canvas.addEventListener('wheel', (e) => {
 let draggedBy = null;
 let lastSampleAt = 0;
 
-/** True while someone else's sim owns this body — localbody.js consults it. */
+/** True while someone else's sim owns this body — local-body.js consults it. */
 export function beingDragged() { return draggedBy != null; }
 
 /** Break free (movement key, getUp): tell the dragger and take myself back. */

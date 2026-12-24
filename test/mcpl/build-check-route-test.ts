@@ -36,7 +36,7 @@ try {
   check("GET /check serves the report: no problems, two floors, a room on each, a door and a stair",
     r.ok === true && r.levels.length === 2 && r.suggested.rooms.length === 2 && r.suggested.doors.length >= 1 && r.suggested.stairs.length === 1,
     JSON.stringify({ ok: r.ok, warnings: r.warnings, levels: r.levels, rooms: r.suggested?.rooms?.length }));
-  // a run writes its report (buildcheck-queue.ts atomicWrite, a new inode): an answer from the cache leaves the file as it was
+  // a run writes its report (build-check-queue.ts atomicWrite, a new inode): an answer from the cache leaves the file as it was
   const stored = () => { const dir = join(OPT, "checks"); for (const n of readdirSync(dir)) { if (!n.endsWith(".json")) continue;
     const f = join(dir, n), d = JSON.parse(readFileSync(f, "utf8")), st = statSync(f);
     if (d.scale === 1 && String(d.file).split(/[\\/]/).pop() === up.path.split("/").pop()) return `${st.ino}|${st.mtimeMs}`; } return null; };

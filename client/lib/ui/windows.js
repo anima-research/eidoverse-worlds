@@ -22,13 +22,13 @@ const _resizables = [];
 const _BAND = 4, _REACH = 6;
 const _CORNER = 15;
 /** A frame element's resize floors, {minW, minH}, or null when it is not resizable or the layout is locked — VR's
- *  panel resize (domquad.js) asks here, so a headset resizes exactly the frames the mouse can. */
+ *  panel resize (dom-quad.js) asks here, so a headset resizes exactly the frames the mouse can. */
 export function frameResizeInfo(root) {
   if (locked) return null;
   const f = _resizables.find((r) => r.root === root);
   return f ? { minW: f.minW, minH: f.minH } : null;
 }
-/** Would the edge-resize hit-tester claim this point? (for ui-menu.js's
+/** Would the edge-resize hit-tester claim this point? (for main-menu.js's
  *  arrange-exit guard — the grab band extends _REACH px OUTSIDE frames) */
 export function resizeZoneAt(x, y) {
   const fake = { clientX: x, clientY: y };

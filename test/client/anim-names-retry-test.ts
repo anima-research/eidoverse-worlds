@@ -2,7 +2,7 @@
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/anim-names-retry-test.ts
 //
-// animnames.js hydrates the bar's gestures from /defs at load and, before, again only on a hot-reload push: one failed
+// anim-names.js hydrates the bar's gestures from /defs at load and, before, again only on a hot-reload push: one failed
 // fetch left no gestures for the session. It tries again, backing off from 2 s. Here the first fetch fails and the
 // second answers; after the first back-off the bar is filled.
 import { mock } from "bun:test";

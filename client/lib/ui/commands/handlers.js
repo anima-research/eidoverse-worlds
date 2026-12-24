@@ -471,7 +471,7 @@ const UNSTUCK_SAID = {
 };
 const BACK = '/respawn takes you back to the world\'s arrival place.';
 const seatedWords = (cmd) => `You're on a seat. Get off first (${keyLabel('leave')}), then use /${cmd}.`;
-const seated = () => avatarMounts.has(CONFIG.name);   // mounted at all, as localbody.js and the agent's myOccupancy read it
+const seated = () => avatarMounts.has(CONFIG.name);   // mounted at all, as local-body.js and the agent's myOccupancy read it
 const fixSaid = (fix) => (fix && !/teleport/.test(fix) ? ` (${fix})` : '');   // a refused walk's fix may offer a teleport: the reply names /respawn instead
 const refusedWords = (r) => (r.refused?.didntLand ? `You stay where you are. The world didn't answer in time, and it still has you at ${r.refused.at.map((n) => n.toFixed(1)).join(', ')}, so the move didn't land.`
   : r.refused?.mayHaveLanded ? `You stay where you are for now. The world hasn't answered yet, so the move may still land (${r.refused.reason}).`

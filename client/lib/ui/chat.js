@@ -103,7 +103,7 @@ let localGen = 0;
 let localHydratePromise = Promise.resolve();
 let localWritePromise = Promise.resolve();
 
-/** Test seam for injecting an in-memory chat log store (chatlog-store.js createMemoryChatLogStore). */
+/** Test seam for injecting an in-memory chat log store (chat-log-store.js createMemoryChatLogStore). */
 export function setLocalChatStore(store) {
   localStore = store ?? chatLogStore;
   localScope = null;

@@ -1,7 +1,7 @@
 // bodyscale — "this body" (Profile › Avatar, R 2026-09-30): a chosen SIZE and a NAMEPLATE LIFT per body, networked.
-// Drives the real functions: shared/presence-wire.js (the wire), shared/body-scale.js (the maths), plateanchor.js's
+// Drives the real functions: shared/presence-wire.js (the wire), shared/body-scale.js (the maths), plate-anchor.js's
 // lift, avatar.js's setUserScale/setPuppetScale/setPlateY and nameplate.js's _placePlate on a real THREE rig,
-// remotes.js applyRemoteBody, and the server's own pose fence (posecheck.ts sanePose) — in-range fields pass the relay
+// remotes.js applyRemoteBody, and the server's own pose fence (pose-check.ts sanePose) — in-range fields pass the relay
 // untouched, the rest are clamped.
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/body-scale-test.ts
@@ -27,7 +27,7 @@ plugin({
     stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
     stubResolve(b, /^(\.\.?\/)+assets\.js$/, () => ({ path: here('../stubs/assets-stub.mjs') }));
     stubResolve(b, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
-    stubResolve(b, /^(\.\.?\/)+world\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));   // occupybody.js imports seatSocket from world.js since sockets (10-14); world.js wants a DOM this unit test never had
+    stubResolve(b, /^(\.\.?\/)+world\.js$/, () => ({ path: here('../stubs/recovery-empty-stub.mjs') }));   // occupy-body.js imports seatSocket from world.js since sockets (10-14); world.js wants a DOM this unit test never had
   },
 });
 
@@ -236,7 +236,7 @@ console.log('avatar.js:');
     check('...on clearances the clamps did not decide (the comparison has a subject)', inside(at15) && inside(atLift), `${at15} ${atLift}`);
     check('...which the size actually moved (the comparison has a subject)', !near(atScale[0], atScale[4], 1e-3), J(atScale));
   }
-  // A held reach's limb lengths are measured in the ROOT frame (reachbone.js measureChain), where vrm.scene's size
+  // A held reach's limb lengths are measured in the ROOT frame (reach-bone.js measureChain), where vrm.scene's size
   // shows: a live resize — the size slider, or the VR fit changing on entering VR — must re-measure them, or the
   // solver keeps bending the old arm (and disagrees with the text tier, whose stand-in re-measures: physics.ts).
   {

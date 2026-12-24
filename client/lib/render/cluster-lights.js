@@ -1,6 +1,6 @@
 // clusterlights — the lamps past the light rig's pool, lit where they reach (clustered forward lighting; the grid's
-// arithmetic is render/clusterbin.js), and every lamp that throws shadows (lampshadows.js), wherever it stands. The rig
-// (lightrig.js) gives its pool to the shadowless lamps that matter most to the view; the rest are written here, a point
+// arithmetic is render/cluster-bin.js), and every lamp that throws shadows (lamp-shadows.js), wherever it stands. The rig
+// (light-rig.js) gives its pool to the shadowless lamps that matter most to the view; the rest are written here, a point
 // light or a spot, with three's own falloff and cone, so a lamp looks the same whichever path lights it
 // (render-clusters-check CL1). A shadow is read only where its lamp reaches: a pool light's was read by every lit pixel.
 //
@@ -19,8 +19,8 @@ import { loopOval } from './oval-spot.js';
 
 // One float texture, 256 wide, holds both (one sampler: a lit material on a 16-unit device has none to spare, render-clusters-check SA1).
 // Rows 0..4, a column per lamp: [x y z range] [r g b decay] [toward-light axis, cos(cone)] [cos(inner cone), its cookie's layer + 1, cos and sin of its turn (cookies.js)]
-// [its oval's shares x, y (ovalspot.js)]. Rows 5..9: its shadow (lampshadows.js write). From row 10 the
-// grid, its texels in order (clusterbin.js).
+// [its oval's shares x, y (oval-spot.js)]. Rows 5..9: its shadow (lamp-shadows.js write). From row 10 the
+// grid, its texels in order (cluster-bin.js).
 const TEX_W = 256, SHADOW_ROW = 5, LIGHT_ROWS = 10, GRID_AT = TEX_W * LIGHT_ROWS * 4;
 
 export function makeClusterLights(THREE, TSL, mainScene, { features = null, shadows = null, g = GRID } = {}) {
@@ -100,7 +100,7 @@ export function makeClusterLights(THREE, TSL, mainScene, { features = null, shad
     }
   }
   const node = new ClusterLightsNode(features);
-  // a twin of the world's scene (twin-warm.js: programs made ahead of a change) is lit as the world is, by a node of its own:
+  // a twin of the world's scene (shader-prewarm.js: programs made ahead of a change) is lit as the world is, by a node of its own:
   // three names a program by its lights, not by which lights node they are in, so the world would be given the twin's
   const twins = new WeakMap();
   class ClusterLighting extends Base { getNode(scene) { if (scene === mainScene) return node; if (!scene.userData?.worldTwin) return super.getNode(scene);
@@ -122,7 +122,7 @@ export function makeClusterLights(THREE, TSL, mainScene, { features = null, shad
         else { put(c, 0); put(c + 1, 1); put(c + 2, 0); put(c + 3, -2); put(d, -1.5); }   // every direction is inside this cone
       }
     },
-    /** The lamps' shadows, once this frame's maps are drawn: each lamp's `sh` ({place: {drawn}, shade}) and `size`, as lightrig.js keeps them. */
+    /** The lamps' shadows, once this frame's maps are drawn: each lamp's `sh` ({place: {drawn}, shade}) and `size`, as light-rig.js keeps them. */
     writeShadows() { shadowed.forEach((L, i) => shadows?.write((row, ch, v) => put(((SHADOW_ROW + row) * TEX_W + i) * 4 + ch, v), L.sh?.place?.drawn, L.sh?.shade, L.size ?? 0)); },
     /** What the last draw built: lamps written, grid builds so far, (lamp, cell) entries a full cell turned away, the build's ms. */
     state: () => ({ lamps: S.n, builds: S.builds, dropped: S.dropped, ms: +S.ms.toFixed(3), grid: [g.nx, g.ny, g.nz], per: g.per }),

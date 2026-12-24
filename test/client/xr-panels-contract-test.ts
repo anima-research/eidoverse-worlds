@@ -17,7 +17,7 @@ plugin({
   setup(b) {
     stubResolve(b, /^(\.\.?\/)+core\.js$/, () => ({ path: here("../stubs/core-stub.mjs") }));
     stubResolve(b, /^(\.\.?\/)+base\.js$/, () => ({ path: here("../stubs/core-stub.mjs") }));
-    // edit/fieldpanels.js stays REAL — renderCanvas/hitRegion are the schema this seam speaks
+    // edit/field-panels.js stays REAL — renderCanvas/hitRegion are the schema this seam speaks
     stubResolve(b, /^(\.\.?\/)+(xr\/)?dom-quad\.js$/, () => ({ path: here("../stubs/xr-panels-dom-quad-stub.mjs") }));
     // quadcolour's node material is the WebGPU build's only: an identity here, as test/client/edit-theme-test.ts has it
     stubResolve(b, /^(\.\.?\/)+(xr\/)?quad-colour\.js$/, () => ({ path: "quadcolour", namespace: "xrpanels-stub" }));

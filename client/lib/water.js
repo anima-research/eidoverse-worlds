@@ -20,7 +20,7 @@ export const waveTime = () => waveClock(clock());
 
 /** The world's water level, or null when it has none. */
 export const waterLevel = () => current?.level ?? null;
-/** The level water's look and extent, for the underwater optics (watervolumes.js), or null. */
+/** The level water's look and extent, for the underwater optics (water-volumes.js), or null. */
 export const levelWaterInfo = () => current ? { level: current.level, color: current.color, size: current.size } : null;
 /** Where the water's surface stands at (x, z) this instant — the level plus the same wave swimmers and floating
  *  bodies ride (shared/waves.js) — or null where there is no water (dry ground, no level). */
@@ -189,7 +189,7 @@ function dressUnderside(c) {
   }, { p: P_AMBIENT });
 }
 
-/** Show the sheet's underside while the eye is within a metre of the level or below it (watervolumes.js, every frame). */
+/** Show the sheet's underside while the eye is within a metre of the level or below it (water-volumes.js, every frame). */
 export function showUnderside(eyeY) {
   if (!current?.under) return;
   if (current.underOf !== current.mesh.material.version) dressUnderside(current);

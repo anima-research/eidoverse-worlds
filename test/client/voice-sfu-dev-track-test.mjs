@@ -6,8 +6,8 @@
 //
 // Stubbed: the browser boundary (RTCPeerConnection, and a WebAudio context whose MediaStreamDestination yields a track
 // of its own, or none while `noGate` is set), voiceSource() as a deferred acquisition the test resolves by hand, the
-// synth provider, and net.js, ui/chat.js and audiounlock.js as no-ops. voicesfu.js, micstate.js, micgate.js and
-// voiceconsent.js are the shipped modules.
+// synth provider, and net.js, ui/chat.js and audio-unlock.js as no-ops. voice-sfu.js, mic-state.js, mic-gate.js and
+// voice-consent.js are the shipped modules.
 //
 // Run: bun test/client/voice-sfu-dev-track-test.mjs
 import { fileURLToPath } from "node:url";

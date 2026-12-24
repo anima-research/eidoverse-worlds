@@ -48,7 +48,7 @@ plugin({
     stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: CORE }));
     stubResolve(build, /^(\.\.?\/)+world\.js$/, () => ({ path: PARTS }));
     stubResolve(build, /^(\.\.?\/)+colliders\.js$/, () => ({ path: COLLIDERS }));
-    // motion.js reads one clock from remotes.js; lookats.js walks remotes and reads bus/CONFIG/identityOf
+    // motion.js reads one clock from remotes.js; look-ats.js walks remotes and reads bus/CONFIG/identityOf
     stubModule(build, /^(\.\.?\/)+(?:client\/lib\/)?(player\/)?remotes\.js$/, "export const serverNow = () => Date.now(), remotes = new Map();");
     stubModule(build, /^(\.\.?\/)+base\.js$/, "export const bus = { on() {}, emit() {} }, CONFIG = { name: 'me' };");
     stubModule(build, /^(\.\.?\/)+net\.js$/, "export const identityOf = () => null;");
@@ -254,7 +254,7 @@ console.log('\n━━ nested animated parts (carousel: spinning wheel -> bobbing
   check('liveDirToHostRestYaw un-rides host yaw + nested spinning ancestor back to rest yaw (0.6 rad)',
     Math.abs(restYaw - 0.6) < 1e-5, `restYaw=${restYaw}`);
 
-  // Real occupybody.js:thingPoint maps host-rest target onto unanimated leaf bridle under spinning+bobbing ancestors
+  // Real occupy-body.js:thingPoint maps host-rest target onto unanimated leaf bridle under spinning+bobbing ancestors
   const outPos = new THREE.Vector3(), outQ = new THREE.Quaternion();
   thingPoint('carousel', bridleRestInHost.toArray(), 'bridle', outPos, bridleRestQInHost, outQ);
   const wantQ = bridle.getWorldQuaternion(new THREE.Quaternion());

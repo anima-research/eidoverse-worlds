@@ -760,7 +760,7 @@ bus.on('key', (e) => {
   KEYS.find((k) => commandIs(e, k.id))?.run();
 });
 
-/** The hint bar's line about my hands (localbody.js updateSeatHint): what I hold and how to let go, else what's in reach
+/** The hint bar's line about my hands (local-body.js updateSeatHint): what I hold and how to let go, else what's in reach
  *  to pick up. Null in a headset, in edit mode,
  *  outside a world. */
 export function handsHint() {
