@@ -148,7 +148,9 @@ its neighbours' texels stays until the next bake (the stale rule above). A mesh 
 168 s, of which about 120 s is 2.1 million texels on the page's one thread, a few milliseconds at a time (the page stays live).
 
 - **`energy`** multiplies everything the bake holds, a static lamp's own light included, and **the day** dims it as it dims
-  bounce light: a static lamp with `daytime: full` is dimmed by day all the same where it is baked.
+  bounce light. One brightness goes over the whole bake, so a bake whose every lamp has `daytime: full` says so in its file and is
+  not dimmed at all. In a room with both kinds it follows the day, and a static lamp that burns by day is baked as a dynamic one:
+  drawn live, so it is lit at noon, with only its bounce dimmed. A change of `daytime` puts the bake out of date.
 
 ## What a visitor sees
 
