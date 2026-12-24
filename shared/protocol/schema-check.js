@@ -70,7 +70,7 @@ const DROPPED_FIX = {
   "sky.exposure": "set {id: '@world', component: 'environment', value: {tonemapExposure}, merge: true} (the same × before the tone curve)",
   "sky.fog": "set {id: '@world', component: 'environment', value: {fogDensity}, merge: true}: a density per metre, 0.018 × the old number",
 };
-const DROPPED_DYM = { "motion.amplitude": ["amp"], "physics.material": ["surface"], "light.day": ["daytime"], "sky.weatherSeconds": ["transition"], "sky.clock": ["tz"], "sky.gradient": ["color"], "terrain.water": ["water"], "sky.exposure": ["environment"], "sky.fog": ["environment"] };
+const DROPPED_DYM = { "motion.amplitude": ["amp"], "physics.material": ["surface"], "light.day": ["daytime"], "light.projector": ["cookie"], "sky.weatherSeconds": ["transition"], "sky.clock": ["tz"], "sky.gradient": ["color"], "terrain.water": ["water"], "sky.exposure": ["environment"], "sky.fog": ["environment"] };
 
 export function unknownKeys(at, v, allowed, what) {
   for (const k of Object.keys(v)) if (!allowed.includes(k)) { const dym = guessKey(k, allowed);
@@ -87,7 +87,7 @@ export function mediaValueCheck(comp, v, at, obj) {
   if ((comp === "picture" || comp === "sound") && obj && v.src !== undefined) { const t = mediaTier(v.src, comp === "picture" ? "image" : "audio");
     if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }
   if ((comp === "material" || comp === "decal") && obj && v.texture !== undefined) { const t = mediaTier(v.texture, "image"); if (t.tier === "bad") refuse("shape", `${at}.texture: ${t.why}`, t.fix); }
-  if (comp === "light" && obj && v.projector !== undefined) { const t = mediaTier(v.projector, "image"); if (t.tier === "bad") refuse("shape", `${at}.projector: ${t.why}`, t.fix); }
+  if (comp === "light" && obj && v.cookie !== undefined) { const t = mediaTier(v.cookie, "image"); if (t.tier === "bad") refuse("shape", `${at}.cookie: ${t.why}`, t.fix); }
   if (comp === "video" && obj && v.source !== undefined) { const bad = sourceIdProblem(v.source);
     if (bad) refuse("shape", `${at}.source: ${bad}`, "schema {component: 'video'}"); }
   if ((comp === "sound" || comp === "video") && obj && isNum(v.near) && isNum(v.radius) && v.near > v.radius) refuse("bounds", `${at}.near (${v.near}) is past radius (${v.radius})`, "near is where it's at full volume; radius is where it goes silent");

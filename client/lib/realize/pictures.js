@@ -183,7 +183,7 @@ async function uploadThenSet(id, key) {
     const path = await uploadPicture(file);
     const r = commitEdit(id, key, path);
     if (r.errors?.length) flashHint(`🖼 ${r.errors.join(' · ')}`, 6000);
-    else flashHint(key === 'light.projector' ? `🖼 the light shines through ${path.split('/').pop()}` : `🖼 hung ${path.split('/').pop()}`, 3000);
+    else flashHint(key === 'light.cookie' ? `🖼 the light shines through ${path.split('/').pop()}` : `🖼 hung ${path.split('/').pop()}`, 3000);
   } catch (err) { toast(`picture upload failed — ${err.message}`, 'warn', 8000); }
 }
 registerHandler('picture', (id, _obj, k) => {
@@ -192,7 +192,7 @@ registerHandler('picture', (id, _obj, k) => {
 });
 registerHandler('light', (id, _obj, k) => {
   if (k !== 'upload') return false;
-  uploadThenSet(id, 'light.projector'); return true;
+  uploadThenSet(id, 'light.cookie'); return true;
 });
 registerHandler('decal', (id, _obj, k) => {
   if (k !== 'upload') return false;
