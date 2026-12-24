@@ -88,7 +88,7 @@ let geomLanded = false;
 let _phGeo = null;
 let _phMat = null;
 
-function makePlaceholder(id, ent, g) {
+function makePlaceholder(id, ent, g, { visible = entDist(ent) > residencyRadius(ent) } = {}) {
   _phGeo ??= new THREE.BoxGeometry(1, 1, 1);
   _phMat ??= new THREE.MeshBasicNodeMaterial({ color: 0x8a9099, transparent: true, opacity: 0.22, depthWrite: false });
   const grp = new THREE.Group();
@@ -96,7 +96,7 @@ function makePlaceholder(id, ent, g) {
   mesh.scale.set(Math.max(g.bbox.size?.[0] ?? 0.5, 0.05), Math.max(g.bbox.size?.[1] ?? 0.5, 0.05), Math.max(g.bbox.size?.[2] ?? 0.5, 0.05));
   mesh.position.set(...(g.bbox.center ?? [0, 0, 0]));
   mesh.castShadow = mesh.receiveShadow = false;
-  mesh.visible = false;
+  mesh.visible = visible;
   mesh.userData.noWet = true;
   mesh.userData.noCloudShadow = true;
   grp.add(mesh);
@@ -760,7 +760,7 @@ function demote(id) {
   for (const k of socks) { const so = entities.get(k); scene.attach(so); delete so.userData.mountRel; }
   teardownRealized(id, obj, 'demote');
   (obj.parent ?? scene).remove(obj);
-  const grp = makePlaceholder(id, ent, libGeom.get(ent.model));
+  const grp = makePlaceholder(id, ent, libGeom.get(ent.model), { visible: true });
   entities.set(id, grp);
   scene.add(grp);
   syncParts(id);
@@ -790,6 +790,10 @@ export function residencySweep() {
       bus.emit('materialization', { id });
     }
     t.inRange = inRange;
+    if (isPlaceholder(obj)) {
+      const box = obj.children[0];
+      if (box) box.visible = !inRange;
+    }
     if (obj && !isPlaceholder(obj) && d > R + R_HYST) {
       if (canDemote(id, ent)) demote(id);
     } else if (obj && !isPlaceholder(obj) && !t.loading && obj.userData.lib) {

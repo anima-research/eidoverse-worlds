@@ -442,7 +442,14 @@ console.log('\n  same-tier keeps — shared libs, in-flight interleavings, the p
   spawnAt('pa', 400); await settle();   // far: a reservation with a sized stand-in, nothing loading
   const PA0 = watch(obj('pa'));
   const phMeshes: any[] = []; PA0?.traverse((m: any) => { if (m.isMesh) phMeshes.push(m); });
-  check('R9 setup: a far join stands an invisible placeholder in (no grey loading box drawn)', PA0?.userData.placeholder === true && untouched(PA0) && phMeshes.length > 0 && phMeshes.every((m) => m.visible === false), JSON.stringify({ ud: PA0?.userData, vis: phMeshes.map((m) => m.visible) }));
+  check('R9 setup: a far join stands a visible placeholder in (far stand-in stays visible)', PA0?.userData.placeholder === true && untouched(PA0) && phMeshes.length > 0 && phMeshes.every((m) => m.visible === true), JSON.stringify({ ud: PA0?.userData, vis: phMeshes.map((m) => m.visible) }));
+  // while a near model is still loading in range, its placeholder mesh stays hidden (no grey loading box)
+  stub.setHold(true);
+  spawnAt('near-load', 5);
+  const NL0 = obj('near-load');
+  const nlMeshes: any[] = []; NL0?.traverse((m: any) => { if (m.isMesh) nlMeshes.push(m); });
+  check('R9 setup (near loading): in-range loading placeholder hides its grey box', NL0?.userData.placeholder === true && nlMeshes.length > 0 && nlMeshes.every((m) => m.visible === false), JSON.stringify({ ud: NL0?.userData, vis: nlMeshes.map((m) => m.visible) }));
+  for (const x of stub.held.splice(0)) x.release(); stub.setHold(false); await settle();
   place('pa', 5); await beat(); drain();
   check('R9a promote: the model that lands discards the stand-in it replaces', obj('pa') !== PA0 && !obj('pa')?.userData.placeholder && discarded(PA0), JSON.stringify(disposals(PA0)));
   const PA1 = obj('pa'); place('pa', 400); await beat();
