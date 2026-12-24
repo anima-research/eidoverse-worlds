@@ -134,13 +134,6 @@ The card says where the bake stands: not baked, baking, baked, or out of date an
 seeing the old bounce light until somebody bakes again, as in Godot and Unity. If you resize the box, the old bake is not shown.
 An agent reads the same line with `inspect`, but only a person's browser can bake.
 
-### Reflections of what is on screen
-
-`ssrEnabled: true` makes polished surfaces (roughness under about 0.5) reflect the people and things on screen: feet on a waxed
-floor, a face in a chrome ball. A `reflection-probe` cannot, since nobody is in its picture. Use both: where the screen has no
-answer (off its edge, behind something) the probe's reflection stays, or the sky's. It is clean on floors and rougher on small round
-chrome. For a real mirror, hang a mirror (below).
-
 ### Colour adjustments
 
 `adjustmentEnabled: true` turns on three changes to the finished picture, in Godot's words and maths. Each is 1 for no change.
@@ -240,7 +233,7 @@ room on the graphics card from other materials, and works on every renderer.
 
 ## What other people see
 
-- Anyone can turn glow, corner shading, bounced light, screen reflections and auto exposure down or off for themselves, never up, and set
+- Anyone can turn glow, corner shading, bounced light and auto exposure down or off for themselves, never up, and set
   their own brightness.
 - Lower quality settings skip some of these. A headset plugged into a PC draws the glow and none of the others: it comes in
   after a few smooth seconds, and goes for that visit if the headset starts dropping frames. A standalone headset draws none.

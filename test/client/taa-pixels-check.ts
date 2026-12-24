@@ -596,7 +596,7 @@ try {
     return { kinds, late, sides };`);
   check("TW4 …and things with one material but programs of their own are each made ready: none is left for the frame of the change, and each is what a draw would have written", tw4.kinds >= 6 && tw4.late === 0 && tw4.sides.length >= 7 && tw4.sides.every(Boolean), JSON.stringify(tw4));
 
-  // TW5: with ambient occlusion on, the scene is drawn in a shading context of its own (post.js, ao.js sceneContext), which is part of a
+  // TW5: with ambient occlusion on, the scene is drawn in a shading context of its own (post.js, ao.js aoContext), which is part of a
   // program's name: made ahead without it, every lit thing was built again as the change came on
   const tw5 = await js(`const p = globalThis.__tp, T = p.THREE, { scene, camera } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/twin-warm.js'), { context } = await import('three/tsl');
     const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; scene.add(m); const r = p.renderer, shading = context(r.contextNode, { twTest: true });

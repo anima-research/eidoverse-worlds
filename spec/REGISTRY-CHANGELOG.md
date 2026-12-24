@@ -617,3 +617,6 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
 - 2026-12-23: light.angle: a spotlight scaled unevenly in X and Y shines an oval, this its wider side (Blender's way; R 12-23). No released world is known to hold one
   - light.angle: its meaning "a spot's cone half-angle, radians" → "a spot's cone half-angle, radians. A spot on a thing with no model or mesh of its own shines an oval when the thing's own scale is uneven in X and Y: this is then the wider side's, and the other narrows in proportion (tan × the ratio)"
 - 2026-12-23: light.atmosphere (directional) added: with true, a sun that is in the sky is coloured and dimmed by the air by how high it stands (Unreal's Atmosphere Sun Light, Unity HDRP; absent false, the picked colour as every sun had)
+- 2026-12-24: environment.ssrEnabled is a reserved name again: screen-space reflections are not drawn well enough yet (R 12-23). It was opened on this branch only and never released
+  - environment.ssrEnabled: type bool → gone
+  - environment.ssrEnabled: its meaning of absence "false: no screen-space reflections, the look every world had (Godot's default)" → gone
