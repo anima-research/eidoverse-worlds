@@ -15,10 +15,7 @@ export const taaGamma = (lines) => Math.min(1, Math.max(0.75, 1.1 * 1080 / Math.
 // one velocity node for the page (so toggling TAA reuses each material's build, as ao.js's context), through the unjittered projection
 const UNJITTERED = new THREE.Matrix4();
 let VELOCITY = null;
-export const taaVelocity = () => {
-  VELOCITY ??= makeVelocityNode(UNJITTERED);
-  return VELOCITY;
-};
+const taaVelocity = () => (VELOCITY ??= makeVelocityNode(UNJITTERED));
 let VOUT = null;
 export const taaVelocityOutput = () => (VOUT ??= velocityOutput(taaVelocity()));
 let ROUT = null;
@@ -26,7 +23,6 @@ export const taaReactiveOutput = () => (ROUT ??= reactiveOutput(taaVelocity()));
 
 const _db = new THREE.Vector2(), _q = new THREE.Quaternion();
 const CAMERA_DEPTH = 4;   // metres: the depth a camera's translation is read at, for the reactive gate
-const smoothstep01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const max3 = (c) => max(c.x, max(c.y, c.z));
 const compress = (c) => c.div(max3(c).add(1));                       // Bevy's reversible tonemap
 const expand = (c) => c.div(max(float(1).sub(max3(c)), 1e-4));
@@ -46,6 +42,7 @@ export function makeTaa(renderer, color, vel, reactive) {
   const camPos = new THREE.Vector3(), lastPos = new THREE.Vector3(), saved = new THREE.Matrix4(), savedInv = new THREE.Matrix4(), lastQ = new THREE.Quaternion();
   let jittered = false;
 
+  const cc = (c) => compress(c.clamp(0, 65504).mul(u.exp));   // clamped first: an Inf would make compress NaN
   const resolve = Fn(() => {
     const res = vec2(color.size()).toConst(), p = floor(uv().mul(res)).toConst(), hi = res.sub(1).toConst();
     const ats = {}, at = (dx, dy) => (ats[`${dx},${dy}`] ??= ivec2(clamp(p.add(vec2(dx, dy)), vec2(0), hi)).toConst());   // once each, not per use
@@ -71,7 +68,6 @@ export function makeTaa(renderer, color, vel, reactive) {
     const hist = h(t12.x, t0.y).mul(w12.x.mul(w0.y)).add(h(t0.x, t12.y).mul(w0.x.mul(w12.y))).add(h(t12.x, t12.y).mul(w12.x.mul(w12.y)))
       .add(h(t3.x, t12.y).mul(w3.x.mul(w12.y))).add(h(t12.x, t3.y).mul(w12.x.mul(w3.y))).max(0);
     // Godot's variance box (γ collapsing under motion), in Bevy's YCoCg on the exposed, compressed colour (TG1)
-    const cc = (c) => compress(c.clamp(0, 65504).mul(u.exp));   // clamped first: an Inf would make compress NaN
     const now = cc(color.load(at(0, 0)).rgb).toConst();
     const m1 = vec3(0).toVar(), m2 = vec3(0).toVar(), tent = vec3(0).toVar();
     for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
@@ -93,8 +89,8 @@ export function makeTaa(renderer, color, vel, reactive) {
   material.fragmentNode = resolve();
   // a still: draw k of TAA_SAMPLES averaged in, 1/(k+1), with no reprojection or clip (the camera moved inside one animation frame)
   const uK = uniform(1), accumulate = new THREE.NodeMaterial(); accumulate.name = 'TAA still';
-  const ce = (c) => compress(c.clamp(0, 65504).mul(u.exp));   // averaged as the resolve blends: in the compressed, exposed colour, near what the eye sees (TS1)
-  accumulate.fragmentNode = vec4(expand(mix(ce(history.sample(uv()).rgb), ce(color.sample(uv()).rgb), uK).clamp(0, 0.9999)).div(u.exp), 1);   // clamped as the resolve: no Inf
+  // averaged as the resolve blends: in the compressed, exposed colour, near what the eye sees (TS1)
+  accumulate.fragmentNode = vec4(expand(mix(cc(history.sample(uv()).rgb), cc(color.sample(uv()).rgb), uK).clamp(0, 0.9999)).div(u.exp), 1);   // clamped as the resolve: no Inf
   const quad = new THREE.QuadMesh(material); quad.name = 'TAA';
   let state;   // undefined, not null: RendererUtils makes one
 
@@ -121,7 +117,7 @@ export function makeTaa(renderer, color, vel, reactive) {
       _q.setFromRotationMatrix(cam.matrixWorld); camPos.setFromMatrixPosition(cam.matrixWorld);
       const focal = h / 2 * cam.projectionMatrix.elements[5], px =   // px per unit of tan: right under zoom; for an orthographic camera, px per metre
         fresh ? 0 : 2 * Math.acos(Math.min(1, Math.abs(_q.dot(lastQ)))) * focal + camPos.distanceTo(lastPos) / CAMERA_DEPTH * focal;
-      cameraMotion.value = smoothstep01(0.25, 1, px); lastQ.copy(_q);
+      cameraMotion.value = THREE.MathUtils.smoothstep(px, 0.25, 1); lastQ.copy(_q);
       cameraPositionPrevious.value.copy(fresh ? camPos : lastPos); lastPos.copy(camPos);
       UNJITTERED.copy(cam.projectionMatrix);
       saved.copy(cam.projectionMatrix); savedInv.copy(cam.projectionMatrixInverse);

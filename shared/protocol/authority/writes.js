@@ -197,8 +197,7 @@ function resolve(ctx, id, comp, value, prev) {
     const gone = reads ? Object.keys(value).filter((k) => Object.hasOwn(COMPONENTS.light.fields, k) && !reads.includes(k)) : [];
     if (gone.length) { value = Object.fromEntries(Object.entries(value).filter(([k]) => !gone.includes(k))); ctx.notes.push({ id, component: comp, dropped: gone, why: `a ${kind} light doesn't use ${gone.length < 2 ? gone[0] : `${gone.slice(0, -1).join(", ")} or ${gone.at(-1)}`}, so ${gone.length < 2 ? "it was" : "they were"} dropped` }); }
     const m = materialize(comp, value), v = filled(m.value, m.filled), was = ctx.st.entities[id]?.c?.light;
-    // a spot's cone is judged when this write changes it (a stored one is carried as it is)
-    if (spotConeRefusal(v) && !(was && was.kind === v.kind && was.angle === v.angle && was.inner === v.inner)) refuse("bounds", `${id}.light: ${spotConeRefusal(v)}`, "set light with inner below angle (both radians: a spot's cone half-angle and where its edge starts to soften)");
+    const cone = spotConeRefusal(v, was); if (cone) refuse("bounds", `${id}.light: ${cone}`, "set light with inner below angle (both radians: a spot's cone half-angle and where its edge starts to soften)");
     return v;
   }
   if (def && value && typeof value === "object" && !Array.isArray(value)) { const m = materialize(comp, value); return filled(m.value, m.filled); }

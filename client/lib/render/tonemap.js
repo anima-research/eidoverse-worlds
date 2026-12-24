@@ -10,15 +10,14 @@
 import * as THREE from 'three';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
 
-export const TONEMAPS = COMPONENTS.environment.enums.tonemapMode;
-export const TONEMAP_ABSENT = 'aces';
+const TONEMAPS = COMPONENTS.environment.enums.tonemapMode;
 const CURVE = { linear: THREE.LinearToneMapping, reinhard: THREE.ReinhardToneMapping, aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping };
 
 /** Set the renderer's curve from the world's word; absent or unknown draws the absent curve (as an unknown clouds value
  *  draws cumulus: the door refuses one, so only a hand-edited or newer log carries it). Returns the name applied. A change
  *  recompiles three's output pass once (its cache key holds the curve); an unchanged one costs nothing. */
 export function setTonemap(renderer, name) {
-  const k = TONEMAPS.includes(name) ? name : TONEMAP_ABSENT;
+  const k = TONEMAPS.includes(name) ? name : 'aces';
   if (renderer.toneMapping !== CURVE[k]) renderer.toneMapping = CURVE[k];
   return k;
 }

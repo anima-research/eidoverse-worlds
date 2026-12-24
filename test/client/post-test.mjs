@@ -68,7 +68,7 @@ try { R = await import(lib('render/render.js')); } catch (e) { imported = (impor
 try { ({ settings, SETTINGS } = await import(lib('settings.js'))); } catch (e) { imported = (imported ? imported + '; ' : '') + `settings.js: ${e?.message ?? e}`; }
 check('P0 post.js, render.js and settings.js import headless', !imported, imported);
 
-const frame = () => { draws.length = 0; try { R.renderWorld?.(); } catch (e) { draws.push({ threw: e?.message ?? String(e) }); } return draws.slice(); };
+const frame = () => { draws.length = 0; try { R.renderWorld(); } catch (e) { draws.push({ threw: e?.message ?? String(e) }); } return draws.slice(); };
 const plain = (d) => d.length === 1 && d[0].sc === scene && d[0].cam === camera;
 // the scene once, into the pipeline's own target, then its output quad
 const viaPipe = (d) => d.length === 2 && d[0].sc === scene && !!d[0].target && d[1].sc?.isQuadMesh && d[1].sc.name === 'Render Pipeline';
@@ -116,7 +116,7 @@ console.log('ABSENT — every existing world: the plain frame, no pipeline');
 
 console.log('VIEWER — post effects off, or glow at 0%: the viewer pays nothing, whatever the world asks');
 {
-  check('P1e the viewer\'s rows: post effects on and glow at 100% by default', settings?.effective('post.enabled') === true && settings?.effective('post.glow') === 100, [settings?.effective('post.enabled'), settings?.effective('post.glow')]);
+  check('P1e the viewer\'s rows: post effects on and glow at 100% by default', settings.effective('post.enabled') === true && settings.effective('post.glow') === 100, [settings.effective('post.enabled'), settings.effective('post.glow')]);
   glow(ON);
   viewer('post.enabled', false); let d = frame();
   check('P1c glowEnabled with this viewer\'s post effects off: plain, nothing built, the readout names the setting', plain(d) && pipelinesMade === 0 && /post effects/.test(String(dbg().why)), { d: show(d), pipelinesMade, why: dbg().why });
@@ -202,7 +202,7 @@ console.log('REBUILDS — exactly which changes build a pipeline');
     ['Screen → additive → Screen', () => { glow({ ...ON, glowBlendMode: 'additive' }); frame(); glow(ON); }, 0],
     ['the viewer\'s glow 100 → 25 → 100', () => { viewer('post.glow', 25); frame(); viewer('post.glow', null); }, 0],
     ['XR in and out', () => { renderer.xr.isPresenting = true; frame(); renderer.xr.isPresenting = false; }, 0],
-    ['batching off and on', () => { R.setDrawBatching?.(false); frame(); R.setDrawBatching?.(true); }, 0],
+    ['batching off and on', () => { R.setDrawBatching(false); frame(); R.setDrawBatching(true); }, 0],
     ['the world loses glow and gains it again', () => { glow({ glowEnabled: false }); frame(); glow(ON); }, 1],
     ['the viewer turns post effects off and on', () => { viewer('post.enabled', false); frame(); viewer('post.enabled', null); }, 1],
   ];
@@ -254,15 +254,15 @@ console.log('AUTO EXPOSURE — Godot 3\'s auto_exposure_*: a pass of the same pi
 
   // the viewer: post effects off, or auto exposure off, or the low tier: no auto exposure, and with no glow nothing built
   const SET = (await import(lib('settings.js'))).SETTINGS;
-  check('AE5 the viewer\'s row: auto exposure on by default (medium), off on the low tier (a client may skip it)', settings?.effective('post.autoExposure') === true && SET['post.autoExposure']?.tiers?.low === false,
-    [settings?.effective('post.autoExposure'), SET['post.autoExposure']]);
+  check('AE5 the viewer\'s row: auto exposure on by default (medium), off on the low tier (a client may skip it)', settings.effective('post.autoExposure') === true && SET['post.autoExposure']?.tiers?.low === false,
+    [settings.effective('post.autoExposure'), SET['post.autoExposure']]);
   made = pipelinesMade;
   viewer('post.autoExposure', false); d = frame();
   check('AE5 the viewer turns auto exposure off: plain at once, the pipeline disposed, the readout names the setting', plain(d) && !live() && /auto exposure/.test(String(dbg().why)) && dbg().autoExposure?.viewer === false, { d: show(d), why: dbg().why });
   viewer('post.autoExposure', null); viewer('post.enabled', false); d = frame();
   check('AE5 …post effects off covers it too', plain(d) && !live() && /post effects/.test(String(dbg().why)), { d: show(d), why: dbg().why });
   viewer('post.enabled', null); viewer('tier', 'low'); d = frame();
-  check('AE5 …the low tier skips it: plain', plain(d) && !live(), { d: show(d), tier: settings?.tier?.(), ae: settings?.effective('post.autoExposure') });
+  check('AE5 …the low tier skips it: plain', plain(d) && !live(), { d: show(d), tier: settings.tier(), ae: settings.effective('post.autoExposure') });
   viewer('tier', null); d = frame();
   check('AE5 …and back to medium: through a new pipeline', viaPipe(d) && !!node() && pipelinesMade === made + 1, { d: show(d), made: pipelinesMade - made });
 
@@ -288,10 +288,8 @@ console.log('AUTO EXPOSURE — Godot 3\'s auto_exposure_*: a pass of the same pi
   check('AE7 …each frame is Godot 3\'s chain: measure to 243², shrink 81, 27, 9, 3, then adapt into 1 × 1', JSON.stringify(s1.quads) === JSON.stringify(['AutoExposure [ measure ]', 'AutoExposure [ 81 ]', 'AutoExposure [ 27 ]', 'AutoExposure [ 9 ]', 'AutoExposure [ 3 ]', 'AutoExposure [ adapt ]']), s1.quads);
   check('AE7 …and the renderer\'s target and curve are put back after it', st._rt === null && st.toneMapping === 0, [st._rt, st.toneMapping]);
   a.dispose();
-  check('AE8 the twins: one step is Godot\'s lerp then clamp (0.1 → 0.4 at k 0.25: 0.175), bounds taken in order; exposure is scale / luminance, a black view floored at 1e-4',
-    near(A.adaptStep(0.1, 0.4, 0.25, 0.05, 8), 0.175) && near(A.adaptStep(0.1, 20, 1, 0.05, 8), 8) && near(A.adaptStep(0.1, 0.001, 1, 0.05, 8), 0.05) && near(A.adaptStep(1, 1, 1, 8, 0.05), 1) && near(A.adaptStep(10, 10, 1, 8, 0.05), 8)
-      && near(A.exposureOf(0.4, 0.1), 4) && near(A.exposureOf(0.4, 0), 4000) && near(A.adaptK(64, 1), 1 - Math.exp(-64)) && A.adaptK(64, 1) <= 1,
-    [A.adaptStep(0.1, 0.4, 0.25, 0.05, 8), A.exposureOf(0.4, 0)]);
+  check('AE8 the exposure factor is scale / luminance, a black view floored at 1e-4; a step never passes the whole way',
+    near(A.exposureOf(0.4, 0.1), 4) && near(A.exposureOf(0.4, 0), 4000) && near(A.adaptK(64, 1), 1 - Math.exp(-64)) && A.adaptK(64, 1) <= 1, [A.exposureOf(0.4, 0), A.adaptK(64, 1)]);
   // a still: capture.js's captureFrame, the real one (the snap and the screenshot command), on the recording renderer, which
   // runs no node updates, so the flag it leaves is the one the GPU frame would read
   const live0 = node(); if (live0) live0.force = false;
@@ -303,13 +301,13 @@ console.log('AUTO EXPOSURE — Godot 3\'s auto_exposure_*: a pass of the same pi
 console.log('AMBIENT OCCLUSION — Godot\'s ssao_*: a pass drawn before the scene pass, each viewer\'s cost');
 {
   const ssao = (e) => { try { post.setSsao(e); } catch (err) { return err; } };
-  glow(null); post.setAutoExposure?.(null); ssao(null); frame();
+  glow(null); post.setAutoExposure(null); ssao(null); frame();
   for (const e of [null, {}, { ssaoEnabled: false, ssaoIntensity: 4 }, { ssaoIntensity: 4 }, { ssaoEnabled: 'yes' }, { ssaoEnabled: true, ssaoIntensity: 0 }]) {
     ssao({ ssaoEnabled: true }); ssao(e); const made = pipelinesMade, d = frame();
     check(`AO1 ${JSON.stringify(e)} asks for no ambient occlusion: plain, nothing built`, plain(d) && pipelinesMade === made, { d: show(d), dbg: dbg() });
   }
   const row = (await import(lib('settings.js'))).SETTINGS['post.ao'];
-  check('AO1b the viewer\'s row: ambient occlusion at 100% by default above the low tier, 0% on it (it draws the scene twice)', settings?.effective('post.ao') === 100 && row?.tiers?.low === 0 && row?.tiers?.medium === 100, { now: settings?.effective('post.ao'), tiers: row?.tiers });
+  check('AO1b the viewer\'s row: ambient occlusion at 100% by default above the low tier, 0% on it (it draws the scene twice)', settings.effective('post.ao') === 100 && row?.tiers?.low === 0 && row?.tiers?.medium === 100, { now: settings.effective('post.ao'), tiers: row?.tiers });
   ssao({ ssaoEnabled: true }); const made = pipelinesMade; let d = frame(); const p = live();
   check('AO2 ssaoEnabled: a pipeline with passes "ao", and the AO\'s own pipeline made beside the main one', dbg().passes === 'ao' && pipelinesMade === made + 2 && !!p?.ao, { passes: dbg().passes, made: pipelinesMade - made });
   check('AO2 …absent fields are Godot\'s defaults: radius 1 m, intensity 2, power 1.5', near(p?.ao?.u.radius.value, 1) && near(p?.ao?.u.intensity.value, 2) && near(p?.ao?.u.power.value, 1.5), p?.ao && { r: p.ao.u.radius.value, i: p.ao.u.intensity.value, pw: p.ao.u.power.value });
@@ -369,9 +367,9 @@ console.log('SCREEN-SPACE AA — Godot\'s screen_space_aa beside MSAA: SMAA afte
 {
   glow({ glowEnabled: false }); let d = frame();
   check('P13 screen-space AA is off at the medium tier (the default): the plain frame; on at high and ultra (measured 0.13-0.18 ms at 1080p)',
-    settings?.tier?.() === 'medium' && settings?.effective('render.screenSpaceAA') === 'off' && plain(d) && !live()
+    settings.tier() === 'medium' && settings.effective('render.screenSpaceAA') === 'off' && plain(d) && !live()
       && SETTINGS?.['render.screenSpaceAA']?.tiers?.high === 'smaa' && SETTINGS?.['render.screenSpaceAA']?.tiers?.ultra === 'smaa' && SETTINGS?.['render.screenSpaceAA']?.tiers?.low === 'off',
-    { tier: settings?.tier?.(), v: settings?.effective('render.screenSpaceAA'), d: show(d) });
+    { tier: settings.tier(), v: settings.effective('render.screenSpaceAA'), d: show(d) });
   const made = pipelinesMade;
   viewer('render.screenSpaceAA', 'smaa'); d = frame();
   const p = live(), o = p?.encode, inner = p?.aa?.textureNode?.node;   // o: the encode, under the dither (render/deband.js)
@@ -394,9 +392,9 @@ console.log('SCREEN-SPACE AA — Godot\'s screen_space_aa beside MSAA: SMAA afte
 
 console.log('BATCHING, GPU LOST');
 {
-  R.setDrawBatching?.(false); glow(ON); let d = frame();
+  R.setDrawBatching(false); glow(ON); let d = frame();
   check('P4 batching off: still through the pipeline', viaPipe(d), show(d));
-  R.setDrawBatching?.(true);
+  R.setDrawBatching(true);
   glow({ glowEnabled: false }); frame(); const made = pipelinesMade;
   globalThis.__gpuLost = { fired: true }; glow(ON); d = frame();
   check('P5 a lost GPU: renderWorld draws nothing and builds no pipeline', d.length === 0 && pipelinesMade === made && !live(), { d: show(d), pipelinesMade });

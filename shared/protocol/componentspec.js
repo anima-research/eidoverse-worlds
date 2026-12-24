@@ -683,8 +683,10 @@ export const LIGHT_READS = Object.freeze({
 export const lightReaders = (k) => Object.keys(LIGHT_READS).filter((kind) => LIGHT_READS[kind].includes(k)).join(" or ");
 /** A light of `kind` with every default written in (the registry's `when` rules): the one place a kind's defaults are read. */
 export const lightDefault = (kind = "point") => materialize("light", { kind: Object.hasOwn(LIGHT_READS, kind) ? kind : "point" }).value;
-export function spotConeRefusal(v) {
+/** Why a spot's cone can't be, or null. `was`, the light as stored: a cone this write does not change is carried as it is. */
+export function spotConeRefusal(v, was = null) {
   if (!v || v.kind !== "spot" || typeof v.angle !== "number" || typeof v.inner !== "number" || v.inner < v.angle) return null;
+  if (was && was.kind === v.kind && was.angle === v.angle && was.inner === v.inner) return null;
   const deg = (r) => `${+(r * 180 / Math.PI).toFixed(1)}°`;
   return `a spot's inner angle (${deg(v.inner)}) must be smaller than its cone half-angle (${deg(v.angle)}). The edge softens between the two angles. Lower the inner angle, or widen the cone`;
 }

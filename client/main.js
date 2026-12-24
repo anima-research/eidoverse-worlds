@@ -1,5 +1,5 @@
 import { updateWater, updateWaterView, setWaterObjects, setSkyHider, setGroundFogWearer, waterDebug } from './lib/realize/watervolumes.js';
-import { applyWorldLook, setLookObjects } from './lib/render/worldlook.js';
+import { applyWorldLook } from './lib/render/worldlook.js';
 import { updateGi, giDebug } from './lib/render/gi.js';
 import { updateReflectionProbes, reflectionProbeDebug } from './lib/render/reflection-probe.js';
 import { setMirrorHost, mirrorDebug } from './lib/render/mirrors.js';
@@ -513,7 +513,7 @@ registerSystem('materials', (dt, t, now) => updateMaterials(now));
 registerSystem('rig', (dt, t, now) => updateRig(now));
 registerSystem('sounds', () => tickSounds(), { every: 2 });
 registerSystem('videos', () => tickVideos(), { every: 2 });
-setWaterObjects(() => entities); setLookObjects(() => entities);
+setWaterObjects(() => entities);
 setClimbObjects(() => entities);
 setSkyHider(hideSkyForWater);
 setGroundFogWearer(groundUnderFog);

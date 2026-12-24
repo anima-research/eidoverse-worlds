@@ -7,7 +7,7 @@ import { makeLampShadows, faceTexels, faceTan } from './lampshadows.js';
 import { placesFor, makePlaces, seatLamps, arrive, letGo } from './shadowplaces.js';
 import { lightFeatures, stepLightFeatures, wantLightFeature } from './lightfeatures.js';
 import { aimCookie, gridTurn, setCookieUsers } from './cookies.js';
-import { ovalOfHost, aimOval } from './ovalspot.js';
+import { ovalOfHost, aimOval, penumbraOf } from './ovalspot.js';
 import { settings, lightBudget } from '../settings.js';
 import { initShadowCache, armShadowCache, drawAtOnce, lampReaches, cacheRow, cacheState } from './shadowcache.js';
 import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster, RENDER_LAYER_BODY, FADE_MS } from './casters.js';
@@ -366,8 +366,7 @@ export function worldLights() {
     if (!r.authored || r.mirror) continue;
     let dir = null, turn = null;
     if (r.spot) {   // a spot shines down its -Z (writeSpots): its host's, or a parked one's folded q
-      const q = r.obj ? r.obj.getWorldQuaternion(new THREE.Quaternion()) : r.q ? new THREE.Quaternion(r.q[0], r.q[1], r.q[2], r.q[3]) : new THREE.Quaternion();
-      dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q); turn = q;
+      turn = turnOf(r, new THREE.Quaternion()); dir = new THREE.Vector3(0, 0, -1).applyQuaternion(turn);
     }
     out.push({ key: r.key, pos: worldPosOf(r, new THREE.Vector3()), color: r.color, intensity: r.intensity, range: r.range, decay: r.decay,
       spot: r.spot, dir, turn, oval: r.spot ? ovalOfHost(r.obj, r.scale) : null, dayAware: r.dayAware, bakeMode: r.bakeMode, obj: r.obj });   // obj: what holds it (static-room.js)
@@ -594,10 +593,10 @@ function writeSpots() {
     sl.target.position.copy(sl.position).add(_sfwd);
     sl.target.updateMatrixWorld();
     sl.color.set(r.color);
-    sl.intensity = r.intensity * (r.dayAware ? dayGlow() : 1);
+    sl.intensity = lampIntensity(r);
     sl.distance = r.range; sl.decay = r.decay;
     sl.angle = r.spot.angle;
-    sl.penumbra = r.spot.angle > 0 ? Math.min(1, Math.max(0, (r.spot.angle - (r.spot.inner ?? 0)) / r.spot.angle)) : 0;   // as three's GLTFLoader maps it
+    sl.penumbra = penumbraOf(r.spot);
     const oval = ovalNow(r); if (lightFeatures.has('oval')) aimOval(sl, oval, _sq);
     if (_cookies) aimCookie(sl, r.projector, _sq, oval);
   }
@@ -664,7 +663,7 @@ export function updateRig(now) {
     }
     worldPosOf(r, pl.position);
     pl.color.set(r.color);
-    pl.intensity = r.intensity * (r.dayAware ? dayGlow() : 1) * gain[i];
+    pl.intensity = lampIntensity(r) * gain[i];
     pl.distance = r.range;
     pl.decay = r.decay;
   }
@@ -686,11 +685,10 @@ function writeClusters() {
     if (m) { e.pos.copy(m.position); e.color.copy(m.color); e.range = m.distance; e.decay = m.decay; e.spot = null; }
     else {
       worldPosOf(r, e.pos); e.color.set(r.color); e.range = r.range; e.decay = r.decay; e.spot = null;
-      if (r.spot) {   // as writeSpots: it shines down its -Z, the penumbra as three's GLTFLoader maps the inner cone
+      if (r.spot) {   // as writeSpots: it shines down its -Z
         turnOf(r, _cq);
         e._spot.oval = ovalNow(r); gridTurn(_cookies ? r.projector : null, _cq, e._spot.oval, e._spot.turn);
-        e.spot = e._spot; e.spot.dir.set(0, 0, -1).applyQuaternion(_cq); e.spot.angle = r.spot.angle;
-        e.spot.penumbra = r.spot.angle > 0 ? Math.min(1, Math.max(0, (r.spot.angle - (r.spot.inner ?? 0)) / r.spot.angle)) : 0;
+        e.spot = e._spot; e.spot.dir.set(0, 0, -1).applyQuaternion(_cq); e.spot.angle = r.spot.angle; e.spot.penumbra = penumbraOf(r.spot);
       }
     }
     e.sh = r.sh; e.size = r.size > 0 ? r.size : 0; e.intensity = intensity; e.key = r.key; r._litAtFrame = _rigFrames; n++;

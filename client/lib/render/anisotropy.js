@@ -5,7 +5,6 @@ import { settings, SETTINGS } from '../settings.js';
 // read into it once, as every row's old key is)
 const ROW = 'textures.anisotropy';
 export const ANISO_LEVELS = SETTINGS[ROW].values;
-export const ANISO_DEFAULT = SETTINGS[ROW].default;
 /** The level saved in this browser: what the Settings dial shows. */
 export const storedAnisotropy = () => settings.get(ROW);
 // Read once, when the page boots: a change applies on reload, so the image cache, the model cache and the VRM pool only

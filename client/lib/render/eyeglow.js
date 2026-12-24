@@ -14,12 +14,11 @@
 // ?xrglow=1 skips the card and the wait (a test, an emulator), ?xrglow=0 keeps it off.
 import { THREE, renderer } from '../core.js';
 import { CONFIG, tee } from '../base.js';
-import { settings } from '../settings.js';
 import { pcHeadset, gpuName } from '../xr/pcheadset.js';
 import { screenWhite } from './tonemap.js';
 import { keepPanels } from './panelmark.js';
 import { deband, setEyeOutput } from './deband.js';
-import { GLOW_LEVELS, glowUniforms, tuneGlow, glowHighPass, glowOver } from './glow.js';
+import { GLOW_LEVELS, viewerGlow, glowUniforms, tuneGlow, glowHighPass, glowOver } from './glow.js';
 import { warm, P_AMBIENT } from './warmqueue.js';
 import { EARN_S, fresh, eyeSession, setEyeSession } from './eyeglow-standing.js';
 import { texture, uv, screenUV, uniform, step, mix, clamp, vec2 } from 'three/tsl';
@@ -96,14 +95,13 @@ function build() {
 function teardown() { const b = built; built = null; if (!b) return; b.glow.dispose(); b.quad.material.dispose(); }
 function fail(e) { failed = String(e?.message ?? e).slice(0, 300); tee(`[xr] glow failed, the headset is drawn plain for this page: ${failed}`); teardown(); }
 
-const viewer = () => (settings.effective('post.enabled') ? settings.effective('post.glow') / 100 : 0);
 let hardware = null;
 const onPc = () => (hardware ??= pcHeadset({ ua: navigator.userAgent, gpu: gpuName(renderer.backend?.gl) }));
 
 /** Why the eyes get no glow now, or null. `G` the world's glow (glow.js glowOf). */
 function whyNot(G, session) {
   if (!G.enabled || !(G.intensity > 0)) return 'no glow asked: the world\'s environment';
-  if (!(viewer() > 0)) return 'off: this viewer\'s glow';
+  if (!(viewerGlow() > 0)) return 'off: this viewer\'s glow';
   if (failed) return `failed: ${failed}`;
   if (FORCE === '0') return 'off: ?xrglow=0';
   if (!renderer.backend?.isWebGLBackend) return 'a WebGPU session: each eye is a layer of its own';
@@ -158,7 +156,7 @@ function eyeOutput(r, rt) {
     const now = performance.now(); session.since ||= now;
     const ease = FORCE === '1' ? 1 : Math.min(1, (now - session.since) / 1000 / EASE_S);
     b.u.exp.value = r.toneMapping === THREE.NoToneMapping ? 1 : Math.max(r.toneMappingExposure ?? 1, 1e-4); b.u.white.value = screenWhite(r.toneMapping);
-    tuneGlow(b.glow, b.u, world, viewer() * ease);
+    tuneGlow(b.glow, b.u, world, viewerGlow() * ease);
     b.glow.draw(r);
     b.px.value.set(1 / b.glow._renderTargetsHorizontal[0].width, 1 / b.glow._renderTargetsHorizontal[0].height);
     const clear = r.autoClear, xr = r.xr.enabled;   // as three's own _renderOutput, whose quad this stands in for

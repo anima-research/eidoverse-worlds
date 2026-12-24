@@ -9,7 +9,7 @@ import { THREE } from '../core.js';
 import { MeshBVH } from 'three-mesh-bvh';
 
 /** The most triangles a bake traces against: the largest meshes first, the rest cast no baked shadow (`cut` says how many). */
-export const MAX_TRIANGLES = 1_500_000;
+const MAX_ROOM_TRIANGLES = 1_500_000;
 const CLEAR = 0.02;   // m: a ray stops this short of its lamp, and starts this far off its surface
 const _a = new THREE.Vector3(), _m = new THREE.Matrix4(), _im = new THREE.Matrix4(), _ray = new THREE.Ray();
 
@@ -18,7 +18,7 @@ const _a = new THREE.Vector3(), _m = new THREE.Matrix4(), _im = new THREE.Matrix
 export function roomTriangles(meshes, toLocal) {
   const trisOf = (x) => { const g = x.geometry, p = g?.attributes?.position; return p ? Math.floor((g.index ? g.index.count : p.count) / 3) * (x.isInstancedMesh ? x.count : 1) : 0; };
   let total = 0, cut = 0; const take = [];
-  meshes.forEach((x, i) => { const n = trisOf(x); if (!n) return; if (total + n > MAX_TRIANGLES) { cut++; return; } total += n; take.push(i); });
+  meshes.forEach((x, i) => { const n = trisOf(x); if (!n) return; if (total + n > MAX_ROOM_TRIANGLES) { cut++; return; } total += n; take.push(i); });
   if (!total) return null;
   const pos = new Float32Array(total * 9), owner = new Uint32Array(total); let t = 0;
   for (const i of take) {
@@ -107,7 +107,7 @@ export function addLampsToProbe(sh, i, { size, counts }, lamps, room) {
     }
   }
 }
-const HALF_MAX = 65504;
+export const HALF_MAX = 65504;
 /** Stored half floats → numbers, and back (finite: a probe beside a lamp is held at the largest a half float can say). */
 export const fromHalf = (u16) => Float32Array.from(u16, (h) => THREE.DataUtils.fromHalfFloat(h));
 export const toHalf = (f32) => Uint16Array.from(f32, (v) => THREE.DataUtils.toHalfFloat(Math.min(HALF_MAX, Math.max(-HALF_MAX, Number.isFinite(v) ? v : 0))));

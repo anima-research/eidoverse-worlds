@@ -24,7 +24,7 @@ import { pending, P } from './scheduler.js';
 import { ask, spent } from './framebudget.js';
 import { warm, P_AMBIENT } from './warmqueue.js';
 import { warmTwin } from './twin-warm.js';
-import { aimOval } from './ovalspot.js';
+import { aimOval, penumbraOf } from './ovalspot.js';
 import { discardNow } from './discard.js';
 import { glowScale } from './lightrig.js';
 import { staticSet, signatureOf, moves, touchesRoom } from './static-room.js';
@@ -144,7 +144,7 @@ function fillProxy(p, { meshes, lights }) {
   for (const kind of ['points', 'spots']) proxy[kind].forEach((l, i) => {
     const L = byKind[kind][i]; l.intensity = L ? L.intensity * (L.dayAware ? day : 1) : 0; if (!L) return;
     l.color.set(L.color); l.distance = L.range; l.decay = L.decay; l.position.copy(L.pos);
-    if (L.spot) { l.angle = L.spot.angle; l.penumbra = L.spot.angle > 0 ? clamp01((L.spot.angle - (L.spot.inner ?? 0)) / L.spot.angle) : 0; l.target.position.copy(L.pos).add(L.dir); aimOval(l, L.oval, L.turn); }
+    if (L.spot) { l.angle = L.spot.angle; l.penumbra = penumbraOf(L.spot); l.target.position.copy(L.pos).add(L.dir); aimOval(l, L.oval, L.turn); }
   });
   // the lights that are everywhere, as the live scene has them now
   const own = (test) => scene.children.find((l) => l[test] && l !== sun), h = own('isHemisphereLight'), a = own('isAmbientLight'), f = own('isDirectionalLight');

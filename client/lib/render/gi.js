@@ -18,10 +18,10 @@ import { pending, P } from './scheduler.js';
 import { ask, spent } from './framebudget.js';
 import { glowScale, setBakedLamps } from './lightrig.js';
 import { roomTriangles, lampsIn, addLampsToProbe, probeAt, fromHalf, toHalf } from './gidirect.js';
-import { localGridNode, atlasOf, coefficientsOf } from './gigrid.js';
+import { GRID_UNIFORMS, localGridNode, atlasOf, coefficientsOf } from './gigrid.js';
 import { warmTwin, warmMeshes } from './twin-warm.js';
 import { warmDepth } from './warmqueue.js';
-import { aimOval } from './ovalspot.js';
+import { aimOval, penumbraOf } from './ovalspot.js';
 import { discardNow } from './discard.js';
 import { roomObjects, moves, staticSet } from './static-room.js';
 import { settings } from '../settings.js';
@@ -53,12 +53,8 @@ export function probeCounts({ size, spacing }) {
 /** How far past its box a grid fades out, m: one probe cell (a room's floor and walls are on its faces), plus the zone's blend. */
 export const falloffOf = ({ size, blend }, counts) => Math.max(...size.map((e, i) => e / (counts[i] - 1))) + blend;
 
-/** The ranged bake (LightProbeGrid.bake's start/count/pass), one probe a step: pass 0 over every probe, then each bounce. */
-export function bakeSteps(total, bounces) {
-  const out = [];
-  for (let pass = 0; pass <= bounces; pass++) for (let start = 0; start < total; start++) out.push({ start, count: 1, pass });
-  return out;
-}
+/** Step `i` of the ranged bake (LightProbeGrid.bake's start/count/pass), one probe a step: pass 0 over every probe, then each bounce. */
+export const bakeStep = (i, probes) => ({ start: i % probes, count: 1, pass: Math.floor(i / probes) });
 
 /** Can three's grid work here? null, or why not. It is node-based (a WebGPURenderer, either backend); on WebGL 2 the
  *  cube captures and the SH batch are float render targets. */
@@ -68,20 +64,6 @@ export function giSupport(r) {
   return null;
 }
 
-// ---- the grid's light node ----
-// three r186's LightProbeGridNode keeps the grid's box, resolution, intensity and falloff as plain uniform()s, which land in
-// the per-OBJECT uniform group, and three refreshes that group for a material with no nodes of its own (every glTF model's
-// plain MeshStandardMaterial) only when the object, its material or its geometry changes (NodeMaterialObserver.needsRefresh).
-// updateGi dims the grid by day every frame: a model first drawn by day kept the day's 0.0012 at night, one first drawn at
-// night kept 1 by day (render-lab 11-23: 23 of 25 model meshes; night frame luma 40.86 after a day preview, 45.55 without).
-// The render group is where three keeps a light's own values (AnalyticLightNode's colour): refreshed every render.
-// These are three's PRIVATE field names (LightProbeGridNode.js, r186); gi-test W2 reads three's file for them, and ready() asks
-// gridNodeProblem before it registers the node: a three upgrade that renames one turns GI off, saying which.
-export const GRID_UNIFORMS = Object.freeze(['_min', '_max', '_resolution', '_intensity', '_falloff']);
-/** three's grid light node (Base) with its uniforms in `group`, read in the volume's own frame. */
-export function sharedGridNode(Base, group) {
-  return class extends localGridNode(Base, group) { constructor(light) { super(light); for (const k of GRID_UNIFORMS) if (typeof this[k]?.setGroup === 'function') this[k] = this[k].setGroup(group); } };
-}
 /** Why `Base` (three's LightProbeGridNode) can't take fix A: the uniforms it lacks, or null. */
 export function gridNodeProblem(Base) {
   let n; try { n = new Base(null); } catch (e) { return `three's LightProbeGridNode would not construct: ${e?.message ?? e}`; }
@@ -213,7 +195,7 @@ async function ready() {
   const Grid = (await import('three/addons/lighting/LightProbeGrid.js')).LightProbeGrid;
   const { LightProbeGridNode } = await import('three/addons/tsl/lighting/LightProbeGridNode.js');
   const why = gridNodeProblem(LightProbeGridNode); if (why) { giOff(why); return false; }
-  if (!LPG) { renderer.library.addLight(sharedGridNode(LightProbeGridNode, TSL.renderGroup), Grid); LPG = Grid; }
+  if (!LPG) { renderer.library.addLight(localGridNode(LightProbeGridNode, TSL.renderGroup), Grid); LPG = Grid; }
   return true;
 }
 
@@ -258,7 +240,7 @@ function roomCopy({ meshes, lights }, toLocal) {
   const ovals = lights.some((L) => L.oval);
   const aim = (l, L) => {
     l.color.set(L.color); l.intensity = L.intensity; l.distance = L.range; l.decay = L.decay; l.position.copy(L.pos).applyMatrix4(toLocal);
-    if (L.spot) { l.angle = L.spot.angle; l.penumbra = L.spot.angle > 0 ? Math.min(1, Math.max(0, (L.spot.angle - (L.spot.inner ?? 0)) / L.spot.angle)) : 0; l.target.position.copy(L.pos).add(L.dir).applyMatrix4(toLocal); if (ovals) aimOval(l, L.oval ?? null, new THREE.Quaternion().setFromRotationMatrix(toLocal).multiply(L.turn)); }
+    if (L.spot) { l.angle = L.spot.angle; l.penumbra = penumbraOf(L.spot); l.target.position.copy(L.pos).add(L.dir).applyMatrix4(toLocal); if (ovals) aimOval(l, L.oval ?? null, new THREE.Quaternion().setFromRotationMatrix(toLocal).multiply(L.turn)); }
     l.updateMatrixWorld(true); l.target?.updateMatrixWorld(true);
   };
   const born = (spot) => { const l = spot ? new THREE.SpotLight() : new THREE.PointLight(); sc.add(l); if (spot) { sc.add(l.target); if (ovals) aimOval(l, null); } l.intensity = 0; return l; };
@@ -283,7 +265,7 @@ export async function bakeVolume(id, { write, upload }) {
   if (laneBusy() || pending(P.FAR) > 0) return no('the room is still loading: try again when it has');
   const { fold, vol } = here(), counts = vol && probeCounts(vol); if (!counts) return no('this volume has no size to bake, or is switched off');
   mapHeld = true; if (lit?.shown) mapSync(performance.now());   // a bake sees the room's own geometry and materials, never a lightmap that is on them
-  const bakeIt = making = { id, vol, counts, i: 0, steps: bakeSteps(counts[0] * counts[1] * counts[2], vol.bounces) }; bus.emit?.('gi-status', id);
+  const bakeIt = making = { id, vol, counts, i: 0, steps: counts[0] * counts[1] * counts[2] * (vol.bounces + 1) }; bus.emit?.('gi-status', id);
   try {
     const may = await write(`sha256:${'0'.repeat(64)}`, { dry: true }); if (!may.ok) return no(may.refused?.reason ?? 'the world refused it');   // asked before anything is baked or uploaded
     if (!await ready()) return no(failed);
@@ -333,27 +315,27 @@ async function lightmapFor(vol, counts, set, things, { bounce, room, lamps, toLo
 }
 function stepBake() {
   const g = ask('gi', { gpu: true, waited }); if (!g) { waited++; return; } waited = 0;
-  const m = making, t0 = performance.now();
+  const m = making, t0 = performance.now(), step = bakeStep(m.i++, m.counts[0] * m.counts[1] * m.counts[2]);
   m.grid.intensity = 1;   // three's bounce pass reads it: a bake holds the room, not the hour or the volume's energy
-  if (m.room.userData.relight) { const [nx, , nz] = m.counts, i = m.steps[m.i].start; m.room.userData.relight(probeAt(m.vol.size, m.counts, i % nx, Math.floor(i / (nx * nz)), Math.floor(i / nx) % nz, _eye)); }   // three's order of probes (LightProbeGrid._captureProbes): x, then z, then y
-  try { m.grid.bake(renderer, m.room, { cubemapSize: CUBE, near: 0.05, far: Math.hypot(...m.vol.size) + 20, ...m.steps[m.i++] }); }
+  if (m.room.userData.relight) { const [nx, , nz] = m.counts, i = step.start; m.room.userData.relight(probeAt(m.vol.size, m.counts, i % nx, Math.floor(i / (nx * nz)), Math.floor(i / nx) % nz, _eye)); }   // three's order of probes (LightProbeGrid._captureProbes): x, then z, then y
+  try { m.grid.bake(renderer, m.room, { cubemapSize: CUBE, near: 0.05, far: Math.hypot(...m.vol.size) + 20, ...step }); }
   catch (e) { m.done(e); return; }
   finally { spent('gi', performance.now() - t0, null, g); }
-  if (m.i % Math.ceil(m.steps.length / 20) === 0) bus.emit?.('gi-status', m.id);
-  if (m.i >= m.steps.length) m.done();
+  if (m.i % Math.ceil(m.steps / 20) === 0) bus.emit?.('gi-status', m.id);
+  if (m.i >= m.steps) m.done();
 }
 
 // ---- where a volume's bake stands, for the builder ----
 let settling = 0;   // when this page stored a bake, until it draws it: fetched, and every lit material made again
 /** What this page is doing about baked light, for the builder's status line: {baking: 0..1}, {showing: true}, or null. */
-export const giWork = () => (making ? { baking: making.steps ? making.i / making.steps.length : 0 } : settling ? { showing: true } : null);
+export const giWork = () => (making ? { baking: making.steps ? making.i / making.steps : 0 } : settling ? { showing: true } : null);
 /** Why this viewer is shown no baked light at all, or null. */
 const unseen = () => (giOn() ? failed ?? giSupport(renderer) : 'Global illumination is off');
 const known = new Map();   // volume id -> { key, at, standing }
 /** {is: 'none' | 'baking' | 'baked' | 'stale' | 'refused', why?, done? (0..1), unseen?} (shared/gibake.js bakeStanding), or null until its file is here. Asked again
  *  at most once a second while the world changes; 'gi-status' says when the answer is another. */
 export function bakeStatus(id) {
-  if (making?.id === id) return { is: 'baking', done: making.late === undefined ? making.i / making.steps.length : 0.8 * (making.i / making.steps.length) + 0.2 * making.late };
+  if (making?.id === id) return { is: 'baking', done: making.late === undefined ? making.i / making.steps : 0.8 * (making.i / making.steps) + 0.2 * making.late };
   const bake = state.st.entities?.[id]?.['gi-volume']?.bake; if (typeof bake !== 'string') return { is: 'none' };
   const was = known.get(id), key = bake + changes, now = performance.now(), say = (s) => s && { ...s, unseen: unseen() };
   if (was && (was.key === key || (was.bake === bake && now - was.at < 1000))) return say(was.standing);
@@ -390,7 +372,7 @@ export function updateGi() {
   if (globalThis.__gpuLost?.fired) return;   // a lost device draws nothing (gpulost.js)
   const t = performance.now(), xr = renderer.xr?.isPresenting === true;
   if (candidates.length > 1 && !starting && t - viewCheckAt > 500) { viewCheckAt = t; if (nearestView(candidates).id !== wanted) touch(); }
-  if (!xr && making?.room && making.i < making.steps.length) stepBake();
+  if (!xr && making?.room && making.i < making.steps) stepBake();
   if (!xr && (dirty || t > retryAt) && !starting && t - plannedAt > PLAN_MS && state.hydrated && renderer.initialized !== false) {
     starting = true; plannedAt = t; void replan().catch((e) => giOff(`bounce light failed: ${e?.message ?? e}`)).finally(() => { starting = false; });
   }
@@ -405,4 +387,4 @@ export function updateGi() {
  *  the grid in the scene, the one on its way, and the bake in progress (null when none). */
 export const giDebug = () => ({ on: giOn(), off: failed ?? giSupport(renderer), replans, outlines: Object.fromEntries([...outlines].map(([id, o]) => [id, o.obj.userData.giOutline])),
   grid: lit && !lit.dark && { id: lit.id, counts: lit.grid.resolution.toArray(), lamps: lit.lamps },
-  lightmap: lit?.map ? { size: [lit.map.width, lit.map.height], density: lit.map.density, meshes: lit.map.meshes.length, on: lit.mapped ?? 0, ms: +mapMs.toFixed(0) } : lit?.mapError ?? null, lampsMs: +lampsMs.toFixed(1), stamps: { ...stamps }, dark: lit?.dark === true, coming: coming?.id ?? null, making: making && `${making.i}/${making.steps.length}` });
+  lightmap: lit?.map ? { size: [lit.map.width, lit.map.height], density: lit.map.density, meshes: lit.map.meshes.length, on: lit.mapped ?? 0, ms: +mapMs.toFixed(0) } : lit?.mapError ?? null, lampsMs: +lampsMs.toFixed(1), stamps: { ...stamps }, dark: lit?.dark === true, coming: coming?.id ?? null, making: making && `${making.i}/${making.steps}` });

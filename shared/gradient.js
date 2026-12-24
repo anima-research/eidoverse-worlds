@@ -32,7 +32,7 @@ const toLin = (x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
 const toSrgb = (x) => (x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055);
 const clamp1 = (x) => Math.min(1, Math.max(0, x));
 /** 0xRRGGBB → linear [r, g, b], and back. */
-export const linearOf = (c) => [16, 8, 0].map((k) => toLin(((c >> k) & 255) / 255));
+const linearOf = (c) => [16, 8, 0].map((k) => toLin(((c >> k) & 255) / 255));
 export const hexOf = (lin) => lin.reduce((n, x) => n * 256 + Math.round(clamp1(toSrgb(clamp1(x))) * 255), 0);
 
 const toOklab = ([r, g, b]) => { const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
@@ -74,5 +74,5 @@ export function skyWithColor(sky) {
 
 /** How bright a coloured sky is with its sun `elev` degrees above the horizon: as picked from 10° up, a little under half at
  *  sunset, a twentieth from 8° under it and all night. One rule for every sky the engine draws. */
-export const NIGHT_SKY = 0.05;
+const NIGHT_SKY = 0.05;
 export function skyBrightness(elev) { const k = clamp1((elev + 8) / 18); return NIGHT_SKY + (1 - NIGHT_SKY) * k * k * (3 - 2 * k); }

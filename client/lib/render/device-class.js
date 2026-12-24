@@ -1,6 +1,6 @@
 // The device class, as a pure function: 'low' | 'medium' | 'high'. With ?autotier=1 the settings' Auto starts at it
 // (settings.js foundDevice, called by core.js once renderer.init() has a backend and its adapter);
-// test/client/device-class-test.mjs runs it over real-looking strings. No imports on purpose.
+// test/client/device-class-test.mjs runs it over real-looking strings.
 //
 // Deliberately conservative: only what we can positively recognise moves off 'medium', so an unknown machine gets
 // what every machine got before there was a class.
@@ -12,6 +12,7 @@
 //            Intel brands its Meteor/Lunar Lake integrated GPUs Arc too. Not "RX Vega 11 Graphics": an APU.
 //   medium — everything else: Apple M-series, integrated Intel/AMD, anything unrecognised or missing.
 // The strings are read locally and never leave the page.
+import { gpuName } from '../xr/pcheadset.js';
 
 const STANDALONE = /OculusBrowser|Quest|Pico|Wolvic|Android/i;   // client/lib/xr/xr.js, the fixed-foveation test
 const DESKTOP_OS = /Windows|Macintosh|Linux x86/i;
@@ -47,10 +48,7 @@ export function gatherDeviceInputs(renderer, nav = globalThis.navigator) {
       if (i) out.adapter = { vendor: i.vendor ?? '', architecture: i.architecture ?? '', device: i.device ?? '', description: i.description ?? '', isFallbackAdapter: i.isFallbackAdapter === true };
     } else if (be?.isWebGLBackend) {
       out.backend = 'webgl';
-      const gl = be.gl;
-      const ext = gl?.getExtension?.('WEBGL_debug_renderer_info');
-      const s = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl?.getParameter?.(0x1F01 /* RENDERER */);
-      if (typeof s === 'string') out.glRenderer = s;
+      out.glRenderer = gpuName(be.gl) ?? '';
     }
   } catch { /* a lost context or a missing field: classify on what we have */ }
   return out;

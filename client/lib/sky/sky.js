@@ -140,7 +140,7 @@ let currentWorld = null;
 
 export const skyArgs = () => clock?.args ?? {};
 export const skyImpl = () => impl;
-export const skyQuality = () => settings.get('sky.detail');
+const skyQuality = () => settings.get('sky.detail');
 /** The sky-owned scene roots, for the perf diagnostics' cost attribution. Read-only. */
 export const skyOwnedObjects = () => skyOwned ?? [];
 const hiddenForWater = new Map();

@@ -12,8 +12,7 @@ export const cameraMotion = uniform(0);
 
 // NodeMaterial.setupPosition (three r186) keeping last frame's vertex; three's own unless a velocity MRT is drawn
 const NM = THREE.NodeMaterial?.prototype;
-export const velocityPatched = !!NM?.setupPosition && !NM.setupPosition.__ewVelocity;
-if (velocityPatched) {
+if (NM?.setupPosition && !NM.setupPosition.__ewVelocity) {
   const threeSetup = NM.setupPosition;
   NM.setupPosition = function (builder) {
     if (!builder.needsPreviousData()) return threeSetup.call(this, builder);

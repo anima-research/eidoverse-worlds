@@ -18,6 +18,7 @@ import { redialer, REDIAL } from '../../shared/redial.js';
 import { actorName } from '../../shared/protocol/names.js';
 import { refusalFix } from '../../shared/protocol/consent.js';
 import { bodyAvoidRadius } from '../../shared/spawn.js';
+import { gpuName } from './xr/pcheadset.js';
 import { stepSpeechNotice } from '../../shared/speech.js';
 import { SAMPLE_BYTES } from '../../shared/live-edit.js';
 import { CHORD } from './ui/commandbar.js';
@@ -247,8 +248,7 @@ function detectHardwareGpu() {
     const c = document.createElement?.('canvas');
     gl = c?.getContext?.('webgl2') || c?.getContext?.('webgl') || null;
     if (!gl) { cachedHardwareGpu = false; return false; }
-    const dbg = gl.getExtension?.('WEBGL_debug_renderer_info');
-    const name = String((dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) ?? '').trim();
+    const name = String(gpuName(gl) ?? '').trim();
     cachedHardwareGpu = Boolean(name) && !/swiftshader|llvmpipe|softpipe|software|microsoft basic render/i.test(name);
     return cachedHardwareGpu;
   } catch {

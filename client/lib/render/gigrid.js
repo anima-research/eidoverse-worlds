@@ -1,17 +1,26 @@
 // gigrid — a gi-volume's light on the graphics card: three r186's LightProbeGrid standing in the frame of the thing that holds
 // it, and a stored bake (shared/gibake.js) in and out of three's texture. three bakes and reads a grid along the world's axes; a
 // room that is turned, moved or copied keeps its light only if both are done along its own. So the bake sees the room through
-// the volume's inverse (gi.js buildProxy), and a fragment asks with its position and normal put through the same.
+// the volume's inverse (gi.js roomCopy), and a fragment asks with its position and normal put through the same.
 import { THREE, TSL, renderer } from '../core.js';
 import { COEFFICIENTS } from '../../../shared/gibake.js';
 
 const PAD = 1;   // three's ATLAS_PADDING: a copy of the end slice each side of every seventh of the texture, for the filter
-/** three's light node (Base, for its uniforms and their upkeep) reading the grid in its own frame: light.userData.toLocal, the
+// three r186's LightProbeGridNode keeps the grid's box, resolution, intensity and falloff as plain uniform()s, which land in
+// the per-OBJECT uniform group, and three refreshes that group for a material with no nodes of its own (every glTF model's
+// plain MeshStandardMaterial) only when the object, its material or its geometry changes (NodeMaterialObserver.needsRefresh).
+// updateGi dims the grid by day every frame: a model first drawn by day kept the day's 0.0012 at night, one first drawn at
+// night kept 1 by day (render-lab 11-23: 23 of 25 model meshes; night frame luma 40.86 after a day preview, 45.55 without).
+// The render group is where three keeps a light's own values (AnalyticLightNode's colour): refreshed every render.
+// These are three's PRIVATE field names (LightProbeGridNode.js, r186); gi-test W2 reads three's file for them, and ready() asks
+// gridNodeProblem before it registers the node: a three upgrade that renames one turns GI off, saying which.
+export const GRID_UNIFORMS = Object.freeze(['_min', '_max', '_resolution', '_intensity', '_falloff']);
+/** three's light node (Base, its uniforms put in `group`) reading the grid in its own frame: light.userData.toLocal, the
  *  world → volume turn and shift. */
 export function localGridNode(Base, group) {
   const { uniform, positionWorld, normalWorld, texture3D, vec3, vec4, array, getShIrradianceAt } = TSL;
   return class extends Base {
-    constructor(light) { super(light); if (uniform) this._toLocal = uniform(new THREE.Matrix4()).setGroup(group); }
+    constructor(light) { super(light); for (const k of GRID_UNIFORMS) if (typeof this[k]?.setGroup === 'function') this[k] = this[k].setGroup(group); if (uniform) this._toLocal = uniform(new THREE.Matrix4()).setGroup(group); }
     update(frame) { super.update(frame); const m = this.light.userData?.toLocal; if (m) this._toLocal.value.copy(m); else this._toLocal.value.identity(); }
     // LightProbeGridNode.setup and its evaluateGridIrradiance (not exported), with `p` and `n` for the world's position and normal
     setup(builder) {

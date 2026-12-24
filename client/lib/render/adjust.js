@@ -7,13 +7,12 @@
 import * as THREE from 'three';
 import { Fn, If, vec3, uniform, mix, dot, sRGBTransferEOTF, sRGBTransferOETF } from 'three/tsl';
 import { settings } from '../settings.js';
-import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
+import { held } from './glow.js';
 
-const R = COMPONENTS.environment.ranges, FIELD = { b: 'adjustmentBrightness', c: 'adjustmentContrast', s: 'adjustmentSaturation' };
+const FIELD = { b: 'adjustmentBrightness', c: 'adjustmentContrast', s: 'adjustmentSaturation' }, NONE = { b: 1, c: 1, s: 1 };
 const u = { b: uniform(1), c: uniform(1), s: uniform(1) };
 let world = null;
-const num = (k) => { const v = world?.[k]; return typeof v === 'number' && Number.isFinite(v) ? Math.min(R[k].max, Math.max(R[k].min, v)) : 1; };
-function write() { const on = world?.adjustmentEnabled === true && settings.effective('post.enabled'); for (const k in FIELD) u[k].value = on ? num(FIELD[k]) : 1; }
+function write() { const now = world?.adjustmentEnabled === true && settings.effective('post.enabled') ? held(world, FIELD, NONE) : NONE; for (const k in u) u[k].value = now[k]; }
 /** The world's adjustments, from its environment (sky.js applyWorldEnvironment, beside the curve; null = none). */
 export function setAdjustments(e) { world = e; write(); }
 settings.subscribe('post.enabled', write);

@@ -49,7 +49,6 @@ import { THREE } from '../core.js';
 import { tee } from '../base.js';
 import { settings } from '../settings.js';
 import { screenWhite } from './tonemap.js';
-import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
 import { pass, mrt, output, texture, vec4, float, renderOutput } from 'three/tsl';
 import { bloom as bloomNode } from 'three/addons/tsl/display/BloomNode.js';
 import { smaa as smaaNode } from 'three/addons/tsl/display/SMAANode.js';
@@ -62,11 +61,10 @@ import { makeTaa, taaVelocityOutput, taaReactiveOutput, TAA_SAMPLES } from './ta
 import { makeHelperPass } from './helpers.js';
 import { deband } from './deband.js';
 import { adjust, adjustDebug } from './adjust.js';
-import { glowOf, glowUniforms, tuneGlow, glowHighPass, glowOver } from './glow.js';
+import { held, viewerGlow, glowOf, glowUniforms, tuneGlow, glowHighPass, glowOver } from './glow.js';
 import { eyeGlowPass, dropEyeGlow, eyeGlowDebug } from './eyeglow.js';
 
 export { GLOW_ABSENT, GLOW_LEVELS } from './glow.js';
-const RANGES = COMPONENTS.environment.ranges;
 const WATCH_FRAMES = 3;   // a new pipeline's first frames run inside a WebGPU error scope
 
 let G = glowOf(null);
@@ -75,29 +73,26 @@ export function setGlow(e) { G = glowOf(e); if (built) tune(built); }
 
 // auto exposure: absent = Godot 3's default for each field; out of range held to the registry's ranges
 const AE_FIELD = { scale: 'autoExposureScale', speed: 'autoExposureSpeed', minLuma: 'autoExposureMinLuma', maxLuma: 'autoExposureMaxLuma' };
-const aeNum = (e, k) => { const v = e?.[AE_FIELD[k]], r = RANGES[AE_FIELD[k]]; return typeof v === 'number' && Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : AE_ABSENT[k]; };
 let AE = { ...AE_ABSENT };
 /** The world's auto exposure, from its environment (sky.js applyWorldEnvironment, beside glow; null = none). */
 export function setAutoExposure(e) {
-  AE = { enabled: e?.autoExposureEnabled === true, ...Object.fromEntries(Object.keys(AE_FIELD).map((k) => [k, aeNum(e, k)])) };
+  AE = { enabled: e?.autoExposureEnabled === true, ...held(e, AE_FIELD, AE_ABSENT) };
   if (built?.ae) built.ae.setParams(AE);
 }
 // ambient occlusion (render/ao.js, Godot 4's ssao_*): absent = Godot's default for each field; out of range held to the registry's
 const SSAO_FIELD = { radius: 'ssaoRadius', intensity: 'ssaoIntensity', power: 'ssaoPower' };
-const ssaoNum = (e, k) => { const v = e?.[SSAO_FIELD[k]], r = RANGES[SSAO_FIELD[k]]; return typeof v === 'number' && Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : SSAO_ABSENT[k]; };
 let SSAO = { ...SSAO_ABSENT };
 /** The world's ambient occlusion, from its environment (sky.js applyWorldEnvironment, beside glow; null = none). */
 export function setSsao(e) {
-  SSAO = { enabled: e?.ssaoEnabled === true, ...Object.fromEntries(Object.keys(SSAO_FIELD).map((k) => [k, ssaoNum(e, k)])) };
+  SSAO = { enabled: e?.ssaoEnabled === true, ...held(e, SSAO_FIELD, SSAO_ABSENT) };
   if (built) tune(built);
 }
 // screen-space indirect light (render/ssil.js, Godot 4's ssil_*): absent = Godot's default; out of range held to the registry's
 const SSIL_FIELD = { radius: 'ssilRadius', intensity: 'ssilIntensity', normalRejection: 'ssilNormalRejection' };
-const ssilNum = (e, k) => { const v = e?.[SSIL_FIELD[k]], r = RANGES[SSIL_FIELD[k]]; return typeof v === 'number' && Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : SSIL_ABSENT[k]; };
 let SSIL = { ...SSIL_ABSENT };
 /** The world's screen-space indirect light, from its environment (sky.js applyWorldEnvironment, beside the AO; null = none). */
 export function setSsil(e) {
-  SSIL = { enabled: e?.ssilEnabled === true, ...Object.fromEntries(Object.keys(SSIL_FIELD).map((k) => [k, ssilNum(e, k)])) };
+  SSIL = { enabled: e?.ssilEnabled === true, ...held(e, SSIL_FIELD, SSIL_ABSENT) };
   if (built) tune(built);
 }
 /** A still: one draw, or under TAA TAA_SAMPLES draws averaged (the first unjittered; taa.js still), so a capture is antialiased
@@ -113,7 +108,6 @@ export function drawStill(draw) {
 /** The next frame takes the converged exposure at once (a still or an agent's screenshot: capture.js; a new world). */
 export function settleExposure() { built?.ae?.settle(); built?.taa?.reset(); }
 
-const viewerGlow = () => (settings.effective('post.enabled') ? settings.effective('post.glow') / 100 : 0);
 const viewerAo = () => (settings.effective('post.enabled') ? (settings.effective('post.ao') ?? 100) / 100 : 0);
 const viewerSsil = () => (settings.effective('post.enabled') ? (settings.effective('post.ssil') ?? 100) / 100 : 0);
 const TAA_SHARPEN = 0.2;   // RCAS's stops down from its most: FSR's own default
@@ -314,7 +308,6 @@ function draw(renderer, scene, camera, key) {
     if (!built) build(renderer, scene, camera, key);
     const b = built, device = renderer.backend?.device;
     b.u.exp.value = exposure(renderer); b.u.white.value = screenWhite(renderer.toneMapping);
-    if (b.glow) b.glow.strength.value = G.intensity * viewerGlow();
     tune(b);   // the viewer's shares may have moved since the last frame
     // TAA's jitter round the pre-pass too, so AO and SSIL read the pixels the scene pass draws
     if (b.taa) { renderer.getDrawingBufferSize(_buf); b.taa.u.exp.value = b.u.exp.value; b.taa.jitter(camera, _buf.x, _buf.y); }

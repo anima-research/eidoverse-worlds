@@ -2,7 +2,7 @@
 // storage texture is retried with the engine's light cache OFF (level 1), even at sky quality 'high', before giving up
 // to three's SkyMesh (level 2) (333-cm bug b2). The REAL sky.js; its neighbours are sky-lifecycle-test.mjs's fakes.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/sky-degrade-test.mjs
-// Mutation (must go red): in buildSky set envKnobs.LCACHE from skyQuality() alone again.
+// Mutation (must go red): in buildSky set envKnobs.LCACHE from the setting alone again.
 import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
@@ -115,7 +115,6 @@ const sky = await import('../../client/lib/sky/sky.js');
 const degraded = [];
 bus.on('sky-degraded', (v) => degraded.push(v?.msg));
 try {
-  check('setup: sky quality is high (the light cache is on by choice)', sky.skyQuality() === 'high', sky.skyQuality());
   THROWS.push('Uniform "storageTexture" not implemented');
   await sky.applySky({ system: 'eidoverse', world: 'earth', clouds: 'cumulus', weather: 'clear', ts: 1 });
   await tryUntil('the second build', () => KNOBS.length >= 2 || undefined, { ms: 5000, step: 20 });

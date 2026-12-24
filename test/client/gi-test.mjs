@@ -49,13 +49,11 @@ const prod = (c) => c[0] * c[1] * c[2];
   check('G6 a value past the registry\'s range reads at its bound (spacing ≥ 0.25 m, bounces ≤ 2, energy ≤ 16)', wild?.spacing === 0.25 && wild?.bounces === 2 && wild?.energy === 16, wild);
   // three fades a grid from its outermost probes; a room's floor, walls and ceiling ARE its zone's faces (or just past them):
   // a hard edge there dropped the bounce off every surface it was for (render-lab 11-09: luma off 45.4, low 45.9; fade 0: 57)
-  check('G6 …the edge fades over one probe cell past the zone (a surface on or just past its faces keeps its bounce), plus the zone\'s blend (Unity Volume blend)',
+  check('G3 the edge fades over one probe cell past the zone (a surface on or just past its faces keeps its bounce), plus the zone\'s blend (Unity Volume blend)',
     Math.abs(G.falloffOf(v[0], counts) - 1.5) < 1e-9 && Math.abs(G.falloffOf({ ...v[0], blend: 2 }, counts) - 3.5) < 1e-9, G.falloffOf(v[0], counts));
 
-  const st = G.bakeSteps(105, 1);
   check('G7 the bake is ranged, one probe a step: every probe direct (pass 0), then every probe again per bounce (pass 1), each pass from 0',
-    st.length === 210 && st.every((s) => s.count === 1) && same(st[0], { start: 0, count: 1, pass: 0 }) && same(st[104], { start: 104, count: 1, pass: 0 }) && same(st[105], { start: 0, count: 1, pass: 1 }) && same(st[209], { start: 104, count: 1, pass: 1 }), [st.length, st[0], st[105]]);
-  check('G7 …no bounces: one pass', G.bakeSteps(8, 0).length === 8 && G.bakeSteps(8, 0).every((s) => s.pass === 0), G.bakeSteps(8, 0).length);
+    same([0, 104, 105, 209].map((i) => G.bakeStep(i, 105)), [[0, 0], [104, 0], [0, 1], [104, 1]].map(([start, pass]) => ({ start, count: 1, pass }))), [0, 104, 105, 209].map((i) => G.bakeStep(i, 105)));
 
   const SR = await import('../../client/lib/settings.js');
   check('G8 the setting is gi.enabled: off on every tier (a visitor opts in until it is measured on real devices), and no post effect (a grid is a light)',
@@ -66,11 +64,11 @@ const prod = (c) => c[0] * c[1] * c[2];
   check('G9 what may change how a still room looks (its reflections follow it): a reset, a zone, a light, a model, a switch-off, a thing born, gone or moved; not a sound or the chat',
     T({ type: 'reset' }) && T({ type: 'hydrated' }) && ['zone', 'light', 'model', 'mesh', 'disabled', 'hidden', 'shader:oak'].every(comp) && ['born', 'gone', 'pose'].every((what) => T({ type: 'change', what, id: 'cup' })) && !comp('sound') && !T({ type: 'world', key: 'chat' }), '');
 
-  check('G9 support: three\'s grid bakes with a WebGPURenderer (either backend); on WebGL 2 it needs float colour targets; otherwise a reason, never a throw',
-    typeof G.giSupport?.({ isWebGPURenderer: false }) === 'string' && G.giSupport({ isWebGPURenderer: true, backend: { isWebGPUBackend: true } }) === null
+  check('G5 support: three\'s grid bakes with a WebGPURenderer (either backend); on WebGL 2 it needs float colour targets; otherwise a reason, never a throw',
+    typeof G.giSupport({ isWebGPURenderer: false }) === 'string' && G.giSupport({ isWebGPURenderer: true, backend: { isWebGPUBackend: true } }) === null
     && /EXT_color_buffer_float/.test(G.giSupport({ isWebGPURenderer: true, backend: { isWebGLBackend: true, extensions: { has: () => false } } }) ?? '')
     && G.giSupport({ isWebGPURenderer: true, backend: { isWebGLBackend: true, extensions: { has: (n) => n === 'EXT_color_buffer_float' } } }) === null && typeof G.giSupport(null) === 'string',
-    [G.giSupport?.({ isWebGPURenderer: false }), G.giSupport?.({ isWebGPURenderer: true, backend: { isWebGLBackend: true, extensions: { has: () => false } } })]);
+    [G.giSupport({ isWebGPURenderer: false }), G.giSupport({ isWebGPURenderer: true, backend: { isWebGLBackend: true, extensions: { has: () => false } } })]);
 }
 
 // ---- the frame loop, against three's grid stand-in (test/stubs/lightprobegrid-stub.mjs) ----
@@ -81,7 +79,7 @@ const LR = await import('../../client/lib/render/lightrig.js');
   LR.requestLight('complight:noon', { authored: true, pos: [0, 2, 0], intensity: 10, range: 6, decay: 2, dayAware: false });
   LR.requestLight('complight:spot', { authored: true, pos: [0, 3, 0], q: [Math.SQRT1_2, 0, 0, Math.SQRT1_2], intensity: 20, range: 9, decay: 2, spot: { angle: 0.5, inner: 0.25 } });
   LR.requestLight('lamp:body:0', { pos: [0, 1, 0], intensity: 9, dayAware: true });   // an inferred lamp: a body, not the room
-  const wl = typeof LR.worldLights === 'function' ? LR.worldLights() : [];
+  const wl = LR.worldLights();
   const by = (k) => wl.find((l) => l.key === k);
   check('G11 the proxy\'s lights are every placed light the rig was asked for, slotted or not (lightrig worldLights): the authored requests, not inferred lamps',
     same(wl.map((l) => l.key).sort(), ['complight:lamp', 'complight:noon', 'complight:spot']) && same(by('complight:lamp')?.pos?.toArray?.(), [1, 2, 3]) && by('complight:lamp')?.intensity === 40 && by('complight:lamp')?.range === 8 && by('complight:lamp')?.decay === 2,
@@ -186,7 +184,7 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
   check('K4 a file that is not the one its address names is not drawn, and the card says so', gridsIn().length === 0 && forged.is === 'refused' && /not the one it names/.test(forged.why), forged);
   await fresh(); down = true; const later = bakeFor(giRoom({}, lampAt(20)), 'room', 0x2c00); St.hydrate(giRoom({ bake: later }, lampAt(20))); await run(50);
   const dark = gridsIn().length === 0; down = false; now += 31000; await run(50);
-  check('K7 a server that was down when the stored light was asked for is asked again', dark && gridsIn().length === 1, [dark, gridsIn().length, asked.length]);
+  check('K13 a server that was down when the stored light was asked for is asked again', dark && gridsIn().length === 1, [dark, gridsIn().length, asked.length]);
 }
 
 { // ---- the button
@@ -202,7 +200,7 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
   check('K10 …the card says baking, and how far, while it runs, and is told to look', mid?.is === 'baking' && mid.done === 0.5 && emitted.some(([t]) => t === 'gi-status'), mid);
   const file = GB.readBake(store.get(wrote[1][0].slice(7)), wrote[1][0]).bake;
   check('K10 …and what it stored is up to date with the room it was made in', !!file && GB.bakeStanding(Z.foldOfView({ entities: { ...St.state.st.entities, room: { ...St.state.st.entities.room, 'gi-volume': { bake: wrote[1][0], energy: 2 } } } }), 'room', { bake: file }).is === 'baked', file?.listed);
-  check('G14 …baked from a proxy, never the live scene: the room\'s meshes copied at their world matrices', LP.bakes.every((b) => b.scene !== core.scene && b.scene?.isScene) && inBake(roomMeshes.get('walls')), '');
+  check('G17 it is baked from a proxy, never the live scene: the room\'s meshes copied at their world matrices', LP.bakes.every((b) => b.scene !== core.scene && b.scene?.isScene) && inBake(roomMeshes.get('walls')), '');
   // three's bounce pass lights the proxy with a copy of the grid AT THE GRID'S OWN INTENSITY (LightProbeGrid._updateBounceGrid)
   check('G13 a bake step runs with the grid at 1, whatever the hour and the volume\'s energy (the bounce pass reads it, and energy is × the finished bake)', LR.glowScale() < 0.01 && LP.bakes.every((x) => x.intensity === 1), [...new Set(LP.bakes.map((x) => x.intensity))]);
   const pl = proxyOf().filter((o) => o.isLight), pm = proxyOf().filter((o) => o.isMesh);
@@ -245,11 +243,8 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
   // dims the grid by day every frame, so a model first drawn by day kept the day's 0.0012 at night (23 of 25 model meshes;
   // night frame luma 40.86 after a day preview, 45.55 without). The render group is three's own place for a light's values.
   const groupsOf = (n) => Object.fromEntries(LP.GRID_UNIFORMS.map((k) => [k, n?.[k]?.group]));
-  const Node = G.sharedGridNode?.(LP.LightProbeGridNode, 'the group given'), n = Node ? new Node({ isLightProbeGrid: true }) : null;
-  check('G12 the grid\'s light node is three\'s, with every uniform three keeps per object (the box, the resolution, the intensity, the falloff) moved to the group it is given',
-    !!n && n instanceof LP.LightProbeGridNode && LP.GRID_UNIFORMS.every((k) => n[k].group === 'the group given'), groupsOf(n));
   const r = regs[0], madeNode = r ? new r.nodeClass({ isLightProbeGrid: true }) : null;
-  check('G12 …and gi.js registers it for three\'s LightProbeGrid with the RENDER group, once, before the first bake step (three\'s bake registers its own only when none is), however many bakes follow',
+  check('G12 gi.js registers the grid\'s light node for three\'s LightProbeGrid, every uniform three keeps per object in the RENDER group, once, before the first bake step (three\'s bake registers its own only when none is), however many bakes follow',
     regs.length === 1 && r.lightClass === LP.LightProbeGrid && r.bakesBefore === 0 && LP.GRID_UNIFORMS.every((k) => madeNode[k].group === core.TSL.renderGroup),
     [regs.length, r?.bakesBefore, groupsOf(madeNode)]);
 }
@@ -325,13 +320,13 @@ const proxyOf = () => LP.bakes.at(-1)?.children ?? [], inBake = (g) => proxyOf()
 
   // ---- (A13) gi.js moves five of three's PRIVATE fields to the render group (fix A): a three upgrade that renames one must not
   // pass silently
-  const three = read('client/node_modules/three/examples/jsm/tsl/lighting/LightProbeGridNode.js'), names = G.GRID_UNIFORMS ?? [];
+  const three = read('client/node_modules/three/examples/jsm/tsl/lighting/LightProbeGridNode.js'), names = (await import('../../client/lib/render/gigrid.js')).GRID_UNIFORMS;
   const made = (k) => new RegExp(`this\\.${k} = uniform\\(`).test(three);
   check('W2 three\'s own LightProbeGridNode.js (this install) makes each uniform gi.js moves to the render group, under the private names gi.js reads',
     names.length === 5 && names.every(made) && same(names, LP.GRID_UNIFORMS), { names, missing: names.filter((k) => !made(k)) });
   class Renamed { constructor() { for (const k of ['_min', '_max', '_resolution', '_intensity', '_fade']) this[k] = { setGroup() { return this; } }; } }
   check('W2 …and should a three upgrade rename one, gridNodeProblem names it (replan turns GI off with that reason); three\'s node as it is has none',
-    /_falloff/.test(G.gridNodeProblem?.(Renamed) ?? '') && G.gridNodeProblem?.(LP.LightProbeGridNode) === null, G.gridNodeProblem?.(Renamed));
+    /_falloff/.test(G.gridNodeProblem(Renamed) ?? '') && G.gridNodeProblem(LP.LightProbeGridNode) === null, G.gridNodeProblem(Renamed));
   // ---- the volume's box (cold read 11-27, A7 A8): a turned host turns its zone; a volume with no extent on a side is no grid
   const r4 = (x) => Math.round(x * 1e4) / 1e4, spans = (v) => G.worldBox(v).getSize(new T3.Vector3()).toArray().map(r4);
   const one = (q, scale = [1, 1, 1], size = [6, 3, 9]) => GB.giVolumesOf({ entities: { room: { c: { transform: { pos: [0, 1.5, 0], q, scale }, zone: { shape: 'box', size }, 'gi-volume': {} } } } })[0];
@@ -468,7 +463,7 @@ check('G10 the frame loop steps it, hands it the world\'s objects, and EW.gi rea
     same([on, movedOff, backOn, afterBake, dark, lightAgain], [[1, true], [0, true], 1, 1, [true, 0, false], true]), [on, movedOff, backOn, afterBake, dark, lightAgain]);
   check('S4 …and a bake pressed while a lightmap is shown sees the room\'s own materials, never the lightmapped copies', again.said?.ok && proxyMats.length > 0 && proxyMats.every(Boolean), [again.said, proxyMats]);
   // the probes' light node, asked to build for a material (three's builder): a lightmapped copy must not take the probes' light as well
-  const GG = await import('../../client/lib/render/gigrid.js'), U = core.TSL.uniform, Node = GG.localGridNode(class { constructor(l) { this.light = l; for (const k of G.GRID_UNIFORMS) this[k] = U(0); } }, core.TSL.renderGroup);
+  const GG = await import('../../client/lib/render/gigrid.js'), U = core.TSL.uniform, Node = GG.localGridNode(class { constructor(l) { this.light = l; for (const k of GG.GRID_UNIFORMS) this[k] = U(0); } }, core.TSL.renderGroup);
   const builds = (material) => { let n = 0; new Node({ texture: {}, falloff: 0, userData: {} }).setup({ material, context: { irradiance: { addAssign: () => { n++; } } } }); return n; };
   check('S5 a mesh that wears the lightmap is not lit by the probes as well (its texels hold what they would give); every other material is', builds({ userData: { giLightmap: true } }) === 0 && builds({ userData: {} }) === 1 && builds({}) === 1, [builds({ userData: { giLightmap: true } }), builds({})]);
   for (const k of ['fixed', 'live', 'porch']) LR.releaseLight(`complight:${k}`);

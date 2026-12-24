@@ -42,11 +42,6 @@ export const LUMA_FLOOR = 1e-4;
 // the shader's twins (test/client/post-test.mjs holds the GPU to them through post-pixels)
 /** this frame's share of the way to the measured value */
 export const adaptK = (speed, dt) => (dt > 0 ? 1 - Math.exp(-speed * dt) : 0);
-/** one frame of adaptation: Godot's lerp, then its clamp (the bounds taken in order) */
-export function adaptStep(prev, measured, k, minLuma, maxLuma) {
-  const lo = Math.min(minLuma, maxLuma), hi = Math.max(minLuma, maxLuma);
-  return Math.min(hi, Math.max(lo, prev + (measured - prev) * k));
-}
 /** the exposure factor for an adapted luminance (× tonemapExposure × the sky's) */
 export const exposureOf = (scale, lum) => scale / Math.max(lum, LUMA_FLOOR);
 

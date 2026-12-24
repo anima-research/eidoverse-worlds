@@ -409,12 +409,6 @@ try {
       has && aHas === true && off && aOff === false && noMod && aNoMod === false, { has, aHas, off, aOff, noMod, aNoMod });
   }
 
-  // the detail tier is the registry's sky.detail (where storage refuses, settings-test's thrower row holds it for the session: bot #228)
-  { settings.set('sky.detail', 'high');
-    check('sky detail chosen in the settings is what the sky builds with', sky.skyQuality() === 'high', sky.skyQuality());
-    settings.set('sky.detail', null);
-    check('…and cleared, the tier\'s balanced', sky.skyQuality() === 'balanced', sky.skyQuality()); }
-
   // ---- 6. EVERY HEAVY ENTRY POINT WHILE PRESENTING: nothing builds in the session; at exit each held change applies ONCE
   {
     const ROWS = [

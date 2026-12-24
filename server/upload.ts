@@ -475,24 +475,15 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
     console.log(`[upload] heightmap ${r.grid} (${r.w}×${r.h}, ${r.bits}-bit) by ${upBy}`);
     return new Response(JSON.stringify(r), { headers: { "content-type": "application/json" } });
   }
-  // a gi-volume's stored bake (shared/gibake.js; docs/design/STORED-GI-BAKE.md): read whole and checked before it is kept
-  if (url.searchParams.get("as") === "gi-bake") {
-    const bake = decodeBake(body);
-    if (bake.error) return new Response(`not stored: ${bake.error}`, { status: 415 });
+  // a gi-volume's stored bake (shared/gibake.js; docs/design/STORED-GI-BAKE.md) and the lightmap one names (shared/gilightmap.js):
+  // read whole and checked before it is kept
+  if (bakeCap !== null) {
+    const map = url.searchParams.get("as") === "gi-lightmap" ? decodeLightmap(body) : null, bake = map ? null : decodeBake(body), error = map?.error ?? bake?.error;
+    if (error) return new Response(`not stored: ${error}`, { status: 415 });
     const hex = sha256Bytes(body), rel = `store/gi/${hex.slice(0, 16)}.gi`;
     mkdirDurable(join(OPT_DIR, "store", "gi"));
     if (storeNew(join(OPT_DIR, rel), body)) charge();
-    console.log(`[upload] baked light ${rel} (${bake.counts!.join("×")} probes, ${(body.length / 1e3).toFixed(0)}KB) by ${upBy}`);
-    return new Response(JSON.stringify({ bake: `sha256:${hex}` }), { headers: { "content-type": "application/json" } });
-  }
-  // the lightmap a bake names (shared/gilightmap.js): the same store, the same care
-  if (url.searchParams.get("as") === "gi-lightmap") {
-    const map = decodeLightmap(body);
-    if (map.error) return new Response(`not stored: ${map.error}`, { status: 415 });
-    const hex = sha256Bytes(body), rel = `store/gi/${hex.slice(0, 16)}.gi`;
-    mkdirDurable(join(OPT_DIR, "store", "gi"));
-    if (storeNew(join(OPT_DIR, rel), body)) charge();
-    console.log(`[upload] lightmap ${rel} (${map.width}×${map.height}, ${map.meshes!.length} meshes, ${(body.length / 1e3).toFixed(0)}KB) by ${upBy}`);
+    console.log(`[upload] ${map ? `lightmap ${rel} (${map.width}×${map.height}, ${map.meshes!.length} meshes` : `baked light ${rel} (${bake!.counts!.join("×")} probes`}, ${(body.length / 1e3).toFixed(0)}KB) by ${upBy}`);
     return new Response(JSON.stringify({ bake: `sha256:${hex}` }), { headers: { "content-type": "application/json" } });
   }
   if (url.searchParams.get("as") === "audio") {

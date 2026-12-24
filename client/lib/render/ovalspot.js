@@ -23,6 +23,8 @@ export function ovalOf(scale) {
 /** The oval of the light on `host` (its object), or of one not drawn yet, by its record's scale. */
 export const ovalOfHost = (host, scale = null) => (host ? (host.userData?.empty ? ovalOf(host.scale) : null) : scale == null ? null : ovalOf(scale));
 
+/** three's penumbra for a spot whose edge starts to soften at `inner`, as its GLTFLoader maps it. */
+export const penumbraOf = ({ angle, inner }) => (angle > 0 ? Math.min(1, Math.max(0, (angle - (inner ?? 0)) / angle)) : 0);
 const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
 /** Tell a SpotLight its oval (null: round) and turn, once its position is written. */
 export function aimOval(light, oval, q) {

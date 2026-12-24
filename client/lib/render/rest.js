@@ -1,6 +1,6 @@
 // core.js's scene at rest, in a module with no imports so a test's mock of core.js can carry the real numbers.
 // The scene at rest: what stands before any sky is drawn, and again when a world's sky is taken away (the construct):
-// the page's own dark behind everything (sky/construct.js draws the stars and the horizon's glow over it); the fog a
+// the page's own dark behind everything (sky/construct.js draws the horizon's glow over it); the fog a
 // desaturated blue-grey haze (R 12-09: least saturated, a smidge bluer, so the seafoam HUD pops without clashing), which is also the glow's colour and what
 // the default ground fades into; a dim environment in the same colours; and two plain lights.
 export const REST = Object.freeze({ dark: 0x0e0e11, haze: 0x131419, fog: 0.018,

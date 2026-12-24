@@ -1,6 +1,7 @@
 // glow — Godot 4's Environment glow as the two pictures that draw it share it: the desktop's post pipeline (post.js, whose
 // header maps Godot's numbers) and a PC headset's eyes (eyeglow.js). The world's fields, the uniforms they land in, the high
 // pass, and the blend over the scene.
+import { settings } from '../settings.js';
 import { COMPONENTS } from '../../../shared/protocol/componentspec.js';
 import { Fn, smoothstep, max, min, vec3, vec4, uniform, clamp, mix } from 'three/tsl';
 
@@ -10,12 +11,15 @@ export const GLOW_LEVELS = Object.freeze([0, 0.8, 0.4, 0.1, 0]);   // Godot late
 const BLOOM_FACTORS = [1, 0.8, 0.6, 0.4, 0.2];                       // BloomNode's own per-mip factors at radius 0
 const FIELD = { intensity: 'glowIntensity', strength: 'glowStrength', bloom: 'glowBloom', hdrThreshold: 'glowHdrThreshold', hdrScale: 'glowHdrScale', hdrLuminanceCap: 'glowHdrLuminanceCap' };
 const RANGES = COMPONENTS.environment.ranges, MODES = COMPONENTS.environment.enums.glowBlendMode;
-const num = (e, k) => { const v = e?.[FIELD[k]], r = RANGES[FIELD[k]]; return typeof v === 'number' && Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : GLOW_ABSENT[k]; };
+/** The numbers of an environment that `field` names (ours -> the registry's), each held to its registry range; absent, `absent`'s. */
+export const held = (e, field, absent) => Object.fromEntries(Object.entries(field).map(([k, name]) => { const v = e?.[name], r = RANGES[name];
+  return [k, typeof v === 'number' && Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : absent[k]]; }));
+/** The viewer's share of a world's glow, 0..1. */
+export const viewerGlow = () => (settings.effective('post.enabled') ? settings.effective('post.glow') / 100 : 0);
 
 /** The world's glow from its environment (null = none). Fields out of the registry's ranges are held to them; an unknown
  *  blend mode draws Screen (the door refuses both: a stale log). */
-export const glowOf = (e) => ({ enabled: e?.glowEnabled === true, blendMode: MODES.includes(e?.glowBlendMode) ? e.glowBlendMode : GLOW_ABSENT.blendMode,
-  ...Object.fromEntries(Object.keys(FIELD).map((k) => [k, num(e, k)])) });
+export const glowOf = (e) => ({ enabled: e?.glowEnabled === true, blendMode: MODES.includes(e?.glowBlendMode) ? e.glowBlendMode : GLOW_ABSENT.blendMode, ...held(e, FIELD, GLOW_ABSENT) });
 
 export const glowUniforms = () => ({ exp: uniform(1), strength: uniform(1), bloom: uniform(0), cap: uniform(12), screen: uniform(1), white: uniform(1) });
 /** Godot's numbers into a BloomNode and the uniforms above; `share` is the viewer's part of the world's intensity, 0..1. */

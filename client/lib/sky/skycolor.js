@@ -44,7 +44,7 @@ const uniforms = () => (G ??= { bright: TSL.uniform(vec([1, 1, 1])), sunDir: TSL
 const heightOf = (dir) => TSL.asin(TSL.clamp(dir.y, 0, 1)).mul(2 / Math.PI);
 const rampAt = (at) => TSL.texture(tex, TSL.vec2(at.mul((N - 1) / N).add(0.5 / N), 0.5)).level(0).rgb.mul(uniforms().bright);
 /** The colour alone along a direction node, at the brightness of the hour. */
-export const skyColorNode = (dir) => rampAt(heightOf(dir));
+const skyColorNode = (dir) => rampAt(heightOf(dir));
 
 // ---- the detailed sky -----------------------------------------------------------------------------------------------
 /** The options the library's sky is built with, so that its own shader draws our colour: `celestial` is its hook over the

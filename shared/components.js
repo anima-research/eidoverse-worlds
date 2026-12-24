@@ -483,9 +483,7 @@ export function compRefusal(type, data, ent = null) {
     if (data.size !== undefined && !(finite(data.size) && data.size >= 0 && data.size <= 10)) return 'light size is the lamp’s radius in metres, 0 to 10 (0: every shadow edge the same)';
     if (data.angularDistance !== undefined && !(finite(data.angularDistance) && data.angularDistance >= 0 && data.angularDistance <= Math.PI / 2)) return 'light angularDistance is how wide the sun looks, 0 to π/2 radians (the real sun: 0.0093)';
     if (data.decay !== undefined && !(finite(data.decay) && data.decay >= 0 && data.decay <= 4)) return 'light decay is a falloff exponent 0..4 (2 = inverse square)';
-    // a spot's cone is judged when the edit changes it, as the door's resolve does (a stored one is carried as it is)
-    const v = materialize('light', data).value, was = isBag(ent?.light) ? ent.light : null;
-    return was && was.kind === v.kind && was.angle === v.angle && was.inner === v.inner ? null : spotConeRefusal(v);
+    return spotConeRefusal(materialize('light', data).value, isBag(ent?.light) ? ent.light : null);
   }
   if (type === 'collider') {
     if (!isBag(data) || (data.shape !== 'mesh' && data.shape !== 'exact' && data.shape !== 'box' && data.shape !== 'sphere')) return 'a collider component is {shape: "mesh"} (its triangles), {shape: "box"} (its bounding box) or {shape: "sphere"} (a ball, for physics); remove it (data: null) to let the size decide';

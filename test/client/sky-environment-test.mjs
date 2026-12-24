@@ -25,6 +25,7 @@ import { mock } from 'bun:test';
 import { pause } from '../gate/wait.ts';
 import { suite } from "../gate/suite.ts";
 import { viewState } from '../../shared/protocol/view.js';
+import { COMPONENTS } from '../../shared/protocol/componentspec.js';
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 
 let FOG_REWRITE = null;   // the detailed sky's per-frame fog colour, a hex (null: the fake update() leaves it alone)
@@ -261,19 +262,17 @@ try {
   // tonemapMode (Godot's tonemap_mode; the lab's sky.tonemap, re-homed): the curve is set where the exposure is, on both
   // sky paths and on the construct
   {
-    let TM = null; try { TM = await import('../../client/lib/render/tonemap.js'); } catch (e) { check('tonemap.js loads', false, e?.message ?? String(e)); }
     const CURVE = { linear: THREE.LinearToneMapping, reinhard: THREE.ReinhardToneMapping, aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping };
-    const NAMES = Object.keys(CURVE);
+    const NAMES = COMPONENTS.environment.enums.tonemapMode;
     const tm = () => ({ tm: renderer.toneMapping, exp: renderer.toneMappingExposure });
-    check('EV13 tonemap.js reads its curves from the registry (environment.enums.tonemapMode, one binding) and says absent = aces', JSON.stringify(TM?.TONEMAPS) === JSON.stringify(NAMES) && TM?.TONEMAP_ABSENT === 'aces', TM?.TONEMAPS);
     for (const system of ['skymesh', 'eidoverse']) {
       const base = { system, world: 'earth', clouds: 'cumulus', weather: 'clear', hours: 12 };
       await at(base, { tonemapMode: 'agx' });
       await at(base, null); const a0 = tm();
       check(`EV13 ${system}: no tonemapMode is today's curve, three's ACES Filmic, after a world that set agx`, a0.tm === THREE.ACESFilmicToneMapping, a0);
       const got = [];
-      for (const k of NAMES) { await at(base, { tonemapMode: k, tonemapExposure: 1.5 }); const r = tm(); got.push({ k, ...r, ok: r.tm === CURVE[k] && near(r.exp, 1.5 * a0.exp) }); }
-      check(`EV13 ${system}: each curve reaches the renderer (three's constant), the exposure unchanged by it`, got.every((g) => g.ok), got.filter((g) => !g.ok));
+      for (const k of NAMES) { await at(base, { tonemapMode: k, tonemapExposure: 1.5 }); const r = tm(); got.push({ k, ...r, ok: k in CURVE && r.tm === CURVE[k] && near(r.exp, 1.5 * a0.exp) }); }
+      check(`EV13 ${system}: each curve the registry names reaches the renderer (three's constant), the exposure unchanged by it`, got.every((g) => g.ok), got.filter((g) => !g.ok));
       const b = BAKE.builds; sky.applyEnvironment({ tonemapMode: 'neutral' }); const n1 = tm();
       check(`EV14 ${system}: a change of curve applies at once, with no sky render or rebuild`, n1.tm === THREE.NeutralToneMapping && BAKE.builds === b, n1);
       sky.applyEnvironment({ tonemapMode: 'filmic' }); const u1 = tm(); sky.applyEnvironment({ tonemapMode: 4 }); const u2 = tm();

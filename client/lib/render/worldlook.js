@@ -11,10 +11,7 @@ import { foldOfView, lookOf, lookChangeTouches } from '../../../shared/zone.js';
 import { worldPose } from '../../../shared/protocol/simlayer.js';
 import { softenSun } from './softshadow.js';
 import { sunAir } from './sunair.js';
-
-let objects = () => new Map();
-/** The realized things by id (main.js: world.js entities), for the sun thing's live pose. */
-export function setLookObjects(fn) { objects = fn; }
+import { roomObjects } from './static-room.js';
 
 let dirty = true, fold = { entities: {} }, light = null, follow = null, sent = null, skySun = null, wrote = null;
 const ids = new Set();
@@ -22,7 +19,7 @@ onWorldChange((ev) => { if (lookChangeTouches(ev, ids)) dirty = true; });
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _d = new THREE.Vector3();
 function poseFor(f, id) {
-  const obj = objects().get(id);
+  const obj = roomObjects().get(id);   // the realized thing: its live pose
   if (!obj) return worldPose(f, id);
   obj.updateWorldMatrix(true, false); obj.matrixWorld.decompose(_p, _q, _s);
   return { pos: _p.toArray(), q: _q.toArray(), scale: _s.toArray() };

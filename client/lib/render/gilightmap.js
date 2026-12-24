@@ -14,7 +14,7 @@
 // - A mesh that holds a lightmap is not lit by the probe grid as well (gigrid.js): the texels hold what the probes would give.
 import { THREE } from '../core.js';
 import { chartsOf, chartTexels, pack, packRGB9E5, unpackRGB9E5, MAX_SIDE, MAX_MESHES, MAX_TRIANGLES } from '../../../shared/gilightmap.js';
-import { lit } from './gidirect.js';
+import { lit, HALF_MAX } from './gidirect.js';
 
 /** Texels a metre: 20 kept a contact shadow's edge in the 11-28 prototype, 10 softened it, 40 was not visibly better. Fewer when a room's faces don't fit MAX_SIDE². */
 export const DENSITY = 20;
@@ -155,7 +155,6 @@ export function* light(plan, room, lamps, bounce) {
 }
 
 // ---- showing a stored one ----
-const HALF_MAX = 65504;
 /** A stored lightmap (shared/gilightmap.js decodeLightmap's) as a texture three's material.lightMap reads through the second UVs. */
 export function textureOf({ width, height, texels }) {
   const data = new Uint16Array(width * height * 4), c = [0, 0, 0], one = THREE.DataUtils.toHalfFloat(1);

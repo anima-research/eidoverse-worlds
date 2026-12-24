@@ -286,12 +286,12 @@ try {
     const steps = []; for (let i = 0; i < 6; i++) { await tick(); steps.push((await a.read())?.lum); }
     await a.aeFrame(); const still = await a.read();   // no time passed: k 0, nothing moves
     post.settleExposure(); await a.aeFrame(); const settled = await a.read();
-    const { adaptStep, adaptK } = await import('/lib/render/autoexposure.js');
-    const want = at ? adaptStep(at.lum, 0.4, adaptK(2, 1 / 60), 0.05, 8) : null;
+    const { adaptK } = await import('/lib/render/autoexposure.js');
+    const want = at ? at.lum + (0.4 - at.lum) * adaptK(2, 1 / 60) : null;
     await a.none();
     return { at, one, k, kWant: adaptK(2, 1 / 60), want, steps, still, settled };`);
   console.log(`  · ${JSON.stringify(adapt)}`);
-  check("PXA6 after a change the exposure eases: one frame (1/60 s) later the GPU holds Godot's step (prev + (measured − prev) × k, k = 1 − exp(−speed × dt) = 0.0328 at speed 2), its JS twin, to 1e-4",
+  check("PXA6 after a change the exposure eases: one frame (1/60 s) later the GPU holds Godot's step (prev + (measured − prev) × k, k = 1 − exp(−speed × dt) = 0.0328 at speed 2), to 1e-4",
     Math.abs(adapt.k - adapt.kWant) < 1e-9 && adapt.want != null && Math.abs(adapt.one?.lum - adapt.want) < 1e-4 && adapt.one.lum > 0.1 + 1e-4 && adapt.one.lum < 0.4 - 1e-4, JSON.stringify(adapt));
   check("PXA6 …and keeps climbing toward the new view, frame on frame, without passing it", adapt.steps.every((v: number, i: number) => v > (i ? adapt.steps[i - 1] : adapt.one.lum) && v < 0.4), JSON.stringify(adapt.steps));
   // the scene pass is half float: 0.4 is held as 0.39990 (an ulp there is 0.00024), so "converged" is to 5e-4

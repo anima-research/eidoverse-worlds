@@ -49,7 +49,6 @@ export function makeRefreshEstimator() {
     },
     hz: () => best || null,
     reset() { block = []; best = 0; run = []; runLen = 0; },
-    debug: () => ({ best, runLen, run: run.map((x) => +x.toFixed(2)), pending: block.length }),
   };
 }
 
@@ -66,5 +65,3 @@ export function noteFrameInterval(ms, presenting = false) {
 export const refreshEstimate = (presenting = false) => (presenting ? xr : flat).hz();
 
 export function resetRefresh() { flat.reset(); xr.reset(); wasPresenting = false; }
-
-export const refreshDebug = () => ({ flat: flat.debug(), xr: xr.debug() });
