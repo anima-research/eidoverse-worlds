@@ -206,25 +206,26 @@ function stepper(value, f, commit) {
     num.classList.remove('scrub');
     try { (d.src ?? num).releasePointerCapture(d.id); } catch { }
     scrubHint(false);
-    if (d.armed) { cur.mixed = d.mixed; for (const q of d.peers ?? []) q.p.peer.restore(q.w0); show(d.w0); commit(d.w0, { live: true, end: true }); wire = d.w0; }
+    if (d.armed) { cur.mixed = d.mixed; for (const q of d.peers ?? []) q.p.peer.restore(); show(d.w0); commit(d.w0, { live: true, end: true }); wire = d.w0; }
   };
-  let peerW0 = wire;
-  wrap.peer = { begin: () => { peerW0 = wire; return { w0: wire, face0: +toFace(wire) }; },
-    to: (face, live) => { cur.mixed = false; const w = soft(toWire(face), peerW0); wire = w; show(w); commit(w, live ? { live: true } : undefined); },
-    restore: (w0) => { show(w0); commit(w0, { live: true }); wire = w0; } };
+  let was = null;   // where this one stood when another's drag took it along
+  wrap.peer = { begin: () => { was = { wire, mixed: cur.mixed }; return { face0: +toFace(wire) }; },
+    to: (face, live) => { cur.mixed = false; const w = soft(toWire(face), was.wire); wire = w; show(w); commit(w, live ? { live: true } : undefined); },
+    restore: () => { ({ wire, mixed: cur.mixed } = was); show(wire); commit(wire, { live: true }); } };
   const peersOf = () => (wrap.peers?.() ?? []).filter((p) => p && p !== wrap && p.peer).map((p) => ({ p, ...p.peer.begin() }));
   const liftDrag = (d) => {
     unlisten?.();
     num.classList.remove('scrub');
     scrubHint(false);
     try { d.src.releasePointerCapture(d.id); } catch { /* fine */ }
-    if (d.cur != null && d.cur !== d.w0 && d.peers?.length && wrap.commitRun && wrap.key) {
+    const moved = d.cur != null && (d.mixed || d.cur !== d.w0);   // several that differ all show where it was let go, wherever that is
+    if (moved && d.peers?.length && wrap.commitRun && wrap.key) {
       const pairs = { [wrap.key]: +toFace(d.cur) };
       for (const q of d.peers) { const face = q.face0 + (d.dFace ?? 0); q.p.peer.to(face, true); if (q.p.key) pairs[q.p.key] = face; }
       wrap.commitRun(pairs);
     } else {
-      if (d.cur != null && d.cur !== d.w0) { commit(d.cur); for (const q of d.peers ?? []) q.p.peer.to(q.face0 + (d.dFace ?? 0), false); }
-      else if (d.cur != null) { for (const q of d.peers ?? []) q.p.peer.restore(q.w0); commit(d.w0, { live: true, end: true }); }
+      if (moved) { commit(d.cur); for (const q of d.peers ?? []) q.p.peer.to(q.face0 + (d.dFace ?? 0), false); }
+      else if (d.cur != null) { for (const q of d.peers ?? []) q.p.peer.restore(); commit(d.w0, { live: true, end: true }); }
     }
   };
   const bindScrub = (src, onClick) => {
@@ -369,6 +370,9 @@ function menuButton(row) {
     row.oncontextmenu?.(new MouseEvent('contextmenu', { bubbles: false, cancelable: true, clientX: r.left, clientY: r.bottom })); };
   return b;
 }
+const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)) : a === b);
+/** Is there a default to go back to? Several things that differ aren't all at it. */
+const canReset = (f) => f.def !== undefined && !f.disabled && (!!f.mixed || !same(f.value, f.def));
 function fieldDOM(f, edit, ro = {}) {
   const row = el('div', `sp-row sp-f-${f.t}${f.bar ? ' sp-bar' : ''}${f.cls ? ' ' + f.cls : ''}`);
   const ax = /(?:^|:)(?:pos|rot|scale)\.s?([xyz])$/.exec(f.k ?? '');
@@ -387,17 +391,17 @@ function fieldDOM(f, edit, ro = {}) {
     let live = f;
     const upd = row.update;
     row.update = (nf, other) => { live = nf; upd?.(nf, other); };
-    row._reset = (dry = false) => { const can = live.def !== undefined && live.value !== live.def && !live.disabled; if (can && !dry) edit(live.k, live.def); return can; };
+    row._reset = (dry = false) => { const can = canReset(live); if (can && !dry) edit(live.k, live.def); return can; };
     row.oncontextmenu = (e) => {
       if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName ?? '') && e.target.type !== 'checkbox' && e.target.type !== 'color') return;
       e.preventDefault();
       const canPaste = fieldClip != null && typeof fieldClip.value === typeof live.value && !live.disabled;
       const items = [
-        { k: 'copy', label: 'copy value' },
+        ...(live.mixed ? [] : [{ k: 'copy', label: 'copy value' }]),
         ...(canPaste ? [{ k: 'paste', label: `paste value  (${String(fieldClip.value).slice(0, 18)})` }] : []),
         ...(live.path ? [{ k: 'path', label: `copy path  (${live.path})` }] : []),
         ...((() => { const sc = row.closest?.('.schema-scroll') ?? row.parentElement; const many = row.classList.contains('chan-sel') ? [...(sc?.querySelectorAll('.sp-row.chan-sel') ?? [])].filter((r) => r._reset?.(true)) : [];
-          return many.length > 1 ? [{ k: 'resetsel', label: `reset the ${many.length} selected channels` }] : live.def !== undefined && live.value !== live.def && !live.disabled ? [{ k: 'reset', label: 'reset to default' }] : []; })()),
+          return many.length > 1 ? [{ k: 'resetsel', label: `reset the ${many.length} selected channels` }] : canReset(live) ? [{ k: 'reset', label: 'reset to default' }] : []; })()),
       ];
       contextMenu(e.clientX, e.clientY, items, (k) => {
         if (k === 'copy') { fieldClip = { value: live.value }; try { void navigator.clipboard?.writeText?.(typeof live.value === 'string' ? live.value : JSON.stringify(live.value))?.catch(() => { }); } catch { } }
@@ -414,16 +418,13 @@ function fieldDOM(f, edit, ro = {}) {
       });
     };
     row.append(menuButton(row));
-  }
-  if (f.def !== undefined && ['num', 'enum', 'color', 'range'].includes(f.t) && !/(?:^|:)(?:pos|rot)\./.test(f.k ?? '')) {
-    const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)) : a === b);
-    const face = f.t === 'color' ? FACTS.hex(+f.def) : f.deg ? `${Math.round(f.def * R2D)}°` : String(f.def);
-    const rv = el('button', 'sp-revert', '↺'); rv.tabIndex = -1; rv.title = `revert to default (${face})`;
-    rv.onclick = (e) => { e.stopPropagation(); edit(f.k, f.def); };
-    rv.hidden = same(f.value, f.def) || !!f.disabled;
-    row.append(rv);
-    const up = row.update;
-    row.update = (nf, other) => { up?.(nf, other); rv.hidden = same(nf.value, nf.def) || !!nf.disabled; };
+    if (['num', 'enum', 'color', 'range'].includes(f.t) && !/(?:^|:)(?:pos|rot)\./.test(f.k)) {
+      const rv = el('button', 'sp-revert', '↺'); rv.tabIndex = -1;
+      rv.onclick = (e) => { e.stopPropagation(); edit(live.k, live.def); };
+      const offer = () => { rv.hidden = !canReset(live); if (!rv.hidden) rv.title = `revert to default (${live.t === 'color' ? FACTS.hex(+live.def) : live.deg ? `${Math.round(live.def * R2D)}°` : live.def})`; };
+      const up = row.update; row.update = (nf, other) => { up(nf, other); offer(); };
+      offer(); row.append(rv);
+    }
   }
   return row;
 }
@@ -509,6 +510,19 @@ export function resolveDeltaEach(ids, k, payload, fieldOf, painted) {
   const out = new Map();
   for (const id of ids) { const f = fieldOf(id); out.set(id, resolveDelta(f ? [{ ...f, k }] : painted, k, payload)); }
   return out;
+}
+
+export const DIFFERS = '__differs';
+const SHARED = new Set(['num', 'range', 'check', 'enum', 'color', 'text']), speaks = (f) => `${f?.t} ${f?.unit ?? ''} ${!!f?.deg} ${!!f?.rate}`;
+/** A row that stands for several things: the active one's (`r`), with the others' rows at its address. Null when they aren't the same field:
+ *  another type, unit or conversion, or no choice in common. Where their values differ it is `mixed`: it has no value to show or copy. */
+export function sharedRow(r, others) {
+  if (!SHARED.has(r.t) || others.some((x) => speaks(x) !== speaks(r))) return null;
+  const options = r.options?.filter((o) => others.every((x) => x.options.some((y) => y.v === o.v))); if (options?.length === 0) return null;
+  const mixed = others.some((x) => (typeof r.value === 'number' && typeof x.value === 'number' ? Math.abs(x.value - r.value) > 1e-9 : JSON.stringify(x.value ?? null) !== JSON.stringify(r.value ?? null)));
+  const face = !mixed ? {} : r.t === 'text' ? { value: '', placeholder: '—' } : r.t === 'enum' ? { value: DIFFERS, options: [{ v: DIFFERS, label: '—' }, ...options] } : r.t === 'color' ? { label: `${r.label ?? ''} —` } : {};
+  return { ...r, ...(options ? { options } : {}), ...face, def: others.every((x) => x.def === r.def) ? r.def : undefined, disabled: r.disabled || others.some((x) => x.disabled) || undefined, driven: undefined, mixed,
+    ...(mixed ? { hint: `They differ. ${r.t === 'num' || r.t === 'text' ? 'Typing' : 'Choosing'} sets every one.${r.hint ? `\n${r.hint}` : ''}` } : {}) };
 }
 
 function roundRect(g, x, y, w, h, r) {

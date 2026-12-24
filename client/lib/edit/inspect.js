@@ -78,23 +78,16 @@ const faceOf = (id, key, value) => (typeof value === 'number' && id !== WORLD_ID
 /** The authority ops ONE edit would send (shared/editschema.js editOps), computed but not sent — a multi-selection batches
  *  these across ids into one request (one act, one Ctrl+Z: the authority's undo). */
 export function planEdit(id, key, value) {
-  if (id === WORLD_ID) return worldEditOps(loggedView(), { [key]: value }, worldLive());
-  const rec = recordFor(id);
-  if (!rec) return { ops: [], errors: [`${id} is not in the fold`] };
-  const dot = key.indexOf('.');
-  const group = key.slice(0, dot), k = key.slice(dot + 1);
-  if (group === 'comp' && k !== '+' && value === '') return { ops: [], errors: [`${k}: empty — use "remove ${k}" to remove it`] };
-  const { ops, errors, euler, asks, rotOrder } = editOps(rec, id, { [key]: faceOf(id, key, value) }, liveFor(id));
-  return { ops, errors, euler, asks, rotOrder };
+  const k = key.slice(key.indexOf('.') + 1);
+  if (key.startsWith('comp.') && k !== '+' && value === '' && recordFor(id)) return { ops: [], errors: [`${k}: empty — use "remove ${k}" to remove it`] };
+  return plansOf(id, { [key]: faceOf(id, key, value) });
 }
-/** Keep a rotate-order pick (a planEdit's rotOrder) as this viewer's: nothing is sent. */
-export const keepView = (id, plan) => { if (plan?.rotOrder) setRotOrder(id, plan.rotOrder); };
 const movesPose = (ops) => ops.some((o) => (o.verb === 'batch' ? o.args.requests : [o]).some((x) => x.args?.component === 'transform'));
 
 // ---- a value being dragged ----
 let drag = null;   // { ids, edits, base, live }: the channels dragged now, over every thing selected, and their records when it began
 const recordsOf = (ids) => Object.fromEntries(ids.filter((id) => id !== WORLD_ID).map((id) => [id, Edits.compsOf(id)]));
-const plansOf = (id, edits) => { if (id === WORLD_ID) return worldEditOps(loggedView(), edits, worldLive()); const rec = recordFor(id); return rec ? editOps(rec, id, edits, liveFor(id)) : { ops: [] }; };
+const plansOf = (id, edits) => { if (id === WORLD_ID) return worldEditOps(loggedView(), edits, worldLive()); const rec = recordFor(id); return rec ? editOps(rec, id, edits, liveFor(id)) : { ops: [], errors: [`${id} is not in the fold`] }; };
 /** What requests would leave in the log, as [{id, comp, value}]: the values a drag may show (shared/live-edit.js). */
 function valuesOf(ops) {
   const out = [];
@@ -126,6 +119,16 @@ function commit(ids, keys, ops, what) {
   own?.live.end(reply);
   return reply;
 }
+/** Send several things' plans ([id, planEdit's]) as one request: one act, one Ctrl+Z. A rotate-order pick stays this viewer's: nothing is sent. */
+function commitPlans(plans, keys, what) {
+  const ops = plans.flatMap(([, p]) => p.ops), errors = plans.flatMap(([, p]) => p.errors), ids = plans.map(([id]) => id);
+  const reply = commit(ids, keys, ops, `${what} of ${ids.length > 1 ? `${ids.length} things` : ids[0] === WORLD_ID ? 'the world' : ids[0]}`);
+  for (const [id, p] of plans) {
+    if (p.rotOrder) setRotOrder(id, p.rotOrder);
+    if (p.euler) eulerHints.set(id, p.euler); else if (movesPose(p.ops)) eulerHints.delete(id);
+  }
+  return { ok: !errors.length, errors, ops, reply };
+}
 
 /** One field of a thing, of several (`id` an array: the same value on each) or of the world. opts.live: it is being dragged, so it is
  *  shown and not written; with opts.end the drag is over and nothing is. */
@@ -139,32 +142,16 @@ export function commitEdit(id, key, value, opts = {}) {
       try { if (h(id, entities.get(id), k, value)) return { ok: true, handled: true }; } catch (e) { console.warn(`[inspect] ${group} handler`, e); }
     }
   }
-  const { ops, errors, euler, asks, rotOrder } = planEdit(id, key, value);
-  keepView(id, { rotOrder });
-  const reply = commit([id], [key], ops, `${key} of ${id === WORLD_ID ? 'the world' : id}`);
-  if (euler) eulerHints.set(id, euler); else if (movesPose(ops)) eulerHints.delete(id);
-  return { ok: !errors.length, errors, ops, reply, ...(euler ? { euler } : {}), ...(asks?.length ? { asks } : {}) };
+  const plan = planEdit(id, key, value), { euler, asks } = plan;
+  return { ...commitPlans([[id, plan]], [key], key), ...(euler ? { euler } : {}), ...(asks?.length ? { asks } : {}) };
 }
 /** One field of several things, each its own value (id → value), as one request. */
-export function commitEach(values, key) {
-  const ops = [], errors = [];
-  for (const [id, v] of values) { const plan = planEdit(id, key, v); keepView(id, plan); errors.push(...plan.errors); ops.push(...plan.ops); }
-  commit([...values.keys()], [key], ops, `${key} on ${values.size} things`);
-  return { ok: !errors.length, errors, ops };
-}
+export const commitEach = (values, key) => commitPlans([...values].map(([id, v]) => [id, planEdit(id, key, v)]), [key], key);
 
 /** Several channels in ONE request (one undo step): {'pos.x': 0, 'pos.y': 0, …}, FACE values (degrees for rotate).
  *  `id` may be an array (a multi-select: each thing from its own record) or WORLD_ID (worldEditOps over every field at
- *  once). The transform's reset keys and a scrubbed run of channels use it. */
+ *  once), and `edits` a function of the id where they differ. The transform's reset keys and a scrubbed run of channels use it. */
 export function commitMany(id, edits, what) {
-  const ids = [id].flat(), ops = [], errors = [];
-  for (const one of ids) {
-    if (one !== WORLD_ID && !recordFor(one)) { errors.push(`${one} is not in the fold`); continue; }
-    const r = plansOf(one, edits);
-    keepView(one, r);
-    ops.push(...r.ops); errors.push(...r.errors);
-    if (r.euler) eulerHints.set(one, r.euler); else if (movesPose(r.ops)) eulerHints.delete(one);
-  }
-  commit(ids, Object.keys(edits), ops, `${what} of ${id === WORLD_ID ? 'the world' : ids.length > 1 ? `${ids.length} things` : ids[0]}`);
-  return { ok: !errors.length, errors, ops };
+  const each = [id].flat().map((one) => [one, typeof edits === 'function' ? edits(one) : edits]);
+  return commitPlans(each.map(([one, e]) => [one, plansOf(one, e)]), each.flatMap(([, e]) => Object.keys(e)), what);
 }

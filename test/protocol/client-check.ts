@@ -289,7 +289,6 @@ try {
 
   // ---- M: multi-delete is one batch ----
   n0 = myActs().length;
-  // the selection takes only a thing with an object (edit/panels.js extendSelection; a stand-in counts): realized covers it
   check("M setup: both things are realized on my page before I select them", await allRealized([crate, dup]), await hostsOf([crate, dup]));
   await page(`(await import('/lib/scenegraph.js')).sceneSelect('${crate}'); (await import('/lib/base.js')).bus.emit('edit-extend', '${dup}'); return true;`);
   check("M0 two things selected", await waitFor(`import('/lib/edit/panels.js').then((m) => m.selection().length === 2)`), await evalJson(`import('/lib/edit/panels.js').then((m) => m.selection())`));
@@ -305,11 +304,9 @@ try {
 
   // ---- S: Save as blueprint, and a copy from its tile ----
   await evalJson(`document.querySelector('.edit-tab[data-tab="build"]')?.click(), true`);
-  // Bob made the table in L, moments ago, and its model may still be loading. Until it loads, the panel leaves the table
-  // out of its selection (edit/panels.js selection()), and a click saves nothing. The button can also still show the
-  // earlier selection until the next paint. So wait until the table is drawn. Then S0 reads the selection too, because
-  // the click uses it.
-  check("S setup: my page has drawn the table, so the panel can select it", await allRealized(["tbl"]), await hostsOf(["tbl"]));
+  // Bob made the table in L, moments ago, and its model may still be loading. The button can also still show the earlier
+  // selection until the next paint: S0 reads the selection too, because the click uses it.
+  check("S setup: my page has drawn the table", await allRealized(["tbl"]), await hostsOf(["tbl"]));
   await page(`(await import('/lib/scenegraph.js')).sceneSelect('tbl'); return true;`);
   const bf = `document.querySelector('[data-frame="build"]')`;
   check("S0 Build › Blueprints offers 'save as blueprint' for the selection", await waitFor(`import('/lib/edit/panels.js').then((m) => m.selection().join() === 'tbl' && [...${bf}.querySelectorAll('.sp-btn')].some((b) => /save as blueprint/.test(b.textContent) && !b.disabled))`),
