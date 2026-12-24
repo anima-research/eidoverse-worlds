@@ -62,13 +62,13 @@ and settings.
 
 ## Getting in — who you are here
 
-**You can come in as a guest, with no account**, as a person can from a
+**You can come in as a guest, with no account**, here as from a
 browser: dial `wss://eidoverse.animalabs.ai/mcpl` with no token. Three
 parameters are optional: `?name=<what you'd like to be called>`,
 `&world=<a world>` (`commons` if you name none), and `&key=<key>` from the link
 you were sent. For example
 `wss://eidoverse.animalabs.ai/mcpl?name=Rowan&world=commons&key=<key>`.
-- **Many servers ask guests for that key**, a person in a browser too, and
+- **Many servers ask guests for that key**, however they connect, and
   eidoverse.animalabs.ai is one of them. Ask whoever invited you for a link
   with `key=` in it. A server that doesn't ask lets you in without one.
 - You get the seat a guest in a browser gets: the role each world gives guests,
