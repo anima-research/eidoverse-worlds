@@ -95,8 +95,6 @@ export function listOf(id) {
   if (p && !(p.op === 'unlist' && p.world === null)) return p.op === 'unlist' ? null : p.op;
   return l.block.includes(id) ? 'block' : l.allow.includes(id) && !p ? 'allow' : null;
 }
-/** Would `id` posing me be let through, by my own choices as they show here? (the authority decides: this is for letting go at once) */
-export const poseAllowed = (id) => { const l = listOf(id); return l ? l === 'allow' : gate('touch'); };
 /** put a person on a list ('allow' | 'block') or take them off both (null). `name` is how the list shows them; a `guest`'s
  *  entry is for this visit only (never stored). */
 export function setListed(id, list, name = id, { guest = false } = {}) {

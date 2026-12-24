@@ -40,7 +40,7 @@ const STUBS: Record<string, string> = {
   'ragdoll/ragdoll': `export const jointPositions = () => null;`,
   'ragdoll/body-drag': `export const initBodyDrag = () => {}; export const beingDragged = () => false; export const revokeDragged = () => {};`,
   'ui/ui': `export const toast = () => {}; export const flashHint = () => {}; export const setAmbientHint = () => {}; export const html = (s, ...v) => s.reduce((a, x, i) => a + x + (v[i] ?? ''), '');`,
-  consent: `export const posable = () => false; export const poseAllowed = () => false; export const onHeldChange = () => {}; export const pushable = () => false; export const bodyTable = () => ({}); export const onConsentChange = () => {}; export const noteHeld = () => {}; export const forget = () => {}; export const landed = () => {}; export const useWorld = () => {}; export const takeNotice = () => null;`,
+  consent: `export const posable = () => false; export const pushable = () => false; export const bodyTable = () => ({}); export const onConsentChange = () => {}; export const noteHeld = () => {}; export const forget = () => {}; export const landed = () => {}; export const useWorld = () => {}; export const takeNotice = () => null;`,
   'consent-sync': `export const makeConsentSync = () => ({});`,
   'reach-net': `export const clearMyReach = () => {}; export const clearMyReachesAt = () => false; export const noteReachRefused = () => {};`,
   'my-body': `export let me = null; export const getMe = () => globalThis.__dm.me ?? null; export const myBodyPrefs = () => ({});`,

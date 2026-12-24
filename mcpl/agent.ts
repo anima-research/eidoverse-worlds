@@ -1,6 +1,6 @@
 import { bodyOf } from "../shared/components.js";
-import { CLASSES, decide as consentDecide } from "../shared/protocol/consent.js";
-import { makePosedBy } from "../shared/posed-by.js";
+import { CLASSES } from "../shared/protocol/consent.js";
+import { makePosedBy, mayNotPose } from "../shared/posed-by.js";
 import { helloOf, refusalWords } from "../shared/protocol/hello.js";
 import { mayLeave, socketsUnder, vacatedFromMine, vacatedAt, seatExitPos } from "../shared/socket-body.js";
 import { createSourceStates, applyStateFrame, forgetAllSourceStates } from "../shared/video.js";
@@ -2447,7 +2447,7 @@ export class WorldAgent {
     return new Promise((resolve) => {
       const t = setTimeout(() => { this.pendingRequests.delete(id); resolve({ ok: false, refused: { code: "timeout", reason: "the authority did not answer within 8 s", fix: "it may still land: look before trying again", mayHaveLanded: true } }); }, this.requestTimeoutMs);
       this.pendingRequests.set(id, (m) => { clearTimeout(t);
-        if (verb === "consent" && m.reply?.ok) { this.noteConsent(args); this.letGoOfPoses(m.reply.table); }
+        if (verb === "consent" && m.reply?.ok) { this.noteConsent(args); this.letGoOfPoses(m.reply); }
         resolve(m.reply ?? { ok: false, refused: { code: "no-reply", reason: "the authority's answer had no reply" } }); });
       this.ws!.send(JSON.stringify({ type: "request", id, verb, args }));
     });
@@ -2468,11 +2468,9 @@ export class WorldAgent {
   private posedBy = makePosedBy();
   private animBy: string | null = null;
   /** Let go of the pose and the animation anyone my consent doesn't let pose me (any more) put on this body, as a browser's body does. */
-  private letGoOfPoses(t: { move?: boolean | null; touch?: boolean | null; allow?: string[]; block?: string[] } | undefined) {
-    if (!t) return;
-    const on = (l?: string[]) => Object.fromEntries((l ?? []).map((id) => [id, true])), me = this.name;
-    const P = { consent: { [me]: { touch: t.touch ?? undefined, allow: on(t.allow), block: on(t.block) } } };
-    const denied = (who: string) => consentDecide(P, who, me, "pose", this.replica?.st?.entities?.["@world"]?.c?.["body-default"]).mode === "deny";
+  private letGoOfPoses(reply: any) {
+    if (!reply.table) return;
+    const denied = mayNotPose(reply, this.replica?.st?.entities?.["@world"]?.c?.["body-default"]);
     const said = (who: string) => this.bodyNotice(this.nameOfActor(who) ?? who, "isn't posing you any more: your consent says no, so your body let go of what they set");
     if (this.heldPoseAuthored) {
       const r = this.posedBy.letGo(this.heldPose, denied);

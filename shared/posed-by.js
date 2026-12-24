@@ -3,6 +3,16 @@
 // A bone is someone's only while it still holds the very value they set: one set again since (by you, by the ragdoll, by
 // walking off) is no longer theirs, with nothing to tell this about it.
 import { mergePose } from './humanoid.js';
+import { decide } from './protocol/consent.js';
+
+const ids = (list) => Object.fromEntries((list ?? []).map((id) => [id, true]));
+/** From the authority's answer to a `consent` request, who may not pose me now. A script goes by the answer's own `ended`
+ *  list, since only the authority knows its sponsor. */
+export function mayNotPose({ table: t, ended = [] }, worldDefault) {
+  const P = { consent: { me: { touch: t.touch ?? undefined, allow: ids(t.allow), block: ids(t.block) } } };
+  return (who) => who.startsWith('script:') ? ended.some((e) => e.class === 'pose' && e.actor === who)
+    : decide(P, who, 'me', 'pose', worldDefault).mode === 'deny';
+}
 
 /** @param kept what `save` was last given (to carry it over a reload) */
 export function makePosedBy(kept = null, save = () => {}) {

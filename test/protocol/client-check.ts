@@ -1180,14 +1180,17 @@ try {
         L.getUp(); C.setPushable(was); await new Promise((ok) => setTimeout(ok, 400)); return { down, upAfter: !L.isDowned() };`);
       check("A1 an act the authority delivered applies to my browser body: a shove lands though my local switch is off (one decider)", r?.down === true, r); }
     // A1b: …and my own no takes theirs off again at once, bones and animation, and leaves the bone I set
-    { const r = await page(`const C = await import('/lib/player/consent.js'), K = await import('/lib/player/controller.js'), M = await import('/lib/player/my-body.js'), { bus } = await import('/lib/base.js');
-        const was = C.posable(); C.setPosable(true); const q = [0, 0, 0.6, 0.8], s = K.myState; s.pose = { head: q };
+    { const touch = (v: boolean) => waitFor(`import('/lib/net.js').then((m) => m.sendRequest('consent', {})).then((r) => r.table.touch === ${v})`);
+      const mine = `const C = await import('/lib/player/consent.js'), s = (await import('/lib/player/controller.js')).myState, M = await import('/lib/player/my-body.js'), q = [0, 0, 0.6, 0.8];
+        const now = () => [Object.keys(s.pose ?? {}).join(), (M.getMe()?._anims ?? []).filter((l) => l.wantWeight > 0).length];`;
+      const was = await page(`${mine} const was = C.posable(); C.setPosable(true); return was;`); await touch(true);
+      const on = await page(`${mine} const { bus } = await import('/lib/base.js'); s.pose = { head: q };
         bus.emit('puppet', { by: 'pal', byActor: 'u-pal', pose: { leftUpperArm: q }, merge: true });
         bus.emit('puppet', { by: 'pal', byActor: 'u-pal', anim: { dur: 1, loop: true, replace: false, tracks: { spine: [{ t: 0, q }] } } });
-        const playing = () => (M.getMe()?._anims ?? []).filter((l) => l.wantWeight > 0).length;
-        const on = [Object.keys(s.pose ?? {}).join(), playing()]; C.setPosable(false); const off = [Object.keys(s.pose ?? {}).join(), playing()];
-        s.pose = null; C.setPosable(was); return { on, off };`);
-      check("A1b turning touch off lets go of the pose and the animation someone put on me, in the same turn, and not of my own bone", JSON.stringify(r) === '{"on":["head,leftUpperArm",1],"off":["head",0]}', r); }
+        const on = now(); C.setPosable(false); return on;`);
+      await waitFor(`import('/lib/player/controller.js').then((m) => !m.myState.pose?.leftUpperArm)`);
+      const off = await page(`${mine} const off = now(); s.pose = null; C.setPosable(${was}); return off;`), r = { on, off };
+      check("A1b turning touch off lets go of the pose and the animation someone put on me, and not of my own bone", JSON.stringify(r) === '{"on":["head,leftUpperArm",1],"off":["head",0]}', r); }
     // RK1 (review 10-14 K3): picking a role from the Roles panel keeps the person's exceptions — the set merges when the entry exists
     { const grant = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: '@world', component: 'roles:${BOB}', value: { role: 'builder', can: { pauseScripts: true } } })).ok;`);
       await waitDisk(() => disk().entities["@world"]?.c[`roles:${BOB}`]?.can?.pauseScripts === true);

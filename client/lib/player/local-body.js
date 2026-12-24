@@ -12,7 +12,7 @@ const myHoldsNow = () => _phys.mine().length > 0;
 import { THREE } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { mergePose } from '../../../shared/humanoid.js';
-import { makePosedBy } from '../../../shared/posed-by.js';
+import { makePosedBy, mayNotPose } from '../../../shared/posed-by.js';
 import {
   myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe,
 } from './controller.js';
@@ -26,7 +26,7 @@ import { makeRagdoll } from '../ragdoll/body-sim.js';
 import { jointPositions } from '../ragdoll/ragdoll.js';
 import { initBodyDrag, beingDragged, revokeDragged } from '../ragdoll/body-drag.js';
 import { toast, flashHint, setAmbientHint, html } from '../ui/ui.js';
-import { pushable, poseAllowed, bodyTable, onConsentChange, onHeldChange, noteHeld, forget, landed, useWorld, takeNotice } from './consent.js';
+import { pushable, bodyTable, onConsentChange, noteHeld, forget, landed, useWorld, takeNotice } from './consent.js';
 import { makeConsentSync } from './consent-sync.js';
 import { bodyActAsPuppet, reachRefusedWords } from './body-act.js';
 import { CHORD } from '../ui/command-bar.js';
@@ -461,9 +461,8 @@ export function initLocalBody({ logChat: logChatFn }) {
   logChat = logChatFn;
 
   useWorld(CONFIG.world);
-  const consentSync = makeConsentSync({ table: bodyTable, send: (verb, args) => sendRequest(verb, args).then((r) => { letGoOfPoses(r?.ended); return r; }), toast, on: (ev, fn) => bus.on(ev, fn), enabled: () => !(CONFIG.renderer || CONFIG.spectate), held: noteHeld, gone: forget, landed });
-  onConsentChange(() => { letGoOfPoses(); consentSync.sync().then(() => letGoOfPoses()); });   // again once it has landed: a pose sent before that may come after
-  onHeldChange(() => letGoOfPoses());
+  const consentSync = makeConsentSync({ table: bodyTable, send: (verb, args) => sendRequest(verb, args).then((r) => { letGoOfPoses(r); return r; }), toast, on: (ev, fn) => bus.on(ev, fn), enabled: () => !(CONFIG.renderer || CONFIG.spectate), held: noteHeld, gone: forget, landed });
+  onConsentChange(consentSync.sync);
   if (!(CONFIG.renderer || CONFIG.spectate)) { const told = takeNotice(); if (told) toast(told, 'info', 15000); }
 
   setMountedHook(() => avatarMounts.has(CONFIG.name), () => dismountMe('menu', null, 'sit'));
@@ -531,11 +530,10 @@ const KEEP = 'ew-posed-by';
 const posedBy = makePosedBy((() => { try { return JSON.parse(sessionStorage.getItem(KEEP)); } catch { return null; } })(),
   (v) => { try { sessionStorage.setItem(KEEP, JSON.stringify(v)); } catch { /* private mode */ } });   // a reload wakes holding the pose (restore.js)
 let animBy = null;   // { who, layer }: the animation someone else last put on me
-/** Let go of what anyone I don't let pose me (any more) set on my body; `ended`: the authority's own list of what my no
- *  ended (it knows a script's sponsor, which I don't). Everyone else sees it with my next pose. */
-function letGoOfPoses(ended = []) {
-  const over = new Set(ended.filter((e) => e?.class === 'pose').map((e) => e.actor));
-  const denied = (who) => over.has(who) || (!who.startsWith('script:') && !poseAllowed(who));
+/** Let go of what anyone the authority's `answer` doesn't let pose me (any more) set on my body. Everyone else sees it with my next pose. */
+function letGoOfPoses(answer) {
+  if (!answer?.table) return;
+  const denied = mayNotPose(answer, componentMapOf('@world')?.['body-default']);
   const r = posedBy.letGo(myState.pose, denied);
   if (r.from.length) { myState.pose = r.pose; flashHint("you're out of the pose they put you in"); }
   if (animBy && denied(animBy.who)) {
@@ -546,6 +544,7 @@ function letGoOfPoses(ended = []) {
 }
 
 function applyPuppet({ by, byActor, pose, merge, anim, ragdoll: rag }) {
+  const who = byActor === net.you ? null : byActor ?? by;   // null: my own
   if (rag) {
     const l = Array.isArray(rag?.lean) && rag.lean.length === 3 && rag.lean.every(Number.isFinite)
       ? _shove.set(rag.lean[0], rag.lean[1], rag.lean[2]) : null;
@@ -554,15 +553,13 @@ function applyPuppet({ by, byActor, pose, merge, anim, ragdoll: rag }) {
   }
   if (pose) {
     myState.pose = merge ? mergePose(myState.pose, pose) : (Object.keys(pose).length ? pose : null);
-    const who = byActor ?? identities.get(by) ?? by;
-    posedBy.note(who === net.you ? null : who, pose, myState.pose);
+    posedBy.note(who, pose, myState.pose);
     flashHint(myState.pose ? `${by} posed you` : `${by} released your pose`);
   }
   if (anim) {
     const data = { ...anim, replace: anim.replace !== false };
     if (data.replace) myState.pose = null;
     getMe()?.playAnimation(data); sendAnim(data);
-    const who = byActor ?? identities.get(by) ?? by;
-    animBy = who === net.you ? null : { who, layer: getMe()?._anims?.at(-1) };
+    animBy = who && { who, layer: getMe()?._anims?.at(-1) };
   }
 }
