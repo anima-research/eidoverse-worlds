@@ -969,7 +969,7 @@ export class Avatar {
    *  stay at rest while limp (_park). True when something moved. */
   bakeHipsIntoRoot({ clip = false } = {}) {
     let moved = false;
-    // in a headset the body hangs from the head by this offset (xr/xrbody.js): a limp one must not, or its sim measures the hips from the wrong height
+    // in a headset the body hangs from the head by this offset (xr/xr-body.js): a limp one must not, or its sim measures the hips from the wrong height
     const off = this.vrm.scene?.position;
     if (off && off.lengthSq() > 1e-8) {
       this.root.position.add(_hv.copy(off).applyQuaternion(this.root.quaternion));
