@@ -518,7 +518,7 @@ function resetTransform(what) {
 
 let painted = [];
 
-/** Several things: the cards of one, with what they all have (R 12-23). A value that differs shows — and typing sets every one. */
+/** Several things: the cards of one, with what they all have. A value that differs shows — and typing sets every one. */
 function multiFields(ids) {
   const act = ids.includes(Sel.active()) ? Sel.active() : ids[0], rest = ids.filter((x) => x !== act), others = rest.map((x) => schemaFor(x)), schema = schemaFor(act);
   const all = (test) => { const n = ids.filter(test).length; return { on: n === ids.length, some: n > 0 && n < ids.length }; };

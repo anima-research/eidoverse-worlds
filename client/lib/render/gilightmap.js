@@ -6,17 +6,17 @@
 // - WHICH: a plain, opaque, lit mesh made of flat faces (at most MAX_CHARTS planes: a wall, a floor, a box, a column, a
 //   low-poly building). Each plane is one chart, laid flat by projection, so there is nothing to unwrap and nothing to get
 //   wrong: no dependency, no seams inside a face. A curved or dense mesh is not lightmapped. It is lit by the probes, which hold
-//   the same lamps (VRC Light Volumes' advice for props; our own unwrap test 11-28: props need 8.6× their ideal texels).
+//   the same lamps (VRC Light Volumes' advice for props; our own unwrap test: props need 8.6× their ideal texels).
 // - LIT HOW: each texel asks every static lamp that reaches it whether it sees it (one ray; an answer, not an estimate, so
 //   there is no noise and no denoiser), and takes the room's bounce light from the probes the same bake has just made.
-// - A face no part of which is inside the volume's box (the outside of a room's walls: a third of the 11-28 atlas) gets no
+// - A face no part of which is inside the volume's box (the outside of a room's walls: a third of a room's atlas) gets no
 //   texels of its own: it shares one dark texel.
 // - A mesh that holds a lightmap is not lit by the probe grid as well (gigrid.js): the texels hold what the probes would give.
 import { THREE } from '../core.js';
 import { chartsOf, chartTexels, pack, packRGB9E5, unpackRGB9E5, MAX_SIDE, MAX_MESHES, MAX_TRIANGLES } from '../../../shared/gilightmap.js';
 import { lit, HALF_MAX } from './gidirect.js';
 
-/** Texels a metre: 20 kept a contact shadow's edge in the 11-28 prototype, 10 softened it, 40 was not visibly better. Fewer when a room's faces don't fit MAX_SIDE². */
+/** Texels a metre: 20 kept a contact shadow's edge, 10 softened it, 40 was not visibly better. Fewer when a room's faces don't fit MAX_SIDE². */
 export const DENSITY = 20;
 const MESH_TRIANGLES = 20000, EDGE = 0.05, LIFT = 0.005;   // m: a face this close to the box counts as in it; a texel's rays start this far off its face
 
@@ -173,7 +173,7 @@ export function geometryWith(g, uv) {
  *  `wanted`: [{mesh, uv}] as the room stands now; a mesh no longer wanted, or whose geometry or material somebody else has
  *  since changed, gets its own back. A lightmapped material is a copy of the mesh's own, one for each material.
  *  `warmer(standIns) → Promise`: a lightmapped copy is another program (and another for each shadow it casts into); built at its
- *  first draw they froze the room for 3 to 5 s (12-23, RTX 4080, 8 meshes). So a copy is first compiled as a stand-in that is in
+ *  first draw they froze the room for 3 to 5 s (RTX 4080, 8 meshes). So a copy is first compiled as a stand-in that is in
  *  no scene, and goes on its mesh when that is done; with no warmer it goes on at once. */
 export function makeShown(map, warmer = null) {
   const tex = textureOf(map), on = new Map(), mats = new Map(), waiting = new Map(); let want = new Set(), freed = false;   // mesh → {geo, mat, was: {geo, mat}}; the mesh's own material → its copy; mesh → what is being compiled for it

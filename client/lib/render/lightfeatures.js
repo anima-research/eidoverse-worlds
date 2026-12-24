@@ -1,5 +1,5 @@
-// lightfeatures — what the lit programs of this page hold beyond plain lamps: 'soft-point', 'soft-spot', 'soft-sun' (shadows by
-// the size of the light, softshadow.js) and 'cookies' (pictures lamps shine through, cookies.js). A world that uses none has
+// lightfeatures — what the lit programs of this page hold beyond plain lamps: 'soft-lamp', 'soft-sun' (shadows by
+// the size of the light, softshadow.js), 'cookies' (pictures lamps shine through, cookies.js) and 'oval' (ovalspot.js). A world that uses none has
 // exactly the programs it had before they existed. The names are part of a program's key (clusterlights.js customCacheKey), so
 // switching one makes the lit programs again: in a furnished world they are made ahead, a kind a frame (twin-warm.js).
 import { state } from '../state.js';

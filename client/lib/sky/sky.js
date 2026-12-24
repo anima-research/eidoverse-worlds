@@ -80,7 +80,7 @@ if (THREE.EnvironmentNode && THREE.MeshStandardNodeMaterial) {
   };
 }
 // The plain sky darkens the whole picture towards night, by up to 22%, on top of the exposure the world's owner sets.
-// ?skydim=0 leaves that out, so the two can be stood in side by side (undecided, 12-22: Rab's)
+// ?skydim=0 leaves that out, so the two can be stood in side by side (undecided)
 const DIMS = CONFIG.params.get('skydim') !== '0';
 let clock = null;
 
@@ -1098,7 +1098,7 @@ async function runEnvBake() {
   }
 }
 
-// The library's drops are 15 cm long, a pixel wide at ten metres and the ground's own grey: rain nobody could see (12-23).
+// The library's drops are 15 cm long, a pixel wide at ten metres and the ground's own grey: rain nobody could see.
 // Each is drawn as the streak a camera sees, longer and paler; how many fall, where and how fast stay the library's.
 const STREAK = { wide: 1.5, long: 4.5, opacity: 2.5, pale: 2.4 };
 function drawRainToBeSeen(rain) {

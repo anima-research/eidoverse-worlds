@@ -11,8 +11,8 @@ export const GI_OUTLINE = Object.freeze({ baked: 0xffc070, baking: 0x66ccff, sta
 /** How bright the part behind walls is, of the part in front: Godot's unselected-gizmo alpha (EditorNode3DGizmoPlugin::create_material, × 0.3). */
 export const GI_BEHIND = 0.3;
 const OPACITY = 0.85;
-// A room's edges lie in its walls and floor. At the same depth, front and behind won by turns along the line (marching dashes, R
-// 12-23), so both are drawn a hair nearer the eye, on the pixel they were on.
+// A room's edges lie in its walls and floor. At the same depth, front and behind won by turns along the line (marching
+// dashes), so both are drawn a hair nearer the eye, on the pixel they were on.
 const NEARER = 0.997;
 const line = (more) => { const m = new THREE.LineBasicMaterial({ transparent: true, depthWrite: false, fog: false, ...more }); m.vertexNode = cameraProjectionMatrix.mul(vec4(positionView.mul(NEARER), 1)); return m; };
 const quiet = (m) => { m.raycast = () => {}; m.castShadow = m.receiveShadow = false; return m; };

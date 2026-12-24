@@ -10,7 +10,7 @@ const PAD = 1;   // three's ATLAS_PADDING: a copy of the end slice each side of 
 // the per-OBJECT uniform group, and three refreshes that group for a material with no nodes of its own (every glTF model's
 // plain MeshStandardMaterial) only when the object, its material or its geometry changes (NodeMaterialObserver.needsRefresh).
 // updateGi dims the grid by day every frame: a model first drawn by day kept the day's 0.0012 at night, one first drawn at
-// night kept 1 by day (render-lab 11-23: 23 of 25 model meshes; night frame luma 40.86 after a day preview, 45.55 without).
+// night kept 1 by day (23 of 25 model meshes; night frame luma 40.86 after a day preview, 45.55 without).
 // The render group is where three keeps a light's own values (AnalyticLightNode's colour): refreshed every render.
 // These are three's PRIVATE field names (LightProbeGridNode.js, r186); gi-test W2 reads three's file for them, and ready() asks
 // gridNodeProblem before it registers the node: a three upgrade that renames one turns GI off, saying which.

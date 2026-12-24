@@ -5,7 +5,7 @@
 // Unreal's Basic level with its lights, and unlike Maya's default light, which is not in the scene and goes when a first
 // light is added, or Godot's preview sun, which is the editor's only.
 //
-// It is neutral, white light and a grey fill, so a thing in a blank world shows its own colours (R 12-22). Any tint in the
+// It is neutral, white light and a grey fill, so a thing in a blank world shows its own colours. Any tint in the
 // fill colours everything's shaded side: a fill with a little more green than red turned yellow olive.
 const RIG_ID = "key-light";
 // toward: where the light stands, seen from the world's middle (unit; +x right, +y up, +z toward a visitor who spawns

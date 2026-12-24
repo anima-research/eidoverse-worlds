@@ -47,7 +47,7 @@ const FOUNDING_VERBS = {
       setOp("@world", "default-role", { role: "builder" }),
       setOp("@world", "role-defs", { moderator: { can: { readChat: true } } }),
       setOp("@world", "speech", { proximity: true, near: 3, radius: 20 }),
-      // a new world's tone curve is Neutral (R 12-09; absent stays ACES for every world before it) and its floor the tiles (absent
+      // a new world's tone curve is Neutral (absent stays ACES for every world before it) and its floor the tiles (absent
       // stays the plain one); a fork copies its parent's. And it is founded with a light of its own (shared/defaultrig.js): a
       // directional light thing anyone may move or delete, and an ambient colour, which puts the scene's plain lights out.
       // The light is part of the founding, so nobody's undo takes away one they never made

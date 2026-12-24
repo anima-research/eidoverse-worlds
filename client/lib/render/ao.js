@@ -22,7 +22,7 @@
 // The context is ONE node for the page (made once per renderer contextNode), so turning AO, glow or auto exposure on and
 // off reuses each material's two builds (with AO and without) instead of making new ones: three keys a material's build by
 // the context's id, and the render lab's per-pipeline context made a new build of every material on every change, never
-// freed (V8 out of memory on the third change, 11-28; post-pixels PXO6 pins it).
+// freed (V8 out of memory on the third change; post-pixels PXO6 pins it).
 //
 // What differs from Godot: three's GTAO is not Godot's ASSAO; its obscurance is halved (GTAO_TO_GODOT) so the same intensity
 // and power darken about as Godot's do, a calibration inferred from ASSAO's maths, unchecked against a Godot render; Godot's horizon, detail and sharpness have no GTAO dial (reserved names); the
@@ -75,7 +75,7 @@ if (THREE.PhysicalLightingModel) {
 const pixelOf = (texel, half, full) => floor(texel.add(0.5).div(half).mul(full));
 
 /** GTAO by the published method (Jimenez et al. 2016), in place of three's gather. Three's starts each texel's steps at a random
- *  number of its own, which no tile cancels: the blur left blotches, still on the screen while the room slid under them (R 12-23: "goopy", 4080).
+ *  number of its own, which no tile cancels: the blur left blotches, still on the screen while the room slid under them.
  *  Here a texel's turn and start are its place in the tile, as Hammersley's points in base 5: 25 spread over both, so the blur has no noise to leave. */
 function gather(occl, depth, normal, camera) {
   const proj = uniform(camera.projectionMatrix), projInv = uniform(camera.projectionMatrixInverse);

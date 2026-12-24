@@ -58,7 +58,7 @@ export const SETTINGS = {
     hint: 'How strongly you see the glow a world asks for, as a share of what it asks: 100% is the owner\'s look, 0% none (and costs nothing). A world that asks for no glow looks the same at every setting. In a PC headset it comes in after a few smooth seconds and goes for that visit if frames drop; standalone headsets draw none.' },
   // ambient occlusion: a share of the world's ssaoIntensity, like glow's; 0% builds nothing. Off on the low tier: the pre-pass
   // draws the opaque scene a second time (one override material, but every draw call again), and WebGL 2's frame tracks
-  // draw calls (render lab, 11-27). Worlds must look right without it, as with every post effect
+  // draw calls. Worlds must look right without it, as with every post effect
   'post.ao': { type: 'enum', values: [0, 25, 50, 75, 100], tiers: { low: 0, medium: 100, high: 100, ultra: 100 }, label: 'Ambient occlusion', showIf: 'post.enabled',
     hint: 'How strongly you see the soft shadows a world asks for where things meet: corners, under tables, the creases of a body. A share of what it asks: 100% is the owner\'s look, 0% none, and costs nothing. It draws the scene a second time, so it costs more than glow. A world that asks for none looks the same at every setting.' },
   // screen-space bounce light: a share of the world's ssilIntensity. Off below high: 48 samples a pixel at full resolution
@@ -66,7 +66,7 @@ export const SETTINGS = {
   'post.ssil': { type: 'enum', values: [0, 25, 50, 75, 100], tiers: { low: 0, medium: 0, high: 100, ultra: 100 }, label: 'Bounce light', showIf: 'post.enabled',
     hint: 'How strongly you see the light a world bounces from what is on screen onto what is near it (a sunlit floor tinting a wall). A share of what it asks: 100% is the owner\'s look, 0% none, and costs nothing. The most costly screen effect. A world that asks for none looks the same at every setting.' },
   // the baked light of a world's gi-volume (render/gi.js). Not a post effect: a grid is a light. Off on every tier until
-  // drawing it has been measured on real devices, headsets among them (cold read of 11-27)
+  // drawing it has been measured on real devices, headsets among them
   'gi.enabled': { type: 'bool', default: false, label: 'Global illumination',
     hint: 'Shows light from lamps bouncing off walls, floors and furniture, in rooms where a builder has baked it. Where a builder has set lamps to static, those lamps are then drawn from the bake and cost you almost nothing; with this off they are drawn live. Your browser downloads the baked light: a few kilobytes, or up to some megabytes for a room with a lightmap. It never bakes by itself. Off by default for now, because we have not measured it on headsets and laptops yet. A world with no baked light looks the same either way.' },
   // a client may skip auto exposure (the low tier does: a pipeline and its measurement are a cost); worlds must look right
@@ -74,7 +74,7 @@ export const SETTINGS = {
   'post.autoExposure': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'Auto exposure', showIf: 'post.enabled',
     hint: 'Some worlds adapt their brightness to what you look at, as an eye does: darker towards a bright sky, brighter in a dark room, easing over a few seconds. Off keeps the world at its owner\'s fixed brightness, and costs less. A world that does not adapt looks the same either way. Not drawn in a headset.' },
   // the viewer's own brightness, in stops, on top of whatever the world and auto exposure give; not a post effect, so
-  // post.enabled off leaves it in place. A world never sees or sets it. ±2 stops (R 12-09; Firestorm's exposure runs 0.5..4)
+  // post.enabled off leaves it in place. A world never sees or sets it. ±2 stops (Firestorm's exposure runs 0.5..4)
   'view.brightness': { type: 'enum', values: [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2], default: 0, label: 'Brightness',
     hint: 'Your own brightness in every world, in stops. One stop up is twice as bright, and two stops up is four times as bright. Only your view changes, and the change is live.' },
   // anisotropic filtering (render/anisotropy.js, #449): a ceiling on every texture's level, as Godot's
@@ -97,8 +97,8 @@ export const SETTINGS = {
     hint: '4× MSAA edge smoothing. Applies on reload.' },
   // Godot keeps MSAA and screen-space AA as two settings (rendering/anti_aliasing/quality/msaa_3d, screen_space_aa) and draws
   // the second after the tone curve, on top of the first: render/post.js draws three's SMAANode there
-  // on for high and ultra: its three passes measured 0.13-0.18 ms a frame at 1920 × 1080 on an RTX 4080 (Edge WebGPU, 12-09)
-  // taa (render/taa.js): off on every tier: on the 4080 it beat MSAA+SMAA at ultra on shadow crawl and edge sparkle for ~+0.5 ms, mixed at high, softer textures in motion (12-10)
+  // on for high and ultra: its three passes measured 0.13-0.18 ms a frame at 1920 × 1080 on an RTX 4080 (Edge WebGPU)
+  // taa (render/taa.js): off on every tier: on the 4080 it beat MSAA+SMAA at ultra on shadow crawl and edge sparkle for ~+0.5 ms, mixed at high, softer textures in motion
   'render.screenSpaceAA': { type: 'enum', values: ['off', 'smaa', 'taa'], tiers: { low: 'off', medium: 'off', high: 'smaa', ultra: 'smaa' },
     label: 'Screen-space antialiasing',
     hint: 'smaa, on top of MSAA: finds edges in the finished picture and smooths them, so it also reaches what MSAA cannot: thin outlines, bright speckles, the grain at a soft shadow\'s edge. Costs a little each frame. taa: blends each frame with the last ones, each drawn a fraction of a pixel apart (in place of MSAA). Steadier shadow edges and less sparkle on bright edges, for about half a millisecond more; textures soften while things move, and a fast movement can leave a faint trail. Not drawn in a headset.' },
@@ -309,7 +309,7 @@ export function makeSettings({ store = null, conditions = {}, urlTier = null, au
 }
 
 const localStore = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
-/** ?autotier=1: Auto picks low, medium or high from the device instead of medium everywhere (off until Rab has seen it, 12-22). */
+/** ?autotier=1: Auto picks low, medium or high from the device instead of medium everywhere. Undecided, so off without it. */
 export const AUTO_TIER = CONFIG.params?.get('autotier') === '1' && !CONFIG.renderer;
 export const settings = makeSettings({ store: localStore(), urlTier: CONFIG.params.get('tier'),
   autoTier: AUTO_TIER ? classifyDevice({ userAgent: globalThis.navigator?.userAgent }) : 'medium' });

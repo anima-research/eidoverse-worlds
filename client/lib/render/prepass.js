@@ -3,8 +3,8 @@
 // Forward+ draws the same thing (its depth pre-pass and normal-roughness buffer) and both effects read it.
 //
 //   · ONE override material for every object (three's scene.overrideMaterial, through PassNode.overrideMaterial) and lighting
-//     off: one small graph per vertex layout, not every material's graph a second time (the render lab's lit per-material
-//     pre-pass cost 1.48 GB of JS heap on the loft, 11-28). three copies each material's positionNode, alphaMap, alphaTest and
+//     off: one small graph per vertex layout, not every material's graph a second time (a lit per-material
+//     pre-pass cost 1.48 GB of JS heap in a furnished world). three copies each material's positionNode, alphaMap, alphaTest and
 //     displacement onto the override, so animated and displaced surfaces are drawn where they are.
 //   · Unlit surfaces (MeshBasic: pictures, text, screens) are marked by the length of the normal written (1 lit, 0.5 unlit), by
 //     the override's own uniform flipped for their draw: bounce light (SSIL) lands only where a material has ambient light.
@@ -25,9 +25,9 @@ export const receivesAmbient = (normal) => step(0.75, length(normal.sample(scree
 export const unlit = (m) => m?.isMeshBasicMaterial === true;   // NodeMaterial copies the classic flag, so MeshBasicNodeMaterial has it too
 
 // the renderer's per-object hook while the pre-pass draws, for its own scene through its own camera only. Anything three
-// draws from inside it (it draws nothing else today: lighting is off) goes through untouched. The render lab's hook dropped
-// every depthless draw, the PMREM generator's quads included, and when the sky's image light regenerated inside its
-// pre-pass the environment came out white: the loft 2.6× brighter on the RTX 4080 (11-28, DEBUG-ao-brightening).
+// draws from inside it (it draws nothing else today: lighting is off) goes through untouched: dropping every
+// depthless draw drops the PMREM generator's quads too, and when the sky's image light regenerated inside the pre-pass the
+// environment came out white, a room 2.6× brighter.
 const prePassObjects = (renderer, prev, own) => function (object, scene, camera, geometry, material, ...rest) {
   const draw = () => (prev ? prev.call(renderer, object, scene, camera, geometry, material, ...rest) : renderer.renderObject(object, scene, camera, geometry, material, ...rest));
   if (scene !== own.scene || camera !== own.camera) return draw();
@@ -44,7 +44,7 @@ const unlitLighting = () => { if (!UNLIT && THREE.Lighting) { UNLIT = new THREE.
 
 /** One view's pre-pass: made when a screen-space effect starts drawing for a scene + camera; disposed when none does. */
 export function makePrePass(renderer, scene, camera) {
-  const pre = pass(scene, camera, { samples: 0 });   // GTAO gathers depth, and a multisampled depth can't be gathered (lab 11-06)
+  const pre = pass(scene, camera, { samples: 0 });   // GTAO gathers depth, and a multisampled depth can't be gathered
   pre.renderTarget.isWorldPass = true;               // the world's own pass for syncgate, as the scene pass
   pre.transparent = false;
   pre.lighting = unlitLighting();
@@ -52,7 +52,7 @@ export function makePrePass(renderer, scene, camera) {
   const own = { scene, camera, over: mk('screen-space pre-pass', 1) };
   pre.overrideMaterial = own.over;
   // the view-space normal, its LENGTH the mark: 1 where the surface takes ambient light, UNLIT_MARK where it is unlit, 0 where
-  // nothing was drawn. Not in alpha: the write is multiplied by it (at 0 the unlit wall went missing; at 0.5 every normal was half as long, and matt walls lost their bounce light, 12-23). GTAO and the denoise
+  // nothing was drawn. Not in alpha: the write is multiplied by it (at 0 the unlit wall went missing; at 0.5 every normal was half as long, and matt walls lost their bounce light). GTAO and the denoise
   // normalise what they read, so the length is theirs to ignore
   pre.setMRT(mrt({ output: vec4(normalView.mul(materialReference('receivesAmbient', 'float')), 1) }));
   const up = pre.updateBefore.bind(pre);

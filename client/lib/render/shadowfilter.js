@@ -1,5 +1,5 @@
-// Shadow filtering without TAA: one fixed kernel for every light, no per-pixel noise (R 12-09, "popping … hashmark/frosted").
-// three r186's PCF rotates 5 Vogel taps by screen-space IGN, made for TAA to average; there is none here. This is Castaño's
+// Shadow filtering: one fixed kernel for every light, no per-pixel noise. three r186's PCF rotates 5 Vogel taps by screen-space
+// IGN, made for TAA to average, and TAA is a viewer's choice here, off unless they ask for it. This is Castaño's
 // "optimized PCF" 5×5 (The Witness, 2013; MJP's Shadows sample; Bevy's non-TAA default, ShadowFilteringMethod::Gaussian):
 // a 5×5 tent from 9 bilinear compare taps whose offsets and weights follow the receiver's place in its texel, so a shadow
 // edge slides smoothly with its caster. Point lamps run the same kernel on their cube face's own texels.

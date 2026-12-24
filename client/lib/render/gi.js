@@ -2,7 +2,7 @@
 // over a gi-volume (componentspec), as Godot's LightmapGI probes or Unity's probe volumes. A builder bakes it with the button on
 // its card and it is stored (docs/design/STORED-GI-BAKE.md); a viewer whose Global illumination setting is on downloads what is
 // stored and draws it, and never bakes. A bake sees a PROXY of the room (its opaque unskinned meshes at their world matrices and
-// the placed lights near it), never the live scene: baking the live scene hung the page (render-lab 11-09, probes/gi-grid.js).
+// the placed lights near it), never the live scene: baking the live scene hung the page.
 // No stored bake or the setting off (its default): three's grid code never loads and nothing is built.
 // A STATIC lamp (light.bakeMode) is baked whole: its bounce as any lamp's, and its own light added to the probes by rays against
 // the room's triangles (gidirect.js), since a probe's picture never holds the lamp itself. Where a viewer is shown that bake the
@@ -161,7 +161,7 @@ function lampsNow() {
 }
 /** Nothing to show: the grid lights nothing at once and stays in the scene until the page is left. A light fewer is another
  *  program for every lit material, built in one frame: switching GI off froze a room for 1.5 to 5 s, and making the programs
- *  ahead still left 3.7 s of it with a person there (12-23, RTX 4080). Dark, it costs its texture reads. */
+ *  ahead still left 3.7 s of it with a person there (RTX 4080). Dark, it costs its texture reads. */
 // So do its static lamps and its lightmap: the lamps are drawn live again at once (the rig brings its parked slots back with their
 // programs made ahead, and the cluster grid lights the lamps meanwhile), and the lightmap stays on its meshes at no light:
 // taking it off is another program for each of their materials.

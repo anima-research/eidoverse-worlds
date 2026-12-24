@@ -1,9 +1,7 @@
 // post — the passes after the scene: the post-processing pipeline. Glow is its first pass: Godot 4's Environment glow
 // (the `environment` component's glow* fields; defaults are Godot's latest, which changed after 4.4), on three's
 // BloomNode. The world owns the look; each viewer owns the cost and their comfort (settings.js post.enabled, post.glow:
-// a percentage of the world's intensity, VRChat's users asked for years). R: "the world owner should control *what*
-// lighting, and the user should only control perf/quality of said lighting so they can run it".
-// Re-homed from the render lab's sky.bloom (hep/sky-bloom-v2): its pipeline, its failure handling, its tests.
+// a percentage of the world's intensity, VRChat's users asked for years).
 //
 // One three RenderPipeline (TSL): pass(scene, camera) → BloomNode → the pipeline's output pass, which applies the tone
 // curve and the output colour space once, after the glow: the same place the plain path applies them.
@@ -185,14 +183,14 @@ function build(renderer, scene, camera, key) {
   scenePass.renderTarget.isWorldPass = true;   // the world's own pass for syncgate: a WebGL link met here defers a frame
   // draw() draws it itself, once, before anything that reads it (then the lit colour, then the resolve: Godot's and Bevy's
   // order). Left to three it is drawn by each pass that meets it: with glow, the output pass and the glow's high pass both, so
-  // the whole world twice a frame (12-22). Drawn once at the depth of a plain frame, it also finds the plain frame's programs
+  // the whole world twice a frame. Drawn once at the depth of a plain frame, it also finds the plain frame's programs
   scenePass.updateBeforeType = THREE.NodeUpdateType.NONE;
   const color = scenePass.getTextureNode('output');
   const u = glowUniforms();
   // ambient occlusion (render/ao.js): drawn before this pipeline each frame (draw below), read inside the scene pass's
   // lighting through the page's one AO context. Set on the renderer around the scene pass only, not as the pass's
   // contextNode: a PassNode merges its contextNode into a context of its own, a new id per pipeline, and every material
-  // is built again for each (the render lab's out-of-memory, 11-28). Restored after, so the post passes never read it
+  // is built again for each (until memory runs out). Restored after, so the post passes never read it
   // the screen-space pre-pass (render/prepass.js: depth, normals) is drawn first, by its own pipeline, for AO and SSIL both
   const pre = ['ao', 'ssil'].some((k) => passes.includes(k)) ? makePrePass(renderer, scene, camera) : null;
   const ao = passes.includes('ao') ? makeAo(pre, camera) : null;
@@ -204,9 +202,6 @@ function build(renderer, scene, camera, key) {
       try { return up(frame); } finally { r.contextNode = prev; }
     };
   }
-  // auto exposure: its factor × the colour it measures (the scene's, the lit colour, or TAA's), ahead of the output pass's
-  // toneMappingExposure. ORDER MATTERS: three runs updateBefore nodes in the order the output graph first meets them, so `ac`
-  // (this node) is met before the glow below, whose high pass reads this frame's adapted value (post-pixels PXA8 goes red if not)
   // screen-space indirect light (render/ssil.js): the bounce added into the scene colour, in a pass of its own (the scene pass
   // also writes albedo, one MRT for the page), as Godot adds SSIL inside the lit colour: TAA, auto exposure and glow all see it
   let ssil = null, taa = null, litPass = null, seen = color;
@@ -221,6 +216,9 @@ function build(renderer, scene, camera, key) {
     taa = makeTaa(renderer, seen, scenePass.getTextureNode('velocity'), scenePass.getTextureNode('reactive'));
     seen = taa.out;
   }
+  // auto exposure: its factor × the colour it measures (the scene's, the lit colour, or TAA's), ahead of the output pass's
+  // toneMappingExposure. ORDER MATTERS: three runs updateBefore nodes in the order the output graph first meets them, so `ac`
+  // (this node) is met before the glow below, whose high pass reads this frame's adapted value (post-pixels PXA8 goes red if not)
   const lit = seen.rgb;
   const ae = passes.includes('ae') ? autoExposure(seen) : null;
   const ac = ae ? lit.mul(ae) : lit;

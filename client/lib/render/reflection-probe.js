@@ -33,8 +33,8 @@ import { foldOfView, reflectionProbesOf } from '../../../shared/zone.js';
 /** What one world may ask of a visitor: the probes nearest the view, each one's largest meshes and strongest lamps. */
 export const PROBE_BOUNDS = Object.freeze({ probes: 3, meshes: 256, points: 8, spots: 4 });
 const FACE = 256, SKIN = 0.05;   // px a side; m past the box that still count as in it (its walls' own faces)
-const QUIET_MS = 1500, HOUR_MS = 30000, EASE_MS = 500;
-const SETTLE_MS = 60000;   // a world this new may still be waiting for its sky: a changed hour, or a sky painted anew, waits for quiet alone   // the world still for so long; an hour's change waits this long after the last picture; a new picture comes in over this
+const QUIET_MS = 1500, HOUR_MS = 30000, EASE_MS = 500;   // the world still for so long; an hour's change waits this long after the last picture; a new picture comes in over this
+const SETTLE_MS = 60000;   // a world this new may still be waiting for its sky: a changed hour, or a sky painted anew, waits for quiet alone
 
 // the atlas: the sky's PMREM as three makes it from the 512 × 256 sky map, then the rooms'
 const SKY = { x: 0, w: 384, h: 512, mip: 7 }, ROOM = { x: 384, w: 3 * FACE, h: 4 * FACE, mip: Math.log2(FACE) };

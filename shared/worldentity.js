@@ -129,7 +129,7 @@ const ENV_NUMS = [
 const FOG_NUMS = [['fogHeight', 'fog layer top', -5, 20, 0.1, 'm'], ['fogHeightDensity', 'fog layer density', 0, 0.5, 0.005, '1/m']];
 const AMBIENT_COLOR_SHOWN = 0x808080;   // what a picker opens on while none is stored: not black, or picking black would change nothing and send nothing
 const FOG_COLOR_SHOWN = 0x848d9b;   // Godot's fog_light_color, what a picker opens on while the fog is the sky's own colour
-// glow: Godot's numbers, absent shown at Godot latest's defaults (the registry's absentMeans); strength drags 0.8..1.25, typed 0..2 (R 12-09)
+// glow: Godot's numbers, absent shown at Godot latest's defaults (the registry's absentMeans); strength drags 0.8..1.25, typed 0..2
 const GLOW_NUMS = [
   ['glowIntensity', 'glow intensity', 2, 0.05, 0.3], ['glowStrength', 'glow strength', 1.25, 0.05, 1, 0.8], ['glowBloom', 'glow bloom', 1, 0.01, 0],
   ['glowHdrThreshold', 'glow threshold', 4, 0.05, 1], ['glowHdrScale', 'glow scale', 4, 0.05, 2], ['glowHdrLuminanceCap', 'glow cap', 64, 1, 12],
@@ -209,7 +209,7 @@ export function worldSchema(st, live = {}) {
     ...(f ? [{ t: 'info', label: 'forecast', value: `seed ${f.seed ?? '?'} · ${(f.states ?? []).map((x) => (typeof x === 'string' ? x : x?.state)).join(', ')} · by ${f.by ?? '?'} — set or cleared by the authority's sky tool (its forecast)` }] : []),
     ...(f ? [{ t: 'btn', k: 'remove', label: 'stop the forecast', danger: true, hint: 'and back to clear weather', ...ro }] : []),
   ];
-  if (!plain) groups.push({ group: 'weather', label: 'Weather', fields: wxFields });   // the Eanpa sky's, shown on its card (R 12-23); the default one has none
+  if (!plain) groups.push({ group: 'weather', label: 'Weather', fields: wxFields });   // the Eanpa sky's, shown on its card; the default one has none
 
   const en = isBag(environment) ? environment : {};
   const envFields = ENV_NUMS.map(([k, label, min, softMax, step, def, unit]) => ({ t: 'num', k, label, value: typeof en[k] === 'number' ? en[k] : def, def,

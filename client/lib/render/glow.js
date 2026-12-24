@@ -38,7 +38,7 @@ export const glowHighPass = (u, seen) => Fn(({ input, threshold, smoothWidth }) 
 });
 /** The composite, back in scene-linear units (÷ exposure): additive c + g/e; Screen (Godot's, exposed) c + gc/e − c·gc/white,
  *  never below c. WE DIFFER FROM GODOT HERE: its formula assumes the colour is at most white, so a colour above it is pulled
- *  DOWN toward white (an emitter's white-hot core under a full glow went lavender-grey, 12-08); Screen should only brighten. */
+ *  DOWN toward white (an emitter's white-hot core under a full glow went lavender-grey); Screen should only brighten. */
 export function glowOver(c, g, u) {
   const gc = clamp(g, 0, u.white);
   return mix(c.add(g.div(u.exp)), max(c, c.add(gc.div(u.exp)).sub(c.mul(gc).div(u.white))), u.screen);

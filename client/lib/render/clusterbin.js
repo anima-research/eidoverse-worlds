@@ -4,7 +4,7 @@
 // slice). Each cell lists the lamps whose reach touches it, best first, at most `per`: a pixel then pays only for the
 // lamps that can light it. Built on the CPU each time a camera draws the lit scene, as Unity URP's Forward+ builds its
 // tiles (jobs, no compute pass), because WebGL 2 has no compute and three r186's own ClusteredLighting lights nothing
-// there (measured 12-22; notes in docs/guide/LOOK.md).
+// there (measured; notes in docs/guide/LOOK.md).
 //
 // The grid's numbers: 4 to a texel (RGBA), per/4 texels to a cell, the cells in order (slice · nx·ny + row · nx + column).
 // The k-th lamp of a cell is channel k&3 of its texel k>>2, as the lamp's index + 1; 0 ends the list. So at most 255 lamps.

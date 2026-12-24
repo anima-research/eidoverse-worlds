@@ -6,8 +6,8 @@ import { ROT_MODES } from '../../../shared/euler.js';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 let boxes = lsGet('ew-edit-boxes') === '1';
-/** Viewport ▾ bounding boxes: a box round each selected thing, and the space a decal paints into. Off unless asked for (R 12-23: a
- *  thing wears one mark: its edge, its light's shape, or an octahedron when there is nothing to see). */
+/** Viewport ▾ bounding boxes: a box round each selected thing, and the space a decal paints into. Off unless asked for: a
+ *  thing wears one mark, its edge, its light's shape, or an octahedron when there is nothing to see. */
 export const boxesWanted = () => boxes;
 export function setBoxesShown(on) { boxes = !!on; lsSet('ew-edit-boxes', on ? '1' : '0'); bus.emit('view-prefs', { boxes }); }
 const orderKey = () => `ew-rotorder-${CONFIG.world ?? ''}`;

@@ -6,7 +6,7 @@
 // 64 texels; Unity's URP halves every map until they fit. Two sizes are the least that does the same here.
 //
 // Who has one goes by how near a lamp's light is to the viewer and never by which way they look: picked by view, a lamp in a room of
-// three lost its shadow when the camera turned, and lit the ground outside (R, 12-23). A lamp keeps what it has until another
+// three lost its shadow when the camera turned, and lit the ground outside. A lamp keeps what it has until another
 // is STAY_M nearer. One that moves between sizes goes on using its old map until the new one is drawn, so one small place is kept
 // empty to move through: two lamps change places by way of it.
 export const FAR_SIDE = 4, FAR_PLACES = FAR_SIDE * FAR_SIDE, STAY_M = 2;

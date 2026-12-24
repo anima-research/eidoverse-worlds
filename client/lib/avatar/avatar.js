@@ -151,7 +151,7 @@ export class Avatar {
     }
     // A body meets the ground as things do: a lamp-wearer casts always (its lamp's own shadow); every other body is a
     // caster in the one budget (casters.js), ranked with the things around it. Its blob stands in only while it casts
-    // no real shadow (R 12-07: retire the circle; Godot and EEVEE ground characters with the same shadow maps).
+    // no real shadow (Godot and EEVEE ground characters with the same shadow maps).
     this._casterId = null;
     if (this._lamps.length) {
       // on the body layer like every body, so world point lamps leave it out; its own lamp's map takes every layer (lightrig aimPlaces)
@@ -1539,7 +1539,7 @@ function makeBlobShadow() {
     c.width = c.height = 128;
     const ctx = c.getContext('2d');
     const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-    // strong enough to read as contact on flat ground through the decal's fades (12-07 captures: 0.5 / 0.22 gave ~2 % on a step)
+    // strong enough to read as contact on flat ground through the decal's fades (0.5 / 0.22 gave ~2 % on a step)
     g.addColorStop(0, 'rgba(0,0,0,0.75)');
     g.addColorStop(0.6, 'rgba(0,0,0,0.32)');
     g.addColorStop(1, 'rgba(0,0,0,0)');

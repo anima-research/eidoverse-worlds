@@ -9,7 +9,7 @@
 // a target of another size reads its own grid), and loops that cell's lamps. The grid is rebuilt when
 // the camera that draws (updateBefore) or a lamp has changed; a world with nothing past the pool skips the loop on one uniform.
 //
-// Why not three r186's ClusteredLighting (measured on the RTX 4080, 12-22, scratch/render-lights/bench): on WebGL 2 it lit
+// Why not three r186's ClusteredLighting (measured on an RTX 4080): on WebGL 2 it lit
 // nothing and said nothing; a view drawn into a render target (another camera, another size) came out in wrong blocks;
 // point lights only; and a full cell drops by depth order, where this one drops by the rig's rank (important first).
 // three r187 reworks it (its PR 34978: spots, WebGL 2, nested renders): look again at that bump.

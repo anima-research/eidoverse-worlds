@@ -1,7 +1,6 @@
 // worldlook — the world's authored sun (shared/zone.js lookOf says which directional light; Godot's DirectionalLight3D: the
 // light is the sun; light.skyMode says whether the sky's drawn sun follows one too, followSky). @world.sky.color is drawn by the sky (sky/skycolor.js). The one writer of the sun's colour, intensity and direction while a
-// directional light stands; the sky (sky.js) writes it otherwise. Moved out of realize/watervolumes.js (10-17), where it lived
-// beside the water. Each frame, after the sky (main.js 'sky' system): the light's direction from its thing's pose (+Z toward
+// directional light stands; the sky (sky.js) writes it otherwise. Each frame, after the sky (main.js 'sky' system): the light's direction from its thing's pose (+Z toward
 // the light, the realized host's when there is one), so a turning thing turns the sun. When the last one goes, the sun goes
 // back to whatever wrote it since our last write, else to what it was before the light came (a world with no sky: rest).
 import { THREE, sun } from '../core.js';

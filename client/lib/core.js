@@ -195,7 +195,7 @@ const groundColor = () => {
 };
 // How it goes into the distance: the scene's own fog (FogExp2, its colour and density), applied here because the ground
 // fogs itself (fog: false: the water's fog wraps this, groundUnderFog). One curve for every surface, as Godot has one fog:
-// a floor laid on the ground fades exactly as the ground does (cold read F6, 12-08).
+// a floor laid on the ground fades exactly as the ground does.
 const groundHaze = () => {
   const d = TSL.positionView.z.negate().mul(TSL.reference('density', 'float', scene.fog));   // view depth, as three's FogExp2 (nodes/fog/Fog.js getViewZNode)
   const gone = withFogLayer(TSL.float(1).sub(TSL.exp(d.mul(d).negate())));   // and the world's fog layer (render/airfog.js)

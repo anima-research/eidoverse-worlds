@@ -6,18 +6,18 @@
 import { THREE, scene, camera, renderer } from '../core.js';
 import { warm, P_AMBIENT } from './warmqueue.js';
 
-/** What the live scene is drawn into (three's render context): part of a program's name, and another one while a post effect draws.
- *  Seen from the next frames that draw the scene, with the target, the outputs and the shading context (ambient occlusion,
- *  reflections: post.js) it is drawn with. One for each way it is drawn: a mirror's picture has no ambient occlusion, so its programs
- *  are others. First your own view's, or null when it wasn't seen (in a headset it has cameras of its own: made as before). */
-/** Put `how(next, args)` round `on[name]`; returns what takes it off again. Several may be on at once and come off in any order: each used
- *  to put back what it had found, and two that overlapped left one on every draw for good (12-23, twice). */
+/** Put `how(next, args)` round `on[name]`; returns what takes it off again. Several may be on at once and come off in any order: if each
+ *  put back what it had found, two that overlapped would leave one on every draw for good. */
 function layer(on, name, how) {
   let f = on[name];
   if (!f.layers) { const base = f, layers = []; f = on[name] = function (...a) { const at = (i) => (i < 0 ? (...b) => base.apply(on, b) : (...b) => layers[i](at(i - 1), b)); return layers.length ? at(layers.length - 1)(...a) : base.apply(on, a); }; f.layers = layers; }
   f.layers.push(how); return () => { f.layers.splice(f.layers.indexOf(how), 1); };
 }
 let looking = null;   // one look at a time, shared
+/** What the live scene is drawn into (three's render context): part of a program's name, and another one while a post effect draws.
+ *  Seen from the next frames that draw the scene, with the target, the outputs and the shading context (ambient occlusion,
+ *  reflections: post.js) it is drawn with. One for each way it is drawn: a mirror's picture has no ambient occlusion, so its programs
+ *  are others. First your own view's, or null when it wasn't seen (in a headset it has cameras of its own: made as before). */
 function drawnInto() {
   if (looking) return looking;
   const mine = looking = look(), over = () => { if (looking === mine) looking = null; }; mine.then(over, over);   // one that failed is not remembered
@@ -33,7 +33,7 @@ const look = () => new Promise((done) => {
   requestAnimationFrame(next);
 });
 /** Run `f` with the renderer as `into` was drawn. A shader is written for the outputs set at that moment: without TAA's
- *  velocity and mask, or SSIL's albedo, WebGPU refuses the pipeline, and every wall and floor went undrawn (12-23). */
+ *  velocity and mask, or SSIL's albedo, WebGPU refuses the pipeline, and every wall and floor went undrawn. */
 function pointedAt(into, f) {
   const target = renderer.getRenderTarget(), mrt = renderer.getMRT(), shading = renderer.contextNode;
   renderer.setRenderTarget(into.target); renderer.setMRT(into.mrt); renderer.contextNode = into.shading;
@@ -46,7 +46,7 @@ function sided(material, back, f) {
 }
 /** compileAsync into `into`. three works through what it compiles over several tasks, with whatever is set in each, so each step of
  *  a thing's (its name, its shaders, its pipeline) is taken as a draw would take it. `mine(object, scene)`: is it this one's? A mirror's
- *  live draws have the same context as the frame's and no ambient occlusion: pointed here too, its programs were thrown away and made again, over and over (12-23). */
+ *  live draws have the same context as the frame's and no ambient occlusion: pointed here too, its programs were thrown away and made again, over and over. */
 async function compileInto(into, start, mine) {
   const objects = renderer._objects, nodes = renderer._nodes, pipes = renderer._pipelines, contexts = renderer._renderContexts, get = contexts.get, undo = [];
   // three keeps one record a thing for each pass it names, and which side it is for is told nowhere else: a way of drawing has records
@@ -68,7 +68,7 @@ async function compileInto(into, start, mine) {
  *  (each one object or several), or its programs holding `features` (lightfeatures.js). `live()`: still wanted? */
 export function warmTwin(change, live) {
   // one change at a time, each made ahead of the scene the last one left: two made side by side are each ready alone, and the
-  // two together are programs nobody made (global illumination and an oval spotlight, 12-23: 5 s in one frame). One that has
+  // two together are programs nobody made (global illumination and an oval spotlight: 5 s in one frame). One that has
   // been taken back holds up nobody (gi-test K6, K7).
   const turn = { live }, mine = Promise.all([...turns].filter((t) => t.live()).map((t) => t.over)).then(() => (live() ? makeAhead(change, live) : 0));
   turn.over = mine.catch(() => {}).then(() => new Promise(requestAnimationFrame)).then(() => { turns.delete(turn); });   // the caller makes its change first
@@ -77,7 +77,7 @@ export function warmTwin(change, live) {
 }
 const turns = new Set();
 /** What of a mesh, beside its material, three names its program by (RenderObject getGeometryCacheKey, getMaterialCacheKey). By attribute
- *  names alone an eyebrow passed for the other one: seven kinds in a furnished room went unmade, a second in one frame (12-23). */
+ *  names alone an eyebrow passed for the other one: seven kinds in a furnished room went unmade, a second in one frame. */
 export function meshKey(o) {
   const g = o.geometry, laid = Object.entries(g.attributes).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, a]) => [k, a.data?.stride, a.offset, a.itemSize, !!a.normalized]);
   const morphs = Object.entries(g.morphAttributes ?? {}).map(([k, targets]) => [k, targets.map((t) => t.id)]);
@@ -89,7 +89,7 @@ async function makeAhead({ environmentNode = scene.environmentNode, light = null
   for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
   twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (!gone.has(o)) f(o); }); for (const l of come) f(l); };
   // looked over again until nothing new is there: a person or a model that finished loading meanwhile has shaders to make too
-  // (listed once, the bodies on a page that was still loading were all built in the frame the light came on: 7 s, 12-23)
+  // (listed once, the bodies on a page that was still loading were all built in the frame the light came on: 7 s)
   const seen = new Set();
   for (let pass = 0, kinds; pass < 6 && live(); pass++) {
     const ways = await drawnInto(); kinds = [];

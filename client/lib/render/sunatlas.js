@@ -149,7 +149,7 @@ export class CascadedSunShadowNode extends ShadowNode {
       const value = float(1).toVar('sunShadow'), left = float(1).toVar();   // left: the share no cascade has taken yet
       // near to far, each blend band leaving the rest to the cascade behind it (the last one's to no shadow). The tiles are fitted
       // to one view and read by others too (a mirror, the desktop view of a headset): a point that is not in a cascade's own tile
-      // goes to the next that has it, where it used to read the neighbour's (12-23: no shadows 9 to 18 m behind you in a mirror)
+      // goes to the next that has it (reading the neighbour's tile, a mirror showed no shadows 9 to 18 m behind you)
       for (let i = 0; i < this.cascades; i++) {
         const M = uniform('mat4').setGroup(renderGroup).onRenderUpdate(() => this.matrices[i]);
         const D = uniform('vec4').setGroup(renderGroup).onRenderUpdate(() => this.data[i]);

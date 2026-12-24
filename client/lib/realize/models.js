@@ -337,7 +337,7 @@ function meshGeometry({ shape, size: [x, y, z] }) {
   const r = x / 2;
   switch (shape) {
     // Godot's SphereMesh defaults (radial_segments 64, rings 32): at 32 × 16 a metal ball's grazing highlight ran along a
-    // flat facet strip of the silhouette and glittered as the camera moved (render-shadow lab, 12-09)
+    // flat facet strip of the silhouette and glittered as the camera moved
     case 'sphere': return new THREE.SphereGeometry(r, 64, 32).translate(0, r, 0);
     case 'cylinder': return new THREE.CylinderGeometry(r, r, y, 32).translate(0, y / 2, 0);
     case 'capsule': return new THREE.CapsuleGeometry(r, Math.max(0, y - 2 * r), 8, 16).translate(0, y / 2, 0);

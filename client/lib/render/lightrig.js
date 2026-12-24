@@ -15,7 +15,7 @@ import { shadowCuts } from './layers.js';
 import { makeClusterLights } from './clusterlights.js';
 import { warmTwin } from './twin-warm.js';
 // Godot's Light3D.shadow_caster_mask for every world point lamp: a body that wears no lamp casts from the sun and spots only
-// (an animated body has all six cube faces drawn again every frame; lead 12-07). Spots draw every layer.
+// (an animated body has all six cube faces drawn again every frame). Spots draw every layer.
 export const POINT_CASTER_MASK = (0xFFFFFFFF & ~RENDER_LAYER_BODY) >>> 0;
 
 export { shadowCacheOn, setShadowUpdateBudget, shadowUpdateBudget, holdShadowCache } from './shadowcache.js';
@@ -113,7 +113,7 @@ const castsNow = (l) => Boolean(l?.castShadow && renderer.shadowMap.enabled && l
 // ---- the lamps' shadows: who has a map (shadowplaces.js), and what each lamp shows meanwhile ----
 // A lamp that asks for shadows is dark until its map is drawn, a frame or a few, and then comes on with its shadow: it never shines
 // through a wall first. One that was already lit and is now told to cast keeps shining, and its shadow fades in; told to stop, it
-// fades out (R 12-09: "can they fade in and out rather than popping in"). Where more lamps ask than there are places, near ones and
+// fades out. Where more lamps ask than there are places, near ones and
 // far ones together, those furthest from the viewer fade out altogether: a room across the world going dark is less wrong than its
 // light on the ground outside it. A body's own lamp is lit without its shadow then, as it always was.
 let _places = [], _room = { near: 0, far: 0 }, _remake = true;
@@ -186,7 +186,7 @@ function drawPlaces(r, sc, cam, list) {
 const lampCastsNow = (r) => lampOn() && throwsShadow(r) && !!r.sh.place?.drawn && r.sh.g > 0 && r.sh.shade > 0;
 // The governor's coarse last rung (governor.js 'lampshadows'): every lamp's shadow off at once, never one lamp at a time
 // on frame time. That is what engines with a frame-time governor do (Unity Adaptive Performance drops additional-light
-// shadows as one switch; research note 12-07). The sun's shadow is the viewer's switch alone.
+// shadows as one switch). The sun's shadow is the viewer's switch alone.
 let _lampShed = false;
 const lampOn = () => _prefShadows && !_lampShed;
 export const lampShadowsShed = () => _lampShed;
@@ -232,7 +232,7 @@ if (_shadowNodes) renderer._getShadowNodes = (m) => {
 }; else tee('[lightrig] this three has no renderer._getShadowNodes: casters draw their back faces (render-real SC1)');
 // A toon body's outline (MToon: a second material on the same mesh) is thickened by its own shader, which the shadow pass doesn't run: it
 // would draw the body over again. three also keeps one pipeline for a mesh's shadow, so two materials with different sides threw it
-// away and made it again at every draw (12-23: 40 a frame for one body).
+// away and made it again at every draw (40 a frame for one body).
 const _draw = renderer.renderObject;
 if (_draw) renderer.renderObject = function (object, scene, camera, geometry, material, ...rest) {
   if (material.isOutline === true && scene.overrideMaterial?.isShadowPassMaterial) return;
@@ -278,11 +278,11 @@ let _baked = null;   // the requests' keys, or null
 export function setBakedLamps(keys) { const next = keys?.size ? keys : null; if (next === _baked) return; _baked = next; assignDirty = true; }
 const live = (r) => _baked === null || !(r.authored && !r.mirror && _baked.has(r.key));
 export const lampBaked = (key) => { const r = requests.get(key); return !!r && !live(r); };
-// A slot costs every lit pixel whether or not a lamp burns in it (11-28, Intel UHD: all lamps baked and 4 slots drew as 4 live
+// A slot costs every lit pixel whether or not a lamp burns in it (Intel UHD: all lamps baked and 4 slots drew as 4 live
 // lamps did), so baking a lamp saves a viewer nothing unless the pool shrinks with it. While a bake holds lamps the pool is as
 // many slots as there are live lamps to fill them: the rest are PARKED, out of the scene, and three compiles for those left.
-// It shrinks after PARK_AFTER_MS of needing fewer, with the programs made ahead (twin-warm.js): no frame over 150 ms (12-23,
-// RTX 4080). It does NOT grow back while the page lives, as the dark grid of gi.js stays: a light put back into the scene
+// It shrinks after PARK_AFTER_MS of needing fewer, with the programs made ahead (twin-warm.js): no frame over 150 ms
+// (RTX 4080). It does NOT grow back while the page lives, as the dark grid of gi.js stays: a light put back into the scene
 // froze the room 0.9 to 1.6 s each time, programs made ahead or not (Global illumination switched off, a person carrying a
 // lantern walking in). A lamp with no slot is lit by the cluster grid, which is why nothing is
 // parked without one. No bake ever shown, nothing parked: the rig as it always was. A reload brings every slot back.

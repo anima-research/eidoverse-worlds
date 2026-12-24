@@ -1,5 +1,5 @@
 // eyeease — the point the follow camera looks at, with the pops taken out. A step, a kerb, sitting down, standing up: the body is
-// there within one frame, and the camera turned at once but travelled after it, so the view swung (R 12-23: "a huge *bonk*").
+// there within one frame, and the camera turned at once but travelled after it, so the view swung.
 // Motion passes through untouched, with no lag. What a frame adds that the motion doesn't explain is taken off the view and given
 // back over a quarter second, by a critically damped spring from rest, so it never overshoots (inertialization, Bollo, GDC 2018).
 const RATE = 14;          // 1/s: 90% there in 0.28 s

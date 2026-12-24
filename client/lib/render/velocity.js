@@ -50,7 +50,7 @@ export function makeVelocityNode(projection) {
     // frame's, a body that runs counted its step twice, and its history was read from the wrong place (TV9)
     const attached = builder.object?.isSkinnedMesh === true && builder.object.bindMode !== THREE.DetachedBindMode;
     const before = attached ? modelWorldMatrix : this.previousModelWorldMatrix;
-    // per vertex, divided per fragment (per fragment, the matrix products cost 6.5 ms of the scene pass, 4080 12-10)
+    // per vertex, divided per fragment (per fragment, the matrix products cost 6.5 ms of the scene pass, RTX 4080)
     const cur = uniform(this.projectionMatrix).mul(modelViewMatrix).mul(positionLocal).toVarying('v_velCur');
     const prev = this.previousProjectionMatrix.mul(this.previousCameraViewMatrix.mul(before)).mul(positionPrevious).toVarying('v_velPrev');
     return vec4(cur.xy.div(cur.w).sub(prev.xy.div(prev.w)), cur.w, prev.w);

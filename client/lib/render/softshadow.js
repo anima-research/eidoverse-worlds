@@ -7,7 +7,7 @@
 // way, in tangent units. The sun's: tan(half its angular size) × (r − b), in metres. Never narrower than the fixed filter's
 // disk (shadowfilter.js), so a contact is as sharp as any other shadow's and never sharper than the map can hold.
 //
-// No noise. Godot turns its disk by a random angle at each pixel; R turned that look down here (12-09, "hashmark/frosted"),
+// No noise. Godot turns its disk by a random angle at each pixel, which looks like frosted glass here,
 // and a pattern fixed to the screen crawls when things move. The disk is a fixed Vogel spiral instead, whose taps fall at even
 // steps along any straight edge, each a bilinear compare: TAPS steps from light to dark.
 //

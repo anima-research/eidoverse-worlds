@@ -39,7 +39,7 @@ function localBounds(obj, meshes) {
  *  the viewer's shadows.groundCue is 'real' (else its blob stands in), and casts from the sun and spots, never into a
  *  point lamp's cube map (render layer RENDER_LAYER_BODY, which world point lamps' caster mask leaves out; lampshadows.js,
  *  shadowcache.js): an animated body re-dirties all six
- *  faces every frame, and the ground contact comes from the sun and overhead spots (lead, 12-07). Lamp-wearers cast
+ *  faces every frame, and the ground contact comes from the sun and overhead spots. Lamp-wearers cast
  *  from their own lamp as before; they do not register. */
 export function registerCaster(id, obj, { body = false, skip = null } = {}) {
   const meshes = [];

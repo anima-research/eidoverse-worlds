@@ -425,7 +425,7 @@ export function inspectSchema(ent, id, live = {}) {
       important: () => L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
       daytime: () => L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' }),
       bakeMode: () => (movesWhole(c) || moves(live.world, c.parent?.to) ? { t: 'info', label: 'mode', value: 'Realtime: it moves', hint: 'Only a light that stays still can be baked' }
-        // Unity's words for Godot's three (R 12-23): the stored ones are Godot's
+        // Unity's words for Godot's three: the stored ones are Godot's
         : L('bakeMode', { label: 'mode', value: lit?.bakeMode ?? 'dynamic', options: [{ v: 'disabled', label: 'Realtime' }, { v: 'dynamic', label: 'Mixed' }, { v: 'static', label: 'Baked' }],
           hint: 'What Bake does with this light. Realtime: nothing, it shines live and has no bounce; for a light that flickers or changes. Mixed: it shines live, and its bounce off the walls is baked. Baked: all of it is baked, shadows too, so it costs almost nothing to draw; change it and you need to bake again. A Baked light gives no shine on metal, and shines live until it is baked' })),
       skyMode: () => L('skyMode', { label: 'sky', value: lit?.skyMode ?? 'light-only', options: [{ v: 'light-only', label: 'Light only' }, { v: 'light-and-sky', label: 'Light, and a sun in the sky' }, { v: 'sky-only', label: 'A sun in the sky only' }],
@@ -1321,7 +1321,7 @@ export function editOps(ent, id, edits, live = {}) {
         if (!f && fieldOf('Light', k) && Object.hasOwn(LIGHT_READS, after) && !lightReads(after, k)) { errors.push(`${key}: a ${after} light doesn't use ${k}. Only a ${lightReaders(k)} light does. To change the kind of light, set light.kind in the same edit`); break; }
         if (k === 'projector') { const v = String(raw ?? '').trim(); if (v) b.projector = v; else delete b.projector; const bad = v ? compRefusal('light', b, ent) : null; if (bad) errors.push(`${key}: ${bad}`); break; }
         if (!writeField('Light', k, key, f ?? (isBag(c.light) && fieldOf('Light', k) ? rowOf('Light', k, b) : null), raw, b)) { errors.push(`${key}: no such field`); break; }
-        // a light that takes the sky's sun starts coloured by the sky; an older one's colour was picked with the sun where it stands, and is left (R 12-23)
+        // a light that takes the sky's sun starts coloured by the sky; an older one's colour was picked with the sun where it stands, and is left
         if (k === 'skyMode' && b.skyMode === 'light-and-sky' && b.atmosphere === undefined && lightOf({ light: c.light })?.skyMode !== 'light-and-sky') b.atmosphere = true;
         // a new kind takes its own default brightness (a lamp's 25.93 cd would be ten noon suns), unless this edit sets one
         if (k === 'kind' && b.kind !== was && !('light.intensity' in (edits ?? {}))) b.intensity = lightDefault(b.kind).intensity;

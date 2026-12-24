@@ -1,8 +1,7 @@
 // lampshadows — the maps of every shadowed lamp, in ONE depth texture, read by the lamps' loop (clusterlights.js).
 //
-// Until 12-23 each shadowed lamp had a texture of its own and was a light of its own in every lit material. A material may read 16
-// textures, so on most cards two lamps cast at once, a third shone through its walls, and one more or fewer made every program again.
-// Here a lamp's shadow is a few numbers in the lamps' table: which square of the texture, and how the map was drawn. How many
+// A material may read 16 textures, so a texture for each lamp would let two cast at once on most cards, and one more or fewer
+// would make every program again. Here a lamp's shadow is a few numbers in the lamps' table: which square of the texture, and how the map was drawn. How many
 // cast changes no program and no texture count.
 //
 // The shape is Godot's (one positional shadow atlas for omni and spot lights, read inside its clustered loop) and Unity URP's (the

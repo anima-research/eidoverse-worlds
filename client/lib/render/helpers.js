@@ -1,6 +1,6 @@
 // helpers — what only a builder sees: an empty's marker, a light's shape, the grid, the move handles. Under TAA they are drawn
 // after the resolve, as Unity's gizmos can be (GizmoSubset.PostImageEffects), with multisampling of their own, as Unreal's: a
-// one-pixel line that turns with the camera is somewhere else each frame, and the resolve faded it to a few dashes (12-23). So the
+// one-pixel line that turns with the camera is somewhere else each frame, and the resolve faded it to a few dashes. So the
 // scene pass leaves them out and lists the ones it would have drawn; they are drawn unjittered into a multisampled target of their own, against the scene's depth, and laid over the
 // lit picture before its tone curve, so their colours are the plain path's. Without TAA, and in a headset, nothing here runs.
 import { THREE } from '../core.js';

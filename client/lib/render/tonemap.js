@@ -1,6 +1,5 @@
 // tonemap: the world's tone curve (environment.tonemapMode, Godot's Environment.tonemap_mode), the owner's look and never
-// the viewer's (R 11-02: "the world owner should control *what* lighting, and the user should only control perf/quality").
-// Re-homed from the render lab's sky.tonemap (hep/sky-tonemap-v2) into `environment`, beside its exposure. Absent = aces,
+// the viewer's. Absent = aces,
 // the curve core.js gives every renderer and every world had before the field. sky.js applyWorldEnvironment sets it where
 // it sets the exposure, so it follows an edit, a preview, a world change and the construct exactly as exposure does.
 // The in-world panels are outside it: the output pass leaves them as authored (panelmark.js).
