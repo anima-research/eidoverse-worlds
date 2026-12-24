@@ -233,6 +233,7 @@
    "size": "number",
    "bakeMode": "string",
    "skyMode": "string",
+   "atmosphere": "bool",
    "angularDistance": "number"
   },
   "defaults": {
@@ -338,6 +339,7 @@
    "projector": "none: it shines through nothing (what every light did before this field)",
    "size": "0: a point, whose shadows have the same edge everywhere (what every lamp did before this field; Godot's default)",
    "angularDistance": "0: the same, for a directional light",
+   "atmosphere": "false: the light is the colour that was picked, wherever it stands in the sky (what every sun did before this field)",
    "bakeMode": "dynamic: a bake takes its bounce light (what every light did before this field)",
    "skyMode": "light-only: it lights the world and the sky keeps its own clock sun (what every directional light did before this field)",
    "shadows": "no shadows: it lights through things (a directional light is the world's sun, which always casts: this field is not read on one)"
@@ -357,6 +359,7 @@
    "projector": "a picture a spotlight shines through, like leaf shadows or a window frame (Godot's Light3D.light_projector; a cookie in Unity and Resonite): store/images/…, eidoverse/assets/…, or an https link, as a picture's src. It fills the square round the cone, upright with the light's +Y, stretched to it. White lets the light through, black or transparent stops it, a colour tints it. The light needs no shadows for it. A viewer keeps 16 different pictures",
    "size": "how big the lamp is: its radius, metres, 0..10 (Godot's Light3D.light_size). A lamp with a size that casts shadows throws them sharp where they touch and softer further away, more so the bigger it is and the nearer it stands. Only the shadows change: its brightness, falloff and highlights stay a point's. Each viewer's Soft shadows setting, a low Quality or a WebGL 2 renderer draws them with the same edge as every other shadow, as Godot's Compatibility renderer does",
    "angularDistance": "how wide the sun looks, its angular diameter, radians (Godot's Light3D.light_angular_distance, there in degrees): its shadows soften with distance by it. The real sun's is 0.0093 (0.53°). Drawn soft where size is",
+   "atmosphere": "a directional light's, read when the sky draws its sun there (skyMode light-and-sky): true, and the air colours the light on its way down, as Unreal's Atmosphere Sun Light and Unity HDRP's physically based sky do. The colour and brightness stored are then the sunlight's with the sun straight up; lower, it turns orange and dims, and under the horizon it is gone",
    "bakeMode": "what a gi-volume's bake does with a point or spot light (Godot's Light3D.light_bake_mode): dynamic (its bounce light is baked; its direct light and shadows stay live) | disabled (the bake leaves it out: for a light that flickers or changes) | static (its direct light and its shadows are baked too: where a viewer is shown that bake the light costs them nothing, people and things are lit by the bake's light probes, and still flat surfaces by its lightmap; where they are not shown it, the light is drawn live as a dynamic one. A baked light gives no highlights). A light that moves is left out either way"
   },
   "units": {

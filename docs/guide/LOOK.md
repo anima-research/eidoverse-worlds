@@ -193,6 +193,9 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
   angle is the wider side's, and the other narrows in proportion. An even scale changes only the drawn shape, and so does Z. It works for a
   light that is a thing of its own. On a thing with a model or a shape the beam stays round, since the scale is that thing's, so
   put the light on a thing of its own under it. Stretching what a light hangs under never changes its beam.
+- **A sun coloured by the sky.** `atmosphere: true` on a directional light that also puts the sun in the sky (`skyMode:
+  light-and-sky`): turn it low and its light goes orange and dims by itself, and it is gone once it has set, as in Unreal and
+  Unity's HDRP. The colour you store is then the light of a high sun, so leave it near white.
 - **Soft shadows.** `size` on a point or spot light is the lamp's radius in metres, and `angularDistance` on a directional one
   is how wide the sun looks (the real sun: 0.0093 radians, half a degree). Both are Godot's (`light_size`,
   `light_angular_distance`). A light with one throws a shadow that is sharp where it touches and softer further away. A bulb is

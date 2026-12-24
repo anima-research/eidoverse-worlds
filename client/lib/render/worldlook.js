@@ -10,6 +10,7 @@ import { bus } from '../base.js';
 import { foldOfView, lookOf, lookChangeTouches } from '../../../shared/zone.js';
 import { worldPose } from '../../../shared/protocol/simlayer.js';
 import { softenSun } from './softshadow.js';
+import { sunAir } from './sunair.js';
 
 let objects = () => new Map();
 /** The realized things by id (main.js: world.js entities), for the sun thing's live pose. */
@@ -48,6 +49,7 @@ export function applyWorldLook(L = sun) {
   _d.set(0, 0, 1).applyQuaternion(_q.fromArray(pose.q ?? [0, 0, 0, 1]));
   L.position.copy(_d.normalize()).multiplyScalar(60);   // toward the light, 60 m out: the sky's convention (sky.js renderSkyMesh)
   L.color.setHex(light.color); L.intensity = Math.max(0, light.intensity);
+  if (light.atmosphere) { const [r, g, b] = sunAir(_d.y); L.color.r *= r; L.color.g *= g; L.color.b *= b; }
   wrote = snap(L);
   return light.id;
 }

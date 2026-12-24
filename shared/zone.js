@@ -229,7 +229,7 @@ export function foldOfView(view) {
 }
 
 /** The authored look: {sun | null, skySun | null}.
- *  sun: the one lit sun, {id, color, intensity, toward (unit, world: its +Z)}: of the directional light things (componentspec
+ *  sun: the one lit sun, {id, color, intensity, toward (unit, world: its +Z), angularDistance?, atmosphere?}: of the directional light things (componentspec
  *  light.skyMode; absent: light-only), the first by id that is light-and-sky, else the first that is light-only. skySun: the light
  *  the sky draws its sun at, {id, toward}: the first by id that is light-and-sky or sky-only. A light switched off (or under
  *  something switched off) is neither, so the next takes its place, and with none the sky keeps its clock. */
@@ -240,7 +240,7 @@ export function lookOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {
     const pose = poseOf(id); if (!pose) continue;
     suns.push({ id, L, mode: L.skyMode === "light-and-sky" || L.skyMode === "sky-only" ? L.skyMode : "light-only", toward: qRotate(pose.q ?? [0, 0, 0, 1], [0, 0, 1]) }); }
   const lit = suns.find((s) => s.mode === "light-and-sky") ?? suns.find((s) => s.mode === "light-only"), follow = suns.find((s) => s.mode !== "light-only");
-  return { sun: lit ? { id: lit.id, color: Number.isInteger(lit.L.color) ? lit.L.color : 0xffffff, intensity: fin(lit.L.intensity) ? lit.L.intensity : lightDefault("directional").intensity, toward: lit.toward, ...(fin(lit.L.angularDistance) && lit.L.angularDistance > 0 ? { angularDistance: lit.L.angularDistance } : {}) } : null,
+  return { sun: lit ? { id: lit.id, color: Number.isInteger(lit.L.color) ? lit.L.color : 0xffffff, intensity: fin(lit.L.intensity) ? lit.L.intensity : lightDefault("directional").intensity, toward: lit.toward, ...(fin(lit.L.angularDistance) && lit.L.angularDistance > 0 ? { angularDistance: lit.L.angularDistance } : {}), ...(lit.L.atmosphere === true && lit.mode === "light-and-sky" ? { atmosphere: true } : {}) } : null,
     skySun: follow ? { id: follow.id, toward: follow.toward } : null };
 }
 /** Does a world change touch lookOf? @world's sky, any light, the sun thing itself (`sunIds`: the last look's), or a reset. */

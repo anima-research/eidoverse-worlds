@@ -155,6 +155,9 @@ console.log("\nedits → the fewest door ops:");
   const rK = editOps(lamp, "lamp", { "light.kind": "spot", "light.angle": 30, "light.inner": 10, "light.shadows": true }), kv = sets(rK, "light")[0]?.args.value;
   const rKx = editOps(lamp, "lamp", { "light.kind": "area" });
   const sunL = { ...lamp, light: { kind: "directional", intensity: 2 } }, rS = editOps(sunL, "k", { "light.skyMode": "light-and-sky" });
+  { const old = { ...lamp, light: { kind: "directional", intensity: 2, skyMode: "light-and-sky" } }, w = sets(editOps(old, "k", { "light.intensity": 3 }), "light")[0]?.args.value;
+    check("a sun put in the sky is coloured by the air from then on, and one that was there keeps the colour it was given (R 12-23)", sets(rS, "light")[0]?.args.value.atmosphere === true && w?.intensity === 3 && w.atmosphere === undefined
+      && fieldAt(inspectSchema(old, "k"), "light.atmosphere")?.t === "check" && !fieldAt(inspectSchema(sunL, "k"), "light.atmosphere")); }
   check("light kind, cone and shadows: point shows kind/range/shadows, spot adds the cone, a sun drops reach, cone, shadows and the day cycle and has its part in the sky, a list that can be picked from; one edit makes a point a spot with a 30° cone (inner 10°) that casts; an unknown kind is refused",
     kinds({ intensity: 20 }) === "kind range - - - shadows size daytime bakeMode - -" && kinds({ kind: "spot", intensity: 20 }) === "kind range angle inner projector shadows size daytime bakeMode - -" && kinds({ kind: "directional", intensity: 2 }) === "kind - - - - - - - - skyMode angularDistance"
       && fieldAt(inspectSchema(sunL, "k"), "light.skyMode")?.t === "enum" && !rS.errors.length && sets(rS, "light")[0]?.args.value.skyMode === "light-and-sky"

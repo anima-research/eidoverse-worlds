@@ -430,8 +430,9 @@ export function inspectSchema(ent, id, live = {}) {
           hint: 'What Bake does with this light. Realtime: nothing, it shines live and has no bounce; for a light that flickers or changes. Mixed: it shines live, and its bounce off the walls is baked. Baked: all of it is baked, shadows too, so it costs almost nothing to draw; change it and you need to bake again. A Baked light gives no shine on metal, and shines live until it is baked' })),
       skyMode: () => L('skyMode', { label: 'sky', value: lit?.skyMode ?? 'light-only', options: [{ v: 'light-only', label: 'Light only' }, { v: 'light-and-sky', label: 'Light, and a sun in the sky' }, { v: 'sky-only', label: 'A sun in the sky only' }],
         hint: 'Should the sun in the sky be where this light comes from? With Light only, the sky\'s sun follows the time of day' }),
+      atmosphere: () => (lit?.skyMode === 'light-and-sky' ? L('atmosphere', { label: 'colour from the sky', hint: 'The air colours the light, as it does the sky: orange when the sun is low, gone when it has set. The colour above is then the light of a high sun' }) : null),
     };
-    const fields = LIGHT_READS[kind].map((k) => ROWS[k]());
+    const fields = LIGHT_READS[kind].map((k) => ROWS[k]()).filter(Boolean);
     if (kind === 'spot') fields.splice(fields.findIndex((x) => x.k === 'projector') + 1, 0, { t: 'btn', k: 'upload', label: 'upload cookie…', client: true, hint: 'PNG, JPEG or WebP into this server\'s store. It is stretched to a square. Make sure you own the rights to it before you upload it' });
     if (sunKind) fields.push({ t: 'info', label: 'sun', value: 'Works like sunlight: only its direction matters, and roofs block it', hint: 'Where it stands makes no difference. For a light inside a room, use a spot or a point. A world uses one directional light at a time, in place of the sky\'s own sunlight: the first that also puts a sun in the sky, or else the first. The sky\'s own is about 2.6 at noon' });
     const over = !sunKind && typeof live.giOver === 'function' ? live.giOver() : null;
@@ -1320,6 +1321,8 @@ export function editOps(ent, id, edits, live = {}) {
         if (!f && fieldOf('Light', k) && Object.hasOwn(LIGHT_READS, after) && !lightReads(after, k)) { errors.push(`${key}: a ${after} light doesn't use ${k}. Only a ${lightReaders(k)} light does. To change the kind of light, set light.kind in the same edit`); break; }
         if (k === 'projector') { const v = String(raw ?? '').trim(); if (v) b.projector = v; else delete b.projector; const bad = v ? compRefusal('light', b, ent) : null; if (bad) errors.push(`${key}: ${bad}`); break; }
         if (!writeField('Light', k, key, f ?? (isBag(c.light) && fieldOf('Light', k) ? rowOf('Light', k, b) : null), raw, b)) { errors.push(`${key}: no such field`); break; }
+        // a light that takes the sky's sun starts coloured by the sky; an older one's colour was picked with the sun where it stands, and is left (R 12-23)
+        if (k === 'skyMode' && b.skyMode === 'light-and-sky' && b.atmosphere === undefined && lightOf({ light: c.light })?.skyMode !== 'light-and-sky') b.atmosphere = true;
         // a new kind takes its own default brightness (a lamp's 25.93 cd would be ten noon suns), unless this edit sets one
         if (k === 'kind' && b.kind !== was && !('light.intensity' in (edits ?? {}))) b.intensity = lightDefault(b.kind).intensity;
         break;

@@ -704,7 +704,7 @@ try {
       head?.title === shown?.[B]?.name && head?.handle === shown?.[B]?.handle && head?.more === "+ 1 more" && head?.line, { head, shown });
     check("MS4 …hovering '+ 1 more' names the others (never a raw id), and no raw id is anywhere in the header",
       head?.tip?.includes(shown?.[A]?.name) && !head?.top?.includes(A) && !head?.top?.includes(B), { head, A, B });
-    check("MS5 …the hint still says typing sets every one, Ctrl-click drops one, one undo", await evalJson(`${insp}.textContent.includes('typing sets every one · Ctrl-click to drop one · one undo')`), await evalJson(`${insp}.textContent.slice(0, 400)`));
+    check("MS5 …and says typing sets every one in one undo, and Ctrl-click drops one", await evalJson(`[...${insp}.querySelectorAll('[title]')].some((e) => e.title.includes('Typing sets every one, in one undo. Ctrl-click one to drop it.'))`), await evalJson(`${insp}.textContent.slice(0, 400)`));
     // differing values: Unity's '—' in the field, never a '≠' on the label
     const chans = await evalJson(`(async () => { const W = await import('/lib/world.js'); const a = W.entities.get(${JSON.stringify(A)}).position, b = W.entities.get(${JSON.stringify(B)}).position;
       const x = [...${insp}.querySelectorAll('.sp-row')].find((r) => r.dataset.axis === 'x');   // the first x channel: translate x
