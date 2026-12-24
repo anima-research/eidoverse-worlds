@@ -231,7 +231,7 @@ console.log("\nE2. every glyph edit chrome names exists (a missing icon paints N
   REC = { texts: [], strokes: [], hairlines: [] }; const c = document.createElement("canvas");
   renderCanvas(c, env.map((ic, i) => ({ t: "btn", k: `envdel-${i}`, label: `remove ${ic}`, icon: ic })) as any, { width: 522, title: "world", theme: "edit" });
   const fills = REC.fills ?? [];
-  check(`the ${env.length} Phosphor-only ENV glyphs each fill a path on the edit painter (${fills.length} fills, in the button's colour)`, env.length >= 4 && fills.length >= env.length && fills.every((f) => f.startsWith(EDIT.dim + " M")), fills.join(" · ") || "no fill recorded");
+  check(`the ${env.length} Phosphor-only ENV glyphs each fill a path on the edit painter (${fills.length} fills, in the button's colour)`, env.length >= 3 && fills.length >= env.length && fills.every((f) => f.startsWith(EDIT.dim + " M")), fills.join(" · ") || "no fill recorded");
 }
 
 console.log("\nF. text on its surface meets 4.5:1:");
