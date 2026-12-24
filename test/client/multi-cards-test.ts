@@ -15,7 +15,8 @@ GlobalRegistrator.register({ width: 800, height: 600 });
 globalThis.requestAnimationFrame = () => 0;
 const H = inspectHarness("multi-cards");
 
-const LIB = fileURLToPath(new URL("../../client/lib/", import.meta.url));
+// paths compared and written with forward slashes: on Windows they come with backslashes, which match no name here and are escapes in the source below
+const fwd = (p) => p.replace(/\\/g, "/"), LIB = fwd(fileURLToPath(new URL("../../client/lib/", import.meta.url)));
 const REAL = new Set(["base", "state", "edit/historyrows", "edit/fieldpanels", "edit/selection", "edit/latestread", "edit/backoff", "edit/inspect", "edit/writes", "edit/myview", "edit/keyhints", "realize/models_field"].map((f) => `${LIB}${f}.js`));
 const OWN = {
   build: "export const workspaceMode = () => 'edit', getTool = () => 'move';",
@@ -24,8 +25,8 @@ const OWN = {
   defs: "export const defsRegistry = async () => ({});",
 };
 plugin({ name: "multi-cards-page", setup(b) {
-  stubResolve(b, /^\.\.?\/.*\.js$/, (a) => { const file = path.resolve(path.dirname(a.importer), a.path);
-    return a.importer.endsWith(`edit${path.sep}panels.js`) && file.startsWith(LIB) && !REAL.has(file) ? { path: file, namespace: "page" } : undefined; });
+  stubResolve(b, /^\.\.?\/.*\.js$/, (a) => { const file = fwd(path.resolve(path.dirname(a.importer), a.path));
+    return fwd(a.importer).endsWith("/edit/panels.js") && file.startsWith(LIB) && !REAL.has(file) ? { path: file, namespace: "page" } : undefined; });
   b.onLoad({ filter: /.*/, namespace: "page" }, (a) => { const own = OWN[path.basename(a.path, ".js")] ?? "", src = readFileSync(a.path, "utf8");
     const names = new Set([...src.matchAll(/^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([\w$]+)/gm)].map((m) => m[1]).concat([...src.matchAll(/^export\s*\{([^}]*)\}/gm)].flatMap((m) => m[1].split(",").map((n) => n.trim().split(/\s+as\s+/).pop()).filter(Boolean))));
     return { loader: "js", contents: `${own}\n${[...names].filter((n) => !new RegExp(`[ ,]${n} = `).test(own)).map((n) => `export const ${n} = () => {};`).join("\n")}` }; });
