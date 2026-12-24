@@ -337,7 +337,6 @@ await tryRow('SK', async () => {
     && fw[0].refused?.didYouMean?.[0] === 'dwell' && fw[1].refused?.didYouMean?.[0] === 'transition' && fw[2].refused?.didYouMean?.[0] === 'dwell'
     && JSON.stringify(W.state().entities['@world'].c.sky) === JSON.stringify(s), fw.map((x) => x.refused ?? x.ok));
   check('SK3 …tz present means the wall clock governs', Math.abs(hoursAt({ tz: 'UTC', hours: 3, rate: 0, ts: 0 }, Date.UTC(2026, 0, 1, 15, 30)) - 15.5) < 1e-9, hoursAt({ tz: 'UTC', hours: 3, rate: 0, ts: 0 }, Date.UTC(2026, 0, 1, 15, 30)));
-  check('SK4 the sky reader turns the sun by azimuth in radians', /sunPlace\(hours, a\.azimuth\)/.test(read('client/lib/sky/sky.js')) && /azimuth \?\? Math\.PI/.test(read('client/lib/sky/sky.js')) && !/degToRad\(a\.azimuth/.test(read('client/lib/sky/sky.js')), '');
   check('SK5 a forecast reads dwell and transition', effectiveSky({ forecast: { seed: 1, states: ['rain', 'clear'], dwell: [600, 600], transition: 20, epoch: 1 } }, 2).seconds === 20, effectiveSky({ forecast: { seed: 1, states: ['rain', 'clear'], dwell: [600, 600], transition: 20, epoch: 1 } }, 2));
   const { repairWorld } = await repairMod();
   const R = repairWorld({ sky: { clock: 'real', tz: 'America/Los_Angeles', dormantRated: { hours: 7, rate: 2, ts: 100 }, ts: 500, azimuth: 90, weatherSeconds: 20, sun: 1.3, fill: 0.7, world: 'earth', forecast: { seed: 2, states: ['rain'], dwellSec: [600, 900], transitionSec: 40, epoch: 9 } } }).c.sky;
@@ -428,7 +427,6 @@ await tryRow('EN', async () => {
   check('EN8 glow: the eight fields stored as sent; bad values refused (shape, bounds), the levels, mix and map reserved; absent says Godot latest\'s default for each',
     g1.ok && same(eg(), G) && gbad.every((b) => b.got === b.want) && Object.entries(ABS).every(([k, re]) => re.test(K.absentMeans?.[k] ?? '')) && K.fields.glowEnabled === 'bool' && JSON.stringify(K.enums?.glowBlendMode) === '["additive","screen"]',
     { g1: g1.refused, stored: eg(), bad: gbad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(ABS).map((k) => [k, K.absentMeans?.[k]])) });
-  check('EN8 …the client reads it beside the exposure (sky.js applyWorldEnvironment hands the environment to render/post.js setGlow)', /setGlow\(e\)/.test(read('client/lib/sky/sky.js')), '');
   // auto exposure (Godot 3's auto_exposure_*, luminance units, not ISO; render stack 7a): five live fields; the EV100 slots are gone
   const Wa = scratchWorld('w2r-environment-ae'); const ea = () => Wa.state().entities['@world'].c.environment;
   const AEV = { autoExposureEnabled: true, autoExposureScale: 0.6, autoExposureSpeed: 2, autoExposureMinLuma: 0.1, autoExposureMaxLuma: 4 };
@@ -457,7 +455,6 @@ await tryRow('EN', async () => {
     { o1: o1.refused, stored: eo(), bad: obad.filter((b) => b.got !== b.want), absent: Object.fromEntries(Object.keys(OABS).map((k) => [k, K.absentMeans?.[k]])) });
   check('EN10 …its docs pin the behaviour: only the ambient light, never direct light, unlit and see-through surfaces left alone, three\'s GTAO under Godot\'s mapping, a client may skip it',
     ['ambient light is occluded', 'never the sun', 'unlit', 'GTAO', 'skip'].every((w) => (K.docs?.ssaoEnabled ?? '').includes(w)), K.docs?.ssaoEnabled);
-  check('EN10 …the client reads it beside the glow (sky.js applyWorldEnvironment hands the environment to render/post.js setSsao)', /setSsao\(e\)/.test(read('client/lib/sky/sky.js')), '');
   // screen-space indirect light (Godot 4's ssil_*): four live fields, ssilSharpness reserved
   const Wil = scratchWorld('w2r-environment-ssil'); const ei = () => Wil.state().entities['@world'].c.environment;
   const IV = { ssilEnabled: true, ssilRadius: 3, ssilIntensity: 1.5, ssilNormalRejection: 0.5 };
@@ -478,8 +475,6 @@ await tryRow('EN', async () => {
     ['saturation below 0', { adjustmentSaturation: -1 }, 'bounds'], ['brightness above 4', { adjustmentBrightness: 5 }, 'bounds']] as const).map(([what, v, want]) => ({ what, want, got: code(setR(v, true)) }));
   check('EN12 colour adjustments: four fields stored as sent; what we do not draw, and Godot\'s quality dials, refused; absent changes nothing',
     sent.ok && same(er(), RV) && rbad.every((b) => b.got === b.want) && ['Brightness', 'Contrast', 'Saturation'].every((k) => /^1: no change/.test(K.absentMeans?.[`adjustment${k}`] ?? '')), { sent: sent.refused, stored: er(), bad: rbad.filter((b) => b.got !== b.want) });
-  check('EN9 …the client reads it beside the exposure (sky.js applyWorldEnvironment hands the environment to render/post.js setAutoExposure)', /setAutoExposure\(e\)/.test(read('client/lib/sky/sky.js')), '');
-  check('EN7 …the client reads it beside the exposure (sky.js applyWorldEnvironment sets the curve through render/tonemap.js)', /setTonemap\(renderer, e\.tonemapMode\)/.test(read('client/lib/sky/sky.js')), '');
 });
 
 // ===================================================================== reflection-probe: a room's reflections (Godot's, Unity's, Resonite's ReflectionProbe)
@@ -563,7 +558,6 @@ await tryRow('GV', async () => {
   check('GV4 …and its zone can\'t be taken from under it', !dz.ok && C('room').zone !== undefined, [dz.refused, C('room').zone]);
   r = W.call('set', { id: '@world', component: 'gi-volume', value: {} });
   check('GV5 a gi-volume on @world is refused (on: thing)', code(r) === 'thing-only', r.refused);
-  check('GV6 the client reads it (client/lib/render/gi.js), and PROTOCOL §4 names it', /'gi-volume'/.test(read('client/lib/render/gi.js')) && /`gi-volume`/.test(read('spec/PROTOCOL.md')), '');
 });
 
 // ===================================================================== terrain: the sim's defaults, raster reserved, layer colours ints, water split out

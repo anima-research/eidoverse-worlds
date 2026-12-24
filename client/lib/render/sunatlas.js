@@ -30,7 +30,7 @@ const _corner = Array.from({ length: 8 }, () => new Vector3());
 const _pm = new Matrix4(), _pmi = new Matrix4(), _inv = new Matrix4();
 
 /** Where each cascade ends (view depth, m) for `n` cascades between near and max. */
-export const splitEnds = (n, near, max) => [...SPLITS.slice(0, n - 1).map((k) => near + k * (max - near)), max];
+const splitEnds = (n, near, max) => [...SPLITS.slice(0, n - 1).map((k) => near + k * (max - near)), max];
 
 export class CascadedSunShadowNode extends ShadowNode {
   static get type() { return 'CascadedSunShadowNode'; }

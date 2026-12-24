@@ -38,7 +38,7 @@ export const SSAO_CLAMP = 0.98;          // Godot's shadow_clamp: the darkest an
 export const AO_RESOLUTION = 0.5;        // GTAO at half the drawing buffer, Godot's default (ssao half_size)
 // GTAO's obscurance × this = Godot ASSAO's, so Godot's numbers give Godot's look (inferred from ASSAO's maths, which counts about
 // half of a true visibility loss; NOT checked against a Godot render). At 1, Godot's intensity 2 crushed a ball's underside black
-export const GTAO_TO_GODOT = 0.5;
+const GTAO_TO_GODOT = 0.5;
 export const AO_TILE = 5;   // GTAO's rotation tile in texels: a box this wide cancels it (GTAONode generateMagicSquareNoise)
 
 // three's builtinAOContext, less the unlit materials (BasicLightingModel multiplies its indirect term by the AO), and

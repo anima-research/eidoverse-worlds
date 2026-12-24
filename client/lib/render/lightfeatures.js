@@ -9,11 +9,9 @@ import { warmTwin } from './twin-warm.js';
 
 /** What the world's programs hold now. One Set for the page: the scene's lights node reads it as it builds. */
 export const lightFeatures = new Set();
-const wanted = new Set(), told = [];
+const wanted = new Set();
 let settled = false, ask = 0;
-const apply = () => { lightFeatures.clear(); for (const f of wanted) lightFeatures.add(f); for (const fn of told) fn(); };
-/** Called when what the programs hold has changed. */
-export const onLightFeatures = (fn) => { told.push(fn); };
+const apply = () => { lightFeatures.clear(); for (const f of wanted) lightFeatures.add(f); };
 
 /** Ask for a feature, or give it back. Before the world has first settled nothing needs making again, so it is
  *  simply there; `now` does the same at any time. */

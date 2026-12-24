@@ -20,8 +20,6 @@ const SOFTWARE = /SwiftShader|llvmpipe|softpipe|lavapipe|Microsoft Basic Render 
 const DISCRETE = /\b(RTX|GTX|Quadro)\b|Radeon(\(TM\))?\s+(RX|Pro)\b|\bArc(\(TM\))?\s+(Pro\s+)?[AB]\d{3}/i;
 const APU = /RX\s+Vega\s+\d+\s+Graphics/i;   // Ryzen 2000/3000G integrated: "AMD Radeon(TM) RX Vega 11 Graphics"
 
-export const DEVICE_CLASSES = ['low', 'medium', 'high'];
-
 /** @returns {'low'|'medium'|'high'} */
 export function classifyDevice({ userAgent = '', adapter = null, glRenderer = '' } = {}) {
   const ua = String(userAgent || '');

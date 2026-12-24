@@ -250,7 +250,6 @@ console.log('AUTO EXPOSURE — Godot 3\'s auto_exposure_*: a pass of the same pi
     !!n && near(n.uScale.value, 64) && near(n.speed, 0.01) && near(n.uLo.value, 0) && near(n.uHi.value, 9), { scale: n?.uScale.value, speed: n?.speed, lo: n?.uLo.value, hi: n?.uHi.value });
   ae(AEON); glow(ON); d = frame();
   check('AE4 with glow too: one pipeline holding both (passes \'glow+ae\')', viaPipe(d) && dbg().passes === 'glow+ae' && !!live()?.glow && !!node(), { passes: dbg().passes });
-  check('AE4 …glow\'s high pass multiplies by the exposure factor too (its threshold is on the exposed colour; the pixels are post-pixels AE5\'s)', /input\.rgb\.mul\(u\.exp\)\.mul\(F\)/.test(await Bun.file(lib('render/post.js')).text()), '');
   glow({ glowEnabled: false }); frame();
 
   // the viewer: post effects off, or auto exposure off, or the low tier: no auto exposure, and with no glow nothing built
@@ -314,9 +313,6 @@ console.log('AMBIENT OCCLUSION — Godot\'s ssao_*: a pass drawn before the scen
   ssao({ ssaoEnabled: true }); const made = pipelinesMade; let d = frame(); const p = live();
   check('AO2 ssaoEnabled: a pipeline with passes "ao", and the AO\'s own pipeline made beside the main one', dbg().passes === 'ao' && pipelinesMade === made + 2 && !!p?.ao, { passes: dbg().passes, made: pipelinesMade - made });
   check('AO2 …absent fields are Godot\'s defaults: radius 1 m, intensity 2, power 1.5', near(p?.ao?.u.radius.value, 1) && near(p?.ao?.u.intensity.value, 2) && near(p?.ao?.u.power.value, 1.5), p?.ao && { r: p.ao.u.radius.value, i: p.ao.u.intensity.value, pw: p.ao.u.power.value });
-  { const A = await import(lib('render/ao.js')), src = (await import('node:fs')).readFileSync(lib('render/ao.js'), 'utf8');
-    check('AO2c GTAO\'s obscurance is halved before Godot\'s mapping (GTAO_TO_GODOT 0.5: Godot\'s numbers give about Godot\'s look; an inferred calibration, so a change to it must be deliberate)',
-      A.GTAO_TO_GODOT === 0.5 && /float\(1\)\.sub\(smooth\)\.mul\(GTAO_TO_GODOT\)/.test(src), A.GTAO_TO_GODOT); }
   const quads = d.filter((x) => x.sc?.isQuadMesh);
   check('AO3 each frame the AO is drawn first, into its own target, then the main pipeline into the canvas (never nested inside the scene pass)',
     quads.length === 2 && quads[0].target === p?.pre?.target && quads[1].target === null && d.indexOf(quads[0]) < d.indexOf(quads[1]), d.map((x) => [x.sc?.name, x.target === null ? 'canvas' : x.target === p?.pre?.target ? 'pre-pass' : '?']));

@@ -210,6 +210,7 @@ A light is a thing with a `light` component: `point`, `spot` or `directional`.
 - **A new world's light.** A new world has no sky, and is founded with a directional light called Key light and an
   ambient colour (`environment.ambientLightColor`). Move it, recolour it or delete it like anything else. With it deleted
   and the ambient colour black, the world is dark. A world made before this stores neither and is lit as it was.
+  When you add a sky, that light stays its sun, so night never comes. Delete it to let the sky's own sun follow the clock.
 
 ## Decals
 

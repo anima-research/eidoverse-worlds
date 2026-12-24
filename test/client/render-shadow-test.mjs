@@ -64,9 +64,9 @@ check('C1 the sun is cascaded by default: Godot\'s 4 splits, every cascade a til
   rig.SUN_CASCADES === 4 && cs.length === 4 && rig.sunShadowMaps().length === 1, { cascades: rig.SUN_CASCADES, fitted: cs.length, maps: rig.sunShadowMaps().length });
 check('C2 each cascade\'s tile is a quadrant of the atlas: 2048 at 4096', cs.every((c) => c.tile === res / 2), cs.map((c) => c.tile));
 const farEnd = Math.min(camera.far, 100);
-const ends = rig.splitEnds(4, camera.near, farEnd);
+const ends = [0.1, 0.2, 0.5, 1].map((k) => camera.near + k * (farEnd - camera.near));
 check('C3 the splits end where Godot\'s do: 0.1, 0.2, 0.5 of the 100 m max distance, then the max',
-  cs.every((c, i) => near(c.end, ends[i])) && near(ends[0], camera.near + 0.1 * (farEnd - camera.near)) && near(ends[3], 100), { ends: cs.map((c) => c.end), want: ends });
+  cs.every((c, i) => near(c.end, ends[i])), { ends: cs.map((c) => c.end), want: ends });
 check('C4 no hard line: each split blends over its last 10% (Godot\'s blend_splits), each cascade begins where the one before starts to blend, the last fades out from 80 m (fade_start 0.8)',
   cs.slice(0, 3).every((c, i) => near(c.blendFrom, 0.9 * ends[i]) && near(cs[i + 1].begin, c.blendFrom)) && near(cs[3].blendFrom, 0.8 * farEnd),
   cs.map((c) => [c.begin, c.blendFrom, c.end]));

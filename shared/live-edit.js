@@ -43,6 +43,6 @@ const poseOk = (t) => vec(t?.pos, (n) => n <= 1e5) && vec(t.scale, (n) => n >= 1
  *  write it is the authority's to say (shared/protocol/authority.js wouldTake), and the server asks both. */
 export function showable(c, { id, comp, value }) {
   if (!c || !isComponent(comp) || !isObj(value)) return false;
-  if (id === "@world" ? !WORLD.has(comp) : baseOf(comp) === "script") return false;
+  if (id === "@world" ? !WORLD.has(comp) : baseOf(comp) === "script" || !Object.hasOwn(c, comp)) return false;   // a drag changes what is there: it adds no component
   return onlyNumbers(c[comp], value) && (comp === "transform" ? poseOk(value) : schemaRefusal(comp, value) === null);
 }

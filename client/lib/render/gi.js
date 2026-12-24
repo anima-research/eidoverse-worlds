@@ -27,9 +27,9 @@ import { roomObjects, moves, staticSet } from './static-room.js';
 import { settings } from '../settings.js';
 import { giBoxLines, disposeGiBoxLines } from './gioutline.js';
 import { foldOfView } from '../../../shared/zone.js';
-import { encodeBake, readBake, giVolumesOf, settingsOf, roomThings, listFor, fitsBox, bakeStanding, bakedLamps, lampsToBake, MAX_LISTED, MAX_PROBES } from '../../../shared/gibake.js';
+import { encodeBake, readBake, giVolumesOf, settingsOf, roomThings, listFor, fitsBox, bakeStanding, bakedLamps, lampsToBake, MAX_LISTED, MAX_PROBES, MAX_BYTES as BAKE_MAX } from '../../../shared/gibake.js';
 import { entityOf } from './syncgate.js';
-import { decodeLightmap } from '../../../shared/gilightmap.js';
+import { decodeLightmap, MAX_BYTES as MAP_MAX } from '../../../shared/gilightmap.js';
 import { sha256Bytes } from '../../../shared/protocol/hash.js';
 import { mappable, meshesUnder, layout, cornersOf, light as lightTexels, makeShown, DENSITY } from './gilightmap.js';
 import { encodeLightmap } from '../../../shared/gilightmap.js';
@@ -127,7 +127,8 @@ function mapOf(address) {
   if (!maps.has(address)) {
     const got = (async () => { try {
       const r = await fetch(`/eido/sha256/${address.slice(7)}`); if (!r.ok) { maps.delete(address); return { error: 'its lightmap is not on this server' }; }
-      const bytes = new Uint8Array(await r.arrayBuffer()), t0 = performance.now(), sub = globalThis.crypto?.subtle;   // megabytes: hashed off the page's thread where the browser can
+      const bytes = new Uint8Array(await r.arrayBuffer()); if (bytes.length > MAP_MAX) return { error: 'its lightmap is too big to be one' };
+      const t0 = performance.now(), sub = globalThis.crypto?.subtle;   // megabytes: hashed off the page's thread where the browser can
       const hex = sub ? Array.from(new Uint8Array(await sub.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('') : sha256Bytes(bytes);
       if (`sha256:${hex}` !== address) return { error: 'its lightmap is not the file it names' };
       mapMs = performance.now() - t0;
@@ -223,7 +224,7 @@ function fileOf(address) {
     const missed = (error, later) => { if (files.get(address) === got) files.delete(address); return { error, later }; };
     const got = (async () => { try {
       const r = await fetch(`/eido/sha256/${address.slice(7)}`); if (!r.ok) return missed('its file is not on this server', r.status >= 500);
-      return readBake(new Uint8Array(await r.arrayBuffer()), address);
+      const bytes = new Uint8Array(await r.arrayBuffer()); return bytes.length > BAKE_MAX ? { error: 'its file is too big to be a bake' } : readBake(bytes, address);   // before hashing it: the address may name any stored file
     } catch { return missed('its file could not be fetched', true); } })();
     files.set(address, got); if (files.size > 8) files.delete(files.keys().next().value);
   }

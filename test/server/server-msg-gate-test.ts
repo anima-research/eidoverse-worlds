@@ -86,6 +86,7 @@ try {
       ["the world's sky, on a thing", "olive", { id: "lamp", comp: "sky", value: { hours: 3 } }, false],
       ["other words on a sign: shown to all, and in no log", "bess", { id: "lamp", comp: "text", value: { text: "Rude", size: 1 } }, false],
       ["a component of words it hasn't got", "bess", { id: "lamp", comp: "label", value: "Rude" }, false],
+      ["a whole component it hasn't got, with nothing in it to be words", "bess", { id: "lamp", comp: "grabbable", value: {} }, false],
       ["another kind of light", "bess", { id: "lamp", comp: "light", value: { ...light, kind: "point" } }, false],
       ["a light with its kind and shadows left out", "bess", { id: "lamp", comp: "light", value: bare }, false],
       ["a stopped fire, no longer said to be stopped", "bess", { id: "lamp", comp: "particles", value: { effect: "fire", scale: 1 } }, false],

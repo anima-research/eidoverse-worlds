@@ -1,5 +1,5 @@
 import { THREE, TSL, scene, camera, renderer, sun } from '../core.js';
-import { CascadedSunShadowNode, splitEnds } from './sunatlas.js';
+import { CascadedSunShadowNode } from './sunatlas.js';
 import { CONFIG, tee, bus } from '../base.js';
 import { pcf5 } from './shadowfilter.js';
 import { askSoft } from './softshadow.js';
@@ -302,7 +302,6 @@ export function sunCascades() {
   return csm.cams.map((c, i) => ({ begin: csm.data[i].x, end: csm.data[i].y, blendFrom: csm.data[i].z, width: c.right - c.left,
     texel: csm.texel[i], tile: csm.tile(), normalBias: csm.data[i].w, bias: csm.bias[i] }));
 }
-export { splitEnds };
 if (CONFIG.params.has('shadowfloat')) sun.shadow.mapType = THREE.FloatType;
 tuneSun(sun.shadow.mapSize.x);
 if (CONFIG.params.has('shadowdebug')) setTimeout(() => { try { const d = sun.position.clone().normalize(); tee(`[shadows] csm=${csm ? csm.cascades : 0} pref=${shadowsOn() ? 'on' : 'off'} map=${renderer.shadowMap.enabled} type=${renderer.shadowMap.type} size=${sun.shadow.mapSize.x} sun=(${d.x.toFixed(2)},${d.y.toFixed(2)},${d.z.toFixed(2)}) intensity=${sun.intensity.toFixed(2)} casters=${casterDebug().casters} casting=${casterDebug().casting}`);

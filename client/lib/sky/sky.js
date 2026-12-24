@@ -1189,8 +1189,6 @@ function sunPlace(hours, azimuth) {
   const day = Math.max(0, Math.sin(((hours - 6) / 12) * Math.PI)), elev = -8 + 68 * day, theta = azimuth ?? Math.PI;
   return { day, elev, theta, sunPos: new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), theta) };
 }
-/** Tests: where the sky's sun is being drawn from a followed light (unit, world), or null on the clock. */
-export const skyFollowing = () => (followDir ? followDir.toArray() : null);
 /** The built-in sky in the world's own colour (skycolor.js), in SkyMesh's place: the same sun on the same clock. */
 function renderColorSky(a) {
   const prevImpl = impl; impl = 'skymesh';

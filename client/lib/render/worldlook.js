@@ -60,5 +60,3 @@ function followSky() {
   if (to && sent ? to[0] * sent[0] + to[1] * sent[1] + to[2] * sent[2] > 0.99996 : to === sent) return;
   sent = to; bus.emit?.('sky-follow', { id: follow?.id ?? null, toward: to });
 }
-/** EW / tests: the sun thing now, the light the sky follows, and whether the sky's own sun is held to hand back. */
-export const worldLookDebug = () => ({ sun: light?.id ?? null, sky: sent ? follow?.id ?? null : null, handingBack: !!skySun });
