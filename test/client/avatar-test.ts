@@ -1411,5 +1411,19 @@ console.log('\ncreator overlay gesture over moving idle (#555):');
     `onceAnim=${!!av.onceAnim} y=${mitten.position.y.toFixed(4)}`);
 }
 
+{ // a body is culled as one sphere made from its bones, so a pose that leaves its bind never takes it out of a view it is in
+  const { cullAsOneBody } = await import('../../client/lib/avatar/body-bounds.js'), { renderer } = await import('../stubs/core-stub.mjs') as any;
+  renderer.info = { ...renderer.info, frame: 1 };
+  const geo = new THREE.BoxGeometry(0.4, 1.8, 0.4).translate(0, 0.9, 0), n = geo.attributes.position.count;   // the top half on the second bone
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Array.from({ length: n }, (_, i) => [geo.attributes.position.getY(i) > 0.9 ? 1 : 0, 0, 0, 0]).flat(), 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [1, 0, 0, 0]).flat(), 4));
+  const hips = new THREE.Bone(), arm = new THREE.Bone(), root = new THREE.Group(), mesh = new THREE.SkinnedMesh(geo, new THREE.MeshBasicMaterial()); hips.position.y = 0.9; hips.add(arm); mesh.add(hips); root.add(mesh); root.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton([hips, arm])); const on = cullAsOneBody(root, renderer), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 100), view = new THREE.Frustum();
+  const inView = (x: number, to: number) => { renderer.info.frame++; cam.position.set(x, 1, 0); cam.lookAt(x, 1, to); cam.updateMatrixWorld(true); view.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); return mesh.frustumCulled && mesh.intersectsFrustum(view); };
+  root.position.set(0, 0, -8); root.updateMatrixWorld(true); const ahead = inView(0, -1), behind = inView(0, 1);
+  arm.position.set(30, 0, 0); root.updateMatrixWorld(true); const thrown = inView(30, -1);   // a limb 30 m from where it was bound (a ragdoll, a stretched rig)
+  check('a body in front is drawn, one behind the view is not, and one whose limb is far from its bind is drawn where the limb is', on && ahead && !behind && thrown, JSON.stringify({ on, ahead, behind, thrown }));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
