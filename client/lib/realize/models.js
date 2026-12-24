@@ -3,7 +3,7 @@ import { applyScale, entScale, scale3 } from '../../../shared/scale3.js';
 import { isMineHidden, isolatedOut } from '../edit/my-view.js';
 import { report, bus } from '../base.js';
 import { loadGLB, retainGLB, releaseGLB, evictIdleProtos, lodRecipeReady, gpuPressure,
-  lodNegotiable, negotiationReady, keepWhenDropped } from '../assets.js';
+  lodNegotiable, negotiationReady } from '../assets.js';
 import { chooseTier } from '../render/lod-policy.js';
 import { settings } from '../settings.js';
 import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider } from '../colliders.js';
@@ -18,6 +18,7 @@ import { state, onWorldChange } from '../state.js';
 import { schedule, cancelOwner } from '../render/scheduler.js';
 import { planReconcile, bandForDistance, mountsTouching, collisionOwnedElsewhere, modelOf, offIn, readMesh, meshKeyOf, loadStatus } from './models-field.js';
 import { prepareMaterial } from '../render/materials.js';
+import { UNDRAWN, holdFarBox } from '../render/far-boxes.js';
 import { discardObject } from '../render/discard.js';
 import { tracked, reserve, regen, untrack, release } from './lifecycle.js';
 import { stillArriving, footprintOf } from '../arrival-near.js';
@@ -86,21 +87,20 @@ export function boxOf(id) {
 function libBox(lib) { const b = libGeom.get(lib)?.bbox; if (!b?.size) return null; const c = b.center ?? [0, b.size[1] / 2, 0]; return [[0, 1, 2].map((i) => c[i] - b.size[i] / 2), [0, 1, 2].map((i) => c[i] + b.size[i] / 2)]; }
 let geomLanded = false;
 let _phGeo = null;
-let _phMat = null;
 
 function makePlaceholder(id, ent, g, { visible = entDist(ent) > residencyRadius(ent) } = {}) {
   _phGeo ??= new THREE.BoxGeometry(1, 1, 1);
-  _phMat ??= new THREE.MeshBasicNodeMaterial({ color: 0x8a9099, transparent: true, opacity: 0.22, depthWrite: false });
   const grp = new THREE.Group();
-  const mesh = new THREE.Mesh(_phGeo, _phMat);
+  const mesh = new THREE.Mesh(_phGeo, UNDRAWN);
   mesh.scale.set(Math.max(g.bbox.size?.[0] ?? 0.5, 0.05), Math.max(g.bbox.size?.[1] ?? 0.5, 0.05), Math.max(g.bbox.size?.[2] ?? 0.5, 0.05));
   mesh.position.set(...(g.bbox.center ?? [0, 0, 0]));
+  mesh.updateMatrix(); mesh.matrixAutoUpdate = false; mesh.frustumCulled = false;   // never drawn itself, so nothing to work out for it each frame
   mesh.castShadow = mesh.receiveShadow = false;
   mesh.visible = visible;
   mesh.userData.noWet = true;
   mesh.userData.noCloudShadow = true;
   grp.add(mesh);
-  keepWhenDropped(grp, '@standin');
+  holdFarBox(mesh);
   grp.userData.entityId = id;
   grp.userData.placeholder = true;
   grp.userData.noCamCollide = true;
@@ -124,6 +124,8 @@ function maybePlaceholder(id) {
   syncCompLight(id);
   bus.emit('entity', { id, kind: 'placeholder' });
 }
+
+const boxOfStandIn = (grp) => grp.children.find((c) => c.material === UNDRAWN);
 
 const isPlaceholder = (obj) => Boolean(obj?.userData?.placeholder);
 
@@ -217,6 +219,7 @@ function scheduleLoad(id, ent, gen, tier = null) {
     if (e?.name === 'AbortError') return;
     t.failedAt = Date.now();
     t.error = 'Could not load this object. Check your connection or try again.';
+    const stand = entities.get(id); if (isPlaceholder(stand)) boxOfStandIn(stand).visible = t.inRange === false;
     bus.emit('materialization', { id });
     report(`realize spawn ${id}`, e);
   });
@@ -792,10 +795,7 @@ export function residencySweep() {
       bus.emit('materialization', { id });
     }
     t.inRange = inRange;
-    if (isPlaceholder(obj)) {
-      const box = obj.children[0];
-      if (box) box.visible = !inRange;
-    }
+    if (isPlaceholder(obj) && !inRange) boxOfStandIn(obj).visible = true;   // stays drawn when it comes into range, until its model lands or fails
     if (obj && !isPlaceholder(obj) && d > R + R_HYST) {
       if (canDemote(id, ent)) demote(id);
     } else if (obj && !isPlaceholder(obj) && !t.loading && obj.userData.lib) {

@@ -264,6 +264,20 @@ for (const [what, dep] of deps) {
     rode && lod === 'lod,lod' && obj(id) !== far[0] && obj(rider) !== far[1] && obj(id)?.userData.tier === 'full' && obj(rider)?.userData.tier === 'full' && obj(rider)?.parent === obj(id) && places.join(' ') === between.join(' ') && places.join(' ') === after.join(' '),
     JSON.stringify({ rode, lod, now: [obj(id)?.userData.tier, obj(rider)?.userData.tier], hung: obj(rider)?.parent === obj(id), places, between, after }));
 }
+{ // what is out of range is one draw of solid boxes, at its place; a box that was shown stays until its model has landed or failed
+  const F = await import('../../client/lib/render/far-boxes.js'), box = () => stub.scene.children.find((o: any) => o.name === 'far boxes') as any, drawn = () => { F.tickFarBoxes(); return F.farBoxStats().drawn; };
+  const walkUp = (id: string) => door('set', { id, component: 'transform', value: { pos: [0, 0, 30] }, merge: true });
+  const told = stub.reports.length, had = drawn(); spawnAt('fb1', 300); spawnAt('fb2', 310); await settle(); const out = drawn();
+  const at = Array.from({ length: box().count }, (_, i) => box().instanceMatrix.array[i * 16 + 14].toFixed(1));
+  door('set', { id: 'fb2', component: 'hidden', value: true }); const hid = drawn();
+  check('far boxes: two things out of range are two more solid boxes of one draw, where they stand, and a hidden one is not drawn',
+    out === had + 2 && at.includes('300.0') && at.includes('310.0') && hid === had + 1 && !box().material.transparent, JSON.stringify({ had, out, at, hid }));
+  stub.setHold(true); walkUp('fb1'); M.residencySweep(); await settle(); M.residencySweep(); const coming = drawn(), stands = obj('fb1')?.userData.placeholder;
+  for (const x of stub.held.splice(0)) x.release(); await settle(); const landed = drawn(); drain();
+  spawnAt('fb3', 300); await settle(); walkUp('fb3'); M.residencySweep(); await settle(); const before = drawn(); for (const x of stub.held.splice(0)) x.fail(); await settle(); const failed = drawn(); stub.setHold(false); stub.reports.splice(told);   // the failure it was given
+  check('far boxes: walked up to, the box stays while the model is on its way, and is gone when it has landed, or failed',
+    stands === true && coming === had + 1 && landed === had && before === had + 1 && failed === had && obj('fb3')?.userData.placeholder === true, JSON.stringify({ had, stands, coming, landed, before, failed }));
+}
 check('no realizer error was reported through the whole realizer half', stub.reports.length === 0,
   stub.reports.map((r: any) => `${r.where}: ${r.e?.message ?? r.e}`).join(' | '));
 

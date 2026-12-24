@@ -22,6 +22,7 @@ import { entities, buildsPending, anyBuildsPending, avatarMounts, roleOf, worldH
 import { presence } from './lib/ui/presence.js';
 import { initWorldQuad } from './lib/xr/world-quad.js';
 import { foldParity } from './lib/debug/parity.js';
+import { tickFarBoxes } from './lib/render/far-boxes.js';
 import { initModelsRealizer, reconcileModels, residencyDebug, setResidencyFocus, drainPromoteTail } from './lib/realize/models.js';
 import { initEnvironmentRealizer } from './lib/realize/environment.js';
 import { initShaderBudget } from './lib/realize/shader-budget.js';
@@ -575,6 +576,7 @@ initPlates({ camera, canvas, scene, remotes, myPos: () => (getMe() ? myState.pos
 registerSystem('plates', (dt, t, now) => updatePlates(now));
 registerSystem('build', () => updateBuild());
 registerSystem('promote-tail', () => drainPromoteTail());
+registerSystem('far-boxes', () => tickFarBoxes());   // after what moves things and what takes a stand-in's place
 registerSystem('debug', (dt, t, now) => updateDebug(now));
 registerSystem('send-pose', (dt, t, now) => sendPose(now));
 registerSystem('xr', (dt) => updateXR(dt));
