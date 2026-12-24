@@ -34,7 +34,7 @@ const prePassObjects = (renderer, prev, own) => function (object, scene, camera,
   if (!inPrePass(object, material)) return;
   // the one override's mark, flipped for this draw (a material uniform, read per draw). A second override material swapped
   // in here was never drawn: three keeps one override for the pass (the unlit wall went missing from the pre-pass)
-  own.over.receivesAmbient = unlit(material) ? UNLIT_MARK : litMark(material);
+  own.over.receivesAmbient = unlit(material) ? UNLIT_MARK : 1;
   try { return draw(); } finally { own.over.receivesAmbient = 1; }
 };
 
