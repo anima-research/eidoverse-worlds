@@ -57,6 +57,7 @@ export class Sfu {
   capped = 0;
   private slots = new Map<string, Map<string, number>>();
   private cappedSpeakers = new Map<string, Map<string, number>>();
+  private rejectedUntil = new Map<string, Map<string, number>>();
   private lastExtra = new Map<string, number>();
   private capTimer: ReturnType<typeof setInterval> | null = null;
   private speechGate: ((listenerId: string, speakerId: string) => boolean) | null = null;
@@ -75,6 +76,7 @@ export class Sfu {
   private static readonly HYSTERESIS = 1.10;
   private static readonly POS_STALE_MS = 5000;
   private static readonly CAP_TTL_MS = 1500;
+  private static readonly REJECT_COOLDOWN_MS = 200;
   /** RFC 6464 audio level is -dBov (0 = loudest, 127 = digital silence); <= 55 (-55 dBov) counts as active speech. */
   private static readonly SILENCE_DBOV = 55;
   private static readonly GAIN_EPS = 1e-4;
@@ -89,6 +91,8 @@ export class Sfu {
   /** Tell the SFU where a participant is. OPTIONAL: a world that never calls this never gates. */
   setPosition(legId: string, x: number, y: number, z: number, now = Date.now()) {
     this.pos.set(legId, { x, y, z, at: now });
+    this.rejectedUntil.delete(legId);
+    for (const row of this.rejectedUntil.values()) row.delete(legId);
   }
 
   private inEarshot(listenerId: string, speakerId: string, now = Date.now()): boolean {
@@ -194,6 +198,7 @@ export class Sfu {
     if (!held) { held = new Map(); this.slots.set(listenerId, held); }
     if (held.has(speakerId)) {
       held.set(speakerId, now);
+      this.rejectedUntil.get(listenerId)?.delete(speakerId);
       this.clearCapped(listenerId, speakerId, now);
       return true;
     }
@@ -202,8 +207,15 @@ export class Sfu {
     }
     if (held.size < cap) {
       held.set(speakerId, now);
+      this.rejectedUntil.get(listenerId)?.delete(speakerId);
       this.clearCapped(listenerId, speakerId, now);
       return true;
+    }
+
+    const until = this.rejectedUntil.get(listenerId)?.get(speakerId);
+    if (until !== undefined && now < until) {
+      this.markCapped(listenerId, speakerId, now, now);
+      return false;
     }
 
     const me = preRank !== undefined ? preRank : this.rankFor(listenerId, speakerId, now);
@@ -219,10 +231,14 @@ export class Sfu {
       const worstAt = held.get(worstId) ?? now;
       held.delete(worstId); held.set(speakerId, now);
       this.inRange.get(listenerId)?.delete(worstId);
+      this.rejectedUntil.get(listenerId)?.delete(speakerId);
       this.markCapped(listenerId, worstId, worstAt, now);
       this.clearCapped(listenerId, speakerId, now);
       return true;
     }
+    let cd = this.rejectedUntil.get(listenerId);
+    if (!cd) { cd = new Map(); this.rejectedUntil.set(listenerId, cd); }
+    cd.set(speakerId, now + Sfu.REJECT_COOLDOWN_MS);
     this.markCapped(listenerId, speakerId, now, now);
     return false;
   }
@@ -279,9 +295,11 @@ export class Sfu {
       if (cap > 0) {
         if (!speaking) {
           const held = this.slots.get(listenerId);
+          if (held) {
+            for (const [h, at] of held) if (now - at > Sfu.CAP_TTL_MS) held.delete(h);
+          }
           const at = held?.get(from.id);
-          if (at === undefined || now - at > Sfu.CAP_TTL_MS) {
-            held?.delete(from.id);
+          if (at === undefined && (held?.size ?? 0) >= cap) {
             this.clearCapped(listenerId, from.id, now);
             continue;
           }
@@ -376,7 +394,11 @@ export class Sfu {
     if (!row) { row = new Map(); this.consent.set(listenerId, row); }
     row.set(speakerId, allowed);
     if (allowed) this.ensureRoute(listenerId, speakerId);
-    else { this.slots.get(listenerId)?.delete(speakerId); this.clearCapped(listenerId, speakerId); }
+    else {
+      this.slots.get(listenerId)?.delete(speakerId);
+      this.rejectedUntil.get(listenerId)?.delete(speakerId);
+      this.clearCapped(listenerId, speakerId);
+    }
   }
 
   setMuted(speakerId: string, muted: boolean) {
@@ -387,6 +409,7 @@ export class Sfu {
     if (deaf) {
       this.deafened.add(listenerId);
       this.slots.delete(listenerId);
+      this.rejectedUntil.delete(listenerId);
       this.cappedSpeakers.delete(listenerId);
       this.notifyCap(listenerId);
     } else this.deafened.delete(listenerId);
@@ -405,6 +428,8 @@ export class Sfu {
     this.pos.delete(id);
     this.slots.delete(id);
     for (const held of this.slots.values()) held.delete(id);
+    this.rejectedUntil.delete(id);
+    for (const row of this.rejectedUntil.values()) row.delete(id);
     this.cappedSpeakers.delete(id);
     this.lastExtra.delete(id);
     for (const [lis, row] of this.cappedSpeakers) {

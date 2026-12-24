@@ -526,7 +526,7 @@ check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)
   // Capped speakers stopping / expiring clears extra back to 0
   check("extraNearby expires to 0 after quiet window", crowd.extraNearby("L", now + 2000) === 0);
 
-  // 1. 10 silent open mics near you (RFC 6464 level=127) + 1 speaker farther off (level=20) → hear speaker, extra=0
+  // 1. Quiet mics in uncrowded room pass through without taking slots; 10 silent mics near you + 1 speaker farther off → hear speaker, extra=0
   {
     const AUDIO_LVL = "urn:ietf:params:rtp-hdrext:ssrc-audio-level";
     const roomS = new Sfu();
@@ -544,21 +544,29 @@ check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)
       return leg;
     };
     const silentLegs = Array.from({ length: 10 }, (_, i) => addSpk(`q${i + 1}`, 1 + i * 0.2));
+    // Room of 2 (1 quiet -60 dBov mic): packets get through without claiming a slot
+    rs.fanout(silentLegs[0], fakeRtp, { [AUDIO_LVL]: { v: false, level: 60 } }, now);
+    check("room of 2 (1 quiet -60 dBov mic) → packets get through without taking a slot",
+      heardBy.includes("q1") && (rs.slots.get("L")?.size ?? 0) === 0,
+      JSON.stringify({ heardBy, slots: rs.slots.get("L")?.size ?? 0 }));
+
+    heardBy.length = 0;
     const talker = addSpk("farTalker", 15);
     for (const sl of silentLegs) rs.fanout(sl, fakeRtp, { [AUDIO_LVL]: { v: false, level: 127 } }, now);
     rs.fanout(talker, fakeRtp, { [AUDIO_LVL]: { v: true, level: 20 } }, now);
     check("10 silent mics near you + 1 person talking farther off → you hear the speaker and extra=0",
-      heardBy.includes("farTalker") && !heardBy.some((id) => id.startsWith("q")) && roomS.extraNearby("L", now) === 0,
-      JSON.stringify({ heardBy, extra: roomS.extraNearby("L", now) }));
+      heardBy.includes("farTalker") && (rs.slots.get("L")?.size ?? 0) === 1 && roomS.extraNearby("L", now) === 0,
+      JSON.stringify({ heardByCount: heardBy.length, slots: rs.slots.get("L")?.size, extra: roomS.extraNearby("L", now) }));
 
-    // Packet WITHOUT RFC 6464 header counts as speech (fail-open)
-    heardBy.length = 0;
+    // Packet WITHOUT RFC 6464 header counts as speech (fail-open) and claims a slot
     rs.fanout(silentLegs[0], fakeRtp, undefined, now);
-    check("packet without RFC 6464 header counts as speech (fail-open)", heardBy.includes("q1"), JSON.stringify(heardBy));
+    check("packet without RFC 6464 header counts as speech (fail-open)",
+      rs.slots.get("L")?.has("q1") === true, JSON.stringify([...(rs.slots.get("L")?.keys() ?? [])]));
     roomS.closeAll();
   }
 
   // 2. Singer on a stage 30 m away (gain=1, effectiveRadius=60) + 10 people chatting beside you (gain=1, effectiveRadius=20) → hear singer
+  //    Also verify 200 ms re-rank cooldown avoids re-querying incumbents on every 20 ms RTP packet.
   {
     const stageRoom = new Sfu();
     const sr: any = stageRoom;
@@ -569,13 +577,19 @@ check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)
       singer: { audible: true, gain: 1, effectiveRadius: 60, distSq: 30 * 30 },
     };
     chatters.forEach((id, i) => { ranks[id] = { audible: true, gain: 1, effectiveRadius: 20, distSq: (1 + i * 0.1) ** 2 }; });
-    stageRoom.setSpeechGate(() => true, (_l, sp) => ranks[sp] ?? null);
+    let rankCalls = 0;
+    stageRoom.setSpeechGate(() => true, (_l, sp) => { rankCalls++; return ranks[sp] ?? null; });
     for (const id of chatters) sr.withinCap("L", id, now);
     const singerAdmitted = sr.withinCap("L", "singer", now);
     const chatterReclaim = sr.withinCap("L", "c10", now);
     check("singer on stage 30 m away (higher effectiveRadius) beats 10 chatters beside you",
       singerAdmitted === true && chatterReclaim === false && stageRoom.extraNearby("L", now) === 1,
       JSON.stringify({ singerAdmitted, chatterReclaim, extra: stageRoom.extraNearby("L", now) }));
+    const callsAfterReject = rankCalls;
+    for (let t = 20; t < 200; t += 20) sr.withinCap("L", "c10", now + t);
+    check("200 ms re-rank cooldown skips incumbent scans for recently-rejected speaker",
+      rankCalls === callsAfterReject && stageRoom.extraNearby("L", now + 180) === 1,
+      JSON.stringify({ callsAfterReject, rankCalls }));
     stageRoom.closeAll();
   }
 
