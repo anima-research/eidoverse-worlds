@@ -4,8 +4,8 @@
 // run every frame under water, hid the sheet and its underside (a dive showed no surface above, 1 load in 2 in a real
 // browser, 2026-11-23), and the sky's teardown removed the sheet from the scene and disposed it.
 //
-// The REAL sky.js and the REAL water.js; the sky's neighbours are sky-lifecycle-test.mjs's fakes (copied, as
-// sky-degrade-test does), with one hook: the fake makeSky runs MID_BUILD's next step before it returns, which is where a
+// The REAL sky.js and the REAL water.js; the sky's neighbours are test/stubs/sky-neighbours.mjs,
+// with one hook: the fake makeSky runs MID_BUILD's next step before it returns, which is where a
 // terrain verb's applyWater lands when it arrives during the build. water.js's own neighbours (terrain's field,
 // watervolumes' dry mask, the world-change hook) are stubs.
 //
@@ -15,99 +15,21 @@
 // through the scene it was HANDED (as the library's weather does with its rain): the sky must own exactly what its
 // builder added, and nothing the world added.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/sky-water-claim-test.mjs
-import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
 import { suite } from "../gate/suite.ts";
+import { skyNeighbours, twoDomeEngine, lib } from '../stubs/sky-neighbours.mjs';
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 const S = suite("sky-water-claim");
 const check = (n, ok, d) => S.check(n, ok, d);
 const KNOBS = [], THROWS = [], MID_BUILD = [];
 const THREE = await import('three/webgpu');   // water.js's MeshStandardNodeMaterial is in the WebGPU build only
 const TSL = await import('three/tsl'), { float } = TSL;
-const lib = (f) => fileURLToPath(new URL(`../../client/lib/${f}`, import.meta.url));
 
-// ---- the bus, tee, the scene -------------------------------------------------------------------------------------
-const handlers = new Map();
-const bus = {
-  on(ev, fn) { if (!handlers.has(ev)) handlers.set(ev, new Set()); handlers.get(ev).add(fn); return () => handlers.get(ev)?.delete(fn); },
-  emit(ev, v) { for (const fn of [...(handlers.get(ev) ?? [])]) fn(v); },
-};
-const log = [];
-const tee = (l) => log.push(String(l));
-const reports = [];
-const scene = new THREE.Scene();
-const renderer = {
-  backend: { isWebGLBackend: true },
-  xr: { isPresenting: false, enabled: false },
-  domElement: { width: 800, height: 600 },
-  getRenderTarget: () => null, setRenderTarget() {}, renderAsync: async () => {}, compileAsync: async () => {}, render() {},
-};
-const { REST } = await import('../../client/lib/render/rest.js');
-mock.module(lib('core.js'), () => ({ THREE, TSL, scene, renderer, camera: new THREE.PerspectiveCamera(),
-  sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), restScene() {}, REST }));
-mock.module(lib('base.js'), () => ({ bus, tee, teeNow: tee, report: (w, e) => reports.push(`${w}: ${e?.message ?? e}`),
-  CONFIG: { params: new URLSearchParams('') } }));
-mock.module(lib('boot.js'), () => ({ markPhase() {}, bootDone: () => true }));
-mock.module(lib('render/loadwork.js'), () => ({ beginWork: () => ({ end() {} }) }));
-mock.module(lib('render/framebudget.js'), () => ({ busy: () => false }));
-mock.module(lib('render/lightrig.js'), () => ({ setDayness() {}, releaseForeignLights() {} }));
-mock.module(lib('render/warmqueue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
-mock.module(lib('terrain.js'), () => ({ rainSurfaceAt: () => null, setWaterField() {} }));   // sky.js reads the rain surface, water.js publishes its field
-mock.module(lib('render/autohooks.js'), () => ({ claimUnowned: () => [], releaseHook() {}, autoHooks: [], ownHook: (fn) => fn }));
+const { reports, scene } = skyNeighbours({ THREE, TSL, mocks: { 'terrain.js': { setWaterField() {} } } });   // water.js publishes its field
 
-// ---- the interim gradient: a flag, announced as sky_interim does ---------------------------------------------------
-let interim = false;
-mock.module(lib('sky/sky_interim.js'), () => ({
-  showInterimSky() { if (!interim) { interim = true; bus.emit('sky-interim', true); } },
-  hideInterimSky() { if (interim) { interim = false; bus.emit('sky-interim', false); } },
-  updateInterimSky() {}, interimSkyShown: () => interim, interimSkyObject: () => null,   // read only to hide the sky under water (main #254)
-}));
-
-// ---- sky_baked: the dome contract sky.js relies on ------------------------------------------------------------------
-// hold: take the live domes out of the scene (true if it took them); release: put held ones back, under their parent;
-// attach: the baked dome goes up and PARKS the live domes (out of the scene) — refused when `attachRefuses`;
-// detach: the baked dome comes down and the parked/held domes go back (sky_baked.detachBakedDome's documented order).
-const SB = { held: null, parked: null, baked: null, attachRefuses: false, attaches: [], gen: 1 };
-const putBack = (list) => { for (const [d, p] of list ?? []) if (!d.parent) p.add(d); };
-const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l = ds.filter((d) => d.parent).map((d) => [d, d.parent]); for (const [d, p] of l) p.remove(d); return l; };
-mock.module(lib('sky/sky_baked.js'), () => ({
-  BAKE_INTERCEPT: Symbol('bake-intercept'), paintEnvironment() {}, paintSkyEnvironment() {},
-  bakedDomeObject: () => null,   // read only to hide the sky under water (main #254)
-  bandCuts: () => [0, 1], bandedBakeRender: async () => 1, bakeGeneration: () => SB.gen,
-  holdLiveDomes(api) { if (SB.held || SB.parked) return false; const l = takeOut(api); if (!l.length) return false; SB.held = l; return true; },
-  releaseLiveDomes() { putBack(SB.held); SB.held = null; },
-  liveDomesHeld: () => !!SB.held,
-  takeHeldDomes() { const l = (SB.held ?? []).map(([d]) => d); SB.held = null; return l; },
-  attachBakedDome(api, opts) {
-    if (SB.attachRefuses) return false;
-    SB.parked = [...(SB.held ?? []), ...takeOut(api)]; SB.held = null;
-    SB.baked = { api, opts }; SB.attaches.push({ tier: SB.tierAtAttach?.(), presenting: renderer.xr.isPresenting });
-    return true;
-  },
-  detachBakedDome() { SB.baked = null; putBack(SB.parked); SB.parked = null; putBack(SB.held); SB.held = null; },
-  updateBakedDome() {}, bakedActive: () => !!SB.baked, requestBake() {}, envTexture: () => null, adoptEnvironment() {},
-  whenBakeReady: async () => {}, bakedRefreshing: () => false,
-}));
-
-// ---- the Skye module: makeSky + makeSkySystem, two domes, a controllable bake -----------------------------------
-// BAKE.fail: the next N bakes throw. BAKE.gate: a promise every bake waits on (a slow bake, to act during it).
-const BAKE = { fail: 0, gate: null, runs: [], builds: 0 };
-function fakeSystem() {
-  const domes = [new THREE.Mesh(), new THREE.Mesh()];
-  for (const d of domes) scene.add(d);          // AT BIRTH, like the real system (sky.js's wrapper holds them)
-  const sys = {
-    domes, uniforms: {}, setClouds() {}, dispose() { for (const d of domes) d.removeFromParent(); },
-    _envTarget: {}, _envFbNode: {}, _envBake: null,
-    async bakeEnv(o = {}) {
-      const run = { w: o.width ?? null, ok: null }; BAKE.runs.push(run);
-      if (BAKE.gate) await BAKE.gate;
-      if (BAKE.fail > 0) { BAKE.fail--; run.ok = false; throw new Error('fake bake failure'); }
-      run.ok = true;
-    },
-  };
-  return sys;
-}
+// ---- the Skye module: makeSky + makeSkySystem ----
+const BAKE = { fail: 0, gate: null, runs: [], builds: 0 }, fakeSystem = () => twoDomeEngine(THREE, scene, BAKE);
 // LIB: what the asset library lists under eidoverse/assets/sky and what fails to prime (the weather sounds live there, not in the engine)
 const LIB = { sky: [], missing: [] };
 mock.module(lib('assets.js'), () => ({

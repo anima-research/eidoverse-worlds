@@ -1,7 +1,7 @@
 // sky-environment: the world's `environment` component (Godot's Environment: tonemapExposure, fogDensity and the ambient
 // mix of ambientLightColor, ambientLightEnergy, ambientLightSkyContribution) through the REAL client/lib/sky/sky.js on both
-// of its paths (the basic sky, skymesh, and the detailed one, eidoverse), over sky-lifecycle's fakes (copied, as #450's
-// sky-ambient did; that suite's intent, a constant ambient the same at every hour, is EV5 here, with Godot's mix).
+// of its paths (the basic sky, skymesh, and the detailed one, eidoverse), over test/stubs/sky-neighbours.mjs.
+// A constant ambient the same at every hour is EV5, with Godot's mix.
 //
 // What it pins: no environment is today's look on both paths (exposure 1, or the basic sky's dusk factor; fog 0.018; the
 // world's ambient light at 0, every other light as before); each field reaches the renderer; the ambient is Godot's mix,
@@ -19,11 +19,12 @@
 //   · applyEnvironment not re-tuning (waits for the next sky render)   → EV8
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/sky-environment-test.mjs
-import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
 import { pause } from '../gate/wait.ts';
 import { suite } from "../gate/suite.ts";
+import { skyNeighbours, twoDomeEngine, lib } from '../stubs/sky-neighbours.mjs';
+import { REST } from '../../client/lib/render/rest.js';
 import { viewState } from '../../shared/protocol/view.js';
 import { COMPONENTS } from '../../shared/protocol/componentspec.js';
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
@@ -39,94 +40,15 @@ const S = suite("sky-environment");
 const check = (n, ok, d) => S.check(n, ok, d);
 
 const THREE = await import('three');
-const lib = (f) => fileURLToPath(new URL(`../../client/lib/${f}`, import.meta.url));
 
-// ---- the bus, tee, the scene -------------------------------------------------------------------------------------
-const handlers = new Map();
-const bus = {
-  on(ev, fn) { if (!handlers.has(ev)) handlers.set(ev, new Set()); handlers.get(ev).add(fn); return () => handlers.get(ev)?.delete(fn); },
-  emit(ev, v) { for (const fn of [...(handlers.get(ev) ?? [])]) fn(v); },
-};
-const log = [];
-const tee = (l) => log.push(String(l));
-const reports = [];
-const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x0b0f12, 0.018);   // core.js's: the fog every world has
-const renderer = {
-  backend: { isWebGLBackend: true },
-  xr: { isPresenting: false, enabled: false },
-  domElement: { width: 800, height: 600 },
-  getRenderTarget: () => null, setRenderTarget() {}, renderAsync: async () => {}, compileAsync: async () => {}, render() {},
-  toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1,   // as core.js builds the real one
-};
-// core.js's rest (the construct's scene, what clearSky puts back): its numbers, and restScene's lights, fog and exposure as core.js writes them
-const { REST } = await import('../../client/lib/render/rest.js');   // the real numbers, not a copy
+// core.js's rest (the construct's scene, what clearSky puts back): restScene's lights, fog and exposure as core.js writes them
 const coreSun = new THREE.DirectionalLight(), coreHemi = new THREE.HemisphereLight();
-mock.module(lib('core.js'), () => ({ THREE, TSL: {}, scene, renderer, camera: new THREE.PerspectiveCamera(), sun: coreSun, hemi: coreHemi, REST,
-  restScene() { scene.fog.density = REST.fog; coreHemi.intensity = REST.hemi[2]; coreSun.intensity = REST.sun[1]; renderer.toneMappingExposure = 1; } }));
-mock.module(lib('sky/construct.js'), () => ({ showConstructSky() {}, hideConstructForWater() {}, constructSkyShown: () => false }));
-mock.module(lib('base.js'), () => ({ bus, tee, teeNow: tee, report: (w, e) => reports.push(`${w}: ${e?.message ?? e}`),
-  CONFIG: { params: new URLSearchParams('') } }));
-mock.module(lib('boot.js'), () => ({ markPhase() {}, bootDone: () => true }));
-mock.module(lib('render/loadwork.js'), () => ({ beginWork: () => ({ end() {} }) }));
-mock.module(lib('render/framebudget.js'), () => ({ busy: () => false }));
-mock.module(lib('render/lightrig.js'), () => ({ setDayness() {}, releaseForeignLights() {} }));
-mock.module(lib('render/warmqueue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
-mock.module(lib('terrain.js'), () => ({ rainSurfaceAt: () => null }));   // sky.js reads only the rain surface from terrain (main #254)
-mock.module(lib('render/autohooks.js'), () => ({ claimUnowned: () => [], releaseHook() {}, autoHooks: [], ownHook: (fn) => fn }));
+const { log, reports, scene, renderer } = skyNeighbours({ THREE, renderer: { toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1 },   // as core.js builds the real one
+  mocks: { 'core.js': { sun: coreSun, hemi: coreHemi, restScene() { scene.fog.density = REST.fog; coreHemi.intensity = REST.hemi[2]; coreSun.intensity = REST.sun[1]; renderer.toneMappingExposure = 1; } } } });
+scene.fog = new THREE.FogExp2(0x0b0f12, 0.018);   // core.js's: the fog every world has
 
-// ---- the interim gradient: a flag, announced as sky_interim does ---------------------------------------------------
-let interim = false;
-mock.module(lib('sky/sky_interim.js'), () => ({
-  showInterimSky() { if (!interim) { interim = true; bus.emit('sky-interim', true); } },
-  hideInterimSky() { if (interim) { interim = false; bus.emit('sky-interim', false); } },
-  updateInterimSky() {}, interimSkyShown: () => interim, interimSkyObject: () => null,   // read only to hide the sky under water (main #254)
-}));
-
-// ---- sky_baked: the dome contract sky.js relies on ------------------------------------------------------------------
-// hold: take the live domes out of the scene (true if it took them); release: put held ones back, under their parent;
-// attach: the baked dome goes up and PARKS the live domes (out of the scene) — refused when `attachRefuses`;
-// detach: the baked dome comes down and the parked/held domes go back (sky_baked.detachBakedDome's documented order).
-const SB = { held: null, parked: null, baked: null, attachRefuses: false, attaches: [], gen: 1 };
-const putBack = (list) => { for (const [d, p] of list ?? []) if (!d.parent) p.add(d); };
-const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l = ds.filter((d) => d.parent).map((d) => [d, d.parent]); for (const [d, p] of l) p.remove(d); return l; };
-mock.module(lib('sky/sky_baked.js'), () => ({
-  BAKE_INTERCEPT: Symbol('bake-intercept'),
-  bakedDomeObject: () => null,   // read only to hide the sky under water (main #254)
-  bandCuts: () => [0, 1], bandedBakeRender: async () => 1, bakeGeneration: () => SB.gen,
-  holdLiveDomes(api) { if (SB.held || SB.parked) return false; const l = takeOut(api); if (!l.length) return false; SB.held = l; return true; },
-  releaseLiveDomes() { putBack(SB.held); SB.held = null; },
-  liveDomesHeld: () => !!SB.held,
-  takeHeldDomes() { const l = (SB.held ?? []).map(([d]) => d); SB.held = null; return l; },
-  attachBakedDome(api, opts) {
-    if (SB.attachRefuses) return false;
-    SB.parked = [...(SB.held ?? []), ...takeOut(api)]; SB.held = null;
-    SB.baked = { api, opts }; SB.attaches.push({ tier: SB.tierAtAttach?.(), presenting: renderer.xr.isPresenting });
-    return true;
-  },
-  detachBakedDome() { SB.baked = null; putBack(SB.parked); SB.parked = null; putBack(SB.held); SB.held = null; },
-  updateBakedDome() {}, bakedActive: () => !!SB.baked, requestBake() {}, envTexture: () => null, adoptEnvironment() {},
-  whenBakeReady: async () => {}, bakedRefreshing: () => false, paintEnvironment() {}, paintSkyEnvironment() {},
-}));
-
-// ---- the Skye module: makeSky + makeSkySystem, two domes, a controllable bake -----------------------------------
-// BAKE.fail: the next N bakes throw. BAKE.gate: a promise every bake waits on (a slow bake, to act during it).
-const BAKE = { fail: 0, gate: null, runs: [], builds: 0 };
-function fakeSystem() {
-  const domes = [new THREE.Mesh(), new THREE.Mesh()];
-  for (const d of domes) scene.add(d);          // AT BIRTH, like the real system (sky.js's wrapper holds them)
-  const sys = {
-    domes, uniforms: {}, setClouds() {}, dispose() { for (const d of domes) d.removeFromParent(); },
-    _envTarget: {}, _envFbNode: {}, _envBake: null,
-    async bakeEnv(o = {}) {
-      const run = { w: o.width ?? null, ok: null }; BAKE.runs.push(run);
-      if (BAKE.gate) await BAKE.gate;
-      if (BAKE.fail > 0) { BAKE.fail--; run.ok = false; throw new Error('fake bake failure'); }
-      run.ok = true;
-    },
-  };
-  return sys;
-}
+// ---- the Skye module: makeSky + makeSkySystem ----
+const BAKE = { fail: 0, gate: null, runs: [], builds: 0 }, fakeSystem = () => twoDomeEngine(THREE, scene, BAKE);
 // LIB: what the asset library lists under eidoverse/assets/sky and what fails to prime (the weather sounds live there, not in the engine)
 const LIB = { sky: [], missing: [] };
 mock.module(lib('assets.js'), () => ({
@@ -141,8 +63,6 @@ mock.module(lib('assets.js'), () => ({
     };
   },
 }));
-
-
 
 const sky = await import('../../client/lib/sky/sky.js');
 const core = await import('../../client/lib/core.js');   // the mock: the same sun and hemi sky.js drives
@@ -284,49 +204,21 @@ try {
     sky.applyEnvironment({ tonemapMode: 'reinhard' }); const c1 = tm(); sky.applyEnvironment(null); const c2 = tm();
     check('EV17 with no sky (the construct) the curve is the environment\'s too, and absent is ACES again', c1.tm === THREE.ReinhardToneMapping && c2.tm === THREE.ACESFilmicToneMapping, [c1, c2]);
   }
-  // glow (Godot's glow_*): the environment is handed to post.js with the exposure, as it is; a preview too; absent = none
+  // each effect: the environment is handed to post.js with the exposure, as it is; a preview too; what it leaves out reads the effect's own default
   {
-    let P = null; try { P = await import('../../client/lib/render/post.js'); } catch (e) { check('post.js loads', false, e?.message ?? String(e)); }
-    const g = () => { const d = P?.postDebug?.(); return d && { enabled: d.glow?.enabled, intensity: d.glow?.intensity, mode: d.glow?.blendMode }; };
-    sky.applyEnvironment({ glowEnabled: true, glowIntensity: 1.5, glowBlendMode: 'additive' }); const a = g();
-    sky.previewEnvironment({ glowEnabled: true, glowIntensity: 0.5 }); const b = g();
-    sky.previewEnvironment(null); const c = g();
-    sky.applyEnvironment(null); const d = g();
-    check('EV18 the environment\'s glow reaches post.js as it is applied (1.5 additive), a preview stands in (0.5, Screen: its absent mode), ending it puts the logged one back, and no environment is no glow',
-      a?.enabled === true && a.intensity === 1.5 && a.mode === 'additive' && b?.intensity === 0.5 && b.mode === 'screen' && c?.intensity === 1.5 && d?.enabled === false, { a, b, c, d });
-  }
-  // auto exposure (Godot 3's auto_exposure_*): the environment is handed to post.js with the exposure and the glow; a preview too
-  {
-    let P = null; try { P = await import('../../client/lib/render/post.js'); } catch (e) { check('post.js loads', false, e?.message ?? String(e)); }
-    const g = () => { const d = P?.postDebug?.()?.autoExposure; return d && { enabled: d.enabled, scale: d.scale, speed: d.speed, minLuma: d.minLuma, maxLuma: d.maxLuma }; };
-    sky.applyEnvironment({ autoExposureEnabled: true, autoExposureScale: 0.8, autoExposureMaxLuma: 2 }); const a = g();
-    sky.previewEnvironment({ autoExposureEnabled: true, autoExposureSpeed: 3 }); const b = g();
-    sky.previewEnvironment(null); const c = g();
-    sky.applyEnvironment(null); const d = g();
-    check('EV19 the environment\'s auto exposure reaches post.js as it is applied (scale 0.8, max 2, min luma 0.16: a lift of at most ×2.5, the rest Godot 3\'s), a preview stands in, ending it puts the logged one back, and no environment is none',
-      a?.enabled === true && a.scale === 0.8 && a.maxLuma === 2 && a.speed === 0.5 && a.minLuma === 0.16 && b?.speed === 3 && b.scale === 0.4 && c?.scale === 0.8 && d?.enabled === false, { a, b, c, d });
-  }
-  // ambient occlusion (Godot's ssao_*): the environment is handed to post.js beside the glow; a preview too
-  {
-    let P = null; try { P = await import('../../client/lib/render/post.js'); } catch (e) { check('post.js loads', false, e?.message ?? String(e)); }
-    const g = () => { const d = P?.postDebug?.()?.ssao; return d && { enabled: d.enabled, radius: d.radius, intensity: d.intensity, power: d.power }; };
-    sky.applyEnvironment({ ssaoEnabled: true, ssaoRadius: 0.5 }); const a = g();
-    sky.previewEnvironment({ ssaoEnabled: true, ssaoIntensity: 4 }); const b = g();
-    sky.previewEnvironment(null); const c = g();
-    sky.applyEnvironment(null); const d = g();
-    check('EV21 the environment\'s ambient occlusion reaches post.js as it is applied (radius 0.5, the rest Godot\'s), a preview stands in, ending it puts the logged one back, and no environment is none',
-      a?.enabled === true && a.radius === 0.5 && a.intensity === 2 && a.power === 1.5 && b?.intensity === 4 && b.radius === 1 && c?.radius === 0.5 && d?.enabled === false, { a, b, c, d });
-  }
-  // screen-space indirect light (Godot's ssil_*): handed to post.js beside the AO
-  {
-    let P = null; try { P = await import('../../client/lib/render/post.js'); } catch (e) { check('post.js loads', false, e?.message ?? String(e)); }
-    const g = () => { const d = P?.postDebug?.()?.ssil; return d && { enabled: d.enabled, radius: d.radius, intensity: d.intensity, normalRejection: d.normalRejection }; };
-    sky.applyEnvironment({ ssilEnabled: true, ssilRadius: 2 }); const a = g();
-    sky.previewEnvironment({ ssilEnabled: true, ssilIntensity: 3 }); const b = g();
-    sky.previewEnvironment(null); const c = g();
-    sky.applyEnvironment(null); const d = g();
-    check('EV22 the environment\'s indirect light reaches post.js as it is applied (radius 2, the rest Godot\'s), a preview stands in, ending it puts the logged one back, and no environment is none',
-      a?.enabled === true && a.radius === 2 && a.intensity === 1 && a.normalRejection === 1 && b?.intensity === 3 && b.radius === 5 && c?.radius === 2 && d?.enabled === false, { a, b, c, d });
+    const P = await import('../../client/lib/render/post.js');
+    const holds = (d, want) => Object.entries(want).every(([k, v]) => d[k] === v);
+    for (const [id, what, key, env, want, drag, wantDrag] of [
+      ['EV18', 'glow', 'glow', { glowEnabled: true, glowIntensity: 1.5, glowBlendMode: 'additive' }, { intensity: 1.5, blendMode: 'additive' }, { glowEnabled: true, glowIntensity: 0.5 }, { intensity: 0.5, blendMode: 'screen' }],
+      ['EV19', 'auto exposure', 'autoExposure', { autoExposureEnabled: true, autoExposureScale: 0.8, autoExposureMaxLuma: 2 }, { scale: 0.8, maxLuma: 2, speed: 0.5, minLuma: 0.16 }, { autoExposureEnabled: true, autoExposureSpeed: 3 }, { speed: 3, scale: 0.4 }],
+      ['EV21', 'ambient occlusion', 'ssao', { ssaoEnabled: true, ssaoRadius: 0.5 }, { radius: 0.5, intensity: 2, power: 1.5 }, { ssaoEnabled: true, ssaoIntensity: 4 }, { intensity: 4, radius: 1 }],
+      ['EV22', 'indirect light', 'ssil', { ssilEnabled: true, ssilRadius: 2 }, { radius: 2, intensity: 1, normalRejection: 1 }, { ssilEnabled: true, ssilIntensity: 3 }, { intensity: 3, radius: 5 }],
+    ]) {
+      const now = () => ({ ...P.postDebug()[key] });
+      sky.applyEnvironment(env); const a = now(); sky.previewEnvironment(drag); const b = now(); sky.previewEnvironment(null); const c = now(); sky.applyEnvironment(null); const d = now();
+      check(`${id} the environment's ${what} reaches post.js as it is applied, a preview stands in, ending it puts the logged one back, and no environment is none`,
+        a.enabled === true && holds(a, want) && b.enabled === true && holds(b, wantDrag) && holds(c, want) && d.enabled === false, { a, b, c, d });
+    }
   }
   // the viewer's brightness trim (settings view.brightness, stops): × the exposure, live; theirs, never the world's
   {

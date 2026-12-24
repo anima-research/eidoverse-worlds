@@ -24,14 +24,13 @@
 // Mutations (each must go red, sky.js): listed in #451's body.
 //
 //   bun test/client/sky-lifecycle-test.mjs
-import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { mock } from 'bun:test';
 import { suite } from "../gate/suite.ts";
 import { virtualTimers } from "../gate/vtimers.ts";
 import { pause } from "../gate/wait.ts";
-import { BAKE_INTERCEPT } from '../../client/lib/sky/sky_bakelock.js';
 import { fakeSkyEngine, fakeSkyApi } from '../stubs/sky-engine-fake.mjs';
+import { skyNeighbours, lib } from '../stubs/sky-neighbours.mjs';
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 
 const vt = virtualTimers({ name: 'sky-lifecycle' });
@@ -46,87 +45,26 @@ const S = suite("sky-lifecycle");
 const check = (n, ok, d) => S.check(n, ok, d);
 
 const THREE = await import('three');
-const lib = (f) => fileURLToPath(new URL(`../../client/lib/${f}`, import.meta.url));
 
-// ---- the bus, tee, the scene -------------------------------------------------------------------------------------
-const handlers = new Map();
-const bus = {
-  on(ev, fn) { if (!handlers.has(ev)) handlers.set(ev, new Set()); handlers.get(ev).add(fn); return () => handlers.get(ev)?.delete(fn); },
-  emit(ev, v) { for (const fn of [...(handlers.get(ev) ?? [])]) fn(v); },
-};
-const capTold = [];
-bus.on('cloud-cap', (v) => capTold.push(v));
-const CAPPED = JSON.stringify([{ from: 'high', to: 'medium' }, null]);
-const log = [];
-const tee = (l) => log.push(String(l));
-const reports = [];
-const scene = new THREE.Scene();
-// GPU: every compile and draw the fake renderer is asked for, with the target bound at the time (in order)
-const GPU = [];
+const capTold = [], CAPPED = JSON.stringify([{ from: 'high', to: 'medium' }, null]);
+const GPU = [];   // every compile and draw the fake renderer is asked for, with the target bound at the time (in order)
 let bound = null;
-const renderer = {
-  backend: { isWebGLBackend: true },
-  xr: { isPresenting: false, enabled: false },
-  domElement: { width: 800, height: 600 },
-  getRenderTarget: () => bound, setRenderTarget(t) { bound = t; }, render() {},
+const LOAD = { busy: false };   // is the world still loading (framebudget's busy: sky.js worldSettled waits on it)
+const BANDS = { cuts: [0, 1], calls: [] };   // one band unless a case asks for more (then the boot bake bands); each banded bake's options
+const CON = { shown: false, shows: 0 };
+const rainSurfaceAt = () => null;   // RAIN rows: it reaches the weather
+const { bus, log, reports, scene, renderer, interim, SB } = skyNeighbours({ THREE, renderer: {
+  getRenderTarget: () => bound, setRenderTarget(t) { bound = t; },
   renderAsync: async (sc) => { GPU.push({ op: 'draw', sc, into: bound }); },
   // a compile records the target bound when it is asked for, and again once the caller's synchronous code has run (held)
   compileAsync: async (sc) => { const e = { op: 'compile', sc, into: bound }; GPU.push(e); await null; e.held = bound; },
-};
+}, mocks: {
+  'render/framebudget.js': { busy: () => LOAD.busy }, 'terrain.js': { rainSurfaceAt },
+  'sky/construct.js': { showConstructSky(on) { CON.shown = !!on; if (on) CON.shows++; }, constructSkyShown: () => CON.shown },
+  'sky/sky_baked.js': { bandCuts: () => BANDS.cuts, bandedBakeRender: async (...a) => { BANDS.calls.push(a[4]); return BANDS.cuts.length - 1; } },
+} });
+bus.on('cloud-cap', (v) => capTold.push(v));
 const RA0 = renderer.renderAsync;   // the renderer's own renderAsync: anything else at a bake is an interceptor
-const { REST } = await import('../../client/lib/render/rest.js');   // the real numbers, not a copy
-mock.module(lib('core.js'), () => ({ THREE, TSL: {}, scene, renderer, camera: new THREE.PerspectiveCamera(),
-  sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), restScene() {}, REST }));
-mock.module(lib('base.js'), () => ({ bus, tee, teeNow: tee, report: (w, e) => reports.push(`${w}: ${e?.message ?? e}`),
-  CONFIG: { params: new URLSearchParams('') } }));
-mock.module(lib('boot.js'), () => ({ markPhase() {}, bootDone: () => true }));
-mock.module(lib('render/loadwork.js'), () => ({ beginWork: () => ({ end() {} }) }));
-const LOAD = { busy: false };   // is the world still loading (framebudget's busy: sky.js worldSettled waits on it)
-mock.module(lib('render/framebudget.js'), () => ({ busy: () => LOAD.busy }));
-mock.module(lib('render/lightrig.js'), () => ({ setDayness() {}, releaseForeignLights() {} }));
-mock.module(lib('render/warmqueue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
-const rainSurfaceAt = () => null;   // sky.js reads only the rain surface from terrain (main #254); RAIN rows: it reaches the weather
-mock.module(lib('terrain.js'), () => ({ rainSurfaceAt }));
-mock.module(lib('render/autohooks.js'), () => ({ claimUnowned: () => [], releaseHook() {}, autoHooks: [], ownHook: (fn) => fn }));
-
-// ---- the interim gradient: a flag, announced as sky_interim does ---------------------------------------------------
-let interim = false;
-mock.module(lib('sky/sky_interim.js'), () => ({
-  showInterimSky() { if (!interim) { interim = true; bus.emit('sky-interim', true); } },
-  hideInterimSky() { if (interim) { interim = false; bus.emit('sky-interim', false); } },
-  updateInterimSky() {}, interimSkyShown: () => interim, interimSkyObject: () => null,   // read only to hide the sky under water (main #254)
-}));
-
-// ---- sky_baked: the dome contract sky.js relies on ------------------------------------------------------------------
-// hold: take the live domes out of the scene (true if it took them); release: put held ones back, under their parent;
-// attach: the baked dome goes up and PARKS the live domes (out of the scene) — refused when `attachRefuses`;
-// detach: the baked dome comes down and the parked/held domes go back (sky_baked.detachBakedDome's documented order).
-const SB = { held: null, parked: null, baked: null, attachRefuses: false, attaches: [], gen: 1 };
-// bandCuts: one band unless a case asks for more (then the boot bake bands); bandedBakeRender records its options
-const BANDS = { cuts: [0, 1], calls: [] };
-const putBack = (list) => { for (const [d, p] of list ?? []) if (!d.parent) p.add(d); };
-const takeOut = (api) => { const ds = api?._internals?.sky?.domes ?? []; const l = ds.filter((d) => d.parent).map((d) => [d, d.parent]); for (const [d, p] of l) p.remove(d); return l; };
-const CON = { shown: false, shows: 0 };
-mock.module(lib('sky/construct.js'), () => ({ showConstructSky(on) { CON.shown = !!on; if (on) CON.shows++; }, hideConstructForWater() {}, constructSkyShown: () => CON.shown }));   // the sky of a world with none (sky.js clearSky)
-mock.module(lib('sky/sky_baked.js'), () => ({
-  paintEnvironment() {}, paintSkyEnvironment() {},   // sky.js clearSky: no sky at all (the construct)
-  BAKE_INTERCEPT,   // the product's symbol (Symbol.for), so the bake lock really installs sky.js's interceptor
-  bakedDomeObject: () => null,   // read only to hide the sky under water (main #254)
-  bandCuts: () => BANDS.cuts, bandedBakeRender: async (...a) => { BANDS.calls.push(a[4]); return BANDS.cuts.length - 1; }, bakeGeneration: () => SB.gen,
-  holdLiveDomes(api) { if (SB.held || SB.parked) return false; const l = takeOut(api); if (!l.length) return false; SB.held = l; return true; },
-  releaseLiveDomes() { putBack(SB.held); SB.held = null; },
-  liveDomesHeld: () => !!SB.held,
-  takeHeldDomes() { const l = (SB.held ?? []).map(([d]) => d); SB.held = null; return l; },
-  attachBakedDome(api, opts) {
-    if (SB.attachRefuses) return false;
-    SB.parked = [...(SB.held ?? []), ...takeOut(api)]; SB.held = null;
-    SB.baked = { api, opts }; SB.attaches.push({ tier: SB.tierAtAttach?.(), presenting: renderer.xr.isPresenting });
-    return true;
-  },
-  detachBakedDome() { SB.baked = null; putBack(SB.parked); SB.parked = null; putBack(SB.held); SB.held = null; },
-  updateBakedDome() {}, bakedActive: () => !!SB.baked, requestBake() {}, envTexture: () => null, adoptEnvironment() {},
-  whenBakeReady: async () => {}, bakedRefreshing: () => false,
-}));
 
 // ---- the Skye module: makeSky + makeSkySystem, two domes, a controllable bake -----------------------------------
 // BAKE.fail: the next N bakes throw. BAKE.gate: a promise every bake waits on (a slow bake, to act during it).
@@ -170,9 +108,9 @@ mock.module(lib('assets.js'), () => ({
     globalThis.makeSkySystem = (args) => fakeSystem(args);   // through sky.js's setter, as sky_system's eval assigns it
     globalThis.makeSky = async (o = {}) => {
       BAKE.builds++; BAKE.audio = o.audio; BAKE.ground = o.groundHeightAt;
-      if (SB.noGradientAtBirth) { SB.noGradientAtBirth = false; if (interim) { interim = false; bus.emit('sky-interim', false); } }   // as at first boot: no teardown's gradient
+      if (SB.noGradientAtBirth) { SB.noGradientAtBirth = false; interim.set(false); }   // as at first boot: no teardown's gradient
       const sys = await globalThis.makeSkySystem({ scene: o.scene, opts: {} });
-      SB.atBirth = { held: !!SB.held, interim };   // before the build's next await lets a frame run
+      SB.atBirth = { held: !!SB.held, interim: interim.shown };   // before the build's next await lets a frame run
       return { ...fakeSkyApi(sys, renderer), update() {}, transitionTo() {}, setWeather() {}, setTime() {}, setColors() {}, setClouds() {}, dispose() {},
         invalidateGround() { BAKE.regrounds = (BAKE.regrounds ?? 0) + 1; } };
     };
@@ -195,7 +133,7 @@ let frames = [], session = 0;
 const domes = () => sky.skyForProbe().sys?.domes ?? [];
 const startFrames = () => {
   frames = [];
-  sample = () => frames.push({ xr: renderer.xr.isPresenting, session, live: domes().some((d) => d.parent), baked: !!SB.baked, tier: sky.getCloudQuality(), interim, born: !!SB.atBirth });
+  sample = () => frames.push({ xr: renderer.xr.isPresenting, session, live: domes().some((d) => d.parent), baked: !!SB.baked, tier: sky.getCloudQuality(), interim: interim.shown, born: !!SB.atBirth });
 };
 const stopFrames = () => { sample = () => {}; };
 const liveInHeadset = () => frames.filter((f) => f.xr && f.live && !f.baked);
@@ -222,7 +160,7 @@ try {
   await sky.applySky({ ...ARGS, ts: ++T });
   await settle();
   check('(setup) the real sky arrives on the fake system: medium, baked dome attached, no gradient',
-    sky.getCloudQuality() === 'medium' && !!SB.baked && !interim && !sky.skyBusy(), { q: sky.getCloudQuality(), baked: !!SB.baked, interim, log: log.slice(-4) });
+    sky.getCloudQuality() === 'medium' && !!SB.baked && !interim.shown && !sky.skyBusy(), { q: sky.getCloudQuality(), baked: !!SB.baked, interim: interim.shown, log: log.slice(-4) });
   // the rain's ground (ported from rain-splash-probe, 12-06; where it lands is support-test's R rows)
   check('RAIN1 the weather is handed terrain.js rainSurfaceAt as its groundHeightAt (sky.js makeSky)', BAKE.ground === rainSurfaceAt, typeof BAKE.ground);
   { const n = BAKE.regrounds ?? 0; bus.emit('ground-changed');
@@ -237,7 +175,7 @@ try {
     SB.atBirth = null; const b1 = BAKE.builds;
     const p = sky.setCloudQuality('low');                       // rebuild starts; the sky is ARRIVING (gradient up)
     await runUntil(() => SB.atBirth);                           // the new system is born (after its module load), domes held
-    const arriving = { born: BAKE.builds === b1 + 1 && !!sky.skyForProbe().sys?.domes, interim, held: !!SB.held, baked: !!SB.baked };
+    const arriving = { born: BAKE.builds === b1 + 1 && !!sky.skyForProbe().sys?.domes, interim: interim.shown, held: !!SB.held, baked: !!SB.baked };
     await sky.setCloudQuality('high');                          // queued: pendingTier = high
     startFrames();
     capTold.length = 0;
@@ -338,7 +276,7 @@ try {
     check('Setup in the headset: the bake was released during the session, then ran and failed',
       await runUntil(() => bakesSince(r2)[0]?.ok === false), bakesSince(r2));
     await flipC;
-    const inXR = { live: domes().some((d) => d.parent), baked: !!SB.baked, interim, presenting: renderer.xr.isPresenting };
+    const inXR = { live: domes().some((d) => d.parent), baked: !!SB.baked, interim: interim.shown, presenting: renderer.xr.isPresenting };
     await sky.applySky({ ...ARGS, ts: T });                     // the product's periodic re-apply (holdLiveInHeadset runs)
     await elapse("the product's timers run", 50);
     check('Setup in the headset: at the start of the session, the failing bake was still running and the live clouds were hidden',
@@ -493,7 +431,7 @@ try {
     await sky.setCloudQuality('off');   // a rebuild, while the world is still loading
     await elapse('the world keeps loading', 8000);
     const mine = () => log.slice(l0).join('\n'), at = (re) => mine().search(re);
-    const loading = { rebuilt: BAKE.builds === b0 + 1, interim, held: !!SB.held, up: at(/the real sky is up/) >= 0, settled: at(/world settled/) >= 0,
+    const loading = { rebuilt: BAKE.builds === b0 + 1, interim: interim.shown, held: !!SB.held, up: at(/the real sky is up/) >= 0, settled: at(/world settled/) >= 0,
       bigDomeGpu: GPU.slice(g9).filter((e) => domes().includes(e.sc)).length, gpu: GPU.length - g9, bakes: BAKE.runs.length - r9 };
     check('interim: (setup) a rebuild ran; at the system\'s birth, with no gradient up before it, its domes were held out and the birth put the gradient up',
       loading.rebuilt && SB.atBirth?.held === true && SB.atBirth?.interim === true, { loading, atBirth: SB.atBirth });
@@ -503,8 +441,8 @@ try {
     stopFrames();
     const settledS = Number(/world settled after ([\d.]+) ?s/.exec(mine())?.[1] ?? NaN);
     check('…once it settles the sky compiles (not at the 60 s give-up) and replaces the gradient, nothing left held',
-      at(/world settled/) >= 0 && at(/world settled/) < at(/the real sky is up/) && settledS < 59.5 && !interim && !SB.held && !!SB.baked,
-      { settledS, interim, held: !!SB.held, baked: !!SB.baked });
+      at(/world settled/) >= 0 && at(/world settled/) < at(/the real sky is up/) && settledS < 59.5 && !interim.shown && !SB.held && !!SB.baked,
+      { settledS, interim: interim.shown, held: !!SB.held, baked: !!SB.baked });
     const owns = /build owns [^\n]*/.exec(mine())?.[0] ?? '';
     check('exactly the two big domes (spheres) skip the warm conductor, for later; the rest is warmed',
       (owns.match(/\w+=later/g) ?? []).join(' ') === 'SphereGeometry=later SphereGeometry=later' && /CircleGeometry=warmed/.test(owns), owns);
@@ -537,21 +475,21 @@ try {
     await elapse('x', 50);
     BAKE.gate = null;
     await sky.clearSky(); await settle();
-    const mid = { impl: sky.skyImpl(), con: CON.shown, interim, baked: !!SB.baked, kids: scene.children.length, busy: sky.skyBusy() };
+    const mid = { impl: sky.skyImpl(), con: CON.shown, interim: interim.shown, baked: !!SB.baked, kids: scene.children.length, busy: sky.skyBusy() };
     await sky.applySky({ ...ARGS, ts: ++T }); await settle(); await settle();
-    const back = { impl: sky.skyImpl(), con: CON.shown, interim, baked: !!SB.baked, kids: scene.children.length, busy: sky.skyBusy() };
+    const back = { impl: sky.skyImpl(), con: CON.shown, interim: interim.shown, baked: !!SB.baked, kids: scene.children.length, busy: sky.skyBusy() };
     check('CK-a removed mid-bake: no sky, construct shown, nothing busy', mid.impl === null && mid.con && !mid.interim && !mid.baked && !mid.busy, mid);
     check('CK-a …authored again: the sky is up, construct hidden', back.impl === 'eidoverse' && !back.con && !back.interim && back.baked && !back.busy, back);
     // (b) add/remove five times quickly
     for (let i = 0; i < 5; i++) { sky.applySky({ ...ARGS, ts: ++T }); await elapse('x', 5); sky.clearSky(); await elapse('x', 5); }
     await settle(); await settle();
-    const after5 = { impl: sky.skyImpl(), con: CON.shown, interim, baked: !!SB.baked, kids: scene.children.length, base, busy: sky.skyBusy(), live: domes().filter((d) => d.parent).length };
+    const after5 = { impl: sky.skyImpl(), con: CON.shown, interim: interim.shown, baked: !!SB.baked, kids: scene.children.length, base, busy: sky.skyBusy(), live: domes().filter((d) => d.parent).length };
     check('CK-b five quick add/removes end with no sky, construct shown, nothing busy', after5.impl === null && after5.con && !after5.interim && !after5.baked && !after5.busy, after5);   // what the scene holds is read in the real client (render-real CL2): these fakes' scene does not show a leak
     // (d) removed in the headset
     enter(); curtain(); await settle();
     await sky.applySky({ ...ARGS, ts: ++T }); await settle(); await settle(); await settle();
     await sky.clearSky(); await settle();
-    check('CK-d removed in the headset: no sky, construct shown', sky.skyImpl() === null && CON.shown && !interim, { impl: sky.skyImpl(), con: CON.shown, interim });
+    check('CK-d removed in the headset: no sky, construct shown', sky.skyImpl() === null && CON.shown && !interim.shown, { impl: sky.skyImpl(), con: CON.shown, interim: interim.shown });
     leave(); await settle();
     await sky.applySky({ ...ARGS, ts: ++T }); await settle();
   }

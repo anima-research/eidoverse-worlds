@@ -221,37 +221,21 @@ console.log('\n3. the cards: their fields commit as door requests and read back 
     tmF?.t === 'enum' && canon(tmF.options?.map((o: any) => o.v)) === canon(['linear', 'reinhard', 'aces', 'agx', 'neutral']) && tmF.value === 'neutral' && tmF.def === 'aces'
       && e1t.one.ok && e1t.ops.length === 1 && e1t.ops[0].args.merge === true && st().environment?.tonemapMode === 'agx' && readBack('environment.tonemapMode') === 'agx' && e1x.errors.length === 1 && !e1x.ops.length,
     JSON.stringify({ tmF, errs: e1x.errors, env: st().environment }));
-  // glow: a check (glowEnabled, absent off), Godot's numbers, the blend mode an enum; one merge
-  const sg = worldSchema(st(), { now: now() }), gf = (k: string) => fieldAt(sg, `environment.${k}`);
-  const e1g = edit({ 'environment.glowEnabled': true, 'environment.glowIntensity': 0.8, 'environment.glowBlendMode': 'additive', 'environment.glowHdrThreshold': 0.9 });
-  check('environment glow rows: glowEnabled a check (off when absent), intensity 0.3 / threshold 1 / cap 12 shown when absent, strength dragged 0.8..1.25 and typed up to 2, blend mode additive | screen (screen); an edit is one merge, read back',
-    gf('glowEnabled')?.t === 'check' && gf('glowEnabled')?.value === false && gf('glowIntensity')?.value === 0.3 && gf('glowHdrThreshold')?.value === 1 && gf('glowHdrLuminanceCap')?.value === 12 && gf('glowStrength')?.value === 1 && gf('glowStrength')?.softMin === 0.8 && gf('glowStrength')?.softMax === 1.25 && gf('glowStrength')?.max === 2 && gf('glowBloom')?.value === 0 && gf('glowHdrScale')?.value === 2
-      && canon(gf('glowBlendMode')?.options?.map((o: any) => o.v)) === canon(['additive', 'screen']) && gf('glowBlendMode')?.value === 'screen'
-      && e1g.one.ok && e1g.ops.length === 1 && st().environment?.glowEnabled === true && st().environment?.glowIntensity === 0.8 && st().environment?.glowBlendMode === 'additive' && readBack('environment.glowEnabled') === true,
-    JSON.stringify({ f: ['glowEnabled', 'glowIntensity', 'glowBlendMode'].map(gf), errs: e1g.errors, env: st().environment }));
-  // auto exposure: a check (autoExposureEnabled, absent off), Godot 3's numbers shown when absent; one merge
-  const sa = worldSchema(st(), { now: now() }), af = (k: string) => fieldAt(sa, `environment.${k}`);
-  const e1a = edit({ 'environment.autoExposureEnabled': true, 'environment.autoExposureScale': 0.6, 'environment.autoExposureMaxLuma': 4 });
-  check('environment auto exposure rows: autoExposureEnabled a check (off when absent), scale 0.4 / speed 0.5 / min luma 0.16 / max luma 8 shown when absent, the registry\'s limits; an edit is one merge, read back',
-    af('autoExposureEnabled')?.t === 'check' && af('autoExposureEnabled')?.value === false && af('autoExposureScale')?.value === 0.4 && af('autoExposureSpeed')?.value === 0.5 && af('autoExposureMinLuma')?.value === 0.16 && af('autoExposureMaxLuma')?.value === 8
-      && af('autoExposureScale')?.min === 0.01 && af('autoExposureMaxLuma')?.max === 16
-      && e1a.one.ok && e1a.ops.length === 1 && st().environment?.autoExposureEnabled === true && st().environment?.autoExposureScale === 0.6 && st().environment?.autoExposureMaxLuma === 4 && readBack('environment.autoExposureEnabled') === true,
-    JSON.stringify({ f: ['autoExposureEnabled', 'autoExposureScale', 'autoExposureMaxLuma'].map(af), errs: e1a.errors, env: st().environment }));
-  // ambient occlusion: a check (ssaoEnabled, absent off), Godot's numbers shown when absent; one merge
-  const so = worldSchema(st(), { now: now() }), of = (k: string) => fieldAt(so, `environment.${k}`);
-  const e1o = edit({ 'environment.ssaoEnabled': true, 'environment.ssaoRadius': 0.5, 'environment.ssaoPower': 2 });
-  check('environment ambient occlusion rows: ssaoEnabled a check (off when absent), radius 1 / intensity 2 / power 1.5 shown when absent, the registry\'s limits; an edit is one merge, read back',
-    of('ssaoEnabled')?.t === 'check' && of('ssaoEnabled')?.value === false && of('ssaoRadius')?.value === 1 && of('ssaoIntensity')?.value === 2 && of('ssaoPower')?.value === 1.5
-      && of('ssaoRadius')?.min === 0.01 && of('ssaoIntensity')?.max === 16
-      && e1o.one.ok && e1o.ops.length === 1 && st().environment?.ssaoEnabled === true && st().environment?.ssaoRadius === 0.5 && st().environment?.ssaoPower === 2 && readBack('environment.ssaoEnabled') === true,
-    JSON.stringify({ f: ['ssaoEnabled', 'ssaoRadius', 'ssaoIntensity'].map(of), errs: e1o.errors, env: st().environment }));
-  // indirect light: a check (ssilEnabled, absent off), Godot's numbers shown when absent; one merge
-  const si = worldSchema(st(), { now: now() }), ilf = (k: string) => fieldAt(si, `environment.${k}`);
-  const e1i = edit({ 'environment.ssilEnabled': true, 'environment.ssilRadius': 2 });
-  check('environment indirect light rows: ssilEnabled a check (off when absent), radius 5 / intensity 1 / normal rejection 1 shown when absent, the registry\'s limits; an edit is one merge, read back',
-    ilf('ssilEnabled')?.t === 'check' && ilf('ssilEnabled')?.value === false && ilf('ssilRadius')?.value === 5 && ilf('ssilIntensity')?.value === 1 && ilf('ssilNormalRejection')?.value === 1
-      && ilf('ssilNormalRejection')?.max === 1 && e1i.one.ok && e1i.ops.length === 1 && st().environment?.ssilEnabled === true && st().environment?.ssilRadius === 2 && readBack('environment.ssilEnabled') === true,
-    JSON.stringify({ f: ['ssilEnabled', 'ssilRadius', 'ssilNormalRejection'].map(ilf), errs: e1i.errors, env: st().environment }));
+  // each effect: a check, off when absent; Godot's numbers shown when absent; the registry's limits; an edit is one merge, read back
+  for (const [what, on, absent, limits, numbers] of [
+    ['glow', 'glowEnabled', { glowIntensity: 0.3, glowHdrThreshold: 1, glowHdrLuminanceCap: 12, glowStrength: 1, glowBloom: 0, glowHdrScale: 2, glowBlendMode: 'screen' }, { glowStrength: { softMin: 0.8, softMax: 1.25, max: 2 } }, { glowIntensity: 0.8, glowBlendMode: 'additive', glowHdrThreshold: 0.9 }],
+    ['auto exposure', 'autoExposureEnabled', { autoExposureScale: 0.4, autoExposureSpeed: 0.5, autoExposureMinLuma: 0.16, autoExposureMaxLuma: 8 }, { autoExposureScale: { min: 0.01 }, autoExposureMaxLuma: { max: 16 } }, { autoExposureScale: 0.6, autoExposureMaxLuma: 4 }],
+    ['ambient occlusion', 'ssaoEnabled', { ssaoRadius: 1, ssaoIntensity: 2, ssaoPower: 1.5 }, { ssaoRadius: { min: 0.01 }, ssaoIntensity: { max: 16 } }, { ssaoRadius: 0.5, ssaoPower: 2 }],
+    ['indirect light', 'ssilEnabled', { ssilRadius: 5, ssilIntensity: 1, ssilNormalRejection: 1 }, { ssilNormalRejection: { max: 1 } }, { ssilRadius: 2 }],
+  ] as [string, string, object, object, object][]) {
+    const schema = worldSchema(st(), { now: now() }), f = (k: string) => fieldAt(schema, `environment.${k}`), shown = Object.keys(absent).map(f), sent = { [on]: true, ...numbers };
+    const e = edit(Object.fromEntries(Object.entries(sent).map(([k, v]) => [`environment.${k}`, v])));
+    check(`environment ${what} rows: a check that is off when absent, the numbers shown when absent, the registry's limits; an edit is one merge, read back`,
+      f(on)?.t === 'check' && f(on)?.value === false && Object.entries(absent).every(([k, v]) => f(k)?.value === v) && Object.entries(limits).every(([k, l]) => Object.entries(l).every(([m, v]) => f(k)?.[m] === v))
+        && (what !== 'glow' || canon(f('glowBlendMode')?.options?.map((o: any) => o.v)) === canon(['additive', 'screen']))
+        && e.one.ok && e.ops.length === 1 && Object.entries(sent).every(([k, v]) => st().environment?.[k] === v) && readBack(`environment.${on}`) === true,
+      JSON.stringify({ shown, errs: e.errors, env: st().environment }));
+  }
   const e2 = edit({ 'terrain.amplitude': '*=2', 'terrain.color': '#112233', 'grass.density': 1.4, 'weather.state': 'rain' });
   check('ground, grass and weather edits: one set terrain, one set grass, one weather request', canon(e2.ops.map((o: any) => o.verb === 'set' ? `set ${o.args.component}` : o.verb).sort()) === canon(['set grass', 'set terrain', 'weather']), JSON.stringify(e2.ops));
   check('…and the door takes the edit as ONE request (one act, one undo)', e2.one.ok, JSON.stringify(e2.one.refused));
