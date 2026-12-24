@@ -1,31 +1,21 @@
 // gate: lane=browser
-// late-caster — a shadow map drawn late, or resized while it is not drawing, in a real headless browser on the client's
-// own renderer (forced to WebGL 2) and rig (client/lib/render/lightrig.js). three r186 destroys and recreates a shadow
-// map's depth texture at the map's first render, and a classic material's bind state (every GLB model's) kept the
-// destroyed one: WebGL 2 reports GL_INVALID_OPERATION and the browser logs "bindTexture: attempt to use a deleted object"
-// every frame (render lab 2026-11-27, RTX 4080; software WebGL shows the same). Three pages, and waits on what the
-// rig says rather than on counted frames (six pages and ~1000 frames ran past 300 s in a full gate): LC0-LC3 and LC4's live half; LC4's boot half and
-// LC7; LC5, LC6 and LC8. A light is released between rows. Each page has the shadow settings cleared first
-// (ew-shadow-res and the rest persist across navigations on one origin) and full detail on.
+// late-caster — the lamps' shadow texture made, or made again, after the world's models have drawn, in a real headless browser on the
+// client's own renderer (forced to WebGL 2) and rig (client/lib/render/lampshadows.js). A classic material's bind state (every GLB
+// model's) keeps the texture it first bound, and three r186 looks again only when it sees the object change: WebGL 2 then reports
+// GL_INVALID_OPERATION and the browser logs "bindTexture: attempt to use a deleted object" every frame, WebGPU draws black (render
+// lab 2026-11-27, RTX 4080; software WebGL shows the same). Two pages, and waits on what the rig says rather than on counted
+// frames. Each page has the shadow settings cleared first (they persist across navigations on one origin) and full detail on.
 //   LC0 the bench: WebGL 2; a classic-material model (loadGLB: MeshStandardMaterial) drawn by the page's own frames (the
-//       frame with it differs from the frame without it); the casting slot unheld (spectating: no body lamp); no GL error
-//   LC1 a light that asks for shadows arrives late: it takes the casting slot and casts, and the frames after raise no
-//       GL error and log no deleted-object bind
-//   LC2 a resize while no light holds the casting slot (the Video resolution setting), then a late asker: no GL error,
-//       and it casts (three refreshes a classic material's bind group only in the frame mapSize changes, and the map is
-//       redrawn only when drawn: a map not drawing at the resize kept the two apart, render lab 2026-11-27 night)
+//       frame with it differs from the frame without it); no lamp has a map (spectating: no body lamp); no GL error
+//   LC1 a light that asks for shadows arrives late, and the texture is made: it casts, and the frames after raise no GL error and
+//       log no deleted-object bind
+//   LC2 the texture made again, one way after another: its size with no lamp there, then a lamp, a spot beside it, and more lamps
+//       than there are whole layers for: all cast, no GL error
 //   LC3 shadows switched off, the resolution changed, shadows on again: no GL error
-//   LC4 a lamp's cube map resized live (2048 -> 4096 setting: 256 -> 512) shows the picture a boot at that size shows,
-//       against the noise floor of one page drawn twice (three r186's RenderTarget.setSize writes the new size onto the
-//       cube texture's image array but the faces are recreated at their birth size: cold read 2026-11-28, 10,306 of
-//       57,600 pixels differed)
-//   LC5 at dial 2, both unheld casting slots resized, then two late askers: no GL error, both draw
-//   LC6 a casting-shaped spot slot (?spotshadows=1) resized while unheld, then a late casting spot: no GL error, it casts
-//   LC7 dial 8 asked, both spot slots casting-shaped, a fully mapped glTF model (baseColor, normal, metallicRoughness,
-//       occlusion, emissive: five maps): the dial is capped to what the context binds (lightrig.js lampShadowFit), the
-//       model's lit program holds exactly the rig's count of samplers (all it counts but clouds, occlusion and a separate metalness map, which this model has none of) and no more than
-//       MAX_TEXTURE_IMAGE_UNITS, it draws, no GL error
-//   LC8 the same at ?texunits=16 (a 16-unit context as the rig sees one): dial 8 capped at 2, 13 samplers
+//   LC4 the maps resized live (1024 -> 2048) show the picture a boot at that size shows, against the noise floor of one page
+//       drawn twice
+//   LC7 eight shadowed lamps, a fully mapped glTF model (baseColor, normal, metallicRoughness, occlusion, emissive: five maps):
+//       its lit program holds one texture for all of them, ten in all, and no more than MAX_TEXTURE_IMAGE_UNITS, it draws, no GL error
 //   bun test/client/late-caster-check.ts   (its own scratch server, library, world and Chromium)
 // Where there is no WebGL 2 to force (Windows: headless Chromium there gives a null forced context; any host whose
 // browser falls back to nothing) it prints an OPTIONAL line and checks nothing: these rows need a GL context to read.
@@ -96,7 +86,7 @@ const js = (body: string) => evalJson(`(async () => { ${body} })()`);
 const AFTER = 8;
 const LATE = "rig.requestLight('lab:late', { authored: true, intensity: 30, range: 6, shadows: true, pos: [0.8, 2.2, 1.2], color: 0xffffff });";
 /** One page: the shadow settings cleared and `store` set before it boots (full detail on, so the governor cannot shed
- *  mid-row), the bench's scene in, `f` frames drawn. Pages that carry 4 or 8 cube maps draw slowly: they wait half. */
+ *  mid-row), the bench's scene in, `f` frames drawn. */
 async function page(tag: string, store: Record<string, string> = {}, url = "", f = 20) {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 180, deviceScaleFactor: 1, mobile: false });
   const pre = { "ew-full-detail": "1", ...store };
@@ -132,7 +122,7 @@ async function page(tag: string, store: Record<string, string> = {}, url = "", f
     g.steady = async () => { let a = await g.luma(); for (let i = 0; i < 12; i++) { const b = await g.luma(); if (!g.diff(a, b).mx) return b; a = b; } return a; };
     g.diff = (x, y) => { let n = 0, mx = 0; for (let i = 0; i < x.length; i++) { const e = Math.abs(x[i] - y[i]); if (e > 2) n++; if (e > mx) mx = e; } return { n, mx, of: x.length }; };
     g.rig = rig; g.M = M; g.sun = sun;
-    g.cast = () => { const d = rig.rigDebug(); return { holder: d.requests.find((r) => r.slot === d.shadows.castingSlot)?.key ?? null, casting: d.shadows.slotIsCaster }; };
+    g.S = (await import('/lib/settings.js')).settings; g.cast = () => { const s = rig.rigDebug().shadows, up = s.wantsShadows.filter((w) => w.casting && w.light === 1 && w.shade === 1); return { asks: s.wantsShadows.length, casting: up.length > 0 && up.length === s.wantsShadows.length, holder: s.wantsShadows[0]?.key ?? null, texture: s.texture }; };
     await g.raf(${f}); g.errs();
     return { backend: renderer.backend?.isWebGLBackend ? 'webgl' : 'webgpu', gl: !!gl, classic };`);
 }
@@ -153,27 +143,30 @@ try {
     // ---- one page at the default dial: LC0, LC1, LC4's first half, LC2, LC3, a light released between ----
     const s0 = await js(`const g = globalThis; const withM = await g.luma(); g.M.visible = false; const without = await g.luma(); g.M.visible = true; await g.raf(10);
       return { model: g.diff(withM, without), cast: g.cast(), errs: g.errs() };`);
-    check("LC0 the bench: WebGL 2, a classic-material model the page's frames draw, the casting slot unheld, no GL error",
+    check("LC0 the bench: WebGL 2, a classic-material model the page's frames draw, no lamp with a map, no GL error",
       b.backend === "webgl" && b.classic >= 1 && s0.model.n > 200 && s0.cast.holder === null && s0.cast.casting === false && s0.errs.k === 0, JSON.stringify({ b, s0 }));
     const s1 = await js(`const g = globalThis, rig = g.rig; ${LATE}
       await g.when(() => g.cast().casting); const errs = g.errs(); await g.raf(${AFTER}); return { cast: g.cast(), errs, errs2: g.errs() };`);
-    check("LC1 a light that asks for shadows arrives late: it takes the casting slot and casts, and no GL error follows",
+    check("LC1 a light that asks for shadows arrives late: it casts, and no GL error follows",
       s1.cast.holder === "lab:late" && s1.cast.casting === true && s1.errs.k === 0 && s1.errs2.k === 0 && consoleGl.length === 0, JSON.stringify({ ...s1, console: consoleGl.slice(0, 2) }));
     const a = await js(`${LUMA} const rig = g.rig; const base = await g.steady(); await g.raf(${AFTER}); const noise = g.diff(base, await g.luma());
       rig.updateRequest('lab:late', { shadows: false }); await g.when(() => !g.cast().casting); const seen = g.diff(base, await g.steady());
       rig.updateRequest('lab:late', { shadows: true }); await g.when(() => g.cast().casting);
-      rig.setShadowRes(4096); await g.raf(${AFTER}); await g.steady(); const live = await g.keep('live'); return { seen, noise, liveVsBase: g.diff(base, live), errs: g.errs() };`);
+      g.S.set('shadows.spotResolution', 2048); await g.when(() => g.cast().texture.px === 2048); await g.steady(); const live = await g.keep('live'); return { seen, noise, liveVsBase: g.diff(base, live), errs: g.errs() };`);
     const s2 = await js(`const g = globalThis, rig = g.rig; rig.releaseLight('lab:late'); await g.when(() => !g.cast().holder); g.errs();
-      rig.setShadowRes(1024); await g.raf(${AFTER}); const resized = g.errs(); ${LATE}
-      await g.when(() => g.cast().casting); const errs = g.errs(); await g.raf(${AFTER}); return { resized, cast: g.cast(), errs, errs2: g.errs() };`);
-    check("LC2 the casting slot resized while unheld, then a late asker: it casts, and no GL error follows",
-      s2.cast.holder === "lab:late" && s2.cast.casting === true && s2.resized.k === 0 && s2.errs.k === 0 && s2.errs2.k === 0 && consoleGl.length === 0, JSON.stringify({ ...s2, console: consoleGl.slice(0, 2) }));
+      g.S.set('shadows.spotResolution', 512); g.S.set('shadows.lampCount', 2); await g.raf(${AFTER}); const resized = g.errs(), seen = []; ${LATE}
+      const grown = async () => { await g.when(() => g.cast().casting); await g.raf(${AFTER}); const c = g.cast(); seen.push([c.asks, c.casting, c.texture.px, c.texture.layers, g.errs().k]); };
+      await grown(); rig.requestLight('lab:spot', { authored: true, intensity: 60, range: 8, shadows: true, pos: [0.8, 2.6, 1.2], q: [-0.5, 0, 0, 0.866], spot: { angle: 0.7, inner: 0.4 }, color: 0xffffff }); await grown();
+      for (let i = 0; i < 2; i++) rig.requestLight('lab:more' + i, { authored: true, intensity: 5, range: 6, shadows: true, pos: [-0.8 + i, 2, -1.2], color: 0xffffff }); await grown();
+      for (const k of ['lab:spot', 'lab:more0', 'lab:more1']) rig.releaseLight(k); await g.when(() => g.cast().asks === 1); return { resized, seen, errs: g.errs() };`);
+    check("LC2 the shadow texture resized with no lamp there, made for one that comes late, and made again for four where two fit whole: all cast each time, and no GL error follows",
+      s2.resized.k === 0 && JSON.stringify(s2.seen) === JSON.stringify([[1, true, 512, 2, 0], [2, true, 512, 2, 0], [4, true, 512, 3, 0]]) && s2.errs.k === 0 && consoleGl.length === 0, JSON.stringify({ ...s2, console: consoleGl.slice(0, 2) }));
     const s3 = await js(`const g = globalThis, rig = g.rig;
-      rig.setShadows(false); await g.raf(${AFTER}); rig.setShadowRes(2048); await g.raf(${AFTER}); const off = g.errs();
+      rig.setShadows(false); await g.raf(${AFTER}); rig.setShadowRes(1024); g.S.set('shadows.spotResolution', 1024); await g.raf(${AFTER}); const off = g.errs();
       rig.setShadows(true); await g.when(() => g.cast().casting); const on = g.errs(); await g.raf(${AFTER}); return { off, on, on2: g.errs(), cast: g.cast() };`);
     check("LC3 shadows off, the resolution changed, shadows on: it casts again, and no GL error follows",
       s3.cast.casting === true && s3.off.k === 0 && s3.on.k === 0 && s3.on2.k === 0 && consoleGl.length === 0, JSON.stringify({ ...s3, console: consoleGl.slice(0, 2) }));
-    // LC7 / LC8: the fully mapped model at dial 8 asked, both spot slots casting-shaped (the worst case), each fragment
+    // LC7: the fully mapped model among eight shadowed lamps, each fragment
     // shader's sampler declarations counted as three hands them to GL
     const MAPPED_RUN = `const g = globalThis, rig = g.rig, { scene, renderer } = await import('/lib/core.js'), A = await import('/lib/assets.js');
       const gl = renderer.backend.gl, units = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS), frag = [];
@@ -183,46 +176,21 @@ try {
       const T = await A.loadGLB(${JSON.stringify(MAPPED)}); T.position.set(-0.9, 0.5, 0.4); let maps = 0; T.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) if (o.material[k]) maps++; } }); scene.add(T);
       await g.raf(20); const errs = g.errs(); const after = await g.luma();
       const count = (src) => (src.match(/uniform\\s+(highp\\s+|mediump\\s+|lowp\\s+)?(sampler|isampler|usampler)\\w+\\s+\\w+(\\[(\\d+)\\])?/g) ?? []).reduce((n, d) => n + (+(/\\[(\\d+)\\]/.exec(d)?.[1] ?? 1)), 0);
-      const s = rig.rigDebug().shadows;
-      return { units, fit: s.lampShadowFit, castingSlots: s.castingSlots, castingSpots: s.castingSpots, sunMaps: rig.sunShadowMaps().length, maps, maxFragSamplers: Math.max(0, ...frag.map(count)), programs: frag.length, linkFails, errs, drawn: g.diff(before, after) };`;
-    let s7: any = null, s8: any = null;
-    await on("lc7", { "ew-lamp-shadows": "8", "ew-shadow-res": "4096" }, "&spotshadows=1", 15, async () => {
+      return { units, casting: rig.rigDebug().shadows.wantsShadows.filter((w) => w.casting).length, sunMaps: rig.sunShadowMaps().length, maps, maxFragSamplers: Math.max(0, ...frag.map(count)), programs: frag.length, linkFails, errs, drawn: g.diff(before, after) };`;
+    let s7: any = null;
+    await on("lc7", { "ew-settings": JSON.stringify({ v: 1, set: { "shadows.lampCount": 8, "shadows.spotResolution": 2048, "quality.fullDetail": true } }) }, "", 15, async () => {
       // LC4's other half first: this page booted at the size the first page's lamp was resized to live
       const b4 = await js(`${LUMA} const rig = g.rig; ${LATE} await g.when(() => g.cast().casting); const boot = await g.steady(), live = g.kept('live'); localStorage.removeItem('lc-live');
         rig.releaseLight('lab:late'); await g.when(() => !g.cast().holder); g.errs(); return { bootVsLive: live.length === boot.length ? g.diff(boot, live) : { n: -1 } };`);
-      check("LC4 a lamp's cube map resized live shows what a boot at that size shows (the lamp's shadow is in the frame; one page drawn twice agrees)",
+      check("LC4 the lamps' maps resized live shows what a boot at that size shows (the lamp's shadow is in the frame; one page drawn twice agrees)",
         a.seen.n > 50 && a.noise.n < a.seen.n / 10 && b4.bootVsLive.n >= 0 && b4.bootVsLive.n <= Math.max(5, 2 * a.noise.n) && a.errs.k === 0, JSON.stringify({ seen: a.seen, liveVsBase: a.liveVsBase, bootVsLive: b4.bootVsLive, noise: a.noise, errs: a.errs }));
       consoleLink.length = 0;
+      await js(`const g = globalThis, rig = g.rig; g.S.set('shadows.spotResolution', 512); for (let i = 0; i < 8; i++) rig.requestLight('lab:e' + i, { authored: true, intensity: 4, range: 5, shadows: true, pos: [i * 0.4 - 1.4, 2, 1], color: 0xffffff }); await g.when(() => g.cast().casting && g.cast().asks === 8, 400); g.errs(); return true;`);
       s7 = await js(MAPPED_RUN);
-      const want7 = s7.castingSlots + s7.castingSpots + s7.sunMaps + 2 + 1 + 5;   // lightrig.js samplersAt: the slots, the sun's maps + environment + reflectance table, the lamp grid, five maps
-      check("LC7 dial 8 asked, both spot slots casting-shaped, a fully mapped glTF model: the dial fits the context, the lit program's samplers are the rig's count, it draws, no GL error",
-        s7.maps >= 5 && s7.castingSpots === 2 && s7.castingSlots === s7.fit && s7.maxFragSamplers === want7 && s7.maxFragSamplers <= s7.units && s7.linkFails === 0 && s7.errs.k === 0 && s7.drawn.n > 50 && consoleLink.length === 0,
-        JSON.stringify({ ...s7, want7, console: consoleLink.slice(0, 2) }));
+      check("LC7 eight shadowed lamps, a fully mapped glTF model: its lit program holds the sun's map, the sky, the reflectance table, the lamps' table, the lamps' ONE shadow texture and its five maps; it draws, no GL error",
+        s7.maps >= 5 && s7.casting === 8 && s7.maxFragSamplers === s7.sunMaps + 4 + 5 && s7.maxFragSamplers <= s7.units && s7.linkFails === 0 && s7.errs.k === 0 && s7.drawn.n > 50 && consoleLink.length === 0, JSON.stringify({ ...s7, console: consoleLink.slice(0, 2) }));
     });
-    // a 16-unit context (WebGL 2's minimum, ANGLE on D3D11, WebGPU's default) as the rig sees one: ?texunits=16. It caps the
-    // dial at 2, so this page is LC5's and LC6's too: the late askers first, released between
-    await on("lc8", { "ew-lamp-shadows": "8" }, "&spotshadows=1&texunits=16", 15, async () => {
-      const s5 = await js(`const g = globalThis, rig = g.rig; rig.setShadowRes(1024); await g.raf(${AFTER}); const resized = g.errs();
-        for (let i = 0; i < 2; i++) rig.requestLight('lab:late' + i, { authored: true, intensity: 30, range: 6, shadows: true, pos: [0.8 - i * 0.5, 2.2, 1.2], color: 0xffffff });
-        await g.when(() => rig.rigDebug().shadows.slots.every((x) => x.drawing)); const errs = g.errs(); await g.raf(${AFTER}); const s = rig.rigDebug().shadows;
-        return { n: s.castingSlots, drawing: (s.slots ?? []).map((x) => x.drawing), resized, errs, errs2: g.errs() };`);
-      check("LC5 dial 2 (asked 8, held to 2 by 16 units): both unheld casting slots resized, then two late askers: both draw, and no GL error follows",
-        s5.n === 2 && s5.drawing.length === 2 && s5.drawing.every(Boolean) && s5.resized.k === 0 && s5.errs.k === 0 && s5.errs2.k === 0 && consoleGl.length === 0, JSON.stringify({ ...s5, console: consoleGl.slice(0, 2) }));
-      const s6 = await js(`const g = globalThis, rig = g.rig; for (let i = 0; i < 2; i++) rig.releaseLight('lab:late' + i); await g.when(() => rig.rigDebug().shadows.slots.every((x) => !x.holder)); g.errs();
-        rig.setShadowRes(2048); await g.raf(${AFTER}); const resized = g.errs();
-        rig.requestLight('lab:spot', { authored: true, intensity: 60, range: 8, shadows: true, pos: [0.8, 2.6, 1.2], q: [-0.5, 0, 0, 0.866], spot: { angle: 0.7, inner: 0.4 }, color: 0xffffff });
-        await g.when(() => rig.rigDebug().shadows.spotSlots.some((x) => x.holder === 'lab:spot' && x.drawing)); const errs = g.errs(); await g.raf(${AFTER}); const s = rig.rigDebug().shadows;
-        return { spots: (s.spotSlots ?? []).map((x) => ({ holder: x.holder, drawing: x.drawing })), resized, errs, errs2: g.errs() };`);
-      check("LC6 a casting-shaped spot slot resized while unheld, then a late casting spot: it casts, and no GL error follows",
-        s6.spots.some((x: any) => x.holder === 'lab:spot' && x.drawing) && s6.resized.k === 0 && s6.errs.k === 0 && s6.errs2.k === 0 && consoleGl.length === 0, JSON.stringify({ ...s6, console: consoleGl.slice(0, 2) }));
-      await js("const g = globalThis; g.rig.releaseLight('lab:spot'); await g.raf(10); g.errs(); return true;");
-      consoleLink.length = 0;
-      s8 = await js(MAPPED_RUN);
-      check("LC8 at 16 units (?texunits=16) dial 8 is capped at 2, and the same model's lit program holds 2 + 2 + (2 + the sun's maps + the lamp grid) + 5 samplers, within 16",
-        s8.fit === 2 && s8.castingSlots === 2 && s8.castingSpots === 2 && s8.maxFragSamplers === 2 + 2 + 2 + s8.sunMaps + 1 + 5 && s8.maxFragSamplers <= 16 && s8.linkFails === 0 && s8.errs.k === 0 && s8.drawn.n > 50,
-        JSON.stringify({ ...s8, console: consoleLink.slice(0, 2) }));
-    });
-    if (s7 && s8) console.log(`  LC7/LC8 measured: the context reports ${s7.units} texture units (fit ${s7.fit}); the mapped model's lit program: ${s7.maxFragSamplers} samplers at dial ${s7.castingSlots}, ${s8.maxFragSamplers} at dial ${s8.castingSlots}`);
+    if (s7) console.log(`  LC7 measured: the context reports ${s7.units} texture units; the mapped model's lit program reads ${s7.maxFragSamplers} with ${s7.casting} lamps casting`);
   }
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }
 console.log(`[late-caster-check] ${tally.passed} passed, ${tally.failed} failed${tally.note()}`);

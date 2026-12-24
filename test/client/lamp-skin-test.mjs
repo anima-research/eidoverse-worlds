@@ -86,7 +86,7 @@ rig.requestLight('lamp:test:0', { obj: mesh, offset: BULB.clone(), keep: true, i
 // sweep and the height. The nudge has its own section at the end; these checks
 // are about the BIND-POSE bug, so they measure from a clean zero.
 rig.setLampShadow({ forward: 0, up: 0, side: 0 });
-const lampPos = () => rig.rigDebug()._slots[0].position;
+const lampPos = () => new THREE.Vector3(...rig.rigDebug().shadows.places[0].pos);
 const at = (rx, ry, t) => { root.rotation.set(rx, ry, 0); root.updateMatrixWorld(true); rig.updateRig(t); return lampPos().clone(); };
 
 console.log('LAMP IN A SKINNED BODY — yaw');

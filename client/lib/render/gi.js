@@ -17,7 +17,6 @@ import { laneBusy } from './loadwork.js';
 import { pending, P } from './scheduler.js';
 import { ask, spent } from './framebudget.js';
 import { glowScale, setBakedLamps } from './lightrig.js';
-import { roomForGi } from './textureroom.js';
 import { roomTriangles, lampsIn, addLampsToProbe, probeAt, fromHalf, toHalf } from './gidirect.js';
 import { localGridNode, atlasOf, coefficientsOf } from './gigrid.js';
 import { warmTwin, warmMeshes } from './twin-warm.js';
@@ -63,10 +62,9 @@ export function bakeSteps(total, bounces) {
 
 /** Can three's grid work here? null, or why not. It is node-based (a WebGPURenderer, either backend); on WebGL 2 the
  *  cube captures and the SH batch are float render targets. */
-export function giSupport(r, room = roomForGi()) {
+export function giSupport(r) {
   if (r?.isWebGPURenderer !== true) return "three's LightProbeGrid bakes with a WebGPURenderer only";
   if (r.backend?.isWebGLBackend && !r.backend.extensions?.has?.('EXT_color_buffer_float')) return 'WebGL 2 without EXT_color_buffer_float: the bake renders into float targets';
-  if (!room) return 'no texture unit to spare while this many lamps cast shadows: reload the page, and they make room';   // one too many and a fully mapped model is not drawn at all
   return null;
 }
 
@@ -279,7 +277,7 @@ function roomCopy({ meshes, lights }, toLocal) {
 export async function bakeVolume(id, { write, upload }) {
   const no = (say) => ({ ok: false, say }), here = () => { const fold = foldOfView(state.st); return { fold, vol: giVolumesOf(fold).find((v) => v.id === id) }; };
   if (making) return no('a bake is already running');
-  const cant = failed ?? giSupport(renderer, true); if (cant) return no(`this browser can't bake: ${cant}`);   // a bake is drawn on its own: it needs no room in the world's materials
+  const cant = failed ?? giSupport(renderer); if (cant) return no(`this browser can't bake: ${cant}`);
   if (renderer.xr?.isPresenting) return no('not while you are in VR');
   if (laneBusy() || pending(P.FAR) > 0) return no('the room is still loading: try again when it has');
   const { fold, vol } = here(), counts = vol && probeCounts(vol); if (!counts) return no('this volume has no size to bake, or is switched off');

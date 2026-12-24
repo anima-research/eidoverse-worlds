@@ -27,7 +27,7 @@ plugin({
     stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
   },
 });
-const { THREE } = await import('../stubs/core-stub.mjs');
+const { THREE, scene, renderer, camera } = await import('../stubs/core-stub.mjs');
 const { Avatar } = await import('../../client/lib/avatar/avatar.js');
 const { requestLight, releaseOwner, updateRequest, rigDebug, updateRig }
   = await import('../../client/lib/render/lightrig.js');
@@ -141,7 +141,7 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
   let t = performance.now() + 10000;
   // a task boundary per pass, not a timed wait: the caster's depth warm settles between passes
   const nextTask = () => new Promise((go) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); go(); }; c.port2.postMessage(0); });
-  const passes = async (n = 8) => { for (let i = 0; i < n; i++) { t += 400; updateRig(t); await nextTask(); } };
+  const passes = async (n = 8) => { for (let i = 0; i < n; i++) { t += 400; updateRig(t); scene.onBeforeRender?.(renderer, scene, camera, null); await nextTask(); } };   // a frame: the rig, then the first view, where the lamps' maps are drawn
   const av = new Avatar('walker', plainVrm(), {});
   const mesh = (n) => { let f = null; av.vrm.scene.traverse((o) => { if (o.name === n) f = o; }); return f; };
   // the ground cue: the projected decal, or the flat sprite past the decal's cap (either one)
@@ -187,15 +187,14 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
     const { setDayness } = await import('../../client/lib/render/lightrig.js'); setDayness(0);   // night: the body's lamp is lit
     const lit = new Avatar('wearer10', glowingVrm(), {});
     requestLight('lamp:g10', { authored: true, intensity: 40, range: 8, shadows: true, pos: [0, 2.4, 0.5] }); await passes();
-    const slotOf = (key) => rigDebug().requests.find((r) => r.key === key)?.slot ?? -1;
-    const slot = (i) => { const row = rigDebug().shadows.slots.find((x) => x.slot === i); return row ? { userData: { shadowCasterMask: row.casterMask } } : null; };   // what castsInto reads of a light
+    const maskOf = (key) => rigDebug().shadows.places.find((x) => x.holder === key)?.casterMask ?? null;
     const own = lit._lamps[0]?.key;
     let body = null; lit.vrm.scene.traverse((o) => { if (o.isMesh && !body) body = o; });
-    const wsl = slot(slotOf('lamp:g10')), intoWorld = wsl ? castsInto(body, wsl) : null;
+    const world = maskOf('lamp:g10'), intoWorld = world !== null ? castsInto(body, world) : null;
     releaseOwner('lamp:g10'); requestLight('lamp:g10', { intensity: 0 }); releaseOwner('lamp:g10'); await passes();
-    const osl = slot(slotOf(own)), intoOwn = osl ? castsInto(body, osl) : null;
+    const mine = maskOf(own), intoOwn = mine !== null ? castsInto(body, mine) : null;
     lit.dispose(); setDayness(null); await passes();
-    check('G10 a lamp-wearer\'s body is left out of a world point lamp\'s shadow and kept in its own lamp\'s', intoWorld === false && intoOwn === true, { intoWorld, intoOwn, world: slotOf('lamp:g10'), own: slotOf(own) }); }
+    check('G10 a lamp-wearer\'s body is left out of a world point lamp\'s shadow and kept in its own lamp\'s', intoWorld === false && intoOwn === true, { intoWorld, intoOwn, world, mine }); }
   // G7 first person: your own body is hidden, so it takes no seat
   { await passes(); const before = casterCasting(av._casterId);
     av.root.visible = false; await passes(); const hidden = casterCasting(av._casterId);
@@ -204,7 +203,7 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
   av.dispose();
   check('…and a disposed body leaves the budget', !casterDebug().casterList.some((c) => c.id.startsWith('body:walker')));
   // G8 a body that wears a lamp counts as shadowed only while one of its lamps casts: with lamp shadows shed (the
-  // governor's last rung) or no casting slot left, it keeps its ground cue (cold read F4, 12-08)
+  // governor's last rung) or no place left for it, it keeps its ground cue (cold read F4, 12-08)
   { const { shedLampShadows } = await import('../../client/lib/render/lightrig.js');
     const lit = new Avatar('lampwearer', glowingVrm(), {}); await passes();
     const cueOf = async () => { lit.update(1 / 60, t); return lit.shadow.visible || lit.groundDecal.visible; };

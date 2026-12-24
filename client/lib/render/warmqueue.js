@@ -107,7 +107,7 @@ function warmTarget() {
     const depthTexture = new THREE.DepthTexture(4, 4);
     depthTexture.compareFunction = renderer.reversedDepthBuffer
       ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
-    scratchRT = new THREE.RenderTarget(4, 4);
+    scratchRT = new THREE.RenderTarget(4, 4, { format: THREE.RedFormat });   // as sunatlas.js and lampshadows.js make theirs
     scratchRT.texture.type = sun.shadow.mapType;
     scratchRT.depthTexture = depthTexture;
   }

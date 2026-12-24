@@ -13,14 +13,11 @@
 //       its disk scaled to 0.2 texel and its normal bias 21 cm, so far shadows stepped in 10 cm and jumped at 10 m)
 //   S   a still world stays still as the view strafes and turns (a bounding sphere per split, snapped to its texels)
 //   G   the atlas follows the sun's shadow switch at once
-//   F   a lamp's shadow fades in and out as it gains or loses a casting seat (R 12-09, "fade in and out rather than popping")
-//   B   the cascades leave the 16-sampler budget room for ultra's 4 shadowed lamps
 //   D   every light filters with ONE fixed kernel, no per-pixel noise (R 12-09: "popping around a lot with the avatar idling …
 //       a weird hashmark/frosted checker glass"): three r186's 5 Vogel taps rotated by screen-space IGN are made for TAA to
 //       average, and there is none here. Castaño's 5×5 (The Witness; Bevy's non-TAA default): 9 bilinear compare taps
 //   Z   shadows by the size of the light (render/softshadow.js) cost a world that has none nothing
-//   A   a lit face does not shadow itself under that kernel: the bias grows with the slope (R 12-09, banded steps on a
-//       lamp-lit wall where the point lamp's cube face meets it at a glance, which the 2-texel disk of the same night began)
+//   A   a lamp's faces: the six of a cube cover every direction with the filter's border to spare (lampshadows.js)
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 GlobalRegistrator.register({ url: 'http://localhost/' });
 HTMLCanvasElement.prototype.getContext = function () { const a = new Proxy(function () {}, { get: (_t, k) => (k === 'width' ? 100 : a), apply: () => a, set: () => true }); return new Proxy({}, { get: (_t, k) => (k === 'measureText' ? () => ({ width: 100 }) : a), set: () => true }); };
@@ -34,7 +31,7 @@ plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+(render\/)?loadwork\.js$/, () => ({ path: here('../stubs/loadwork-stub.mjs') }));
 } });
-localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { tier: 'ultra' } }));   // R's tier: sun atlas 4096, 4 shadowed lamps asked
+localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { tier: 'ultra' } }));   // R's tier: sun atlas 4096
 const { camera, sun, renderer } = await import('../stubs/core-stub.mjs');
 camera.fov = 50; camera.aspect = 16 / 9; camera.near = 0.15; camera.far = 20000; camera.updateProjectionMatrix();
 camera.position.set(0, 1.6, 3); camera.updateMatrixWorld(true);
@@ -48,10 +45,7 @@ let t = 1000; const tick = () => { t += 16; rig.updateRig(t); };
 tick();
 
 // K
-const d = rig.rigDebug();
-const point = d._slots[0], spot = d._spotSlots[0];
-const k = { sun: rig.kernelTexels(sun), point: rig.kernelTexels(point), spot: rig.kernelTexels(spot) };
-check('K1 every light type filters over a disk of 2 texels of its own map (Godot Soft Low), the point lamp too', k.sun === 2 && k.point === 2 && k.spot === 2, k);
+check('K1 the sun filters over a disk of 2 texels of its own map (Godot Soft Low)', rig.kernelTexels(sun) === 2, rig.kernelTexels(sun));
 
 // C
 const res = settings.get('shadows.sunResolution');
@@ -100,46 +94,9 @@ check('G1 the shadow switch off: the atlas neither casts nor redraws, at once (a
 rig.setShadows(true); tick();
 check('G2 ...and on again: it casts and redraws', maps.every((s) => s.intensity === 1 && s.autoUpdate === true), maps.map((s) => [s.intensity, s.autoUpdate]));
 
-// F: a lamp's shadow fades as it gains or loses a casting seat (Unreal's Max Distance Fade Range, Godot's distance_fade_shadow
-// fade a shadow rather than cut it): never 0 to 1 in a frame; its slot keeps the lamp until its shadow is gone
-const slotOf = (key) => rig.rigDebug()._slots.findIndex((pl) => pl.position.distanceTo(new THREE.Vector3(0.5, 1.2, 1)) < 1e-6);
-rig.requestLight('lamp:fade', { authored: true, intensity: 8, range: 10, shadows: true, pos: [0.5, 1.2, 1] });
-const seen = []; for (let i = 0; i < 30; i++) { tick(); const k = slotOf(); seen.push(k >= 0 ? rig.rigDebug()._slots[k].shadow.intensity : -1); }
-const steps = seen.filter((v) => v >= 0).map((v, i, a) => (i ? v - a[i - 1] : v));
-check('F1 a lamp that gains a seat fades its shadow in over FADE_MS: no frame steps it by more than one frame of the fade, and it arrives',
-  seen.at(-1) === 1 && Math.max(...steps) <= 16 / rig.FADE_MS + 1e-9 && seen.some((v) => v > 0 && v < 1), { seen: seen.map((v) => +v.toFixed(3)) });
-const k0 = slotOf();
-rig.updateRequest('lamp:fade', { shadows: false });
-const out = []; for (let i = 0; i < 30; i++) { tick(); const pl = rig.rigDebug()._slots[k0]; out.push({ v: pl.shadow.intensity, here: pl.position.distanceTo(new THREE.Vector3(0.5, 1.2, 1)) < 1e-6, i: pl.intensity }); }
-const live = out.filter((o) => o.v > 0);
-check('F2 ...and losing it, fades it out the same way while the slot keeps lighting that lamp (its shadow stays on the lamp that threw it)',
-  out.at(-1).v === 0 && live.length >= Math.floor(rig.FADE_MS / 16) - 1 && live.every((o) => o.here && o.i > 0), { v: out.map((o) => +o.v.toFixed(3)), here: out.map((o) => o.here) });
-rig.updateRequest('lamp:fade', { shadows: true }); for (let i = 0; i < 30; i++) tick();
-const k1 = slotOf();
-// eight important lamps arrive: the lamp loses its light slot too, and a lamp that casts nothing takes the slot
-for (let j = 0; j < 8; j++) rig.requestLight(`lamp:crowd:${j}`, { keep: true, intensity: 8, range: 10, pos: [-3 + j, 1, -2] });
-const gone = []; for (let i = 0; i < 40; i++) { tick(); const pl = rig.rigDebug()._slots[k1]; gone.push({ v: pl.shadow.intensity, here: pl.position.distanceTo(new THREE.Vector3(0.5, 1.2, 1)) < 1e-6 }); }
-check('F3 ...and crowded out of its light slot by lamps that cast nothing, the slot keeps that lamp until its shadow has faded: no other lamp ever wears the fading shadow',
-  k1 >= 0 && gone.at(-1).v === 0 && !gone.at(-1).here && gone.filter((o) => o.v > 0).every((o) => o.here) && gone.filter((o) => o.v > 0).length >= Math.floor(rig.FADE_MS / 16) - 1,
-  { k1, v: gone.map((o) => +o.v.toFixed(3)), here: gone.map((o) => o.here) });
-for (let j = 0; j < 8; j++) rig.releaseLight(`lamp:crowd:${j}`);
-rig.releaseLight('lamp:fade'); for (let i = 0; i < 30; i++) tick();
-// the lamp itself goes (released, its light gone in a frame): its shadow goes with it, never left fading on the lamp
-// that takes its slot (the 11-23 lantern that shadowed its own light, casting-slot-test)
-rig.requestLight('lamp:gone', { keep: true, intensity: 8, range: 10, shadows: true, pos: [0.5, 1.2, 1] });
-for (let j = 0; j < 8; j++) rig.requestLight(`lamp:wait:${j}`, { authored: true, intensity: 8, range: 10, pos: [-3 + j, 1, -6 - j] });
-for (let i = 0; i < 30; i++) tick();
-const kg = slotOf();
-rig.releaseLight('lamp:gone'); tick();
-const pg = rig.rigDebug()._slots[kg];
-check('F4 a lamp released while its shadow is up: the shadow goes with it the same frame, and the lamp that takes its slot casts nothing',
-  kg >= 0 && pg.shadow.intensity === 0 && !(pg.position.distanceTo(new THREE.Vector3(0.5, 1.2, 1)) < 1e-6), { kg, intensity: pg.shadow.intensity });
-for (let j = 0; j < 8; j++) rig.releaseLight(`lamp:wait:${j}`); for (let i = 0; i < 30; i++) tick();
-
 // D: the kernel run on the CPU (shadowfilter.js's own arithmetic, numbers for nodes) over a step edge, with the hardware's
 // bilinear compare: weights sum to one, a receiver sliding 1/16 texel at a time moves the result by small even steps (no pop),
 // the same place always gives the same value (no noise), and the atlas border holds every texel it reads
-const { sharpOf } = await import('../../client/lib/render/softshadow.js');
 const SF = await import('../../client/lib/render/shadowfilter.js').catch((e) => ({ err: String(e) }));
 const num = (v) => ({ v, add: (b) => num(v + (b.v ?? b)), sub: (b) => num(v - (b.v ?? b)), mul: (b) => num(v * (b.v ?? b)), div: (b) => num(v / (b.v ?? b)), floor: () => num(Math.floor(v)), x: undefined });
 const vec = (x, y) => ({ x: num(x), y: num(y) });
@@ -158,26 +115,35 @@ else {
   let reach = 0; for (let s = 0; s < 1; s += 1 / 64) for (const [, tx] of SF.taps5(vec(20 + s, 20), num)) { const c0 = Math.floor(tx.v - 0.5) + 0.5; reach = Math.max(reach, Math.abs(c0 - 20 - s), Math.abs(c0 + 1 - 20 - s)); }
   check('D3 the kernel reads no texel further than its footprint, and each cascade tile\'s border is that wide (no read across into the next cascade)',
     reach <= SF.FOOTPRINT_TEXELS && sn.viewports.every((v) => Math.abs(v.x % 1 - SF.FOOTPRINT_TEXELS / sn.tile()) < 1e-9), { reach, footprint: SF.FOOTPRINT_TEXELS, inset: sn.viewports[0].x % 1, want: SF.FOOTPRINT_TEXELS / sn.tile() });
-  check('D4 the sun\'s cascades, the spots and the point lamps all filter with it (no screen-space noise for a TAA this renderer does not have)',
-    sun.shadow.filterNode === SF.pcf5 && sharpOf.get(spot.shadow.filterNode) === SF.pcf5 && sharpOf.get(point.shadow.filterNode) === SF.pointPcf5,
-    { sun: sun.shadow.filterNode?.name ?? typeof sun.shadow.filterNode, spot: typeof spot.shadow.filterNode, point: typeof point.shadow.filterNode });
-  // A
-  check('A1 the lamps\' depth bias grows with the slope by the kernel\'s reach (spot: a bias node; point: the reach its filter applies)',
-    typeof spot.shadow.biasNode === 'object' && spot.shadow.biasNode !== null && point.shadow.kernelReach === SF.REACH_TEXELS, { spot: typeof spot.shadow.biasNode, point: point.shadow.kernelReach });
+  check('D4 the sun\'s cascades filter with it (no screen-space noise for a TAA this renderer does not have)', sun.shadow.filterNode === SF.pcf5);
 }
+
+// A: a point lamp's six faces as they are drawn (the cameras lampshadows.js renders with), against the shader's rule for which face a
+// ray falls on (its largest coordinate). Real three's math, no card
+{ const T3 = await import('three/webgpu'), { makeLampShadows, faceTexels, faceTan } = await import('../../client/lib/render/lampshadows.js'), { makePlaces } = await import('../../client/lib/render/shadowplaces.js');
+  const L = makeLampShadows(), faces = [], r = { xr: {}, getRenderTarget: () => null, setRenderTarget() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, getMRT: () => null, setMRT() {}, getRenderObjectFunction: () => null, setRenderObjectFunction() {}, _textures: { updateRenderTarget() {} },
+    render: (sc, cam) => { cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); faces.push({ m: cam.projectionMatrix.clone().multiply(cam.matrixWorldInverse), v: L.target.viewport.clone(), clear: r.autoClear }); } };
+  L.resize(r, 1024, { near: 1, far: 16 }); const places = makePlaces({ near: 1, far: 16 }), draw = (p, angle) => { faces.length = 0; p.want = { pos: new T3.Vector3(1, 2, 3), q: new T3.Quaternion(), angle, far: 9, bias: 0, normalBias: 0, mask: 1 }; L.draw(r, new T3.Scene(), new T3.PerspectiveCamera(), [p]); return faces.slice(); };
+  const six = draw(places[0], 0), n = faceTexels(1024, places[0], false), rows = []; let worst = Infinity, wrong = 0;
+  for (let i = 0; i < 4000; i++) { const a = i * 2.39996, y = 1 - 2 * (i + 0.5) / 4000, h = Math.sqrt(1 - y * y), l = [h * Math.cos(a), y, h * Math.sin(a)], m = l.map(Math.abs);
+    // the shader's rule (project() in lampshadows.js), in numbers
+    const ax = m[0] >= m[1] && m[0] >= m[2] ? 0 : m[1] >= m[2] ? 1 : 2, s = l[ax] < 0 ? -1 : 1, z = m[ax], [x, up] = ax === 0 ? [l[2] * s, l[1]] : ax === 1 ? [l[0] * s, l[2]] : [-l[0] * s, l[1]], f = ax * 2 + (s < 0 ? 1 : 0), tan = faceTan(0, n);
+    const at = [(x / (z * tan) * 0.5 + 0.5) * n, (-up / (z * tan) * 0.5 + 0.5) * n];
+    const c = new T3.Vector3(1 + l[0] * 3, 2 + l[1] * 3, 3 + l[2] * 3).applyMatrix4(six[f].m), drawn = [(c.x * 0.5 + 0.5) * n, (-c.y * 0.5 + 0.5) * n];
+    if (Math.hypot(at[0] - drawn[0], at[1] - drawn[1]) > 0.01) wrong++; worst = Math.min(worst, at[0], at[1], n - at[0], n - at[1]); }
+  check('A1 every direction from a point lamp is read where it was drawn, and never nearer the edge of its face than the filter reaches', six.length === 6 && wrong === 0 && worst >= SF.REACH_TEXELS && worst < 4, { wrong, worst });
+  const boxes = six.map((f) => f.v.toArray()), apart = boxes.every((a, i) => boxes.every((b, j) => i === j || a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1]));
+  const far = draw(places[6], 0.5);
+  check('A2 the six faces lie apart in the layer, and only the first clears it; a smaller square is wiped in place, never cleared with its layer', apart && six.map((f) => +f.clear).join('') === '100000' && far.length === 2 && far.every((f) => !f.clear && f.v.toArray().join() === '256,256,256,256'), { boxes, far: far.map((f) => [f.v.toArray(), f.clear]) }); }
 
 // Z: a light's size (render/softshadow.js). The promise: a world without one keeps the programs and the look it had
 const LF = await import('../../client/lib/render/lightfeatures.js');
-const held = () => [...LF.lightFeatures].sort().join(), lampAt = (size, shadows) => { rig.requestLight('lamp:big', { keep: true, intensity: 8, range: 10, pos: [0.5, 1.2, 1], size, shadows }); for (let i = 0; i < 3; i++) tick(); return { held: held(), sizes: rig.rigDebug()._slots.map((l) => l.shadow?.softSize ?? 0).filter(Boolean) }; };
+const held = () => [...LF.lightFeatures].sort().join(), lampAt = (size, shadows) => { rig.requestLight('lamp:big', { keep: true, intensity: 8, range: 10, pos: [0.5, 1.2, 1], size, shadows }); for (let i = 0; i < 3; i++) tick(); return { held: held() }; };
 renderer.backend.isWebGLBackend = false;
 const none = held(), dark = lampAt(0.3, false), plain = lampAt(0, true), big = lampAt(0.3, true);
 settings.set('shadows.soft', false); const off = held(); renderer.backend.isWebGLBackend = true; settings.set('shadows.soft', null); const gl = held();
 rig.releaseLight('lamp:big'); for (let i = 0; i < 3; i++) tick();
-check('Z1 only a lamp that has a size and casts puts the soft filter in the lit programs; its slot draws that size; the viewer\'s setting takes it out again; on WebGL 2 never',
-  gl === '' && none === '' && dark.held === '' && plain.held === '' && big.held === 'soft-point' && big.sizes.join() === '0.3' && !dark.sizes.length && off === '', { gl, none, dark, plain, big, off });
-
-// B
-check('B1 at 16 sampler units the cascades leave room for 2 shadowed lamps beside 2 spots', rig.lampShadowFit() === 2 && rig.rigDebug().shadows.castingSlots === 2,
-  { fit: rig.lampShadowFit(), units: rig.rigDebug().shadows.textureUnits });
+check('Z1 only a lamp that has a size and casts puts the soft filter in the lit programs; the viewer\'s setting takes it out again; on WebGL 2 never',
+  gl === '' && none === '' && dark.held === '' && plain.held === '' && big.held === 'soft-lamp' && off === '', { gl, none, dark, plain, big, off });
 
 S.done();

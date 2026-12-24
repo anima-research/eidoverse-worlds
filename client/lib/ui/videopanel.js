@@ -5,8 +5,6 @@ import { settings, SETTINGS } from '../settings.js';
 import { backendName, WEBGPU_XR, WEBGPU_POSSIBLE, headsetSeenRecently } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { lodNegotiable } from '../assets.js';
-import { lampShadowFit } from '../render/lightrig.js';
-import { awaitsReload } from '../render/textureroom.js';
 import { registerXRPanel } from '../xr/xrpanels.js';
 import { allowUntrusted, setAllowUntrusted, UNTRUSTED_WORDS } from '../mediaprefs.js';
 import { initConsentPanel } from './consentpanel.js';
@@ -41,13 +39,11 @@ const SHOW = {
   'shadows.casters': (v) => `${v} nearest`,
   'shadows.spotResolution': (v) => SPOT_LABELS[v] ?? String(v),
   'textures.anisotropy': (v) => `${v}×`,
-  'shadows.lampCount': (v) => (v > lampShadowFit() ? `${v} (this GPU fits ${lampShadowFit()})` : `${v}`),
   'models.detail': (v) => ({ eco: 'Eco (reduce sooner)', balanced: 'Balanced', full: 'Full detail' })[v],
   'render.screenSpaceAA': (v) => ({ off: 'Off', smaa: 'SMAA', taa: 'TAA' })[v],
 };
 const RELOAD_PARAM = { 'render.backend': '?webgl=1 or ?webgpu=1', 'render.msaa': '?msaa=' };
 const reloadTitle = (id) => (RELOAD_PARAM[id] ? `Applies on page reload (${RELOAD_PARAM[id]} in the URL overrides it).` : 'Reload the page to apply this setting.');
-const ROOM = ['post.enabled', 'post.ao', 'gi.enabled'];   // what textureroom.js awaitsReload goes by
 const NOTE = {
   'models.detail': () => (lodNegotiable('eidoverse/assets/models/any.glb') ? '' : 'reduced tiers can’t be asked here yet, so everything stays full detail'),
 };
@@ -140,7 +136,7 @@ function settingRow(id, r, reset) {
     : id === 'render.msaa' && CONFIG.params.has('msaa') ? `${r.hint} This page’s ?msaa= overrides it until you drop it from the address.` : id === 'tier' && CONFIG.params.has('tier') ? `${r.hint} This page’s ?tier= is used until you choose here.` : r.hint ?? '';
   // an address override wins on every reload, so ?msaa= leaves nothing for a reload to apply
   const pending = () => (r.reload ? settings.pendingReload(id) && !(id === 'render.msaa' && CONFIG.params.has('msaa'))
-    : id === 'tier' ? Object.keys(SETTINGS).some((k) => SETTINGS[k].reload && settings.source(k) === 'tier' && settings.pendingReload(k)) : awaitsReload(id));
+    : id === 'tier' ? Object.keys(SETTINGS).some((k) => SETTINGS[k].reload && settings.source(k) === 'tier' && settings.pendingReload(k)) : false);
   const after = (v) => {
     const note = NOTE[id]?.();
     flashHint(`${r.label}: ${said(id, v)}${pending() ? ' (on reload)' : ''}${note ? ` — ${note}` : ''}`);   // #449's hint: a reload row says when it applies
@@ -165,7 +161,6 @@ function settingRow(id, r, reset) {
     eq: (v) => v === null || (r.type === 'bool' && v === settings.onTier(id, settings.tier())), set: (v) => settings.set(id, v), repaint: paint });
   const chip = () => syncReload(row, pending(), reloadTitle(id));
   settings.subscribe(id, () => { paint(); chip(); reset.sync(); });
-  if (ROOM.includes(id)) for (const other of ROOM) if (other !== id) settings.subscribe(other, chip);   // they share the spare texture unit
   if (id === 'tier') for (const k of Object.keys(SETTINGS)) if (SETTINGS[k].reload) settings.subscribe(k, chip);   // the rows it moves may be out of sight
   chip();
   return row;

@@ -7,7 +7,7 @@ import { loadGLB, retainGLB, releaseGLB, evictIdleProtos, lodRecipeReady, gpuPre
 import { chooseTier } from '../render/lod_policy.js';
 import { settings } from '../settings.js';
 import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider } from '../colliders.js';
-import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight, declareSpotCaster } from '../render/lightrig.js';
+import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight } from '../render/lightrig.js';
 import { makeLightGizmo, shapeLightGizmo, dropLightGizmo } from '../render/lightgizmo.js';
 import { lightOf, colliderOf, isMeshBag } from '../../../shared/components.js';
 import { entities, bagOf, drawnBagOf, childrenOf, avatarMounts, findPart, isEditHeld } from '../world.js';
@@ -454,7 +454,6 @@ const resyncParkedUnder = (id) => { for (const lid of compLights.keys()) if (!en
 function syncCompLight(id) {
   const ent = state.st.entities[id];
   const L = ent ? lightOf(ent) : null;
-  if (L?.kind === 'spot' && L.shadows === true) declareSpotCaster(`complight:${id}`);
   if (!L || offIn(state.st.entities, id)) { dropCompLight(id); return; }
   const host = entities.get(id) ?? null;
   let cl = compLights.get(id);

@@ -154,7 +154,7 @@ export class Avatar {
     // no real shadow (R 12-07: retire the circle; Godot and EEVEE ground characters with the same shadow maps).
     this._casterId = null;
     if (this._lamps.length) {
-      // on the body layer like every body, so world point lamps leave it out; its own lamp's slot takes every layer (lightrig tuneSlot)
+      // on the body layer like every body, so world point lamps leave it out; its own lamp's map takes every layer (lightrig aimPlaces)
       try { setBodyShadows(vrm.scene, true); vrm.scene.traverse((o) => { if (o.isMesh) o.userData.renderLayers = RENDER_LAYER_BODY; }); }
       catch { }
     } else {

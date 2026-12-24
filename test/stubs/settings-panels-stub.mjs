@@ -80,4 +80,3 @@ export const flipXr = rec('flipXr');
 // base.js's 'avatar-worn' normaliser — profile.js → bodies.js reads it through this stub (VR PR)
 export { wornNameOf } from '../../client/lib/base.js';
 // lightrig.js: the shadowed-lamps row marks a count this GPU cannot bind (a 16-unit context: dial 8 does not fit)
-export const lampShadowFit = () => 4;

@@ -433,7 +433,7 @@ export function inspectSchema(ent, id, live = {}) {
     const over = !sunKind && typeof live.giOver === 'function' ? live.giOver() : null;
     if (over) { const said = bakeSaid(over), [short, why] = said[0].split(': '); fields.push({ t: 'info', k: 'status', label: 'baked light', value: short, hint: `${why ? `Because ${why}. ` : ''}${said[1] ?? ''}` },
       { t: 'btn', k: 'store', label: 'Bake', client: true, disabled: over.is === 'baking', hint: 'Bakes the GI volume this light is in, as the room is now, and stores it for everyone. A volume takes in every lamp whose light reaches into its box' }); }
-    if (live.casting === false) fields.push({ t: 'info', label: '', value: 'glow-only right now (slot pool spent) — it may still cast for others' });
+    if (live.casting === false) fields.push({ t: 'info', label: '', value: 'not lit on your screen right now: it casts shadows, and lamps nearer you have all the places for one. Come closer, or raise Shadowed lamps in Video' });
     groups.push({ group: 'light', label: 'light', types: ['light'], fields });
   }
 

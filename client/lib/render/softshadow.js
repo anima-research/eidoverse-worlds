@@ -15,15 +15,14 @@
 // there and needs no bias that grows with the disk.
 //
 // WebGPU only, as Godot leaves this out of its Compatibility renderer: the search reads the shadow map's depths beside its
-// compares, which on WebGL 2 takes a second texture unit a lamp, and there are 16. A point lamp's cube cannot be read that way
-// on WebGPU either (WGSL has no textureLoad for a cube), so its search finds each depth by halving with compares.
-import { Fn, If, Loop, abs, cubeTexture, float, int, ivec2, max, normalWorld, reference, renderGroup, select, shadowPositionWorld, sqrt, texture, textureLoad, uniform, vec2, vec3, vec4 } from 'three/tsl';
+// compares, and WebGL 2 reads one texture as one or the other.
+import { Fn, If, Loop, abs, float, ivec2, normalWorld, reference, renderGroup, select, sqrt, texture, textureLoad, uniform, vec2, vec3 } from 'three/tsl';
 import { renderer } from '../core.js';
 import { settings } from '../settings.js';
 import { wantLightFeature, holds } from './lightfeatures.js';
 import { REACH_TEXELS } from './shadowfilter.js';
 
-export const TAPS = 64, SEARCH = 32, CUBE_SEARCH = 16, SUN_SEARCH = 20, HALVINGS = 5;
+export const TAPS = 64, SEARCH = 32, SUN_SEARCH = 20;
 /** The search looks as far as a blocker a quarter of the way from the lamp would throw: (1/b − 1/r) r = 3. */
 export const NEAREST = 3;
 const WIDEST = 0.5;              // and never past this, in tangent units: 27° round the receiver as the lamp sees it
@@ -35,19 +34,14 @@ export const penumbra = (size, blocker, receiver) => (blocker >= receiver ? 0 : 
 
 // ---- who is soft ----
 const asked = new Set();
-const sync = () => { for (const k of ['point', 'spot', 'sun']) wantLightFeature(`soft-${k}`, asked.has(k) && settings.get('shadows.soft') && renderer.backend?.isWebGLBackend !== true); };
+const sync = () => { for (const k of ['lamp', 'sun']) wantLightFeature(`soft-${k}`, asked.has(k) && settings.get('shadows.soft') && renderer.backend?.isWebGLBackend !== true); };
 settings.subscribe('shadows.soft', sync);
-/** A light with a size is casting: 'point', 'spot' or 'sun'. The first of a kind puts the soft filter in every lit program. */
+/** A light with a size is casting: 'lamp' or 'sun'. The first of a kind puts the soft filter in every lit program. */
 export function askSoft(kind) { if (!asked.has(kind)) { asked.add(kind); sync(); } }
-/** The size a casting lamp's slot draws with this frame: its holder's (a body's own lamp has none). */
-export const softenSlot = (light, r) => { light.shadow.softSize = r && r.shadows && r.size > 0 ? r.size : 0; };
 /** The sun's angular size, radians (render/worldlook.js). */
 export function softenSun(light, angle) { light.shadow.softSize = angle > 0 ? Math.tan(angle / 2) : 0; if (angle > 0) askSoft('sun'); }
 
 const softly = (builder, kind) => builder.renderer.backend?.isWebGPUBackend === true && builder.renderer.reversedDepthBuffer !== true && holds(builder, `soft-${kind}`);
-/** The filter a soft one is with no size (three's Fn is a proxy that keeps no property of ours). */
-export const sharpOf = new WeakMap();
-const wraps = (sharp, f) => { sharpOf.set(f, sharp); return f; };
 const ref = (k, t, o) => reference(k, t, o).setGroup(renderGroup);
 
 /** body(offset in the unit disk) at each of n points of a Vogel spiral, spread evenly; `dense`: crowded toward the middle, where the
@@ -57,86 +51,45 @@ const disk = (n, body, dense = false) => {
   Loop(n, ({ i }) => { const r = float(i).add(0.5).div(n); body(d.mul(dense ? r : sqrt(r))); d.assign(vec2(d.x.mul(C).sub(d.y.mul(S)), d.x.mul(S).add(d.y.mul(C)))); });
 };
 /** `sharp` for a light with no size, `soft` for one with */
-const either = (shadow, sharp, soft) => { const out = float(1).toVar(), size = ref('softSize', 'float', shadow); If(size.greaterThan(0), () => { out.assign(soft(size)); }).Else(() => { out.assign(sharp()); }); return out; };
+const either = (size, sharp, soft) => { const out = float(1).toVar(); If(size.greaterThan(0), () => { out.assign(soft(size)); }).Else(() => { out.assign(sharp()); }); return out; };
 
-/** A perspective map's compare depth for a view depth, and 1 / view depth for a stored one. */
-const depths = (cam) => { const near = ref('near', 'float', cam), far = ref('far', 'float', cam), a = float(1).div(near), b = float(1).div(far);
-  return { toMap: (z) => a.sub(float(1).div(z)).div(a.sub(b)), inverse: (d) => a.sub(d.mul(a.sub(b))) }; };
 /** The receiver's plane: how much further along a tap's ray than the receiver itself the surface is (k0, k: the two rays on the
  *  normal). A ray that never meets it counts as four times as far. */
 const along = (k0, k) => { const c = k0.min(-0.02); return c.div(k.min(c.mul(0.25))); };
 
-/** A spot's map. `sharp`: the filter it has with no size. */
-export const softSpot = (sharp) => wraps(sharp, Fn(({ depthTexture, shadowCoord, shadow, depthLayer }, builder) => {
-  const plain = () => sharp({ depthTexture, shadowCoord, shadow, depthLayer }), cam = shadow.camera;
-  if (!softly(builder, 'spot')) return plain();
-  return either(shadow, plain, (size) => {
-    const view = ref('matrixWorldInverse', 'mat4', cam), n = ref('mapSize', 'vec2', shadow).x, half = ref('fov', 'float', cam).mul(Math.PI / 360).tan();
-    const D = depths(cam), texel = half.mul(2).div(n);
-    const v = view.mul(vec4(shadowPositionWorld.add(normalWorld.mul(ref('normalBias', 'float', shadow))), 1)).xyz.toVar(), N = view.mul(vec4(normalWorld, 0)).xyz.toVar();
-    const zr = v.z.negate().max(1e-3).toVar(), ray = v.div(zr).toVar(), k0 = ray.dot(N).toVar(), uv0 = shadowCoord.xy;
+/** A lamp's shadow by its size, or null where the program holds no soft shadows. `ray`: lamp to receiver, in the world's axes;
+ *  `texel`: one of its map's, in tangent units; `project(ray)` where a ray lands in its map ({z: its depth, …}), `compare(there, z)` and
+ *  `inverse(there)`, 1 / the depth stored there (lampshadows.js, for a spot and a point lamp alike). `sharp`: the filter with no size. */
+export function softLamp(builder, { ray, size, texel, project, compare, inverse }, sharp) {
+  if (!softly(builder, 'lamp')) return null;
+  return either(size, sharp, () => {
+    const zr = ray.length().toVar(), dir = ray.div(zr).toVar(), k0 = dir.dot(normalWorld).toVar();
+    const T = select(abs(dir.y).lessThan(0.9), vec3(0, 1, 0), vec3(1, 0, 0)).cross(dir).normalize().toVar(), B = dir.cross(T).toVar();
     // one texel of slack on the plane: a compare reads the four texels round its tap
-    const slack = float(1).sub(texel.mul(N.xy.length().div(k0.negate().max(0.1)).add(1)).min(0.2)).toVar();
-    const at = (o) => ({ uv: uv0.add(vec2(o.x, o.y.negate()).div(half.mul(2))).clamp(0, 1), z: zr.mul(along(k0, k0.add(o.dot(N.xy)))).mul(slack) });
+    const slack = float(1).sub(texel.mul(sqrt(k0.mul(k0).oneMinus().max(0)).div(k0.negate().max(0.1)).add(1)).min(0.2)).toVar();
+    // the point where a tap's ray meets the surface
+    const at = (o) => { const w = dir.add(T.mul(o.x)).add(B.mul(o.y)).toVar(); return project(w.mul(zr.mul(along(k0, w.dot(normalWorld))).mul(slack))); };
     const widest = size.mul(NEAREST).div(zr).min(WIDEST).max(texel.mul(REACH_TEXELS)).toVar();
     // the disk's middle, compared before anything is read: three gives a depth texture the sampler its first use asks for
-    const mid = texture(depthTexture, uv0).compare(D.toMap(zr.mul(slack))).toVar();
-    const sum = float(0).toVar(), found = float(0).toVar();
-    disk(SEARCH, (o) => {
-      const t = at(o.mul(widest)), inv = D.inverse(textureLoad(depthTexture, ivec2(t.uv.mul(n)).min(int(n).sub(1)))).toVar(), own = float(1).div(t.z).toVar();
-      If(inv.greaterThan(own), () => { sum.addAssign(inv.sub(own)); found.addAssign(1); });
-    }, true);
+    const c = at(vec2(0, 0)), mid = compare(c, c.z).toVar(), sum = float(0).toVar(), found = float(0).toVar();
+    disk(SEARCH, (o) => { const t = at(o.mul(widest)), u = t.z.mul(inverse(t)).sub(1).toVar(); If(u.greaterThan(0), () => { sum.addAssign(u); found.addAssign(1); }); }, true);   // u: receiver / blocker − 1
     const lit = float(1).toVar();
     If(found.greaterThanEqual(SEARCH), () => { lit.assign(0); })   // blocked wherever it looked: full shadow
     .ElseIf(found.greaterThan(0).or(mid.lessThan(1)), () => {   // a blocker thinner than the search's steps is still seen under the middle
-      const r = size.mul(sum.div(found.max(1))).clamp(texel.mul(REACH_TEXELS), widest).toVar(), s = mid.toVar();
-      disk(TAPS, (o) => { const t = at(o.mul(r)); s.addAssign(texture(depthTexture, t.uv).compare(D.toMap(t.z))); });
-      lit.assign(s.div(TAPS + 1));
-    });
-    return lit;
-  });
-}));
-
-/** A point lamp's cube (pointshadow.js passes `ray`, lamp to receiver, in the world's axes). */
-export const softPoint = (sharp) => wraps(sharp, Fn(({ depthTexture, bd3D, dp, shadow, ray }, builder) => {
-  const plain = () => sharp({ depthTexture, bd3D, dp, shadow });
-  if (!softly(builder, 'point')) return plain();
-  return either(shadow, plain, (size) => {
-    const D = depths(shadow.camera), n = ref('mapSize', 'vec2', shadow).x, texel = float(2).div(n);
-    const zr = ray.length().toVar(), dir = ray.div(zr).toVar(), k0 = dir.dot(normalWorld).toVar();
-    const T = select(abs(dir.y).lessThan(0.9), vec3(0, 1, 0), vec3(1, 0, 0)).cross(dir).normalize().toVar(), B = dir.cross(T).toVar();
-    const slack = float(1).sub(texel.mul(sqrt(k0.mul(k0).oneMinus().max(0)).div(k0.negate().max(0.1)).add(1)).min(0.2)).toVar();
-    // the point where a tap's ray meets the surface: its largest coordinate is the depth its cube face stores
-    const at = (o) => { const w = dir.add(T.mul(o.x)).add(B.mul(o.y)).toVar(), p = w.mul(zr.mul(along(k0, w.dot(normalWorld))).mul(slack)), a = abs(p); return { w, z: max(a.x, max(a.y, a.z)).toVar() }; };
-    const read = (w, z) => cubeTexture(depthTexture, w).compare(D.toMap(z));
-    const widest = size.mul(NEAREST).div(zr).min(WIDEST).max(texel.mul(REACH_TEXELS)).toVar();
-    const mid = read(dir, at(vec2(0, 0)).z).toVar(), sum = float(0).toVar(), found = float(0).toVar();
-    disk(CUBE_SEARCH, (o) => {
-      const t = at(o.mul(widest));
-      If(read(t.w, t.z).lessThan(0.5), () => {
-        // the blocker is at depth z / (1 + u), u = NEAREST q²: halve q, finer near the receiver where a step shows
-        const lo = float(0).toVar(), hi = float(1).toVar();
-        Loop(HALVINGS, () => { const q = lo.add(hi).mul(0.5).toVar(); If(read(t.w, t.z.div(q.mul(q).mul(NEAREST).add(1))).lessThan(0.5), () => { lo.assign(q); }).Else(() => { hi.assign(q); }); });
-        const q = lo.add(hi).mul(0.5); sum.addAssign(q.mul(q).mul(NEAREST)); found.addAssign(1);
-      });
-    }, true);
-    const lit = float(1).toVar();
-    If(found.greaterThanEqual(CUBE_SEARCH), () => { lit.assign(0); })   // blocked wherever it looked: full shadow
-    .ElseIf(found.greaterThan(0).or(mid.lessThan(1)), () => {   // a blocker thinner than the search's steps is still seen under the middle
       const r = size.mul(sum.div(found.max(1))).div(zr).clamp(texel.mul(REACH_TEXELS), widest).toVar(), s = mid.toVar();
-      disk(TAPS, (o) => { const t = at(o.mul(r)); s.addAssign(read(t.w, t.z)); });
+      disk(TAPS, (o) => { const t = at(o.mul(r)); s.addAssign(compare(t, t.z)); });
       lit.assign(s.div(TAPS + 1));
     });
     return lit;
   });
-}));
+}
 
 /** One cascade of the sun's atlas (sunatlas.js): `node` the cascades, `i` which. */
 export const softSun = (node, i, sharp) => Fn(({ depthTexture, shadowCoord, shadow, depthLayer }, builder) => {
   const plain = () => sharp({ depthTexture, shadowCoord, shadow, depthLayer });
   if (!softly(builder, 'sun')) return plain();
   const sh = node.shadow, U = (t, f) => uniform(t).setGroup(renderGroup).onRenderUpdate(f);
-  return either(sh, plain, (size) => {
+  return either(ref('softSize', 'float', sh), plain, (size) => {
     // the tile in the atlas's uv (x0, y0, x1, y1, y down); the cascade's width and depth span, m; the light's axes
     const box = U('vec4', () => node.softBox[i]), span = U('vec2', () => node.softSpan[i]);
     const X = U('vec3', () => node.axes[0]), Y = U('vec3', () => node.axes[1]), Z = U('vec3', () => node.axes[2]);
