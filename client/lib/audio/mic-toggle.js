@@ -22,7 +22,7 @@ const INK = {
 
 const MIC_SVG = (on, hot, muted = false, synth = !on) => {
   const c = hot ? INK.hot : on ? INK.on : INK.off;
-  const slash = !on || muted;
+  const crossed = on && muted;   // a shape of its own, not only a colour: off has the slash
   const waves = hot && synth;
   return `
 <svg viewBox="0 0 32 32" width="26" height="26" style="${hot ? `filter:drop-shadow(0 0 5px ${INK.hot})` : ''}">
@@ -31,7 +31,8 @@ const MIC_SVG = (on, hot, muted = false, synth = !on) => {
     <path d="M8 15 a8 8 0 0 0 16 0"/>
     <line x1="16" y1="23" x2="16" y2="27"/>
     <line x1="11" y1="27" x2="21" y2="27"/>
-    ${slash ? `<line x1="7" y1="4" x2="25" y2="28" stroke="${on && muted ? INK.on : INK.slash}"/>` : ''}
+    ${on ? '' : `<line x1="7" y1="4" x2="25" y2="28" stroke="${INK.slash}"/>`}
+    ${crossed ? '<path data-muted="1" d="M24 5 l6 6 M30 5 l-6 6"/>' : ''}
     ${waves ? '<path data-synth="1" d="M25.5 8 a5 5 0 0 1 0 7 M28.5 5.5 a8 8 0 0 1 0 12" stroke-width="1.6"/>' : ''}
   </g>
 </svg>`;
@@ -202,7 +203,7 @@ export const micIndicator = () => {
 /** The two halves of that read, for the mic tests. */
 export const micIndicatorState = () => micIndicator().state;
 export const micIndicatorSvg = (size = 64) => micIndicator().svg(size);
-/** The menus' mic icon (the ∃ menu, the VR ring): the HUD glyph's own state, gold and slash included, at their size. */
+/** The menus' mic icon (the ∃ menu, the VR ring): the HUD glyph's own state, gold, slash and muted cross included, at their size. */
 export const micGlyph = (size = 16) => { const { on, hot, muted, synth } = glyphArgs();
   return MIC_SVG(on, hot, !!muted, synth).replace('width="26" height="26"', `width="${size}" height="${size}"`); };
 /** The glyphs for a given state, in the inks they would paint now (harness: client-check MIC reads them in and out of build mode). */
