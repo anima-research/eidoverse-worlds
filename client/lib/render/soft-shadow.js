@@ -84,6 +84,8 @@ export function softLamp(builder, { ray, size, texel, project, compare, inverse 
   });
 }
 
+/** Does the program being built hold the sun's soft filter? */
+export const softSunIn = (builder) => softly(builder, 'sun');
 /** One cascade of the sun's atlas (sun-atlas.js): `node` the cascades, `i` which. */
 export const softSun = (node, i, sharp) => Fn(({ depthTexture, shadowCoord, shadow, depthLayer }, builder) => {
   const plain = () => sharp({ depthTexture, shadowCoord, shadow, depthLayer });
