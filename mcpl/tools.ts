@@ -484,6 +484,7 @@ async function screenshotOnce(ag: ToolAgent, view: string, at: string | undefine
       ...(sizeNote ? [{ type: "text", text: sizeNote }] : []),
       ...(note ? [{ type: "text", text: note }] : []),
       ...(drawn ? [{ type: "text", text: drawn }] : []),
+      ...(at || posed ? [] : [{ type: "text", text: "You aren't in this one; view 'selfie' shows you." }]),
     ] } };
   } catch (e) {
     if ((e as Error)?.name === "TimeoutError") return { kind: "no-answer", waitedMs: Date.now() - t0 };
