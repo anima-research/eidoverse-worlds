@@ -205,6 +205,11 @@ function fitsDefaults() {
   return innerWidth - 16 >= Math.max(widest, sideBySide, centredRow) && innerHeight - 16 >= tallest + bar;
 }
 
+// Chat opens by itself, even where the other panels don't fit, except on a touch screen: there it covers the walking stick
+// and jump. In the lite client chat is the whole page, so it is always up, and what 3D saved doesn't apply.
+const isLite = () => globalThis.__ewLite === true;
+const startsHidden = (id) => (id === 'chat' ? !isLite() && !!globalThis.matchMedia?.('(pointer: coarse)').matches : !fitsDefaults());
+
 /**
  * @param id       stable key for the saved layout
  * @param opts     { title, x, y, w, h, minW, minH, resizable, closable, hidden, onResize, className }
@@ -249,7 +254,7 @@ export function makeFrame(id, opts = {}) {
     y: saved?.y ?? resolveAnchor(opts.y, h, innerHeight),
     w: saved?.w ?? w,
     h: saved?.h ?? h,
-    hidden: /\bedit\b/.test(className) ? true : saved?.hidden ?? (hidden || (id !== 'chat' && !fitsDefaults())),
+    hidden: /\bedit\b/.test(className) ? true : id === 'chat' && isLite() ? false : saved?.hidden ?? (hidden || startsHidden(id)),
     autoHidden: saved?.autoHidden ?? false,
     underDock: saved?.underDock ?? false,
     placed: saved?.placed === true,
@@ -335,7 +340,7 @@ export function makeFrame(id, opts = {}) {
         x: resolveAnchor(opts.x, w, innerWidth),
         y: resolveAnchor(opts.y, h, innerHeight),
         w, h,
-        hidden: hidden || (id !== 'chat' && !fitsDefaults()),
+        hidden: hidden || startsHidden(id),
       });
       commitRest();
       fitted = true; fit();
@@ -368,6 +373,7 @@ export function makeFrame(id, opts = {}) {
     if (edge && r.left < edge) root.style.left = `${Math.round(Math.min(edge + 8, Math.max(8, innerWidth - r.width - 8)))}px`;
   }
   function save() {
+    if (id === 'chat' && isLite()) return;
     localStorage.setItem(LS(id), JSON.stringify({ ...state, x: rest.x, y: rest.y, w: rest.w, h: rest.h, vw: rest.vw, vh: rest.vh }));
   }
   let vrSize = null;
