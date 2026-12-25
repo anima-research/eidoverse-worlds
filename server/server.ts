@@ -7,6 +7,7 @@ import { checkHello, missingFeatures, versionLine } from "../shared/protocol/hel
 import { featureDecision, KNOWN_FEATURES } from "../shared/protocol/features.js";
 const RENAME_COOLDOWN_MS = envNumber("RENAME_COOLDOWN_DAYS", 7) * 86400000;
 import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, PRESENCE_STALL_MS, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, INFERENCE_ALLOW_SOFTWARE_STREAM, UPLOAD_CAP } from "./config.ts";
+import { isExtrasLayout } from "./extras-layout.ts";
 import { inferenceBudget } from "./inference-budget.ts";
 import { type IdentitySession, agentTokens, accountOf, worldCaller } from "./auth.ts";
 import { addrSanctionsFor, saveAddrSanctions, notPersisted } from "./moderation.ts";
@@ -1008,6 +1009,6 @@ if (!JOIN_TOKEN) console.log("  ⚠ NO JOIN_TOKEN — the server is OPEN. Fine o
 if (!existsSync(join(ROOT, "client", "node_modules", "three"))) {
   console.log("  ⚠ client/node_modules is MISSING — browsers will hang at the splash. Run: cd client && bun install");
 }
-if (!existsSync(join(LIBRARY_DIR, "eidoverse"))) {
-  console.log(`  ⚠ no eidoverse-video library at ${LIBRARY_DIR} — avatars/sky/vegetation will be absent. Set EIDOVERSE_DIR.`);
+if (!isExtrasLayout(LIBRARY_DIR) && !existsSync(join(LIBRARY_DIR, "eidoverse"))) {
+  console.log(`  ⚠ no eidoverse-extras / eidoverse-video library at ${LIBRARY_DIR} — avatars/sky/vegetation will be absent. Set EIDOVERSE_DIR.`);
 }

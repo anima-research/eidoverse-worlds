@@ -45,6 +45,9 @@ export const wireAvatarSwitch = (fn) => { onSwitch = fn; };
 export const switchAvatar = (path, name) => { calls.push(['switchAvatar', path, name]); return onSwitch?.(path, name); };
 export const setMyAvatarPath = rec('setMyAvatarPath');
 
+// ---- upload.js
+export const chooseAvatars = rec('chooseAvatars');
+
 // ---- avatar.js
 // the real Avatar (avatar.js) carries id/vrm/root — NO name, NO path; a stub that invented them hid a dead emit (review 2/5)
 export const makeAvatar = async (who, path) => ({ id: who, vrm: { scene: { traverse() {} } }, root: {}, dispose() {} });

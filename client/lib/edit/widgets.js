@@ -588,6 +588,7 @@ export const WIDGETS = {
     dom(f, D) { const { row, edit, el } = D;
       const b = el('button', `sp-btn${f.danger ? ' danger' : ''}${f.icon ? ' sp-btn-ico' : ''}`);
       if (f.k) b.dataset.act = f.k;
+      if (f.name) b.setAttribute('aria-label', f.name);
       const txt = el('span', '', f.label); txt.hidden = !f.label;
       let ico = f.icon ?? null; if (ico) b.innerHTML = iconSvg(ico, 14);
       b.append(txt);

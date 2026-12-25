@@ -393,9 +393,10 @@ export function applySkyFolded(bag, ts) {
 }
 
 export function applyAssetState(args) {
-  if (!args?.path) return;
-  libLabels.set(args.path, args.name ?? 'upload');
-  bus.emit('asset', { name: args.name ?? 'upload', path: args.path });
+  const name = args?.name ?? 'upload';
+  if (!args?.path || libLabels.get(args.path) === name) return;
+  libLabels.set(args.path, name);
+  bus.emit('asset', { name, path: args.path });
 }
 
 /** Mirror one role record so the UI can say what someone is here. Enforcement is the server's (`your-rights`). */

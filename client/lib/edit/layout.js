@@ -7,6 +7,7 @@ import * as Win from '../ui/windows.js';
 const { getFrame, allFrames } = Win;
 import { MIRROR_SIZE } from '../../../shared/edit-schema.js';
 import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, workspaceMode, editSurface, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, createAtLook, createPictureAtLook, createDecalAtLook, createSoundAtLook, placeBlueprintAtLook } from './build.js';
+import { chooseModels } from './upload.js';
 import { armSocketPlacement } from './socket-edit.js';
 import { COMPONENTS } from '../../../shared/protocol/component-spec.js';
 import { LIGHT_DEFAULTS } from '../../../shared/components.js';
@@ -217,6 +218,8 @@ function build() {
           title: 'A mirror on the wall you are looking at, or standing on the ground facing you. Everyone sees themselves in it' },
         { label: 'Sound…', run: () => createSoundAtLook(), title: 'Upload an audio clip and place a spatial sound where the camera is looking' },
         { label: 'Picture…', run: () => createPictureAtLook(), title: 'Upload an image and place a picture quad where the camera is looking' },
+        { label: 'Upload…', run: chooseModels, title: 'Upload a 3D model (.glb) and place it' },
+        { label: 'or drag a file onto the page', disabled: true },
         { label: 'Decal…', run: () => createDecalAtLook(), title: 'Upload an image and lay it on the wall, floor or thing the camera is looking at' },
         { label: 'Effect', children: effects, title: 'Built-in particle presets' },
         hasSel

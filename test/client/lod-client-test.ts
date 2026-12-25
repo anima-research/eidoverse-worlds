@@ -236,7 +236,6 @@ const sinceMark = (mark: number, id: string) => stub.colliderLog.slice(mark).fil
 }
 const deps: [string, (id: string) => void][] = [
   ['a body sits on it (avatarMounts)', (id) => stub.avatarMounts.set(`occupant-of-${id}`, { to: id })],
-  ['cargo is parented to it (parent.to)', (id) => { spawnAt(`cargo-${id}`, 10); door('set', { id: `cargo-${id}`, component: 'parent', value: { to: id } }); }],
   ['a part motion arrives (motion:<slot> {node})', (id) => door('set', { id, component: 'motion:door', value: { node: 'Door', type: 'pendulum', axis: [0, 1, 0], amp: 0.3, period: 2 } })],
   ['an edit hold begins (editHolds)', (id) => stub.editHolds.add(id)],
 ];
@@ -250,6 +249,34 @@ for (const [what, dep] of deps) {
     JSON.stringify({ same, asked: obj(id)?.userData.tierAsked, colliderOps: sinceMark(mark, id), refused: res().retiersRefused - refusedBefore }));
   check(`${what}: the refused clone is discarded (its meshes got three's object dispose) and the standing object is not`,
     lastClone(id) !== before && discarded(lastClone(id)) && untouched(before), JSON.stringify({ clone: disposals(lastClone(id)), standing: disposals(before) }));
+}
+{ // a thing that rides another, or carries one, changes level like any other, and neither moves on any frame of it
+  const at = (id: string) => { const o = obj(id); o.updateWorldMatrix(true, false); return o.matrixWorld.elements.slice(12, 15).map((x: number) => +x.toFixed(3)).join(); };
+  const id = 'carrier', rider = `rider-${id}`;
+  spawnAt(id, 70); spawnAt(rider, 70); door('set', { id, component: 'transform', value: { pos: [0, 0, 70], q: [0, Math.SQRT1_2, 0, Math.SQRT1_2], scale: 2 } });
+  door('set', { id: rider, component: 'parent', value: { to: id } }); door('set', { id: rider, component: 'transform', value: { pos: [1, 0.5, 0], q: [0, 0, 0, 1], scale: 1 } });
+  await settle(); drain();
+  const far = [obj(id), obj(rider)], rode = obj(rider)?.parent === far[0], t0 = [tracked.get(id), tracked.get(rider)] as any[]; for (const t of t0) t.retierAt = 0;
+  const lod = far.map((o: any) => o?.userData.tier).join(); M.setResidencyFocus(() => ({ x: 0, y: 0, z: 60 }));
+  const places = [at(id), at(rider)]; M.residencySweep(); await settle();
+  const between = [at(id), at(rider)]; drain(); const after = [at(id), at(rider)]; M.setResidencyFocus(() => null);
+  check('walked up to: a carrier and its rider both take the full model, the rider hangs on the new carrier, and neither stood anywhere else before or after the mount',
+    rode && lod === 'lod,lod' && obj(id) !== far[0] && obj(rider) !== far[1] && obj(id)?.userData.tier === 'full' && obj(rider)?.userData.tier === 'full' && obj(rider)?.parent === obj(id) && places.join(' ') === between.join(' ') && places.join(' ') === after.join(' '),
+    JSON.stringify({ rode, lod, now: [obj(id)?.userData.tier, obj(rider)?.userData.tier], hung: obj(rider)?.parent === obj(id), places, between, after }));
+}
+{ // what is out of range is one draw of solid boxes, at its place; a box that was shown stays until its model has landed or failed
+  const F = await import('../../client/lib/render/far-boxes.js'), box = () => stub.scene.children.find((o: any) => o.name === 'far boxes') as any, drawn = () => { F.tickFarBoxes(); return F.farBoxStats().drawn; };
+  const walkUp = (id: string) => door('set', { id, component: 'transform', value: { pos: [0, 0, 30] }, merge: true });
+  const told = stub.reports.length, had = drawn(); spawnAt('fb1', 300); spawnAt('fb2', 310); await settle(); const out = drawn();
+  const at = Array.from({ length: box().count }, (_, i) => box().instanceMatrix.array[i * 16 + 14].toFixed(1));
+  door('set', { id: 'fb2', component: 'hidden', value: true }); const hid = drawn();
+  check('far boxes: two things out of range are two more solid boxes of one draw, where they stand, and a hidden one is not drawn',
+    out === had + 2 && at.includes('300.0') && at.includes('310.0') && hid === had + 1 && !box().material.transparent, JSON.stringify({ had, out, at, hid }));
+  stub.setHold(true); walkUp('fb1'); M.residencySweep(); await settle(); M.residencySweep(); const coming = drawn(), stands = obj('fb1')?.userData.placeholder;
+  for (const x of stub.held.splice(0)) x.release(); await settle(); const landed = drawn(); drain();
+  spawnAt('fb3', 300); await settle(); walkUp('fb3'); M.residencySweep(); await settle(); const before = drawn(); for (const x of stub.held.splice(0)) x.fail(); await settle(); const failed = drawn(); stub.setHold(false); stub.reports.splice(told);   // the failure it was given
+  check('far boxes: walked up to, the box stays while the model is on its way, and is gone when it has landed, or failed',
+    stands === true && coming === had + 1 && landed === had && before === had + 1 && failed === had && obj('fb3')?.userData.placeholder === true, JSON.stringify({ had, stands, coming, landed, before, failed }));
 }
 check('no realizer error was reported through the whole realizer half', stub.reports.length === 0,
   stub.reports.map((r: any) => `${r.where}: ${r.e?.message ?? r.e}`).join(' | '));
