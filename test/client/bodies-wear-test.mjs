@@ -33,6 +33,7 @@ plugin({
       export const getMe = () => s.me, getMyAvatarName = () => s.name, myBodyPrefs = () => s.prefs ?? { scale: 1, plateY: 0 };
       export const setMyBodyPref = (patch, name = s.name) => { s.prefs = { ...myBodyPrefs(), ...patch }; s.writes = (s.writes ?? 0) + 1; (s.writeNames ||= []).push(name); return s.prefs; };`);
     stubModule(b, /^\.\.?\/(edit\/)?catalog\.js$/, 'export function switchAvatar() {} export function wireAvatarSwitch() {}');
+    stubModule(b, /^\.\.?\/(edit\/)?upload\.js$/, 'export function chooseAvatars() {}');
     stubModule(b, /^\.\.?\/(edit\/)?net\.js$/, "export const net = { avatars: [{ name: 'claude', path: 'a/claude.vrm', height: 1.6 }], joined: false };");
     stubResolve(b, /^\.\.?\/(edit\/)?base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
     stubModule(b, /^\.\.?\/(edit\/)?field-panels\.js$/, 'export function mountSchemaPanel() {} export function schemaPanel() {} export function toast() {} export const bus = { on() {}, emit() {} }; export function renderDOM() {}');

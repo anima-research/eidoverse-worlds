@@ -1134,6 +1134,11 @@ body.read-only-inspect canvas { cursor: pointer; }
 .toast.info { border-left-color: var(--accent); color: var(--fg); }
 .toast .ctx { color: var(--dim); }
 .toast.out { opacity: 0; transition: opacity .3s, transform .3s; transform: translateX(12px); }
+.drop-outline {
+  position: fixed; inset: 10px; z-index: 200; display: grid; place-items: center; pointer-events: none;
+  border: 2px dashed var(--brand); border-radius: 10px; background: rgb(var(--panel-rgb) / .72);
+  color: var(--fg); font-size: var(--fs-lg); line-height: 1.6; text-align: center; white-space: pre-line;
+}
 @keyframes toastin { from { opacity: 0; transform: translateX(12px); } }
 
 #hintbar {
@@ -2994,7 +2999,7 @@ html.lite .frame.panel { max-width: 100%; }
 
 <div id="trayzone">
   <div id="loading" class="panel"></div>
-  <div id="toasts"></div>
+  <div id="toasts" aria-live="polite"></div>
 </div>
 
 <div id="hintbar" class="panel"></div>

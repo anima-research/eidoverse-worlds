@@ -11,7 +11,7 @@ const { check, tally } = mkCheck();
 
 const ROOF = [-3.2, 6.3, -3.2, 3.2, 6.5, 3.2];
 // a fresh store and check cache: every report here is computed by this run
-const { mkdtempSync, readdirSync, readFileSync, statSync } = await import("node:fs");
+const { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } = await import("node:fs");
 const { join } = await import("node:path");
 const OPT = mkdtempSync(join((await import("node:os")).tmpdir(), "checkroute-"));
 const h = await scratchSequencer("buildcheck-route", { serverEnv: { SKIP_OPT_SWEEP: "1", OPT_DIR: OPT, TRUST_NAMES: "1" }, worlds: ["checks"], owner: "inspector", portFrom: 9540 });
@@ -22,10 +22,14 @@ const ctx = { agent: a, canPush: () => false, heldActivity: [], cursor: { caught
 const tool = async (name: string, args: Record<string, any>) => ((await handleTool(ctx as any, name, args)) as any).content.map((c: any) => c.text).join("\n");
 try {
   await a.connect();
-  const t0 = performance.now();
   const up = await (await fetch(`${h.BASE}/upload?name=checked-tower`, { method: "POST", body: await buildGlb([...boxes, ROOF] as any) })).json() as any;
-  const upMs = performance.now() - t0;
-  check("an upload answers at once, with where its check will be", typeof up.path === "string" && up.check === `/check?lib=${encodeURIComponent(up.path)}` && upMs < 3000, `${JSON.stringify(up)} in ${upMs.toFixed(0)}ms`);
+  // a run writes its report (build-check-queue.ts atomicWrite, a new inode): an answer from the cache leaves the file as it was
+  const stored = () => { const dir = join(OPT, "checks"); for (const n of existsSync(dir) ? readdirSync(dir) : []) { if (!n.endsWith(".json")) continue;
+    const f = join(dir, n), d = JSON.parse(readFileSync(f, "utf8")), st = statSync(f);
+    if (d.scale === 1 && String(d.file).split(/[\\/]/).pop() === up.path.split("/").pop()) return `${st.ino}|${st.mtimeMs}`; } return null; };
+  // by order, not by the clock: an upload that waited for its check would find the report already written, on any machine
+  const early = stored();
+  check("an upload answers at once, with where its check will be", typeof up.path === "string" && up.check === `/check?lib=${encodeURIComponent(up.path)}` && early === null, `${JSON.stringify(up)}, report at the answer: ${early}`);
   // a model with a problem is stored all the same — the check is advice
   // a 0.3 m door: narrower than the mover's body gets through (the halls below say how much it needs)
   const narrowBoxes = [...boxes.filter((b: number[]) => !(b[2] === 2.8 && b[5] === 3)), [-3, 0.3, 2.8, -0.15, 6.3, 3], [0.15, 0.3, 2.8, 3, 6.3, 3], [-0.15, 2.4, 2.8, 0.15, 6.3, 3], ROOF];
@@ -36,10 +40,6 @@ try {
   check("GET /check serves the report: no problems, two floors, a room on each, a door and a stair",
     r.ok === true && r.levels.length === 2 && r.suggested.rooms.length === 2 && r.suggested.doors.length >= 1 && r.suggested.stairs.length === 1,
     JSON.stringify({ ok: r.ok, warnings: r.warnings, levels: r.levels, rooms: r.suggested?.rooms?.length }));
-  // a run writes its report (build-check-queue.ts atomicWrite, a new inode): an answer from the cache leaves the file as it was
-  const stored = () => { const dir = join(OPT, "checks"); for (const n of readdirSync(dir)) { if (!n.endsWith(".json")) continue;
-    const f = join(dir, n), d = JSON.parse(readFileSync(f, "utf8")), st = statSync(f);
-    if (d.scale === 1 && String(d.file).split(/[\\/]/).pop() === up.path.split("/").pop()) return `${st.ino}|${st.mtimeMs}`; } return null; };
   const before = stored();
   const again = await (await fetch(`${h.BASE}${up.check}`)).json() as any;
   check("a second ask is answered from the cache: the same report, and no check run (its stored report untouched)", JSON.stringify(again) === JSON.stringify(r) && before !== null && stored() === before, JSON.stringify({ before, after: stored() }));

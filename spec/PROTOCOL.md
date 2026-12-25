@@ -1717,6 +1717,8 @@ them, and the suite holds them to it), not part of conformance.
   `requires` is the sorted, unique list of feature ids (`namespace:name@major`, at most 64) a reader must implement to read
   the world; later ones are added only by a governance entry's `requiresAdd` (a monotonic union, never removed). A feature
   this reader doesn't implement, declared anywhere, means "unsupported feature" and no world (never a partial fold).
+  A reader checks genesis `requires` before genesis's other fields, so a world that needs something newer (another kind of
+  key, say) reads as "unsupported feature", never as malformed.
   This reader implements one feature id, `eidoverse:object-root@1` (§3, Objects). This server's new worlds declare it, unless
   their founding passes `requires: []`. So does a world that the translator makes. A fork declares what its source declared.
   `provenance {registry, writer}` names the writer and its exact source tree (`docs/decisions/LOG-VOCABULARY.md` §F F-2):

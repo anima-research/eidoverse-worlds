@@ -376,7 +376,8 @@ if (runs("IP24", "IP24c", "IP25")) { const name = "undo"; const d = oldWorld(nam
 if (runs("IP24b")) { const zed = [{ actor: "Zed", verb: "say", args: { text: "here in both" } }];
   const d1 = oldWorld("share1", { extra: zed }), d2 = oldWorld("share2", { extra: zed });
   const t1 = await xlate(["share1"]), t2 = await xlate(["share2"]);
-  ok(t1.code === 0 && t2.code === 0, "IP24b setup: both worlds translate (the tool's own words if one refuses)", { t1: t1.code, t2: t2.code, ...(t1.code !== 0 && { out1: t1.out.slice(-250) }), ...(t2.code !== 0 && { out2: t2.out.slice(-250) }) });   // the cap of 700 cuts the detail's end: each output is kept short enough to keep its last words
+  const why = (out: string) => out.split("\nNothing was moved")[0].slice(-300);   // the reason stands in front of that sentence, and only a detail's first 700 characters are printed
+  ok(t1.code === 0 && t2.code === 0, "IP24b setup: both worlds translate (the tool's own words if one refuses)", { t1: t1.code, t2: t2.code, ...(t1.code !== 0 && { out1: why(t1.out) }), ...(t2.code !== 0 && { out2: why(t2.out) }) });
   if (t1.code === 0 && t2.code === 0) {
   const zedIn = (d: string) => readLog(fs.readFileSync(path.join(d, "world.jsonl"), "utf8")).find((e: any) => e.kind === "say" && e.body?.text === "here in both")?.actor;
   const id = zedIn(d1), m1 = JSON.parse(fs.readFileSync(path.join(d1, MANIFEST), "utf8"));

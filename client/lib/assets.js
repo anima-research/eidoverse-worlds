@@ -15,6 +15,7 @@ import { MToonNodeMaterial } from '@pixiv/three-vrm-materials-mtoon/nodes';
 import { parsePoseAnimation, retargetPoseAnimation } from './avatar/pose-clips.js';
 import { CLIP_SLOTS, CLIP_FILES, CLIP_SPEED } from '../../shared/clip-defs.js';
 export { CLIP_SLOTS, CLIP_FILES, CLIP_SPEED } from '../../shared/clip-defs.js';
+import { cullAsOneBody } from './avatar/body-bounds.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { beginWork, enqueue, nextFrame, loadNote } from './render/load-work.js';
 import { warm } from './render/warm-queue.js';
@@ -290,9 +291,10 @@ export async function loadVRM(libPath, { priority = 1 } = {}) {
       await work.yield();
       work.phase('skeleton');
       let hasSkinned = false;
-      vrm.scene.traverse((o) => { if (o.isSkinnedMesh) { hasSkinned = true; o.frustumCulled = false; } });
+      vrm.scene.traverse((o) => { if (o.isSkinnedMesh) { hasSkinned = true; o.frustumCulled = false; } });   // cullAsOneBody, below
       if (hasSkinned) VRMUtils.combineSkeletons(vrm.scene);
       if (isVrm) VRMUtils.rotateVRM0(vrm);
+      cullAsOneBody(vrm.scene, renderer);
       prepareObject(vrm.scene, { kind: 'body' });
       await work.yield();
       work.phase('textures');
