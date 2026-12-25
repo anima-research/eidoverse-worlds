@@ -1053,6 +1053,26 @@ console.log('\nmeasured jump take-off (#196 review B2):');
   check('…and a blend with nothing in it yet is no slot', play.call({ currentSlot: null, _sb: { w: new Map() }, actions: {} }) === null);
 }
 
+// Somebody else's body has only idle and walk; every other clip loads when they first use it, and idle stands in.
+// Mutations (each must go red): ensureClip refuses the slot names; a loaded clip is switched to when it lands.
+{
+  const { setClipFor } = await import('../stubs/assets-stub.mjs');
+  const asked: string[] = []; let land = () => {};
+  const { self } = stand();
+  for (const m of ['setClip', '_setAction', 'ensureClip', 'hydrateClips']) self[m] = (Avatar.prototype as any)[m];
+  setClipFor((_vrm: any, file: string) => { asked.push(file); return new Promise((r) => { land = () => r(new THREE.AnimationClip(file, 1, [])); }); });
+  const landed = async () => { land(); for (let i = 0; i < 4; i++) await null; };
+  self.setClip('sitchair'); self.setClip('sitchair');
+  check('a first sit asks for its file once, and idle stands in', asked.join() === 'sitting_normal_chair' && self.currentSlot === 'idle', `${asked} / ${self.currentSlot}`);
+  await landed(); self.setClip('sitchair');
+  check('…and sits when it lands', self.currentSlot === 'sitchair', self.currentSlot);
+  self.setClip('lie'); self.setClip('idle'); await landed(); self.setClip('idle');
+  check('a clip that lands after they moved on stays silent', self.currentSlot === 'idle' && self.actions.lie?.getEffectiveWeight() === 0, `${self.currentSlot} ${self.actions.lie?.getEffectiveWeight()}`);
+  asked.length = 0; self.setClip('swim'); self.setClip('tread');
+  check('swimming is drawn, so no file is asked for', asked.length === 0, asked.join());
+  setClipFor(async () => null);
+}
+
 // #282: a clip that LOWERS the hips (sit, lie) — the drop belongs to the root, on every screen. A watcher keeps
 // the last clip it saw playing under a limp remote; an agent's sim has no clip and measures its root from rest
 // hips. Without the hold, a watcher drew an agent fallen from lying 0.74 m under the floor.

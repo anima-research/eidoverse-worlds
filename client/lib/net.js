@@ -1055,7 +1055,6 @@ async function onSnapshot(msg) {
     }
     else snapArrivingSlot++;
     ensureRemote(p.id, p.avatar, { declares: p.declares ?? null, stalled: !!p.stalled, presence: p.pose?.presence, authority: true })
-      .then(() => { if (p.pose) pushPose(p.id, p.pose); })
       .catch((e) => report(`present ${p.id}`, e));
   }
   net.arrivalSpread = { byId: snapById, arrivingSlot: snapArrivingSlot };
@@ -1066,6 +1065,7 @@ async function onSnapshot(msg) {
     toast(`${NEWER_ENGINE}\n(it speaks ${msg.dialect} v${msg.v}, which this page doesn't read)`, 'warn', 60000);
     return;
   }
+  for (const p of msg.present) if (p.pose) pushPose(p.id, p.pose);   // after the world (a seat is one of its things), before the bodies: each loads the clip it's in
   net.requires = Array.isArray(msg.requires) ? msg.requires : [];   // the features this world declares (shared/protocol/features.js)
   bus.emit('my-acts', msg.mine ?? []); bus.emit('snapshot-adopted'); bus.emit('holds', msg.holds ?? {});
   shadowHydrate(replica.view(msg.chat), typeof msg.throughSeq === 'number' ? msg.throughSeq : -1);

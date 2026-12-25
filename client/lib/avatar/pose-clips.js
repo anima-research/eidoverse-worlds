@@ -1,3 +1,4 @@
+import { AnimationClip } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 
@@ -9,7 +10,21 @@ export async function parsePoseAnimation(bytes) {
   if (!animation) throw new Error('VRMA has no humanoid animation');
   return animation;
 }
-export const retargetPoseAnimation = (animation, vrm) => createVRMAnimationClip(animation, vrm);
+
+const prepared = new WeakMap();   // animation -> Map(rig -> WeakRef(tracks)): kept only while a body uses them
+/** An animation's clip for this body. Bodies with the same rig share the keyframes; the clip is each caller's own, so a
+ *  mixer gives each its own action. */
+export function retargetPoseAnimation(animation, vrm) {
+  const { humanoidTracks: h, expressionTracks: e, lookAtTrack } = animation;
+  if (lookAtTrack || e.preset.size || e.custom.size) return createVRMAnimationClip(animation, vrm);   // a face's tracks are bound to its own body
+  const rig = [vrm.meta.metaVersion, vrm.humanoid.normalizedRestPose.hips.position[1],   // everything the keyframes are made from
+    ...[...h.translation.keys(), ...h.rotation.keys()].map((n) => vrm.humanoid.getNormalizedBoneNode(n)?.name)].join('|');
+  if (!prepared.has(animation)) prepared.set(animation, new Map());
+  const rigs = prepared.get(animation);
+  let tracks = rigs.get(rig)?.deref();
+  if (!tracks) rigs.set(rig, new WeakRef(tracks = createVRMAnimationClip(animation, vrm).tracks));
+  return new AnimationClip('Clip', animation.duration, tracks);
+}
 
 export function syncClipPhase(avatar, sample, stamp) {
   const slot = sample.clipTimeSlot ?? sample.clip;
