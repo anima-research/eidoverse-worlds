@@ -65,6 +65,7 @@ import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, wor
 import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, bodyAvoidRadius, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from "../shared/spawn.js";
 import { colliderFor } from "../shared/body-scale.js";
 
+import { addressHeaders } from "../server/client-address.ts";
 import { recordComponents } from "../shared/protocol/view.js";
 import { modelWord } from "../shared/eido.js";
 import { drawnModel, MEMBERSHIP, rootOf } from "../shared/protocol/objects.js";
@@ -146,6 +147,9 @@ const DOWNED_POSE: Record<string, number[]> = {
   leftLowerLeg: [-0.7, 0, 0, 0.71], rightLowerLeg: [-0.7, 0, 0, 0.71],
 };
 
+/** The headers a request to the world server carries: the credential, and for a guest the address they dialled from. */
+export const callerHeaders = (key: string, guest?: { address: string } | null): Record<string, string> =>
+  ({ ...(key ? { authorization: `Bearer ${key}` } : {}), ...addressHeaders(guest?.address ?? "") });
 export class WorldAgent {
   url: string; name: string; displayName: string; world: string; avatar: string; agentToken = "";
   private dropMentionQualifiers: boolean;
@@ -432,7 +436,7 @@ export class WorldAgent {
   private spelling: Promise<unknown> = Promise.resolve();
   private joinMsg() {
     return { type: "join", world: this.world, id: this.name, avatar: this.avatar, ...(this.declares ? { declares: this.declares } : {}), replica: true,
-      token: process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? "", agentToken: this.agentToken, clock: true, hello: helloOf() };
+      token: this.joinKey, agentToken: this.agentToken, clock: true, hello: helloOf() };
   }
   private pendingRequests = new Map<string, (m: any) => void>();
   private pendingDebug = new Map<string, (m: any) => void>();
@@ -447,7 +451,8 @@ export class WorldAgent {
   actorId: string | null = null;
   readonly chatCache: ChatCache | null;
 
-  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; talkAt?: boolean; wakeOnSay?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null } = {}) {
+  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; talkAt?: boolean; wakeOnSay?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null; guest?: { address: string; key: string } | null } = {}) {
+    this.guest = opts.guest ?? null;
     this.tickEveryMs = opts.tickEveryMs ?? TICK_MS;
     this.resolveRelative = opts.resolveRelative ?? true;
     this.chatCache = opts.chatCache ?? null;
@@ -463,7 +468,12 @@ export class WorldAgent {
     { const d = opts.declares !== undefined ? opts.declares : process.env.AGENT_DECLARES ?? "agent"; this.declares = d || null; }
   }
 
-  get readHeaders(): Record<string, string> { const k = this.agentToken || (process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? ""); return k ? { authorization: `Bearer ${k}` } : {}; }
+  /** A guest the MCPL server carries: the address they dialled from, and the join key they brought. Bans and limits on guests go
+   *  by address, so every request of theirs names it. */
+  private readonly guest: { address: string; key: string } | null;
+  /** The join key: a guest's own, never this server's (that would let in anyone who dials). */
+  private get joinKey(): string { return this.guest ? this.guest.key : process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? ""; }
+  get readHeaders(): Record<string, string> { return callerHeaders(this.agentToken || this.joinKey, this.guest); }
   get httpBase(): string {
     const u = new URL(this.url);
     u.protocol = u.protocol === "wss:" ? "https:" : "http:";
@@ -568,7 +578,7 @@ export class WorldAgent {
   connect(): Promise<void> {
     return new Promise((resolve, reject) => {
       if (this.closed) return reject(new Error("agent closed"));
-      const ws = new WebSocket(this.url);
+      const ws = new WebSocket(this.url, { headers: addressHeaders(this.guest?.address ?? "") } as any);
       this.ws = ws;
       this.joinRefused = null;
       this.joinRefusedCode = null;
@@ -685,6 +695,7 @@ export class WorldAgent {
             break;
           case "snapshot":
             this.briefing = null;
+            if (msg.guest === true && msg.you) this.name = msg.you;   // the world may give a guest another name ("Rowan (guest)")
             {
               const prevWorld = this.snapshot?.world ?? null;
               const prevActor = this.actorId;

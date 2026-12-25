@@ -354,7 +354,7 @@ export class AgentGround {
     let p = this.geomCache.get(lib);
     if (!p) {
       const q: Promise<any | null> = fetch(`${this.a.httpBase}/geom?lib=${encodeURIComponent(lib)}`,
-        { signal: AbortSignal.timeout(WORLD_READ_MS) })
+        { headers: this.a.readHeaders, signal: AbortSignal.timeout(WORLD_READ_MS) })
         .then((r) => {
           if (r.status === 429) this.geomRefused.set(lib, 1000 * (Number(r.headers.get("retry-after")) || 1));
           else this.geomRefused.delete(lib);
