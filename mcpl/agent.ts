@@ -1,5 +1,6 @@
 import { bodyOf } from "../shared/components.js";
 import { CLASSES } from "../shared/protocol/consent.js";
+import { makePosedBy, mayNotPose } from "../shared/posed-by.js";
 import { helloOf, refusalWords } from "../shared/protocol/hello.js";
 import { mayLeave, socketsUnder, vacatedFromMine, vacatedAt, seatExitPos } from "../shared/socket-body.js";
 import { createSourceStates, applyStateFrame, forgetAllSourceStates } from "../shared/video.js";
@@ -52,6 +53,7 @@ import { REDACTED } from "../shared/protocol/fold.js";
 import { diffView } from "../shared/view-diff.js";
 import { emptyView, idOut } from "../shared/protocol/view.js";
 import { hear } from "../shared/chat-window.js";
+import { makeHidden, plainPose } from "../shared/hidden.js";
 import * as OP from "../shared/requests.js";
 import { localizePoint, prepareRouteLocal, ROUTE_STEP_METRES } from "../shared/structure.js";
 import { effectiveWorldTransform, type Effective } from "./effective.ts";
@@ -64,6 +66,7 @@ import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, wor
 import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, bodyAvoidRadius, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from "../shared/spawn.js";
 import { colliderFor } from "../shared/body-scale.js";
 
+import { addressHeaders } from "../server/client-address.ts";
 import { recordComponents } from "../shared/protocol/view.js";
 import { modelWord } from "../shared/eido.js";
 import { drawnModel, MEMBERSHIP, rootOf } from "../shared/protocol/objects.js";
@@ -145,6 +148,9 @@ const DOWNED_POSE: Record<string, number[]> = {
   leftLowerLeg: [-0.7, 0, 0, 0.71], rightLowerLeg: [-0.7, 0, 0, 0.71],
 };
 
+/** The headers a request to the world server carries: the credential, and for a guest the address they dialled from. */
+export const callerHeaders = (key: string, guest?: { address: string } | null): Record<string, string> =>
+  ({ ...(key ? { authorization: `Bearer ${key}` } : {}), ...addressHeaders(guest?.address ?? "") });
 export class WorldAgent {
   url: string; name: string; displayName: string; world: string; avatar: string; agentToken = "";
   private dropMentionQualifiers: boolean;
@@ -431,7 +437,7 @@ export class WorldAgent {
   private spelling: Promise<unknown> = Promise.resolve();
   private joinMsg() {
     return { type: "join", world: this.world, id: this.name, avatar: this.avatar, ...(this.declares ? { declares: this.declares } : {}), replica: true,
-      token: process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? "", agentToken: this.agentToken, clock: true, hello: helloOf() };
+      token: this.joinKey, agentToken: this.agentToken, clock: true, hello: helloOf() };
   }
   private pendingRequests = new Map<string, (m: any) => void>();
   private pendingDebug = new Map<string, (m: any) => void>();
@@ -446,7 +452,8 @@ export class WorldAgent {
   actorId: string | null = null;
   readonly chatCache: ChatCache | null;
 
-  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; talkAt?: boolean; wakeOnSay?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null } = {}) {
+  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; talkAt?: boolean; wakeOnSay?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null; guest?: { address: string; key: string } | null } = {}) {
+    this.guest = opts.guest ?? null;
     this.tickEveryMs = opts.tickEveryMs ?? TICK_MS;
     this.resolveRelative = opts.resolveRelative ?? true;
     this.chatCache = opts.chatCache ?? null;
@@ -462,7 +469,12 @@ export class WorldAgent {
     { const d = opts.declares !== undefined ? opts.declares : process.env.AGENT_DECLARES ?? "agent"; this.declares = d || null; }
   }
 
-  get readHeaders(): Record<string, string> { const k = this.agentToken || (process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? ""); return k ? { authorization: `Bearer ${k}` } : {}; }
+  /** A guest the MCPL server carries: the address they dialled from, and the join key they brought. Bans and limits on guests go
+   *  by address, so every request of theirs names it. */
+  private readonly guest: { address: string; key: string } | null;
+  /** The join key: a guest's own, never this server's (that would let in anyone who dials). */
+  private get joinKey(): string { return this.guest ? this.guest.key : process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? ""; }
+  get readHeaders(): Record<string, string> { return callerHeaders(this.agentToken || this.joinKey, this.guest); }
   get httpBase(): string {
     const u = new URL(this.url);
     u.protocol = u.protocol === "wss:" ? "https:" : "http:";
@@ -567,7 +579,7 @@ export class WorldAgent {
   connect(): Promise<void> {
     return new Promise((resolve, reject) => {
       if (this.closed) return reject(new Error("agent closed"));
-      const ws = new WebSocket(this.url);
+      const ws = new WebSocket(this.url, { headers: addressHeaders(this.guest?.address ?? "") } as any);
       this.ws = ws;
       this.joinRefused = null;
       this.joinRefusedCode = null;
@@ -635,6 +647,7 @@ export class WorldAgent {
       ws.onmessage = async (ev) => {
         try {
         const msg = JSON.parse(String(ev.data));
+        if (this.hidden.drops(msg)) return;
         switch (msg.type) {
           case "error":
             if (typeof msg.until === "number") this.removedUntil = msg.until;
@@ -661,6 +674,9 @@ export class WorldAgent {
           case "notice":
             this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: String(msg.text ?? "") });
             break;
+          case "reports-open":
+            if (msg.n > 0) this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: `${msg.n} report(s) to look at: act {verb: "reports"}, then close-report {id}` });
+            break;
           case "moderated":
             this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: String(msg.text ?? "") });
             break;
@@ -684,6 +700,7 @@ export class WorldAgent {
             break;
           case "snapshot":
             this.briefing = null;
+            if (msg.guest === true && msg.you) this.name = msg.you;   // the world may give a guest another name ("Rowan (guest)")
             {
               const prevWorld = this.snapshot?.world ?? null;
               const prevActor = this.actorId;
@@ -721,9 +738,9 @@ export class WorldAgent {
             this.restoredPose = true;
             this.trackArrived = false; this.trackAt = null;
             for (const p of msg.present) {
-              this.rememberBody(p.id, p.avatar, p.pose, p.declares);
+              this.met(p);
+              this.rememberBody(p.id, p.avatar, this.hidden.isHidden(p.id) ? plainPose(p.pose) : p.pose, p.declares);
               if (p.stalled === true) applyStalledWire(this.people.get(p.id), true);
-              if (typeof p.actorId === "string") this.actorIds.set(p.id, p.actorId);
             }
             if (!(msg as any).state) { this.closed = true; finishReject(new Error("the server sent no world snapshot (an old server?)")); break; }
             this.replica = makeReplica();
@@ -749,6 +766,7 @@ export class WorldAgent {
             this.joined = true; this.redial.reset();
             this.poseGate.reset();
             this.speechState = null;
+            if (this.hidden.list().length) this.sendUnheard();
             if (this.maxHearingRadius != null && this.ws?.readyState === 1) {
               this.ws.send(JSON.stringify({ type: "max-hearing-radius", radius: this.maxHearingRadius }));
             }
@@ -772,6 +790,7 @@ export class WorldAgent {
               const next = msg.merge ? mergePose(this.heldPoseAuthored ? this.heldPose : null, msg.pose)
                 : (Object.keys(msg.pose).length ? msg.pose : null);
               this.heldPose = next; this.heldPoseAuthored = next != null;
+              this.posedBy.note(this.poserOf(msg), msg.pose, next);
               posed = next ? "posed you" : "released your pose";
             }
             if (msg.anim) {
@@ -781,6 +800,7 @@ export class WorldAgent {
                 this.heldPose = null; this.heldPoseAuthored = false;
               }
               this.ws?.send(JSON.stringify({ type: "anim", ...anim }));
+              this.animBy = this.poserOf(msg);
             }
             if (posed || msg.anim) this.bodyNotice(msg.by, `${posed ?? "posed you"}${msg.anim ? `${posed ? "," : ""} with an animation` : ""}`);
             break;
@@ -850,7 +870,7 @@ export class WorldAgent {
             const r = this.replica.ingest((msg as any).entries ?? [], (msg as any).from ?? -1, (msg as any).names, (msg as any).after, (msg as any).speech);
             if (r.resync) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(this.joinMsg())); break; }
             for (const x of r.says) {
-              const e = { seq: x.seq, ts: x.ts, actor: x.actor, verb: "say", args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(typeof x.loudness === "number" ? { loudness: x.loudness } : {}), ...(typeof x.distance === "number" ? { distance: x.distance } : {}) } };
+              const e = { seq: x.seq, ts: x.ts, actor: x.actor, by: x.by, verb: "say", args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(typeof x.loudness === "number" ? { loudness: x.loudness } : {}), ...(typeof x.distance === "number" ? { distance: x.distance } : {}) } };
               this.lastSeq = Math.max(this.lastSeq, e.seq);
               this.senses.noteOwnSay(e);
               hear(this.st, { actor: e.actor, text: x.text, ts: e.ts, seq: e.seq });
@@ -889,8 +909,8 @@ export class WorldAgent {
           }
           case "arrive":
             this.rememberBody(msg.id, msg.avatar, null, msg.declares);
-            if (typeof msg.actorId === "string") this.actorIds.set(msg.id, msg.actorId);
-            this.gate.presence(msg.id, "arrive");
+            if (this.met(msg)) this.sendUnheard();
+            if (!this.hidden.isHidden(msg.id)) this.gate.presence(msg.id, "arrive");
             break;
           case "leave":
             this.senses.noteLeave(msg.id, leaveReasonOf(msg.reason));
@@ -1098,6 +1118,7 @@ export class WorldAgent {
   }
 
   private async applyView(live: boolean, actor: string | null, ts: number | null) {
+    const tell = live && !(actor && this.hidden.isHidden(actor));   // what someone I hid does to the world shows in it, untold
     const prev = this.st as any;
     const next = this.replica.view(prev);
     const d = diffView(live ? prev : emptyView(), next);
@@ -1106,7 +1127,7 @@ export class WorldAgent {
     this.st = next;
     this.reconcileFromFold();
     for (const c of d.things) {
-      try { this.onThingChange(c, was.get(c.id), live, actor ?? "world", ts ?? this.serverNow(), (k) => was.get(k)); }
+      try { this.onThingChange(c, was.get(c.id), tell, actor ?? "world", ts ?? this.serverNow(), (k) => was.get(k)); }
       catch (e) { console.error(`[agent] ${c.what} ${c.id}:`, e); }
     }
     const W = this.st as any;
@@ -1119,7 +1140,7 @@ export class WorldAgent {
       if (reground && W.terrain) { const g = withShaping(W.terrain, W.terrainFeatures, W.terrainTiles);
         await this.ground.buildTerrain(W.water ? { ...g, water: W.water } : g).catch((e) => { built = false; console.error("[agent] terrain:", (e as Error)?.message ?? e); }); }
       else if (d.world.includes("terrain") || (!live && !W.terrain)) this.ground.dropTerrain();
-      if (live && reground && built) this.senses.noteGround(actor ?? "world", prev, W, this.ground.heightAt(this.pos.x, this.pos.z) - feet, ts ?? this.serverNow());
+      if (tell && reground && built) this.senses.noteGround(actor ?? "world", prev, W, this.ground.heightAt(this.pos.x, this.pos.z) - feet, ts ?? this.serverNow());
       if (!live || d.world.includes("terrain")) { if (W.terrain) this.worldInfo.terrain = { seed: W.terrain.seed, size: W.terrain.size, amplitude: W.terrain.amplitude, flatRadius: W.terrain.flatRadius }; else delete this.worldInfo.terrain; }
       if (!live || d.world.includes("sky")) this.senses.skyState = W.sky as typeof this.senses.skyState;
       if (!live || d.world.includes("grass")) { if (W.grass) this.worldInfo.grass = this.grassInfo(W.grass); else delete this.worldInfo.grass; }
@@ -2262,7 +2283,11 @@ export class WorldAgent {
     for (const w of waits) w(why);
   }
 
-  stop() { this.abandonWalk(); this.clip = "idle"; }
+  /** `asked`: the agent's own stop, which a walk it ends then says. */
+  stop(asked = false) {
+    this.abandonWalk(); this.clip = "idle";
+    if (asked) this.walkStopReason = `you called stop, so the walk ended where you stood, at (${this.pos.x.toFixed(3)}, ${this.pos.z.toFixed(3)})`;
+  }
 
   private async trackHere(): Promise<{ ok: true } | { ok: false; refused: any } | { open: true }> {
     const to = [r3(this.pos.x), r3(this.pos.y), r3(this.pos.z)];
@@ -2450,7 +2475,8 @@ export class WorldAgent {
     return new Promise((resolve) => {
       const t = setTimeout(() => { this.pendingRequests.delete(id); resolve({ ok: false, refused: { code: "timeout", reason: "the authority did not answer within 8 s", fix: "it may still land: look before trying again", mayHaveLanded: true } }); }, this.requestTimeoutMs);
       this.pendingRequests.set(id, (m) => { clearTimeout(t);
-        if (verb === "consent" && m.reply?.ok) this.noteConsent(args);
+        if (verb === "consent" && m.reply?.ok) { this.noteConsent(args);
+          if (m.reply.table) this.letGoOfPoses(mayNotPose(m.reply, this.replica?.st?.entities?.["@world"]?.c?.["body-default"]), "your consent says no"); }
         resolve(m.reply ?? { ok: false, refused: { code: "no-reply", reason: "the authority's answer had no reply" } }); });
       this.ws!.send(JSON.stringify({ type: "request", id, verb, args }));
     });
@@ -2466,10 +2492,51 @@ export class WorldAgent {
       const now = Array.isArray(t.block) && t.block.includes(who) ? "block" : Array.isArray(t.allow) && t.allow.includes(who) ? "allow" : null;
       if (now !== list) await this.request("consent", { [list ?? "unlist"]: who }).catch(() => null); }
   }
+  /** whose doing a puppet message is: null for my own (a guest isn't told its own identity, so by name) */
+  private poserOf(m: { by: string; byActor?: string }): string | null { return (this.actorId ? m.byActor === this.actorId : m.by === this.name) ? null : m.byActor ?? m.by; }
+  private posedBy = makePosedBy();
+  private animBy: string | null = null;
+  /** Let go of the pose and the animation anyone `denied(who)` says yes to put on this body, as a browser's body does. */
+  private letGoOfPoses(denied: (who: string) => boolean, why: string) {
+    const said = (who: string) => this.bodyNotice(this.nameOfActor(who) ?? who, `isn't posing you any more: ${why}, so your body let go of what they set`);
+    if (this.heldPoseAuthored) {
+      const r = this.posedBy.letGo(this.heldPose, denied);
+      if (r.from.length) { this.setPose(r.pose, this.heldPoseSticky === this.heldPose); r.from.forEach(said); }
+    }
+    if (this.animBy && denied(this.animBy)) {
+      this.animEnded("stopped", (a) => a.kind === "track");
+      this.ws?.send(JSON.stringify({ type: "anim", stop: true }));
+      this.animBy = null;
+    }
+  }
   private noteConsent(args: Record<string, unknown>) {
     for (const g of ["move", "touch"] as const) if (typeof args[g] === "boolean") this.consentWant[g] = args[g] as boolean;
     for (const op of ["allow", "block", "unlist"] as const) if (typeof args[op] === "string") this.consentWant.people.set(args[op] as string, op === "unlist" ? null : op);
   }
+  /** Who I hid or muted (shared/hidden.js); the door keeps it for me between sessions (net-server.ts). Set before connect. */
+  hidden = makeHidden({ idOf: (n: string) => this.actorIds.get(n) ?? null });
+  private sessionsOf = new Map<string, { session: string | null; guest: boolean }>();
+  /** Is a line kept from me: said by someone I hid, or said aloud by someone I muted? `who`: an identity or a name. */
+  silenced(who: string, spoken = false): boolean { return this.hidden.isHidden(who) || (spoken && this.hidden.isMuted(who)); }
+  private met(p: any) {
+    if (typeof p.actorId !== "string") return false;
+    this.actorIds.set(p.id, p.actorId); this.sessionsOf.set(p.id, { session: p.session ?? null, guest: p.guest === true });
+    return p.guest === true && this.hidden.meet(p.actorId, p.session);
+  }
+  /** Hide or mute someone for me, or stop. Hiding also lets go of what was theirs here already. */
+  setHidden(id: string, what: "hide" | "mute", on: boolean, name: string): boolean {
+    if (!this.hidden.set(id, what, on, { name, ...this.sessionsOf.get(name) })) return false;
+    this.sendUnheard();
+    if (what === "hide" && on) {
+      this.pings = this.pings.filter((p) => p.who !== name);
+      const p = this.people.get(name); if (p?.pose) p.pose = plainPose(p.pose);
+      if (this.draggedBy === name) { this.ws?.send(JSON.stringify({ type: "bodydrag", target: name, end: true })); this.dragAt = 0; }   // the next tick settles me where I am
+      this.letGoOfPoses(this.hidden.isHidden, "you blocked them");
+    }
+    return true;
+  }
+  /** Tell the server who I hid and muted: my voice pipe (services/agent-audio) isn't sent them, and my body refuses the hidden. */
+  private sendUnheard() { if (this.joined && this.ws?.readyState === 1) this.ws.send(JSON.stringify(this.hidden.unheard())); }
   actorIds = new Map<string, string>();
   reachRefusalSeq = 0;
   reachRefusals: { to: string; cls: string; why: string; fix?: string; limb?: string; point?: string; ts: number; seq?: number }[] = [];
@@ -2671,7 +2738,7 @@ export class WorldAgent {
    *  Over your held pose and other animations; `replace` ends them first. */
   animate(data: { dur: number; loop?: boolean; replace?: boolean; tracks: Record<string, { t: number; q: number[] }[]> }) {
     if (!this.joined || this.ws?.readyState !== 1) throw this.notJoined();
-    if (data.replace) this.setPose(null);
+    if (data.replace) { this.setPose(null); this.animBy = null; }
     this.ws.send(JSON.stringify({ type: "anim", dur: data.dur, loop: !!data.loop, tracks: data.tracks,
       replace: data.replace === true }));
   }
@@ -2698,7 +2765,7 @@ export class WorldAgent {
       }, 8000);
       this.pendingHistory.set(reqId, (m) => {
         clearTimeout(t);
-        resolve({ entries: m.entries ?? [], oldestSeq: m.oldestSeq ?? null, hasMore: !!m.hasMore, ...(m.floored === true ? { floored: true } : {}), ...(typeof m.error === "string" ? { error: m.error } : {}) });
+        resolve({ entries: (m.entries ?? []).filter((e: any) => !this.silenced(e.by ?? e.actor, e.args?.spoken === true)), oldestSeq: m.oldestSeq ?? null, hasMore: !!m.hasMore, ...(m.floored === true ? { floored: true } : {}), ...(typeof m.error === "string" ? { error: m.error } : {}) });
       });
       this.ws!.send(JSON.stringify({ type: "history", reqId, ...opts }));
     });

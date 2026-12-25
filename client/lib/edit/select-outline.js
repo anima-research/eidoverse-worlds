@@ -7,7 +7,7 @@ import { THREE, renderer, scene, camera } from '../core.js';
 import { renderAside, setBeforeWorld } from '../render/render.js';
 import { Fn, If, Discard, float, vec2, vec4, uniform, texture, positionGeometry, positionView, screenUV, viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar } from 'three/tsl';
 
-const COLOR = 0x8fe8c8, WIDTH_PX = 3, REST = 0.55;   // the first thing picked is the brighter one
+const COLOR = 0x8fe8c8, WIDTH_PX = 3, REST = 0.55;   // the active thing (the first of the selection) is the brighter one
 const LAYER = 30, NONE = 99;
 const texel = uniform(new THREE.Vector2(1, 1)), inward = uniform(0), size = new THREE.Vector2(), clear = new THREE.Color(), BLACK = new THREE.Color(0);
 let meshes = [], drawn = new Map(), order = new Map(), failed = false, quad = null, mask = null, maskMat = null, warm = false;

@@ -62,7 +62,7 @@ async function wirePart() {
   const { tmpdir } = await import("node:os");
 
   console.log("\nREGISTRY");
-  const { ANIM_MODES } = await import("../../mcpl/tools.ts");
+  const { ANIM_MODES } = await import("../../shared/anim-modes.js");
   const known = Object.entries(ANIM_MODES).filter(([, m]) => m === "hold").map(([n]) => n);   // a named pose is the door's held anim
   check("every pose the door holds by name has a row here", known.length > 0 && eq([...known].sort(), REGISTERED.map((r) => r.name).sort()), JSON.stringify(known));
   for (const n of WIRE_NAMES) check(`${n}: a name in the wire grammar`, POSE_NAME_RE.test(n));

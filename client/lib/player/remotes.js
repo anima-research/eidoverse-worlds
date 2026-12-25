@@ -1,5 +1,5 @@
 import { THREE, camera, scene } from '../core.js';
-import { report, angleDelta, CONFIG } from '../base.js';
+import { report, angleDelta, CONFIG, bus } from '../base.js';
 import { makeAvatar, makeCapsuleAvatar } from '../avatar/avatar.js';
 import { onceAnimOf } from '../../../shared/once-anim.js';
 import { avatarMounts, setBodySeat } from '../world.js';
@@ -12,10 +12,13 @@ import { poseChannels, setOwn } from '../../../shared/humanoid.js';
 import { applyPresenceWire, applyStalledWire, applyVoiceWire, applyBodyWire, sampleTime } from '../../../shared/presence-wire.js';
 import { applyRemoteXR, resetFingers } from '../xr/xr-body.js';
 import { distanceGuard, intrudesDistanceGuard } from './distance-guard.js';
+import { isHidden } from '../hidden.js';
+import { plainPose } from '../../../shared/hidden.js';
 
 export const remotes = new Map();
 
-const loadBody = (id, path) => CONFIG.params.has('capsule') ? Promise.reject(new Error('?capsule=1: body loads refused')) : makeAvatar(id, path);
+const HIDDEN_BODY = 'hidden';
+const loadBody = (id, path) => path === HIDDEN_BODY ? Promise.resolve(makeCapsuleAvatar(id, { hidden: true })) : CONFIG.params.has('capsule') ? Promise.reject(new Error('?capsule=1: body loads refused')) : makeAvatar(id, path);
 import { noteLateness, interpDelay } from './interp-delay.js';
 const BUF_MAX = 12;
 
@@ -54,8 +57,10 @@ function retryBody(r) {
   }, RETRY_BACKOFF_MS[Math.min(n, RETRY_BACKOFF_MS.length - 1)]);
 }
 
-export async function ensureRemote(id, avatarPath, meta = {}) {
+export async function ensureRemote(id, wears, meta = {}) {
   const existing = remotes.get(id);
+  wears ||= existing?.wears;
+  const avatarPath = isHidden(id) ? HIDDEN_BODY : wears;
   const keepStalled = existing && !meta.authority && meta.stalled === undefined ? !!existing.stalled : !!meta.stalled;
   const keepPresence = existing && !meta.authority && meta.presence === undefined ? existing.presence : meta.presence;
   if (existing) {
@@ -64,10 +69,11 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
       remotes.delete(id);
       existing.avatar?.dispose();
     } else {
+      existing.wears = wears;
       if (meta.authority) {
         existing.avatar?.resetTransients?.();
         const fresh = {
-          id, avatar: existing.avatar, avatarPath: existing.avatarPath,
+          id, avatar: existing.avatar, avatarPath: existing.avatarPath, wears,
           loading: false, declares: meta.declares ?? existing.declares ?? null,
           gen: (gens.get(id) ?? 0) + 1,
           buf: [], lastClip: 'idle', lodAcc: 0, lodTick: 0, speakingUntil: 0,
@@ -98,9 +104,9 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
     }
   }
   const r = {
-    id, avatar: null, avatarPath, loading: true, declares: meta.declares ?? null,
+    id, avatar: null, avatarPath, wears, loading: true, declares: meta.declares ?? null,
     gen: (gens.get(id) ?? 0) + 1,
-    buf: [],
+    buf: meta.authority ? [] : (existing?.buf.slice(-1).map((s) => asShown(avatarPath, s)) ?? []),
     lastClip: 'idle',
     lodAcc: 0, lodTick: 0,
     speakingUntil: 0,
@@ -117,6 +123,11 @@ export async function ensureRemote(id, avatarPath, meta = {}) {
   r.loading = false;
   return r;
 }
+
+const asShown = (path, pose) => (path === HIDDEN_BODY ? plainPose(pose) : pose);
+bus.on('hidden', () => {
+  for (const r of [...remotes.values()]) if ((r.avatarPath === HIDDEN_BODY) !== isHidden(r.id)) { bus.emit('participant-teardown', r.id); ensureRemote(r.id, r.wears, { declares: r.declares }); }
+});
 
 /** Remove a body. Idempotent; with `expected`, only if that record still owns the id, so a predecessor's late
  *  cleanup cannot delete the successor. Returns the dropped record, or null. */
@@ -137,6 +148,7 @@ const IDLE_ANCHOR_LEAD_MS = 100;
 export function pushPose(id, pose, t) {
   const r = remotes.get(id);
   if (!r || !pose) return;
+  pose = asShown(r.avatarPath, pose);
   const stamp = sampleTime(pose, typeof t === 'number' ? t : serverNow());
   const last = r.buf[r.buf.length - 1];
   if (last && stamp <= last.t) return;
@@ -390,7 +402,7 @@ export function updateRemotes(dt, now = performance.now(), viewer = null) {
 /** Mark someone as currently speaking, so other bodies turn to look at them. */
 export function noteSpeaking(id, ms = 4000) {
   const r = remotes.get(id);
-  if (r) r.speakingUntil = performance.now() + ms;
+  if (r && r.avatarPath !== HIDDEN_BODY) r.speakingUntil = performance.now() + ms;
 }
 
 let _gazeAt = 0;

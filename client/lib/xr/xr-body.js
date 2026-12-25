@@ -3,6 +3,7 @@ import { CONFIG, tee } from '../base.js';
 import { myState } from '../player/controller.js';
 import { isPresenting, xrRig, xrHands, syncRigToBody, applyTurnEarly } from './xr.js';
 import { puppetScale } from './xr-scale.js';
+import { standingLoop } from '../../../shared/anim-modes.js';
 import { xrFingerCurl } from './xr-finger-curl.js';
 
 let getSelf = () => null;
@@ -371,7 +372,7 @@ const _legQ = { left: [new THREE.Quaternion(), new THREE.Quaternion(), new THREE
 function feetTick(vrm, av, dt) {
   if (NOFOOT || !measureLegs(vrm)) return;
   const ud = vrm.userData, step = dt > 0 ? dt : 1 / 30;
-  const locomoting = ANIM_OWNS.has(myState.clip);
+  const locomoting = ANIM_OWNS.has(myState.clip) || standingLoop(myState.clip);
   ud._still = locomoting ? 0 : (ud._still ?? 0) + step;
   const want = !locomoting && ud._still >= LEGIK.STATIONARY ? 1 : 0;
   const w0 = ud._legW ?? 0, rate = want > w0 ? LEGIK.IN : LEGIK.OUT;
@@ -407,6 +408,8 @@ function tickXRBody(dt) {
   dbg.ran++; wire.on = true; wire.l = wire.r = null;
   const rig = xrRig();
   if (!simHead) { applyTurnEarly(dt); syncRigToBody(); }
+  // a limp body is the ragdoll's, not the headset's: nothing is posed from the head or hands, here or on anyone's screen
+  if (av._limp) { wire.on = false; return; }
 
   if (simHead) { hmdPos.fromArray(simHead.pos); hmdQ.fromArray(simHead.quat); }
   else renderer.xr.getCamera().matrixWorld.decompose(hmdPos, hmdQ, tmpS);

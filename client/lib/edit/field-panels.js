@@ -119,11 +119,12 @@ export function renderDOM(body, fields, edit, ro = {}) {
   return { rows, box };
 }
 
-/** One context menu at a time, anywhere; closes on a click, Esc, or scroll. */
+/** One context menu at a time, anywhere; closes on a click, Esc, or scroll. An item is a choice, or an element shown as it is. */
 export function contextMenu(x, y, items, pick) {
   closeContextMenu();
   const m = el('div', 'sp-ctx');
   for (const it of items) {
+    if (it instanceof Element) { m.append(it); continue; }
     const b = el('button', `sp-ctx-item${it.danger ? ' danger' : ''}`, it.label);
     if (Array.isArray(it.parts)) { b.textContent = ''; b.append(it.parts[0], el('span', 'sp-ctx-name', it.parts[1]), it.parts[2] ?? ''); }
     if (it.title) b.title = it.title;

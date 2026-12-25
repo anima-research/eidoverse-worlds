@@ -5,6 +5,8 @@ import * as R from '../../../shared/protocol/roles.js';
 import { plainRefusal } from '../../../shared/protocol/refusal.js';
 import { listOf, setListed, BLOCK_FOLLOW_WORDS } from '../player/consent.js';
 import { moderatorHeader } from './chat.js';
+import { reportForm } from './reportform.js';
+import { isHidden, isMuted, setHidden, blockWords } from '../hidden.js';
 
 let deps = { mentionPerson: () => {}, presenting: () => false, openModLog: () => {}, toast: () => {}, reach: null };
 export function initPeople(d) { deps = { ...deps, ...d }; }
@@ -24,8 +26,10 @@ export const myself = () => personOf(CONFIG.name);
 function menuFor(display) {
   const me = myself(), them = personOf(display);
   if (!them.id && !them.me) return [{ id: 'mention', label: 'Mention' }, ...reachItems(display)];
-  const items = R.personActions(me, them, { muted: them.muted });
+  const hiddenByMe = isHidden(them.id);
+  const items = R.personActions(me, them, { muted: them.muted, hiddenByMe, mutedByMe: isMuted(them.id) });
   if (them.me) return items;
+  if (hiddenByMe) return [...items, { id: 'hidden-line', dim: true, label: `${display} can't touch or move you while blocked` }];
   return [...items, ...reachItems(display), { id: 'consent-head', dim: true, label: `Let ${display} touch and move you:` }, ...consentItems(them.id)];
 }
 export const badgeHtml = (display, esc) => { const b = R.badgeOf(personOf(display));
@@ -39,6 +43,8 @@ const REASONS = ['spam', 'harassment', 'other'];
 const VERB = { warn: 'Warn', mute: 'Mute', kick: 'Kick', ban: 'Ban' };
 const SAY = { warn: 'They see a notice they must dismiss.', mute: 'Nobody hears them on the chosen channels until it ends.',
   kick: "They're removed now and may come straight back. A ban keeps them out.", ban: "They're removed and kept out until it ends." };
+/** A guest has no account, so these go by address (server/moderation.ts ADDR_BAN_MS). */
+const GUEST_SAY = ' They are a guest, so this goes by their address: it lasts a day at most, and it also reaches other guests who come from there.';
 
 async function run(verb, args, what) {
   const r = await sendRequest(verb, args);
@@ -52,12 +58,21 @@ export function act(item, display, surface = 'card') {
     case 'mention': return deps.mentionPerson(display);
     case 'history': return deps.openModLog(them.id);
     case 'unmute': return run('unmute', { who: them.id }, `unmute ${display}`);
+    case 'block': case 'unblock': case 'mute-for-me': case 'unmute-for-me': return forMe(item, display, them);
+    case 'report': return openReport(display, them, surface);
     case 'role': return roleMenu(display, surface);
     case 'reach': return reachMenu(display, surface);
     case 'reach-release': return deps.reach?.release(display);
     case 'consent-allow': case 'consent-block': case 'consent-default': return listPerson(item, display);
     default: if (VERB[item]) return openForm(item, display, surface);
   }
+}
+
+const FOR_ME = { block: ['hide', true, blockWords], unblock: ['hide', false, (n) => `${n} is unblocked`],
+  'mute-for-me': ['mute', true, (n) => `you won't hear ${n}'s voice; everyone else still does`], 'unmute-for-me': ['mute', false, (n) => `you can hear ${n} again`] };
+function forMe(item, display, them) {
+  const [what, on, words] = FOR_ME[item];
+  if (setHidden(them.id, what, on, display)) deps.toast(words(display), 'info', 8000);
 }
 
 const cardAnchor = (surface) => {
@@ -85,7 +100,7 @@ export function sheetFor(display) {
   for (const it of items) {
     if (it.dim) { const p = document.createElement('p'); p.className = 'pm-dim'; p.textContent = it.label; sh.body.append(p); continue; }
     const b = document.createElement('button'); b.type = 'button'; b.className = `pm-row${it.danger || ['kick', 'ban'].includes(it.id) ? ' danger' : ''}`; b.textContent = it.label; b.dataset.act = it.id;
-    b.onclick = () => { if (!sh.armed) return; if (!VERB[it.id] && it.id !== 'role' && it.id !== 'reach') closeSheet(); act(it.id, display, 'sheet'); };
+    b.onclick = () => { if (!sh.armed) return; if (!VERB[it.id] && !['role', 'reach', 'report'].includes(it.id)) closeSheet(); act(it.id, display, 'sheet'); };
     sh.body.append(b);
   }
   sh.armed = false;
@@ -239,7 +254,7 @@ function openForm(verb, display, surface = 'card') {
     for (const [v, label] of opts) { const b = document.createElement('button'); b.type = 'button'; b.className = 'pm-chip'; b.textContent = label; b.onclick = (e) => { e.stopPropagation(); onPick(v); paint(); }; box.append(b); }
     r.append(box); paint(); return box; };
   { const r = row('pm-who'); const n = document.createElement('b'); n.textContent = `${VERB[verb]} ${display}`; const i = document.createElement('code'); i.textContent = them.id ?? ''; i.title = 'their identity: the authority acts on this, never on a name';
-    const p = document.createElement('p'); p.textContent = SAY[verb]; r.append(n, i, p); }
+    const p = document.createElement('p'); p.textContent = SAY[verb] + (them.anon && PRESETS[verb] ? GUEST_SAY : ''); r.append(n, i, p); }
   if (PRESETS[verb]) {
     const opts = [...PRESETS[verb], ...(verb === 'ban' ? [['forever', 'until lifted']] : [])];
     chips(row('pm-len', 'for how long'), opts, (v) => (v === 'forever' ? st.forever : !st.forever && st.len === v), (v) => { if (v === 'forever') st.forever = true; else { st.forever = false; st.len = v; } });
@@ -252,7 +267,7 @@ function openForm(verb, display, surface = 'card') {
   const btns = row('pm-btns'); const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'pm-cancel'; cancel.textContent = 'Cancel';
   const go = document.createElement('button'); go.type = 'button'; go.className = `pm-go${['kick', 'ban'].includes(verb) ? ' danger' : ''}`; go.textContent = VERB[verb];
   btns.append(cancel, go);
-  const done = () => { if (isCardSurface(surface)) closeCard(); else if (surface === 'sheet') closeSheet(); else surface.strip.innerHTML = ''; };
+  const done = () => closeForm(surface);
   cancel.onclick = (e) => { e.stopPropagation(); done(); };
   const strip = !isCardSurface(surface) && typeof surface === 'object';
   let armed = false;
@@ -268,12 +283,20 @@ function openForm(verb, display, surface = 'card') {
     const r = await run(verb, args, what);
     if (r?.ok) done(); else if (r?.refused) { let p = host.querySelector('.pm-err'); if (!p) { p = document.createElement('p'); p.className = 'pm-err'; host.insertBefore(p, btns); } p.textContent = plainRefusal(what, r); }
   };
+  showForm(host, surface);
+  if (isCardSurface(surface)) go.focus();
+  return host;
+}
+function openReport(display, them, surface) {
+  showForm(reportForm({ who: them.id, name: display, done: () => closeForm(surface) }), surface);
+}
+const closeForm = (surface) => { if (isCardSurface(surface)) closeCard(); else if (surface === 'sheet') closeSheet(); else surface.strip.innerHTML = ''; };
+function showForm(host, surface) {
   if (isCardSurface(surface)) { closeCard(); card = document.createElement('div'); card.id = 'person-form'; const c = document.createElement('div'); c.className = 'pm-card panel'; c.setAttribute('role', 'dialog'); c.append(host); card.append(c);
     card.addEventListener('pointerdown', (e) => { if (e.target === card) closeCard(); }); card.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeCard(); } });
-    document.body.append(card); go.focus(); }
+    document.body.append(card); }
   else if (surface === 'sheet') { const s2 = sheet(); s2.title.textContent = ''; s2.body.innerHTML = ''; s2.body.append(host); s2.root.hidden = false; s2.root.classList.add('open'); }
   else { surface.strip.innerHTML = ''; surface.strip.append(host); }
-  return host;
 }
 function openCanForm(display, surface) {
   const them = personOf(display); const cur = wc()[`roles:${them.id}`]?.can ?? {};

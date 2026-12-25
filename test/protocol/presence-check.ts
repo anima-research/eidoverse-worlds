@@ -41,6 +41,7 @@ const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, OPT_DIR: path.join
   BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", TRUST_NAMES: "1", SESSIONS_PATH: path.join(root, "sessions.json"), ...extra });
 const r0 = Bun.spawnSync(["bun", "tools/world.ts", "found", "glade", "--owner", "Ann"], { cwd: ENGINE, env: env() });
 ok(r0.exitCode === 0, "(setup) found glade, Ann owns it", r0.stderr.toString().slice(-300));
+Bun.spawnSync(["bun", "tools/world.ts", "found", "dell", "--owner", "Ann"], { cwd: ENGINE, env: env() });
 const { port, proc, dead } = await startServer(env(), root, { from: 9420 });
 process.on("exit", () => { try { proc.kill(); } catch {} });
 ok(!dead, "(setup) the server is up");
@@ -159,6 +160,26 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   await vic.req("consent", { allow: sly.actor }); k = vic.msgs.length;
   sly.send({ type: "puppet", target: "Vic", targetActor: vic.actor, pose: { head: [0, 0, 0, 1] } }); await tryUntil("Vic is sent Sly's pose", () => got(k, "puppet").length, { ms: 2000 });
   ok(got(k, "puppet").length === 1, "BC4b Vic allows Sly: his pose is forwarded though her touch gate is off", vic.since(k).map((m) => m.type));
+  // hidden by Vic (`unheard`): his acts are refused as a block's are, though she allows him; nothing of it is kept, so a new
+  // connection that hides nobody starts open, whatever became of the one that hid him
+  { const push = async (v) => { const n = v.msgs.length, m = sly.msgs.length; sly.send({ type: "puppet", target: "Vic", targetActor: v.actor, pose: { head: [0, 0, 0, 1] } });
+      await tryUntil("Sly's pose is forwarded or refused", () => v.since(n).some((x) => x.type === "puppet") || sly.since(m).some((x) => x.type === "error"), { ms: 2000 });
+      return sly.since(m).find((x) => x.type === "error")?.error ?? "forwarded"; };
+    const elsewhere = await sock("Vic", { world: "dell" }); const file = () => fs.readFileSync(path.join(W, "glade", "consent.json"), "utf8"), before = file();
+    elsewhere.at(0, 0); await elsewhere.req("consent", { allow: sly.actor }); elsewhere.send({ type: "unheard", hidden: [sly.actor], muted: [] }); await elsewhere.req("help");
+    const other = await push(vic);   // hidden in another world only
+    vic.send({ type: "unheard", hidden: [], muted: [sly.actor] }); await vic.req("help"); const muted = await push(vic);
+    vic.send({ type: "unheard", hidden: [sly.actor], muted: [] }); await vic.req("help"); const hid = await push(vic);
+    await vic.req("consent", { touch: false, unlist: sly.actor }); vic.send({ type: "unheard", hidden: [], muted: [] }); await vic.req("help"); const off = await push(vic); await vic.req("consent", { allow: sly.actor });
+    ok(other === "forwarded" && muted === "forwarded" && /isn't taking pose/.test(hid) && hid === off, "BC7 someone Vic hides is refused though she allows him, in the very words of a gate that is off; someone she only muted isn't", { other, muted, hid, off });
+    vic.send({ type: "unheard", hidden: [sly.actor], muted: [] }); await vic.req("help"); await leave(vic);
+    const back = await sock("Vic"); back.at(0, 0); await back.req("help");
+    ok(await push(back) === "forwarded" && file() === before, "BC8 Vic hid him here, left and stopped elsewhere: back here he may, and the world's consent file never changed", { file: file() });
+    // everything one person sends the others says whose it is, by identity: a hidden one's is dropped by that alone
+    const n = back.msgs.length; for (const m of [{ type: "typing" }, { type: "caption", text: "x" }, { type: "anim", dur: 1, tracks: {} }, { type: "anim", stop: true }]) sly.send(m);
+    await tryUntil("Vic is sent all four", () => back.since(n).filter((m) => m.id === "Sly").length >= 4, { ms: 2000 });
+    ok(back.since(n).filter((m) => m.id === "Sly").length === 4 && back.since(n).every((m) => m.id !== "Sly" || m.byActor === sly.actor), "BC9 a typing cue, a caption and an animation each carry their sender's identity", back.since(n));
+    vic.close = () => { back.close(); elsewhere.close(); }; Object.assign(vic, { msgs: back.msgs, since: back.since, send: back.send, req: back.req, at: back.at }); }
   // an act the authority delivers: its inbox reaches Vic's socket
   const mv = [await vic.req("move", { to: [0, 0, 0] }), await sly.req("move", { to: [1, 0, 0] })];   // the authority's body track (a client's first move is its arrival)
   ok(mv.every((r) => r?.ok), "(BC5 setup) both bodies are on the authority's track", mv);

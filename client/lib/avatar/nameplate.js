@@ -250,6 +250,8 @@ export class Nameplate {
     this._labelName = name;
     this.repaintLabel();
   }
+  /** A plate that says this instead of the name, whatever is set later. */
+  setLabel(text) { this._fixedLabel = text; this.repaintLabel(); }
   _measurePlateRest() {
     try {
       const sc = this.a.vrm?.scene, h = this.a.vrm?.humanoid;
@@ -383,7 +385,7 @@ export class Nameplate {
   }
 
   repaintLabel() {
-    const name = this._labelName ?? this.a.id ?? '';
+    const name = this._fixedLabel ?? this._labelName ?? this.a.id ?? '';
     const at = this.label.position.clone();
     this.a.root.remove(this.label);
     disposeSprite(this.label);

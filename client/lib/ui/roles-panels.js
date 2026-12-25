@@ -16,6 +16,8 @@ import { COMPONENTS, resolveVersioned, rangeWords, outOfRange } from '../../../s
 import { SIM_ID } from '../../../shared/sim.js';
 import { DEFAULT_SPAWN, fallBackOf } from '../../../shared/spawn.js';
 import { escapeHtml as esc } from './markup.js';
+import { reportHtml, showPictures } from './reportform.js';
+import { REASON_WORDS } from '../../../shared/reports.js';
 import { rowHtml, cardHtml } from '../edit/rows.js';
 import { confirmCenter } from '../edit/confirm-center.js';   // the house yes/no: the centre card, or the ask quad in a headset
 
@@ -53,6 +55,20 @@ async function paintBans(body) {
     + cardHtml('Muted now', mutes.length ? mutes.map((x) => row(x.who, x.mute, (x.mute.channels ?? ['voice', 'chat']).join(' + '), mayLift(x.mute, 'mute') && 'unmute')).join('') : '<p class="rp-note">Nobody is muted right now.</p>')
     + `<div class="sec-group"><details class="rp-ended sec-card"><summary>Ended bans (${ended.length})</summary>${ended.map((m) => row(m.who, m, 'ended', null)).join('') || '<p class="rp-note">None.</p>'}</details></div>`;
   body.querySelectorAll('button[data-lift]').forEach((b) => { b.onclick = () => act(b.dataset.lift, { who: b.dataset.who }, `${b.dataset.lift} ${nm(b.dataset.who)}`, () => paintBans(body)); });
+}
+async function paintReports(body) {
+  const r = await sendRequest('reports', {});
+  if (!r?.ok) { body.innerHTML = cardHtml('Reports', `<p class="rp-note">${esc(r?.refused?.reason ?? "Couldn't read the reports.")}</p>`); return; }
+  const card = (x) => `<div class="rp-row"><div class="rp-main"><b>${esc(x.who.name)}</b> <span class="rp-dim">${esc(REASON_WORDS[x.reason] ?? x.reason)}${x.world !== CONFIG.world ? ` · in ${esc(x.world)}` : ''}</span></div>`
+    + `<div class="rp-sub">from ${esc(x.by.name)}${x.by.guest ? ' (a guest)' : ''} · ${ago(x.ts)}${x.closed ? ` · closed by ${esc(x.closed.by)}, ${ago(x.closed.ts)}` : ''}</div>`
+    + (x.closed ? '' : `<button type="button" class="rp-btn" data-close="${esc(x.id)}">Close</button>`)
+    + `<div class="rp-report">${reportHtml(x)}</div></div>`;
+  const open = r.reports.filter((x) => !x.closed), closed = r.reports.filter((x) => x.closed);
+  body.innerHTML = cardHtml('Open', open.map(card).join('') || '<p class="rp-note">No open reports.</p>')
+    + `<p class="rp-dim">Closing notifies the reporter that their report was reviewed.</p>`
+    + `<div class="sec-group"><details class="rp-ended sec-card"><summary>Closed (${closed.length})</summary>${closed.map(card).join('') || '<p class="rp-note">None.</p>'}</details></div>`;
+  showPictures(body);
+  body.querySelectorAll('button[data-close]').forEach((b) => { b.onclick = () => act('close-report', { id: b.dataset.close }, 'close the report', () => paintReports(body)); });
 }
 const VERB_CHIPS = [['ban', 'Bans'], ['mute', 'Mutes'], ['kick', 'Kicks'], ['warn', 'Warns'], ['role', 'Roles'], ['auto-cooldown', 'Automatic']];
 async function paintLog(body, { more = false } = {}) {
@@ -93,7 +109,9 @@ async function paintScripts(body) {
 }
 
 export const mayDebug = () => isOwner() || has('build') || has('inspect');
-export const mayManageWorld = () => isOwner() || has('editWorld') || has('grantRoles') || R.MOD_POWERS.some(has);
+/** the open reports I may read: a number, or null when I read none here (the server says which: server/reports.ts) */
+const readsReports = () => net.reportsOpen != null;
+export const mayManageWorld = () => readsReports() || isOwner() || has('editWorld') || has('grantRoles') || R.MOD_POWERS.some(has);
 
 function syncRoleDock() {
   const wantDebug = mayDebug();
@@ -102,14 +120,15 @@ function syncRoleDock() {
   setDockEntry({ id: 'world-settings', icon: 'flag', always: true, order: 2, when: mayManageWorld }, wantManage);
 
   // Moderation tabs (Bans / Log / Scripts) fold straight into Manage world, each still gated by its own power.
-  const want = { bans: has('ban'), log: R.MOD_POWERS.some(has), scripts: has('pauseScripts') };
+  const want = { bans: has('ban'), log: R.MOD_POWERS.some(has), scripts: has('pauseScripts'), reports: readsReports() };
   const anyMod = Object.values(want).some(Boolean);
   if (!anyMod) { for (const k of Object.keys(sections)) { sections[k].remove(); delete sections[k]; } return; }
   worldSettingsFrame();
-  const make = { bans: () => makeSection('Bans', (b) => paintBans(b), { id: 'mod-bans', host: 'world-settings', when: () => has('ban') }),
+  const make = { reports: () => makeSection('Reports', (b) => paintReports(b), { id: 'mod-reports', host: 'world-settings', when: readsReports }),
+    bans: () => makeSection('Bans', (b) => paintBans(b), { id: 'mod-bans', host: 'world-settings', when: () => has('ban') }),
     log: () => makeSection('Log', (b) => paintLog(b), { id: 'mod-log', host: 'world-settings', when: () => R.MOD_POWERS.some(has) }),
     scripts: () => makeSection('Scripts', (b) => paintScripts(b), { id: 'mod-scripts', host: 'world-settings', when: () => has('pauseScripts') }) };
-  for (const k of ['bans', 'log', 'scripts']) { if (want[k] && !sections[k]) sections[k] = make[k](); else if (!want[k] && sections[k]) { sections[k].remove(); delete sections[k]; } }
+  for (const k of ['reports', 'bans', 'log', 'scripts']) { if (want[k] && !sections[k]) sections[k] = make[k](); else if (!want[k] && sections[k]) { sections[k].remove(); delete sections[k]; } }
 }
 
 const PERM_LABEL = {
@@ -396,6 +415,9 @@ export function initRolesPanels() {
     if (sections.bans?.isOpen) paintBans(sections.bans.body); }, 150); };
   bus.on('log-applied', repaint);
   bus.on('your-rights', () => { syncRoleDock(); repaint(); });
+  let had = 0; bus.on('reports-open', (n) => { syncRoleDock(); if (sections.reports?.isOpen) paintReports(sections.reports.body);
+    else if (n > had) toast(`${n} ${n === 1 ? 'report' : 'reports'} to look at: Manage world › Reports`, 'info', 12000);
+    had = n ?? 0; });
   bus.on('roster', () => { if (sections.bans?.isOpen) paintBans(sections.bans.body); });
   syncRoleDock();
 }

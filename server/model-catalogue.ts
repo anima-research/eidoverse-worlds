@@ -3,11 +3,12 @@ import { r3 } from "../shared/protocol/round.js";
 import { isEido, eidoHex, modelWord } from "../shared/eido.js";
 import { eidoRel, originalOf, noteEido } from "./eido-index.ts";
 import { summarizeGlb } from "./geometry.ts";
-import { readdirSync, statSync, readFileSync, createReadStream } from "node:fs";
+import { statSync, readFileSync, createReadStream } from "node:fs";
 import { createHash } from "node:crypto";
 import { creditsFor } from "../shared/lib-credits.js";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { OPT_DIR, LIBRARY_DIR, ROOT } from "./config.ts";
+import { isExtrasLayout, listLibraryFiles } from "./extras-layout.ts";
 
 export type Entry = { label: string; size?: number[]; box?: number[][]; surfaces: { y: number; x?: number[]; z?: number[] }[]; solids?: number[][][]; credits?: Record<string, unknown> | null; sha256?: string };
 let CREDITS: Record<string, any> | null = null;
@@ -77,14 +78,17 @@ function libraryListing(): string[] {
   let at = 0; try { at = statSync(join(OPT_DIR, "store")).mtimeMs; } catch { }
   if (listing && at === listedAt) return listing;
   listedAt = at;
-  const out: string[] = [];
-  for (const base of [OPT_DIR, LIBRARY_DIR]) {
-    const walk = (d: string, depth: number) => { if (depth > 6 || out.length > 5000) return; let names: string[] = [];
-      try { names = readdirSync(d); } catch { return; }
-      for (const n of names) { const p = join(d, n); let st; try { st = statSync(p); } catch { continue; }
-        if (st.isDirectory()) walk(p, depth + 1);
-        else if (/\.glb$/i.test(n) && !/\.(lod|ktx2)\./i.test(n)) out.push(relative(base, p).replace(/\\/g, "/")); } };
-    walk(base, 0);
+  const isGlb = (n: string) => /\.glb$/i.test(n) && !/\.(lod|ktx2)\./i.test(n);
+  const out = listLibraryFiles(OPT_DIR, "", { maxDepth: 6, filter: isGlb }).map((f) => f.rel);
+  if (isExtrasLayout(LIBRARY_DIR)) {
+    const seen = new Set<string>();
+    for (const dir of ["eidoverse/assets/models", "assets/models", "assets/sets"]) {
+      for (const f of listLibraryFiles(LIBRARY_DIR, dir, { maxDepth: 6, filter: isGlb })) {
+        if (!seen.has(f.file)) { seen.add(f.file); out.push(f.rel); }
+      }
+    }
+  } else {
+    for (const f of listLibraryFiles(LIBRARY_DIR, "", { maxDepth: 6, filter: isGlb })) out.push(f.rel);
   }
   return (listing = [...new Set(out)].sort());
 }

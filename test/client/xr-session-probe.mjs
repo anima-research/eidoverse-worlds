@@ -20,6 +20,7 @@
 // P  press (was xr-panel-drag-probe): a trigger on EMPTY panel space is a press: drag it and the panel scrolls with the
 //    laser, release without dragging and it clicks; a checkbox clicks on release, and a drag started on it scrolls
 //    instead. Through domQuadsPress/Drag/Release, the path xr.js drives from the trigger.
+// L  limp: a body that goes limp in the headset lies on the ground, and so does your own floor.
 // E  glow (render/vr-glow.js): a PC headset's eyes get it, no blur tap leaves its own eye, and a panel stays as authored.
 // X  resolution (was xr-res-probe): Settings › VR › resolution, stored as 70 before boot, is the factor three asks for and
 //    the session layer is created with; the row offers the four choices in order. One factor, one session (it is read
@@ -280,6 +281,26 @@ try {
     JSON.stringify({ dragging: r.cb_dragging, scrolled: r.cb_scrolled, flipped: r.cb_dragFlip, clicks: r.cb_dragClicks }));
   check('P9 content moving under a held press cancels the click (the release lands on what was pressed, or nothing)', r.cb_moved?.pressed && r.cb_moved.clicks === 0 && !r.cb_moved.flipped, JSON.stringify(r.cb_moved));
   check('P10 rounded corners: the corner texel is clear and the material cuts it out (not black)', r.corner?.a === 0 && r.corner?.test > 0, JSON.stringify(r.corner));
+
+  // ── L: going limp in the headset, mid-jump. The limp body is the ragdoll's: hung from the headset, your own floor sank
+  // with its root to ~0.9 m under the ground, and everyone else saw it lie in the air or in the floor
+  const l = await ev(async () => {
+    const [B, K, X, M, J, { THREE }, { heightAt }] = await Promise.all(['player/local-body', 'player/controller', 'xr/xr', 'player/my-body', 'xr/xr-body', 'core', 'terrain'].map((m) => import(`./lib/${m}.js`)));
+    await globalThis.__byFrame(() => !!M.getMe()?.vrm, 30000);
+    const me = M.getMe(), v = new THREE.Vector3(), p = K.myState.pos, ground = heightAt(p.x, p.z);
+    const key = (t) => dispatchEvent(new KeyboardEvent(t, { code: 'Space', key: ' ', bubbles: true }));
+    key('keydown'); await globalThis.__byFrame(() => p.y > ground + 0.1); key('keyup');
+    const from = p.y - ground; B.goLimp();
+    let rig = Infinity; const hipsAt = () => me.vrm.humanoid.getRawBoneNode('hips').getWorldPosition(v).y - ground;
+    const lying = await globalThis.__byFrame(() => { rig = Math.min(rig, X.xrRig().position.y - ground); return X.xrRig().position.y - ground < 0.05 && hipsAt() < 0.3; }, 30000), hips = hipsAt();   // down, not settled: that takes many slow frames
+    const out = { from, lying, rig, hips, offset: me.vrm.scene.position.length(), scale: me.bodyScale(), wire: J.xrWire() };
+    B.getUp(); let up = 0; const t0 = globalThis.__perf.frameNo; await globalThis.__byFrame(() => { up = Math.max(up, p.y - ground); return globalThis.__perf.frameNo > t0 + 8; });
+    return { ...out, up, wireAfter: !!J.xrWire() };
+  }, undefined, 120000);
+  console.log('  · limp', JSON.stringify(l));
+  check('L1 limp mid-jump in a headset: your own floor comes down to the ground and never under it', l.from > 0.05 && l.rig > -0.02 && l.rig < 0.05, JSON.stringify(l));
+  check('L2 …the body lies on the ground, off the headset, at the size and place everyone else draws it, with no head or hands sent for it', l.lying && l.hips > 0 && l.offset === 0 && l.scale === 1 && l.wire === null, JSON.stringify(l));
+  check('L3 …and getting up leaves you standing, not thrown up by what was left of the jump; the headset has the body again', l.up < 0.05 && l.wireAfter, JSON.stringify(l));
 
   // ── R, over the session: the frames it ran, the errors it printed, the state it left ──
   const st = await ev(async (n) => {

@@ -269,7 +269,7 @@ export function sunCascades() {
 const requests = new Map();
 /** A spot request's oval now, or null (oval-spot.js); the first one puts ovals in the lit programs. */
 function ovalNow(r) { const o = r.spot ? ovalOfHost(r.obj, r.scale) : null; if (o) wantLightFeature('oval'); return o; }
-setCookieUsers(() => new Set([...requests.values()].map((r) => r.projector).filter(Boolean)));
+setCookieUsers(() => new Set([...requests.values()].map((r) => r.cookie).filter(Boolean)));
 let assignDirty = true;
 // ---- lamps a shown bake holds (render/gi.js): static lamps whose light this viewer already has from the bake's light probes ----
 // Such a lamp takes no pool slot, casts no live shadow and is in no cluster: it costs this viewer nothing. gi.js names them only
@@ -331,7 +331,7 @@ export function requestLight(key, spec) {
 /** What a request asks of every lit program (each of the first of its kind makes them again: light-features.js). */
 function declareExtras(r) {
   if (r.shadows && r.size > 0) askSoft('lamp');
-  if (r.spot && r.projector && !_cookies) { _cookies = true; wantLightFeature('cookies'); }
+  if (r.spot && r.cookie && !_cookies) { _cookies = true; wantLightFeature('cookies'); }
 }
 const ORDERING_KEYS = ['keep', 'authored', 'obj', 'offset', 'pos', 'mirror', 'owner', 'spot', 'shadows'];
 export function updateRequest(key, patch) {
@@ -598,7 +598,7 @@ function writeSpots() {
     sl.angle = r.spot.angle;
     sl.penumbra = penumbraOf(r.spot);
     const oval = ovalNow(r); if (lightFeatures.has('oval')) aimOval(sl, oval, _sq);
-    if (_cookies) aimCookie(sl, r.projector, _sq, oval);
+    if (_cookies) aimCookie(sl, r.cookie, _sq, oval);
   }
 }
 let _lastShadeTick = 0;
@@ -687,7 +687,7 @@ function writeClusters() {
       worldPosOf(r, e.pos); e.color.set(r.color); e.range = r.range; e.decay = r.decay; e.spot = null;
       if (r.spot) {   // as writeSpots: it shines down its -Z
         turnOf(r, _cq);
-        e._spot.oval = ovalNow(r); gridTurn(_cookies ? r.projector : null, _cq, e._spot.oval, e._spot.turn);
+        e._spot.oval = ovalNow(r); gridTurn(_cookies ? r.cookie : null, _cq, e._spot.oval, e._spot.turn);
         e.spot = e._spot; e.spot.dir.set(0, 0, -1).applyQuaternion(_cq); e.spot.angle = r.spot.angle; e.spot.penumbra = penumbraOf(r.spot);
       }
     }

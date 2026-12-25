@@ -242,7 +242,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["translation: v1 fly/gen → can.fly/can.generate", "../tools/import-v1/translate-v1.js", "return Object.keys(can).length ? { ...rest, can } : rest; };\nconst ownedIn", "return v; };\nconst ownedIn", ["T1"]],
   ["the menu: only below you", "protocol/roles.js", "const below = them.rank < me.rank;", "const below = them.rank <= me.rank;", ["P3"]],
   ["the menu: acts follow permissions", "protocol/roles.js", "if (has(\"ban\")) out.push({ id: \"ban\", label: \"Ban…\" });", "out.push({ id: \"ban\", label: \"Ban…\" });", ["P1"]],
-  ["the menu: unmute when muted", "protocol/roles.js", "out.push(state.muted ? { id: \"unmute\", label: \"Unmute\" } : { id: \"mute\", label: \"Mute…\" });", "out.push({ id: \"mute\", label: \"Mute…\" });", ["P2"]],
+  ["the menu: unmute when muted", "protocol/roles.js", "out.push(state.muted ? { id: \"unmute\", label: \"Unmute for everyone\" } : { id: \"mute\", label: \"Mute for everyone…\" });", "out.push({ id: \"mute\", label: \"Mute for everyone…\" });", ["P2"]],
   ["badges: guests are guests", "protocol/roles.js", "if (p.anon) return { text: \"guest\", tone: \"guest\" };", "", ["P4"]],
   // the review's findings
   ["seniority: the start of the unbroken run", "protocol/authority/gate.js", "if (o.op === \"set\" && o.comp === comp && R.isOwner(o.value)) since = i; else return since; } }", "if (o.op === \"set\" && o.comp === comp && R.isOwner(o.value)) return i; else return since; } }", ["F5"]],
@@ -1175,17 +1175,18 @@ const cases: Case[] = [
     good: (o) => (o.role === "builder" && ["build", "editOthers", "scripts", "generate"].every((k) => o.sw?.includes(k)) && o.guest === "builder" && !o.gsw?.includes("generate")) },
 
   // ---------------- P: S6 the person menu (pure) ----------------
-  { id: "P1", what: "personActions: the basic role sees only Mention (a public @name; Message opened a DM tab until whisper was removed, R 10-18), for anyone", run() { const A = RL.personActions;
-      const vis = { id: "v", rank: 0, permissions: [] }; return { a: A?.(vis, { id: "b", rank: 100, role: "builder" }).map((x: any) => x.id), b: A?.(vis, { id: "n", rank: -1, role: "none" }).map((x: any) => x.id) }; },
-    good: (o) => JSON.stringify(o.a) === '["mention"]' && JSON.stringify(o.b) === '["mention"]' },
+  { id: "P1", what: "personActions: the basic role may mention, mute for itself, hide and report, on anyone, an owner included (Message opened a DM tab until whisper was removed, R 10-18)", run() { const A = RL.personActions;
+      const vis = { id: "v", rank: 0, permissions: [] }; return { a: A?.(vis, { id: "b", rank: 100, role: "builder" }).map((x: any) => x.id), b: A?.(vis, { id: "n", rank: 255, role: "owner" }).map((x: any) => x.id) }; },
+    good: (o) => JSON.stringify(o.a) === '["mention","mute-for-me","block","report"]' && JSON.stringify(o.b) === JSON.stringify(o.a) },
   { id: "P2", what: "personActions: a moderator acting on a builder gets warn, mute, kick, ban, role and history — no Ghost (removed 10-20)", run() {
       const mo = { id: "m", rank: 200, permissions: RL.BUILTIN?.moderator ? RL.PERMISSION_NAMES.filter((k: string) => RL.BUILTIN.moderator.can[k]) : [] };
-      return { ids: RL.personActions?.(mo, { id: "b", rank: 100, role: "builder" }).map((x: any) => x.id), muted: RL.personActions?.(mo, { id: "b", rank: 100 }, { muted: true }).map((x: any) => x.id) }; },
-    good: (o) => JSON.stringify(o.ids) === '["mention","warn","mute","kick","ban","role","history"]' && o.muted?.includes("unmute") && !o.muted?.includes("mute") },
+      const all = RL.personActions?.({ id: "v", rank: 0, permissions: [] }, { id: "b", rank: 100 }).map((x: any) => x.id) ?? [];   // everyone's (P1 pins them)
+      return { ids: RL.personActions?.(mo, { id: "b", rank: 100, role: "builder" }).map((x: any) => x.id).filter((x: string) => !all.includes(x)), muted: RL.personActions?.(mo, { id: "b", rank: 100 }, { muted: true }).map((x: any) => x.id) }; },
+    good: (o) => JSON.stringify(o.ids) === '["warn","mute","kick","ban","role","history"]' && o.muted?.includes("unmute") && !o.muted?.includes("mute") },
   { id: "P3", what: "personActions: a moderator acting on a moderator gets no acts, and one dim line saying rank is why", run() {
       const mo = { id: "m", rank: 200, permissions: ["mute", "kick", "ban", "grantRoles"] };
       return RL.personActions?.(mo, { id: "m2", rank: 200, role: "moderator", name: "Moderator" }); },
-    good: (o) => Array.isArray(o) && o.map((x: any) => x.id).join() === "mention,rank-line,history" && /they hold the moderator role; you can't act on equal or higher ranks/.test(o[1].label) && o[1].dim },
+    good: (o) => Array.isArray(o) && o.map((x: any) => x.id).slice(-2).join() === "rank-line,history" && !o.some((x: any) => ["warn", "mute", "kick", "ban"].includes(x.id)) && /they hold the moderator role; you can't act on equal or higher ranks/.test(o.at(-2).label) && o.at(-2).dim },
   { id: "P4", what: "badges: none for the basic role, 'guest' for someone without an account, the role's name otherwise: a built-in's own name lowercased, a world's own as it wrote it (Crew; #448 bot 2)", run() { const B = RL.badgeOf;
       return { v: B?.({ role: "basic" }), g: B?.({ role: "builder", anon: true }), o: B?.({ role: "owner", name: "Owner" }), c: B?.({ role: "crew", name: "Crew" }) }; },
     good: (o) => o.v === null && o.g?.text === "guest" && o.o?.text === "owner" && o.o.tone === "owner" && o.c?.text === "Crew" && o.c.tone === "role" },

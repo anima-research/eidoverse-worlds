@@ -664,9 +664,9 @@ try {
     const rowEl = (id: string) => `[...${hier}.querySelectorAll('.sp-tree-row')].find((r) => r.dataset.id === ${JSON.stringify(id)})`;
     const clickRow = (id: string, mods: any = {}) => evalJson(`(() => { const m = ${rowEl(id)}?.querySelector('.sp-item-main'); if (!m) return false; m.dispatchEvent(new MouseEvent('click', { bubbles: true, ${Object.entries(mods).map(([k, v]) => `${k}: ${v}`).join(", ")} })); return true; })()`);
     const selNow = () => evalJson(`import('/lib/edit/panels.js').then((m) => m.selection())`);
-    const activeNow = () => evalJson(`import('/lib/edit/selection.js').then((m) => m.active())`);
+    const activeNow = () => evalJson(`import('/lib/edit/selection.js').then((m) => m.primary())`);
     const rowsNow = () => evalJson(`(async () => { const W = await import('/lib/world.js'); return __editPanels().rows.filter((id) => !!W.entities.get(id)); })()`);
-    const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
+    const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b), sameSet = (a: any, b: any) => !!a && !!b && same([...a].sort(), [...b].sort());   // (the active one is first in a selection)
     // a Hierarchy or Inspector change paints on the next frame (panels.js repaintAll): `fresh` clears the probe hook's trace
     // before a gesture, `painted` waits for a paint after the LAST ask: the gesture's own (its click asks synchronously, before
     // painted() polls), or a later one whose frame paints the gesture's state too. An earlier frame can't satisfy it, and an
@@ -692,7 +692,7 @@ try {
     await fresh(); await clickRow(A); await painted("click A");
     check("MS1 a plain click on a Hierarchy row selects that one", same(await selNow(), [A]), await selNow());
     await fresh(); await clickRow(B, { ctrlKey: true }); await painted("Ctrl-click B");
-    check("MS2 Ctrl-click adds a row: two selected, the one clicked last is active", same(await selNow(), [A, B]) && (await activeNow()) === B, { sel: await selNow(), active: await activeNow() });
+    check("MS2 Ctrl-click adds a row: two selected, the one clicked last is active", same(await selNow(), [B, A]) && (await activeNow()) === B, { sel: await selNow(), active: await activeNow() });
     const head = await evalJson(`(() => { const r = [...${insp}.querySelectorAll('.sp-row')]; const t = r.findIndex((x) => x.classList.contains('sp-title')); const h = r[t + 1], m = r[t + 2];
       return { title: r[t]?.textContent?.trim() ?? null, handle: h?.classList.contains('sp-handle') ? h.textContent.trim() : null, more: m?.classList.contains('sp-more') ? m.textContent.trim() : null, tip: m?.title ?? '',
         line: !!m && !!h && [h, m].every((x) => Math.abs(x.getBoundingClientRect().top - r[t].getBoundingClientRect().top) < 4) && m.getBoundingClientRect().right <= r[t].parentElement.getBoundingClientRect().right + 1,
@@ -712,9 +712,9 @@ try {
     check("MS7 Ctrl-click on a selected row drops it", same(await selNow(), [A]), await selNow());
     await fresh(); await clickRow(A); await painted("click A (MS8)"); await fresh(); await clickRow(D, { shiftKey: true }); await painted("Shift-click D");
     const now = (await rowsNow()) ?? []; const want4 = now.slice(now.indexOf(A), now.indexOf(D) + 1);
-    check("MS8 Shift-click selects the RANGE from the last row clicked to this one, in displayed order; the one clicked is active", same(await selNow(), want4) && (await activeNow()) === D, { sel: await selNow(), want4, active: await activeNow() });
+    check("MS8 Shift-click selects the RANGE from the last row clicked to this one, in displayed order; the one clicked is active", sameSet(await selNow(), want4) && (await activeNow()) === D, { sel: await selNow(), want4, active: await activeNow() });
     await fresh(); await clickRow(B, { shiftKey: true }); await painted("Shift-click B");
-    check("MS9 …a second Shift-click re-ranges from the same anchor (the run shrinks to A..B)", same(await selNow(), [A, B]), await selNow());
+    check("MS9 …a second Shift-click re-ranges from the same anchor (the run shrinks to A..B)", same(await selNow(), [B, A]), await selNow());
     // a folded branch: its children are not displayed, so a range across it leaves them out
     const fold = await evalJson(`'msb'`);
     {
@@ -723,7 +723,7 @@ try {
       const shut = await rowsNow();
       await fresh(); await clickRow(shut[0]); await painted("click the first row (MS10)"); await fresh(); await clickRow(shut.at(-1), { shiftKey: true }); await painted("Shift-click the last row (MS10)");   // every displayed row: across the fold
       const s = await selNow();
-      check("MS10 a range across a folded branch leaves its hidden children out (only rows as displayed)", same(s, shut) && shut.indexOf(fold) >= 0 && shut.indexOf(fold) < shut.length - 1 && kids?.length > 0 && !kids.some((k: string) => s?.includes(k)), { fold, kids, s, shut });
+      check("MS10 a range across a folded branch leaves its hidden children out (only rows as displayed)", sameSet(s, shut) && shut.indexOf(fold) >= 0 && shut.indexOf(fold) < shut.length - 1 && kids?.length > 0 && !kids.some((k: string) => s?.includes(k)), { fold, kids, s, shut });
       await fresh(); await evalJson(`(__editPanels().hierDo('open', ${JSON.stringify(fold)}), true)`); await painted("unfold");
     }
     // the filter: a range covers only the rows it shows
@@ -732,7 +732,7 @@ try {
     await fresh(); await clickRow(fl[0]); await painted("click the first row (MS11)"); await fresh(); await clickRow(fl.at(-1), { shiftKey: true }); await painted("Shift-click the last row (MS11)");
     const fs2 = await selNow();
     const allRows = (await evalJson(`(async () => { const s = await import('/lib/state.js'); return Object.keys(s.state.st.entities).filter((k) => k !== '@world'); })()`)) ?? [];
-    check("MS11 under a filter, a range covers only the rows it shows", fl?.length >= 4 && same(fs2, fl) && allRows.length > fl.length && MS.every((id: string) => fl.includes(id)), { fl, fs2 });
+    check("MS11 under a filter, a range covers only the rows it shows", fl?.length >= 4 && sameSet(fs2, fl) && allRows.length > fl.length && MS.every((id: string) => fl.includes(id)), { fl, fs2 });
     await fresh(); await evalJson(`(__editPanels().hierDo('filter', ''), true)`); await painted("clear the filter");
     const tip = await evalJson(`${rowEl(A)}?.querySelector('.sp-item-main')?.title ?? ''`);
     check("MS12 a row's tooltip says Ctrl-click adds or drops one and Shift-click selects the run", /Ctrl/.test(tip) && /Shift-click selects/.test(tip), tip);
@@ -1179,6 +1179,20 @@ try {
         await new Promise((ok) => setTimeout(ok, 600)); const down = L.isDowned();
         L.getUp(); C.setPushable(was); await new Promise((ok) => setTimeout(ok, 400)); return { down, upAfter: !L.isDowned() };`);
       check("A1 an act the authority delivered applies to my browser body: a shove lands though my local switch is off (one decider)", r?.down === true, r); }
+    // A1b: …and my own no takes theirs off again at once, bones and animation, and leaves the bone I set
+    { const touch = (v: boolean) => waitFor(`import('/lib/net.js').then((m) => m.sendRequest('consent', {})).then((r) => r.table.touch === ${v})`);
+      const mine = `const C = await import('/lib/player/consent.js'), s = (await import('/lib/player/controller.js')).myState, M = await import('/lib/player/my-body.js'), q = [0, 0, 0.6, 0.8];
+        const now = () => [Object.keys(s.pose ?? {}).join(), (M.getMe()?._anims ?? []).filter((l) => l.wantWeight > 0).length];`;
+      const was = await page(`${mine} const was = C.posable(); C.setPosable(true); return was;`); await touch(true);
+      const no = async (say: string, undo: string) => {
+        const on = await page(`${mine} const { bus } = await import('/lib/base.js'), H = await import('/lib/hidden.js'); s.pose = { head: q };
+          bus.emit('puppet', { by: 'pal', byActor: 'u-pal', pose: { leftUpperArm: q }, merge: true });
+          bus.emit('puppet', { by: 'pal', byActor: 'u-pal', anim: { dur: 1, loop: true, replace: false, tracks: { spine: [{ t: 0, q }] } } });
+          const on = now(); ${say}; return on;`);
+        await waitFor(`import('/lib/player/controller.js').then((m) => !m.myState.pose?.leftUpperArm)`);
+        return { on, off: await page(`${mine} const H = await import('/lib/hidden.js'), off = now(); s.pose = null; ${undo}; return off;`) }; };
+      const hid = await no(`H.setHidden('u-pal', 'hide', true, 'pal')`, `H.setHidden('u-pal', 'hide', false, 'pal')`), r = await no(`C.setPosable(false)`, `C.setPosable(${was})`), want = '{"on":["head,leftUpperArm",1],"off":["head",0]}';
+      check("A1b turning touch off, or hiding them, lets go of the pose and the animation someone put on me, and not of my own bone", JSON.stringify(r) === want && JSON.stringify(hid) === want, { r, hid }); }
     // RK1 (review 10-14 K3): picking a role from the Roles panel keeps the person's exceptions — the set merges when the entry exists
     { const grant = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: '@world', component: 'roles:${BOB}', value: { role: 'builder', can: { pauseScripts: true } } })).ok;`);
       await waitDisk(() => disk().entities["@world"]?.c[`roles:${BOB}`]?.can?.pauseScripts === true);

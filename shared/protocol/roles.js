@@ -242,18 +242,22 @@ export function guessSwitch(k) {
 }
 
 /** The items of the person menu `me` sees for `them`. me/them: {id, rank, permissions: [..], role?, name?} (from
- *  effectiveOf); state: {muted?: bool, banned?: bool}. Returns [{id, label}] in menu order, plus
+ *  effectiveOf); state: {muted?: bool, banned?: bool} by a moderator, and {hiddenByMe?: bool, mutedByMe?: bool}. Returns [{id, label}] in menu order, plus
  *  {id: 'rank-line', label, dim: true} when rank is the only reason nothing more shows. Never yourself beyond Mention
  *  (a public @name in chat). */
 export function personActions(me, them, state = {}) {
   const out = [{ id: "mention", label: "Mention" }];
   if (!me || !them || me.id === them.id) return out;
+  // everyone's, on everyone, whatever either's rank: done on my own device
+  if (!state.hiddenByMe) out.push(state.mutedByMe ? { id: "unmute-for-me", label: "Unmute for me" } : { id: "mute-for-me", label: "Mute for me" });
+  out.push(state.hiddenByMe ? { id: "unblock", label: "Unblock" } : { id: "block", label: "Block" });
+  out.push({ id: "report", label: "Report…" });
   const has = (k) => (me.permissions ?? []).includes(k);
   const anyMod = MOD_POWERS.some(has) || has("grantRoles");
   const below = them.rank < me.rank;
   if (below) {
     if (WARN_POWERS.some(has)) out.push({ id: "warn", label: "Warn…" });
-    if (has("mute")) out.push(state.muted ? { id: "unmute", label: "Unmute" } : { id: "mute", label: "Mute…" });
+    if (has("mute")) out.push(state.muted ? { id: "unmute", label: "Unmute for everyone" } : { id: "mute", label: "Mute for everyone…" });
     if (has("kick")) out.push({ id: "kick", label: "Kick…" });
     if (has("ban")) out.push({ id: "ban", label: "Ban…" });
     if (has("grantRoles")) out.push({ id: "role", label: "Role ▸" });

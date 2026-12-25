@@ -23,6 +23,9 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   try { out = ag.look(); } catch (e) { throw new Error(`look threw on null coordinates: ${e}`); }
   check("null-coordinate arrival is rostered as position unknown", out.includes("apricot (just arrived, position unknown)"));
   check("invalid coordinates do not leak into spatial prose", !out.includes("NaN") && !out.includes("null"));
+  ag.actorIds.set("apricot", "u-apricot"); ag.hidden.set("u-apricot", "hide", true, { name: "apricot" });
+  check("…and says so when I blocked them", ag.look().includes("apricot (just arrived, position unknown; blocked by you)"));
+  ag.hidden.set("u-apricot", "hide", false);
 
   ag.people.set("apricot", {
     id: "apricot", avatar: "", agent: false,

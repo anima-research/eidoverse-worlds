@@ -41,6 +41,17 @@ const authority = () => { const P: any = { consent: { me: { switch: 'accept', ov
   const removed = C.setListed('u-mig', null); await s.sync();
   check('…and removing it records an unlist and sends it: the authority no longer blocks them, the panel no longer lists them', removed && C.bodyTable().unlist.includes('u-mig') && A.sent.some((a) => a.unlist === 'u-mig') && !tableOf(A.P, 'me').block.includes('u-mig') && !C.listed('block').some((p: any) => p.id === 'u-mig'), JSON.stringify(A.sent)); }
 
+// 0b. hidden in world A, unhidden in world C: no block is left at either's authority (client/lib/hidden.js).
+// Mutation (must go red): in hidden.js setHidden, call setListed(id, on ? 'block' : null, name).
+{ const { CONFIG } = await import('../../client/lib/base.js') as any, H: any = await import('../../client/lib/hidden.js'), at = { A: authority(), C: authority() };
+  const enter = async (w: 'A' | 'C') => { CONFIG.world = w; C.useWorld(w); const s = makeConsentSync({ table: C.bodyTable, send: at[w].send, toast: () => {}, on: () => {}, later: () => {}, held: (C as any).noteHeld, landed: C.landed }); await s.sync(); return s; };
+  const blocks = (w: 'A' | 'C') => tableOf(at[w].P, 'me').block.includes('u-pest'), meet = () => H.metPerson({ id: 'pest', actorId: 'u-pest' });
+  let here = true; H.useIdentities((n: string) => (n === 'pest' && here ? 'u-pest' : null));
+  let s = await enter('A'); meet(); H.setHidden('u-pest', 'hide', true, 'pest'); await s.sync();
+  here = false; s = await enter('C'); await s.sync(); here = true; meet(); await s.sync(); H.setHidden('u-pest', 'hide', false, 'pest'); await s.sync();
+  check('hidden elsewhere, not here yet when I come in, then here and unhidden: on no list here', !blocks('C') && C.listOf('u-pest') === null, JSON.stringify(tableOf(at.C.P, 'me')));
+  s = await enter('A'); check('…nor where I hid them, when I go back', !blocks('A') && C.listOf('u-pest') === null, JSON.stringify(tableOf(at.A.P, 'me'))); C.useWorld(''); }
+
 // 1. the gates and lists, as the authority takes them
 check('a fresh client: Allow being moved on, Allow being posed and touched off (the defaults)', C.gate('move') && !C.gate('touch') && landed('pal', 'shove') === 'allow' && landed('pal', 'pose') === 'deny');
 for (const [g, on, cls, want] of [['move', false, 'shove', 'deny'], ['move', false, 'displace', 'deny'], ['touch', true, 'pose', 'allow'], ['touch', true, 'intimate', 'allow']] as const) {
@@ -56,6 +67,18 @@ check('/pushable and /posable keep main\'s meaning: the move and touch switches'
 check('it is remembered under ew-body-consent, lists and names too', (C.setListed('u-kit', 'allow', 'Kit'), JSON.parse(store.get('ew-body-consent') ?? '{}').allow?.['u-kit'] === 'Kit') && JSON.parse(store.get('ew-body-consent') ?? '{}').v === 4);
 // (bot #143) main's keys mirror the gates: a client rolled back to ew-pushable/ew-posable reads the current choice. Mutation (must go red): drop the mirror loop in consent.js save
 check('a gate choice is mirrored to main\'s keys (move off → ew-pushable 0; touch on → ew-posable 1; touch off → 0)', (C.setGate('move', false), store.get('ew-pushable') === '0') && (C.setGate('move', true), store.get('ew-pushable') === '1') && (C.setGate('touch', true), store.get('ew-posable') === '1') && (C.setGate('touch', false), store.get('ew-posable') === '0'), JSON.stringify([store.get('ew-pushable'), store.get('ew-posable')]));
+
+// 1a. who set which bone (shared/posed-by.js): saying no to one person lets go of theirs alone. The bodies' own rows:
+// test/mcpl/other-body-pose-test.ts (an agent), client-check A1b (a browser)
+{ const { makePosedBy } = await import('../../shared/posed-by.js');
+  let kept: any = null; const L = makePosedBy(null, (v: any) => { kept = JSON.parse(JSON.stringify(v)); });
+  const a = [0, 0, 0, 1], b = [0, 0, 1, 0], c = [1, 0, 0, 0], names = (p: any) => Object.keys(p ?? {}).sort().join();
+  const held = { head: a, spine: b, leftHand: c, rightHand: a };
+  L.note('u-wren', { head: a, spine: b }, held); L.note('u-kit', { leftHand: c }, held);
+  const now = { ...held, spine: c };   // I set my spine since, with nothing said to the ledger
+  const back = makePosedBy(kept), r = back.letGo(now, (w: string) => w === 'u-wren');   // over a reload
+  check('saying no to one of two people who posed me drops only the bones that are still as they set them', names(r.pose) === 'leftHand,rightHand,spine' && r.from.join() === 'u-wren', JSON.stringify(r));
+  check('…and nobody denied leaves the pose the same object (nothing to redraw or resend)', back.letGo(now, () => false).pose === now); }
 
 // 1b. an older stored setting (main's two keys, the body switch) is carried into the gates never wider; one that can't carry is told once
 const was = (kv: Record<string, string>) => C.readStored((k: string) => kv[k] ?? null);

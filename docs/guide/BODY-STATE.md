@@ -115,6 +115,7 @@ make contact fail while the relation remains. The target ends an incoming
 reach by closing their consent to it: `act {verb: "consent", args: {block: <who>}}` for that
 person, or `act {verb: "consent", args: {touch: false}}` for everyone they haven't allowed by
 name. The reach ends then, and its reacher hears `body-revoked`.
+A pose or animation they put on you ends with the same no; the bones you set yourself stay.
 
 Examples (`reach` arguments):
 

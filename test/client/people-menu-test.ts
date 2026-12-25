@@ -9,10 +9,10 @@ const S = suite("people-menu");
 const L = "../../client/lib/";
 const replica: any = { st: { entities: { "@world": { c: { "roles:u-oooooooooooooooooooo": { role: "owner" }, "roles:u-mmmmmmmmmmmmmmmmmmmm": { role: "moderator" } } } } } };
 const net: any = { you: "u-nnnnnnnnnnnnnnnnnnnn", myRights: { role: "moderator", rank: 200, permissions: ["warn", "mute", "kick", "ban"] } };
-mock.module(L + "net.js", () => ({ net, replica, identities: new Map([["Mo2", "u-mmmmmmmmmmmmmmmmmmmm"]]), guests: new Set(), sendRequest: async () => ({ ok: true }), personName: (id: string) => id, requestHistory() {} }));
+mock.module(L + "net.js", () => ({ net, replica, identities: new Map([["Mo2", "u-mmmmmmmmmmmmmmmmmmmm"], ["Gus", "u-gggggggggggggggggggg"]]), guests: new Set(["Gus"]), sendRequest: async () => ({ ok: true }), personName: (id: string) => id, requestHistory() {} }));
 mock.module(L + "base.js", () => ({ bus: { on() {}, emit() {} }, report() {}, CONFIG: { name: "Mo1", world: "t", params: new URLSearchParams("world=t") } }));
 mock.module(L + "ui/chat.js", () => ({ moderatorHeader: (w: string) => w }));
-const { menuAt, initPeople } = await import(L + "ui/people.js");
+const { menuAt, initPeople, act } = await import(L + "ui/people.js");
 
 // bot 3 (#448 df26e33): a moderator's menu for an equal rank shows the rank line dimmed and disabled, whatever its wording
 {
@@ -82,5 +82,13 @@ const { menuAt, initPeople } = await import(L + "ui/people.js");
     && !!refLine && refLine.disabled === true && !!retryBtn
     && !!noneLine && noneLine.disabled === true,
     JSON.stringify({ released, refDisabled: refLine?.disabled, retry: !!retryBtn, noneDisabled: noneLine?.disabled }));
+}
+
+// a guest's ban or mute goes by address, so it reaches other guests from the same home: the form says so before you press it
+{
+  const words = (item: string, who: string) => { const host = document.createElement("div"); act(item, who, { strip: host } as any); return host.querySelector(".pm-who p")?.textContent ?? ""; };
+  const got = { banGuest: words("ban", "Gus"), muteGuest: words("mute", "Gus"), banMember: words("ban", "Mo2") };
+  S.check("PM4 banning or muting a guest says it lasts a day at most and reaches other guests from there; an account's ban doesn't",
+    /a day at most.*other guests/.test(got.banGuest) && /a day at most.*other guests/.test(got.muteGuest) && !!got.banMember && !/guest/.test(got.banMember), JSON.stringify(got));
 }
 S.done();

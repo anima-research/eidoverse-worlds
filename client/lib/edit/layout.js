@@ -7,6 +7,7 @@ import * as Win from '../ui/windows.js';
 const { getFrame, allFrames } = Win;
 import { MIRROR_SIZE } from '../../../shared/edit-schema.js';
 import { setTool, getTool, undo, redo, deselectAll, setBuildMode, setReadOnlyMode, workspaceMode, editSurface, removeKeyTargets, SPACES, getSpace, setSpace, getOwnOrigins, setOwnOrigins, createAtLook, createPictureAtLook, createDecalAtLook, createSoundAtLook, placeBlueprintAtLook } from './build.js';
+import { chooseModels } from './upload.js';
 import { armSocketPlacement } from './socket-edit.js';
 import { COMPONENTS } from '../../../shared/protocol/component-spec.js';
 import { LIGHT_DEFAULTS } from '../../../shared/components.js';
@@ -143,12 +144,12 @@ function build() {
       { label: 'delete\tDel',
         run: editSel ? removeKeyTargets : noEdit ? Edits.warnNoBuildRights : needSelHint,
         title: editSel ? undefined : noEdit ? Edits.NO_BUILD_RIGHTS : 'select something first', limited: !editSel },
-      { label: 'make reset button (first selected resets the rest)', run: () => {
+      { label: 'make reset button (the last one clicked resets the rest)', run: () => {
           if (noEdit) { Edits.warnNoBuildRights(); return; }
-          if (sel.length < 2) return flashHint('select the button first, then Ctrl- or Shift-click what it should send home', 4200, 'attn');
+          if (sel.length < 2) return flashHint('select what it should send home, then Ctrl- or Shift-click the button last', 4200, 'attn');
           void Edits.makeResetButton(sel[0], sel.slice(1));
         },
-        title: noEdit ? Edits.NO_BUILD_RIGHTS : 'The first thing you selected becomes a button. Using it (click, or E) puts every other selected thing back where it stands now.', limited: noEdit },
+        title: noEdit ? Edits.NO_BUILD_RIGHTS : 'The active thing, the last one you clicked, becomes a button. Using it (click, or E) puts every other selected thing back where it stands now.', limited: noEdit },
       { label: 'set home here', run: () => {
           if (noEdit) { Edits.warnNoBuildRights(); return; }
           if (!hasSel) return needSelHint();
@@ -217,6 +218,8 @@ function build() {
           title: 'A mirror on the wall you are looking at, or standing on the ground facing you. Everyone sees themselves in it' },
         { label: 'Sound…', run: () => createSoundAtLook(), title: 'Upload an audio clip and place a spatial sound where the camera is looking' },
         { label: 'Picture…', run: () => createPictureAtLook(), title: 'Upload an image and place a picture quad where the camera is looking' },
+        { label: 'Upload…', run: chooseModels, title: 'Upload a 3D model (.glb) and place it' },
+        { label: 'or drag a file onto the page', disabled: true },
         { label: 'Decal…', run: () => createDecalAtLook(), title: 'Upload an image and lay it on the wall, floor or thing the camera is looking at' },
         { label: 'Effect', children: effects, title: 'Built-in particle presets' },
         hasSel

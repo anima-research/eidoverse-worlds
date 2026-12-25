@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { totalmem } from "node:os";
 import { envNumber } from "./limits.ts";
 import { envName } from "../shared/shims.js";
+import { defaultLibraryDir } from "./extras-layout.ts";
 
 export const PORT = envNumber("PORT", 8940, (n) => Number.isInteger(n) && n >= 0 && n <= 65535);
 export const HOST = process.env.HOST ?? "0.0.0.0";
@@ -45,7 +46,7 @@ export const INFERENCE_ALLOW_SOFTWARE_STREAM =
 export const ROOT = resolve(import.meta.dir, "..");
 export const WORLDS_DIR = resolve(process.env.WORLDS_DIR ?? join(ROOT, "worlds"));
 export const BACKUPS_DIR = resolve(process.env.BACKUPS_DIR || join(WORLDS_DIR, "..", "backups"));
-export const LIBRARY_DIR = resolve(process.env.EIDOVERSE_DIR ?? join(ROOT, "..", "eidoverse-video"));
+export const LIBRARY_DIR = defaultLibraryDir(ROOT);
 export const OPT_DIR = resolve(process.env.OPT_DIR ?? join(ROOT, "assets", "opt"));
 export const PATCH_DIR = resolve(process.env.PATCH_DIR ?? join(ROOT, "patched"));
 export const STORE_MIN = join(OPT_DIR, "store-min");

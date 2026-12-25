@@ -23,16 +23,16 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   const line = (x) => `Take one more step with it, ${x}, please`;
 
   const ROWS = [
-    ['R1', ['helen', 'cairn', 'cairn-bridge'], line('cairn-bridge'), ['cairn-bridge'], false],
-    ['R2', ['helen', 'cairn-bridge', 'cairn'], line('cairn-bridge'), ['cairn-bridge'], false],
-    ['R3', ['helen', 'cairn', 'bridge-cairn'], line('bridge-cairn'), ['bridge-cairn'], false],
-    ['R4', ['helen', 'cairn', 'cairnbridge'], line('cairnbridge'), ['cairnbridge'], false],
-    ['R5', ['helen', 'cairn', 'cairn2'], line('cairn2'), ['cairn2'], false],
+    ['R1', ['helen', 'cairn', 'cairn-bridge'], line('@cairn-bridge'), ['@cairn-bridge'], false],
+    ['R2', ['helen', 'cairn-bridge', 'cairn'], line('@cairn-bridge'), ['@cairn-bridge'], false],
+    ['R3', ['helen', 'cairn', 'bridge-cairn'], line('@bridge-cairn'), ['@bridge-cairn'], false],
+    ['R4', ['helen', 'cairn', 'cairnbridge'], line('@cairnbridge'), ['@cairnbridge'], false],
+    ['R5', ['helen', 'cairn', 'cairn2'], line('@cairn2'), ['@cairn2'], false],
     ['R6', ['helen', 'cairn', 'cairn-bridge'], '@cairn-bridge and @cairn', ['@cairn-bridge', '@cairn'], true],
-    ['R7a', ['helen', 'cairn', 'cairn-bridge'], 'a word (cairn-bridge) aside', ['cairn-bridge'], false],
-    ['R7b', ['helen', 'cairn', 'cairn-bridge'], 'that one goes to cairn-bridge.', ['cairn-bridge'], false],
-    ['R8', ['helen', 'cairn', 'mythos'], 'cairn, mythos: hi', ['cairn', 'mythos'], true],
-    ['R10', ['helen', 'cairn', 'cairn-0042'], line('cairn-0042'), ['cairn-0042'], false],
+    ['R7a', ['helen', 'cairn', 'cairn-bridge'], 'a word (@cairn-bridge) aside', ['@cairn-bridge'], false],
+    ['R7b', ['helen', 'cairn', 'cairn-bridge'], 'that one goes to @cairn-bridge.', ['@cairn-bridge'], false],
+    ['R8', ['helen', 'cairn', 'mythos'], 'cairn, @mythos: hi', ['@mythos'], false],
+    ['R10', ['helen', 'cairn', 'cairn-0042'], line('@cairn-0042'), ['@cairn-0042'], false],
     ['R11', ['helen', 'cairn'], 'xcairn and @@cairn', [], false],
     ['R12', ['helen', 'Ann', 'Ann Lee'], '@Ann Lee, hi', ['@Ann Lee'], false],
   ];
@@ -48,6 +48,7 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   {
     const groups = (text, names, o) => [...text.matchAll(mentionPattern(names, o))].map((m) => [m[1] ?? null, m[2] ?? null]);
     check('R13 links:false: a URL or a NUL is no link', !groups('see https://x.example/ and a\u0000b', ['helen'], { links: false }).some(([l]) => l != null));
+    check('R15 a system line still finds the names it says bare', same(groups('helen arrived', ['helen'], { bare: true }), [[null, 'helen']]));
     check('R14 an empty roster chips nothing, a NUL included', groups('a \u0000 b', []).length === 0);
   }
   const TEXTS = [...ROWS.map((r) => r[2]), 'see https://eidoverse.animalabs.ai/?who=cairn now'];
@@ -249,6 +250,11 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   };
   const sgProx = new SpeechGate(proxWorld);
   const voiceIn = sgProx.canHearVoice('Lis', 'Spk');
+  cLisV.unheard = new Set(['u-spk']);
+  const voiceUnheard = sgProx.canHearVoice('Lis', 'Spk'), backAnyway = sgProx.canHearVoice('Spk', 'Lis');
+  cLisV.unheard = new Set();
+  check('PS8b the server sends a listener no voice of someone they hid or muted (a voice pipe of theirs included: it hears as its body does), and that person still hears them',
+    voiceIn && !voiceUnheard && backAnyway && sgProx.canHearVoice('Lis', 'Spk'), JSON.stringify({ voiceIn, voiceUnheard, backAnyway }));
   cLisV.maxHearingRadius = 5;
   const voiceEar = sgProx.canHearVoice('Lis', 'Spk');
   cLisV.maxHearingRadius = null; cLisV.lastPose = { p: [30, 0, 0] };
@@ -305,8 +311,8 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   // PS9b (MUST #2): setting proximity:false with 0 volumes keeps isActive() true during 1 s prevGeos hold across say, caption, and typing
   {
     const spk = mkCli('Spk', 'u-spk', [0, 0, 0]), far = mkCli('Far', 'u-far', [60, 0, 0]);
-    let seq = 1, prox = true, broadcasts = 0;
-    const w = { name: 'r7b', clients: new Set([spk, far]), isAdmin: () => false, broadcast: () => { broadcasts++; },
+    let seq = 1, prox = true;
+    const w = { name: 'r7b', clients: new Set([spk, far]), isAdmin: () => false, broadcast: (m, _from, { to = () => true } = {}) => { if (to(far)) far.sent.push(m); },
       log: { get seq() { return seq; }, live: { state: () => ({ entities: { '@world': { c: { speech: { proximity: prox, near: 3, radius: 20 } } } } }) } } };
     const sg = new SpeechGate(w);
     sg.isActive(); // seed seq=1
@@ -314,12 +320,12 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
     const activeDuringHold = sg.isActive();
     const kf0 = far.sent.length;
     sg.broadcastEntries(seq, [{ kind: 'say', actor: 'u-spk', body: { text: 'held-after-off' } }], null);
-    sg.broadcastCaption(spk, { type: 'caption', text: 'cap-held' });
-    sg.broadcastTyping(spk, { type: 'typing', who: 'Spk' });
-    const farHeardAny = far.sent.slice(kf0).length > 0 || broadcasts > 0;
+    sg.broadcastSpeech(spk, { type: 'caption', text: 'cap-held' });
+    sg.broadcastSpeech(spk, { type: 'typing', who: 'Spk' });
+    const farHeardAny = far.sent.slice(kf0).length > 0;
     sg.dispose();
     check('PS9b MUST #2 flipping proximity:false with 0 volumes keeps isActive() true during grace across say, caption, and typing',
-      activeDuringHold && !farHeardAny, JSON.stringify({ activeDuringHold, farMsgs: far.sent.slice(kf0), broadcasts }));
+      activeDuringHold && !farHeardAny, JSON.stringify({ activeDuringHold, farMsgs: far.sent.slice(kf0) }));
   }
 
   // PS9c (Per-client flood isolation + flood notice + inRange=[] + walking speaker inside 16 ms + HC1 listener-side + HC2 speaker-side + script speaker):

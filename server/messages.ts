@@ -1,4 +1,4 @@
-import { WORLDS_DIR, FRAME_SKIP_BUFFERED } from "./config.ts";
+import { WORLDS_DIR } from "./config.ts";
 import { LIMITS } from "./limits.ts";
 import { sanePose } from "./pose-check.ts";
 import { gateReach, rangeRefusal } from "./reach-gate.ts";
@@ -27,6 +27,7 @@ import { wouldTake } from "../shared/protocol/authority.js";
 import { transformOf } from "../shared/requests.js";
 import { enc } from "../shared/protocol/names.js";
 
+const UNHEARD_MAX = 1024;
 const ACTOR_ID = /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/;
 const liveBodyDefault = (live: any) => live.state?.()?.entities?.["@world"]?.c?.["body-default"] ?? {};
 const dragOf = (a: Client, b: Client, now: number) => { const d = b.gen != null ? a.drags?.get(b.gen) : undefined;
@@ -63,11 +64,6 @@ export type MsgCtx = {
 
 const pageLimit = (v: unknown): number => { const n = Number(v ?? LIMITS.PAGE_DEFAULT); return Number.isInteger(n) && n >= 1 ? Math.min(LIMITS.PAGE_MAX, n) : LIMITS.PAGE_DEFAULT; };
 
-/** A moment, not a fact: a socket still holding a backlog skips it rather than queueing another 64 KB. */
-export function relayLossy(w: Pick<World, "clients">, msg: unknown, except?: Client) {
-  const data = JSON.stringify(msg);
-  for (const t of w.clients) if (t !== except && (t.ws.getBufferedAmount?.() ?? 0) <= FRAME_SKIP_BUFFERED) t.ws.send(data);
-}
 const SHADER_WINDOW_MS = 600_000, SHADER_KEYS_MAX = 512;
 const shaderReports = new WeakMap<World, Map<string, number[]>>();
 function admitShaderReport(w: World, c: Client, now = Date.now()): boolean {
@@ -122,6 +118,12 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     if (!c.world || c.spectator || (c.surface ?? "world") !== "world") return;
     c.world.speechGate.setMaxHearingRadius(c, msg.radius ?? null);
   },
+  "unheard": ({ c }, msg) => {
+    if (!c.world || c.spectator || (c.surface ?? "world") !== "world") return;
+    const ids = (l: unknown) => (Array.isArray(l) ? l.filter((a: unknown) => typeof a === "string" && ACTOR_ID.test(a)).slice(-UNHEARD_MAX) : []);
+    c.hides = new Set(ids(msg.hidden)); c.unheard = new Set([...c.hides, ...ids(msg.muted)]);
+    if (c.actorId) c.world.log.consentChanged(c.actorId);
+  },
   "debug": ({ c, ws, now, expel }, msg) => {
     if (!c.world) return;
     const limit = pageLimit(msg.limit);
@@ -158,7 +160,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       ws.send(JSON.stringify({ type: "error", error: "animation too large — keep custom clips small and sparse" }));
       return;
     }
-    relayLossy(c.world, { type: "anim", id: c.id, dur: msg.dur, tracks: msg.tracks, loop: !!msg.loop, replace: msg.replace !== false }, c);
+    c.world.broadcast({ type: "anim", id: c.id, dur: msg.dur, tracks: msg.tracks, loop: !!msg.loop, replace: msg.replace !== false }, c, { skipSlow: true });   // a moment, not a fact
   },
   "puppet": ({ c, ws, now, expel }, msg) => {
     if (!c.world || c.spectator) return;
@@ -254,7 +256,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     if (!c.world.admitCaption(c.actorId ?? c.id, capState === "aborted")) return;
     const capUtt = Number(msg.utt);
     const safeUtt = Number.isSafeInteger(capUtt) && capUtt >= 0 ? capUtt : 0;
-    c.world.speechGate.broadcastCaption(c, { type: "caption", id: c.id, text: capText,
+    c.world.speechGate.broadcastSpeech(c, { type: "caption", id: c.id, text: capText,
       utt: safeUtt,
       ...(capState ? { state: capState } : {}) });
   },
@@ -289,17 +291,12 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
       ws.send(JSON.stringify({ type: "error", error: "attest digest mismatch" }));
       return;
     }
-    const performed = JSON.stringify({ type: "performed",
+    const performed = { type: "performed",
       rung: "authorized-claim",
       incarnation: currentIncarnation(),
-      id: c.id, seq, gen: c.gen, surface: c.surface });
-    const logSeq = seq;
-    for (const t of c.world.clients) {
-      if (t === c || (c.actorId && t.actorId === c.actorId) || c.world.speechGate.sayAudible(t.actorId ?? null, logSeq)) {
-        try { t.ws.send(performed); } catch {}
-      }
-    }
-    return;
+      id: c.id, seq, gen: c.gen, surface: c.surface };
+    ws.send(JSON.stringify(performed));
+    c.world.broadcast(performed, c, { to: (t) => (!!c.actorId && t.actorId === c.actorId) || c.world!.speechGate.sayAudible(t.actorId ?? null, seq) });
   },
   "typing": ({ c, ws, now, expel }, msg) => {
     const voiceLeg = c.surface === "voice" && c.auxBound === true;
@@ -307,8 +304,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     const st = typeof msg.state === "string" && ["ear", "think", "tool", "mic", "off"].includes(msg.state) ? msg.state : null;
     const tt = presenceTarget(c.world, msg.toActor, typeof msg.to === "string" ? msg.to : "", false).tc;
     const typMsg = { type: "typing", id: c.id, to: tt?.id ?? null, ...(tt?.actorId ? { toActor: tt.actorId } : {}), ...(st ? { state: st } : {}) };
-    if (c.world.speechGate) c.world.speechGate.broadcastTyping(c, typMsg);
-    else c.world.broadcast(typMsg, c);
+    c.world.speechGate.broadcastSpeech(c, typMsg);
   },
   "drag": ({ c, ws, now, expel }, msg) => {
     if (!c.world || c.spectator || (c.surface ?? "world") !== "world") return;

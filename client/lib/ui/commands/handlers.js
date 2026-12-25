@@ -23,7 +23,7 @@ import {
 } from '../../net.js';
 import { remotes } from '../../player/remotes.js';
 import { serverNow, serverUntil } from '../../server-clock.js';
-import { myState, flightReport, standUp, sitHere, flying, offGround, unstickMe, respawnAsked } from '../../player/controller.js';
+import { myState, loopAnim, flightReport, standUp, sitHere, flying, offGround, unstickMe, respawnAsked } from '../../player/controller.js';
 import { punt as puntThing, grab, put, drop, throwHeld } from '../../hand-actions.js';
 import { logChat } from '../chat.js';
 import { toggleHelp, flashHint } from '../ui.js';
@@ -518,12 +518,15 @@ register('anim', (arg) => {
   const allowed = isNonHumanoid
     ? bodyClips
     : [...new Set([...Object.keys(ANIM_CLIPS), ...ANIM_ORDER, ...bodyClips])];
-  const name = allowed.find((k) => k.toLowerCase() === raw.toLowerCase()) ?? '';
+  const called = (s) => allowed.find((k) => k.toLowerCase() === s.toLowerCase());
+  const whole = called(raw);
+  const name = whole ?? called(raw.replace(/\s+once$/i, '')) ?? '';
   if (!name) {
     return logChat('*', allowed.length
       ? `actions: ${allowed.join(', ')}`
       : 'this body has no gesture animations');
   }
+  if (whole && loopAnim(name)) return;   // the command starts it; /stand up, a step or its button stops it
   Promise.resolve(me?.playOnce(name)).then((res) => {
     if (res && res.ok === false) {
       logChat('*', `this body doesn't have a "${name}" animation${allowed.length ? ` (available: ${allowed.join(', ')})` : ''}`);

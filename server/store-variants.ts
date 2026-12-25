@@ -3,6 +3,7 @@ import { join, basename } from "node:path";
 import { currentToolsDigest, toolVersions, toolsStamp } from "./tools-stamp.ts";
 import { R_BASE, DIAG_K, LOD_FRACTION, LOD_HYST } from "../shared/lod-distance.js";
 import { sha256Bytes } from "../shared/protocol/hash.js";
+import { libraryDiskPath } from "./extras-layout.ts";
 
 /** The variant suffix. `<hash>.glb` + this = the KTX2 shadow's file name. */
 export const KTX2_SUFFIX = ".ktx2.glb";
@@ -138,7 +139,7 @@ export function variantSource(rel: string, dirs: { opt: string; library: string 
     const o = inside(dirs.opt);
     if (o && existsSync(o)) return o;
   }
-  return inside(dirs.library) ?? "";
+  return libraryDiskPath(dirs.library, rel) ?? "";
 }
 
 export type VerdictKind = LodVerdictKind | "size" | "nothing" | "unsupported" | "unsuitable" | "failure" | "unknown";

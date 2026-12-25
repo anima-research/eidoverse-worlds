@@ -11,6 +11,7 @@ process.env.WORLDS_DIR = OWN_WORLDS;
 process.env.JOIN_TOKEN ??= "test-door";
 
 const { MESSAGES } = await import("../../server/messages.ts");
+const { World } = await import("../../server/world.ts");
 const S = suite("server-msg-gate");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 
@@ -20,7 +21,7 @@ try {
     const got: Record<string, string[]> = {};
     const sock = (id: string, buffered: number) => ({ id, ws: { send: (s: string) => { (got[id] ??= []).push(JSON.parse(s).stop ? "stop" : "anim"); }, getBufferedAmount: () => buffered } });
     const me = sock("me", 0), quick = sock("quick", 0), slow = sock("slow", 10_000_000);
-    const world = { clients: new Set([me, quick, slow]), broadcast(m: unknown, except: any) { for (const t of this.clients) if (t !== except) t.ws.send(JSON.stringify(m)); } } as any;
+    const world = { clients: new Set([me, quick, slow]), sight: { frameFor: (_: unknown, m: unknown) => m }, broadcast: World.prototype.broadcast } as any;
     const c = Object.assign(me, { world, spectator: false }) as any;
     const ctx = { c, ws: c.ws, now: Date.now(), expel: () => {} } as any;
     MESSAGES["anim"](ctx, { dur: 1, tracks: { hips: [[0, 0, 0, 1]] } });

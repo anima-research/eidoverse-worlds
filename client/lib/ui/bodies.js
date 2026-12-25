@@ -2,6 +2,7 @@ import { bus, wornNameOf } from '../base.js';
 import { net } from '../net.js';
 import { renderDOM } from '../edit/field-panels.js';
 import { switchAvatar } from '../edit/catalog.js';
+import { chooseAvatars } from '../edit/upload.js';
 import { getMyAvatarName, getMe, myBodyPrefs, setMyBodyPref } from '../player/my-body.js';
 import { BODY_SCALE_MIN, BODY_SCALE_MAX, PLATE_Y_MIN, PLATE_Y_MAX } from '../../../shared/body-scale.js';
 
@@ -24,6 +25,8 @@ function fields() {
   return [
     { t: 'info', label: 'Wearing', value: getMe()?.isCapsule ? 'The capsule (no body would load)' : getMe() ? (cur ?? 'None') : 'None' },
     ...thisBodyFields(),
+    { t: 'btn', k: 'upload', label: 'Upload…', name: 'Upload an avatar (.vrm or .glb)', deskOnly: true },
+    { t: 'info', label: '', value: 'or drag a .vrm onto the page', deskOnly: true },
     { t: 'list', label: 'My avatars', empty: 'Nothing worn yet — try one from World › Avatar',
       rows: mine.map((n) => {
         const a = roster.find((x) => x.name === n);
@@ -76,6 +79,7 @@ function bodyDispatch(k, v) {
 
 function dispatch(k, id) {
   if (bodyDispatch(k, id)) { if (/-reset$/.test(k)) repaintAll(); return; }
+  if (k === 'upload') { chooseAvatars(); return; }
   if (k !== 'wear' && k !== 'row') return;
   const a = (net.avatars ?? []).find((x) => x.name === id);
   if (a) switchAvatar(a.path, a.name);
