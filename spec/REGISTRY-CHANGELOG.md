@@ -628,3 +628,7 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
 - 2026-12-24: light.projector is light.cookie (Unity's and Resonite's word; R 12-24). No deployed world stores projector, so it is a plain rename with no alias: a write naming it is refused, pointing at cookie
   - light.projector: type string → gone
   - light.projector: its meaning of absence "none: it shines through nothing (what every light did before this field)" → gone
+- 2026-12-25: the text said 80 x 70 m and 30 m where the engine, the clearing mask and look all use 24 m; nothing stored means anything new
+  - grass.size: its meaning of absence "80 m wide and 70 m deep when width and depth aren't given either (a stroke's own: 30 m)" → "24 m when width and depth aren't given either (a preset's: 80 m wide and 70 m deep)"
+  - grass.width: its meaning of absence "size, else 80 m (a stroke's own: 30 m)" → "size, else 24 m (a preset's: 80 m)"
+  - grass.depth: its meaning of absence "size, else 70 m (a stroke's own: 30 m)" → "size, else 24 m (a preset's: 70 m)"

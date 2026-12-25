@@ -197,6 +197,7 @@ export const micIndicator = () => {
     .replace('width="26" height="26"', `width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg"`);
   return { state, svg };
 };
+/** The two halves of that read, for the mic tests. */
 export const micIndicatorState = () => micIndicator().state;
 export const micIndicatorSvg = (size = 64) => micIndicator().svg(size);
 /** The menus' mic icon (the ∃ menu, the VR ring): the HUD glyph's own state, gold and slash included, at their size. */

@@ -172,7 +172,7 @@ function scheduleLoad(id, ent, gen, tier = null) {
   t0.phase = 'queued';
   t0.loading = true;
   schedule({
-    key: `entity:${id}`, owner: `entity:${id}`, lane: 'net',
+    key: `entity:${id}`, owner: `entity:${id}`,
     priority: () => bandForDistance(camWorld().distanceTo(foldWorldPos(state.st.entities[id], _v))),
     run: async (signal) => {
       if (signal.aborted || tracked.get(id)?.gen !== gen) return;

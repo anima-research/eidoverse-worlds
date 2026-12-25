@@ -94,8 +94,6 @@ bus.on('loading', () => {
   ).join('\n');
 });
 
-export function setHud(parts) { el.menuButton.innerHTML = parts; }
-
 const claims = new Map();
 let hovering = false;
 const winner = () => { let w = null; for (const c of claims.values()) if (!w || c.priority < w.priority) w = c; return w; };

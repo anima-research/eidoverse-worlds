@@ -224,7 +224,8 @@ if (runs("WB3")) {
   const proxied = ag.replica?.st?.entities?.[ledge]?.c?.hidden === true && !ag.replica.st.entities[ledge].c.label;
   let under = null; try { await tryUntil("the floor holds Vee up", () => !!(under = ag.ground.storeyUnder(20, 20, 3)), { ms: 4000, step: 50 }); } catch {}
   const look = ag.look(), tree = (await handleTool({ agent: ag }, "hierarchy", {})).content[0].text, insp = (await handleTool({ agent: ag }, "inspect", { id: ledge })).content[0].text;
-  const named = [look, tree].filter((t) => t.includes(ledge) || t.includes(ag.handle?.(ledge) ?? ledge) || t.includes("HIDDEN-LEDGE"));
+  const said = new RegExp(`\\b(?:${ledge}|${ag.handle?.(ledge) ?? ledge}|HIDDEN-LEDGE)\\b`);   // whole words: an id that began "bjec" was found in "object"
+  const named = [look, tree].filter((t) => said.test(t));
   const ghostSent = !ghost || !!ag.replica?.st?.entities?.[ghost];
   ok(proxied && !!under && Math.abs(under.height - 2) < 0.25 && named.length === 0 && /no placed thing/.test(insp) && !ghostSent,
     "WB3 a hidden floor reaches a viewer without inspect as a proxy (its id, no label) that his body stands on, and his look, hierarchy and inspect never show it; a hidden prop with its collider off isn't sent at all",

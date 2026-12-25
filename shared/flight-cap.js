@@ -10,32 +10,9 @@ export const denyAllFlight = {
   },
 };
 
-/** A LOCAL DEV provider for the bench. Grants flight to named identities and to nobody else.
- *
- *  mica: "expose bench controls only under the explicit local dev provider. Do
- *  not ship a query-string production bypass." So this takes its allow-list as
- *  a constructor argument -- there is no string a URL could contain that
- *  reaches it, and a build that never constructs one cannot be talked into
- *  flying.
- */
-export function devFlightProvider({ allow = [], label = 'local-dev' } = {}) {
-  const allowed = new Set(allow);
-  return {
-    name: label,
-    /** @param {{identity?:string, avatar?:{boneNames?:string[]}, world?:any}} [ctx] */
-    flightCapability(ctx = {}) {
-      const { identity } = ctx;
-      if (!allowed.has(identity)) {
-        return { enabled: false, reason: `identity ${identity ?? '(none)'} not in the bench allow-list` };
-      }
-      return { enabled: true, source: label };
-    },
-  };
-}
-
 /** THE PRODUCTION PROVIDER: a grant the SERVER made, for this identity, in this world (rights.fly).
  *
- *  This exists because an earlier cut shipped `devFlightProvider` in both entry points, so wearing a winged rig
+ *  This exists because an earlier cut shipped the tests' allow-list provider in both entry points, so wearing a winged rig
  *  authorized itself. mica, reviewing cea3c3c: "That collapses provenance ('is this a flier?') into permission ('may
  *  this person fly here?')." rights.fly is server-authoritative and per-world: a role's fly permission (owners always
  *  hold it; anyone else is given it); a URL cannot forge it. (That review also

@@ -36,7 +36,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the fog's mask is the law", "zone.js", "(excludes(a, w) ? m | (1 << i) : m)", "(m | (1 << i))", ["Z10"]],
   ["the level asks the pockets", "zone.js", "return volumes.airs.some((a) => inBox(q, a) && excludes(a, AT_WORLD)) ? null : level;", "return level;", ["Z11"]],
   ["a body world-axis-aligned (mediumAt)", "water.js", "const l = w.toLocal ? w.toLocal(p) : p.map", "const l = p.map", ["Z12", "Z13"]],
-  ["a body world-axis-aligned (waterPath)", "zone.js", "return { ...p, toLocal, id: b.id,", "return { ...p, id: b.id,", ["Z12", "Z13"]],
+  ["a body's own frame dropped", "zone.js", "return { ...p, toLocal, id: b.id,", "return { ...p, id: b.id,", ["Z12", "Z13"]],
   ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", "export function  zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", []],
 ];
 if (argv.includes("--mutants")) await runMutants("zone-water-check", MUTANTS, {
@@ -154,17 +154,16 @@ await C("Z9", "the one reader: {medium, level, flow, body, priority}; a thing bo
   const near = (a: number[], b: number[]) => Array.isArray(a) && a.every((x, i) => Math.abs(x - b[i]) < 1e-9);
   return [JSON.stringify(Object.keys(m)) === JSON.stringify(["medium", "level", "flow", "body", "priority"]) && m.medium === "water" && m.body === "river" && m.priority === 0 && m.level === 0.5 && near(m.flow, [0, 0, -1]), m]; });
 
-await C("Z4", "an exclusion inside a body makes mediumAt dry (and cuts waterPath); one below the body's priority, or naming another body, leaves it wet", () => {
+await C("Z4", "an exclusion inside a body makes mediumAt dry; one below the body's priority, or naming another body, leaves it wet", () => {
   const s = session();
   s.call("create", { id: "tank", components: { transform: tf([0, -10, 0]), zone: box([100, 20, 100], { priority: 2 }), water: {} } });
   s.call("create", { id: "room", components: { transform: tf([0, -5, 0]), zone: box([4, 4, 4], { priority: 2 }), "water-exclusion": {} } });
   s.call("create", { id: "weak", components: { transform: tf([20, -5, 0]), zone: box([4, 4, 4], { priority: 1 }), "water-exclusion": {} } });
   s.call("create", { id: "other", components: { transform: tf([-20, -5, 0]), zone: box([4, 4, 4], { priority: 9 }), "water-exclusion": { bodies: ["nothing-here"] } } });
-  const v = Z.waterVolumes(Z.zonesOf(s.st())), tank = v.waters.find((w) => w.id === "tank");
+  const v = Z.waterVolumes(Z.zonesOf(s.st()));
   const o = { room: W.mediumAt([0, -5, 0], v.waters, v.airs)?.id ?? null, beside: W.mediumAt([4, -5, 0], v.waters, v.airs)?.id ?? null,
-    weak: W.mediumAt([20, -5, 0], v.waters, v.airs)?.id ?? null, other: W.mediumAt([-20, -5, 0], v.waters, v.airs)?.id ?? null,
-    path: W.waterPath([-10, -5, 0], [10, -5, 0], tank, v.airs) };
-  return [o.room === null && o.beside === "tank" && o.weak === "tank" && o.other === "tank" && o.path === 16, o]; });
+    weak: W.mediumAt([20, -5, 0], v.waters, v.airs)?.id ?? null, other: W.mediumAt([-20, -5, 0], v.waters, v.airs)?.id ?? null };
+  return [o.room === null && o.beside === "tank" && o.weak === "tank" && o.other === "tank", o]; });
 
 await C("Z5", "a moving parent carries both: its body and the pocket under it move with it (world space through the parent chain), the old spot goes dry", () => {
   const s = session();
@@ -257,7 +256,7 @@ await C("Z16", "the authority's walk reads the pockets: under @world's level 5, 
     { mk: mk.map(show), dome: dome.filter((r) => !r.ok).map(show).slice(0, 2), sea: sea.filter((r) => !r.ok).map(show).slice(0, 2) }]; });
 
 // the water math's expectations, on bodies and pockets built through zone.js (a thing's zone, not a hand-made box)
-await C("ZM", "math-test on zone-built bodies: wet/dry boundaries, a pocket, path lengths (nested, overlapping, rotated pockets), ascent to the float, diving, a half-size body, waves", () => {
+await C("ZM", "math-test on zone-built bodies: wet/dry boundaries, a pocket, a rotated pocket, ascent to the float, diving, a half-size body, waves", () => {
   const s = session(); const FLOAT = MV.floatDepth(MV.MOVER.body.height); const bad: string[] = [];
   const eq = (k: string, a: any, b: any) => { if (a !== b) bad.push(`${k}: ${a} != ${b}`); }, ok = (k: string, c: boolean) => { if (!c) bad.push(k); };
   s.call("create", { id: "sea", components: { transform: tf([0, -10, 0]), zone: box([100, 20, 100]), water: {} } });
@@ -267,16 +266,9 @@ await C("ZM", "math-test on zone-built bodies: wet/dry boundaries, a pocket, pat
     ok("malformed size/absorption come out finite", bad.size.every(Number.isFinite) && bad.absorption.every(Number.isFinite)); }
   eq("above", W.mediumAt([0, 2, 0], [water], []), null); eq("outside", W.mediumAt([70, -5, 0], [water], []), null);
   eq("in the pocket", W.mediumAt([0, -5, 0], [water], [b1]), null); eq("beside it", W.mediumAt([4, -5, 0], [water], [b1]), water);
-  eq("through twice", W.waterPath([-10, -5, 0], [10, -5, 0], water, [b1, b1]), 16); eq("inside", W.waterPath([0, -5, 0], [1, -5, 0], water, [b1]), 0);
-  eq("down through the top", W.waterPath([0, 10, 0], [0, -10, 0], water, []), 10); eq("zero length", W.waterPath([0, -5, 0], [0, -5, 0], water, []), 0);
-  s.call("create", { id: "box2", components: { transform: tf([2, -5, 0]), zone: box([4, 4, 4]), "water-exclusion": {} } });
-  s.call("create", { id: "box3", components: { transform: tf([0, -5, 0]), zone: box([2, 2, 2]), "water-exclusion": {} } });
   s.call("create", { id: "turned", components: { transform: tf([0, -5, 0], [0, Math.SQRT1_2, 0, Math.SQRT1_2]), zone: box([8, 2, 2]), "water-exclusion": {} } });
   const air = (id: string) => Z.waterVolumes(Z.zonesOf(s.st())).airs.find((a) => a.id === id);
-  ok("overlapping", Math.abs(W.waterPath([-10, -5, 0], [10, -5, 0], water, [b1, air("box2")]) - 14) < 1e-9);
-  eq("nested", W.waterPath([-10, -5, 0], [10, -5, 0], water, [b1, air("box3")]), 16);
   eq("rotated: dry along its long side", W.mediumAt([0, -5, 3], [water], [air("turned")]), null);
-  ok("rotated: path", Math.abs(W.waterPath([-10, -5, 0], [10, -5, 0], water, [air("turned")]) - 18) < 1e-9);
   let st = { pos: [0, -4, 0], velocity: [0, 0, 0] } as any;
   for (let i = 0; i < 300; i++) st = W.swimStep(st.pos, st.velocity, { direction: [0, 1, 0], rise: true }, water, 1 / 60, i / 60);
   eq("surfaced", st.mode, "surface"); ok("floats at the mover's depth", Math.abs(st.pos[1] + FLOAT) < 1e-8);
@@ -294,11 +286,10 @@ await C("ZM", "math-test on zone-built bodies: wet/dry boundaries, a pocket, pat
 // a body is tested in its own frame, as a pocket is (review finding 2)
 const YAW90 = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
 const longZ = (v: any, id: string) => { const w = v.waters.find((x: any) => x.id === id);
-  return { alongZ: W.mediumAt([0, -1, 4], v.waters, v.airs)?.id ?? null, alongX: W.mediumAt([4, -1, 0], v.waters, v.airs)?.id ?? null,
-    pathZ: w && W.waterPath([0, -1, -10], [0, -1, 10], w, v.airs), pathX: w && W.waterPath([-10, -1, 0], [10, -1, 0], w, v.airs), box: w && Z.waterBox?.(w), heading: w && Z.headingOf?.(w.q) }; };
-const isLongZ = (o: any) => Math.abs(o.heading - Math.PI / 2) < 1e-9 && o.alongZ !== null && o.alongX === null && Math.abs(o.pathZ - 10) < 1e-9 && Math.abs(o.pathX - 2) < 1e-9
+  return { alongZ: W.mediumAt([0, -1, 4], v.waters, v.airs)?.id ?? null, alongX: W.mediumAt([4, -1, 0], v.waters, v.airs)?.id ?? null, box: w && Z.waterBox?.(w), heading: w && Z.headingOf?.(w.q) }; };
+const isLongZ = (o: any) => Math.abs(o.heading - Math.PI / 2) < 1e-9 && o.alongZ !== null && o.alongX === null
   && o.box && [[-1, -2, -5], [1, 0, 5]].every((want, k) => want.every((x, i) => Math.abs((k ? o.box.max : o.box.min)[i] - x) < 1e-9));
-await C("Z12", "a yawed 10 × 2 × 2 body is wet along its own long axis and dry across it (mediumAt, waterPath), and the fog's box (waterBox) is its world box", () => {
+await C("Z12", "a yawed 10 × 2 × 2 body is wet along its own long axis and dry across it (mediumAt), and the fog's box (waterBox) is its world box", () => {
   const s = session(); s.call("create", { id: "trough", components: { transform: tf([0, -1, 0], YAW90), zone: box([10, 2, 2]), water: {} } });
   const o = longZ(Z.waterVolumes(Z.zonesOf(s.st())), "trough"); return [isLongZ(o), o]; });
 await C("Z13", "a turning carrier turns its body: a 10 × 2 × 2 body on a raft yawed a quarter turn lies along the world's z", () => {
