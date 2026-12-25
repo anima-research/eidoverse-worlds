@@ -447,7 +447,7 @@ export function lightOf(ent) {
     // a directional light's alone; absent or unknown reads light-only (componentspec absentMeans: what a sun did before the field)
     ...(src.kind === 'directional' ? { skyMode: COMPONENTS.light.enums.skyMode.includes(src.skyMode) ? src.skyMode : 'light-only' } : {}),
     ...(src.kind === 'spot' ? (() => { const angle = finite(src.angle) && src.angle > 0 && src.angle <= Math.PI / 2 ? src.angle : Math.PI / 4;
-      return { kind: 'spot', angle, inner: finite(src.inner) && src.inner >= 0 && src.inner < angle ? src.inner : 0, ...(mediaTier(src.projector, 'image').tier !== 'bad' ? { projector: src.projector } : {}) }; })()
+      return { kind: 'spot', angle, inner: finite(src.inner) && src.inner >= 0 && src.inner < angle ? src.inner : 0, ...(mediaTier(src.cookie, 'image').tier !== 'bad' ? { cookie: src.cookie } : {}) }; })()
       : src.kind === 'directional' ? { kind: 'directional' } : {}),
   };
 }
@@ -486,7 +486,7 @@ export function compRefusal(type, data, ent = null) {
     if (data.skyMode !== undefined && !COMPONENTS.light.enums.skyMode.includes(data.skyMode)) return 'light skyMode is light-only (it lights; the sky keeps its clock sun), light-and-sky (the sky’s sun follows it too) or sky-only (the sky’s sun, lighting nothing)';
     if (data.atmosphere !== undefined && typeof data.atmosphere !== 'boolean') return 'light atmosphere is true (the air colours a low sun) or false';
     if (data.bakeMode !== undefined && !COMPONENTS.light.enums.bakeMode.includes(data.bakeMode)) return 'light bakeMode is dynamic (its bounce light is baked), disabled (a bake leaves it out) or static (all of its light is baked)';
-    if (data.projector !== undefined) { const t = mediaTier(data.projector, 'image'); if (t.tier === 'bad') return `light projector: ${t.why}. It takes ${t.fix}`; }
+    if (data.cookie !== undefined) { const t = mediaTier(data.cookie, 'image'); if (t.tier === 'bad') return `light cookie: ${t.why}. It takes ${t.fix}`; }
     if (data.size !== undefined && !(finite(data.size) && data.size >= 0 && data.size <= 10)) return 'light size is the lamp’s radius in metres, 0 to 10 (0: every shadow edge the same)';
     if (data.angularDistance !== undefined && !(finite(data.angularDistance) && data.angularDistance >= 0 && data.angularDistance <= Math.PI / 2)) return 'light angularDistance is how wide the sun looks, 0 to π/2 radians (the real sun: 0.0093)';
     if (data.decay !== undefined && !(finite(data.decay) && data.decay >= 0 && data.decay <= 4)) return 'light decay is a falloff exponent 0..4 (2 = inverse square)';
