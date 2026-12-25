@@ -735,7 +735,7 @@ try {
     check("MS11 under a filter, a range covers only the rows it shows", fl?.length >= 4 && sameSet(fs2, fl) && allRows.length > fl.length && MS.every((id: string) => fl.includes(id)), { fl, fs2 });
     await fresh(); await evalJson(`(__editPanels().hierDo('filter', ''), true)`); await painted("clear the filter");
     const tip = await evalJson(`${rowEl(A)}?.querySelector('.sp-item-main')?.title ?? ''`);
-    check("MS12 a row's tooltip says Ctrl-click adds or drops one and Shift-click selects the run", /Ctrl/.test(tip) && /Shift-click selects/.test(tip), tip);
+    check("MS12 a row's tooltip says Ctrl/⌘-click adds or drops one and Shift-click selects the run", /(?:Ctrl|⌘)/.test(tip) && /Shift-click selects/.test(tip), tip);
     await fresh(); await page(`const s = await import('/lib/scene-graph.js'); ${selBefore ? `s.sceneSelect(${JSON.stringify(selBefore)})` : "s.sceneDeselect()"}; return true;`); await painted("put the selection back");
     check("(MS setup) every gesture above was painted before its row read the panels", unpainted.length === 0, unpainted);
   }
@@ -793,13 +793,13 @@ try {
   check("SF2 …clicking speed steps it (medium → fast), and it's remembered per viewer", await evalJson(`document.querySelector('[data-frame="inspector"] .sp-scrub-speed').textContent === 'fast' && JSON.parse(localStorage.getItem('ew-scrub-feel')).speed === 'fast'`));
   await evalJson(`(() => { const b = document.querySelector('[data-frame="inspector"] .sp-scrub-speed'); b.click(); b.click(); return true; })()`);
   const tips = await evalJson(`[...document.querySelectorAll('[data-frame="inspector"] .sp-f-num')].filter((r) => !r.classList.contains('disabled')).map((r) => r.title)`);
-  check("SF3 every editable number says its modifiers in its tooltip (Shift finer · Ctrl whole numbers)", tips?.length > 0 && tips.every((t) => /Shift finer/.test(t) && /Ctrl whole numbers/.test(t)), tips?.slice(0, 2));
+  check("SF3 every editable number says its modifiers in its tooltip (Shift finer · Ctrl/⌘ whole numbers)", tips?.length > 0 && tips.every((t) => /Shift finer/.test(t) && /(?:Ctrl|⌘) whole numbers/.test(t)), tips?.slice(0, 2));
   const travel = await page(`const P = await import('/lib/edit/field-panels.js'); const a = P.scrubTravel(300); P.setScrubFeel({ accel: false }); const l = P.scrubTravel(300); P.setScrubFeel({ accel: true }); return JSON.stringify([a, l]);`);
   check("SF4 accelerating travels further than linear on a long drag (300 px)", JSON.parse(travel)[0] > JSON.parse(travel)[1] * 2, travel);
 
   // keyhints (R 10-04): before = tooltip, during = the status line at the bottom
   const moveTip = await evalJson(`document.querySelector('.edit-tool[data-tool="move"]')?.title ?? ''`);
-  check("KH1 the move tool's tooltip says the gizmo's hidden key (hold Ctrl to snap) and the tool letters", /hold Ctrl to snap/.test(moveTip) && /P pivot/.test(moveTip), moveTip);
+  check("KH1 the move tool's tooltip says the gizmo's hidden key (hold Ctrl/⌘ to snap) and the tool letters", /hold (?:Ctrl|⌘) to snap/.test(moveTip) && /P pivot/.test(moveTip), moveTip);
   await page(`(await import('/lib/scene-graph.js')).sceneSelect('pebble'); return true;`);
   check("KH (setup) the Inspector shows the pebble, painted, before KH2 scrubs its first number row", await inspectorShows(), await selected());
   const nK = myActs().length;
@@ -807,7 +807,7 @@ try {
     n.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 7, clientX: r.left + 5, clientY: r.top + 5 }));
     n.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 7, clientX: r.left + 30, clientY: r.top + 5 })); return true; })()`);
   const during = await evalJson(`document.getElementById('hintbar')?.textContent ?? ''`);
-  check("KH2 while scrubbing, the status line says the keys (Shift finer · Ctrl whole numbers)", /Shift finer/.test(during) && /Ctrl whole numbers/.test(during), during);
+  check("KH2 while scrubbing, the status line says the keys (Shift finer · Ctrl/⌘ whole numbers)", /Shift finer/.test(during) && /(?:Ctrl|⌘) whole numbers/.test(during), during);
   await evalJson(`(() => { const n = [...document.querySelectorAll('[data-frame="inspector"] .sp-f-num .sp-num')].find((x) => !x.disabled); n.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7 })); return true; })()`);
   await sleep(300);
   check("KH3 …and gives the bar back when the drag ends", await evalJson(`!/Shift finer/.test(document.getElementById('hintbar')?.textContent ?? '') || document.getElementById('hintbar').classList.contains('gone')`), await evalJson(`document.getElementById('hintbar')?.textContent`));
