@@ -77,7 +77,7 @@ export function errorToast(context, message) {
   if (quiet.has(kind)) return;
   const g = groups.get(kind) ?? { things: new Set() }; groups.set(kind, g); g.things.add(String(context));
   const n = g.things.size, why = m[2] === 'net' ? 'no answer from the network' : m[2] === '404' ? 'not on this server' : `the server answered ${m[2]}`;
-  const text = `${n} thing${n === 1 ? '' : 's'} couldn't load (${why}) — the list is in the console`;
+  const text = `${n} thing${n === 1 ? '' : 's'} couldn't load (${why}) — see console`;
   const live = g.key && liveToasts.get(g.key);
   if (live) { live.node.firstChild.textContent = text; clearTimeout(live.timer); live.timer = setTimeout(() => dismiss(g.key), 9000); return; }
   toast(text, 'err');
