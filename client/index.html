@@ -2377,6 +2377,11 @@ body.edit-workspace [data-frame="chat"] { --brand: var(--e-text); --accent: var(
 body.edit-workspace [data-frame="chat"] .fr-body * { font-style: normal; }
 </style>
 <script>
+/* Back, and a tab the browser reopens, fetch this page again but take our scripts from the cache unasked: after a deploy, a
+   new page over old modules. Loading once more asks for each (a 304 if unchanged). stop() keeps the rest of this page from running. */
+if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward') { stop(); location.reload(); }
+</script>
+<script>
 /* pre-paint token restore (the default accent flashed for a beat before
    snapping) — same key style-panel.js persists to; runs before any module so
    first paint already wears the chosen tokens. Kept inline: modules are
