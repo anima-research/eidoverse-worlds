@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkCheck, scratchSequencer } from "../harness/harness.ts";
-import { isExtrasLayout, libraryDiskPath, listLibraryFiles } from "../../server/extras-layout.ts";
+import { defaultLibraryDir, isExtrasLayout, libraryDiskPath, listLibraryFiles } from "../../server/extras-layout.ts";
 
 const { check, tally } = mkCheck();
 const root = mkdtempSync(join(tmpdir(), "extras-layout-"));
@@ -92,13 +92,41 @@ try {
   check("list sky includes textures and weather audio",
     sky.includes("eidoverse/assets/sky/stars.jpg") && sky.includes("eidoverse/assets/sky/audio/rain.ogg"));
 
-  // Traversal refusal.
+  // Traversal refusal and Object.prototype keys.
   check("refuses traversal and NUL",
     libraryDiskPath(extras, "../secret") === null
     && libraryDiskPath(extras, "eidoverse/../../secret") === null
     && libraryDiskPath(extras, "eidoverse\\..\\secret") === null
     && libraryDiskPath(extras, "eidoverse/assets/vrms/a\0.vrm") === null
     && listLibraryFiles(extras, "../eidoverse-video").length === 0);
+  check("prototype property names resolve as plain paths without throwing",
+    libraryDiskPath(extras, "constructor") === join(extras, "constructor")
+    && libraryDiskPath(extras, "toString") === join(extras, "toString")
+    && libraryDiskPath(extras, "__proto__") === join(extras, "__proto__"));
+
+  // Corrupt moved.json throws with a clear reason instead of emptying every old world silently.
+  const broken = join(root, "broken-extras");
+  put(join(broken, "moved.json"), '{ "eidoverse/a.glb": "assets/a.glb", }');
+  let parseErr = "";
+  try { isExtrasLayout(broken); } catch (e: any) { parseErr = String(e?.message ?? e); }
+  check("corrupt moved.json throws instead of being swallowed", /invalid JSON.*moved\.json/.test(parseErr), parseErr);
+
+  // An -extras checkout without moved.json does not shadow a working sibling eidoverse-video.
+  const noMovedHost = join(root, "no-moved-host");
+  const noMovedExtras = join(noMovedHost, "eidoverse-extras");
+  const noMovedWorlds = join(noMovedHost, "eidoverse-worlds");
+  put(join(noMovedExtras, "manifest.json"), JSON.stringify({ schema: 2, name: "eidoverse-extras" }));
+  mkdirSync(join(noMovedExtras, "assets"), { recursive: true });
+  mkdirSync(join(noMovedExtras, "extensions"), { recursive: true });
+  mkdirSync(noMovedWorlds, { recursive: true });
+  const prevEnv = process.env.EIDOVERSE_DIR;
+  delete process.env.EIDOVERSE_DIR;
+  try {
+    check("extras checkout without moved.json is not picked over eidoverse-video",
+      !isExtrasLayout(noMovedExtras) && defaultLibraryDir(noMovedWorlds) === join(noMovedHost, "eidoverse-video"));
+  } finally {
+    if (prevEnv !== undefined) process.env.EIDOVERSE_DIR = prevEnv;
+  }
 
   // End-to-end HTTP routes against the eidoverse-extras fixture + PATCH_DIR override.
   const run = await scratchSequencer("extras-layout", {
@@ -117,6 +145,8 @@ try {
     check("GET /library/eidoverse/assets/models/voice_machines/c64.glb", c64.status === 200 && c64.text === "bytes:eidoverse/assets/models/voice_machines/c64.glb");
     const canon = await getText("/library/assets/avatars/aletheia.vrm");
     check("GET /library/assets/avatars/aletheia.vrm", canon.status === 200 && canon.text === "bytes:eidoverse/assets/vrms/aletheia.vrm");
+    const ctor = await getText("/library/constructor");
+    check("GET /library/constructor returns 404 without throwing", ctor.status === 404, `${ctor.status} ${ctor.text}`);
 
     const avatars = await (await fetch(`${run.BASE}/avatars`)).json() as { name: string }[];
     check("GET /avatars lists moved and brand-new extras avatars",

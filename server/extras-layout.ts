@@ -1,25 +1,33 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, normalize, resolve, sep } from "node:path";
 
-type Layout = { extras: boolean; moved: Record<string, string> | null };
-const cache = new Map<string, Layout>();
+const cache = new Map<string, Map<string, string> | null>();
 
-function layoutOf(dir: string): Layout {
+function movedOf(dir: string): Map<string, string> | null {
   const root = resolve(dir), hit = cache.get(root);
-  if (hit) return hit;
-  let moved: Record<string, string> | null = null;
-  try {
-    const raw = JSON.parse(readFileSync(join(root, "moved.json"), "utf8"));
-    if (raw && typeof raw === "object" && !Array.isArray(raw)) moved = raw;
-  } catch { }
-  const extras = moved !== null
-    || (existsSync(join(root, "manifest.json")) && existsSync(join(root, "assets")) && existsSync(join(root, "extensions")));
-  const info = { extras, moved };
-  cache.set(root, info);
-  return info;
+  if (hit !== undefined) return hit;
+  const file = join(root, "moved.json");
+  let text: string;
+  try { text = readFileSync(file, "utf8"); }
+  catch (e: any) {
+    if (e?.code === "ENOENT") { cache.set(root, null); return null; }
+    throw new Error(`cannot read ${file}: ${e?.message ?? e}`);
+  }
+  let raw: unknown;
+  try { raw = JSON.parse(text); }
+  catch (e: any) { throw new Error(`invalid JSON in ${file}: ${e?.message ?? e}`); }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    throw new Error(`invalid ${file}: expected a JSON object of oldPath -> newPath`);
+  const map = new Map<string, string>();
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v !== "string") throw new Error(`invalid ${file}: entry "${k}" must map to a string path`);
+    map.set(k, v);
+  }
+  cache.set(root, map);
+  return map;
 }
 
-export const isExtrasLayout = (dir: string): boolean => layoutOf(dir).extras;
+export const isExtrasLayout = (dir: string): boolean => movedOf(dir) !== null;
 
 export function defaultLibraryDir(root: string): string {
   if (process.env.EIDOVERSE_DIR) return resolve(process.env.EIDOVERSE_DIR);
@@ -36,7 +44,7 @@ const inside = (base: string, rel: string): string | null => {
 export function libraryDiskPath(libraryDir: string, rel: string): string | null {
   if (!rel || rel.includes("\0") || rel.split(/[\\/]/).includes("..")) return null;
   const clean = rel.replace(/^\/+/, "");
-  return clean ? inside(libraryDir, layoutOf(libraryDir).moved?.[clean] ?? clean) : null;
+  return clean ? inside(libraryDir, movedOf(libraryDir)?.get(clean) ?? clean) : null;
 }
 
 /** Enumerate files under `relDir` in `libraryDir` by combining `moved.json` matches with any direct on-disk walk. */
@@ -45,7 +53,7 @@ export function listLibraryFiles(
   { maxDepth = 4, filter }: { maxDepth?: number; filter?: (name: string) => boolean } = {},
 ): { rel: string; file: string; size: number }[] {
   if (relDir.includes("\0") || relDir.split(/[\\/]/).includes("..")) return [];
-  const prefix = relDir.replace(/^\/+|\/+$/g, ""), { extras, moved } = layoutOf(libraryDir);
+  const prefix = relDir.replace(/^\/+|\/+$/g, ""), moved = movedOf(libraryDir);
   const out: { rel: string; file: string; size: number }[] = [], seen = new Set<string>();
   const add = (rel: string, file: string) => {
     if (seen.has(rel)) return;
@@ -54,7 +62,7 @@ export function listLibraryFiles(
   };
   if (moved && prefix) {
     const pre = `${prefix}/`;
-    for (const [oldRel, target] of Object.entries(moved)) {
+    for (const [oldRel, target] of moved) {
       if (!oldRel.startsWith(pre) || oldRel.slice(pre.length).split("/").length - 1 > maxDepth) continue;
       if (filter && !filter(basename(oldRel))) continue;
       const file = inside(libraryDir, target);
@@ -71,7 +79,7 @@ export function listLibraryFiles(
     }
   };
   const r = resolve(libraryDir);
-  if (!prefix && extras) { walk(join(r, "assets"), "assets", 1); walk(join(r, "extensions"), "extensions", 1); }
+  if (!prefix && moved) { walk(join(r, "assets"), "assets", 1); walk(join(r, "extensions"), "extensions", 1); }
   else { const abs = prefix ? inside(libraryDir, prefix) : r; if (abs) walk(abs, prefix, 0); }
   return out;
 }
