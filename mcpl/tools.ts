@@ -1497,6 +1497,9 @@ export const HANDLERS: Record<string, ToolHandler> = {
 
 const LEGACY: Record<string, ToolHandler> = { pose: HANDLERS.pose, animate: HANDLERS.animate };
 delete HANDLERS.pose; delete HANDLERS.animate;
+// one edit at a time: a host may send several in one turn, and each is planned from what the one before it left
+{ const edit = HANDLERS.edit!, last = new WeakMap<WorldAgent, Promise<unknown>>();
+  HANDLERS.edit = (ag, ...rest) => { const r = Promise.resolve(last.get(ag)).then(() => edit(ag, ...rest)); last.set(ag, r.catch(() => null)); return r; }; }
 /** Each built-in anim's own mode: what plays when the call says none. A one-frame pose holds. A name not
  *  here plays once (the body plays its default for a name it doesn't know). When anim-clip has a shape, its mode is a
  *  field of it. */
