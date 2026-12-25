@@ -2512,7 +2512,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     globalThis.__ewRetryKey = retryKey;   // boot.js and lite-choice.js clear it with the trip key
     globalThis.__ewTripKey = tripKey;   // boot.js disarms the same key
 
-    const decideLite = ({ params, stored, lastBootDied, retried, deviceMemory, gpuApi, mobile }) => {
+    const decideLite = ({ params, stored, lastBootDied, retried, deviceMemory, gpuApi, gpuFailed, mobile }) => {
       // 0. A RENDERER IS NEVER LITE. A ?renderer page exists to draw (the /screenshot renderers that
       //    deploy/render-watchdog.ts keeps), and a lite one is a renderer that cannot render. The
       //    watchdog kills its renderer for a living and a kill runs no pagehide, so the tripwire
@@ -2523,6 +2523,9 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
       //    way back for someone whose device just died mid-boot. (Only a renderer
       //    outranks it: rule 0.)
       if (params.has('lite')) return { lite: params.get('lite') !== '0', why: 'url' };
+      // 1b. The full client just tried to start 3D here and couldn't (lite-choice.js noGpuToLite): it was tried,
+      //     so it outranks a saved "3D", which would only try it again.
+      if (gpuFailed) return { lite: true, why: 'no-gpu' };
       // 2. The last full boot armed the tripwire and never came back to clear it.
       //    Whatever killed it — RAM, GPU, an OS that reaped the tab — this device has
       //    DEMONSTRATED it cannot, which beats every guess below. It is also the only
@@ -2611,6 +2614,18 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     };
     globalThis.__ewTripIsCrash = tripIsCrash;   // test seam
 
+    // A browser can carry the WebGL API and still not draw (acceleration off, a blocked driver), so WebGL is asked for
+    // a context. WebGPU can only be asked asynchronously: core.js finds out, and comes back here if there is nothing.
+    const makesContext = () => {
+      try {
+        const gl = document.createElement('canvas').getContext('webgl2');
+        gl?.getExtension('WEBGL_lose_context')?.loseContext();   // given back: a page may hold only a few
+        return !!gl;
+      } catch { return false; }
+    };
+    let gpuFailed = false;   // for one load, so a browser that has 3D again next time gets it
+    try { gpuFailed = sessionStorage.getItem('ew-no-gpu') === '1'; sessionStorage.removeItem('ew-no-gpu'); } catch { /* storage blocked */ }
+
     const params = new URLSearchParams(location.search);
     const now = Date.now();
     let stored = null, lastBootDied = false, retried = false;
@@ -2633,7 +2648,8 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
       lastBootDied,
       retried,
       deviceMemory: navigator.deviceMemory ?? 0,
-      gpuApi: ('gpu' in navigator) || !!globalThis.WebGL2RenderingContext,
+      gpuApi: ('gpu' in navigator) || makesContext(),
+      gpuFailed,
       mobile: isMobile(navigator),
     });
     globalThis.__ewLite = lite;
