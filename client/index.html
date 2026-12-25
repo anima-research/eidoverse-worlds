@@ -3007,7 +3007,8 @@ html.lite .frame.panel { max-width: 100%; }
   // WebGPU) would otherwise leave this splash saying "waking the engine"
   // forever. So any uncaught error or rejection before the engine marks
   // itself up is shown ON the splash, and twenty silent seconds earn a
-  // diagnosis hint. core.js sets __ewEngineUp after renderer.init() (module
+  // diagnosis hint. One of the page's modules not arriving (the network blinked) isn't an error on window: the entry
+  // <script> hears it, and the page loads once more when the server answers. core.js sets __ewEngineUp after renderer.init() (module
   // resolution AND the GPU both proven); lite.js sets it for itself.
   (() => {
     const phase = () => document.querySelector('.sp-phase');
@@ -3018,7 +3019,23 @@ html.lite .frame.panel { max-width: 100%; }
       el.style.color = '#ff9d8a';
     };
     addEventListener('error', (e) => fail(
-      `the engine failed to load — ${e.message || (e.target && e.target.src) || 'see the console'}`));
+      `the engine failed to load — ${e.message || 'see the console'}`));
+    // A reload, not a second import: the browser may hand back the failed module from memory. Not before the server
+    // answers, or a page that is still offline is swapped for the browser's own error page. Once, then the words.
+    let waiting = false;
+    const RETRY = 'ew-load-retried';
+    document.addEventListener('load', (e) => { if (e.target.id === 'entry') try { sessionStorage.removeItem(RETRY); } catch { /* storage blocked */ } }, true);
+    addEventListener('error', (e) => {
+      if (e.target.id !== 'entry') return;
+      let again = false;
+      try { again = sessionStorage.getItem(RETRY) !== '1'; if (again) sessionStorage.setItem(RETRY, '1'); else sessionStorage.removeItem(RETRY); } catch { /* storage blocked: no way to count, so no retry */ }
+      if (!again) return fail("part of this page didn't arrive. Check your connection, then reload");
+      waiting = true;
+      fail('the connection dropped while this page was loading. It will try again as soon as it can');
+      const ask = () => fetch(e.target.src, { cache: 'no-store', signal: AbortSignal.timeout?.(8000) })
+        .then((r) => { if (r.status < 500) location.reload(); else throw r; }).catch(() => setTimeout(ask, 2000));
+      setTimeout(ask, 1000);
+    }, true);
     addEventListener('unhandledrejection', (e) => fail(
       `the engine failed to start — ${(e.reason && e.reason.message) || e.reason || 'see the console'}`));
     // An XR boot (?xr=1) asks for an XR-compatible GL context inside renderer.init(), and that call
@@ -3030,7 +3047,7 @@ html.lite .frame.panel { max-width: 100%; }
       fail('VR boot: waiting on the headset runtime for an XR-compatible GPU context (8 s). If SteamVR started after Chrome: chrome://restart, then this link again. To get in without VR, drop xr=1 from the URL.');
     }, 8000);
     setTimeout(() => {
-      if (globalThis.__ewEngineUp) return;
+      if (globalThis.__ewEngineUp || waiting) return;
       fail(xrBoot
         ? 'still no XR-compatible context after 20 s — chrome://restart with SteamVR already running, or drop xr=1 from the URL. Open the browser console to see what init is waiting on.'
         : 'still waking after 20 s — try reloading, or open the browser console for details. The client needs WebGPU or WebGL 2 (current Chrome or Firefox).');
@@ -3045,6 +3062,7 @@ html.lite .frame.panel { max-width: 100%; }
   (() => {
     const s = document.createElement('script');
     s.type = 'module';
+    s.id = 'entry';   // the watchdog above listens for it
     s.src = globalThis.__ewLite ? './lite.js' : './main.js';
     document.body.appendChild(s);
   })();
