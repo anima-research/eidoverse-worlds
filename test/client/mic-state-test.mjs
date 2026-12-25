@@ -60,7 +60,7 @@ const absent = await m.toggleMic();
 await tryUntil("the lazy ui.js import lands its hint", () => hints.length > 0, { ms: 2000, step: 5 });
 check("T11 no relay: toggleMic does not hand the press to a transport that cannot exist", sfuCalls === callsBefore, `calls ${sfuCalls - callsBefore}`);
 check("T12 no relay: …returns the honest current state (off)", absent === false);
-check("T13 no relay: …and SAYS so — the no-voice-relay hint, not silence", hints.some((h) => /no voice relay/.test(h)), JSON.stringify(hints));
+check("T13 no relay: …and SAYS so — voice is off here, not silence", hints.some((h) => /voice is off/.test(h)), JSON.stringify(hints));
 delete window.__voiceRelayAbsent;
 // house I111 (#260): the no-relay guard is for turning ON; a live mic must still switch OFF through the hook
 m.gateFor({ synthetic: true }); m.setMicLive(true); sfuOn = true;

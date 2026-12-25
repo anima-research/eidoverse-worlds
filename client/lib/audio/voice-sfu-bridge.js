@@ -53,7 +53,7 @@ export function initVoiceSfu(name) {
     askedSeq = seq;
     clearRecovery();
     sfuClose();
-    sendRelayCredRequest();
+    if (!window.__voiceRelayAbsent) sendRelayCredRequest();   // the join says when voice is off here
     sendVoiceConsent(receivingVoice());
     const r = maxHearingRadius();
     if (r != null) sendMaxHearingRadius(r);

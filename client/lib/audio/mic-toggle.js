@@ -97,6 +97,7 @@ function announceIndicator() {
   if (k !== _indKey) { _indKey = k; bus.emit('mic:indicator', k); }
 }
 function micTip({ on, hot, reason, synth, muted }) {
+  if (window.__voiceRelayAbsent && !on) return 'Voice is off on this server, so your mic can\'t go live here.';
   const deaf = on && (!receivingVoice() || isHushed());
   const captionsPost = sttConsented() && sttAvailable() && !chatMuted() && reason !== 'self';
   const whileKey = pttMode() ? ' while you hold the push-to-talk key, and just after' : '';

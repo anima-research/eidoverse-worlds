@@ -558,6 +558,7 @@ function buildSnapshot(w: World, c: Client) {
       ...(c.renameRefused ? { renameRefused: c.renameRefused } : {}),
       ...(c.sub ? { yourSub: c.sub } : {}),
       gen: c.gen,
+      voice: relayEnabled(),
       yourSurfaces: [...w.clients]
         .filter(x => x !== c && x.id === c.id && (x.surface ?? "world") !== "world")
         .map(x => ({ surface: x.surface, gen: x.gen })),
@@ -1005,6 +1006,7 @@ for (const sig of ["SIGINT", "SIGTERM", ...(process.platform === "win32" ? ["SIG
 console.log(`eidoverse-worlds world server on http://${HOST}:${PORT}`);
 console.log(`  library: ${LIBRARY_DIR}`);
 console.log(`  worlds:  ${WORLDS_DIR}`);
+console.log(relayEnabled() ? "  voice:   on" : "  voice:   off — nobody can talk aloud here. Set VOICE_TRANSPORT=sfu to turn it on (docs/operator/SFU-OPERATOR.md).");
 { const t = mintSetupToken(); if (t) console.log(`  ${setupLine(t)}`); }
 if (TRUST_NAMES) console.log(`  ⚠ TRUST_NAMES=1: a typed name IS an account here (local:<name>). Private servers only: anyone who can reach ${HOST}:${PORT} can be anyone.`);
 if (!JOIN_TOKEN) console.log("  ⚠ NO JOIN_TOKEN — the server is OPEN. Fine on a tailnet, wrong on a public box.");
