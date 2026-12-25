@@ -79,17 +79,14 @@ try {
   // what reached the log: the `say` entries of the log stream ({actor: display name, args: the say body})
   const saysSeen = () => saysIn(seen).map((x) => ({ actor: x.actor, seq: x.seq, args: x.body }));
 
-  // 0. Schema discoverability (B1): the advertised tool declares the trio.
+  // 0. The trio is the voice pipe's own: the handler takes it (below), and the advertised tool doesn't show it to every AI.
   {
     const id = ++rpcId;
     rpc({ jsonrpc: "2.0", id, method: "tools/list", params: {} });
     const say = (await until("the door answers tools/list", () => replies.get(id)))?.result?.tools?.find((t: any) => t.name === "say");
     const props = say?.inputSchema?.properties ?? {};
-    check("advertised say schema declares the optional trio (discoverable, not accidental)",
-      "spoken" in props && "utt" in props && "t0" in props && !(say.inputSchema.required ?? []).includes("spoken"),
-      Object.keys(props).join(","));
-    check("schema description disclaims performance-proof (points at the receipt path)",
-      /does NOT prove performance|attest/i.test(say?.description ?? ""), (say?.description ?? "").slice(0, 80));
+    check("the advertised say shows text and to, not the voice pipe's trio",
+      Object.keys(props).sort().join() === "text,to", Object.keys(props).join(","));
   }
 
   // 1. Valid trio through the advertised tool → ONE durable say, trio preserved.

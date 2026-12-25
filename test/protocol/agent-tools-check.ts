@@ -33,6 +33,9 @@
 //        own body (its feet read the new ground), and undo
 //   AT19 edit's "parent.to" takes a label as id does (thingRef); a shared label is refused with the candidates
 //   AT20 edits sent together in one turn all land: none is refused as changed by the one before it
+//   AT21 the consent tool and act's consent verb are one, and take a person by name
+//   AT22 help lists every verb, and answers for the ones the door and the server hold themselves
+//   AT23 no tool's description is long enough for a host to cut
 //   AT18 the agent is told when someone else reshapes the ground near it (one ambient line a quiet window; its own
 //        strokes say nothing)
 // @ts-nocheck
@@ -87,7 +90,11 @@ const { HANDLERS, TOOLS, toolList, handleTool: handleToolDoor } = await import("
   ok(/title:/.test(pp) && HINTS.every((h) => new RegExp(`${h}:\\s*(true|false)`).test(pp)), "AT4 …and the stdio host's own pending_pings tool too", pp.slice(0, 400));
   // AT3 / AT2 descriptions
   const desc = Object.fromEntries(TOOLS.map((t) => [t.name, t.description]));
-  ok(!/default for agent performers/.test(desc.act) && /owner's call \(their move gate/.test(desc.act) && desc.act.includes((await import("../../shared/protocol/phys-const.js")).bodyRangeWords()) && !/within 3 m/.test(desc.act) && /shove \{target/.test(desc.act), "AT3 act's shove says the body's owner decides, the same for every body (no agent default)", desc.act.slice(0, 200));
+  { const shove = T(await handleToolDoor({ agent: null }, "act", { verb: "help", args: { verb: "shove" } }));
+    ok(/owner's call \(their move gate/.test(shove) && shove.includes((await import("../../shared/protocol/phys-const.js")).bodyRangeWords()), "AT3 help says of shove that the body's owner decides, the same for every body", shove); }
+  // Claude Code cuts a description at 4,096 characters (2,048 until 2026), and the tail it loses is where consent once was
+  { const { INSTRUCTIONS } = await import("../../mcpl/tools.ts"), long = [...TOOLS.map((t) => [t.name, t.description.length]), ["instructions", INSTRUCTIONS.length]].filter(([, n]) => n > 1500);
+    ok(!long.length, "AT23 no tool's description, nor the server's instructions, is over 1,500 characters: argument notes go in the schema, shared rules in INSTRUCTIONS, a verb's in its help", long); }
   // AT10 (decision table row 11): speech is arrival-only (server/world.ts sayFloor), so catch_up promises no backlog
   ok(/arrival-only/.test(desc.catch_up) && /since you arrived/.test(desc.catch_up) && !/since a point in the world's history/.test(desc.catch_up), "AT10 catch_up's description says speech is arrival-only: chat since you arrived, no backlog", desc.catch_up);
   // AT13 (#147, R 11-13): the wire's bare yaw is radians (PROTOCOL §9); a tool's angles are degrees, as the inspector's pos.yaw
@@ -115,10 +122,10 @@ const { HANDLERS, TOOLS, toolList, handleTool: handleToolDoor } = await import("
   const names = TOOLS.map((t) => t.name);
   const folded = ["take_off", "climb_to", "glide_to", "land_at", "rehearse_down", "rehearse_recover", "fold_wings", "unfold_wings", "flight_status",
     "clear_pose", "clear_reach", "posture", "ragdoll", "library_sheet", "library_preview", "list_library", "light", "remove", "blueprint_place", "kick", "ban", "unban", "list_bans"];
-  ok(names.length <= 34 && names.length >= 28, `AT6 the table is ~30 tools (${names.length})`, names);
+  ok(names.length <= 35 && names.length >= 28, `AT6 the table is ~30 tools (${names.length})`, names);
   ok(!folded.some((n) => names.includes(n)), "AT6 none of the folded names is a tool of its own", folded.filter((n) => names.includes(n)));
   ok(["move", "act", "anim", "reach", "library", "set_avatar", "create", "edit", "body_state"].every((n) => names.includes(n)) && !["walk_to", "snapshot", "spawn", "check_model", "pose", "animate", "em" + "ote", "posture"].some((n) => names.includes(n)), "AT6 the general tools they folded into exist (anim: R 10-17 15:31); no old name is advertised (Mica 11-05)");
-  ok(/mode/.test(desc.move) && /fly/.test(desc.move) && /altitude/.test(desc.move) && /name/.test(desc.move), "AT6 move documents mode: \"fly\" (altitude) and to: <a name>", desc.move.slice(0, 300));
+  ok(/mode/.test(desc.move) && /fly/.test(desc.move) && /altitude/.test(desc.move) && /Or a name/.test(TOOLS.find((t) => t.name === "move").inputSchema.properties.to.description), "AT6 move documents mode: \"fly\" (altitude) and to: <a name>", desc.move.slice(0, 300));
   ok(/land/.test(desc.act) && /kick/.test(desc.act) && /\bbans\b/.test(desc.act) && /delete/.test(desc.act), "AT6 act documents land, kick/ban/unban/bans and delete", desc.act.slice(0, 200));
   ok(/wings-folded/.test(desc.anim) && /stop/.test(desc.anim) && /mode/.test(desc.anim) && /joints/.test(desc.anim) && /tracks/.test(desc.anim), "AT6 anim documents names (wings-folded), mode, joints, tracks and stop");
   ok(/release/.test(desc.reach), "AT6 reach documents release");
@@ -316,6 +323,21 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   ok((await vic.req("consent", { move: true })).ok, "(AT3 setup) Vic turns her move gate back on");
   const k = vic.msgs.length; const yes = await call("act", { verb: "shove", args: { target: "Vic" } });
   await tryUntil("Vic is sent the shove's ragdoll", () => vic.msgs.slice(k).some((m) => m.type === "puppet" && m.ragdoll), { ms: 3000 });
+  // ---- AT21: consent has a tool, which is act's verb; a name lands on the lists as the identity they are read by ----
+  const table = async (r) => { try { return JSON.parse(T(await r)).table; } catch { return null; } };
+  const shut = await table(call("consent", { touch: true, block: "Vic" })), open = await table(call("act", { verb: "consent", args: { touch: false, allow: "Vic" } }));
+  const bare = await table(call("consent")), unknown = await call("consent", { block: "Nobody Here" });
+  ok(shut?.touch === true && shut.block.join() === vic.actor && open?.touch === false && open.allow.join() === vic.actor && !open.block.length && JSON.stringify(bare) === JSON.stringify(open) && unknown.isError,
+    "AT21 consent {block: <name>} and act consent {allow: <name>} each write the table, by identity; a name nobody has is refused", [shut, open, bare, T(unknown)]);
+  await call("consent", { unlist: "Vic" });
+  // ---- AT22: what act's text no longer says, help does ----
+  const help = async (args = {}) => { try { return JSON.parse(T(await call("act", { verb: "help", args }))); } catch { return null; } };
+  const { VERBSPEC } = await import("../../shared/protocol/verb-spec.js"), all = await help(), told = JSON.stringify(all?.verbs ?? {});
+  const own = ["land", "shove", "block", "unblock", "mute-for-me", "unmute-for-me", "report", "reports", "report-picture", "close-report"];
+  const unsaid = [...Object.keys(VERBSPEC), ...own].filter((v) => !["fork-copy", "help", "effect"].includes(v) && !new RegExp(`(?<![\\w-])${v}(?![\\w-])`).test(told));
+  const dumb = []; for (const v of own) if (!(await help({ verb: v }))?.doc) dumb.push(v);
+  ok(!unsaid.length && !dumb.length && /u-…/.test(all?.rules ?? "") && (await help({ verb: "ban" }))?.args?.global && (await help({ verb: "ban" }))?.args?.days,
+    "AT22 help lists every verb and the shared rules, and answers for the verbs the door and the server hold (shove, block, report…) and the arguments they add (ban's global)", { unsaid, dumb });
   ok(!yes.isError && vic.msgs.slice(k).some((m) => m.type === "puppet" && m.ragdoll), "AT3b once Vic allows it, the shove goes through and reports no error", [T(yes), vic.msgs.slice(k).map((m) => m.type)]);
 
   // ---- AT6: the folded modes, live ----
