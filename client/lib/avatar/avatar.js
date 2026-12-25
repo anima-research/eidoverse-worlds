@@ -813,9 +813,10 @@ export class Avatar {
       return;
     }
     if (!this._sb) {
-      if (this.current && this.current !== this.onceAnim?.action) this.current.fadeOut(0.25);
+      const was = this.current, stays = was && clips.some(([n]) => this.actions[n] === was);   // already in the seat's clip: it keeps its weight
+      if (was && !stays && was !== this.onceAnim?.action) was.fadeOut(0.25);
+      this._sb = { w: new Map(stays ? [[was, was.getEffectiveWeight()]] : []), want: [], phase: null };
       this.current = null; this.currentSlot = null; this._xfade = null;
-      this._sb = { w: new Map(), want: [], phase: null };
     }
     this._sb.want = clips; this._sb.phase = Number.isFinite(phase) ? phase : null;
   }
@@ -1584,12 +1585,12 @@ export async function makeAvatar(id, libPath, { full = false, urgent = false, po
       const anim = byAnimName.get(clipName);
       if (anim) clips[slot] = anim;
     }
+    const now = posture?.();
     if (vrm.humanoid) {
       for (const slot of slots) {
         if (clips[slot]) continue;
         try { clips[slot] = await clipFor(vrm, slot, { priority }); } catch (e) { report(`clip ${slot}`, e); }
       }
-      const now = posture?.();
       if (hasFile(now) && !clips[now]) try { clips[now] = await clipFor(vrm, clipFile(now), { priority }); } catch { }   // setClip asks again, and says so
     }
     work.phase('compile');
@@ -1613,6 +1614,7 @@ export async function makeAvatar(id, libPath, { full = false, urgent = false, po
     }
     const av = new Avatar(id, vrm, clips, { lamps: bodyDef?.def?.lamps !== false });
     av.bodyRuntime = bodyRuntime;
+    if (now && Object.hasOwn(clips, now)) av.setClip(now, 0, { fade: 0 });
     return av;
   } finally { loadDone(`avatar:${id}`); work.end(); }
 }
