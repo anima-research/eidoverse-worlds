@@ -396,6 +396,14 @@ export class WorldLog {
   rememberPose(id: string, pose: unknown, settle: (p: unknown) => unknown) {
     if (!pose) return;
     this.poses[id] = settle(pose);
+    this.posesDirty = true;
+  }
+  private posesDirty = false;
+  /** Write the remembered poses if any changed: once a tick and at shutdown, however many people left. A failed write is
+   *  tried again at the next departure, not every tick. */
+  savePoses() {
+    if (!this.posesDirty) return;
+    this.posesDirty = false;
     try { replaceDurable(this.posesPath, JSON.stringify(this.poses)); } catch (err) { console.error(`[world:${this.name}] poses`, err); }
   }
   /** Log seqs of every say whose body has been redacted in this world log (#546).

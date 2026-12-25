@@ -203,6 +203,7 @@ registerSystem({ name: "seat-store-poll", everyMs: 5000, fn: () => {
 registerSystem({ name: "physics", everyMs: FRAME_MS, fn: () => {
   for (const w of worlds.values()) { try { w.log?.settle(); } catch (err) { console.error(`[world:${w.name}] physics settle`, err); } }
 } });
+registerSystem({ name: "poses", everyMs: FRAME_MS, fn: () => { for (const w of worlds.values()) w.log?.savePoses(); } });
 registerSystem({ name: "behaviors", everyMs: 1000, fn: (now) => {
   for (const w of worlds.values()) {
     try { w.scripts.tick(now); } catch (err) { console.error(`[world:${w.name}] behavior tick`, err); }
@@ -987,6 +988,7 @@ for (const sig of ["SIGINT", "SIGTERM", ...(process.platform === "win32" ? ["SIG
           w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
         }
       }
+      w.log.savePoses();
       w.log.checkpointSim();
       w.log.saveStateCache();
     }

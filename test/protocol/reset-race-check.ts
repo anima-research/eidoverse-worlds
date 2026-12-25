@@ -186,7 +186,7 @@ const comps = (hw) => hw.log.live.state().entities["@world"]?.c ?? {};
   fs.openSync = function (p, ...a) { const fd = o.open.call(fs, p, ...a); fds.set(fd, String(p)); return fd; };
   fs.fsyncSync = function (fd) { const f = fds.get(fd) ?? ""; if (f.startsWith(pp)) order.push(`sync ${f}`); return o.sync.call(fs, fd); };
   fs.renameSync = function (a, b) { if (String(b) === pp) order.push(`rename ${a}`); return o.rename.call(fs, a, b); };
-  try { hw.log.rememberPose("u-p", { at: [1, 2, 3] }, (p) => p); } finally { Object.assign(fs, { openSync: o.open, fsyncSync: o.sync, renameSync: o.rename }); }
+  try { for (const id of ["u-o", "u-p"]) hw.log.rememberPose(id, { at: [1, 2, 3] }, (p) => p); hw.log.savePoses(); hw.log.savePoses(); } finally { Object.assign(fs, { openSync: o.open, fsyncSync: o.sync, renameSync: o.rename }); }
   const ren = order.findIndex((e) => e.startsWith("rename ")), tmp = ren >= 0 ? order[ren].slice(7) : null;   // the file renamed onto poses.json
   ok(ren > 0 && order.slice(0, ren).includes(`sync ${tmp}`) && JSON.parse(fs.readFileSync(pp, "utf8"))["u-p"]?.at?.[2] === 3, "DW1 remembered poses: the new file is synced before it replaces the old", { order });
   ok(order.filter((e) => e.startsWith("rename ")).length === 1, "DW1b …once for everybody who left since the last tick", { order });

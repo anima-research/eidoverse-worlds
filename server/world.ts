@@ -305,6 +305,7 @@ export class World {
    *  the archive directory. */
   resetWorld(): string {
     let arch: string;
+    this.log.savePoses();   // the archive takes the places as they are now
     try { arch = resetWorld(this.log); } catch (e: any) { if (e?.logMoved) this.log.retire(WorldLog.HALF_RESET); throw e; }
     let opened = false;
     try {
