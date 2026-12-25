@@ -4,7 +4,8 @@ import { DrawBatches } from './draw-batches.js';
 import { warm, warmDepth, P_AMBIENT } from './warm-queue.js';
 import { gpuBegin, gpuEnd } from '../debug/gpu-time.js';
 import { quadMaterial } from '../xr/quad-colour.js';
-import { postPass } from './post.js';
+import { postPass, sceneDrawnWith } from './post.js';
+import { compileAsDrawn } from './shader-prewarm.js';
 import { drawMirrors } from './mirrors.js';
 
 const batches = new DrawBatches({ warm: async (mesh, live) => {
@@ -49,7 +50,7 @@ if (typeof renderer.render === 'function') { const orig = renderer.render.bind(r
     }
     return orig(sc, cam);
   }; }
-if (typeof renderer.compileAsync === 'function') { const origCompile = renderer.compileAsync.bind(renderer);
+if (typeof renderer.compileAsync === 'function') { const origCompile = compileAsDrawn(renderer.compileAsync.bind(renderer), () => sceneDrawnWith(renderer));
   renderer.compileAsync = (...args) => (globalThis.__gpuLost?.fired ? Promise.resolve() : origCompile(...args)); }
 export function renderCensusTick() { renderCensus.frames++; if (renderCensus.perFrame > renderCensus.maxPerFrame) renderCensus.maxPerFrame = renderCensus.perFrame; renderCensus.perFrame = 0; }
 export const renderCensusPeek = () => renderCensus.foreign;

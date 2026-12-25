@@ -641,6 +641,16 @@ try {
   check("TW7 ten things with the same shader code: one shader built for them all, and each drawn by its own numbers, a copy of its material and an override pass included",
     tw7.n === 1 && tw7.own === Array.from({ length: 10 }, (_, i) => (i % 2 ? "red" : "green")).join() && tw7.over === Array(10).fill("white").join(), JSON.stringify(tw7));
 
+  // TW8: a thing compiled before it joins the world is not built again when it is drawn. Compiled for the plain renderer while ambient occlusion and TAA draw,
+  // every model, body and ground was made twice, the second time inside a frame (the Awning: 12 s, 12-24)
+  const tw8 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, { scene, camera } = await import('/lib/core.js'); const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false;
+    const draw = async (n) => { for (let i = 0; i < n; i++) { p.post.setSsao({ ssaoEnabled: true }); p.post.postPass(r, scene, camera)?.(); await new Promise((q) => requestAnimationFrame(q)); } };
+    const make = r._nodes._createNodeBuilder; let built = 0; r._nodes._createNodeBuilder = function (o, mat) { if (o.object === m && mat === m.material) built++; return make.call(this, o, mat); };
+    let on = true; const going = (async () => { while (on) await draw(1); })(); await draw(3);
+    try { await r.compileAsync(m, camera, scene); const ahead = built; scene.add(m); await draw(4); return { ahead, drawn: built - ahead, passes: p.post.postDebug().passes }; }
+    finally { on = false; await going; r._nodes._createNodeBuilder = make; scene.remove(m); p.post.setSsao(null); }`);
+  check("TW8 what is compiled ahead of a thing's first frame is what the frame draws it with: none is built in the frame", /ao.*taa/.test(tw8.passes) && tw8.ahead === 1 && tw8.drawn === 0, JSON.stringify(tw8));
+
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }

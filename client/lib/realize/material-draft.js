@@ -67,8 +67,8 @@ function write(clone, orig, o) {
   const op = o.opacity ?? orig.opacity; clone.opacity = op; clone.transparent = orig.transparent || op < 1;
 }
 
-function applyMaterials(id) {
-  const obj = entities.get(id); if (!obj) return 0;
+function applyMaterials(id, obj = entities.get(id)) {
+  if (!obj) return 0;
   const bag = drawnBagOf(id); let n = 0; const slots = slotsOf(obj);
   for (const mesh of meshes(obj)) {
     const orig = origOf(mesh); const clones = (mesh.userData.__matClones ??= []);
@@ -100,6 +100,9 @@ export function initMaterialOverrides() {
   bus.on('comp', ({ id, type }) => {
     if (mine(type) || ((type === 'mesh' || type === 'model' || type === 'params') && hasMine(id))) applyMaterials(id);
   });
+  // dressed before its shaders are made ahead: made in the model's own look, they were never drawn, and the look it wears was built in its first frame
+  // (WebGPU: on WebGL a frame links what it meets beside itself, all at once: sync-gate.js. Waited for one by one, the Awning's crowd came in 24 s later)
+  bus.on('model-loaded', ({ id, obj }) => { if (!globalThis.__syncGate && hasMine(id)) applyMaterials(id, obj); });
   bus.on('entity', ({ id, kind }) => {
     if (kind === 'spawn' && hasMine(id)) requestAnimationFrame(() => applyMaterials(id));
   });
