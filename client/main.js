@@ -486,7 +486,7 @@ bus.on('hydrated', () => {
   logChat('*', emptyWorldNotice(CONFIG));
   const buildKey = keyLabel('panel:edit'), helpKey = keyLabel('key:help-anywhere');
   logChat('*', editSurface() ? `press ${buildKey} to start building, or ${helpKey} for the controls.` : 'open Help from the ∃ menu for the controls.');
-  toast(editSurface() ? `"${CONFIG.world}" is an empty world — press ${buildKey} to build in it` : `"${CONFIG.world}" is an empty world`, 'warn', 14000);
+  if (editSurface()) toast(`"${CONFIG.world}" is an empty world — press ${buildKey} to build in it`, 'warn', 14000);   // a phone reads it in chat: the notice would cover the controls
 });
 bus.on('build-queue', checkReady);
 
