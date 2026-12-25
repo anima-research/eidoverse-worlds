@@ -223,6 +223,8 @@ structure router's floor route. That route crosses every floored cell at the flo
   at once.
 - The body falls on at the speed it had, and the walk only steers it: the feet make no speed in the air.
 - A speed the feet didn't make is braked on the ground before the walk goes on (`shared/mover.js` groundVel, airVel).
+- A page can try other numbers from its URL: `?stop=` (how fast the legs shed or turn their own speed, m/s²; absent: at
+  once), `?brake=`, `?steer=` (m/s²) and `?stumble=` (m/s).
 - The walk waits for the ground and is planned from where the body lands.
 - Refused then, the fall is not undone.
 - A newer walk or a stop during the fall answers it at once, and the body still comes down.

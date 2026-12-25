@@ -934,7 +934,7 @@ console.log('\nISOLATION -- only the gated entry points (and physics.ts below th
         /if \(next\.phase !== 'PILOT'\)/.test(ctl) &&
         /\bflight = next;/.test(ctl));
   check('and a GROUNDED flight cannot hold the body',
-        /if \(flight\.phase === 'GROUND'\) \{[\s\S]{0,220}?flight = null;/.test(ctl));
+        /if \(flight\.phase === 'GROUND'\) \{[\s\S]{0,220}?landMe\(\);/.test(ctl) && /const landMe = \(\) => handBack\(/.test(ctl));
   // A take-off that throws must not leave a half-built flight behind.
   check('a throw during take-off releases the body instead of freezing it',
         /catch \(e\) \{\s*\n?\s*return `flight failed to start/.test(ctl));
@@ -1029,8 +1029,8 @@ console.log('\nISOLATION -- only the gated entry points (and physics.ts below th
   // about; the per-frame assertion covers the ones we do not (a revoked
   // capability, a body swapped mid-air), so "stuck at full power" cannot
   // survive one frame of not flying whatever route got us there.
-  check('F-to-land releases the wings, not just a natural landing',
-        /flight = null; releaseWings\(\); return 'landed'/.test(ctl));
+  check('every way out of a flight releases the wings: they all go through handBack',
+        /if \(flight\) \{ flight = null; releaseWings\(\); \}/.test(ctl) && ctl.match(/\bflight = null\b/g)?.length === 2);
   check('...and not-flying asserts the resting wings every frame',
         /if \(me\.wingEffort\) me\.wingEffort = 0;/.test(ctl));
 

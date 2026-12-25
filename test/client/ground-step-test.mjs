@@ -54,7 +54,7 @@ for (const slope of [2, 3]) for (const fps of [30, 60, 144]) { if (slope * 1.4 /
   check('GS4', !f.grounded && f.y > -0.05, `falling toward ground 5 cm down: grounded ${f.grounded}, y ${f.y.toFixed(4)}`); }
 // GS5: the controller calls it with the ground actually covered this frame and the swimmer's floor (plus any arrival hold floor)
 { const here = dirname(fileURLToPath(import.meta.url)); const src = readFileSync(join(here, '../../client/lib/player/controller.js'), 'utf8');
-  const call = "groundStep({ y: myState.pos.y, vy, grounded }, effSupport, dt, walked, { floor: effFloor })";
+  const call = "groundStep({ y: myState.pos.y, vy: vel[1], grounded }, effSupport, dt, walked, { floor: effFloor })";
   const floorDef = "swimming ? ground : support";
   const covered = "const walked = Math.hypot(myState.pos.x - x0, myState.pos.z - z0);";
   check('GS5', src.includes(call) && src.includes(floorDef) && src.includes(covered) && src.indexOf(covered) < src.indexOf(call) && /import \{ groundStep \} from '\.\.\/\.\.\/\.\.\/shared\/ground-step\.js'/.test(src), 'controller.js passes the ground covered (after bounds and pushes) and the floor'); }

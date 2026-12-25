@@ -15,7 +15,7 @@ import { mergePose } from '../../../shared/humanoid.js';
 import { makePosedBy, mayNotPose } from '../../../shared/posed-by.js';
 import { isHidden } from '../hidden.js';
 import {
-  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setCarriedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe,
+  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setCarriedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe, handBack, releaseFlight, movedBy,
 } from './controller.js';
 import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, componentMapOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
@@ -44,19 +44,20 @@ export function isDowned() { return downed; }
 export function activeRagdoll() { return ragdoll; }
 
 const _fall = new THREE.Vector3();
-function toppleVelocity() {
-  return _fall.set(Math.sin(myState.yaw), 0, Math.cos(myState.yaw))
-    .multiplyScalar(0.9 + Math.min(1.2, (myState.speed ?? 0) * 0.35));
-}
+const toppleVelocity = () => _fall.set(Math.sin(myState.yaw), 0, Math.cos(myState.yaw)).multiplyScalar(0.9);
 
 export function goLimp(lean = null) {
   const me = getMe();
   if (!me || downed) return;
+  releaseFlight();
+  const [vx, vy, vz] = myState.v ?? [0, 0, 0];
   downed = true; setPosture(null);
   getUpLatch.disarm();
   me.setLimp(true, { bake: true });
   clearMyReach();
-  ragdoll = makeRagdoll(me, lean ?? toppleVelocity(), me.restBonePositions());
+  // it goes down at the speed it had; standing still, it needs a push to go over at all
+  ragdoll = makeRagdoll(me, lean ?? (Math.hypot(vx, vz) < 0.5 ? toppleVelocity() : null), me.restBonePositions());
+  ragdoll.carry(_shove.set(vx, vy, vz));
   myState.clip = 'ragdoll';
   myState.floor = undefined;
   flashHint('limp — move to get up');
@@ -80,7 +81,7 @@ export function getUp() {
   me?.setLimp(false);
   myState.clip = 'idle';
   myState.pos.set(at.x, at.y, at.z);
-  landMe();   // limp mid-jump, the jump's own speed was still there and threw you back up
+  landMe();
   myState.floor = undefined;
 }
 const _seatP = new THREE.Vector3(), _exO = new THREE.Vector3(), _exD = new THREE.Vector3();
@@ -156,7 +157,7 @@ export function dismountMe(kind = 'menu', at = null, end = 'stand') {
     me?.root.rotation.set(0, exitYaw, 0);
     myState.pos.set(off.x, off.y, off.z); myState.yaw = exitYaw;
     myState.q = undefined;
-    setPosture(end);
+    setPosture(end); handBack();   // on at the seat's own speed
   }
   return true;
 }
@@ -164,7 +165,7 @@ function stepLeaving(dt) {
   const me = getMe();
   const u = Math.min(1, (performance.now() - leaving.t0) / 1000 / leaving.dur);
   const k = u * u * (3 - 2 * u);
-  myState.pos.copy(leaving.from).lerp(leaving.to, k);
+  myState.pos.copy(leaving.from).lerp(leaving.to, k); movedBy(dt);
   myState.yaw = leaving.yaw; myState.speed = 0; myState.clip = leaving.clip;
   myState.q = undefined; myState.locomotion = undefined;
   if (me) {
@@ -176,7 +177,7 @@ function stepLeaving(dt) {
   }
   if (u >= 1) {
     me?.setSeatBlend(null); me?.root.rotation.set(0, leaving.yaw, 0);
-    myState.pos.copy(leaving.to); myState.clip = 'idle'; setPosture(leaving.end); leaving = null;
+    myState.pos.copy(leaving.to); myState.clip = 'idle'; setPosture(leaving.end); leaving = null; handBack({ v: [0, 0, 0] });
   }
 }
 
@@ -212,7 +213,7 @@ export function updateMountedMe(dt) {
   const r = driveOccupied(me, CONFIG.name, { dt, nowMs: serverNow(), local: true });
   if (!r) { updateFollowCamera(dt, me); return; }
   seatedFor = seat === m ? seatedFor + dt : 0; seat = m; lastSeat = r;
-  myState.pos.copy(r.pos);
+  myState.pos.copy(r.pos); movedBy(dt);
   myState.yaw = r.yaw;
   myState.speed = 0;
   myState.clip = r.clip;
@@ -290,7 +291,7 @@ export function trySitOn(arg, slot = null) {
   const take = () => {
     if (ticket !== sitTicket || avatarMounts.get(CONFIG.name) !== mine) return;
     if (mine) releaseOccupied(getMe());
-    setBodySeat(CONFIG.name, { to: best.sock }); setPosture(null);
+    setBodySeat(CONFIG.name, { to: best.sock }); setPosture(null); handBack({ v: [0, 0, 0] });
     const lb = best.body.leaveBy;
     logChat('*', `you ${best.body.action} on ${called(best.id)} (${best.slot}) — ${lb === 'script' ? 'it lets you go when the world does (hold X to get up anyway)' : lb === 'menu' ? 'X to get up' : lb === 'jump' ? 'Space or X to get up' : 'X or move to get off'}`);
   };
@@ -334,18 +335,19 @@ export function stepRagdoll(dt) {
   if (ragdoll) {
     const pose = ragdoll.step(dt);
     if (pose) myState.pose = pose;
-    myState.pos.copy(me.root.position);
+    myState.pos.copy(me.root.position); movedBy(dt);
     if (ragdoll.done) {
       myState.pose = ragdoll.finalPose; ragdoll = null;
       myState.floor = { y: floorUnderLyingBody(me), root: me.root.position.toArray() };
     }
-  }
+  } else if (downed && !beingDragged()) movedBy(dt);
   if (me) updateFollowCamera(dt, me, true);
 }
 
 function beginDraggedMode(by) {
   const me = getMe();
   if (!me) return;
+  releaseFlight();
   ragdoll?.dispose?.(); ragdoll = null;
   downed = true; setPosture(null);
   getUpLatch.disarm();
@@ -377,6 +379,7 @@ function noteDraggedMotion() {
   const pos = jointPositions(me);
   if (dragSnap && now > dragSnap.t) {
     const dt = Math.min(0.5, (now - dragSnap.t) / 1000);
+    movedBy(dt);
     dragVel ??= new Map();
     for (const [j, p] of pos) {
       const was = dragSnap.pos.get(j);
