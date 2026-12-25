@@ -327,6 +327,13 @@ console.log("\nCHAT — a mod's markup carrying the public classes is never mist
 }
 
 // --- /audio: the shipped report survives missing subsystems and names the real failures (one guarded probe each)
+{ // `:smile:` becomes the emoji as its second colon is typed; clock times, code and an undone one stay as they are
+  const box = document.querySelector("#chatline") as HTMLTextAreaElement;
+  const type = (text: string, inputType = "insertText") => { box.value = text; box.setSelectionRange(text.length, text.length); box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType })); return box.value; };
+  const cases = [["hi :+1:", "hi 👍"], [":tada:", "🎉"], ["at 10:100:", "at 10:100:"], ["`a :x:", "`a :x:"], [":nothing:", ":nothing:"]], got = cases.map(([t]) => type(t));
+  check("a shortcode typed in the chat box becomes its emoji, and nothing else does", got.join("|") === cases.map((c) => c[1]).join("|") && type("hi :+1:", "historyUndo") === "hi :+1:", got.join("|"));
+  box.value = "";
+}
 {
   const w = window as any;
   const audio = (install: () => void) => {
