@@ -37,6 +37,7 @@ import { makeNavGrid, NAV_SUBSTEP, NAV_NUDGE, NAV_STEP, type NavProbe, type NavT
 import { names } from "../shared/places.js";
 import { colliderOf } from "../shared/components.js";
 import { MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mover.js";
+import { groundStep } from "../shared/ground-step.js";
 import { FOLD_RELEASED, inspectBody } from "../shared/flight-body.js";
 import { foldedIn, wingFoldPresence } from "../shared/wing-presence.js";
 import { bodyModeTracker, isBodyMode, readBodyMode } from "../shared/body-mode.js";
@@ -85,7 +86,6 @@ type WalkGate = { mode: "sync" | "tracked" | "open"; permit: number[] | null; bu
 const STATURE_FALLBACK = MOVER.body.height;
 const COLLIDE_SUBSTEP = NAV_SUBSTEP;
 const STALL_PROGRESS = 0.2, STALL_TICKS = 15;
-const GRAVITY = 16;
 
 type Vec2 = { x: number; z: number };
 const WALK_READY_MS = 15_000;
@@ -1483,11 +1483,9 @@ export class WorldAgent {
     if (fallingFree) {
       const lift = this.feetY(this.isSlumped()) - this.pos.y, canned = this.rootCanned();
       const g = this.feetAt(this.pos.x, this.pos.z, this.pos.y + lift, terrainG), wl = this.levelHere();
-      this.vy -= GRAVITY * dt; this.pos.y += this.vy * dt;
-      const hitGround = this.pos.y + lift <= g;
-      const hitWater = !hitGround && wl != null && this.pos.y + lift <= wl;
-      if (hitGround) { this.pos.y = g - lift; this.vy = 0; this.grounded = true; }
-      else if (hitWater) { this.vy = 0; this.grounded = false; }
+      const f = groundStep({ y: this.pos.y, vy: this.vy, grounded: false }, g - lift, dt, 0);
+      const hitGround = f.grounded, hitWater = !hitGround && wl != null && f.y + lift <= wl;
+      this.pos.y = f.y; this.vy = hitWater ? 0 : f.vy; this.grounded = hitGround;
       if (canned) this.cannedY = this.pos.y;
       this.stampRoot();
       if (!hitGround && !hitWater) groundY = null;
@@ -2178,7 +2176,8 @@ export class WorldAgent {
     this.returnBody();
   }
 
-  /** The ONE return-to-locomotion gate (#320): only this and stepBody write `grounded` and `vy`. */
+  /** The one way back to the feet, whatever had the body (#320). The feet's own steps (tickInWorld, stepBody) write
+   *  `grounded` and `vy` from there. */
   returnBody(known?: { resting?: boolean; vy?: number }) {
     if (this.held()) {
       this.rootStamp = null;
@@ -2203,12 +2202,8 @@ export class WorldAgent {
     for (let i = 0; i < n; i++) {
       this.pos.x += mx / n; this.pos.z += mz / n;
       ground = standOn(this.pos, terrain) ?? terrain(this.pos.x, this.pos.z);
-      if (!this.grounded || this.pos.y > ground + 0.02) {
-        this.grounded = false;
-        this.vy -= GRAVITY * sdt;
-        this.pos.y += this.vy * sdt;
-        if (this.pos.y <= ground) { this.pos.y = ground; this.vy = 0; this.grounded = true; }
-      } else { this.pos.y = ground; this.vy = 0; this.grounded = true; }
+      const f = groundStep({ y: this.pos.y, vy: this.vy, grounded: this.grounded }, ground, sdt, Math.hypot(mx, mz) / n);
+      this.pos.y = f.y; this.vy = f.vy; this.grounded = f.grounded;
     }
     this.stampRoot();
     return ground;

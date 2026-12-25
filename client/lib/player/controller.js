@@ -37,7 +37,7 @@ import { nearbyClimb, startClimb, stepOnClimb, climbing, cancelClimb, climbPrese
 import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, autoWalkStep, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from '../../../shared/spawn.js';
 import { yawTowardNearest } from '../../../shared/facing.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
-import { groundStep } from './ground-step.js';
+import { groundStep } from '../../../shared/ground-step.js';
 import { easeEye, makeEyeEase, resetEye } from './eye-ease.js';
 
 let flight = null, flightCfg = null, flightProv = null;
@@ -742,7 +742,7 @@ export function updateMe(dt, me) {
         to.y = blockedTop;
         mantle = { from: myState.pos.clone(), to, t: 0 };
         grounded = false;
-      } else { vy = 5.6; grounded = false; jumped = true; }
+      } else { vy = MOVER.jump.speed; grounded = false; jumped = true; }
     }
     if (!mantle) {
       const holdY = heldFloor(myState.pos);

@@ -148,9 +148,10 @@ console.log("\nstorey-aware walking\n");
 }
 {
   const ag = agentIn(20);              // floating far above the house: nothing under the feet
+  const ys: number[] = [], step = ag.tick; ag.tick = () => { step.call(ag); ys.push(ag.pos.y); };
   const legs = await legsAfterFall(ag, 3.5, 0.5);
-  check("a floating y is not trusted: the body resolves to the terrain and walks the ground plan",
-    legs.length === 0 && ag.pos.y === 0, `legs=${JSON.stringify(legs)} y=${ag.pos.y}`);
+  check("a floating y is not trusted: the body falls the whole way (never put on the ground in a tick) and walks the plan of the storey it lands on",
+    ys.length > 12 && ys.every((y, i) => !i || ys[i - 1] - y < 2.5) && Math.abs(ag.pos.y - upperY) < 1e-9 && legs.length >= 2, `legs=${JSON.stringify(legs)} ys=${ys.map((y) => y.toFixed(2)).join(" ")}`);
 }
 {
   const ag = agentIn(upperY);

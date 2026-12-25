@@ -1,4 +1,4 @@
-// groundstep-test — walking downhill keeps the feet on the ground (client/lib/player/ground-step.js, floor snap).
+// groundstep-test — walking downhill keeps the feet on the ground (shared/ground-step.js, floor snap).
 //
 // Drives the REAL groundStep and the REAL selectClip down a slope at 30/60/144 fps, the way controller.js does
 // (airborneFor += dt while not grounded), plus a check that controller.js calls groundStep.
@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { groundStep, SNAP_SLACK } from '../../client/lib/player/ground-step.js';
+import { groundStep, SNAP_SLACK } from '../../shared/ground-step.js';
 import { selectClip } from '../../client/lib/avatar/locomotion-clip.js';
 
 let fail = 0;
@@ -55,7 +55,7 @@ for (const slope of [2, 3]) for (const fps of [30, 60, 144]) { if (slope * 1.4 /
   const call = "groundStep({ y: myState.pos.y, vy, grounded }, effSupport, dt, walked, { floor: effFloor })";
   const floorDef = "swimming ? ground : support";
   const covered = "const walked = Math.hypot(myState.pos.x - x0, myState.pos.z - z0);";
-  check('GS5', src.includes(call) && src.includes(floorDef) && src.includes(covered) && src.indexOf(covered) < src.indexOf(call) && /import \{ groundStep \} from '\.\/ground-step\.js'/.test(src), 'controller.js passes the ground covered (after bounds and pushes) and the floor'); }
+  check('GS5', src.includes(call) && src.includes(floorDef) && src.includes(covered) && src.indexOf(covered) < src.indexOf(call) && /import \{ groundStep \} from '\.\.\/\.\.\/\.\.\/shared\/ground-step\.js'/.test(src), 'controller.js passes the ground covered (after bounds and pushes) and the floor'); }
 // GS6: a hitch frame (dt 0.1, running 7 m/s: 0.7 m walked) off a 0.6 m ledge still falls; standing still never snaps
 { const s = { y: 0, vy: 0, grounded: true }; groundStep(s, -0.6, 0.1, 0.7);
   check('GS6', !s.grounded && s.y > -0.6, `hitch off a 0.6 m ledge: grounded ${s.grounded}, y ${s.y.toFixed(3)}`);

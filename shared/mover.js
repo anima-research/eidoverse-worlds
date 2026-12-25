@@ -26,6 +26,15 @@ export const MOVER = Object.freeze({
     spawnR: 2,
     sweep: 0.05,
   }),
+  // a body's own fall, not a thing's: things fall at the physics engine's 9.81, and this is why a jump doesn't float
+  fall: Object.freeze({
+    gravity: 16,
+    max: 40,
+  }),
+  jump: Object.freeze({
+    speed: 5.6,
+    coyote: 0,   // s after leaving the ground that a jump still counts
+  }),
   arrive: Object.freeze({
     tolerance: 0.01,
     max: 0.4,
