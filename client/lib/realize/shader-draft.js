@@ -2,7 +2,8 @@ import * as core from '../core.js';
 import { report } from '../base.js';
 import { serverNow } from '../server-clock.js';
 import { compileShader, uniformValue } from '../../../shared/shader-lang.js';
-import { emitShader, numbersOf, withNumbers } from '../render/shader-emit.js';
+import { emitShader, geometryKey, numbersOf, withNumbers } from '../render/shader-emit.js';
+import { sharedNodes } from '../render/layers.js';
 import { registerDraft } from '../../../shared/drafts.js';
 
 export const SHADER = 'antra/shader';
@@ -44,16 +45,15 @@ function nodeCopy(mat) {
   return c;
 }
 
-// One set of nodes for everything that wears the same code: three names a program by its nodes' ids, so with nodes of its own every
-// piece had the same shader built again (12-24, the Wake: 152 times over, 44 s). What differs is each piece's own numbers: they are
-// on its material and read as it is drawn, in a shadow or depth pass from the material the pass stands in for.
-const emitted = new WeakMap();
+// One set of nodes for everything that wears the same code, or every piece has the same shader built again (sharedNodes). What differs
+// is each piece's own numbers: they are on its material and read as it is drawn, in a shadow or depth pass from the material the pass stands in for.
 function nodesOf(graph, mesh) {
-  const { THREE, TSL } = core, has = (name) => !!mesh?.geometry?.attributes?.[name], key = `${has('uv')} ${has('color')}`;   // what shaderInputs asks of a geometry
-  const made = emitted.get(graph) ?? emitted.set(graph, {}).get(graph); if (made[key]) return made[key];
-  const { outputs: o, discard, uniforms } = emitShader({ TSL, THREE }, graph, time(), has);
-  for (const [name, u] of uniforms) u.node.onObjectUpdate((frame) => numbersOf(frame)?.[name]);
-  return made[key] = { ...o, color: o.color && TSL.vec4(o.color, TSL.materialColor.a), normal: o.normal && TSL.transformNormalToView(TSL.normalize(o.normal)), keep: discard?.not(), uniforms };
+  const has = (name) => !!mesh?.geometry?.attributes?.[name];
+  return sharedNodes(graph, geometryKey(has), () => {
+    const { THREE, TSL } = core, { outputs: o, discard, uniforms } = emitShader({ TSL, THREE }, graph, time(), has);
+    for (const [name, u] of uniforms) u.node.onObjectUpdate((frame) => numbersOf(frame)?.[name]);
+    return { ...o, color: o.color && TSL.vec4(o.color, TSL.materialColor.a), normal: o.normal && TSL.transformNormalToView(TSL.normalize(o.normal)), keep: discard?.not(), uniforms };
+  });
 }
 
 /** A copy of `mat` for `mesh`, drawn by the shader, or null if it can't be built (the caller keeps the plain copy). */
@@ -86,7 +86,7 @@ export function writeShaderUniforms(c, sh, thingParams) {
   if (!c?.__uniforms) return;
   for (const [name, u] of c.__uniforms) {
     const v = uniformValue({ name, type: u.type }, sh.params, thingParams);
-    if (u.type === 'float') c.__params[name] = v[0]; else (c.__params[name] ??= u.node.value.clone()).fromArray(v);
+    if (u.type === 'float') c.__numbers[name] = v[0]; else (c.__numbers[name] ??= u.node.value.clone()).fromArray(v);
   }
   if (c.__seeThrough) c.transparent = true;
 }

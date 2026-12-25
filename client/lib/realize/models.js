@@ -182,7 +182,7 @@ function scheduleLoad(id, ent, gen, tier = null) {
       await negotiationReady;
       if (signal.aborted) return;
       const want = tier ?? tierFor(ent, null);
-      const obj = await loadGLB(ent.model, { tier: want, wear: (o) => bus.emit('glb-loaded', { id, obj: o }) });
+      const obj = await loadGLB(ent.model, { tier: want, beforeCompile: (o) => bus.emit('before-compile', { id, obj: o }) });
       const cur = state.st.entities[id];
       const t = tracked.get(id);
       if (t?.gen === gen) t.loading = false;

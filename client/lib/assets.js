@@ -410,7 +410,7 @@ export const libLabels = new Map();
 export const modelName = (model) => modelWord(model, (m) => libLabels.get(m) ?? null);
 
 const glbCache = new Map();
-export async function loadGLB(libPath, { tier = 'full', wear = null } = {}) {
+export async function loadGLB(libPath, { tier = 'full', beforeCompile = null } = {}) {
   await negotiationReady;
   const req = resolveLoadRequest(libPath, tier);
   tier = req.tier;
@@ -454,7 +454,7 @@ export async function loadGLB(libPath, { tier = 'full', wear = null } = {}) {
   const obj = skeletonClone(proto);
   keepWhenDropped(obj, glbKey);
   registerFoliage(obj);
-  wear?.(obj);   // what it will be drawn in, before its shaders are made
+  beforeCompile?.(obj);
   // all three compile paths go through the warm conductor (warm-queue.js): a bare compileAsync starves rAF
   if (compiledLibs.has(glbKey)) {
     await warm(`compile ${short}`, () => renderer.compileAsync(obj, camera, scene).catch(() => {}));

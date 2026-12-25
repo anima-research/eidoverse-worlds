@@ -485,7 +485,7 @@ console.log('\n  same-tier keeps — shared libs, in-flight interleavings, the p
   place('pa', 5);
   await beat(); drain();
   check('R9b\' …on the promote', !obj('pa')?.userData.placeholder && discarded(PA2), JSON.stringify(disposals(PA2)));
-  // a material component (the real realize/material-draft.js): it leaves a stand-in alone, whose box the realizer finds by what it wears (its load failing threw, 12-24); and
+  // a material component (the real realize/material-draft.js): it leaves a stand-in alone, whose box the realizer finds by what it wears (its load failing threw); and
   // taken off while the model it dressed is still on its way, it is off when the model lands
   { const D: any = await import('../../client/lib/realize/material-draft.js'), wearing = (o: any) => { let m: any = null; o?.traverse((n: any) => { if (n.isMesh && !m) m = n.material; }); return m; };
     (globalThis as any).requestAnimationFrame ??= (f: any) => setImmediate(f); D.initMaterialOverrides();

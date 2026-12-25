@@ -62,7 +62,7 @@ export const lodNegotiable = (lib) =>
 /** What a loaded model waits for once it is dressed, as the real loader makes its shaders then: a promise, or null. */
 let preparing = null;
 export const setPreparing = (p) => { preparing = p; };
-export async function loadGLB(lib, { tier = 'full', wear = null } = {}) {
+export async function loadGLB(lib, { tier = 'full', beforeCompile = null } = {}) {
   const ask = askFor({ libPath: lib, key: server.key, capable: server.capable, recipe: server.recipe, tier });
   const rec = { model: lib, tier: ask.tier, url: ask.url };
   loads.push(rec);
@@ -84,7 +84,7 @@ export async function loadGLB(lib, { tier = 'full', wear = null } = {}) {
   // three's object 'dispose' (what frees the RenderObjects a compile made, RenderObject.onObjectDispose): counted per
   // mesh, so a row can tell a clone the realizer dropped (one each) from one it wears (none)
   g.traverse((n) => { if (n.isMesh) { n.userData.counted = true; n.addEventListener('dispose', () => { n.userData.disposed = (n.userData.disposed ?? 0) + 1; }); } });
-  clones.push(g); wear?.(g);
+  clones.push(g); beforeCompile?.(g);
   if (preparing) await preparing;
   return g;
 }

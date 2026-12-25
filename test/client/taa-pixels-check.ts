@@ -628,7 +628,7 @@ try {
   check("TW6 …and looks and compiles begun during each other leave nothing behind on the renderer's every draw", tw6?.join() === '0,0,0', JSON.stringify(tw6));
 
   // TW7: ten things wearing the same antra/shader code are drawn by one program (each with nodes of its own, a world of 137 built 152 shaders it
-  // had already built: a minute frozen, 12-24), and each still by its own numbers: in the picture, in a copy of its material (a lightmapped one), and in a
+  // had already built: a minute frozen), and each still by its own numbers: in the picture, in a copy of its material (a lightmapped one), and in a
   // pass that draws every object with a material of its own (a shadow's, the pre-pass's)
   const tw7 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, D = await import('/lib/realize/shader-draft.js'), { prepareMaterial } = await import('/lib/render/materials.js'); p.clear();
     const code = 'uniform vec3 tint; uniform float lift; position.y += lift; color = vec3(0.0); emissive = tint;', of = (i) => ({ tint: i % 2 ? [1, 0, 0] : [0, 1, 0], lift: i % 2 ? 1 : -1 });
@@ -642,7 +642,7 @@ try {
     tw7.n === 1 && tw7.own === Array.from({ length: 10 }, (_, i) => (i % 2 ? "red" : "green")).join() && tw7.over === Array(10).fill("white").join(), JSON.stringify(tw7));
 
   // TW8: a thing compiled before it joins the world is not built again when it is drawn. Compiled for the plain renderer while ambient occlusion and TAA draw,
-  // every model, body and ground was made twice, the second time inside a frame (the Awning: 12 s, 12-24)
+  // every model, body and ground was made twice, the second time inside a frame
   const tw8 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, { scene, camera } = await import('/lib/core.js'); const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false;
     const draw = async (n) => { for (let i = 0; i < n; i++) { p.post.setSsao({ ssaoEnabled: true }); p.post.postPass(r, scene, camera)?.(); await new Promise((q) => requestAnimationFrame(q)); } };
     const make = r._nodes._createNodeBuilder; let built = 0; r._nodes._createNodeBuilder = function (o, mat) { if (o.object === m && mat === m.material) built++; return make.call(this, o, mat); };
@@ -652,7 +652,7 @@ try {
   check("TW8 what is compiled ahead of a thing's first frame is what the frame draws it with: none is built in the frame", /ao.*taa/.test(tw8.passes) && tw8.ahead === 1 && tw8.drawn === 0, JSON.stringify(tw8));
 
   // TW9: a look at how the scene is drawn, begun while a model's shaders are being made: those pass through the same door as a draw, with nothing set, and were taken for
-  // one. Every wall's program was then made without TAA's outputs, under the name the frame uses (12-24)
+  // one. Every wall's program was then made without TAA's outputs, under the name the frame uses
   const tw9 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, { scene, camera } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/shader-prewarm.js'), wait = () => new Promise((q) => requestAnimationFrame(q));
     const box = () => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; return m; }, wall = box(), model = new T.Group(); scene.add(wall);
     const draw = async (n) => { for (let i = 0; i < n; i++) { p.post.postPass(r, scene, camera)?.(); await wait(); } }; await draw(4);

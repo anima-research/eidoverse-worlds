@@ -100,12 +100,12 @@ export function initMaterialOverrides() {
   bus.on('comp', ({ id, type }) => {
     if (mine(type) || ((type === 'mesh' || type === 'model' || type === 'params') && hasMine(id))) applyMaterials(id);
   });
-  // dressed before its shaders are made ahead: made in the model's own look, they were never drawn, and the look it wears was built in its first frame
-  // (WebGPU: on WebGL a frame links what it meets beside itself, all at once: sync-gate.js. Waited for one by one, the Awning's crowd came in 24 s later)
-  const ahead = new WeakSet();   // looked at again when they stand: what dressed them may have been taken off while they loaded
-  bus.on('glb-loaded', ({ id, obj }) => { if (!globalThis.__syncGate && hasMine(id)) { applyMaterials(id, obj); ahead.add(obj); } });
+  // On WebGPU a model is dressed before its shaders are made ahead, or they are made for a look it never wears. (WebGL links a frame's
+  // programs together: sync-gate.js.) One dressed ahead is dressed again when it stands: its component may have gone while it loaded.
+  const dressedAhead = new WeakSet();
+  bus.on('before-compile', ({ id, obj }) => { if (!globalThis.__syncGate && hasMine(id)) { applyMaterials(id, obj); dressedAhead.add(obj); } });
   bus.on('entity', ({ id, kind }) => {
-    if (kind === 'spawn' && (hasMine(id) || ahead.has(entities.get(id)))) requestAnimationFrame(() => applyMaterials(id));
+    if (kind === 'spawn' && (hasMine(id) || dressedAhead.has(entities.get(id)))) requestAnimationFrame(() => applyMaterials(id));
   });
   globalThis.__syncGate?.responders.push((rec) => {
     const code = rec.material?.__code; if (typeof code !== 'string') return false;
