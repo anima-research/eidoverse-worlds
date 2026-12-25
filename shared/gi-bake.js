@@ -108,8 +108,8 @@ export function roomThings(st, { center, q: turn, size }) {
     const p = worldPose(st, id); if (!p) continue;
     const d = qRotate(back, p.pos.map((x, i) => x - center[i])), away = Math.hypot(...d.map((x, i) => Math.max(0, Math.abs(x) - size[i] / 2)));
     let q = qMul(back, p.q ?? [0, 0, 0, 1]).map(r3); const lead = q.find((x) => x !== 0); if (lead < 0) q = q.map((x) => (x === 0 ? 0 : -x));   // a turn has two spellings
-    const what = [d.map(r3), q, (p.scale ?? [1, 1, 1]).map(r3), looks.map((k) => [k, sorted(c[k])]), lamp && LIGHT.map((k) => lamp[k] ?? null), movingParts(c), ...(lamp?.bakeMode === "static" ? ["static"] : []), ...(lamp?.projector ? [["projector", lamp.projector]] : []), ...(lamp?.daytime === "full" ? ["full"] : [])];
-    out.push({ id, hash: hash8(JSON.stringify(what)), lamp: lamp ? (lamp.bakeMode === "static" && !lamp.projector ? "static" : "dynamic") : null, inside: away === 0, sure: (looks.length > 0 && away <= MARGIN) || (!!lamp && away <= (lamp.range ?? 10) + MARGIN) });
+    const what = [d.map(r3), q, (p.scale ?? [1, 1, 1]).map(r3), looks.map((k) => [k, sorted(c[k])]), lamp && LIGHT.map((k) => lamp[k] ?? null), movingParts(c), ...(lamp?.bakeMode === "static" ? ["static"] : []), ...(lamp?.cookie ? [["cookie", lamp.cookie]] : []), ...(lamp?.daytime === "full" ? ["full"] : [])];
+    out.push({ id, hash: hash8(JSON.stringify(what)), lamp: lamp ? (lamp.bakeMode === "static" && !lamp.cookie ? "static" : "dynamic") : null, inside: away === 0, sure: (looks.length > 0 && away <= MARGIN) || (!!lamp && away <= (lamp.range ?? 10) + MARGIN) });
   }
   return out;
 }

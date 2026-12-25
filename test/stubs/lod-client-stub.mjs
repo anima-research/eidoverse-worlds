@@ -39,7 +39,7 @@ export const CONFIG = {};
 export const server = { key: KTX2_KEY, recipe: LOD_RECIPE, capable: true, variants: new Set() };
 /** Every loadGLB call, in order: { model, tier (what crossed the wire), url }. */
 export const loads = [];
-/** Loads held open while `hold` is on: { model, tier, url, release() }. */
+/** Loads held open while `hold` is on: { model, tier, url, release(), fail() }. */
 export const held = [];
 let hold = false;
 export const setHold = (v) => { hold = !!v; };
@@ -63,7 +63,7 @@ export async function loadGLB(lib, { tier = 'full' } = {}) {
   const ask = askFor({ libPath: lib, key: server.key, capable: server.capable, recipe: server.recipe, tier });
   const rec = { model: lib, tier: ask.tier, url: ask.url };
   loads.push(rec);
-  if (hold) await new Promise((release) => held.push({ ...rec, release }));
+  if (hold) await new Promise((release, refuse) => held.push({ ...rec, release, fail: () => refuse(new Error("held load failed")) }));
   // the answer: a stamped variant for a lib the sequencer baked, the
   // original chain (extras untouched — none here) otherwise
   const json = ask.tier === 'lod' && server.variants.has(lib)

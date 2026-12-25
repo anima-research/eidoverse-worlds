@@ -236,7 +236,11 @@ export function keyOk(k) {
   return !SMALL_Y.has(hexOf(y)) && BigInt("0x" + hexOf(Uint8Array.from(y).reverse())) < P25519;
 }
 const nat = (v, lo = 0) => Number.isInteger(v) && v >= lo;
+/** null when genesis body `b` is well formed; the features it requires that this reader lacks; else throws Malformed. The
+ *  features come first: a world that needs a newer engine may have keys or fields only that engine can judge. */
 export function checkGenesis(b) {
+  const r = checkRequires(b.requires); if (r) bad("genesis-requires", r.detail);
+  const lacks = (b.requires ?? []).filter((id) => !KNOWN_FEATURES.has(id)); if (lacks.length) return lacks;
   const extra = Object.keys(b).filter((k) => !GENESIS_FIELDS.has(k)); if (extra.length) bad("genesis-field", extra.sort().join(","));
   const n = b64uDecode(b.nonce); if (!n || n.length < 16) bad("genesis-nonce", JSON.stringify(b.nonce) ?? "missing");
   if (!Array.isArray(b.owners) || !b.owners.every(Array.isArray)) bad("genesis-owners", "owners is a list of tiers, each a list of keys");
@@ -249,7 +253,6 @@ export function checkGenesis(b) {
   if ("parent" in b) { const p = b.parent, hex = (x) => typeof x === "string" && /^[0-9a-f]{64}$/.test(x);
     if (!(p && typeof p === "object" && !Array.isArray(p) && Object.keys(p).sort().join() === "head,seq,world" && typeof p.world === "string" && p.world.startsWith("sha256:") && hex(p.world.slice(7)) && nat(p.seq) && hex(p.head)))
       bad("genesis-parent", JSON.stringify(p)); }
-  const r = checkRequires(b.requires); if (r) bad("genesis-requires", r.detail);
   if ("provenance" in b) { const p = checkProvenance(b.provenance); if (p) bad("genesis-provenance", p.code); }
   return null;
 }
