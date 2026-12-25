@@ -290,8 +290,8 @@ export function trySitOn(arg, slot = null) {
     if (ticket !== sitTicket || avatarMounts.get(CONFIG.name) !== mine) return;
     if (mine) releaseOccupied(getMe());
     setBodySeat(CONFIG.name, { to: best.sock }); setPosture(null);
-    const lb = best.body.leaveBy;
-    logChat('*', `you ${best.body.action} on ${called(best.id)} (${best.slot}) — ${lb === 'script' ? 'it lets you go when the world does (hold X to get up anyway)' : lb === 'menu' ? 'X to get up' : lb === 'jump' ? 'Space or X to get up' : 'X or move to get off'}`);
+    const lb = best.body.leaveBy, key = cancelPrompt();
+    logChat('*', `you ${best.body.action} on ${called(best.id)} (${best.slot}) — ${lb === 'script' ? `it lets you go when the world does (hold ${key} to get up anyway)` : lb === 'menu' ? `${key} to get up` : lb === 'jump' ? `${jumpPrompt()} or ${key} to get up` : `${key} or move to get off`}`);
   };
   sendRequest('use', { id: best.sock, action: best.body.action }).then((r) => {
     if (r?.ok) take(); else logChat('*', plain(`${best.body.action} on ${best.id}`, r));
@@ -322,7 +322,7 @@ export function updateSeatHint(dt) {
     const scriptHint = html`this seat lets you go when the world does · hold <kbd>${key}</kbd> to get up anyway`;
     hint = !b || b.leaveBy === 'any' ? (b?.input.move !== 'none' && b ? html`<kbd>${key}</kbd> get up · <kbd>${deviceLabel('move')}</kbd> drive` : html`<kbd>${key}</kbd> get up · <kbd>${deviceLabel('move')}</kbd> hop off`)
       : b.leaveBy === 'script' ? scriptHint : b.leaveBy === 'jump' ? html`<kbd>${jumpPrompt()}</kbd> or <kbd>${key}</kbd> get up` : html`<kbd>${key}</kbd> get up`; }
-  else if (!downed && (near = nearestSeat(null, OCCUPY_REACH.r))) hint = html`<kbd>${keyLabel('body:sit')}</kbd> — ${near.body?.action ?? 'sit'} on ${called(near.id)}`;
+  else if (!downed && (near = nearestSeat(null, OCCUPY_REACH.r))) hint = html`<kbd>${deviceLabel('body:sit', 'tap')}</kbd> — ${near.body?.action ?? 'sit'} on ${called(near.id)}`;
   if (!downed) { const hh = handsHint(); if (hh && (myHoldsNow() || !hint)) hint = hh; }
   if (!hint && !downed) hint = usePromptHint();
   setAmbientHint(hint);

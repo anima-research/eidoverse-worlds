@@ -32,7 +32,7 @@ export const SETTINGS = {
   'shadows.spotResolution': { type: 'enum', values: [512, 1024, 2048], tiers: { low: 512, medium: 1024, high: 2048, ultra: 2048 },
     shed: { floor: 512 },
     label: 'Lamp shadow resolution', showIf: 'shadows.enabled',   // the id is from when only spots had a size of their own: viewers have it stored
-    hint: 'Detail of the shadows that lamps cast. 1024 is the default, and 2048 sharpens the edges at four times the memory. auto lets the engine lower it while the frame rate is struggling. Changes live.' },
+    hint: 'Detail of the shadows that lamps cast (512 on Low, 1024 on Medium, 2048 on High/Ultra). Auto lets the engine lower it while the frame rate is struggling. Changes live.' },
   'shadows.soft': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'Soft shadows by light size', showIf: 'shadows.enabled',
     hint: 'A light that a builder has given a size throws a shadow that is sharp where it touches and softer further away. Off draws those lights with the same edge as every other shadow, which costs less. It works with the WebGPU renderer only. Changes live, after a moment.' },
   'shadows.lampCount': { type: 'enum', values: [1, 2, 4, 8], tiers: { low: 2, medium: 4, high: 8, ultra: 8 },

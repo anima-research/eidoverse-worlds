@@ -2,6 +2,7 @@ import { micOn, toggleMic, setPttHeld, pttHeld, roomHears, muteReason, laneSynth
 import { setSTT, sttAvailable } from './stt.js';
 import { CONFIG } from '../base.js';
 import { commandIs, keyLabel } from '../../../shared/input.js';
+import { deviceLabel } from '../player/input.js';
 import { receivingVoice, setReceiveVoice, ensureSttConsent, sttConsented,
   isHushed, setHush, pttMode } from './voice-consent.js';
 import { bus } from '../base.js';
@@ -102,19 +103,20 @@ function micTip({ on, hot, reason, synth, muted }) {
     : ' — the room doesn\'t hear your voice, but your speech-to-text captions still post' + whileKey;
   const offTail = (voice) => !captionsPost ? 'turning the mic on won\'t reach the room'
     : `turning the mic on won't let the room hear ${voice}, but your speech-to-text captions would post${whileKey}`;
+  const micKey = deviceLabel('voice:mic', 'the mic button');
   const tip = muted === 'moderator' ? 'mic on, but a moderator has muted your voice here' + muteTail
     : muted ? 'mic on, but muted' + muteTail
     : !on ? (hot ? 'mic off — your synthesized voice is going out to the room'
       : reason === 'moderator' ? 'mic off — and a moderator has muted your voice here: ' + offTail('it')
       : reason ? 'mic off, and muted — ' + offTail('your voice')
-      : pttMode() ? 'mic off (click to arm push-to-talk)' : 'mic off (V to talk)')
+      : pttMode() ? 'mic off (click to arm push-to-talk)' : `mic off (${micKey} to talk)`)
     : synth ? (hot ? 'mic on, but no microphone is open: your synthesized voice is going out to the room'
-      : 'Your mic is on, but no microphone is open. A synthesized voice speaks for you instead (V does not control it)' + GOLD_NOTE)
+      : `Your mic is on, but no microphone is open. A synthesized voice speaks for you instead (${keyLabel('voice:mic')} does not control it)` + GOLD_NOTE)
     : pttMode() ? (pttHeld() ? 'Push-to-talk: you are holding the key, so your mic is on. Let go of it to stop' + GOLD_NOTE
       // the key up and still gold: the release's tail (mic-gate.js), so "hold V to speak" would deny what is going out
       : hot ? 'You let go of push-to-talk, and the end of your last word is still being sent.'
-      : 'Push-to-talk is ready: hold V (or X on the left VR controller) to speak.')
-    : 'Your mic is on (V turns it off)' + GOLD_NOTE;
+      : `Push-to-talk is ready: hold ${micKey} to speak.`)
+    : `Your mic is on (${micKey} turns it off)` + GOLD_NOTE;
   // not hearing the room is true beside every mic-on state (a synth stand-in and push-to-talk too), so it is added, not a branch
   return tip + (deaf ? '\nYou cannot hear the room (click the headphones to listen).' : '') + SHARED;
 }

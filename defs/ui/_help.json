@@ -49,11 +49,11 @@
     ],
     [
       "Names",
-      "hold {{key:names}} — every name within ~60 m, through walls (VR: hold <kbd>B</kbd> or <kbd>Y</kbd>)"
+      "hold {{key:names}} — every name within ~60 m, through walls"
     ],
     [
       "Mouselook",
-      "{{view:mouselook}} toggles · <kbd>Esc</kbd> frees the cursor (browsers only let Esc release it)"
+      "{{view:mouselook}} toggles · {{cancel}} frees the cursor (browsers only let Esc release it)"
     ],
     [
       "Build mode",
@@ -61,7 +61,7 @@
     ],
     [
       "Select",
-      "in build mode: click a thing; the tools are <kbd>Q</kbd> select, <kbd>G</kbd> move, <kbd>E</kbd> rotate, <kbd>R</kbd> scale (drag the gizmo); <kbd>Del</kbd> remove"
+      "in build mode: click a thing; tools are <kbd>Q</kbd> select, <kbd>G</kbd> move, <kbd>E</kbd> rotate, <kbd>R</kbd> scale, <kbd>P</kbd> pivot (drag the gizmo); <kbd>F</kbd> frame; <kbd>Del</kbd> or <kbd>X</kbd> remove"
     ],
     [
       "Seat anchors",
@@ -69,15 +69,15 @@
     ],
     [
       "Raise / lower",
-      "<kbd>Shift</kbd>+drag, or <kbd>R</kbd>/<kbd>F</kbd> — move a selected thing up and down"
+      "{{run}}+drag — move a selected thing up and down"
     ],
     [
       "Undo",
-      "<kbd>Ctrl</kbd>+<kbd>Z</kbd> — your own edits, newest first"
+      "{{edit:undo}} — your own edits, newest first"
     ],
     [
       "Panels",
-      "<kbd>Tab</kbd> hides every panel, again restores them · <kbd>F11</kbd> full screen, <kbd>Esc</kbd> leaves it · {{key:people}} People Here (Chat's side pane) · grab empty panel space to move, corners to resize"
+      "{{panel:hide}} hides every panel, again restores them (VR: <kbd>B</kbd> or <kbd>Y</kbd>) · <kbd>F11</kbd> full screen, {{cancel}} leaves it · {{key:people}} People Here (Chat's side pane) · grab empty panel space to move, corners to resize"
     ],
     [
       "Photo mode",
@@ -107,11 +107,11 @@
     },
     {
       "h": "Using things",
-      "html": "Some things react: <b>/use</b> <i>thing</i> does what it offers (<b>/use</b> <i>thing action</i> when it offers several; <b>/push swing1</b> works too) — for everyone, the basic role included: using the world is not building it. Near a seat, <kbd>X</kbd> or <b>/sit</b> sits on it. Builders give things motion (a swing, a windmill, a ferry on a route) and reactions; what a push does was decided by whoever built the thing. People react too: <b>/touch name</b> rests a hand on their shoulder (<b>/touch name head</b> for a headpat, <b>/letgo</b> to lower it) — the hand really reaches, follows them, and they see it land. <b>/push name</b> shoves and <b>/punt name</b> boots harder; whether it lands is theirs to say: the world checks their <i>Allow being moved</i> setting (and whom they always or never allow) first. A thing built to be carried (grabbable) can be picked up, carried and thrown; who may is that thing's own setting. Kicking a thing (<b>/punt</b> <i>thing</i>) needs one built to move. Builders have <b>/boom</b> (<b>/blast</b>) <i>[power] [radius]</i>: a blast at your feet that knocks over everyone who lets it and sends loose things flying. <b>/kick</b> is moderation only."
+      "html": "Some things react: <b>/use</b> <i>thing</i> does what it offers (<b>/use</b> <i>thing action</i> when it offers several; <b>/push swing1</b> works too) — for everyone, the basic role included: using the world is not building it. Near a seat, {{body:sit}} or <b>/sit</b> sits on it. Builders give things motion (a swing, a windmill, a ferry on a route) and reactions; what a push does was decided by whoever built the thing. People react too: <b>/touch name</b> rests a hand on their shoulder (<b>/touch name head</b> for a headpat, <b>/letgo</b> to lower it) — the hand really reaches, follows them, and they see it land. <b>/push name</b> shoves and <b>/punt name</b> boots harder; whether it lands is theirs to say: the world checks their <i>Allow being moved</i> setting (and whom they always or never allow) first. A thing built to be carried (grabbable) can be picked up, carried and thrown; who may is that thing's own setting. Kicking a thing (<b>/punt</b> <i>thing</i>) needs one built to move. Builders have <b>/boom</b> (<b>/blast</b>) <i>[power] [radius]</i>: a blast at your feet that knocks over everyone who lets it and sends loose things flying. <b>/kick</b> is moderation only."
     },
     {
       "h": "If it runs slowly",
-      "html": "Cloud quality below <b>high</b> shows a baked sky — the full volumetric clouds rendered once to a texture, refreshed when the sky changes, nearly free per frame. <b>high</b> raymarches them live every frame (they drift and breathe, and cost most of your GPU). Open <b>sky</b> and set <b>clouds⚙</b> — that setting is yours alone and is never shared with the world. <b>grass⚙</b> in the same panel caps how much of the meadow your machine draws (<b>off</b> hides it entirely, for you only) — the shared field itself is untouched. If a field can't be thinned (older vegetation), the row says so with ⚠ instead of pretending the cap took. The client will also turn both down by itself if the frame rate drops."
+      "html": "Cloud quality below <b>high</b> shows a baked sky — the full volumetric clouds rendered once to a texture, refreshed when the sky changes, nearly free per frame. <b>high</b> raymarches them live every frame (they drift and breathe, and cost most of your GPU). Open <b>Settings ▸ Video</b> and lower <b>Clouds</b> — that setting is yours alone and is never shared with the world. <b>Grass</b> in the same panel caps how much of the meadow your machine draws (<b>off</b> hides it entirely, for you only) — the shared field itself is untouched. If a field can't be thinned (older vegetation), the row says so with ⚠ instead of pretending the cap took. The client will also turn both down by itself if the frame rate drops."
     }
   ]
 }

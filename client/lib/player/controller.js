@@ -176,7 +176,7 @@ function toggleFlight() {
     return `cannot take off: ${why}`;
   }
   flight = next; posture = null;
-  return 'flying — W/S pitch, A/D bank, Shift spoil, Space flap, F to land';
+  return `flying — ${keyLabel('forward')}/${keyLabel('back')} pitch, ${keyLabel('left')}/${keyLabel('right')} bank, ${keyLabel('run')} spoil, ${keyLabel('jump')} flap, ${keyLabel('body:fly')} to land`;
 }
 
 export const myState = {
@@ -365,7 +365,7 @@ document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (locked) {
     mouse.set(0, 0);
-    if (!lockHinted) { flashHint(html`mouselook — <kbd>${keyLabel('view:mouselook')}</kbd> toggles · <kbd>Esc</kbd> frees the cursor`); lockHinted = true; }   // Esc: the browser's own pointer-lock exit, not a binding
+    if (!lockHinted) { flashHint(html`mouselook — <kbd>${keyLabel('view:mouselook')}</kbd> toggles · <kbd>${keyLabel('cancel')}</kbd> frees the cursor`); lockHinted = true; }   // Esc: the browser's own pointer-lock exit, not a binding
   }
 });
 bus.on('build-mode', (on, m) => {
