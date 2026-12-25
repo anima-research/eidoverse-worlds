@@ -503,6 +503,10 @@ export function inspectSchema(ent, id, live = {}) {
       rowOf('Collider', 'shape', isObj(c.collider) ? c.collider : { shape }, { label: 'shape', options: (opts.includes(shape) ? opts : [...opts, String(shape)]).map((v) => ({ v, label: v })),
         hint: isObj(c.collider) ? 'mesh = its triangles, box = its bounding box, sphere = a ball (rolls, under an engine that carries spheres); remove the component to let its size decide'
           : 'set by its spawn; changing it here writes a collider component, which takes precedence' }),
+      ...(isObj(c.collider) ? [
+        rowOf('Collider', 'layer', c.collider, { label: 'layer', value: (c.collider.layer ?? []).join(', '), placeholder: '1', hint: 'The collision layers it is in: numbers 1 to 32 or names, with commas between. What moves bumps into it only if its mask has one of them. Empty means 1' }),
+        rowOf('Collider', 'mask', c.collider, { label: 'mask', value: (c.collider.mask ?? []).join(', '), placeholder: '1', hint: 'For a vehicle: the collision layers it bumps into as it drives, numbers 1 to 32 or names, with commas between. People and loose things always bump into 1. Empty means 1' }),
+      ] : []),
     ] });
   }
 
@@ -1477,10 +1481,13 @@ export function editOps(ent, id, edits, live = {}) {
         break;
       }
       case 'collider': {
-        if (k !== 'shape') { errors.push(`${key}: no such field`); break; }
-        const why = compRefusal('collider', { shape: raw });
+        if (!['shape', 'layer', 'mask'].includes(k)) { errors.push(`${key}: no such field`); break; }
+        const why = k === 'shape' ? compRefusal('collider', { shape: raw }) : null;
         if (why) { errors.push(`collider: ${why}`); break; }
-        comps.set('collider', { ...(isObj(c.collider) ? c.collider : {}), shape: raw });
+        const v = k === 'shape' ? raw : (Array.isArray(raw) ? raw : String(raw ?? '').split(/[\s,]+/).filter(Boolean)).map((x) => (/^\d+$/.test(x) ? +x : x));
+        const next = { ...(comps.get('collider') ?? (isObj(c.collider) ? c.collider : {})), [k]: v };
+        if (k !== 'shape' && !v.length) delete next[k];
+        comps.set('collider', next);
         break;
       }
       case 'pivot': {
