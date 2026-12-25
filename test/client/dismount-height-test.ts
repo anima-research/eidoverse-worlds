@@ -27,7 +27,7 @@ const STUBS: Record<string, string> = {
     export const mountTransform = (name, out) => { out.set(seatAt.p[0], seatAt.p[1], seatAt.p[2]); return { yaw: seatAt.yaw }; };
     export const socketWorldPos = () => null; export const setBodySeat = () => {}; export const seatSocket = () => socket; export const socketsOn = () => []; export const parentIdOf = () => null;
     globalThis.__dm.world = { avatarMounts, socket, entities };`,
-  input: `export const readActions = (o = {}) => Object.assign(o, { moveX: 0, moveZ: 0, axisX: 0, axisZ: 0, jump: false, run: false, leave: false }); export const cancelPrompt = () => 'X'; export const jumpPrompt = () => 'Space'; export const deviceLabel = () => 'WASD';`,
+  input: `export const readActions = (o = {}) => Object.assign(o, { moveX: 0, moveZ: 0, axisX: 0, axisZ: 0, jump: false, run: false, leave: false }); export const cancelPrompt = () => 'X'; export const jumpPrompt = () => 'Space'; export const deviceLabel = () => 'WASD'; export const inputMode = () => 'keyboard';`,
   'arrival-hold': `export const heightHeld = () => false; export const heldFloor = () => null; export function holdHeightUntilSolid() {} export function releaseHeightHold() {}`,
   'avatar/occupy-body': `export const driveOccupied = () => {}; export const releaseOccupied = () => {};`,
   remotes: `export const serverNow = () => Date.now();`,

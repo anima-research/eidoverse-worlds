@@ -1,9 +1,8 @@
 import * as OP from '../../../shared/requests.js';
-import { sendOps } from './writes.js';
+import { sendOps, plannedView } from './writes.js';
 import { flashHint } from '../ui/ui.js';
 import { THREE, canvas, camera, scene } from '../core.js';
 import { bus, report } from '../base.js';
-import { state } from '../state.js';
 import { planStructure, localizePoint, GRID_DEFAULTS } from '../../../shared/structure.js';
 import { setCutaway } from '../realize/structure.js';
 import {
@@ -27,7 +26,7 @@ let dragOn = null;
 let selectedId = null;
 let ghost = null;
 
-const buildings = () => Object.entries(state.st.entities ?? {})
+const buildings = () => Object.entries(plannedView().entities ?? {})
   .filter(([, e]) => e?.structure)
   .map(([id, e]) => ({ id, ent: e, data: e.structure }));
 

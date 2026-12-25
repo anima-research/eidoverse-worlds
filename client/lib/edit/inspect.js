@@ -6,9 +6,9 @@ import { entities } from '../world.js';
 import { boxOf } from '../realize/models.js';
 import { state, loggedView, drawnRecord } from '../state.js';
 import { net, replica } from '../net.js';
+import { idOut } from '../../../shared/protocol/view.js';
 import { serverNow } from '../server-clock.js';
 import { trustedOf } from '../../../shared/drafts.js';
-import { enc } from '../../../shared/protocol/names.js';
 import { inspectSchema, editOps, fieldAt } from '../../../shared/edit-schema.js';
 import { namedParts } from '../parts.js';
 import { sameRotation } from '../../../shared/euler.js';
@@ -18,6 +18,7 @@ import { WORLD_ID, worldSchema, worldEditOps } from '../../../shared/world-entit
 import { showable } from '../../../shared/live-edit.js';
 import { liveEdit } from './live-edit.js';
 import * as Edits from './writes.js';
+import { recordFor } from './writes.js';
 import { effectLookup } from '../realize/emitters.js';
 import { readableEffect } from '../../../shared/particle-effects.js';
 import { isOwner } from '../../../shared/protocol/roles.js';
@@ -26,22 +27,21 @@ const R2D = 180 / Math.PI;
 const handlers = new Map();
 let hooks = { casting: null };
 
+export { recordFor };
 export function registerHandler(group, fn) { if (!handlers.has(group)) handlers.set(group, []); handlers.get(group).push(fn); }
 const liveExtras = [];
 /** Adds a host's own live view of a thing to the inspector (realize/videos.js: this viewer's playback state). */
 export function registerLive(fn) { liveExtras.push(fn); }
 export function setEditHooks(h) { hooks = { ...hooks, ...h }; }
 
-/** The view record of a placed thing as the log has it (shared/protocol/view.js viewOf): what the gizmo and the euler hint read. */
-export const foldRecord = (id) => loggedView().entities?.[id] ?? null;
-/** The fold record's components — exactly what shared/edit-schema.js reads. Never written here. */
-export const recordFor = (id) => replica.st?.entities?.[enc(String(id))]?.c ?? null;
+/** The view record of a placed thing as an edit is planned from it (shared/protocol/view.js viewOf): what the gizmo and the euler hint read. */
+export const foldRecord = (id) => Edits.plannedView().entities?.[id] ?? null;
 const eulerHints = new Map();
 function eulerHint(id, rec) {
   const h = eulerHints.get(id);
   if (!h) return undefined;
   const order = rotOrderFor(id);
-  const q = rec ? localOf(rec, loggedView().entities).q : null;
+  const q = rec ? localOf(rec, Edits.plannedView().entities).q : null;
   return q && h.order === order && sameRotation(h.q, q, 1e-12) ? h.e : undefined;
 }
 export function liveFor(id) {
@@ -50,7 +50,7 @@ export function liveFor(id) {
   return { casting: lightOf(rec) ? hooks.casting?.(id) : undefined, parts: drawn ? namedParts(obj) : undefined, materials: drawn ? materialsOf(obj) : undefined,
     euler: eulerHint(id, foldRecord(id)),
     rotOrder: rotOrderFor(id),
-    world: loggedView().entities ?? {},
+    world: Edits.plannedView().entities ?? {},
     objects: (net.requires ?? []).includes(OBJECT_ROOTS),
     box: boxOf(id),
     mutedForMe: isMineMuted(id), untrusted: allowUntrusted(),
@@ -66,9 +66,9 @@ export const mayShape = () => { const r = net.myRights; if (Array.isArray(r?.per
 export const mayGround = () => { const r = net.myRights; return !Edits.rightsKnown(r) ? undefined : Edits.hasBuildRights(r); };
 export const worldLive = () => ({ now: serverNow(), mayShape: mayShape(), mayGround: mayGround(), trusted: trustedHere(), mayTrust: mayTrust() });
 /** A thing's fields, or the world's, as they are shown now: what is being dragged, and a value let go whose write is still on its
- *  way, stand in them. An edit is planned from the log's (planEdit). */
+ *  way, stand in them. An edit is planned without what is being dragged (planEdit). */
 export function schemaFor(id) {
-  if (id === WORLD_ID) return worldSchema(state.st, worldLive());
+  if (id === WORLD_ID) { const v = Edits.plannedView(); return worldSchema(v === loggedView() ? state.st : v, worldLive()); }
   const rec = drawnRecord(id, recordFor(id)); if (!rec) return { id, groups: [] };
   return inspectSchema(rec, id, liveFor(id));
 }
@@ -86,15 +86,15 @@ const movesPose = (ops) => ops.some((o) => (o.verb === 'batch' ? o.args.requests
 
 // ---- a value being dragged ----
 let drag = null;   // { ids, edits, base, live }: the channels dragged now, over every thing selected, and their records when it began
-const recordsOf = (ids) => Object.fromEntries(ids.filter((id) => id !== WORLD_ID).map((id) => [id, Edits.compsOf(id)]));
-const plansOf = (id, edits) => { if (id === WORLD_ID) return worldEditOps(loggedView(), edits, worldLive()); const rec = recordFor(id); return rec ? editOps(rec, id, edits, liveFor(id)) : { ops: [], errors: [`${id} is not in the fold`] }; };
+const recordsOf = (ids) => Object.fromEntries(ids.filter((id) => id !== WORLD_ID).map((id) => [id, Edits.startOf(id)]));
+const plansOf = (id, edits) => { if (id === WORLD_ID) return worldEditOps(Edits.plannedView(), edits, worldLive()); const rec = recordFor(id); return rec ? editOps(rec, id, edits, liveFor(id)) : { ops: [], errors: [`${id} is not in the fold`] }; };
 /** What requests would leave in the log, as [{id, comp, value}]: the values a drag may show (shared/live-edit.js). */
 function valuesOf(ops) {
   const out = [];
   for (const { verb, args } of ops.flatMap((o) => (o.verb === 'batch' ? o.args.requests : [o]))) {
     const sky = verb === 'sky'; if (!sky && verb !== 'set') continue;
-    const id = sky ? WORLD_ID : args.id, comp = sky ? 'sky' : args.component, c = replica.st?.entities?.[id]?.c;
-    const op = { id, comp, value: sky ? args : args.merge ? Object.fromEntries(Object.entries({ ...c?.[comp], ...args.value }).filter(([, v]) => v !== null)) : args.value };
+    const id = sky ? WORLD_ID : args.id, comp = sky ? 'sky' : args.component, c = recordFor(idOut(id));
+    const op = { id, comp, value: sky ? args : Edits.setOnto(c?.[comp], args) };
     if (showable(c, op)) out.push(op);
   }
   return out;

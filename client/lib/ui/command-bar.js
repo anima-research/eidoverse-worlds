@@ -131,7 +131,7 @@ function render() {
     if (g.group) html += `<div class="ln-group">${esc(g.group)}</div>`;
     for (const r of g.rows) html += rowHtml(r, i++, q);
   }
-  listEl.innerHTML = html || '<div class="ln-empty">nothing to do by that name</div>';
+  listEl.innerHTML = html || '<div class="ln-empty">No matching commands or actions</div>';
   listEl.querySelector('.ln-row.sel')?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -312,13 +312,13 @@ export function initCommandBar({ submit, settleMs = COMMAND_BAR_SETTLE_MS } = {}
   root.id = 'command-bar'; root.className = 'panel'; root.hidden = true;
   root.innerHTML = `<div class="ln-head"><span class="ln-mark" aria-hidden="true">${SEARCH_MARK()}</span>`
     + '<input class="ln-input" type="text" autocomplete="off" spellcheck="false" aria-label="Search or say anything">'
-    + '<kbd class="ln-esc">Esc</kbd></div>'
+    + `<kbd class="ln-esc">${esc(keyLabel('cancel'))}</kbd></div>`
     + '<div class="ln-list" role="listbox"></div>'
     + '<div class="ln-foot"><span><kbd>↑↓</kbd>pick</span><span><kbd>Tab</kbd>do it</span><span><kbd>Enter</kbd>say it</span>'
     + '<span class="ln-grow"></span><span><kbd>/</kbd>commands</span></div>';
   input = root.querySelector('.ln-input');
   listEl = root.querySelector('.ln-list');
-  input.placeholder = 'search commands, actions, or type to talk…';
+  input.placeholder = 'Search commands and actions, or type to chat…';
   document.body.appendChild(root);
 
   pill = document.createElement('button');

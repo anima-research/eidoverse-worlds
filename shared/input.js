@@ -19,6 +19,11 @@ export const PAD_LABELS = { jump: 'A / ×', cancel: 'B / ○', use: 'X / □', r
 export const PAD_ACTIONS = { jump: 'jump', rise: 'jump', run: 'run', leave: 'cancel', cancel: 'cancel', 'body:use': 'use', move: 'move' };
 /** The touch controls' labels: the stick, the ⤒ ⤓ buttons (⤒ is jump and rise, as Space is), and a tap to use. */
 export const TOUCH_LABELS = { move: 'stick', jump: '⤒', rise: '⤒', dive: '⤓', 'body:use': 'Tap' };
+/** The VR headset controllers' labels (client/lib/xr/xr.js). An id missing here has no controller button. */
+export const XR_LABELS = { move: 'left stick', jump: 'right A', rise: 'right A', 'body:use': 'trigger', 'body:take': 'grip', 'voice:mic': 'left X', 'panel:hide': 'B / Y' };
+/** Keys fixed by the browser or the editor's pointer drag itself (not rebound through BINDINGS). */
+export const FIXED_KEYS = { esc: 'Esc', shift: 'Shift' };
+export const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent || '');
 
 const empty = () => ({ moveX: 0, moveZ: 0, lookX: 0, lookY: 0,
   jump: false, use: false, cancel: false, run: false });
@@ -91,6 +96,7 @@ export const BINDINGS = {
   'body:take': ['KeyT'], 'body:throw': ['KeyQ'], 'body:limp': ['KeyR'], 'body:pin': ['KeyP'],
   'key:help': ['KeyH'], 'key:help-anywhere': ['Shift+Slash'],   // ? opens help even while building; H yields to the editor
   'panel:edit': ['KeyB'], 'key:photo': ['KeyP'], 'key:hidehud': ['F1'], 'key:screenshot': ['F2'], 'panel:debug': ['F3'],
+  'panel:hide': ['Tab'], 'edit:undo': ['Mod+KeyZ'],
   'key:command-bar': ['Mod+KeyK'],   // the command bar's chord
   'key:people': ['KeyU'], 'key:names': ['KeyN'], 'voice:mic': ['KeyV'], 'view:mouselook': ['KeyM'],
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`gesture:${n}`, [`Digit${n}`]])),
@@ -167,11 +173,12 @@ export function moveLabel() {
   return { keys: first, arrows };
 }
 /** Fill help text from the table: {{id}} is <kbd>first key</kbd>, {{id*}} every key ('C / Ctrl'), {{move}} the walk keys and arrows, {{move-keys}} the walk keys alone. */
-export function fillKeys(text) {
+export function fillKeys(text, { mac = isMac } = {}) {
   return String(text).replace(/\{\{([\w:-]+)(\*?)\}\}/g, (all, id, star) => {
     if (id === 'move-keys') return `<kbd>${moveLabel().keys}</kbd>`;
     if (id === 'move') { const m = moveLabel(); return `${[...m.keys].map((k) => `<kbd>${k}</kbd>`).join('')}${m.arrows ? ' or arrows' : ''}`; }
+    if (id.startsWith('fixed:')) { const f = FIXED_KEYS[id.slice(6)]; return f ? `<kbd>${f}</kbd>` : all; }
     if (!BINDINGS[id]) return all;
-    return keyLabel(id, { all: !!star }).split(' / ').map((k) => `<kbd>${k}</kbd>`).join(' / ');
+    return keyLabel(id, { all: !!star, mac }).split(' / ').map((k) => `<kbd>${k}</kbd>`).join(' / ');
   });
 }
