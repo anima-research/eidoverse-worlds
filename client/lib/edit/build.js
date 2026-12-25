@@ -471,13 +471,14 @@ export async function placeBlueprintAtLook(hash, label = 'blueprint') {
 }
 
 export async function holdPicture() {
+  if (!mayEdit()) { refuseWrite(); return; }
   const ask = ++pickAsk;
   const { pickPicture } = await import('../realize/pictures.js');
   const src = await pickPicture();
   if (src && ask === pickAsk) await holdGhost(`@picture:${src}`, 'picture');
 }
 export async function holdGhost(lib, label) {
-  setBuildMode(true, { quiet: true });
+  if (!setBuildMode(true, { quiet: true })) { refuseWrite(); return; }   // nothing in hand that a click couldn't put down
   cancelGhost();
   const ask = ++ghostAsk;
   pendingAsk = ask;
