@@ -655,7 +655,7 @@ function onSocketClosed(ev) {
     net.status = 'rejected';
     bus.emit('net', net);
     failSays();
-    toast(`"${CONFIG.name}" is open in another tab. Reload to reconnect here.`, 'warn', 60000);
+    toast(`"${CONFIG.name}" is open in another tab. Reload to use it here instead.`, 'warn', 60000);
     return;
   }
   if (ev.code === 4006) {
