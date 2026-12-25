@@ -2,7 +2,7 @@ import { micOn, toggleMic, setPttHeld, pttHeld, roomHears, muteReason, laneSynth
 import { setSTT, sttAvailable } from './stt.js';
 import { CONFIG } from '../base.js';
 import { commandIs, keyLabel } from '../../../shared/input.js';
-import { deviceLabel } from '../player/input.js';
+import { deviceLabel } from '../player/device-label.js';
 import { receivingVoice, setReceiveVoice, ensureSttConsent, sttConsented,
   isHushed, setHush, pttMode } from './voice-consent.js';
 import { bus } from '../base.js';

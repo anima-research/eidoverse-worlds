@@ -1,7 +1,9 @@
 // Browser lifetime/focus boundary shared by keyboard, touch, and gamepad.
 import { bus } from '../base.js';
 import { isOverlayOpen } from '../ui/ui.js';
-import { createPadInput, actions, commandIs, keyLabel, moveLabel, isMac, PAD_LABELS, PAD_ACTIONS, TOUCH_LABELS, XR_LABELS } from '../../../shared/input.js';
+import { createPadInput, actions, commandIs } from '../../../shared/input.js';
+import { setDeviceMode, setXrDeviceActive, inputMode, deviceLabel } from './device-label.js';
+export { inputMode, deviceLabel };
 
 /** Held key codes. Only this module and shared/input.js read it: everyone else reads readActions() (test/shared/input-test.ts guards it). */
 export const keys = new Set();
@@ -11,7 +13,7 @@ export const xrIntent = { fwd: 0, strafe: 0, jump: false, active: false, pitchDo
 /** A session starts or ends with the whole intent neutral: the drive systems run before updateXR, so a stick or A held as
  *  the last session ended must not reach the new session's first frame (it ejected a seat, stood up a limp body). The one
  *  writer of xrIntent.active (test/shared/input-test.ts guards it). */
-export function setXrSession(on) { Object.assign(xrIntent, { fwd: 0, strafe: 0, jump: false, pitchDown: 0, active: !!on }); }
+export function setXrSession(on) { Object.assign(xrIntent, { fwd: 0, strafe: 0, jump: false, pitchDown: 0, active: !!on }); setXrDeviceActive(on); }
 export let activeInput = 'keyboard';
 const padInput = createPadInput();
 let available = () => true;
@@ -23,6 +25,7 @@ export const inputBlocked = () => !available() || document.hidden || !document.h
 export function noteInput(kind) {
   if (kind === activeInput) return;
   activeInput = kind;
+  setDeviceMode(kind);
   bus.emit('input-device', kind);
 }
 let dirty = false;
@@ -66,19 +69,6 @@ export function pollInput() {
 export function readActions(out) { return actions(keys, touchState, pad, xrIntent, out); }
 export function requestAction(action) {
   if (!inputBlocked()) bus.emit('input-action', action);
-}
-/** The active input mode: 'vr' during an XR session, otherwise 'keyboard', 'touch', or 'gamepad'. */
-export function inputMode() { return xrIntent.active ? 'vr' : activeInput; }
-/** What to print for an action on the device in use ('move' is the stick or the walk keys). When the current device
- *  has no button for `id`, returns `fallback` (a click/tap affordance, or '' when omitted). `all` prints every key
- *  ('C / Ctrl'); `mac` formats Mod+ chords as ⌘. */
-export function deviceLabel(id, opts = {}) {
-  const { all = false, mac = isMac, fallback = '' } = typeof opts === 'string' ? { fallback: opts } : opts;
-  const mode = inputMode();
-  if (mode === 'vr') return XR_LABELS[id] ?? fallback;
-  if (mode === 'gamepad') return PAD_LABELS[PAD_ACTIONS[id]] ?? fallback;
-  if (mode === 'touch') return TOUCH_LABELS[id] ?? fallback;
-  return (id === 'move' ? moveLabel().keys : keyLabel(id, { all, mac })) || fallback;
 }
 export function usePrompt() { return deviceLabel('body:use', 'click'); }
 export function jumpPrompt() { return deviceLabel('jump', 'jump'); }
