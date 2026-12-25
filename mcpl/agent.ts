@@ -152,6 +152,7 @@ const DOWNED_POSE: Record<string, number[]> = {
 /** The headers a request to the world server carries: the credential, and for a guest the address they dialled from. */
 export const callerHeaders = (key: string, guest?: { address: string } | null): Record<string, string> =>
   ({ ...(key ? { authorization: `Bearer ${key}` } : {}), ...addressHeaders(guest?.address ?? "") });
+type WalkReceipt = { refusal: string | null; replaced?: string };
 export class WorldAgent {
   url: string; name: string; displayName: string; world: string; avatar: string; agentToken = "";
   private dropMentionQualifiers: boolean;
@@ -1901,15 +1902,20 @@ export class WorldAgent {
    *  there. `near.reach`: how far from (x, z) a place to stand may be (a room is reached anywhere in it; a point within a
    *  hand's width or so). `near.above` / `near.below`: how far above / below y its floor may be (a step above and anything
    *  below, unless the floor's height is known exactly, as a named room's is). `near.inside`: only spots in a region.
-   *  `receipt`: this request's own refusal (the plan may wait for geometry). */
+   *  `receipt`: this request's own refusal (the plan may wait for geometry), and what a newer walk that took over from it
+   *  says: walkStopReason is the newer walk's by then. */
   walkTo(x: number, z: number, run = false, timeoutMs = 90_000, tolerance: number = MOVER.arrive.tolerance, y?: number,
-    near: Pick<NavTarget, "reach" | "above" | "below" | "inside"> & { bodyAt?: { x: number; z: number } } = {}, receipt?: { refusal: string | null }): Promise<boolean> {
+    near: Pick<NavTarget, "reach" | "above" | "below" | "inside"> & { bodyAt?: { x: number; z: number } } = {}, receipt?: WalkReceipt): Promise<boolean> {
     if (![x, z].every(Number.isFinite) || toleranceOf(tolerance) === null || (y != null && !Number.isFinite(y))) {
       this.walkRefusal = WALK_ARGS_REASON;
       if (receipt) receipt.refusal = WALK_ARGS_REASON;
       return Promise.resolve(false);
     }
-    if (this.walkDone || this.target || this.landWaits.length) this.abandonWalk();
+    if (this.walkDone || this.target || this.landWaits.length) {
+      if (this.walkReceipt) this.walkReceipt.replaced = `a newer walk took over from this one at (${this.pos.x.toFixed(3)}, ${this.pos.z.toFixed(3)})`;
+      this.abandonWalk();
+    }
+    this.walkReceipt = receipt ?? null;
     this.walkRefusal = null;
     this.lastWalkRefusal = null; this.lastWalkNote = null; this.walkStopReason = null;
     const ticket = ++this.walkTicket;
@@ -1999,6 +2005,7 @@ export class WorldAgent {
   }
 
   private walkTicket = 0;
+  private walkReceipt: WalkReceipt | null = null;
 
   private walkNow(x: number, z: number, run: boolean, timeoutMs: number, tolerance: number, y: number | undefined,
     near: Pick<NavTarget, "reach" | "above" | "below" | "inside"> & { bodyAt?: { x: number; z: number } }, replanned = false): Promise<boolean> {
