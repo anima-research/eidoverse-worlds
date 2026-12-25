@@ -141,6 +141,9 @@ export function dropRemote(id, expected) {
   return r;
 }
 
+const IDLE_ANCHOR_GAP_MS = 250;
+const IDLE_ANCHOR_LEAD_MS = 100;
+
 /** Feed one presence sample. `t` is the server stamp when available. */
 export function pushPose(id, pose, t) {
   const r = remotes.get(id);
@@ -149,6 +152,17 @@ export function pushPose(id, pose, t) {
   const stamp = sampleTime(pose, typeof t === 'number' ? t : serverNow());
   const last = r.buf[r.buf.length - 1];
   if (last && stamp <= last.t) return;
+  // After an idle gap (suppressed motionless poses), anchor `last` just before `stamp` so the first movement step
+  // interpolates over ~100 ms instead of jumping across a multi-second span in one drawn frame.
+  if (last && stamp - last.t > IDLE_ANCHOR_GAP_MS) {
+    const anchorT = stamp - IDLE_ANCHOR_LEAD_MS;
+    const anchor = { ...last, t: anchorT };
+    delete anchor.anim;
+    if (Number.isFinite(last.clipTime) && last.clipRate !== 0) {
+      anchor.clipTime = last.clipTime + ((anchorT - last.t) / 1000) * (last.clipRate ?? 1);
+    }
+    r.buf.push(anchor);
+  }
   r.late = noteLateness(r.late ?? null, serverNow() - stamp);
   r.buf.push({ ...pose, t: stamp });
   setBodySeat(id, pose.seat ?? null);

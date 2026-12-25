@@ -53,6 +53,15 @@ const { ok, done } = SU;
     "HR8 Older… reaches the motion acts, and a refresh landing after it keeps them (and the deeper cursor), no row duplicated or fused (losses are checked for the motion rows only)", [late.entries.length, late.next, st.next]);
   const fresh = mergeHistory({ entries: [], next: null, paged: false }, r3.entries, r3.next ?? null, false);
   ok(fresh.entries.length === 20 && fresh.next === r3.next, "HR9 without an Older… read, a refresh is the newest page alone", fresh.entries.length);
+  // world history pagination with verbs: ['request'] and before: next (beyond 30 entries)
+  for (let k = 0; k < 12; k++) W.call("set", { id, component: "label", value: `wh ${k}` });
+  const wh1 = W.call("history", { limit: 30, verbs: ["request"] });
+  const whRows1 = worldHistoryRows(wh1.entries, nameOf);
+  const wh2 = W.call("history", { limit: 30, verbs: ["request"], before: wh1.next });
+  const whRows2 = worldHistoryRows(wh2.entries, nameOf);
+  const whMerged = mergeHistory(mergeHistory({ entries: [], next: null, paged: false }, whRows1, wh1.next ?? null, false), whRows2, wh2.next ?? null, true);
+  ok(wh1.ok && whRows1.length === 30 && wh1.next != null && wh2.ok && whRows2.length > 0 && whRows2.every((r: any) => r.seq < wh1.next) && whMerged.entries.length === whRows1.length + whRows2.length,
+    "HR10 world history pages past 30 with verbs:['request'] and before:next", { n1: whRows1.length, next1: wh1.next, n2: whRows2.length, merged: whMerged.entries.length });
   W.close?.();
 }
 

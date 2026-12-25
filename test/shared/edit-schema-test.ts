@@ -397,6 +397,13 @@ console.log("\nphysics as fields (R 10-10: 'hard to interact with unless you kno
   check("…a blank mass is its absence", blank.ops.length === 1 && !("mass" in (blank.ops[0]?.args?.value ?? {})), JSON.stringify(blank));
   const bad = editOps(box, "pb1", { "physics.friction": "0.3" });
   check("friction (reserved) is refused before it is sent", !bad.ops.length && /friction/.test(bad.errors[0] ?? ""), JSON.stringify(bad));
+  const plain = { model: "eidoverse/assets/models/crate_large_blue.glb", pos: [0, 0, 0] };
+  const addP = addOps(plain, "pb2", "Physics");
+  check("Build mode Add Component offers Physics on a model, adds {kind: 'dynamic'}, and hides it once present",
+    inspectSchema(plain, "pb2").sections.add.some((a: any) => a.name === "Physics" && !a.blocked)
+    && !inspectSchema(box, "pb1").sections.add.some((a: any) => a.name === "Physics")
+    && addP.ops.length === 1 && addP.ops[0].args?.component === "physics" && addP.ops[0].args?.value?.kind === "dynamic",
+    JSON.stringify(addP));
 }
 
 console.log("\nMaterial, the draft hesperus/material (docs/contributing/COMPONENT-LADDER.md):");

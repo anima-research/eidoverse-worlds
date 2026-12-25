@@ -26,8 +26,8 @@ async function drawnBetween(id: string, a: Record<string, unknown>, b: Record<st
   r.avatar = avatar;
   return heldStill(() => {
     const at = remotesMod.serverNow() - 110;   // bodies are drawn interpDelay (110 ms with no lateness) behind serverNow (remotes.js)
-    remotesMod.pushPose(id, a, at - 2_000);
-    remotesMod.pushPose(id, b, at + 2_000);
+    remotesMod.pushPose(id, a, at - 100);
+    remotesMod.pushPose(id, b, at + 100);
     r.late = null;   // a sample stamped 2 s back reads as a late link and widens interpDelay; this row is about the edge, not lateness
     remotesMod.updateRemotes(0.016);
     return { y: avatar.root.position.y, yaw: avatar.root.rotation.y, posed: avatar.posed };

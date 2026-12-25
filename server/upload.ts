@@ -407,7 +407,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
     return new Response("sign in, or bring the join token (token required)", { status: 401 });
   const upAgent = first.enrolledAgent ?? first.aid1?.slug ?? null;
   const upPerson = first.session?.name ?? null;
-  const upBy = (upPerson ?? url.searchParams.get("by") ?? upAgent ?? "?").slice(0, 64);
+  const upBy = (upPerson ?? upAgent ?? url.searchParams.get("by") ?? "?").slice(0, 64);
   const uploader = stoodOn && stoodOn !== "key" && !first.key ? stoodOn : `address:${ipBucketKey(addressOf(req, srv))}`;
   const confirmRefusal = (after: string) => new Response(
     stoodOn!.startsWith("person:")
@@ -641,9 +641,15 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
     let man: Record<string, { name?: string; by: string; ts: number; catalog?: false }> = {};
     try { if (existsSync(mp)) man = JSON.parse(readFileSync(mp, "utf8")); } catch { }
     const prev = man[hash];
-    if (forCatalog) man[hash] = { ...(upName ? { name: upName } : prev?.name ? { name: prev.name } : {}), by: upBy, ts: Date.now() };
-    else if (fresh) man[hash] = { ...(upName ? { name: upName } : {}), by: upBy, ts: Date.now(), catalog: false };
-    else { listed = prev?.catalog !== false; if (prev && !prev.name && upName) prev.name = upName; }
+    const sameProvenUploader = Boolean(prev && (upPerson || upAgent) && prev.by === upBy);
+    if (forCatalog) {
+      if (!prev) man[hash] = { ...(upName ? { name: upName } : {}), by: upBy, ts: Date.now() };
+      else {
+        const name = upName && (sameProvenUploader || !prev.name) ? upName : prev.name;
+        man[hash] = { ...(name ? { name } : {}), by: prev.by, ts: prev.ts };
+      }
+    } else if (fresh) man[hash] = { ...(upName ? { name: upName } : {}), by: upBy, ts: Date.now(), catalog: false };
+    else { listed = prev?.catalog !== false; if (prev && upName && (sameProvenUploader || !prev.name)) prev.name = upName; }
     atomicWrite(mp, JSON.stringify(man));
   }
   console.log(`[upload] model ${rel}${upName ? ` ("${upName}")` : ""}${listed ? "" : " (a one-off: not in the catalog)"} (${(body.length / 1e6).toFixed(1)}MB) by ${upBy}`);

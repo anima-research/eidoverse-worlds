@@ -69,6 +69,57 @@ const _seenParts = new Set();
 // the camera's WORLD position: in XR camera.position is rig-local
 const _eye = new THREE.Vector3();
 const _wp = new THREE.Vector3();
+const _ws = new THREE.Vector3();
+const MOTION_RANGE = 90;
+const _pathBounds = new WeakMap();
+function pathBoundsOf(m) {
+  let b = _pathBounds.get(m);
+  if (b !== undefined) return b;
+  const pts = m.points;
+  if (!Array.isArray(pts) || pts.length < 2) return null;
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (const p of pts) {
+    if (!Array.isArray(p) || p.length < 3 || !Number.isFinite(p[0]) || !Number.isFinite(p[1]) || !Number.isFinite(p[2])) {
+      _pathBounds.set(m, null); return null;
+    }
+    if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0];
+    if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1];
+    if (p[2] < minZ) minZ = p[2]; if (p[2] > maxZ) maxZ = p[2];
+  }
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, cz = (minZ + maxZ) / 2;
+  b = { center: [cx, cy, cz], radius: Math.hypot(maxX - cx, maxY - cy, maxZ - cz) };
+  _pathBounds.set(m, b);
+  return b;
+}
+function wholeMotionInRange(obj, bag, m, base) {
+  let center = base.pos, radius = 0;
+  if (m.type === 'path') {
+    const b = pathBoundsOf(m);
+    if (!b) return false;
+    center = b.center; radius = b.radius;
+  } else if (m.type === 'orbit') {
+    center = Array.isArray(m.center) && m.center.length >= 3 ? m.center : base.pos;
+    radius = Math.abs(Number.isFinite(m.radius) ? m.radius : 3);
+  } else if (m.type === 'oscillate') {
+    radius = Math.abs(ampOf(m, 0.3));
+  } else if (m.type === 'spin' || m.type === 'pendulum') {
+    const pv = m.pivot ?? bag.pivot?.pos;
+    if (Array.isArray(pv) && pv.length === 3) {
+      radius = 2 * Math.hypot((pv[0] || 0) * obj.scale.x, (pv[1] || 0) * obj.scale.y, (pv[2] || 0) * obj.scale.z);
+    }
+  }
+  _wp.set(center[0], center[1], center[2]);
+  if (obj.userData.mountedTo && obj.parent) {
+    obj.parent.localToWorld(_wp);
+    if (radius > 0) {
+      obj.parent.getWorldScale(_ws);
+      radius *= Math.max(Math.abs(_ws.x), Math.abs(_ws.y), Math.abs(_ws.z));
+    }
+  }
+  const lim = MOTION_RANGE + radius;
+  return _wp.distanceToSquared(_eye) <= lim * lim;
+}
 export function tickMotion() {
   camera.getWorldPosition(_eye);   // in XR camera.position is only the head's offset inside the rig
   const nowMs = serverNow();
@@ -81,12 +132,12 @@ export function tickMotion() {
       if (!m || !m.type) continue;
       const obj = entities.get(id);
       if (!obj) continue;
-      const at = obj.userData.mountedTo ? obj.getWorldPosition(_wp) : obj.position;
-      if (at.distanceToSquared(_eye) > 8100) continue;
-      const t = since(m, nowMs);
       const partName = motionNode(key, m);
 
       if (partName) {
+        const at = obj.userData.mountedTo ? obj.getWorldPosition(_wp) : obj.position;
+        if (at.distanceToSquared(_eye) > 8100) continue;
+        const t = since(m, nowMs);
         const part = findPart(obj, partName);
         if (!part) continue;
         const k = `${id}\u0000${partName}`;
@@ -100,6 +151,7 @@ export function tickMotion() {
       } else {
         const base = obj.userData.base
           ?? (obj.userData.base = { pos: obj.position.toArray(), yaw: obj.rotation.y });
+        if (!wholeMotionInRange(obj, bag, m, base)) continue;
         const pv = bag.pivot?.pos;
         const r = evalWholeMotion(Array.isArray(pv) && pv.length === 3 ? { ...base, pivot: [pv[0] * obj.scale.x, pv[1] * obj.scale.y, pv[2] * obj.scale.z] } : base, m, nowMs);
         if (!r.ok) {
@@ -108,8 +160,11 @@ export function tickMotion() {
         obj.position.set(...r.pos);
         if (r.rot) obj.quaternion.set(...r.quat);
       }
-      const li = lastIndexed.get(id) ?? 0;
-      if (nowMs - li > 500) { lastIndexed.set(id, nowMs); reindexCollider(id); }
+      const at = obj.userData.mountedTo ? obj.getWorldPosition(_wp) : obj.position;
+      if (at.distanceToSquared(_eye) <= 8100) {
+        const li = lastIndexed.get(id) ?? 0;
+        if (nowMs - li > 500) { lastIndexed.set(id, nowMs); reindexCollider(id); }
+      }
     }
   }
   for (const [k, part] of _liveParts) {

@@ -7,6 +7,7 @@ import { helloOf, refusalWords, NEWER_ENGINE } from '../../shared/protocol/hello
 import { pending, P } from './render/scheduler.js';
 import { wingFoldPresence } from '../../shared/wing-presence.js';
 import { presenceWire, voiceWire, bodyWire, floorStillUnder, leavePhrase, leaveReasonOf, applyPresenceWire, applyStalledWire } from '../../shared/presence-wire.js';
+import { createPoseIdleGate } from '../../shared/pose-idle.js';
 import { serverNow, localNow, noteRoundTrip, clockRtt, noteServerFloor, onClockDoubt } from './server-clock.js';
 import { presence } from './ui/presence.js';
 import { logChat, noteTyping, noteHistoryContext, resyncChatAfter, moderatorHeader } from './ui/chat.js';
@@ -367,7 +368,9 @@ function onSpeechState(msg) {
   bus.emit('speech-state', msg);
 }
 
-let lastPoseSent = 0;
+let lastPoseSent = -Infinity;
+const poseGate = createPoseIdleGate();
+export function resetPoseGate() { poseGate.reset(); lastPoseSent = -Infinity; }
 /** Targeted ragdoll-drag traffic (grab / sim stream / release): presence, never logged. The target's client decides. */
 export function sendBodyDrag(target, payload) {
   if (net.joined && net.ws?.readyState === 1 && hasActor(target)) {
@@ -386,8 +389,7 @@ onClockDoubt(askClock);
 function startClock() { clearInterval(clockTimer); askClock(); setTimeout(askClock, 1000); clockTimer = setInterval(askClock, CLOCK_MS); }
 export function sendPose(now) {
   const s = hooks.myState;
-  if (!net.joined || !hooks.me() || !s || now - lastPoseSent < 66) return;
-  lastPoseSent = now;
+  if (!net.joined || !hooks.me() || !s || net.ws?.readyState !== 1 || now - lastPoseSent < 66) return;
   const ov = poseOverride?.();
   const pose = {
     p: [s.pos.x, s.pos.y, s.pos.z],
@@ -406,7 +408,7 @@ export function sendPose(now) {
     pose.clipRate = avatar.current.paused ? 0 : avatar.current.timeScale ?? 1;
   }
   if (ov?.xr) pose.xr = ov.xr;
-  if (s.anim) { pose.anim = s.anim; s.anim = null; }
+  if (s.anim) pose.anim = s.anim;
   if (s.useHeld) pose.use = s.useHeld;
   const floor = s.clip === 'ragdoll' ? floorStillUnder(s.floor, s.pos) : undefined;
   if (floor !== undefined) pose.floor = floor;
@@ -420,6 +422,9 @@ export function sendPose(now) {
   const seat = avatarMounts.get(CONFIG.name);
   if (seat?.to) pose.seat = { to: seat.to, ...(seat.pose ? { pose: seat.pose, at: seat.at ?? 0 } : {}),
     ...(seat.in && Object.keys(seat.in).length ? { in: Object.fromEntries(Object.entries(seat.in).map(([k, v]) => [k, Math.round(v * 1000) / 1000])) } : {}) };
+  if (!poseGate.shouldSend(pose, now)) return;
+  if (s.anim) s.anim = null;
+  lastPoseSent = now;
   if (clockRtt() !== null) pose.t = Math.round(serverNow());
   pose.seq = ++poseSeq;
   net.ws.send(JSON.stringify({ type: 'pose', pose }));
@@ -432,6 +437,7 @@ export function sendPose(now) {
 export function sendPoseExact(pose) {
   if (!net.joined || net.ws?.readyState !== 1) return false;
   net.ws.send(JSON.stringify({ type: 'pose', pose }));
+  poseGate.noteSent(pose, performance.now());
   return true;
 }
 
@@ -442,6 +448,7 @@ export function rejoin() {
     net.ws?.close(1000, 'rejoin');
   } catch { }
   net.joined = false;
+  resetPoseGate();
   connect();
 }
 
@@ -640,6 +647,7 @@ function onSocketClosed(ev) {
   if (sock && net.ws && sock !== net.ws) { if (sock === intentionalClose) intentionalClose = false; return; }
   clearInterval(clockTimer); clockTimer = null;
   net.joined = false;
+  resetPoseGate();
   const downSince = net.downSince;
   net.downSince = null;
   if (intentionalClose && (intentionalClose === true || intentionalClose === sock || !sock)) { intentionalClose = false; return; }
@@ -813,6 +821,7 @@ async function handle(msg, at) {
     case 'sfu-offer': bus.emit('sfu-offer', msg); break;
     case 'sfu-ice':   bus.emit('sfu-ice', msg);   break;
     case 'sfu-route': bus.emit('sfu-route', msg); break;
+    case 'sfu-cap':   bus.emit('sfu-cap', msg);   break;
     case 'video-answer': case 'video-error': case 'video-closed': case 'video-state': bus.emit(msg.type, msg); break;
     case 'relay-cred':
       window.__voiceRelayAbsent = false;
@@ -983,6 +992,7 @@ async function onSnapshot(msg) {
   bus.emit('your-rights', net.myRights);
   markPhase('connect', 1);
   net.joined = true;
+  resetPoseGate();
   net.joinSeq++;
   redial.reset();
   everJoined = true;

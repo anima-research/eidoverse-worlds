@@ -525,12 +525,22 @@ export class SpeechGate {
   }
 
   /** Voice SFU gate callback: who the listener asked not to hear (their voice leg follows their body's), authoritative pose + audio-volume + max hearing radius (replaces hard-coded 20 m + client sfu-pos). */
-  canHearVoice(listenerId: string, speakerId: string): boolean {
+  canHearVoice(listenerId: string, speakerId: string): boolean { return this.voiceRankOf(listenerId, speakerId)?.audible ?? false; }
+
+  /** Authoritative voice audibility + ranking for SFU speaker-cap selection (gain, then effectiveRadius, then distance).
+   *  Null for somebody the listener asked not to hear: no voice, and none of the listener's places taken. */
+  voiceRankOf(listenerId: string, speakerId: string, updateHysteresis = true) {
     const listener = this.primaryFor(listenerId);
     const speaker = this.primaryFor(speakerId);
-    if (!listener || !speaker) return false;
-    if (speaker.actorId && listener.unheard?.has(speaker.actorId)) return false;
-    return this.evalSpeech(speaker.actorId ?? null, speaker.actorId ?? speaker.id, this.posOf(speaker), listener, "voice", true).audible;
+    if (!listener || !speaker || (speaker.actorId && listener.unheard?.has(speaker.actorId))) return null;
+    const v = this.evalSpeech(speaker.actorId ?? null, speaker.actorId ?? speaker.id, this.posOf(speaker), listener, "voice", updateHysteresis);
+    const d = typeof v.distance === "number" && Number.isFinite(v.distance) ? v.distance : null;
+    return {
+      audible: v.audible,
+      gain: Number.isFinite(v.gain) ? v.gain : 0,
+      effectiveRadius: typeof v.effectiveRadius === "number" ? v.effectiveRadius : 0,
+      distSq: d !== null ? d * d : null,
+    };
   }
 
   /** A caption or a typing cue (`server/messages.ts`), to those who'd hear it said. */
