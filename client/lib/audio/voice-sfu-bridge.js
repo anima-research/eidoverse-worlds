@@ -6,6 +6,7 @@ import { sfuConnect, sfuOnOffer, sfuMic, sfuPeerLevels, sfuMyLevel,
 import { remotes } from '../player/remotes.js';
 import { myState } from '../player/controller.js';
 import { state, onWorldChange } from '../state.js';
+import { statusChip, clearStatusChip } from '../ui/status-chips.js';
 import { isHushed, volumeFor, receivingVoice, maxHearingRadius } from './voice-consent.js';
 import { setGeneratorRebuildHook, synthProvider } from './voice-source.js';
 import { setModeratorMute } from './mic-state.js';
@@ -13,6 +14,20 @@ import { audioVolumesOf, foldOfView, zoneChangeTouches } from '../../../shared/z
 import { speechConfigOf, speechGain } from '../../../shared/speech.js';
 
 const send = (o) => { sendJoined(o); };
+
+const DEAF_AFTER_MS = 5000;   // a reconnect (an avatar change makes one) mends itself in a second or two without a word
+let deafSince = null;
+/** While you want your mic on and voice has no connection, a chip says so: the mic icon alone looks fine, or just off. */
+function paintUnconnected() {
+  const cut = net.joined && sfuMicWanted() && !sfuActive();   // out of the world altogether, the offline chip says it
+  if (!cut) { if (deafSince != null) clearStatusChip('voice'); deafSince = null; return; }
+  const now = performance.now();
+  if (deafSince === null) deafSince = now;
+  if (deafSince === Infinity || now - deafSince < DEAF_AFTER_MS) return;
+  deafSince = Infinity;   // shown
+  statusChip({ id: 'voice', level: 'err', label: 'Voice isn’t connected', title: 'Voice isn’t connected',
+    body: 'You turned your mic on, but nobody can hear you, and you can’t hear anyone’s voice. The page tries to reconnect a few times by itself. If this stays, reload the page.' });
+}
 
 const voiceMuted = (r) => !!r?.muted?.channels?.includes('voice');
 setModeratorMute(voiceMuted(net.myRights));
@@ -135,6 +150,8 @@ export function initVoiceSfu(name) {
       sfuSilence(id, s, s.wantVolume === 0 && (next === 0 || Math.abs(s.audio.volume - next) > 0.01));
     }
   }, 60);
+
+  setInterval(paintUnconnected, 500);
 
   setInterval(() => {
     if (!sfuActive()) return;

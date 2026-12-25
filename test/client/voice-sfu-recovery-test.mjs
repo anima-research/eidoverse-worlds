@@ -12,7 +12,8 @@
 import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { mock } from "bun:test";
-import { until, tryUntil } from "../gate/wait.ts";
+import { until, tryUntil, pause } from "../gate/wait.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 const M = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
 
@@ -226,6 +227,20 @@ prevPc.conn('failed');
 const republishedSwap = await tryUntil('mic re-published on the post-swap connection', () => pc.added?.length > 0);
 t('After live-socket rejoin, the bridge builds a fresh connection, keeps the old one silent, and re-publishes the mic.',
   pc !== prevPc && prevPc.closed && waiting().length === 0 && !!republishedSwap && pc.added[0].label === 'gated', show());
+
+// ── the mic is on and voice has no connection: a chip says so, once a normal reconnect has had its time ────────────────
+{
+  const chip = () => !!document.getElementById('stchip-voice');
+  const shows = (on) => tryUntil(`the chip is ${on ? 'there' : 'gone'}`, () => chip() === on, { ms: 3000, step: 20 });
+  pc.connectionState = 'connecting';
+  await pause("the chip has had two looks at the lost connection", 1200);
+  const early = chip();
+  await withFakeClock({ perf: (real) => real() + 6000 }, () => shows(true));
+  const late = chip();
+  pc.conn('connected'); await shows(false); const back = chip();
+  t('With the mic on and voice unconnected, a chip says so after a few seconds, not at once, and goes when voice is back.',
+    !early && late && !back, JSON.stringify({ early, late, back }));
+}
 
 // ── returning speaker on a reused SFU transceiver (drop -> rejoin without a second ontrack) ────────────────────────────
 {
