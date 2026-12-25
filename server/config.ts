@@ -93,3 +93,5 @@ export const FRAME_SKIP_BUFFERED = 32_000;
  *  and reply `{ type: "pong" }`, while frozen tabs and half-open sockets go stalled well before Bun's 120 s idle drop.
  *  0 disables stall detection. */
 export const PRESENCE_STALL_MS = envNumber("PRESENCE_STALL_MS", 30_000, (n) => n >= 0);
+/** Maximum simultaneous audible voice speakers forwarded per listener (0 disables the cap). */
+export const SFU_MAX_AUDIBLE = envNumber("SFU_MAX_AUDIBLE", 10, (n) => Number.isInteger(n) && n >= 0);

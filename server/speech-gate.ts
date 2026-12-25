@@ -532,6 +532,21 @@ export class SpeechGate {
     return this.evalSpeech(speaker.actorId ?? null, speaker.actorId ?? speaker.id, this.posOf(speaker), listener, "voice", true).audible;
   }
 
+  /** Authoritative voice audibility + ranking for SFU speaker-cap selection (gain, then effectiveRadius, then distance). */
+  voiceRankOf(listenerId: string, speakerId: string, updateHysteresis = true) {
+    const listener = this.primaryFor(listenerId);
+    const speaker = this.primaryFor(speakerId);
+    if (!listener || !speaker) return null;
+    const v = this.evalSpeech(speaker.actorId ?? null, speaker.actorId ?? speaker.id, this.posOf(speaker), listener, "voice", updateHysteresis);
+    const d = typeof v.distance === "number" && Number.isFinite(v.distance) ? v.distance : null;
+    return {
+      audible: v.audible,
+      gain: Number.isFinite(v.gain) ? v.gain : 0,
+      effectiveRadius: typeof v.effectiveRadius === "number" ? v.effectiveRadius : 0,
+      distSq: d !== null ? d * d : null,
+    };
+  }
+
   /** Live caption filter (`server/messages.ts`). */
   broadcastCaption(sender: Client, msg: Record<string, unknown>) {
     if (!this.isActive()) { this.w.broadcast(msg, sender); return; }

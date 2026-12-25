@@ -455,6 +455,8 @@ check("stale position → forwards (fail-open)", s.inEarshot("a","b")===true);
 // at near-equal distance from swapping the last slot every tick and stuttering.
 {
   const room = new Sfu(); const s = room as any;
+  check("default maxAudiblePerListener is 10", room.maxAudiblePerListener === 10, `got ${room.maxAudiblePerListener}`);
+  room.maxAudiblePerListener = 0;
 
 for (const id of ["L","a","b","c","d"]) room.createLeg(id,1);
 room.setPosition("L",0,0,0);
@@ -491,6 +493,110 @@ for (let i=0;i<40;i++){
 }
 check(`near-tie jitter 40× → ${swaps} slot swaps (no stickiness would thrash)`, swaps<=1);
 
+// NEAREST-10 CAP + "+N nearby" + PROMOTION ON APPROACH (table-driven)
+{
+  const capEvents: [string, number, number][] = [];
+  const crowd = new Sfu({ onCapChange: (id, extra, cap) => capEvents.push([id, extra, cap]) });
+  const c: any = crowd;
+  const now = Date.now();
+  crowd.createLeg("L", 1);
+  crowd.setPosition("L", 0, 0, 0, now);
+  const speakers = Array.from({ length: 15 }, (_, i) => `s${i + 1}`);
+  for (let i = 0; i < speakers.length; i++) {
+    crowd.createLeg(speakers[i], 1);
+    crowd.setPosition(speakers[i], i + 1, 0, 0, now);
+  }
+  const results = speakers.map((id) => [id, c.withinCap("L", id, now)] as const);
+  const heard = results.filter(([, ok]) => ok).map(([id]) => id);
+  const capped = results.filter(([, ok]) => !ok).map(([id]) => id);
+  check("nearest 10 speakers are heard; 11th..15th are capped and counted as extra=5",
+    heard.length === 10 && heard.every((id, i) => id === `s${i + 1}`)
+    && capped.length === 5 && crowd.extraNearby("L", now) === 5
+    && capEvents.at(-1)?.[1] === 5 && capEvents.at(-1)?.[2] === 10,
+    JSON.stringify({ heard: heard.length, capped: capped.length, extra: crowd.extraNearby("L", now), last: capEvents.at(-1) }));
+
+  // Moving closer to a previously capped speaker (s14) promotes it into the nearest 10 and displaces farthest incumbent (s10)
+  crowd.setPosition("s14", 0.5, 0, 0, now + 10);
+  const promoted = c.withinCap("L", "s14", now + 10);
+  const displacedOut = c.withinCap("L", "s10", now + 10);
+  check("moving closer promotes capped speaker s14 into nearest 10 and displaces farthest incumbent s10",
+    promoted === true && displacedOut === false && crowd.extraNearby("L", now + 10) === 5,
+    JSON.stringify({ promoted, displacedOut, extra: crowd.extraNearby("L", now + 10) }));
+
+  // Capped speakers stopping / expiring clears extra back to 0
+  check("extraNearby expires to 0 after quiet window", crowd.extraNearby("L", now + 2000) === 0);
+
+  // 1. Quiet mics in uncrowded room pass through without taking slots; 10 silent mics near you + 1 speaker farther off → hear speaker, extra=0
+  {
+    const AUDIO_LVL = "urn:ietf:params:rtp-hdrext:ssrc-audio-level";
+    const roomS = new Sfu();
+    const rs: any = roomS;
+    const lis = roomS.createLeg("L", 1);
+    roomS.setPosition("L", 0, 0, 0, now);
+    const heardBy: string[] = [];
+    const fakeRtp = { header: {}, payload: Buffer.from([0xf8]) } as any;
+    const addSpk = (id: string, dist: number) => {
+      const leg = roomS.createLeg(id, 1);
+      roomS.setPosition(id, dist, 0, 0, now);
+      roomS.setConsent("L", id, true);
+      const route = lis.outbound.get(id)!;
+      (route.track as any).writeRtp = () => { heardBy.push(id); };
+      return leg;
+    };
+    const silentLegs = Array.from({ length: 10 }, (_, i) => addSpk(`q${i + 1}`, 1 + i * 0.2));
+    // Room of 2 (1 quiet -60 dBov mic): packets get through without claiming a slot
+    rs.fanout(silentLegs[0], fakeRtp, { [AUDIO_LVL]: { v: false, level: 60 } }, now);
+    check("room of 2 (1 quiet -60 dBov mic) → packets get through without taking a slot",
+      heardBy.includes("q1") && (rs.slots.get("L")?.size ?? 0) === 0,
+      JSON.stringify({ heardBy, slots: rs.slots.get("L")?.size ?? 0 }));
+
+    heardBy.length = 0;
+    const talker = addSpk("farTalker", 15);
+    for (const sl of silentLegs) rs.fanout(sl, fakeRtp, { [AUDIO_LVL]: { v: false, level: 127 } }, now);
+    rs.fanout(talker, fakeRtp, { [AUDIO_LVL]: { v: true, level: 20 } }, now);
+    check("10 silent mics near you + 1 person talking farther off → you hear the speaker and extra=0",
+      heardBy.includes("farTalker") && (rs.slots.get("L")?.size ?? 0) === 1 && roomS.extraNearby("L", now) === 0,
+      JSON.stringify({ heardByCount: heardBy.length, slots: rs.slots.get("L")?.size, extra: roomS.extraNearby("L", now) }));
+
+    // Packet WITHOUT RFC 6464 header counts as speech (fail-open) and claims a slot
+    rs.fanout(silentLegs[0], fakeRtp, undefined, now);
+    check("packet without RFC 6464 header counts as speech (fail-open)",
+      rs.slots.get("L")?.has("q1") === true, JSON.stringify([...(rs.slots.get("L")?.keys() ?? [])]));
+    roomS.closeAll();
+  }
+
+  // 2. Singer on a stage 30 m away (gain=1, effectiveRadius=60) + 10 people chatting beside you (gain=1, effectiveRadius=20) → hear singer
+  //    Also verify 200 ms re-rank cooldown avoids re-querying incumbents on every 20 ms RTP packet.
+  {
+    const stageRoom = new Sfu();
+    const sr: any = stageRoom;
+    stageRoom.createLeg("L", 1);
+    const chatters = Array.from({ length: 10 }, (_, i) => `c${i + 1}`);
+    for (const id of [...chatters, "singer"]) stageRoom.createLeg(id, 1);
+    const ranks: Record<string, { audible: boolean; gain: number; effectiveRadius: number; distSq: number }> = {
+      singer: { audible: true, gain: 1, effectiveRadius: 60, distSq: 30 * 30 },
+    };
+    chatters.forEach((id, i) => { ranks[id] = { audible: true, gain: 1, effectiveRadius: 20, distSq: (1 + i * 0.1) ** 2 }; });
+    let rankCalls = 0;
+    stageRoom.setSpeechGate(() => true, (_l, sp) => { rankCalls++; return ranks[sp] ?? null; });
+    for (const id of chatters) sr.withinCap("L", id, now);
+    const singerAdmitted = sr.withinCap("L", "singer", now);
+    const chatterReclaim = sr.withinCap("L", "c10", now);
+    check("singer on stage 30 m away (higher effectiveRadius) beats 10 chatters beside you",
+      singerAdmitted === true && chatterReclaim === false && stageRoom.extraNearby("L", now) === 1,
+      JSON.stringify({ singerAdmitted, chatterReclaim, extra: stageRoom.extraNearby("L", now) }));
+    const callsAfterReject = rankCalls;
+    for (let t = 20; t < 200; t += 20) sr.withinCap("L", "c10", now + t);
+    check("200 ms re-rank cooldown skips incumbent scans for recently-rejected speaker",
+      rankCalls === callsAfterReject && stageRoom.extraNearby("L", now + 180) === 1,
+      JSON.stringify({ callsAfterReject, rankCalls }));
+    stageRoom.closeAll();
+  }
+
+  crowd.closeAll();
+}
+
+room.closeAll(); r2.closeAll(); r3.closeAll();
 }
 
 // ── #130 item 6: STALE POSITIONS MUST NOT BE CAP-RANKED ────────────────────

@@ -272,7 +272,7 @@ export class World {
       if (e.kind === "case-conflict") throw new Error(caseConflictOperatorText(name, e.siblings)); }   // §7 / case-conflict: not served, nothing deleted
     this.log = this.openLog();
     this.openSeq = this.log.snapSeq + 1;
-    setSfuSpeechGate(this.name, (l, s) => this.speechGate.canHearVoice(l, s));
+    setSfuSpeechGate(this.name, (l, s) => this.speechGate.canHearVoice(l, s), (l, s, h) => this.speechGate.voiceRankOf(l, s, h));
     this.scripts = new WorldScripts(this.log);
     this.scripts.sync();
     console.log(`[world:${name}] loaded — ${Object.keys(this.state.entities).length} things, seq ${this.log.seq}, `
