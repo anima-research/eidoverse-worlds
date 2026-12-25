@@ -29,7 +29,7 @@ async function clearIncoming(from = true, limb = undefined, label = 'incoming re
 
 export function initConsentPanel() {
   for (const g of GATES) registerAction({ id: `consent:${g}`, title: `${GATE_WORDS[g].label}: on / off`, group: 'body', keywords: FIND[g], detail: GATE_WORDS[g].tip, run: () => flip(g) });
-  registerAction({ id: 'consent:clear-reaches', title: 'Clear incoming reaches', group: 'body', keywords: ['clear', 'reach', 'touch', 'hand off', 'personal space'], detail: 'end active reaches aimed at your body right now without changing your consent', run: () => { void clearIncoming(true); } });
+  registerAction({ id: 'consent:clear-reaches', title: 'Clear incoming reaches', group: 'body', keywords: ['clear', 'reach', 'touch', 'hand off', 'personal space'], detail: 'End active reaches toward your body without changing consent', run: () => { void clearIncoming(true); } });
   registerAction({ id: 'consent:distance-guard', title: `${DISTANCE_GUARD_WORDS.label}: on / off`, group: 'body', keywords: ['distance guard', 'personal space', 'hide', 'bubble', 'vr', 'hands'], detail: DISTANCE_GUARD_WORDS.tip, run: () => flipDistanceGuard() });
   makeSection('Body', (body) => {
     if (body.dataset.init) { paintIncoming(body.querySelector('[data-incoming]')); void readTries(body.querySelector('[data-tries]')); return; }
@@ -99,7 +99,7 @@ export function initConsentPanel() {
         for (const p of people) {
           const row = document.createElement('div'); row.className = 'row wide'; row.dataset.list = list; row.dataset.id = p.id;
           const who = document.createElement('span'); who.className = 'nm'; who.textContent = p.visit ? `${p.name} (this visit)` : p.name; who.title = p.visit ? `${p.id}: a guest, kept until they leave` : p.id;
-          const rm = document.createElement('button'); rm.type = 'button'; rm.textContent = 'remove'; rm.title = `take ${p.name} off this list: the switches answer them again`;
+          const rm = document.createElement('button'); rm.type = 'button'; rm.textContent = 'remove'; rm.title = `Remove ${p.name} from this list so your consent switches apply again`;
           rm.onclick = () => { if (setListed(p.id, null)) flashHint(`${p.name}: the switches answer them again`); };
           const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(rm);
           row.append(who, ctl); lists.append(row);
@@ -124,10 +124,10 @@ function paintIncoming(box) {
   box.textContent = '';
   if (!rows.length) return;
   const head = document.createElement('div'); head.className = 'row wide';
-  const hnm = document.createElement('span'); hnm.className = 'nm'; hnm.textContent = 'Incoming reaches (clears now — to keep them off, block them)'; hnm.title = 'clear ends a reach right now without changing your consent; to keep someone off, block them';
+  const hnm = document.createElement('span'); hnm.className = 'nm'; hnm.textContent = 'Incoming reaches'; hnm.title = 'Clear ends a reach now without changing consent; block someone to keep them off.';
   head.append(hnm);
   if (rows.length > 1) {
-    const all = document.createElement('button'); all.type = 'button'; all.textContent = 'clear all'; all.title = 'clear every incoming reach right now — to keep someone off, block them';
+    const all = document.createElement('button'); all.type = 'button'; all.textContent = 'clear all'; all.title = 'Clear all incoming reaches now (block someone to keep them off)';
     all.onclick = () => { void clearIncoming(true).then(() => paintIncoming(box)); };
     const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.appendChild(all);
     head.append(ctl);

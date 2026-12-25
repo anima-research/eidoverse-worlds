@@ -12,6 +12,7 @@ const micLive = () => {
   try { return window.relayDiag?.().micPublished ?? micOn(); } catch { return micOn(); }
 };
 import { bus, warnRarely } from '../base.js';
+import { keyLabel } from '../../../shared/input.js';
 import { ttsSection } from './tts-row.js';
 import { micOn, toggleMic, roomHears, micDeviceLevel, muteReason } from './mic-state.js';
 
@@ -46,19 +47,18 @@ const LVL_DARK = '#6b5f42';
 const BAR_NOTE = 'The bar turns gold while your voice is going out to the room.';
 // the hints sit in title="…" attributes built as HTML: no straight double quotes in them
 const floorHint = () => !gateUnavailable()
-  ? 'Voice activation threshold: sound above the white marker opens your mic and keeps it open briefly after you ' +
-    'stop speaking. Quieter sound is not sent as voice, though speech-to-text still hears it when it is on. Raise ' +
-    'the marker if typing opens your mic. ' + BAR_NOTE
+  ? 'Voice activation threshold: sound above the white marker opens your mic (raise it to ignore typing). ' +
+    'Quieter sound is not sent as voice, though speech-to-text still hears it when it is on. ' + BAR_NOTE
   : ungatedConsent()
     ? 'Voice gate unavailable on this device. Ungated transmission is on, so the white marker is not used. Your raw ' +
       'mic audio, room noise included, is sent whenever the mic is on. With push-to-talk, it is sent only while you ' +
       'hold the key. ' + (micLive() ? '' : 'Your mic is off: turn it back on to transmit. ') + BAR_NOTE
     : 'Voice gate unavailable on this device, so the white marker is not used. Your mic will not transmit until you ' +
       'tick ‘Transmit ungated’ below' + (micLive() ? '.' : ' and turn your mic back on.');
-const PTT_KEY = 'Transmit only while holding V (or X on the left VR controller). This turns off voice activation, so ' +
-  'the sensitivity marker below is not used. ';
+const pttKey = () => `Transmit only while holding ${keyLabel('voice:mic')} (or X on the left VR controller); ` +
+  'disables the sensitivity marker below. ';
 // the tail is mic-gate.js LOOKAHEAD (80 ms) and a 5 ms cut; with no graph yet (null) the device's lookahead isn't known
-const pttHint = () => PTT_KEY + (gateUnavailable() || gateLookahead() === false
+const pttHint = () => pttKey() + (gateUnavailable() || gateLookahead() === false
   ? 'When you let go, your mic and the gold bar turn off at once.'
   : gateLookahead() === null ? 'When you let go, your mic and the gold bar turn off. If this device supports it, ' +
     'they first wait a short ~80 ms tail, so your last word is not cut short.'
