@@ -1,5 +1,6 @@
 import { bodyOf } from "../shared/components.js";
 import { CLASSES } from "../shared/protocol/consent.js";
+import { makePosedBy, mayNotPose } from "../shared/posed-by.js";
 import { helloOf, refusalWords } from "../shared/protocol/hello.js";
 import { mayLeave, socketsUnder, vacatedFromMine, vacatedAt, seatExitPos } from "../shared/socket-body.js";
 import { createSourceStates, applyStateFrame, forgetAllSourceStates } from "../shared/video.js";
@@ -772,6 +773,7 @@ export class WorldAgent {
               const next = msg.merge ? mergePose(this.heldPoseAuthored ? this.heldPose : null, msg.pose)
                 : (Object.keys(msg.pose).length ? msg.pose : null);
               this.heldPose = next; this.heldPoseAuthored = next != null;
+              this.posedBy.note(this.poserOf(msg), msg.pose, next);
               posed = next ? "posed you" : "released your pose";
             }
             if (msg.anim) {
@@ -781,6 +783,7 @@ export class WorldAgent {
                 this.heldPose = null; this.heldPoseAuthored = false;
               }
               this.ws?.send(JSON.stringify({ type: "anim", ...anim }));
+              this.animBy = this.poserOf(msg);
             }
             if (posed || msg.anim) this.bodyNotice(msg.by, `${posed ?? "posed you"}${msg.anim ? `${posed ? "," : ""} with an animation` : ""}`);
             break;
@@ -2454,7 +2457,7 @@ export class WorldAgent {
     return new Promise((resolve) => {
       const t = setTimeout(() => { this.pendingRequests.delete(id); resolve({ ok: false, refused: { code: "timeout", reason: "the authority did not answer within 8 s", fix: "it may still land: look before trying again", mayHaveLanded: true } }); }, this.requestTimeoutMs);
       this.pendingRequests.set(id, (m) => { clearTimeout(t);
-        if (verb === "consent" && m.reply?.ok) this.noteConsent(args);
+        if (verb === "consent" && m.reply?.ok) { this.noteConsent(args); this.letGoOfPoses(m.reply); }
         resolve(m.reply ?? { ok: false, refused: { code: "no-reply", reason: "the authority's answer had no reply" } }); });
       this.ws!.send(JSON.stringify({ type: "request", id, verb, args }));
     });
@@ -2469,6 +2472,25 @@ export class WorldAgent {
     for (const [who, list] of want.people) {
       const now = Array.isArray(t.block) && t.block.includes(who) ? "block" : Array.isArray(t.allow) && t.allow.includes(who) ? "allow" : null;
       if (now !== list) await this.request("consent", { [list ?? "unlist"]: who }).catch(() => null); }
+  }
+  /** whose doing a puppet message is: null for my own (a guest isn't told its own identity, so by name) */
+  private poserOf(m: { by: string; byActor?: string }): string | null { return (this.actorId ? m.byActor === this.actorId : m.by === this.name) ? null : m.byActor ?? m.by; }
+  private posedBy = makePosedBy();
+  private animBy: string | null = null;
+  /** Let go of the pose and the animation anyone my consent doesn't let pose me (any more) put on this body, as a browser's body does. */
+  private letGoOfPoses(reply: any) {
+    if (!reply.table) return;
+    const denied = mayNotPose(reply, this.replica?.st?.entities?.["@world"]?.c?.["body-default"]);
+    const said = (who: string) => this.bodyNotice(this.nameOfActor(who) ?? who, "isn't posing you any more: your consent says no, so your body let go of what they set");
+    if (this.heldPoseAuthored) {
+      const r = this.posedBy.letGo(this.heldPose, denied);
+      if (r.from.length) { this.setPose(r.pose, this.heldPoseSticky === this.heldPose); r.from.forEach(said); }
+    }
+    if (this.animBy && denied(this.animBy)) {
+      this.animEnded("stopped", (a) => a.kind === "track");
+      this.ws?.send(JSON.stringify({ type: "anim", stop: true }));
+      this.animBy = null;
+    }
   }
   private noteConsent(args: Record<string, unknown>) {
     for (const g of ["move", "touch"] as const) if (typeof args[g] === "boolean") this.consentWant[g] = args[g] as boolean;
@@ -2675,7 +2697,7 @@ export class WorldAgent {
    *  Over your held pose and other animations; `replace` ends them first. */
   animate(data: { dur: number; loop?: boolean; replace?: boolean; tracks: Record<string, { t: number; q: number[] }[]> }) {
     if (!this.joined || this.ws?.readyState !== 1) throw this.notJoined();
-    if (data.replace) this.setPose(null);
+    if (data.replace) { this.setPose(null); this.animBy = null; }
     this.ws.send(JSON.stringify({ type: "anim", dur: data.dur, loop: !!data.loop, tracks: data.tracks,
       replace: data.replace === true }));
   }

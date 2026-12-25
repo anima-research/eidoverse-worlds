@@ -105,7 +105,7 @@ function stand({ constant = false, pivot = false } = {}) {
   for (const m of ['setLimp', '_park', '_resolveBones', '_humanoidBones', 'setPose',
                    'clearPose', '_applyOverride', '_reachOwned', '_composeBegin', '_composeEnd',
                    '_applyPoseSlot', '_applyAnimSlot', '_handBack', '_rawBegin', '_rawEnd', '_rawRelease', 'playAnimation', '_sampleTrack',
-                   'setEyes', '_releaseHair', '_combHair', 'bakeHipsIntoRoot', '_hipsRest']) {
+                   'setEyes', '_releaseHair', '_combHair', 'bakeHipsIntoRoot', '_hipsRest', 'setPuppetScale']) {
     self[m] = (Avatar.prototype as any)[m];
   }
   // the slice of update() that matters here, in its real order
