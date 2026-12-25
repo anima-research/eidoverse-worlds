@@ -19,7 +19,8 @@ export const MOVER = Object.freeze({
   body: Object.freeze({
     radius: 0.2,
     height: 1.7,
-    step: 0.8,
+    step: 0.4,       // what every walker steps up onto without climbing: stairs, kerbs, doorsteps, and not a chair (0.45)
+    clear: 0.8,      // what is lower than this never stops a body for the authority, nor a surface with no sides anybody: the walker's own colliders judge it
   }),
   track: Object.freeze({
     speed: 6,
@@ -116,15 +117,15 @@ export function velAfter(v, moved, dt) {
   return [did[0] * k, did[1] * k];
 }
 
-/** The body as an axis-aligned box over its feet at p: from `step` up (a ledge below that is walked onto, not hit) to
+/** The body as an axis-aligned box over its feet at p: from `clear` up to
  *  its height, `radius` either side. The authority tests this box against the world's solids.
  *  `level` (a water surface's y) is given while the WATER's rule holds for the step (floorStep's `swim`): a swimmer hauls
- *  out onto anything up to `climb` above the surface, so its box is the box of a body standing `step` below that line —
- *  what it can haul onto is exactly what a walker there steps onto, and a quay higher than `climb` is a wall. */
+ *  out onto anything up to `climb` above the surface, so its box is the box of a body standing `clear` below that line:
+ *  a quay higher than `climb` is a wall. */
 export function bodyBox(p, scale = 1, level = null) {
   const s = clampScale(scale), r = MOVER.body.radius * s;
-  const feet = level != null && Number.isFinite(level) ? level + (MOVER.swim.climb - MOVER.body.step) * s : p[1];
-  return { min: [p[0] - r, feet + MOVER.body.step * s, p[2] - r], max: [p[0] + r, feet + MOVER.body.height * s, p[2] + r] };
+  const feet = level != null && Number.isFinite(level) ? level + (MOVER.swim.climb - MOVER.body.clear) * s : p[1];
+  return { min: [p[0] - r, feet + MOVER.body.clear * s, p[2] - r], max: [p[0] + r, feet + MOVER.body.height * s, p[2] + r] };
 }
 /** The body's capsule for a client's collider pass: radius and height for its size. */
 export function capsule(scale = 1) {
@@ -250,11 +251,15 @@ export function stepWalk({ pos, dir, dt, run = false, creep = false, scale = 1, 
   const nx = pos[0] + (dir[0] / len) * d, nz = pos[2] + (dir[1] / len) * d;
   let ny = pos[1], stance = st0, boxLevel = st0?.swimming ? level0 : null;
   if (env.floorAt) {
-    const f = env.floorAt(nx, nz, pos[1]);
-    if (Number.isFinite(f)) {
-      const r = floorStep({ y: pos[1], ground0: g0, level0, f, level1: env.waterAt ? env.waterAt(nx, nz) : undefined, height: H, scale });
-      if (r.blocked) return { pos: here, moved: 0, blocked: r.blocked, stance: st0 };
-      ny = r.y; if (r.stance) stance = r.stance; boxLevel = r.swim ? r.level : null;
+    // the floor every 0.1 m along the stride: a long stride up a slope is no ledge
+    const n = st0?.depth > 0 ? 1 : Math.max(1, Math.ceil(d / 0.1 - 1e-9)); let g = g0, lv = level0;
+    for (let i = 1; i <= n; i++) {
+      const x = i === n ? nx : pos[0] + (nx - pos[0]) * i / n, z = i === n ? nz : pos[2] + (nz - pos[2]) * i / n;
+      const f = env.floorAt(x, z, ny); if (!Number.isFinite(f)) continue;
+      const lv1 = env.waterAt ? env.waterAt(x, z) : undefined;
+      const r = floorStep({ y: ny, ground0: g, level0: lv, f, level1: lv1, height: H, scale });
+      if (r.blocked) return { pos: here, moved: 0, blocked: { ...r.blocked, at: [x, z] }, stance: st0 };
+      ny = r.y; g = f; lv = lv1; if (r.stance) stance = r.stance; boxLevel = r.swim ? r.level : null;
     }
   }
   const to = [nx, ny, nz];

@@ -819,8 +819,8 @@ copy that was updated and is published again keeps its parts' keys.
   every runtime) and `drive` join the same table without renaming anything. Every runtime steps a body with it: a person's client
   strides with it, an agent's tick strides with it, and the authority asks it
   where a body may go. Its numbers (a walk 1.55 m/s, a run 4 m/s; a body
-  0.2 m in radius and 1.7 m tall; a 0.8 m step it walks onto without a
-  mantle; a track of 6 m/s and 4 m at most in one step; arrival within
+  0.2 m in radius and 1.7 m tall; a 0.4 m step it walks onto, and a
+  ledge up to its height it climbs; a track of 6 m/s and 4 m at most in one step; arrival within
   0.01 m, up to 0.4) live there and nowhere else: a client or an agent
   carrying its own law is non-conforming, because two walkers that drift by
   a centimetre are two bodies. The body's size is not law: those numbers are
@@ -831,7 +831,7 @@ copy that was updated and is published again keeps its parts' keys.
   with exactly them (`floorStep`'s `height` and `scale`, `bodyBox`'s
   `scale`), as its own walker does: where water reaches on it, its step, its
   haul-out and its box. A body declaring its own size is conforming. The authority's refusal of a step — too fast,
-  into a solid, up a ledge over a step — is the mover's own answer about the
+  into a solid, up a ledge higher than it climbs — is the mover's own answer about the
   same input, and a step the mover takes is one the authority accepts at
   the same millimetre. The floor law is one function, `floorStep`
   (shared/mover.js): `stepWalk` calls it, and so does the authority on each
@@ -839,8 +839,8 @@ copy that was updated and is published again keeps its parts' keys.
   does: `@world`'s `terrain` through shared/terrain-math.js (features and
   heightmaps through shared/terrain-shape.js; built once per terrain value)
   and its water level (`@world`'s `water`, §4). So a body is supported by the terrain under it or a
-  top within a step, a swimmer is tested as a swimmer (its box a step below
-  the haul-out line), and a ground ledge over a step is refused as solid
+  top within a step, a swimmer is tested as a swimmer (its box 0.8 m below
+  the haul-out line), and a ground ledge higher than the body is refused as solid
   (`blocker: "ground"`). `place {at}`, `create {at: [x, z]}` and the spawn
   alias seat a model's bottom on the support at that one point (x, z): a
   top there, else the ground (not the whole footprint; docs/guide/BUILDING.md). A

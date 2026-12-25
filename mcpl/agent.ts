@@ -33,10 +33,10 @@ import * as THREE_W from "three/webgpu";
 import * as TSL from "three/tsl";
 import { NoiseGate, ACTIVITY_RADIUS_M } from "./denoise.ts";
 import { HeadlessBody, setHeightField, setWaterField, standOn, collidersReady, navProbe, collidersGeneration, inWorld, withoutColliders, freeSpotFor } from "./physics.ts";
-import { makeNavGrid, NAV_SUBSTEP, NAV_NUDGE, NAV_STEP, type NavProbe, type NavTarget } from "../shared/nav-grid.js";
+import { makeNavGrid, NAV_SUBSTEP, NAV_NUDGE, NAV_FLOOR, type NavProbe, type NavTarget } from "../shared/nav-grid.js";
 import { names } from "../shared/places.js";
 import { colliderOf } from "../shared/components.js";
-import { MOVER, TRACK, walkToward, toleranceOf, waterStance, walkSpeed, volumeFactor, groundVel, airVel, velAfter, isCarried } from "../shared/mover.js";
+import { MOVER, TRACK, walkToward, toleranceOf, waterStance, walkSpeed, volumeFactor, canMantle, groundVel, airVel, velAfter, isCarried } from "../shared/mover.js";
 import { groundStep } from "../shared/ground-step.js";
 import { FOLD_RELEASED, inspectBody } from "../shared/flight-body.js";
 import { foldedIn, wingFoldPresence } from "../shared/wing-presence.js";
@@ -88,6 +88,10 @@ const COLLIDE_SUBSTEP = NAV_SUBSTEP;
 const STALL_PROGRESS = 0.2, STALL_TICKS = 15;
 
 type Vec2 = { x: number; z: number };
+/** A leg of a walk. `climb`: a ledge, climbed onto from where the leg before ends. */
+type Leg = Vec2 & { y?: number; climb?: boolean };
+/** Seconds a body takes over a ledge, a person's too (client/lib/player/controller.js). */
+const CLIMB_S = 0.55;
 const WALK_READY_MS = 15_000;
 const BODY_CAP = colliderFor(1);
 const GEOMETRY_LOADING = "things placed nearby are still loading their shape, so a walk now could pass through them — try again in a moment";
@@ -162,8 +166,8 @@ export class WorldAgent {
   joined = false;
   pos = { x: 0, y: 0, z: 0 };
   yaw = 0; speed = 0; clip = "idle";
-  private target: (Vec2 & { run: boolean; tolerance?: number; y?: number }) | null = null;
-  private legs: (Vec2 & { y?: number })[] = [];
+  private target: (Leg & { run: boolean; tolerance?: number; up?: { from: number[]; t: number } }) | null = null;
+  private legs: Leg[] = [];
   private walkTolerance: number = MOVER.arrive.tolerance;
   private walkHeightAt: ((x: number, z: number) => number) | null = null;
   /** Why the last walk planned was refused (its arguments, or no route), or null when accepted. A plan can wait for
@@ -1426,8 +1430,8 @@ export class WorldAgent {
     let moveX = 0, moveZ = 0, snap = false, distBefore = 0;
     const feetFree = !this.held() && this.clip !== "ragdoll";
     const at0 = [this.pos.x, this.pos.y, this.pos.z], v0 = [this.vel[0], this.vel[2]];
-    // (a walk's legs keep it down a step, where nothing holds it for a moment)
-    const falling = (this.target ? this.supportNow() : this.support()) === "none", top = walkSpeed({ run: true }) * volumeFactor(this.speedAt(at0));
+    // (a walk's legs keep it down any drop a route takes, though nothing holds it for a moment)
+    const falling = this.support() === "none" && !(this.target && this.feetGap(false) <= NAV_FLOOR), top = walkSpeed({ run: true }) * volumeFactor(this.speedAt(at0));
     { const T = this.target, dx = T ? T.x - at0[0] : 0, dz = T ? T.z - at0[2] : 0, d = Math.hypot(dx, dz), sp = d > 0 ? Math.min(walkSpeed({ run: T!.run }), d / dt) / d : 0;
       this.wish = [dx * sp, 0, dz * sp]; }
     if (feetFree && (falling || isCarried(v0, top))) {
@@ -1436,7 +1440,8 @@ export class WorldAgent {
       moveX = v[0] * dt; moveZ = v[1] * dt;
       const B: any = this.worldBox();
       if (B?.min && B?.max) { moveX = Math.min(Math.max(at0[0] + moveX, B.min[0]), B.max[0]) - at0[0]; moveZ = Math.min(Math.max(at0[2] + moveZ, B.min[2]), B.max[2]) - at0[2]; }
-    } else if (!this.draggedBy && this.target) {
+    } else if (this.target?.climb && !this.draggedBy) this.climbStep(dt);
+    else if (!this.draggedBy && this.target) {
       const T = this.target, g = this.walkGate;
       let room = Infinity;
       if (this.feetSettling || g?.mode === "sync") room = 0;
@@ -1455,13 +1460,12 @@ export class WorldAgent {
         ...(wet ? { height: this.stature() } : {}) },
         wet ? { floorAt, waterAt: (x: number, z: number) => this.levelAt(x, z), speedAt: this.speedAt } : { floorAt, speedAt: this.speedAt });
       if (r.arrived) {
-        const next = this.legs.shift();
-        if (next) {
-          this.target = { x: next.x, z: next.z, run: T.run, tolerance: this.legs.length ? this.legTolerance : this.walkTolerance, ...(next.y != null ? { y: next.y } : {}) };
-        } else {
-          this.target = null; this.walkHeightAt = null; this.walkGate = null; this.speed = 0; this.clip = "idle";
-          this.walkDone?.(true); this.walkDone = null;
-        }
+        this.legDone(T.run);
+      } else if (r.blocked?.by === "ledge" && r.blocked.at && canMantle(r.blocked.top - this.pos.y)) {
+        // a ledge no route planned for (open ground): climbed onto where it stands
+        this.legs.unshift({ x: T.x, z: T.z, ...(T.y != null ? { y: T.y } : {}) });
+        this.target = { x: r.blocked.at[0], z: r.blocked.at[1], y: r.blocked.top, climb: true, run: T.run, tolerance: 0 };
+        if (g) g.permit = null;
       } else if (r.blocked) {
         this.walkStopReason = r.blocked.by === "ledge" ? `a ledge ${Number.isFinite(r.blocked.top) ? `${(r.blocked.top - this.pos.y).toFixed(2)} m` : ""} too high to step onto at (${this.pos.x.toFixed(2)}, ${this.pos.z.toFixed(2)})` : `blocked by ${r.blocked.by}`;
         this.target = null; this.legs.length = 0; this.walkHeightAt = null; this.walkGate = null; this.speed = 0;
@@ -1798,14 +1802,14 @@ export class WorldAgent {
 
   private walkProbeGround(support: WalkSupport): (x: number, z: number) => number {
     if (support.kind !== "floor") return (x, z) => this.heightAt(x, z);
-    const drop = support.height - 2 * NAV_STEP;
+    const drop = support.height - 2 * NAV_FLOOR;
     const e = this.entities.get(support.entity)!, plan = this.ground.planFor(e.id, recordComponents(e).structure), lv: any = plan.levels[support.level];
     const fx = this.eff(e.id, this.serverNow());
     if (!fx.ok) return () => drop;
     const sc = fx.scale > 0 ? fx.scale : 1, place = { pos: fx.pos, yaw: fx.yaw, scale: sc };
     return (x, z) => {
       const [lx, , lz] = localizePoint(place, x, 0, z);
-      return floorAtLocal(plan, lv, lx, lz) && this.heightAt(x, z) - support.height <= NAV_STEP ? support.height : drop;
+      return floorAtLocal(plan, lv, lx, lz) && this.heightAt(x, z) - support.height <= NAV_FLOOR ? support.height : drop;
     };
   }
 
@@ -1917,7 +1921,7 @@ export class WorldAgent {
    *  below, unless the floor's height is known exactly, as a named room's is). `near.inside`: only spots in a region.
    *  `receipt`: this request's own refusal (the plan may wait for geometry). */
   walkTo(x: number, z: number, run = false, timeoutMs = 90_000, tolerance: number = MOVER.arrive.tolerance, y?: number,
-    near: Pick<NavTarget, "reach" | "above" | "below" | "inside"> & { bodyAt?: { x: number; z: number } } = {}, receipt?: { refusal: string | null }): Promise<boolean> {
+    near: Pick<NavTarget, "reach" | "above" | "below" | "inside" | "climb"> & { bodyAt?: { x: number; z: number } } = {}, receipt?: { refusal: string | null }): Promise<boolean> {
     if (![x, z].every(Number.isFinite) || toleranceOf(tolerance) === null || (y != null && !Number.isFinite(y))) {
       this.walkRefusal = WALK_ARGS_REASON;
       if (receipt) receipt.refusal = WALK_ARGS_REASON;
@@ -1983,7 +1987,7 @@ export class WorldAgent {
 
   private landWaits: Array<(why?: string) => void> = [];
   private held() {
-    return !!this.flight || !!this.myOccupancy || !!this.draggedBy || this.pins.size > 0 || !!this.simTicker || this.feetSettling;
+    return !!this.flight || !!this.myOccupancy || !!this.draggedBy || this.pins.size > 0 || !!this.simTicker || this.feetSettling || !!this.target?.up;
   }
   support(): BodySupport {
     if (this.draggedBy || this.myOccupancy || this.pins.size > 0) return "held";
@@ -1992,6 +1996,7 @@ export class WorldAgent {
       if (isDown(this.flight.phase)) return this.feetOffGround() ? "none" : "ground";
       return this.airborne() && this.flight.launchClear !== false ? "air" : "ground";
     }
+    if (this.target?.up) return "ground";   // on its way up a ledge, by its hands
     if (this.feetSettling) return "held";   // after flight: wings hold a body whose ground is still loading (#488)
     if (this.float.on) {
       const wl = this.levelHere();
@@ -2021,7 +2026,7 @@ export class WorldAgent {
   private walkTicket = 0;
 
   private walkNow(x: number, z: number, run: boolean, timeoutMs: number, tolerance: number, y: number | undefined,
-    near: Pick<NavTarget, "reach" | "above" | "below" | "inside"> & { bodyAt?: { x: number; z: number } }, replanned = false): Promise<boolean> {
+    near: Pick<NavTarget, "reach" | "above" | "below" | "inside" | "climb"> & { bodyAt?: { x: number; z: number } }, replanned = false): Promise<boolean> {
     const slumped = this.isSlumped();
     const unseat = this.myOccupancy && this.mayVacate("menu") ? this.occupancyLanding(this.myOccupancy) : null;
     const fromX = unseat ? unseat.x : this.pos.x;
@@ -2073,7 +2078,7 @@ export class WorldAgent {
       const pts = [{ x: fromX, z: fromZ }, ...nav.points.map((p) => ({ x: p.x, z: p.z }))];
       const crosses = structures.length > 0 && pts.slice(1).some((p, k) => structures.some((st) => !st.clear(pts[k], p)));
       if (!crosses) {
-        legs = nav.points.map((p) => ({ x: p.x, z: p.z, y: p.y }));
+        legs = nav.points.map((p) => ({ ...p }));
         snapped = nav.snapped; routed = true;
       }
     }
@@ -2100,10 +2105,10 @@ export class WorldAgent {
     this.legTolerance = routed ? NAV_NUDGE : 0;
     this.walkTolerance = routed ? Math.max(tolerance, NAV_NUDGE) : tolerance;
     this.walkHeightAt = support.kind === "terrain" ? (wx, wz) => this.heightAt(wx, wz) : () => support.height;
-    const end = legs[legs.length - 1] as Vec2 & { y?: number };
+    const end = legs[legs.length - 1] as Leg;
     this.legs = snapped ? legs.slice() : legs.slice(0, -1).concat({ x, z, ...(routed && end?.y != null ? { y: end.y } : {}) });
     const first = this.legs.shift()!;
-    this.target = { x: first.x, z: first.z, run, tolerance: this.legs.length ? this.legTolerance : this.walkTolerance, ...(first.y != null ? { y: first.y } : {}) };
+    this.target = { ...first, run, tolerance: this.legs.length ? this.legTolerance : this.walkTolerance };
     const asks = this.joined && this.ws?.readyState === 1;
     const gate: WalkGate = { mode: asks ? "sync" : "open", permit: null, busy: false };
     this.walkGate = gate;
@@ -2227,6 +2232,30 @@ export class WorldAgent {
     if (was && s < 0.05) return;   // two ticks this close together measure nothing
     this.heldAt = { p, t };
     this.vel = was && s < 1 ? p.map((n, i) => Math.min(V_MAX, Math.max(-V_MAX, (n - was.p[i]) / s))) : [0, 0, 0];
+  }
+
+  /** The leg under way is walked: on to the next, or the walk is over. */
+  private legDone(run: boolean) {
+    const next = this.legs.shift();
+    if (next) { this.target = { ...next, run, tolerance: this.legs.length ? this.legTolerance : this.walkTolerance }; return; }
+    this.target = null; this.walkHeightAt = null; this.walkGate = null; this.speed = 0; this.clip = "idle";
+    this.walkDone?.(true); this.walkDone = null;
+  }
+  /** A tick of climbing onto a ledge, once the authority agrees to where it leads. */
+  private climbStep(dt: number) {
+    const T = this.target!, g = this.walkGate;
+    if (!T.up) {
+      if (g && g.mode !== "open") {
+        if (g.mode === "tracked" && !g.busy && !this.permitAtTarget(g)) this.extendPermit(g);
+        if (!this.permitAtTarget(g)) return;
+      }
+      T.up = { from: [this.pos.x, this.pos.y, this.pos.z], t: 0 }; this.rootStamp = null; this.speed = 0; this.clip = "climb";
+      this.yaw = Math.atan2(T.x - this.pos.x, T.z - this.pos.z);
+    }
+    const u = T.up, k = Math.min(1, (u.t += dt / CLIMB_S)), e = k * k * (3 - 2 * k);
+    this.pos.x = u.from[0] + (T.x - u.from[0]) * e; this.pos.y = u.from[1] + (T.y! - u.from[1]) * e; this.pos.z = u.from[2] + (T.z - u.from[2]) * e;
+    if (k < 1) return;
+    this.clip = T.run ? "run" : "walk"; this.legDone(T.run); this.returnBody({ resting: true, v: STILL });
   }
 
   private stepBody(mx: number, mz: number, dt: number, terrain: (x: number, z: number) => number): number {
@@ -2389,7 +2418,7 @@ export class WorldAgent {
   }
   private misjudged = new Map<string, { at: [number, number]; sig: string }>();
   private walkPlan: { x: number; z: number; run: boolean; timeoutMs: number; tolerance: number; y: number | undefined;
-    near: Pick<NavTarget, "reach" | "above" | "below" | "inside">; passable: Set<string>; replanned: boolean } | null = null;
+    near: Pick<NavTarget, "reach" | "above" | "below" | "inside" | "climb">; passable: Set<string>; replanned: boolean } | null = null;
   private passableColliders(run: boolean): { ids: Set<string>; colliders: string[] } {
     const ids = new Set<string>(), out: string[] = [];
     for (const id of this.misjudged.keys()) if (!this.replica?.st?.entities?.[id]) this.misjudged.delete(id);
@@ -2398,7 +2427,7 @@ export class WorldAgent {
   }
   private tickShove() {
     const st = this.replica?.st, canon = this.replica?.sim, g = this.walkGate;
-    if (this.shoveOff || !st || !canon?.sim || canon.foreign || !this.target || this.draggedBy || this.clip === "ragdoll" || this.flight || this.myOccupancy) return;
+    if (this.shoveOff || !st || !canon?.sim || canon.foreign || !this.target || this.target.climb || this.draggedBy || this.clip === "ragdoll" || this.flight || this.myOccupancy) return;
     if (!g || g.mode === "sync" || g.busy) return;
     const dx = this.target.x - this.pos.x, dz = this.target.z - this.pos.z, d = Math.hypot(dx, dz); if (d < 1e-6) return;
     const sp = this.target.run ? MOVER.walk.run : MOVER.walk.speed, cap = BODY_CAP;

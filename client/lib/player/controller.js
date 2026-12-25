@@ -664,7 +664,7 @@ export function updateMe(dt, me) {
           _besideProbe.set(x, y, z);
           const g = resolveColliders(_besideProbe, heightAt, cap.r, cap.tall, false);
           if (Math.hypot(_besideProbe.x - x, _besideProbe.z - z) >= 0.05) return null;
-          if (Number.isFinite(g)) { if (Math.abs(g - y) > 0.6) return null; y = g; }
+          if (Number.isFinite(g)) { if (Math.abs(g - y) > capsule(me.userScale).step) return null; y = g; }
         }
         return { x: q.x, y, z: q.z };
       };

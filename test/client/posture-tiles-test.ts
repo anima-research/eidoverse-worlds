@@ -164,12 +164,12 @@ reset();
 world.seat = { id: 'stool-1', x: 2, y: 0.45, z: -1, yaw: 1.2 };
 sitHere();
 check('sit tile beside a chair pan sits where you stand: no seat, not moved onto the pan', getPosture() === 'sit' && myState.seat === null && myState.pos.x === 0 && myState.pos.z === 0, JSON.stringify({ seat: myState.seat, pos: myState.pos }));
-setPosture('sit'); myState.seat = { id: 'stool-1', chair: true }; myState.pos.set(2, 0.45, -1);   // as X's chair sit leaves it (controller.js toggleSit)
+setPosture('sit'); myState.seat = { id: 'stool-1', chair: true }; myState.pos.set(2, 0.45, -1); world.floor = () => 0.45;   // as X's chair sit leaves it (controller.js toggleSit)
 check('a chair sit renders the sitchair clip', tick() === 'sitchair', myState.clip);
 sitHere();
 check("sit tile on the chair stays on it and says you're already sitting (no ground sit at chair height)", getPosture() === 'sit' && myState.seat?.id === 'stool-1' && /already sitting/.test(stub.hints.at(-1) ?? ''), stub.hints.at(-1));
 standUp();
-check('stand from a chair clears the seat', getPosture() === null && myState.seat === null);
+world.floor = null; check('stand from a chair clears the seat', getPosture() === null && myState.seat === null);
 check('...and the clip is idle again', tick() === 'idle');
 
 console.log('\na declared seat in reach (socket mount through the seat hook)');

@@ -1,7 +1,7 @@
 import { MOVER } from './mover.js';
 
 export const SNAP_SLOPE = 1;
-export const SNAP_MAX = 0.3;
+export const SNAP_MAX = MOVER.body.step;
 export const SNAP_SLACK = 0.02;
 
 /** The one feet law, the browser's and the headless client's: a frame of a walking body's height over its support.
