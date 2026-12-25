@@ -651,6 +651,19 @@ try {
     finally { on = false; await going; r._nodes._createNodeBuilder = make; scene.remove(m); p.post.setSsao(null); }`);
   check("TW8 what is compiled ahead of a thing's first frame is what the frame draws it with: none is built in the frame", /ao.*taa/.test(tw8.passes) && tw8.ahead === 1 && tw8.drawn === 0, JSON.stringify(tw8));
 
+  // TW9: a look at how the scene is drawn, begun while a model's shaders are being made: those pass through the same door as a draw, with nothing set, and were taken for
+  // one. Every wall's program was then made without TAA's outputs, under the name the frame uses (12-24)
+  const tw9 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, { scene, camera } = await import('/lib/core.js'), { warmTwin } = await import('/lib/render/shader-prewarm.js'), wait = () => new Promise((q) => requestAnimationFrame(q));
+    const box = () => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), p.mat()); m.frustumCulled = false; return m; }, wall = box(), model = new T.Group(); scene.add(wall);
+    const draw = async (n) => { for (let i = 0; i < n; i++) { p.post.postPass(r, scene, camera)?.(); await wait(); } }; await draw(4);
+    for (let i = 0; i < 12; i++) { const m = box(); m.material.colorNode = p.TSL.vec3(i / 12, 0, 0); model.add(m); }   // a program each, so they take a while
+    const O = r._objects, get = O.get; let mid = 0, looking = false; O.get = function (...a) { if (looking && model.children.includes(a[0])) mid++; return get.apply(this, a); };
+    const making = r.compileAsync(model, camera, scene), cache = r._nodes.nodeBuilderCache, light = new T.PointLight(0xffffff, 1), had = new Set(cache.values()); looking = true;
+    let on = true; const twin = warmTwin({ light }, () => true).finally(() => { on = false; }); await wait(); looking = false;   // the first frame of the look draws nothing: only the model's shaders pass
+    const going = (async () => { while (on) await draw(1); })(); try { await twin; await making; } finally { on = false; await going; O.get = get; scene.remove(wall); }
+    return { mid, outs: [...new Set([...cache.values()].filter((b) => !had.has(b)).map((b) => b.fragmentShader.split(' out ').length - 1))], want: p.post.postDebug()._pipe.scenePass.renderTarget.textures.length, passes: p.post.postDebug().passes };`);
+  check("TW9 …and so when a model's shaders are being made as the look begins", tw9.passes === "taa" && tw9.mid > 0 && tw9.want === 3 && tw9.outs.join() === "3", JSON.stringify(tw9));
+
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }

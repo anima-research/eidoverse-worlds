@@ -26,7 +26,7 @@ function drawnInto() {
 const look = () => new Promise((done) => {
   const tally = new Map(), t0 = performance.now(); let frame = 0;
   const off = layer(renderer._objects, 'get', (next, a) => {
-    if (a[2] === scene && (a[3] === camera || a[3]?.userData?.renderLane === 'mirror') && !a[7] && !scene.overrideMaterial && !renderer._compilationPromises) {
+    if (a[2] === scene && (a[3] === camera || a[3]?.userData?.renderLane === 'mirror') && !a[7] && !scene.overrideMaterial && renderer._currentRenderContext === a[5]) {   // being drawn: what is compiled passes here too, with nothing set
       const k = `${a[5].id} ${renderer.contextNode?.id}`; if (!tally.has(k)) tally.set(k, { context: a[5], main: a[3] === camera, target: renderer.getRenderTarget(), mrt: renderer.getMRT(), shading: renderer.contextNode }); }
     return next(...a); });
   const next = () => { if (++frame < 3 && performance.now() - t0 < 1000) { requestAnimationFrame(next); return; } off(); const ways = [...tally.values()].sort((x, y) => y.main - x.main); done(ways[0]?.main ? ways : [null, ...ways]); };
