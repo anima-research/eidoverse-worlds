@@ -3,6 +3,7 @@ import { bus } from '../base.js';
 import { toggleRow, colorRow, sliderRow, sectionCard } from '../edit/rows.js';
 import { createResetGroup } from './settings-reset.js';
 import { alwaysNames, setAlwaysNames } from '../avatar/name-reveal.js';
+import { keyLabel } from '../../../shared/input.js';
 
 const LS = 'ew-style-tokens';
 const FIELDS = [
@@ -194,7 +195,7 @@ export function initStylePanel() {
 
     const names = toggleRow('Always show names', () => alwaysNames(), (on) => setAlwaysNames(!!on));
     names.id = 'style-always-names';
-    names.title = 'Keep nearby nameplates visible at all times (same as holding N).';
+    names.title = `Keep nearby nameplates visible at all times (same as holding ${keyLabel('key:names')}).`;
     const namesCb = names.querySelector('input');
     reset.bind(names, {
       get: () => !!alwaysNames(),

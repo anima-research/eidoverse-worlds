@@ -39,7 +39,7 @@ const me = {
   headWorldPosition: () => null, restBonePositions: () => new Map(),
 };
 
-const REAL = new Set(['edit/selection.js', 'base.js', 'player/input.js', 'player/controller.js', 'player/eye-ease.js', 'player/local-body.js', 'edit/build.js', 'ui/use-prompt.js', 'ui/markup.js', 'ui/windows.js', 'edit/multi-move.js', 'edit/dropdown.js']);
+const REAL = new Set(['edit/selection.js', 'base.js', 'player/device-label.js', 'player/input.js', 'player/controller.js', 'player/eye-ease.js', 'player/local-body.js', 'edit/build.js', 'ui/use-prompt.js', 'ui/markup.js', 'ui/windows.js', 'edit/multi-move.js', 'edit/dropdown.js']);
 const overrides: Record<string, Record<string, unknown>> = {
   'core.js': { THREE, scene, camera, canvas, renderer: null },
   'ui/ui.js': {
@@ -436,7 +436,16 @@ neutralPad(); seatMove = 'none'; avatarMounts.delete('me');
   assert.equal(swimHintText(), 'swimming — left stick where you look (look down to dive), A / × rise, left stick click faster', 'pad: its own buttons, and no dive it does not have');
   input.noteInput('touch');
   assert.equal(swimHintText(), 'swimming — stick where you look (look down to dive), ⤒ rise, ⤓ sink', 'touch: the stick and the ⤒ ⤓ buttons');
-  input.noteInput('keyboard'); seatMove = 'none'; ambient = null;
+  assert.equal(input.deviceLabel('voice:mic', 'the mic button'), 'the mic button', 'touch: unbound action returns click/tap affordance, not a desktop key');
+  assert.equal(input.cancelPrompt(), 'Stand', 'touch: cancelPrompt returns Stand affordance, not X');
+  input.setXrSession(true);
+  assert.equal(input.deviceLabel('voice:mic', 'the mic button'), 'left X', 'vr: bound XR action returns XR controller button');
+  assert.equal(input.deviceLabel('panel:edit', 'the build button'), 'the build button', 'vr: unbound action returns affordance fallback');
+  assert.equal(swimHintText(), 'swimming — left stick where you look (look down to dive), right A rise', 'vr: left stick and right A');
+  input.setXrSession(false);
+  input.noteInput('keyboard');
+  assert.equal(input.deviceLabel('edit:undo', { mac: true }), '⌘Z', 'keyboard: respects mac option');
+  seatMove = 'none'; ambient = null;
 }
 
 // ---- F1 hide entire HUD (incl. Build mode) & bare Escape restores it on top of its other functions ----

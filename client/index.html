@@ -3042,8 +3042,8 @@ html.lite .frame.panel { max-width: 100%; }
     setTimeout(() => {
       if (globalThis.__ewEngineUp) return;
       fail(xrBoot
-        ? 'still no XR-compatible context after 20 s — chrome://restart with SteamVR already running, or drop xr=1 from the URL. F12 → Console shows what init is waiting on.'
-        : 'still waking after 20s — open the console. Fresh checkout? run: cd client && bun install. The client needs WebGPU or WebGL 2 (current Chrome or Firefox).');
+        ? 'still no XR-compatible context after 20 s — chrome://restart with SteamVR already running, or drop xr=1 from the URL. Open the browser console to see what init is waiting on.'
+        : 'still waking after 20 s — try reloading, or open the browser console for details. The client needs WebGPU or WebGL 2 (current Chrome or Firefox).');
     }, 20000);
   })();
 </script>
