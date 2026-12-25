@@ -1,7 +1,7 @@
 import { bus, report, CONFIG } from '../base.js';
-import { currentTerrainArgs, terrainEditBase, noteTerrainSent } from '../world.js';
+import { currentTerrainArgs } from '../world.js';
 import { defsRegistry } from '../defs.js';
-import { send as sendRequest } from './writes.js';
+import { send as sendRequest, plannedView } from './writes.js';
 import { flashHint } from '../ui/ui.js';
 import { selectRow, btn, btnRow } from './rows.js';
 import { paletteDefaults, terrainArgs, grassArgs, groundChoice } from '../../../shared/ground-defs.js';
@@ -47,8 +47,8 @@ export function paintGround(body) {
 
     const fresh = () => terrainArgs(pal, { seed: st.seed, shape: st.shape, tint: st.tint });
     const growTerrain = (patch = {}) => {
-      const cur = terrainEditBase();
-      ground('terrain', noteTerrainSent(cur ? { ...cur, ...patch } : { ...fresh(), ...patch }));
+      const cur = plannedView().terrain;
+      ground('terrain', { ...(cur ?? fresh()), ...patch });
     };
     const growGrass = (dial = null) => {
       const full = grassArgs(pal, st);
@@ -181,7 +181,7 @@ export function paintGround(body) {
 
     const tint = selectRow('Tint', Object.keys(pal.tints), st.tint, (v) => {
       st.tint = v;
-      growTerrain({ layers: terrainArgs(pal, { tint: v }, terrainEditBase() ?? fresh()).layers });
+      growTerrain({ layers: terrainArgs(pal, { tint: v }, plannedView().terrain ?? fresh()).layers });
       if (st.grass) growGrass('tint');
     });
     body.appendChild(tint.row);
@@ -224,12 +224,12 @@ export function paintGround(body) {
           return;
         }
         lo.value = (+min).toFixed(1); hi.value = (+max).toFixed(1);
-        const cur = terrainEditBase() ?? { seed: st.seed, segments: 200, layers: terrainArgs(pal(), { tint: st.tint }).layers };
-        const next = noteTerrainSent({
+        const cur = plannedView().terrain ?? { seed: st.seed, segments: 200, layers: terrainArgs(pal(), { tint: st.tint }).layers };
+        const next = {
           ...cur, size: up.meta?.size ?? cur.size ?? 160,
           segments: Math.max(cur.segments ?? 200, Math.min(512, Math.max(up.w, up.h) - 1)),
           heightmap: { grid: up.grid, min, max }, features: [],
-        });
+        };
         const beside = [...Object.keys(state.st?.terrainFeatures ?? {}).map((k) => `terrain-feature:${k}`), ...Object.keys(state.st?.terrainTiles ?? {}).map((k) => `terrain-tile:${k}`)];
         if (!beside.length) ground('terrain', next);
         else sendRequest({ verb: 'batch', args: { requests: [{ verb: 'set', args: { id: '@world', component: 'terrain', value: next } },

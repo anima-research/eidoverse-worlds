@@ -17,13 +17,13 @@ const sent: any[] = [], hints: string[] = [], reports: any[] = [];
 let reg: any = {};
 const busOn = new Map<string, Set<() => void>>();
 mock.module(L + "base.js", () => ({ bus: { on(e: string, f: () => void) { (busOn.get(e) ?? busOn.set(e, new Set()).get(e)!).add(f); return () => busOn.get(e)!.delete(f); }, emit(e: string) { for (const f of busOn.get(e) ?? []) f(); } }, report: (...a: any[]) => reports.push(a), CONFIG: { world: "w" } }));
-mock.module(L + "world.js", () => ({ currentTerrainArgs: () => null, terrainEditBase: () => null, noteTerrainSent: (x: any) => x }));
+mock.module(L + "world.js", () => ({ currentTerrainArgs: () => null }));
 mock.module(L + "defs.js", () => ({ defsRegistry: async () => reg }));
 // a write as the server orders it: the log entry (the echo) reaches the writer before the reply, so an accepted grass write is
 // in the world when its reply resolves. `hold` keeps the next write in flight until it resolves; `normalize` stands for
 // the authority rewriting a grass bag.
 let reply: any = { ok: true }, hold: Promise<unknown> | null = null, normalize: ((g: any) => any) | null = null;
-mock.module(L + "edit/writes.js", () => ({ send: async (r: any) => {
+mock.module(L + "edit/writes.js", () => ({ plannedView: () => world.st, send: async (r: any) => {
   sent.push(r);
   if (hold) { const h = hold; hold = null; await h; }
   const answer = reply;

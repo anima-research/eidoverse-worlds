@@ -29,6 +29,8 @@ export function inspectHarness(tag = "inspect", { actor = "olive" } = {}) {
   W.call("set", { id: "@world", component: "roles:bob", value: { role: "builder" } });   // the "someone else" of H.other
   const H = globalThis.__ih = {
     W, actor, myRights: { role: "owner" }, sent: [], toasts: [], hints: [], status: [], asked: [], drags: [], samples: [], choose: "cancel",
+    /** a slow connection: an array holds every request, in order, and each one's call is the authority taking it, the log coming back, then its reply */
+    wire: null,
     entities: new Map(), state: S.state, replica: { st: W.state() },
     sync() { H.replica.st = W.state(); S.applyView(viewState(W.state())); },
     /** settle the async sends (sendRequest answers at once; the lock dialog is a promise) */
@@ -62,7 +64,7 @@ export function inspectHarness(tag = "inspect", { actor = "olive" } = {}) {
             export const sendDragged = (ops, end = false) => { H.samples.push(JSON.parse(JSON.stringify({ ops, end }))); };
             export const dragsOf = (id) => H.drags.filter((a) => a[0] === id).length;
             export const dragsSnapshot = () => { const m = new Map(); for (const [id] of H.drags) m.set(id, (m.get(id) ?? 0) + 1); return m; };
-            export const sendRequest = async (verb, args) => { H.sent.push({ verb, args: JSON.parse(JSON.stringify(args ?? {})) }); const r = H.W.call(verb, args, H.actor); H.sync(); return r; };
+            export const sendRequest = async (verb, args) => { H.sent.push({ verb, args: JSON.parse(JSON.stringify(args ?? {})) }); const land = () => { const r = H.W.call(verb, args, H.actor); H.sync(); return r; }; return H.wire ? new Promise((res) => H.wire.push(() => res(land()))) : land(); };
             ${noop(["requestDebug", "requestHistory", "say", "sendAnim", "sendBodyDrag", "sendLease", "sendRelayCredRequest", "sendTyping", "sendVoiceConsent"])}`,
           ui: `const H = globalThis.__ih; export const flashHint = (t) => H.hints.push(t); export const toast = (t) => H.toasts.push(t); export const escapeHtml = (s) => String(s); export const isOverlayOpen = () => false; export const html = (s, ...v) => String.raw({ raw: s }, ...v);
             export const claimStatus = (id, o = {}) => H.status.push({ id, ...o }); export const releaseStatus = (id) => { H.status = H.status.filter((c) => c.id !== id) }; export const statusShown = () => H.status.at(-1)?.id ?? null;

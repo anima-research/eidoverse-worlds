@@ -3,7 +3,7 @@ import { emptyView, environmentWithOldSky, idOut, tf } from '../../shared/protoc
 
 export const state = {
   /** the view (view.js viewState) as it is drawn: {entities, sky, terrain, grass, assets, roles, bans, recentChat, chatTotal}.
-   *  A value somebody is dragging now stands in it (preview). An edit is planned from loggedView. */
+   *  A value somebody is dragging now stands in it (preview). An edit is planned from edit/writes.js plannedView. */
   st: emptyView(),
   /** The log seq the join's view covered, set at hydrate; -1 before. net.js keeps the live cursor. */
   lastSeq: -1,
@@ -51,7 +51,7 @@ export function applyView(next, { ts } = {}) {
 // ---- what is shown over the log's view while somebody drags it: never written, saved or folded ----
 const previews = new Map();   // thing (or @world) → Map(component, as the fold spells it → { by, value })
 let logged = null;            // the log's view, kept whole while anything is previewed over it
-/** The view as the log has it, without what is being dragged: what an edit is planned from. */
+/** The view as the log has it, without what is being dragged. An edit is planned from this and the viewer's own edits on their way (edit/writes.js plannedView). */
 export const loggedView = () => logged ?? state.st;
 /** A fold record with what is being dragged on it, for whoever draws from the record itself. */
 export const drawnRecord = (id, c) => { const p = previews.get(id); return p && c ? { ...c, ...Object.fromEntries([...p].map(([k, x]) => [k, x.value])) } : c; };

@@ -3,7 +3,7 @@ import * as Sel from './edit/selection.js';
 import { entities } from './world.js';
 import { commitEdit } from './edit/inspect.js';
 import { requestDebug, replica } from './net.js';
-import { sendOps, hasBuildRights, hasInspectRights, unbindOps } from './edit/writes.js';
+import { sendOps, plannedView, hasBuildRights, hasInspectRights, unbindOps } from './edit/writes.js';
 import * as OP from '../../shared/requests.js';
 import { state } from './state.js';
 import { offIn } from './realize/models-field.js';
@@ -32,7 +32,7 @@ export function sceneSelect(id) {
 /** Attach, keeping the current world transform (glue, don't teleport); a named socket seats there instead. Also /mount. */
 export function sceneAttach(childId, parentId, slot) {
   if (slot) {
-    sendOps([OP.parent(state.st, childId, parentId, { socket: slot })], { what: `seat ${childId} on ${parentId}` });
+    sendOps([OP.parent(plannedView(), childId, parentId, { socket: slot })], { what: `seat ${childId} on ${parentId}` });
     return;
   }
   doAttach(childId, parentId);

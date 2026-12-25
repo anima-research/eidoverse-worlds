@@ -20,7 +20,7 @@ const modules: any = {
   'world.js': { entities: worldEntities },
   'edit/inspect.js': { commitEdit: () => ({}) },
   'net.js': { requestDebug: (o: any) => debugAnswer(o), replica: { active: false } },
-  'edit/writes.js': { sendOps: (_ops: any, o: any) => removed.push(o?.what), hasBuildRights: () => canEdit, hasInspectRights: () => canEdit, unbindOps: (id: string) => [{ id }] },
+  'edit/writes.js': { plannedView: () => ({}), sendOps: (_ops: any, o: any) => removed.push(o?.what), hasBuildRights: () => canEdit, hasInspectRights: () => canEdit, unbindOps: (id: string) => [{ id }] },
   'state.js': { state: {} },
   'realize/models-field.js': { offIn: () => null },
   'ui/ui.js': { makeSection: (title: string, onOpen: any) => { sections.set(title, onOpen); return { isOpen: true, remove: noop }; } },

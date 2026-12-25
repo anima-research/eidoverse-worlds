@@ -32,6 +32,7 @@
 //   AT17 the ground is a builder's from the tool surface: act set terrain, a named feature, act sculpt under the agent's
 //        own body (its feet read the new ground), and undo
 //   AT19 edit's "parent.to" takes a label as id does (thingRef); a shared label is refused with the candidates
+//   AT20 edits sent together in one turn all land: none is refused as changed by the one before it
 //   AT18 the agent is told when someone else reshapes the ground near it (one ambient line a quiet window; its own
 //        strokes say nothing)
 // @ts-nocheck
@@ -223,6 +224,10 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   const e = await call("edit", { id: lid2, set: { "light.intensity": 24 } });
   await tryUntil("the light is dimmed to 24 in the agent's fold", () => ag.foldRecord(lid2)?.light?.intensity === 24, { ms: 2000 });
   ok(!e.isError && ag.foldRecord(lid2)?.light?.intensity === 24 && ag.foldRecord(lid2)?.light?.color === 0xff5533, "AT5d edit {\"light.intensity\"} dims it and keeps its colour (the old light-update path)", [T(e), ag.foldRecord(lid2)?.light]);
+  // several edits in one turn: each is planned from what the one before it left (the page's: edit-commit-test OWN1–OWN3)
+  const quick = await Promise.all([["light.color", "#123456"], ["light.intensity", 9], ["light.range", 4]].map(([k, v]) => call("edit", { id: lid2, set: { [k]: v } })));
+  const lit = ag.foldRecord(lid2)?.light;
+  ok(lit?.color === 0x123456 && lit.intensity === 9 && lit.range === 4, "AT20 three edits of one lamp sent together all land", [lit, quick.map((x) => T(x).slice(-120))]);
   const del = await call("act", { verb: "delete", args: { id: lid2 } });
   await tryUntil("the light is gone from the agent's fold", () => !ag.foldRecord(lid2), { ms: 2000 });
   ok(!del.isError && !ag.foldRecord(lid2), "AT5e act delete removes it (the remove tool folded)", T(del).slice(0, 200)); }

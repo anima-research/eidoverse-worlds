@@ -967,18 +967,14 @@ try {
     // GR4: the tint row writes what the Build tab's recipe writes: the first layer recoloured, its repeat and
     // every later layer kept (it replaced them with one layer at repeat 16)
     const two = [{ color: 0x112233, repeat: 4 }, { color: 0x445566, repeat: 8 }];
-    const set2 = await page(`const n = await import('/lib/net.js'); const t = (await import('/lib/world.js')).terrainEditBase(); return JSON.stringify(await n.sendRequest('set', { id: '@world', component: 'terrain', value: { ...t, layers: ${JSON.stringify(two)} } }));`);
+    const set2 = await page(`const n = await import('/lib/net.js'); const t = (await import('/lib/world.js')).currentTerrainArgs(); return JSON.stringify(await n.sendRequest('set', { id: '@world', component: 'terrain', value: { ...t, layers: ${JSON.stringify(two)} } }));`);
     check("GR4 (setup) a two-layer terrain is set, and the page has it", await waitDisk(() => st4().entities["@world"]?.c?.terrain?.layers?.length === 2)
-      && await waitFor(`import('/lib/world.js').then((w) => w.terrainEditBase()?.layers?.length === 2)`, 4000), set2);
+      && await waitFor(`import('/lib/world.js').then((w) => w.currentTerrainArgs()?.layers?.length === 2)`, 4000), set2);
     n0 = myActs().length;
     await evalJson(`(() => { const sel = [...window.__gp.querySelectorAll('.row')].find((r) => (r.querySelector('.nm')?.textContent ?? '').toLowerCase() === 'tint')?.querySelector('select'); sel.value = [...sel.options].map((o) => o.value).find((v) => v !== sel.value); sel.onchange(); return true; })()`);
     const layersAfter = () => st4().entities["@world"]?.c?.terrain?.layers ?? [];
     check("GR4 the tint row recolours the first layer and keeps its repeat and the second layer (the Build tab's recipe)", await waitDisk(() => myActs().length === n0 + 1 && layersAfter()[0]?.color !== two[0].color) && layersAfter().length === 2 && layersAfter()[0].repeat === 4 && JSON.stringify(layersAfter()[1]) === JSON.stringify(two[1]),
       { layers: layersAfter(), acts: myActs().slice(n0).map((a) => a.e.verb) });
-    // GR5: a flat edit's echo releases it like any other, so a later terrain is the base, not our old bag (#560)
-    const gr5 = await page(`const w = await import('/lib/world.js'); const keep = w.currentTerrainArgs(); const a = { kind: 'flat', height: 0.5 };
-      w.noteTerrainSent(a); w.applyTerrainState(a); w.applyTerrainState({ kind: 'flat', height: 1 }); const base = w.terrainEditBase(); w.applyTerrainState(keep); return JSON.stringify(base);`);
-    check("GR5 a flat terrain edit's echo releases it: the next terrain to land is the edit base", JSON.parse(gr5)?.height === 1, gr5);
     await evalJson(`(window.__gp.remove(), true)`); }
 
   // ---- EG: the builder's grid is an editor's overlay (edit/edit-grid.js): drawn in builder mode only, for this viewer
