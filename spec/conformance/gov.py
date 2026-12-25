@@ -75,7 +75,7 @@ def governance(data):
         return {"status": "no-world", "events": []}
     try:
         if check_genesis(g["body"]):
-            return {"status": "unknown-version", "events": []}
+            return {"status": "unsupported-feature", "events": []}
     except Malformed:
         return {"status": "no-world", "events": []}
     world_id = "sha256:" + hashlib.sha256(jcs(g).encode()).hexdigest()

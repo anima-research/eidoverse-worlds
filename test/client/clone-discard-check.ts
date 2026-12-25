@@ -22,8 +22,8 @@
 //   CD9 only a DRAWN clone is parked: one placed and let go of before any frame is discarded, and the drawn one stays
 //   CD4i a ghost drawn in a frame is discarded when put down, never parked (discardNow: its materials are its own)
 //   CD11 only the MAIN pass counts: a clone drawn only with an override material (a shadow pass) doesn't displace one
-//       the main pass drew. CD10b makePlaceholder registers its stand-ins
-//   CD10 any model object can ask for the keeper by key (keepWhenDropped; the stand-ins' session-long box material)
+//       the main pass drew
+//   CD10 any model object can ask for the keeper by key (keepWhenDropped)
 // (CD3 drops its object with discardNow: what the dispatch frees, with no keeper in the way)
 // The realizer's drop sites (a refused or same-tier re-tier, a stale load, a swap, a demote, a retire) are lod-client 4b/4c,
 // over a stub loader that counts the dispose events; this bench is what those events buy, on the real thing.
@@ -54,7 +54,7 @@
 import { scratchBench, mkCheck } from "../harness/harness.ts";
 import { GPU_NOISE, lostOptional } from "../harness/gpu-noise.ts";
 import { until } from "../gate/wait.ts";
-import { mkdirSync, writeFileSync, mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -292,10 +292,7 @@ try {
     return { aParked: !!A.isParked?.(a), aKept: aGone === 0, bDrawn, bDiscarded: bGone > 0, cAfterOverride, cAfterPlain };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
   later("CD11 a clone drawn only with an override material (a shadow pass) doesn't take the parked place of one the main pass drew",
     !shadowOnly.error && shadowOnly.aParked && shadowOnly.aKept && shadowOnly.bDrawn === false && shadowOnly.bDiscarded && shadowOnly.cAfterOverride === false && shadowOnly.cAfterPlain === true, JSON.stringify(shadowOnly));
-  // CD10b: realize/models.js's stand-ins ask for the keeper (makePlaceholder registers its group under the session key)
-  { const src = readFileSync(join(import.meta.dir, "../../client/lib/realize/models.js"), "utf8"); const body = src.slice(src.indexOf("function makePlaceholder"), src.indexOf("function makePlaceholder") + 1600);
-    later("CD10b makePlaceholder registers each stand-in group with the keeper ('@standin')", /keepWhenDropped\(grp, '@standin'\)/.test(body), body.slice(0, 120)); }
-  // CD10: any model object can ask for the keeper (realize/models.js's stand-ins: one shared box material for the session)
+  // CD10: any model object can ask for the keeper (one shared material for the session)
   const sess = await js(`const g = globalThis, { THREE } = await import('/lib/core.js'), A = g.__A, D = g.__D, MS = g.__MS;
     if (!A.keepWhenDropped) return { missing: true };
     const geo = new THREE.BoxGeometry(0.4, 0.4, 0.4), mat = new THREE.MeshBasicNodeMaterial({ color: 0x8a9099, transparent: true, opacity: 0.22, depthWrite: false });

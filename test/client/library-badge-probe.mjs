@@ -225,6 +225,33 @@ try {
   console.log('   opening cards:', JSON.stringify(r.opening));
   check('the OPENING (starter) cards carry the rank pill too', r.opening.length >= 6 && r.opening.every((c) => c.rank != null), r.opening);
   check('card tooltip = just the model name; the numbers are on the pill', r.cards.every((c) => c.cardTitle && !/perf|tris|GPU textures/.test(c.cardTitle)), r.cards.slice(0, 2).map((c) => c.cardTitle));
+  // files dropped on the page (edit/upload.js); this page is a guest, who can't build
+  const sent = [];
+  await pg.route('**/upload?**', async (route) => {
+    const name = new URL(route.request().url()).searchParams.get('name'); sent.push(name);
+    await route.fulfill(name === 'bad.glb' ? { status: 415, body: 'not a GLB container (glb/vrm)' } : { status: 200, contentType: 'application/json', body: JSON.stringify({ path: `store/${name}`, name }) });
+  });
+  const drag = (type, names) => pg.evaluate(([type, names]) => {
+    const dataTransfer = new DataTransfer(); for (const n of names) dataTransfer.items.add(new File(['x'], n));
+    document.body.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
+    return !!document.querySelector('.drop-outline');
+  }, [type, names]);
+  const said = (re) => tryUntil(`a toast says ${re}`, () => pg.evaluate((s) => [...document.querySelectorAll('.toast')].map((t) => t.textContent).find((t) => new RegExp(s).test(t)) ?? null, re.source), { ms: 6000 });
+  await drag('dragstart', ['card.png']); const inside = await drag('dragover', ['card.png']); await drag('dragend', []);
+  const outside = await drag('dragover', ['chair.glb']);
+  check('a file over the page brings the outline; something dragged from inside the page does not', outside === true && inside === false, { outside, inside });
+  await drag('drop', ['chair.glb']);
+  const no = await said(/chair\.glb: you can't build/);
+  check('someone who can\'t build is told so before their model is sent, so nothing is left in the store', !!no && sent.length === 0, { no, sent });
+  await drag('drop', ['claude.vrm']);
+  const ask = await said(/already an avatar called "claude"/), before = [...sent];
+  await pg.evaluate(() => [...document.querySelectorAll('.toast-act')].find((b) => b.textContent === 'Replace it')?.click());
+  await tryUntil('the replacement is sent', () => sent.length > 0, { ms: 6000 });
+  check('an avatar whose name is taken is sent only once "Replace it" is pressed', !!ask && before.length === 0 && sent.join() === 'claude.vrm', { ask, before, sent });
+  await pg.evaluate(async () => { (await import('./lib/net.js')).net.myRights = { role: 'builder', permissions: ['build', 'inspect'], gen: false }; });
+  await drag('drop', ['bad.glb', 'one.glb', 'two.glb']);
+  const all = await said(/2 models uploaded/);
+  check('one file the server refuses doesn\'t stop the rest, and its row has the server\'s words', /✗ bad\.glb: not a GLB container[^]*✓ one\.glb[^]*✓ two\.glb/.test(all ?? ''), { all, sent });
   // windows-latest's headless WebGPU drops the device; three's error scopes then reject: dropped only once the page says its device is gone (gpu-noise.ts)
   const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;
   check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 2) }));
