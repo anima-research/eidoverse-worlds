@@ -943,6 +943,14 @@ export class AmmoRagdoll extends BodyEngineBase {
     return { torso, total, frac: total > 0 ? torso / total : 0 };
   }
 
+  /** The velocity the body already had as it went down, m/s: every part of it, hair and wings too, moves on at it. */
+  carry(v) {
+    for (const body of this._bodies) {
+      const cur = body.getLinearVelocity();
+      _bv1.setValue(cur.x() + v.x, cur.y() + v.y, cur.z() + v.z); body.setLinearVelocity(_bv1);
+    }
+  }
+
   _topple(lean) {
     let lo = Infinity, hi = -Infinity;
     for (const body of this._cores) {

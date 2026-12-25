@@ -14,6 +14,7 @@ export const MOVER = Object.freeze({
     run: 4.0,
     creep: 0.55,
     ease: 10,
+    stop: Infinity,   // m/s², how fast the legs shed or turn their own speed: at once
   }),
   body: Object.freeze({
     radius: 0.2,
@@ -30,6 +31,14 @@ export const MOVER = Object.freeze({
   fall: Object.freeze({
     gravity: 16,
     max: 40,
+  }),
+  // a speed the legs didn't make (a fall's, a flight's, a seat's), once the feet are down
+  carry: Object.freeze({
+    brake: 20,      // m/s²
+    stumble: 12,    // m/s along the ground at touchdown, past which a body goes down
+  }),
+  air: Object.freeze({
+    steer: 8,       // m/s²
   }),
   jump: Object.freeze({
     speed: 5.6,
@@ -81,6 +90,30 @@ export function easeSpeed(prev, target, dt) {
   const k = 1 - Math.exp(-MOVER.walk.ease * dt);
   const v = prev + (target - prev) * k;
   return v < 0.02 ? 0 : v;
+}
+
+const toward = (v, to, by) => { const dx = to[0] - v[0], dz = to[1] - v[1], d = Math.hypot(dx, dz); return !(d > by) ? [to[0], to[1]] : [v[0] + dx / d * by, v[1] + dz / d * by]; };
+/** Faster along the ground than `top`, the fastest the legs go here: a speed the body brought with it. (The slack is for a
+ *  velocity measured from the ground covered.) */
+export const isCarried = (v, top) => Math.hypot(v[0], v[1]) > top + 1e-3;
+/** THE GROUND LAW: one step of the velocity along the ground, [vx, vz]. Up to `top` the legs own it, and it is what they
+ *  make (`legs`), reached at `stop`. Past it, it keeps its direction and brakes down to `top`. */
+export function groundVel(v, legs, { top, dt, brake = MOVER.carry.brake, stop = MOVER.walk.stop }) {
+  if (!isCarried(v, top)) return toward(v, legs, stop * dt);
+  const h = Math.hypot(v[0], v[1]), k = Math.max(top, h - brake * dt) / h;
+  return [v[0] * k, v[1] * k];
+}
+/** THE AIR LAW: with nothing asked the velocity is kept; `wish` turns it by `steer`, never past the faster of the two. */
+export function airVel(v, wish, { dt, steer = MOVER.air.steer }) {
+  const asked = Math.hypot(wish[0], wish[1]); if (!asked) return [v[0], v[1]];
+  const out = toward(v, wish, steer * dt), h = Math.hypot(out[0], out[1]), cap = Math.max(asked, Math.hypot(v[0], v[1]));
+  return h > cap ? [out[0] * cap / h, out[1] * cap / h] : out;
+}
+/** What a step that set out at `v` really did, [dx, dz] metres in `dt`: slower where something stopped it, never faster (a
+ *  push out of a wall isn't speed). */
+export function velAfter(v, moved, dt) {
+  const did = [moved[0] / dt, moved[1] / dt], h = Math.hypot(did[0], did[1]), k = h > 0 ? Math.min(1, Math.hypot(v[0], v[1]) / h) : 0;
+  return [did[0] * k, did[1] * k];
 }
 
 /** The body as an axis-aligned box over its feet at p: from `step` up (a ledge below that is walked onto, not hit) to

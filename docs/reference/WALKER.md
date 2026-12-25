@@ -221,7 +221,8 @@ structure router's floor route. That route crosses every floored cell at the flo
 
 - A walk asked with the feet in the air (flying, or falling or tumbling out of a flight) ends that flight or tumble
   at once.
-- The body falls straight down under gravity: nothing walks in the air.
+- The body falls on at the speed it had, and the walk only steers it: the feet make no speed in the air.
+- A speed the feet didn't make is braked on the ground before the walk goes on (`shared/mover.js` groundVel, airVel).
 - The walk waits for the ground and is planned from where the body lands.
 - Refused then, the fall is not undone.
 - A newer walk or a stop during the fall answers it at once, and the body still comes down.

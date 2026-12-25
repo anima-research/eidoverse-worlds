@@ -36,11 +36,11 @@ import { HeadlessBody, setHeightField, setWaterField, standOn, collidersReady, n
 import { makeNavGrid, NAV_SUBSTEP, NAV_NUDGE, NAV_STEP, type NavProbe, type NavTarget } from "../shared/nav-grid.js";
 import { names } from "../shared/places.js";
 import { colliderOf } from "../shared/components.js";
-import { MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mover.js";
+import { MOVER, TRACK, walkToward, toleranceOf, waterStance, walkSpeed, volumeFactor, groundVel, airVel, velAfter, isCarried } from "../shared/mover.js";
 import { groundStep } from "../shared/ground-step.js";
 import { FOLD_RELEASED, inspectBody } from "../shared/flight-body.js";
 import { foldedIn, wingFoldPresence } from "../shared/wing-presence.js";
-import { bodyStateWire, keepsPosture, postureWord, readPosture } from "../shared/body-state.js";
+import { bodyStateWire, keepsPosture, postureWord, readPosture, V_MAX } from "../shared/body-state.js";
 import { clampBodyScale, standingYFromLyingRoot, leaveReasonOf, applyStalledWire } from "../shared/presence-wire.js";
 import { createPoseIdleGate } from "../shared/pose-idle.js";
 import { DEFAULT_LEAF_FORCE as LEAF_FORCE } from "../shared/leaf-force.js";
@@ -91,6 +91,7 @@ type Vec2 = { x: number; z: number };
 const WALK_READY_MS = 15_000;
 const BODY_CAP = colliderFor(1);
 const GEOMETRY_LOADING = "things placed nearby are still loading their shape, so a walk now could pass through them — try again in a moment";
+const STILL = [0, 0, 0];
 const FALL_TAKEN = "superseded by something taking the body as it fell (a seat, a hand, a nail or a tumble)";
 export type BodySupport = "held" | "air" | "water" | "ground" | "none";
 export type Person = { id: string; avatar: string; pose: Pose | null; declares?: string | null; stalled?: boolean; observedAt?: number | null; bodyGeneration?: number };
@@ -172,7 +173,7 @@ export class WorldAgent {
   statureFor: string | null = null;
   private statureGen = 0;
   waterKey: string | null = null;
-  float = { on: false, y: 0, vy: 0 };
+  float = { on: false, y: 0 };
   walkStopReason: string | null = null;
   water: { level: number } | null = null;
   waterKinds: ReturnType<typeof analyzeWater> | null = null;
@@ -326,7 +327,7 @@ export class WorldAgent {
       this.hipsAboveRoot = null; this.slumpDrop = null;
       this.myOccupancy = seat;
       this.mounts.set(this.name, { ...seat });
-      this.returnBody();
+      this.returnBody({ v: STILL });
       return;
     }
     const was = this.myOccupancy;
@@ -1197,7 +1198,7 @@ export class WorldAgent {
   }
   endFloat() {
     const was = this.float.on;
-    this.float = { on: false, y: 0, vy: 0 };
+    this.float = { on: false, y: 0 };
     if (was) this.rootStamp = null;
   }
 
@@ -1240,7 +1241,7 @@ export class WorldAgent {
     this.hipsAboveRoot = null; this.slumpDrop = null;
     this.explicitFacing = false;
     this.pos.x = pos[0]; this.pos.y = pos[1]; this.pos.z = pos[2]; if (yaw !== undefined) this.yaw = yaw;
-    this.returnBody();
+    this.returnBody({ v: STILL });
   }
   private occupiedPositions(opts?: { liveOnly?: boolean }): { x: number; y: number; z: number; r: number }[] {
     const out: { x: number; y: number; z: number; r: number }[] = [];
@@ -1312,7 +1313,7 @@ export class WorldAgent {
   airborne() { return !!this.flight && this.flight.phase !== "GROUND" && this.flight.phase !== "LANDED"; }
   bodyStateNow() {
     const support = this.supportNow();
-    return bodyStateWire({ support, posture: keepsPosture(support) ? this.posture ?? (this.myOccupancy ? "sit" : null) : null, v: null });
+    return bodyStateWire({ support, posture: keepsPosture(support) ? this.posture ?? (this.myOccupancy ? "sit" : null) : null, v: this.vel });
   }
   private sitRest = "sit";
   /** The clip a body rests in once its anims stop: its posture's own, treading afloat, or none of its choosing (null). */
@@ -1423,7 +1424,19 @@ export class WorldAgent {
     }
     const admittedHeight = this.target ? this.walkHeightAt : null;
     let moveX = 0, moveZ = 0, snap = false, distBefore = 0;
-    if (!this.draggedBy && this.target) {
+    const feetFree = !this.held() && this.clip !== "ragdoll";
+    const at0 = [this.pos.x, this.pos.y, this.pos.z], v0 = [this.vel[0], this.vel[2]];
+    // (a walk's legs keep it down a step, where nothing holds it for a moment)
+    const falling = (this.target ? this.supportNow() : this.support()) === "none", top = walkSpeed({ run: true }) * volumeFactor(this.speedAt(at0));
+    { const T = this.target, dx = T ? T.x - at0[0] : 0, dz = T ? T.z - at0[2] : 0, d = Math.hypot(dx, dz), sp = d > 0 ? Math.min(walkSpeed({ run: T!.run }), d / dt) / d : 0;
+      this.wish = [dx * sp, 0, dz * sp]; }
+    if (feetFree && (falling || isCarried(v0, top))) {
+      // a fall, or a speed the legs didn't make: it carries the body on, and the walk goes on once the legs have it
+      const v = falling ? airVel(v0, [this.wish[0], this.wish[2]], { dt }) : groundVel(v0, STILL, { top, dt });
+      moveX = v[0] * dt; moveZ = v[1] * dt;
+      const B: any = this.worldBox();
+      if (B?.min && B?.max) { moveX = Math.min(Math.max(at0[0] + moveX, B.min[0]), B.max[0]) - at0[0]; moveZ = Math.min(Math.max(at0[2] + moveZ, B.min[2]), B.max[2]) - at0[2]; }
+    } else if (!this.draggedBy && this.target) {
       const T = this.target, g = this.walkGate;
       let room = Infinity;
       if (this.feetSettling || g?.mode === "sync") room = 0;
@@ -1462,13 +1475,12 @@ export class WorldAgent {
       }
     }
     this.tickShove();
-    const feetFree = !this.draggedBy && this.pins.size === 0 && this.clip !== "ragdoll" && !this.flight && !this.myOccupancy && !this.feetSettling && !this.simTicker;
     const terrainG = admittedHeight ?? this.standingGround();
     const target = this.target;
     const colliding = feetFree && collidersReady();
     const fallingFree = !colliding && !this.held() && this.aloft();
     let groundY: number | null = null;
-    const yBefore = this.pos.y;
+    const yBefore = this.pos.y, vyBefore = this.vel[1];
     if (colliding) {
       groundY = this.stepBody(moveX, moveZ, dt, terrainG);
       if (snap && target && Math.hypot(this.pos.x - target.x, this.pos.z - target.z) < 1e-6) { this.pos.x = target.x; this.pos.z = target.z; }
@@ -1481,9 +1493,9 @@ export class WorldAgent {
     if (fallingFree) {
       const lift = this.feetY(this.isSlumped()) - this.pos.y, canned = this.rootCanned();
       const g = this.feetAt(this.pos.x, this.pos.z, this.pos.y + lift, terrainG), wl = this.levelHere();
-      const f = groundStep({ y: this.pos.y, vy: this.vy, grounded: false }, g - lift, dt, 0);
+      const f = groundStep({ y: this.pos.y, vy: this.vel[1], grounded: false }, g - lift, dt, 0);
       const hitGround = f.grounded, hitWater = !hitGround && wl != null && f.y + lift <= wl;
-      this.pos.y = f.y; this.vy = hitWater ? 0 : f.vy; this.grounded = hitGround;
+      this.pos.y = f.y; this.vel[1] = f.vy; this.grounded = hitGround;
       if (canned) this.cannedY = this.pos.y;
       this.stampRoot();
       if (!hitGround && !hitWater) groundY = null;
@@ -1492,20 +1504,23 @@ export class WorldAgent {
       const wl = this.levelHere();
       if (wl != null) {
         const st = waterStance(wl, groundY, this.stature());
-        if (st.swimming) {
-          if (!this.float.on) { this.float = { on: true, y: colliding ? yBefore : this.pos.y, vy: 0 }; }
-          if (colliding) this.vy = 0;
+        if (st.swimming && !this.float.on && this.pos.y > wl) { /* still in the air over it */ }
+        else if (st.swimming) {
+          if (!this.float.on) this.float = { on: true, y: colliding ? yBefore : this.pos.y };
           this.grounded = false;
           const t = waveClock(this.serverNow()), level = wl, A = this.waterKinds;
           const surf = footprintSurface((x, z) => level + surfaceOffset(A?.sample(x, z) ?? null, x, z, t), this.pos.x, this.pos.z);
-          floatStep(this.float, surf, this.stature(), dt, groundY);
-          this.pos.y = this.float.y;
+          const f = floatStep({ y: this.float.y, vy: colliding ? vyBefore : this.vel[1] }, surf, this.stature(), dt, groundY);
+          this.pos.y = this.float.y = f.y; this.vel[1] = f.vy;
           this.stampRoot();
-        } else { this.endFloat(); if (!colliding) { this.pos.y = st.y; this.vy = 0; this.grounded = true; this.stampRoot(); } }
-        if (st.swimming && !this.target && (this.clip === "idle" || this.clip === "walk" || this.clip === "run" || this.clip === "swim")) this.clip = "tread";
+        } else { this.endFloat(); if (!colliding) { this.pos.y = st.y; this.vel[1] = 0; this.grounded = true; this.stampRoot(); } }
+        if (this.float.on && !this.target && (this.clip === "idle" || this.clip === "walk" || this.clip === "run" || this.clip === "swim")) this.clip = "tread";
         else if (!st.swimming && (this.clip === "tread" || this.clip === "swim")) this.clip = this.target ? "walk" : "idle";
-      } else { this.endFloat(); if (!colliding) { this.pos.y = groundY; this.vy = 0; this.grounded = true; this.stampRoot(); } }
+      } else { this.endFloat(); if (!colliding) { this.pos.y = groundY; this.vel[1] = 0; this.grounded = true; this.stampRoot(); } }
     } else if (!feetFree) this.endFloat();
+    if (feetFree || fallingFree) [this.vel[0], this.vel[2]] = velAfter([moveX / dt, moveZ / dt], [this.pos.x - at0[0], this.pos.z - at0[2]], dt);
+    else if (this.held()) this.measureHeld();
+    else this.vel = [0, 0, 0];
     if (this.landWaits.length && (!this.aloft() || this.held())) { if (this.held()) this.abandonWalk(FALL_TAKEN); else this.landed(); }
     if (this.flight && !this.simTicker) this.flying.flightTick(dt);
     if (!this.myOccupancy && !this.draggedBy && !this.respawning && belowWorld(this.replica?.st, [this.pos.x, this.killzY(), this.pos.z])) void this.respawnFell();
@@ -1568,6 +1583,7 @@ export class WorldAgent {
   knockDown(by: string, lean: number[] | null, notice: string) {
     if (this.draggedBy) return;
     if (this.flight) this.endFlight("knockdown");
+    const v = [...this.vel];   // it goes down at the speed it had as the blow landed, however long its skeleton takes to load
     if (!this.simTicker && (!this.isSlumped() || this.heldPose === DOWNED_POSE)) this.cannedY = this.pos.y;
     if (this.target) { this.walkDone?.(false); this.walkDone = null; this.target = null; this.legs = []; this.walkHeightAt = null; this.walkGate = null; }
     if (this.landWaits.length) this.abandonWalk(FALL_TAKEN);
@@ -1578,7 +1594,7 @@ export class WorldAgent {
     this.heldPose ??= DOWNED_POSE;
     this.reaches.clear();
     this.bodyNotice(by, notice);
-    void this.tumble(lean, held);
+    void this.tumble(lean, held, v);
   }
 
   /** The body for the avatar worn now, at its current bytes: built once and kept. A read that failed builds nothing, so
@@ -1602,7 +1618,7 @@ export class WorldAgent {
 
   bodyEpoch = 0;
 
-  private async tumble(lean: number[] | null, held: Record<string, PoseValue> | null = null) {
+  private async tumble(lean: number[] | null, held: Record<string, PoseValue> | null = null, v: number[] = STILL) {
     const epoch = ++this.bodyEpoch;
     const body = await this.ensureBody(epoch);
     if (this.bodyEpoch !== epoch) return;
@@ -1628,7 +1644,9 @@ export class WorldAgent {
     body.begin({
       x: this.pos.x, z: this.pos.z,
       yaw: this.yaw,
-      lean: lean ?? [Math.sin(this.yaw) * 0.9, 0, Math.cos(this.yaw) * 0.9],
+      // standing still, it needs a push to go over at all
+      lean: lean ?? (Math.hypot(v[0], v[2]) < 0.5 ? [Math.sin(this.yaw) * 0.9, 0, Math.cos(this.yaw) * 0.9] : null),
+      v: this.aloft() ? this.vel : v,
       pose: this.heldPose === DOWNED_POSE ? held : this.heldPose,
       rootY: this.pos.y,
       pins: [...this.pins].map(([j, at]) => ({ j, at })),
@@ -1638,7 +1656,7 @@ export class WorldAgent {
   }
 
   private async settleFromDrag(pose: Record<string, PoseValue> | null, sim?: any) {
-    const epoch = ++this.bodyEpoch;
+    const epoch = ++this.bodyEpoch, v = [...this.vel];
     const body = await this.ensureBody(epoch);
     if (this.bodyEpoch !== epoch) return;
     if (!body) {
@@ -1660,7 +1678,7 @@ export class WorldAgent {
       pose: pose ?? this.heldPose ?? null,
       rootY: this.pos.y,
       pins: [...this.pins].map(([j, at]) => ({ j, at })),
-      sim: sim ?? null,
+      sim: sim ?? null, v,
     });
     this.clip = "ragdoll";
     this.startSim();
@@ -1685,6 +1703,7 @@ export class WorldAgent {
     this.pos.x = out.p[0]; this.pos.y = out.p[1]; this.pos.z = out.p[2];
     if (Number.isFinite(out.hipsY)) this.hipsAboveRoot = out.hipsY - out.p[1];
     this.simSupported = !!out.supported;
+    if (out.v) this.vel = out.v;
     this.tick();
     if (this.flight) {
       this.flight.pos.x = out.p[0]; this.flight.pos.y = out.p[1]; this.flight.pos.z = out.p[2];
@@ -1701,7 +1720,7 @@ export class WorldAgent {
       } else {
         this.slumpDrop = null;
       }
-      this.returnBody({ resting });
+      this.returnBody({ resting, ...(resting ? { v: STILL } : {}) });
     }
   }
   stopSim(release = true) {
@@ -1986,7 +2005,7 @@ export class WorldAgent {
   /** support(), as others are told it: feet on their way down to a floor within a step are still on the ground (stairs). */
   supportNow(): BodySupport {
     const s = this.support();
-    return s === "none" && !this.simTicker && !this.flight && this.vy <= 0 && this.feetGap(false) <= MOVER.body.step ? "ground" : s;
+    return s === "none" && !this.simTicker && !this.flight && this.vel[1] <= 0 && this.feetGap(false) <= MOVER.body.step ? "ground" : s;
   }
   feetOffGround() { return this.feetGap() > 0.02; }
   /** How far the feet are above the floor under them, or above the water over it. */
@@ -2077,7 +2096,7 @@ export class WorldAgent {
     this.hipsAboveRoot = null; this.slumpDrop = null;
     this.explicitFacing = false;
     this.pos.y = inWorld(this.world, () => (collidersReady() ? standOn(standFrom, supportAt) : null)) ?? support.height;
-    this.returnBody({ resting: true, vy: 0 }); this.stallTicks = 0; this.walkStall = null;
+    this.returnBody({ resting: true, ...(slumped ? { v: STILL } : {}) }); this.stallTicks = 0; this.walkStall = null;
     this.legTolerance = routed ? NAV_NUDGE : 0;
     this.walkTolerance = routed ? Math.max(tolerance, NAV_NUDGE) : tolerance;
     this.walkHeightAt = support.kind === "terrain" ? (wx, wz) => this.heightAt(wx, wz) : () => support.height;
@@ -2133,8 +2152,13 @@ export class WorldAgent {
   worldPointOf(...a: Parameters<AgentPlaces["worldPointOf"]>) { return this.places.worldPointOf(...a); }
   namePlace(...a: Parameters<AgentPlaces["namePlace"]>) { return this.places.namePlace(...a); }
 
-  vy = 0;
+  /** The root's velocity, [x, y, z] m/s, world: what really moved the body last. Whatever moves the body writes it as it
+   *  goes and leaves it true when it lets go, so the next mover starts from it (shared/mover.js groundVel, airVel). */
+  vel = [0, 0, 0];
+  /** What the body is asking for now, the same units; zero when nothing is asked. */
+  wish = [0, 0, 0];
   grounded = true;
+  private heldAt: { p: number[]; t: number } | null = null;
   private rootStamp: { x: number; y: number; z: number } | null = { x: 0, y: 0, z: 0 };
   private simSupported = false;
   private settleGen = 0;
@@ -2147,7 +2171,7 @@ export class WorldAgent {
   private set feetSettling(v: boolean) {
     const was = this._feetSettling;
     this._feetSettling = v;
-    if (v) { this.rootStamp = null; if (!was) { let done!: () => void; this.settled = { promise: new Promise<void>((r) => { done = r; }), done }; } }
+    if (v) { this.rootStamp = null; this.vel = [0, 0, 0]; if (!was) { let done!: () => void; this.settled = { promise: new Promise<void>((r) => { done = r; }), done }; } }
     else if (was) { this.returnBody(); const s = this.settled; this.settled = null; s?.done(); }
   }
   private stallTicks = 0;
@@ -2180,26 +2204,29 @@ export class WorldAgent {
     this.fitFold();
     if (this.wingsFolded) void this.loadBodyBones();
     this.posture = readPosture(r);
-    this.returnBody();
+    this.returnBody({ v: STILL });
   }
 
-  /** The one way back to the feet, whatever had the body (#320). The feet's own steps (tickInWorld, stepBody) write
-   *  `grounded` and `vy` from there. */
-  returnBody(known?: { resting?: boolean; vy?: number }) {
-    if (this.held()) {
-      this.rootStamp = null;
-      this.vy = 0;
-      return;
-    }
-    if (known?.resting === true) {
-      this.grounded = true;
-      this.vy = Number.isFinite(known.vy) ? known.vy! : 0;
-      this.stampRoot();
-      return;
-    }
-    this.grounded = !this.feetOffGround();
-    this.vy = !this.grounded && Number.isFinite(known?.vy) ? known!.vy! : 0;
+  /** The one way back to the feet, whatever had the body (#320): it says what it knows. `v` absent: `vel` as it stands,
+   *  which whatever had the body kept true. Not `resting`: the body stands if a floor is under it, else it falls. The
+   *  feet's own steps (tickInWorld, stepBody) go on from there. */
+  returnBody({ resting = false, v = this.vel }: { resting?: boolean; v?: number[] } = {}) {
+    this.vel = v.every(Number.isFinite) ? [...v] : [0, 0, 0];
+    this.heldAt = null;
+    if (this.held()) { this.rootStamp = null; return; }
+    this.grounded = resting || !this.feetOffGround();
+    if (this.grounded) this.vel[1] = 0;
     this.stampRoot();
+  }
+
+  /** The velocity of a body that a seat or a hand moves, measured. A flight and a tumble write their own. */
+  private measureHeld() {
+    if (this.flight || this.simTicker || this.feetSettling) return;
+    const seat = this.myOccupancy ? this.eff(this.name, this.serverNow()) : null;
+    const p = seat?.ok ? [...seat.pos] : [this.pos.x, this.pos.y, this.pos.z], t = performance.now(), was = this.heldAt, s = was ? (t - was.t) / 1000 : 0;
+    if (was && s < 0.05) return;   // two ticks this close together measure nothing
+    this.heldAt = { p, t };
+    this.vel = was && s < 1 ? p.map((n, i) => Math.min(V_MAX, Math.max(-V_MAX, (n - was.p[i]) / s))) : [0, 0, 0];
   }
 
   private stepBody(mx: number, mz: number, dt: number, terrain: (x: number, z: number) => number): number {
@@ -2209,8 +2236,8 @@ export class WorldAgent {
     for (let i = 0; i < n; i++) {
       this.pos.x += mx / n; this.pos.z += mz / n;
       ground = standOn(this.pos, terrain) ?? terrain(this.pos.x, this.pos.z);
-      const f = groundStep({ y: this.pos.y, vy: this.vy, grounded: this.grounded }, ground, sdt, Math.hypot(mx, mz) / n);
-      this.pos.y = f.y; this.vy = f.vy; this.grounded = f.grounded;
+      const f = groundStep({ y: this.pos.y, vy: this.vel[1], grounded: this.grounded }, ground, sdt, Math.hypot(mx, mz) / n);
+      this.pos.y = f.y; this.vel[1] = f.vy; this.grounded = f.grounded;
     }
     this.stampRoot();
     return ground;
@@ -2307,7 +2334,7 @@ export class WorldAgent {
       const at = sp ? pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null }) : null;
       if (at) { r = await this.request("move", { to: at });
         if (r?.ok) { this.pos.x = at[0]; this.pos.y = at[1]; this.pos.z = at[2];
-          this.yaw = yawTowardNearest(at, this.occupiedPositions({ liveOnly: true }), sp!.yaw); this.returnBody();
+          this.yaw = yawTowardNearest(at, this.occupiedPositions({ liveOnly: true }), sp!.yaw); this.returnBody({ v: STILL });
           this.lastWalkNote = `this world's arrivals are at its spawn (${at.map((n: number) => n.toFixed(1)).join(", ")}): you arrived there and walked on from it`;
           return take(r, at); } }
     }
@@ -2654,7 +2681,7 @@ export class WorldAgent {
       this.clip = "idle";
       this.hipsAboveRoot = null; this.slumpDrop = null;
       this.pos.y = this.feetGround(true);
-      this.returnBody();
+      this.returnBody({ v: STILL });
     }
   }
 
@@ -2681,7 +2708,7 @@ export class WorldAgent {
       this.heldPose = null; this.heldPoseAuthored = false;
       this.hipsAboveRoot = null; this.slumpDrop = null;
       this.pos.y = this.feetGround(true);
-      this.returnBody();
+      this.returnBody({ v: STILL });
     }
     if (clip === "idle" && this.myOccupancy && this.mayVacate("menu")) this.setOccupant(null);
     const enteringSit = (clip === "sit" || clip === "sitchair") && this.clip !== "sit" && this.clip !== "sitchair";
