@@ -2,7 +2,7 @@ import { bus, CONFIG } from '../base.js';
 import { net, sendRelayCredRequest, sendVoiceConsent, sendJoined, sendMaxHearingRadius } from '../net.js';
 import { sfuConnect, sfuOnOffer, sfuMic, sfuPeerLevels, sfuMyLevel,
   sfuDiagClient, sfuClose, sfuActive, sfuSpeakerEntries, sfuInboundStats, sfuMicOn,
-  sfuMicWanted, sfuDropSpeaker, sfuRestoreSpeaker, sfuRepublishSynth } from './voice-sfu.js';
+  sfuMicWanted, sfuDropSpeaker, sfuRestoreSpeaker, sfuSilence, sfuRepublishSynth } from './voice-sfu.js';
 import { remotes } from '../player/remotes.js';
 import { myState } from '../player/controller.js';
 import { state, onWorldChange } from '../state.js';
@@ -126,10 +126,13 @@ export function initVoiceSfu(name) {
   }, 300);
   const STEP = 60 / 700;
   setInterval(() => {
-    for (const [, s] of sfuSpeakers()) {
+    for (const [id, s] of sfuSpeakers()) {
       if (!s.audio?.srcObject || s.wantVolume == null) continue;
       const d = s.wantVolume - s.audio.volume;
-      s.audio.volume = Math.abs(d) <= STEP ? s.wantVolume : s.audio.volume + Math.sign(d) * STEP;
+      const next = Math.abs(d) <= STEP ? s.wantVolume : s.audio.volume + Math.sign(d) * STEP;
+      s.audio.volume = next;
+      // silent once faded out, or at once where the volume can't be set (an iPhone: it always reads 1)
+      sfuSilence(id, s, s.wantVolume === 0 && (next === 0 || Math.abs(s.audio.volume - next) > 0.01));
     }
   }, 60);
 

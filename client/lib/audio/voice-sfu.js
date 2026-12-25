@@ -49,10 +49,19 @@ setLaneCarrier(sfuCarries);
  *  replays it once the credential lands. */
 export const sfuMicWanted = () => wantMic;
 
+const setMuted = (id, s) => { s.audio.muted = isMuted(id) || s.silent; };
+/** Nobody's voice at all (Hush, the voices slider at 0): iPhones ignore an element's volume, so it is muted too. */
+export function sfuSilence(id, s, on) {
+  if (s.silent === on) return;
+  s.silent = on;
+  setMuted(id, s);
+  if (!s.audio.muted && s.audio.paused) playWhenAllowed(s.audio, id);   // Safari may pause an element a script unmutes
+}
+
 function attach(id, track) {
   let s = speakers.get(id);
-  if (!s) { s = { audio: new Audio(), wantVolume: 0 }; speakers.set(id, s); }
-  s.audio.muted = isMuted(id);
+  if (!s) { s = { audio: new Audio(), wantVolume: null, silent: false }; speakers.set(id, s); }   // null: the bridge hasn't said how loud yet
+  setMuted(id, s);
   s.audio.autoplay = true;
   s.audio.playsInline = true;
   const stream = new MediaStream([track]);
@@ -62,7 +71,7 @@ function attach(id, track) {
   playWhenAllowed(s.audio, id);
 }
 
-bus.on('roster', () => { for (const [id, s] of speakers) s.audio.muted = isMuted(id); });
+bus.on('roster', () => { for (const [id, s] of speakers) setMuted(id, s); });
 
 export async function sfuConnect(credential, send) {
   cred = credential;

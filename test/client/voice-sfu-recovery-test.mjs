@@ -25,7 +25,8 @@ mock.module(M('net.js'), () => ({
 }));
 mock.module(M('ui/chat.js'), () => ({ logChat: () => {} }));
 mock.module(M('audio/audio-unlock.js'), () => ({ playWhenAllowed: () => {} }));
-mock.module(M('player/remotes.js'), () => ({ remotes: new Map() }));
+const remotes = new Map();
+mock.module(M('player/remotes.js'), () => ({ remotes }));
 mock.module(M('player/controller.js'), () => ({ myState: { pos: { x: 0, y: 0, z: 0 } } }));
 const node = () => ({ connect() {}, disconnect() {} });
 mock.module(M('audio/audio-ctx.js'), () => ({
@@ -252,6 +253,16 @@ t('After live-socket rejoin, the bridge builds a fresh connection, keeps the old
   const stillSilent = silent(); setHidden('u-hesperus', 'mute', false, 'hesperus');
   t('Someone muted for me goes silent at once and stays silent when their voice comes back; unmuted, they are heard.',
     heard && nowSilent && stillSilent && silent() === false, JSON.stringify({ heard, nowSilent, stillSilent, after: silent() }));
+  // an iPhone ignores an element's volume (it always reads 1): Hush and the voices slider at 0 have to mute it
+  const { setHush, setVolume } = await import('../../client/lib/audio/voice-consent.js');
+  remotes.set('hesperus', { avatar: { root: { position: { x: 0, y: 0, z: 0 } } } });
+  Object.defineProperty(sfuSpeakerEntries().find(([id]) => id === 'hesperus')[1].audio, 'volume', { configurable: true, get: () => 1, set() {} });
+  const becomes = async (on) => !!(await tryUntil(`the voice is ${on ? 'silent' : 'heard'}`, () => silent() === on, { ms: 2000, step: 20 }));
+  const ios = {}; setHush(true); ios.hush = await becomes(true); bus.emit('roster', {}); ios.roster = silent();
+  setHush(false); ios.unhush = await becomes(false); setVolume('voices', 0); ios.zero = await becomes(true); setVolume('voices', 1); ios.up = await becomes(false);
+  t('On an iPhone, Hush and the voices slider at 0 silence people, a roster change keeps them silent, and undoing either brings them back.',
+    Object.values(ios).every(Boolean), JSON.stringify(ios));
+  remotes.clear();
   bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: null });
   pc = await credential('turn:after-drop');
   pc.conn('connected');
