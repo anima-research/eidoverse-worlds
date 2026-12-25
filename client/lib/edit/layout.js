@@ -42,7 +42,7 @@ const TOOLS = [
   { id: 'select', icon: 'mousePointer2', key: 'Q', title: 'select (Q) — click a thing to select all of it, and click it again to select the part under the pointer. Dragging never moves anything' },
   { id: 'move', icon: 'move', key: 'G', title: 'move (G) — drag moves; Shift+drag raises · G again or right-click: world / object axes' },
   { id: 'rotate', icon: 'rotateCw', key: 'E', title: 'rotate (E) — drag turns about up · E again or right-click: world / object axes' },
-  { id: 'scale', icon: 'scale3d', key: 'R', title: 'scale (R) — drag sizes; the handles stretch one axis' },
+  { id: 'scale', icon: 'scale3d', key: 'R', title: 'scale (R) — drag sizes; the handles stretch one axis · right-click: individual origins' },
   { id: 'pivot', icon: 'locateFixed', key: 'P', title: 'origin (P) — a thing turns and scales about its origin. Drag the handle to put the origin somewhere else; the handle snaps to the model\'s centre, base, corners and faces. What it draws stays where it is' },
 ];
 
@@ -91,24 +91,25 @@ function build() {
     b.title = withKeys(withKeys(t.title, { select: 'selectExtend', move: 'gizmo', rotate: 'gizmo', scale: 'gizmo', pivot: 'gizmo' }[t.id]), 'toolKeys');
     b.title = withKeys(b.title, { select: 'editCamera', move: 'resetTransform', rotate: 'resetTransform', scale: 'resetTransform', pivot: 'resetTransform' }[t.id]);
     b.onclick = () => setTool(t.id);
-    if (SPACES[t.id]?.length > 1) b.oncontextmenu = (e) => {
+    if (SPACES[t.id]) b.oncontextmenu = (e) => {
       e.preventDefault(); closeMenus();
       const pop = el('div', 'edit-menu-pop edit-space-pop');
-      for (const sp of SPACES[t.id]) {
+      if (SPACES[t.id].length > 1) for (const sp of SPACES[t.id]) {
         const row = el('button', 'edit-menu-item');
         row.append(el('span', '', `${getSpace(t.id) === sp ? '● ' : '○ '}${sp} axes`));
         row.onclick = () => { pop.remove(); setSpace(t.id, sp); setTool(t.id); };
         pop.append(row);
       }
-      if (t.id === 'rotate') {
+      if (t.id !== 'move') {
         const row = el('button', 'edit-menu-item');
-        row.style.borderTop = '1px solid rgba(255,255,255,0.15)';
+        if (t.id === 'rotate') row.style.borderTop = '1px solid rgba(255,255,255,0.15)';
         const label = el('span', ''); label.innerHTML = `${iconSvg(getOwnOrigins() ? 'check' : 'square', 12)} individual origins`; row.append(label);
-        const objectAxes = getSpace('rotate') === 'object';
+        const objectAxes = t.id === 'rotate' && getSpace('rotate') === 'object';
         row.disabled = objectAxes; if (objectAxes) row.style.opacity = '0.5';
         row.title = objectAxes
           ? 'This option only works in world axes. In object axes, each thing already turns around its own pivot.'
-          : 'With several things selected, a turn in world axes turns each about its own pivot instead of turning them together about their shared centre.';
+          : t.id === 'scale' ? 'With several things selected, each grows in place, about its own pivot, instead of all together about their shared centre. Rotate has the same setting.'
+          : 'With several things selected, a turn in world axes turns each about its own pivot instead of turning them together about their shared centre. Scale has the same setting.';
         row.onclick = () => { pop.remove(); setOwnOrigins(!getOwnOrigins()); setTool(t.id); };
         pop.append(row);
       }
