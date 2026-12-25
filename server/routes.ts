@@ -237,7 +237,7 @@ function serveFrom(base: string, rel: string, cache = false, req?: Request, immu
     : variant ? VARIANT_CC
     : immutable ? "public, max-age=31536000, immutable"
     : cache && hardCacheable(path) ? "public, max-age=86400" : cache || isCode(path) ? "no-cache" : "no-store";
-  const gzippable = /\.(m?js|json|css|html|vrma|vrm|wasm)$/.test(path) && f.size > 10_000 && gzipsAt(f.size), gz = gzippable && acceptsGzip(req);
+  const gzippable = /\.(m?js|json|css|html|vrma|vrm|wasm)$/.test(path) && f.size > 1_000 && gzipsAt(f.size), gz = gzippable && acceptsGzip(req);
   if (gzippable) headers["vary"] = "accept-encoding";
   if (f.size > 0) {
     const etag = `"${f.size}-${f.lastModified}${gz ? "-gz" : ""}"`;
