@@ -81,8 +81,12 @@ function libraryListing(): string[] {
   const isGlb = (n: string) => /\.glb$/i.test(n) && !/\.(lod|ktx2)\./i.test(n);
   const out = listLibraryFiles(OPT_DIR, "", { maxDepth: 6, filter: isGlb }).map((f) => f.rel);
   if (isExtrasLayout(LIBRARY_DIR)) {
-    for (const f of listLibraryFiles(LIBRARY_DIR, "eidoverse/assets/models", { maxDepth: 6, filter: isGlb })) out.push(f.rel);
-    for (const f of listLibraryFiles(LIBRARY_DIR, "assets/sets", { maxDepth: 6, filter: isGlb })) out.push(f.rel);
+    const seen = new Set<string>();
+    for (const dir of ["eidoverse/assets/models", "assets/models", "assets/sets"]) {
+      for (const f of listLibraryFiles(LIBRARY_DIR, dir, { maxDepth: 6, filter: isGlb })) {
+        if (!seen.has(f.file)) { seen.add(f.file); out.push(f.rel); }
+      }
+    }
   } else {
     for (const f of listLibraryFiles(LIBRARY_DIR, "", { maxDepth: 6, filter: isGlb })) out.push(f.rel);
   }

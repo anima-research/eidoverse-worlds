@@ -18,6 +18,9 @@ const sha = (p: string) => { const st = fs.statSync(p), h = hashed.get(p);
   const hex = sha256Bytes(fs.readFileSync(p));
   if (hashed.size > 4096) hashed.clear();
   hashed.set(p, { size: st.size, mtimeMs: st.mtimeMs, hex }); return hex; };
+/** The rung holding a library path's ORIGINAL bytes on this host, or null: a store/ blob in the upload overlay, else in
+ *  the asset library's own store/; any other path in the library (the overlay holds its optimized copies). Never the
+ *  patch rung: a patch is a modified copy. The one answer for originalOf, /library's ?native=1 and servedGlbPath. */
 export function originalRung(rel: string): string | null {
   if (typeof rel !== "string" || rel.split(/[\/\\]/).includes("..")) return null;
   for (const base of rel.startsWith("store/") ? [OPT_DIR, LIBRARY_DIR] : [LIBRARY_DIR]) {

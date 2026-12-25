@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, st
 import { join } from "node:path";
 import { validateProfile, profileStatus } from "../shared/seat-core.js";
 import { OPT_DIR, LIBRARY_DIR, PATCH_DIR } from "./config.ts";
-import { libraryDiskPath } from "./extras-layout.ts";
+import { isExtrasLayout, libraryDiskPath } from "./extras-layout.ts";
 import { worlds } from "./world.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 import { atomicWrite } from "./fs-util.ts";
@@ -59,7 +59,7 @@ export class SeatStore {
   private quarantined: string | null = null;
   private shaCache = new Map<string, { mtime: number; size: number; sha: string }>();
   private clipBases: string[];
-  private vrmDirs: string[];
+  private bases: string[];
   private fs: SeatFs;
   private lockFs: LockFs;
   private lockTimeoutMs: number;
@@ -70,8 +70,8 @@ export class SeatStore {
     this.file = join(this.dir, "profiles.json");
     this.logFile = join(this.dir, "profiles.log.jsonl");
     this.lockFile = join(this.dir, ".write-lock");
-    this.clipBases = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => libraryDiskPath(d!, CLIP_REL)).filter((p): p is string => !!p);
-    this.vrmDirs = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => libraryDiskPath(d!, "eidoverse/assets/vrms")).filter((p): p is string => !!p);
+    this.bases = [patchDir, optDir, libraryDir].filter(Boolean) as string[];
+    this.clipBases = this.bases.map((d) => libraryDiskPath(d, CLIP_REL)).filter((p): p is string => !!p);
     this.fs = { writeFileSync, renameSync, appendFileSync, ...fsOverride };
     this.lockFs = { renameSync, linkSync, fsyncSync, ...lockFs };
     this.lockTimeoutMs = lockTimeoutMs;
@@ -317,7 +317,17 @@ export class SeatStore {
   rosterHas(name: string): boolean {
     const vrm = avatarDefs()[name]?.vrm;
     if (vrm && resolveLibFile(vrm)) return true;
-    return this.vrmDirs.some((d) => existsSync(join(d, `${name}.vrm`)) || existsSync(join(d, `${name}.glb`)));
+    return this.bases.some((d) => {
+      for (const ext of ["vrm", "glb"]) {
+        const legacy = libraryDiskPath(d, `eidoverse/assets/vrms/${name}.${ext}`);
+        if (legacy && existsSync(legacy)) return true;
+        if (isExtrasLayout(d)) {
+          const canon = libraryDiskPath(d, `assets/avatars/${name}.${ext}`);
+          if (canon && existsSync(canon)) return true;
+        }
+      }
+      return false;
+    });
   }
 
   judge(name: string, vrmPath: string): SeatVerdict {

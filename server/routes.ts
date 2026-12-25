@@ -10,7 +10,7 @@ import { agentGuideResponse } from "./briefing.ts";
 import { creditsFor } from "../shared/lib-credits.js";
 import { libraryCredits } from "./model-catalogue.ts";
 import { ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, PATCH_DIR, LADDER, JOIN_TOKEN, STORE_MIN, WS_PER_ADDRESS, RECORD } from "./config.ts";
-import { libraryDiskPath, listLibraryFiles } from "./extras-layout.ts";
+import { isExtrasLayout, libraryDiskPath, listLibraryFiles } from "./extras-layout.ts";
 import { framesStatus } from "./frames.ts";
 import { socketKeyOf, takeSocket, releaseSocket } from "./ws-count.ts";
 import { isStoreOriginal, isServingArtifact, variantStatus, variantSource, freshOver } from "./store-variants.ts";
@@ -113,12 +113,18 @@ export const thumbLimits = { max: envNumber("THUMBS_MAX", 5000, (n) => Number.is
 export function avatarRoster(): { name: string; path: string; height: number | null; perf?: AvatarPerf | null; seat?: unknown }[] {
   const seen = new Map<string, { url: string; file: string; v: string }>();
   for (const base of [...LADDER].reverse()) {
-    const dir = libraryDiskPath(base, "eidoverse/assets/vrms");
-    if (!dir || !existsSync(dir)) continue;
-    for (const f of readdirSync(dir)) {
+    const listed = [
+      ...listLibraryFiles(base, "eidoverse/assets/vrms", { maxDepth: 0 }),
+      ...(isExtrasLayout(base) ? listLibraryFiles(base, "assets/avatars", { maxDepth: 0 }) : []),
+    ];
+    const seenFiles = new Set<string>();
+    for (const { rel, file } of listed) {
+      if (seenFiles.has(file)) continue;
+      seenFiles.add(file);
+      const f = basename(rel);
       if ((f.endsWith(".vrm") && !f.endsWith(".ktx2.vrm")) || (f.endsWith(".glb") && !f.endsWith(".ktx2.glb"))) {
-        const v = String(Math.round(Bun.file(join(dir, f)).lastModified));
-        seen.set(f.replace(/\.(?:vrm|glb)$/, ""), { url: `eidoverse/assets/vrms/${f}?v=${v}`, file: join(dir, f), v });
+        const v = String(Math.round(Bun.file(file).lastModified));
+        seen.set(f.replace(/\.(?:vrm|glb)$/, ""), { url: `${rel}?v=${v}`, file, v });
       }
     }
   }
@@ -150,14 +156,19 @@ export function avatarRoster(): { name: string; path: string; height: number | n
 export function animationRoster(): { name: string; path: string; size: number }[] {
   const seen = new Map<string, { path: string; size: number }>();
   for (const base of [...LADDER].reverse()) {
-    const dir = libraryDiskPath(base, "eidoverse/assets/animations");
-    if (!dir || !existsSync(dir)) continue;
-    for (const f of readdirSync(dir)) {
+    const listed = [
+      ...listLibraryFiles(base, "eidoverse/assets/animations", { maxDepth: 0 }),
+      ...(isExtrasLayout(base) ? listLibraryFiles(base, "assets/animations", { maxDepth: 0 }) : []),
+    ];
+    const seenFiles = new Set<string>();
+    for (const { rel, file: diskFile, size } of listed) {
+      if (seenFiles.has(diskFile)) continue;
+      seenFiles.add(diskFile);
+      const f = basename(rel);
       if (!f.endsWith(".vrma")) continue;
       if (isReservedAnimName(f.replace(".vrma", ""))) { console.error(`[defs] animation "${f}": "live" is reserved (it names ad-libbed anims) — not served`); continue; }
-      const file = Bun.file(join(dir, f));
       seen.set(f.replace(".vrma", ""),
-        { path: `eidoverse/assets/animations/${f}?v=${Math.round(file.lastModified)}`, size: file.size });
+        { path: `${rel}?v=${Math.round(Bun.file(diskFile).lastModified)}`, size });
     }
   }
   const resolveClip = (lib: string): string | null => libraryFile(lib, /\.vrma$/i);
@@ -891,38 +902,46 @@ const ROUTES: Route[] = [
     match: (u) => u.pathname === "/library-models",
     handler: ({ url }) => {
       const q = (url.searchParams.get("q") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      const files = new Map<string, { score: number; preview: boolean }>();
+      const files = new Map<string, { score: number; preview: string | null }>();
+      const seenDisk = new Set<string>();
       for (const base of [LIBRARY_DIR, OPT_DIR]) {
-        const listed = listLibraryFiles(base, "eidoverse/assets/models", { filter: (n) => !isServingArtifact(n) });
-        const previews = new Set(listed.filter((f) => /_preview\.jpg$/i.test(f.rel)).map((f) => basename(f.rel)));
+        const filter = (n: string) => !isServingArtifact(n);
+        const listed = [
+          ...listLibraryFiles(base, "eidoverse/assets/models", { maxDepth: 4, filter }),
+          ...(isExtrasLayout(base) ? listLibraryFiles(base, "assets/models", { maxDepth: 4, filter }) : []),
+        ];
+        const previews = new Set(listed.filter((f) => /_preview\.jpg$/i.test(f.rel)).map((f) => f.rel));
         for (const f of listed) {
+          if (seenDisk.has(f.file)) continue;
+          seenDisk.add(f.file);
           const name = basename(f.rel);
           if (!name.endsWith(".glb")) continue;
           const low = name.toLowerCase();
           const score = q.length ? q.filter((t) => low.includes(t)).length : 1;
           if (score > 0) {
-            const cur = files.get(name);
-            const hasPrev = previews.has(name.replace(/\.glb$/i, "_preview.jpg"));
-            files.set(name, { score: Math.max(cur?.score ?? 0, score), preview: (cur?.preview ?? false) || hasPrev });
+            const cur = files.get(f.rel);
+            const prevRel = f.rel.replace(/\.glb$/i, "_preview.jpg");
+            const prev = previews.has(prevRel) ? prevRel : null;
+            files.set(f.rel, { score: Math.max(cur?.score ?? 0, score), preview: cur?.preview ?? prev });
           }
         }
       }
       const hits = [...files]
         .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
         .slice(0, 60)
-        .map(([f, meta]) => {
-          const prev = f.replace(/\.glb$/i, "_preview.jpg");
-          const libOpt = join(OPT_DIR, "eidoverse/assets/models");
-          const libSrc = variantSource(`eidoverse/assets/models/${f}`, { opt: OPT_DIR, library: LIBRARY_DIR })!;
+        .map(([rel, meta]) => {
+          const f = basename(rel);
+          const libOpt = join(OPT_DIR, rel.slice(0, -f.length));
+          const libSrc = variantSource(rel, { opt: OPT_DIR, library: LIBRARY_DIR })!;
           const rebuildable = existsSync(libSrc);
           return {
-            path: `eidoverse/assets/models/${f}`,
+            path: rel,
             rebuildable,
             opt: (({ min: _none, ...rest }) => rest)(variantStatus(join(libOpt, f), libOpt, { source: libSrc })),
-            ...perfPair(`eidoverse/assets/models/${f}`, libSrc),
+            ...perfPair(rel, libSrc),
             name: f.replace(/\.glb$/i, "").replace(/_/g, " ").slice(0, 48),
-            preview: meta.preview ? `eidoverse/assets/models/${prev}` : null,
-            credits: creditsFor(libraryCredits(), `eidoverse/assets/models/${f}`),
+            preview: meta.preview,
+            credits: creditsFor(libraryCredits(), rel),
           };
         });
       const storeDir = join(OPT_DIR, "store");
