@@ -583,4 +583,13 @@ console.log('MODERATOR NOTICE — a warning says where it came from, and its tex
   check('…and an ordinary system line still links (the flag, not the kind, decides)', sysRows().at(-1)!.querySelector('a.lnk') !== null); }
 }
 
+{ // who can hear me, by the chat box: said only when it isn't everyone, and the words follow the server's list
+  const { bus } = await import("../stubs/chat-core-stub.mjs");
+  roster = [{ id: "me", me: true }, { id: "keir" }, { id: "mica" }, { id: "wren" }, { id: "moss" }];
+  const el = document.querySelector<HTMLElement>(".chat-earshot"), shown = () => (el && el.style.display !== "none" ? el.textContent : "");
+  const seen = [["keir", "mica", "wren", "moss"], ["keir"], ["mica", "wren"], ["keir", "mica", "wren"], [], null].map((inRange) => { bus.emit("speech-state", inRange && { inRange }); return shown(); });
+  bus.emit("speech-state", { inRange: ["keir"] }); roster = [{ id: "me", me: true }, { id: "keir" }]; bus.emit("roster"); seen.push(shown());
+  check("the chat box says who can hear you when that isn't everyone here, and nothing when it is",
+    seen.join("|") === "|Only keir can hear you from here|Only mica and wren can hear you from here|3 of 4 people can hear you from here|Nobody can hear you from here||", JSON.stringify(seen)); }
+
 S.done();

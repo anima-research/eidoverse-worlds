@@ -636,10 +636,11 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
 .ac-row.on .ac-l { color: var(--accent); }
 .ac-row .ac-h { color: var(--dim); font-size: var(--fs-xs); text-align: right; overflow: hidden; }
 
-.chat-typing {
+.chat-typing, .chat-earshot {
   display: none; padding: 0 10px 3px; font-size: var(--fs-xs); color: var(--dim);
   font-style: italic; flex: none;
 }
+.chat-earshot { font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ------------------------------------------------------------ panel frames */
 /* World and Settings are TABBED (ui.js tabbedFrame/makeSection; owner 09-29, the A-kit mockup): the
