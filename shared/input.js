@@ -21,6 +21,8 @@ export const PAD_ACTIONS = { jump: 'jump', rise: 'jump', run: 'run', leave: 'can
 export const TOUCH_LABELS = { move: 'stick', jump: '⤒', rise: '⤒', dive: '⤓', 'body:use': 'Tap' };
 /** The VR headset controllers' labels (client/lib/xr/xr.js). An id missing here has no controller button. */
 export const XR_LABELS = { move: 'left stick', jump: 'right A', rise: 'right A', 'body:use': 'trigger', 'body:take': 'grip', 'voice:mic': 'left X', 'panel:hide': 'B / Y' };
+/** Keys fixed by the browser or the editor's pointer drag itself (not rebound through BINDINGS). */
+export const FIXED_KEYS = { esc: 'Esc', shift: 'Shift' };
 export const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent || '');
 
 const empty = () => ({ moveX: 0, moveZ: 0, lookX: 0, lookY: 0,
@@ -175,6 +177,7 @@ export function fillKeys(text, { mac = isMac } = {}) {
   return String(text).replace(/\{\{([\w:-]+)(\*?)\}\}/g, (all, id, star) => {
     if (id === 'move-keys') return `<kbd>${moveLabel().keys}</kbd>`;
     if (id === 'move') { const m = moveLabel(); return `${[...m.keys].map((k) => `<kbd>${k}</kbd>`).join('')}${m.arrows ? ' or arrows' : ''}`; }
+    if (id.startsWith('fixed:')) { const f = FIXED_KEYS[id.slice(6)]; return f ? `<kbd>${f}</kbd>` : all; }
     if (!BINDINGS[id]) return all;
     return keyLabel(id, { all: !!star, mac }).split(' / ').map((k) => `<kbd>${k}</kbd>`).join(' / ');
   });

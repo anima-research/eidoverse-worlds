@@ -20,7 +20,7 @@ import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, componentMapOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
 import { outOfMyView } from '../edit/my-view.js';
 import { sendAnim } from '../net.js';
-import { readActions, cancelPrompt, jumpPrompt, deviceLabel } from './input.js';
+import { readActions, cancelPrompt, jumpPrompt, deviceLabel, inputMode } from './input.js';
 import { moving, neutralLatch, keyLabel } from '../../../shared/input.js';
 import { makeRagdoll } from '../ragdoll/body-sim.js';
 import { jointPositions } from '../ragdoll/ragdoll.js';
@@ -322,7 +322,11 @@ export function updateSeatHint(dt) {
     const scriptHint = html`this seat lets you go when the world does · hold <kbd>${key}</kbd> to get up anyway`;
     hint = !b || b.leaveBy === 'any' ? (b?.input.move !== 'none' && b ? html`<kbd>${key}</kbd> get up · <kbd>${deviceLabel('move')}</kbd> drive` : html`<kbd>${key}</kbd> get up · <kbd>${deviceLabel('move')}</kbd> hop off`)
       : b.leaveBy === 'script' ? scriptHint : b.leaveBy === 'jump' ? html`<kbd>${jumpPrompt()}</kbd> or <kbd>${key}</kbd> get up` : html`<kbd>${key}</kbd> get up`; }
-  else if (!downed && (near = nearestSeat(null, OCCUPY_REACH.r))) hint = html`<kbd>${deviceLabel('body:sit', 'tap')}</kbd> — ${near.body?.action ?? 'sit'} on ${called(near.id)}`;
+  else if (!downed && (near = nearestSeat(null, OCCUPY_REACH.r))) {
+    const key = deviceLabel('body:sit', inputMode() === 'touch' ? 'tap' : '');
+    const act = `${near.body?.action ?? 'sit'} on ${called(near.id)}`;
+    hint = key ? html`<kbd>${key}</kbd> — ${act}` : act;
+  }
   if (!downed) { const hh = handsHint(); if (hh && (myHoldsNow() || !hint)) hint = hh; }
   if (!hint && !downed) hint = usePromptHint();
   setAmbientHint(hint);

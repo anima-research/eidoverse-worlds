@@ -1,6 +1,6 @@
 import { bus, CONFIG } from './base.js';
 import { escapeHtml } from './ui/markup.js';
-import { keyLabel, isMac } from '../../shared/input.js';
+import { keyLabel, isMac, FIXED_KEYS } from '../../shared/input.js';
 let loadingItems = () => [];
 let bootBytes = () => ({ done: 0, total: 0 });
 export function setBootAssets({ items, bytes }) {
@@ -104,7 +104,7 @@ const ALL_TIPS = [
   [k('body:sit'), `Press <b>${k('body:sit')}</b> next to a seat socket to sit on it, or anywhere else to sit on the floor. <b>${k('body:lie')}</b> lies down.`, false],
   [k('voice:mic'), `<b>${k('voice:mic')}</b> turns your mic on and off (with push-to-talk on in Audio, hold it to talk). Your body should wake up silent — the mic is off until you say so.`, false],
   ['1', `Number keys play the bar's gestures, in its order (sit/stand/lie are ${k('body:sit')} and ${k('body:lie')}). The bar shows which is which.`, false],
-  [k('panel:hide'), `<b>${k('panel:hide')}</b> hides every open panel and brings back exactly what you had. <b>F11</b> is full screen; <b>${k('cancel')}</b> leaves it.`, false],
+  [k('panel:hide'), `<b>${k('panel:hide')}</b> hides every open panel and brings back exactly what you had. <b>F11</b> is full screen; <b>${FIXED_KEYS.esc}</b> leaves it.`, false],
   ['●', 'Click your portrait in the profile to set present, away or busy. Everyone here sees it beside your name.', true],
   [k('key:photo'), `<b>${k('key:photo')}</b> is photo mode: free camera, <b>${k('key:hidehud')}</b> hides the HUD (<b>${k('cancel')}</b> brings it back), <b>${k('key:screenshot')}</b> saves the shot.`, false],
   ['▦', 'Every panel moves and resizes. Where you put them is remembered.', true],

@@ -19,7 +19,7 @@ import { standingLoop } from '../../../shared/anim-modes.js';
 import { waterAt as volumeAt, waterTime, levelAt, speedAt } from '../realize/water-volumes.js';
 import { swimStep, waveHeight } from '../../../shared/water.js';
 import { touchState, xrIntent, inputBlocked, readActions, pollInput, noteInput, requestAction, deviceLabel } from './input.js';
-import { moving as isMoving, commandIs, keyLabel, moveLabel, PAD_LABELS, TOUCH_LABELS } from '../../../shared/input.js';
+import { moving as isMoving, commandIs, keyLabel, moveLabel, FIXED_KEYS, PAD_LABELS, TOUCH_LABELS } from '../../../shared/input.js';
 import { register as registerAction } from '../ui/actions.js';
 import {
   resolveFirstPersonAnchor, FP_FORWARD, FP_EYE_LIFT, FP_GAZE_AHEAD, FP_GAZE_DROP,
@@ -365,7 +365,7 @@ document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (locked) {
     mouse.set(0, 0);
-    if (!lockHinted) { flashHint(html`mouselook — <kbd>${keyLabel('view:mouselook')}</kbd> toggles · <kbd>${keyLabel('cancel')}</kbd> frees the cursor`); lockHinted = true; }   // Esc: the browser's own pointer-lock exit, not a binding
+    if (!lockHinted) { flashHint(html`mouselook — <kbd>${keyLabel('view:mouselook')}</kbd> toggles · <kbd>${FIXED_KEYS.esc}</kbd> frees the cursor`); lockHinted = true; }   // Esc: the browser's own pointer-lock exit, not a binding
   }
 });
 bus.on('build-mode', (on, m) => {

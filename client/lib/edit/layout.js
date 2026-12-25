@@ -206,7 +206,7 @@ function build() {
           }))
         : [{ label: 'None yet', disabled: true, title: 'Select something and click Save as blueprint to publish one here' }];
       const hasExtras = skyExtrasAvailable();
-      const envs = [['sky', 'Sky', 'skymesh'], ['sky', 'Detailed (extras)', 'eidoverse'], ['terrain', 'Terrain'], ['grass', 'Grass'], ['environment', 'Ambient light and fog']].map(([k, lab, kind]) => ({
+      const envs = [['sky', 'Sky', 'skymesh'], ['sky', 'Eanpa sky', 'eidoverse'], ['terrain', 'Terrain'], ['grass', 'Grass'], ['environment', 'Ambient light and fog']].map(([k, lab, kind]) => ({
         label: lab,
         ...(kind === 'eidoverse' && !hasExtras ? { disabled: true } : {}),
         run: () => { L = useTab(L, 'build'); save(); apply(); if (kind) createSky(kind); else openWorldCard(k); },

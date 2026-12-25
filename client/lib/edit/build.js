@@ -30,7 +30,7 @@ import { hasLevel } from '../../../shared/protocol/perceive.js';
 import { refreshSocketGizmos, resetSockets, armSocketPlacement, socketArmed, socketSelected,
   cancelSocketArm, deselectSocket, socketMouseDown, socketKeyDown, updateSocketDrag } from './socket-edit.js';
 import { syncSelectOutline, clearSelectOutline, selectOutlineDebug } from './select-outline.js';
-import { keyLabel, isMac } from '../../../shared/input.js';
+import { keyLabel, isMac, FIXED_KEYS } from '../../../shared/input.js';
 
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -253,7 +253,7 @@ function showInspector(id) {
     `<span><b>${escapeHtml(label.slice(0, 34))}</b></span>` +
     (locked
         ? `<span style="color:var(--dim)">locked — only a builder who may lift the lock edits it, until unchecked</span>`
-        : `<span style="color:var(--dim)">drag move · <kbd>${keyLabel('run')}</kbd>+drag up/down · ` +
+        : `<span style="color:var(--dim)">drag move · <kbd>${FIXED_KEYS.shift}</kbd>+drag up/down · ` +
           `<kbd>G</kbd> move · <kbd>E</kbd> rotate · <kbd>R</kbd> scale · <kbd>F</kbd> frame · <kbd>X</kbd> remove · <kbd>${keyLabel('cancel')}</kbd> done</span>`) +
     `<label title="nail it down: while locked, nobody's drags, edits or scripts change it (server-enforced) — sitting on it and using it (doors, handlers) stay open; a builder who may lift the lock edits through it" style="display:flex;gap:4px;align-items:center;cursor:pointer">` +
     `<input type="checkbox" data-bact="lock"${locked ? ' checked' : ''}><span class="sp-ico" aria-hidden="true">${iconSvg(locked ? 'lock' : 'lockOpen', 14)}</span> lock</label>`;

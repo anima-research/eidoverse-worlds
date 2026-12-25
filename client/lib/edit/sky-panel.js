@@ -134,7 +134,7 @@ export function paintSky(body) {
     (v) => preview({ clouds: v }));
   body.appendChild(clRow);
 
-  const { row: syRow, select: sy } = selectRow('Sky', [['skymesh', 'SkyMesh (built-in)'], ['eidoverse', 'Detailed (extras)']], 'skymesh',
+  const { row: syRow, select: sy } = selectRow('Sky', [['skymesh', 'SkyMesh (built-in)'], ['eidoverse', 'Eanpa sky']], 'skymesh',
     (v) => preview({ system: v }));
   body.appendChild(syRow);
   // the sky's own colour: written as you let go (a merge of `color` alone), so each drag is one act and one undo, and the

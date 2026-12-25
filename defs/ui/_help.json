@@ -53,7 +53,7 @@
     ],
     [
       "Mouselook",
-      "{{view:mouselook}} toggles · {{cancel}} frees the cursor (browsers only let Esc release it)"
+      "{{view:mouselook}} toggles · {{fixed:esc}} frees the cursor (browsers only let Esc release it)"
     ],
     [
       "Build mode",
@@ -69,7 +69,7 @@
     ],
     [
       "Raise / lower",
-      "{{run}}+drag — move a selected thing up and down"
+      "{{fixed:shift}}+drag — move a selected thing up and down"
     ],
     [
       "Undo",
@@ -77,7 +77,7 @@
     ],
     [
       "Panels",
-      "{{panel:hide}} hides every panel, again restores them (VR: <kbd>B</kbd> or <kbd>Y</kbd>) · <kbd>F11</kbd> full screen, {{cancel}} leaves it · {{key:people}} People Here (Chat's side pane) · grab empty panel space to move, corners to resize"
+      "{{panel:hide}} hides every panel, again restores them (VR: <kbd>B</kbd> or <kbd>Y</kbd>) · <kbd>F11</kbd> full screen, {{fixed:esc}} leaves it · {{key:people}} People Here (Chat's side pane) · grab empty panel space to move, corners to resize"
     ],
     [
       "Photo mode",

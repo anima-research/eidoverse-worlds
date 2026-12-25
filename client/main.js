@@ -484,7 +484,7 @@ bus.on('hydrated', () => {
   if (entities.size > 0 || builtIn(worldState.st)) return;
   logChat('*', emptyWorldNotice(CONFIG));
   const buildKey = keyLabel('panel:edit'), helpKey = keyLabel('key:help-anywhere');
-  logChat('*', editSurface() ? `press ${buildKey} to start building, or ${helpKey} for the controls.` : `open Help (${helpKey}) for the controls.`);
+  logChat('*', editSurface() ? `press ${buildKey} to start building, or ${helpKey} for the controls.` : 'open Help from the ∃ menu for the controls.');
   toast(editSurface() ? `"${CONFIG.world}" is an empty world — press ${buildKey} to build in it` : `"${CONFIG.world}" is an empty world`, 'warn', 14000);
 });
 bus.on('build-queue', checkReady);
