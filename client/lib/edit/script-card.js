@@ -55,14 +55,14 @@ export function openNewScript(id) {
     function finish(v) { if (open?.root !== root) return; open = null; removeEventListener('keydown', onKey, true); root.remove(); resolve(v); }
     async function create() {
       if (okB.disabled) return;
-      const thing = Edits.compsOf(id) ?? {};
+      const thing = Edits.compsOf(id) ?? {}, start = Edits.startOf(id);
       const plan = planNewScript({ id, name: name.value, text: src.value, trigger: trig(), every: Number(every.value), comps: comps.value.split(','), say: say.checked }, thing);
       if (plan.errors.length) { err.textContent = plan.errors.join('\n'); return; }
       okB.disabled = true; err.textContent = 'uploading…';
       try {
         const up = await Edits.send(plan.upload, { what: `upload the script '${plan.name}'`, record: false });
         if (!up.ok) { err.textContent = refusalText(`upload the script '${plan.name}'`, up); return; }
-        const r = await Edits.sendOps(plan.install(up.src), { what: `script '${plan.name}' on ${id}`, base: { [id]: thing } });
+        const r = await Edits.sendOps(plan.install(up.src), { what: `script '${plan.name}' on ${id}`, base: { [id]: start } });
         if (!r.ok) { err.textContent = refusalText(`script '${plan.name}' on ${id}`, r); return; }
         finish({ ok: true, id, name: plan.name, action: plan.action });
       } finally { okB.disabled = false; }

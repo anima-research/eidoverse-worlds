@@ -23,7 +23,7 @@ import * as Sel from './selection.js';
 import * as MM from './multi-move.js';
 import { claimEscape } from '../ui/windows.js';
 import { currentTool as structureTool, setTool as setStructureTool } from './structure-ui.js';
-import { state, loggedView } from '../state.js';
+import { state } from '../state.js';
 import * as Edits from './writes.js';
 import { boxesWanted } from './view-prefs.js';
 import { hasLevel } from '../../../shared/protocol/perceive.js';
@@ -625,7 +625,7 @@ function selectWhenHere(id, ms = 3000) {
 function isLocked(id) { return !!componentMapOf(id)?.lock; }
 function commitPlace(d) {
   MM.pose(d.g, d.last);
-  const recs = loggedView().entities ?? {}, tf = (x, ob) => OP.setTransform(recs[x] ?? {}, x, { pos: [ob.position.x, ob.position.y, ob.position.z], q: ob.quaternion.toArray(), scale: scaleOf(ob) });
+  const recs = Edits.plannedView().entities ?? {}, tf = (x, ob) => OP.setTransform(recs[x] ?? {}, x, { pos: [ob.position.x, ob.position.y, ob.position.z], q: ob.quaternion.toArray(), scale: scaleOf(ob) });
   const out = MM.ops(d.g, (x, ob) => (recs[x] ? { ops: [tf(x, ob)] } : null));
   if (out.errors.length) { flashHint(out.errors.join(' · '), 5000); return false; }
   const n = d.g.items.length;

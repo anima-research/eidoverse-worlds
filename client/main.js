@@ -18,7 +18,7 @@ import { commandIs, gestureOf, keyLabel } from '../shared/input.js';
 import * as Win from './lib/ui/windows.js';
 import { contributeThumbnail } from './lib/avatar/avatar-thumbnail.js';
 import { updateSky, updateAutoSystems, skyArgs, setCloudQuality, hideSkyForWater } from './lib/sky/sky.js';
-import { entities, buildsPending, anyBuildsPending, avatarMounts, roleOf, worldHasOwner, componentMapOf, bags, seatSocket, socketsOn, currentTerrainArgs, terrainEditBase, noteTerrainSent, terrainPending } from './lib/world.js';
+import { entities, buildsPending, anyBuildsPending, avatarMounts, roleOf, worldHasOwner, componentMapOf, bags, seatSocket, socketsOn, currentTerrainArgs, terrainPending } from './lib/world.js';
 import { presence } from './lib/ui/presence.js';
 import { initWorldQuad } from './lib/xr/world-quad.js';
 import { foldParity } from './lib/debug/parity.js';
@@ -64,7 +64,7 @@ import {
 } from './lib/net.js';
 import { poseCommands } from './lib/debug/pose-commands.js';
 import { updateBuild, toggleBuildMode, isBuilding, isReadOnly, isWorkspaceOpen, workspaceMode, editSurface, mayEdit, maySee, inspectThing, canInspectThing, pickVisibleAt } from './lib/edit/build.js';
-import { hasBuildRights } from './lib/edit/writes.js';
+import { hasBuildRights, plannedView, send as sendEdit } from './lib/edit/writes.js';
 import { initPalette } from './lib/edit/catalog.js';
 import { initConjure } from './lib/edit/generate.js';
 import { state as worldState } from './lib/state.js';
@@ -735,9 +735,9 @@ const EW = globalThis.EW = {
   skyArgs, setPosable, get posable() { return posable(); },
   ...poseCommands({ state: myState, sendPuppet, play: (a) => { getMe()?.playAnimation(a); sendAnim(a); } }),
   terrain: (patch = {}) => {
-    const cur = terrainEditBase() ?? { seed: 7, size: 160, segments: 200, amplitude: 2.6, flatRadius: 16 };
-    const next = noteTerrainSent({ ...cur, ...patch });
-    sendRequest('set', { id: '@world', component: 'terrain', value: next });
+    const cur = plannedView().terrain ?? { seed: 7, size: 160, segments: 200, amplitude: 2.6, flatRadius: 16 };
+    const next = { ...cur, ...patch };
+    sendEdit({ verb: 'set', args: { id: '@world', component: 'terrain', value: next } }, { what: 'terrain' });
     return next;
   },
   get terrainArgs() { return currentTerrainArgs(); },

@@ -2,7 +2,12 @@ import { bus } from '../base.js';
 import { net, sendRequest, replica, replicaActive, sendDrag } from '../net.js';
 import { entities } from '../world.js';
 import { enc, actorName } from '../../../shared/protocol/names.js';
-import { idOut } from '../../../shared/protocol/view.js';
+import { idOut, viewState } from '../../../shared/protocol/view.js';
+import { materialize } from '../../../shared/protocol/component-spec.js';
+import { r3 } from '../../../shared/protocol/round.js';
+import { foldSkyEntry } from '../../../shared/forecast.js';
+import { loggedView } from '../state.js';
+import { serverNow } from '../server-clock.js';
 import * as OP from '../../../shared/requests.js';
 import { refusalText, lockVerb, lockQuestion, lockChoices, lockBody } from '../../../shared/protocol/refusal.js';
 import { plain, warnPlain, nameOf as thingName } from '../ui/entity-names.js';
@@ -14,7 +19,7 @@ import { levelFor } from '../../../shared/protocol/perceive.js';
 
 export { replicaActive };
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-const idIn = (id) => enc(String(id));
+const idIn = (id) => (id === '@world' ? id : enc(String(id)));
 export { idOut };
 /** a person's display name for an actor id (the authority directory's, via names.js; never the log's) */
 export const nameOf = (id) => actorName(id);
@@ -24,12 +29,57 @@ const redoStack = [];
 bus.on('my-acts', (m) => { undoStack.splice(0, undoStack.length, ...(Array.isArray(m) ? m : [])); redoStack.length = 0; });
 export const stacks = () => ({ undo: [...undoStack], redo: [...redoStack] });
 
-/** A thing's components as this client folds them now (a copy), or null. */
-export function compsOf(id) { const e = replica.st?.entities?.[idIn(id)]; return e ? clone({ ...e.c }) : null; }
-/** expect entries for these things' components, from `base` (id → comps, a gesture's start) or the fold now. */
+// ---- my edits still on their way ----
+// An edit is planned, and its `expect` written, as if this viewer's requests before it had landed: the authority takes one
+// connection's in the order sent (server/request-wire.ts inOrder), and a request leaves this list with its reply, which follows
+// its log entry. If one of them is refused, or somebody else gets in between, the value expected isn't there and the later edit is refused.
+let onWay = [];   // [{ops, at, reply}], oldest first; a new array at every change
+async function ask(verb, args) {
+  if (args.dry) return sendRequest(verb, args);
+  const mine = { ops: verb === 'batch' ? args.requests : [{ verb, args }], at: serverNow(), reply: null };
+  onWay = [...onWay, mine];
+  mine.reply = await sendRequest(verb, args);
+  onWay = onWay.filter((x) => x !== mine);
+  if (!mine.reply.ok) bus.emit('edit-dropped');
+  return mine.reply;
+}
+const isSky = (o) => o.verb === 'sky' || o.verb === 'weather';
+const onto = (o) => (isSky(o) ? '@world' : o.args.id);
+/** What a set leaves of a component that was `was`: its value, or that merged in. */
+export const setOnto = (was, { value, merge }) => (merge ? Object.fromEntries(Object.entries({ ...was, ...value }).filter(([, v]) => v !== null)) : value);
+/** …as the authority stores it (authority/writes.js resolve): its defaults written in, a position to the millimetre, a turn of length 1. */
+const stored = (comp, v) => materialize(comp, comp === 'transform' && Array.isArray(v?.pos) ? { ...v, pos: v.pos.map(r3) } : v).value;
+/** The fold record `c` of `id` with these requests laid over it, in order. */
+function laid(id, c, sent) {
+  for (const { ops, at } of sent) for (const o of ops) {
+    if (onto(o) !== id) continue;
+    const k = o.args.component;
+    if (isSky(o)) c = { ...c, sky: stored('sky', foldSkyEntry(c.sky, { verb: o.verb, args: o.args, ts: at, seq: 0 })) };
+    else if (o.verb === 'set') c = { ...c, [k]: stored(k, setOnto(c[k], o.args)) };
+    else if (o.verb === 'delete' && k) { c = { ...c }; delete c[k]; }
+  }
+  return c;
+}
+/** A thing's fold record as an edit is planned from it: the log's, and this viewer's edits on their way. Never written here. */
+export const recordFor = (id) => { const c = replica.st?.entities?.[idIn(id)]?.c; return c ? laid(idIn(id), c, onWay) : null; };
+let view = {};   // the last one made
+/** The world view as an edit is planned from it: recordFor, for every thing at once. */
+export function plannedView() {
+  const log = loggedView(); if (view.log === log && view.sent === onWay) return view.is;
+  const es = replica.st?.entities ?? {}, ids = [...new Set(onWay.flatMap((x) => x.ops.map(onto)))].filter((id) => Object.hasOwn(es, id));
+  if (!ids.length) return log;
+  const { entities, recentChat: _, chatTotal: _n, ...world } = viewState({ entities: Object.fromEntries(ids.map((id) => [id, { ...es[id], c: laid(id, es[id].c, onWay) }])) });
+  return (view = { log, sent: onWay, is: { ...log, ...(ids.includes('@world') ? world : {}), entities: { ...log.entities, ...entities } } }).is;
+}
+/** A thing's components as an edit is planned from them (a copy), or null. */
+export function compsOf(id) { const c = recordFor(id); return c ? clone({ ...c }) : null; }
+/** Where a gesture on `id` starts from, for its release's expect: the log's record and the edits on their way over it, kept
+ *  apart, since one of those may be refused before the release. */
+export function startOf(id) { const e = replica.st?.entities?.[idIn(id)]; return e ? { c: clone({ ...e.c }), sent: onWay } : null; }
+/** expect entries for these things' components, from `base` (id → startOf, a gesture's start) or as they are planned now. */
 export function expectOf(ids, comps, base = null) {
   const out = [];
-  for (const id of ids) { const c = base?.[id] ?? compsOf(id); if (!c) continue;
+  for (const id of ids) { const b = base?.[id], c = b ? laid(idIn(id), b.c, b.sent.filter((x) => x.reply?.ok !== false)) : compsOf(id); if (!c) continue;
     for (const k of comps) out.push(k in c ? { id: idIn(id), component: k, value: clone(c[k]) } : { id: idIn(id), component: k }); }
   return out;
 }
@@ -126,10 +176,13 @@ function lockRounds(req) {
 }
 const dropAct = (stack, act) => { const i = stack.lastIndexOf(act); if (i >= 0) stack.splice(i, 1); };
 const remember = (act) => { undoStack.push(act); if (undoStack.length > OP.UNDO_DEPTH) undoStack.shift(); redoStack.length = 0; };
+/** Was this refused only because an edit it was planned on (one of `before`) was? That refusal has been said. A locked one is still being asked about. */
+const follows = ({ refused: x }, before) => x?.code === 'changed' && before.some(({ ops, reply }) => reply && !reply.ok && reply.refused?.code !== 'locked' && ops.some((o) => onto(o) === x.id && (isSky(o) ? 'sky' : o.args.component) === x.component));
 async function sendNow(req, { what = req.verb, record = true } = {}) {
   const posed = posedBy(req); const mine = [...new Set(posed.map(([id]) => id))]; const g = posed.length ? take(posed) : 0;
   bus.emit('edit-sending', { req, what });
-  let r = await sendRequest(req.verb, req.args);
+  const before = onWay;
+  let r = await ask(req.verb, req.args);
   let cancelled = false, lifted = 0;
   for (let round = 0, rounds = lockRounds(req); round < rounds && !r.ok && r.refused?.code === 'locked' && r.refused?.mayLift !== false && req.args?.throughLock !== true && mayLift(); round++) {
     const verb = lockVerb(req);
@@ -138,19 +191,19 @@ async function sendNow(req, { what = req.verb, record = true } = {}) {
     console.info('[editwrites] lock:', refusalText(what, r));
     const choice = await (xrActive() ? chooseXR : chooseCenter)({ title: lockQuestion(verb), body: lockBody(r, req.args?.id, thingName), choices, cancel: 'cancel', ...(destructive ? { focus: 'cancel' } : {}) });   // a DOM card isn't drawn in a headset (xr-ask.js)
     bus.emit('edit-lock-asked', { what, yes: choice === 'through', choice });
-    if (choice === 'through') { r = await sendRequest(req.verb, { ...req.args, throughLock: true }); break; }
+    if (choice === 'through') { r = await ask(req.verb, { ...req.args, throughLock: true }); break; }
     if (choice !== 'unlock') { cancelled = true; break; }
     // the question may have waited (xr/xr-ask.js queues it): lift only the lock it named, as it stands. The refusal's reason
     // names its setter and the act that set it, so a lock lifted and set again reads differently; then the request is
     // tried again, and a lock still there is asked about afresh (or a lock gone lets it through)
-    const now = await sendRequest(req.verb, { ...req.args, dry: true });
-    if (now.refused?.code !== 'locked' || now.refused.lock !== r.refused.lock || now.refused.reason !== r.refused.reason) { r = now.ok ? await sendRequest(req.verb, req.args) : now; continue; }
+    const now = await ask(req.verb, { ...req.args, dry: true });
+    if (now.refused?.code !== 'locked' || now.refused.lock !== r.refused.lock || now.refused.reason !== r.refused.reason) { r = now.ok ? await ask(req.verb, req.args) : now; continue; }
     const k = r.refused.lock;
-    const u = await sendRequest('delete', { id: k, component: 'lock' });
+    const u = await ask('delete', { id: k, component: 'lock' });
     if (!u.ok) { r = u; what = `unlock ${idOut(k)}`; break; }
     if (Number.isInteger(u.act)) remember(u.act); lifted++;
     bus.emit('edit-done', { what: `unlock ${idOut(k)}`, req: { verb: 'delete', args: { id: k, component: 'lock' } }, reply: u });
-    r = await sendRequest(req.verb, req.args);
+    r = await ask(req.verb, req.args);
   }
   if (r.ok) {
     if (record && Number.isInteger(r.act)) remember(r.act);
@@ -159,12 +212,12 @@ async function sendNow(req, { what = req.verb, record = true } = {}) {
   } else {
     try { putBack(g, mine); } catch (e) { console.warn('[editwrites] put back', e); }
     if (cancelled) { flashHint(lifted ? `You cancelled, so nothing else was written, but ${lifted === 1 ? 'the lock you lifted stays' : `the ${lifted} locks you lifted stay`} lifted.` : 'cancelled — nothing written'); bus.emit('edit-cancelled', { what, refused: r.refused }); }
-    else showRefusal(what, r);
+    else if (!follows(r, before)) showRefusal(what, r);
   }
   return r;
 }
 /** A gesture's ops (shared/requests.js) as ONE request — one act, one Ctrl+Z — sent and waited for; `expect` covers
- *  what it sets, as this viewer saw it at `base` (a gesture's start: id → components) or now. */
+ *  what it sets, as this viewer saw it at `base` (a gesture's start: id → startOf) or now. */
 export async function sendOps(ops, { what, base = null, expect = true } = {}) {
   const req = OP.batch(Array.isArray(ops) ? ops : [ops]);
   if (!req) return { ok: true, noop: true };

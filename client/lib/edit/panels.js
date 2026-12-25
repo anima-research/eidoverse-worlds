@@ -16,7 +16,7 @@ const OCC_ROW = 'occupant:';
 import * as Sel from './selection.js';
 import { latestRead } from './latest-read.js';
 import { backoff } from './backoff.js';
-import { state, loggedView, onWorldChange } from '../state.js';
+import { state, onWorldChange } from '../state.js';
 import { treeRows, kindHint, ancestors } from '../../../shared/hierarchy.js';
 import { handleOf } from '../../../shared/entity-ref.js';
 import { setRemoveHook, holdGhost, getTool as transformTool, setTool as setTransformTool, setSeePickFilter, workspaceMode, refuseWrite } from './build.js';
@@ -292,6 +292,7 @@ function badgesFor(id) {
 }
 
 let claimsByOthers = {};
+bus.on('edit-dropped', repaintAll);   // a field may still show what was refused
 bus.on('claims', (c) => { claimsByOthers = c ?? {}; repaintAll(); });
 function hierarchyFields() {
   if (isSeeView()) return readOnlyHierarchyFields();
@@ -1023,7 +1024,7 @@ function worldBuildFields() {
 const WORLD_PICKS = { wsky: 'sky', wshape: 'shape', wtint: 'tint', wplant: 'plant', wwx: 'weather' };
 function pickWorld(action, v) {
   const kind = action === 'wplant' && v === '@mow' ? 'mow' : WORLD_PICKS[action];
-  const r = worldPick(loggedView(), kind, v, { pal: groundPal, presets: skyPresets, now: serverNow(), mayShape: mayShape(), mayGround: mayGround() });
+  const r = worldPick(Edits.plannedView(), kind, v, { pal: groundPal, presets: skyPresets, now: serverNow(), mayShape: mayShape(), mayGround: mayGround() });
   if (r.errors.length) { flashHint(r.errors.join(' · '), 5000); return r; }
   Edits.sendOps(r.ops, { what: kind === 'mow' ? 'mowing' : `the ${kind === 'shape' || kind === 'tint' ? 'ground' : kind === 'plant' ? 'grass' : kind}`, expect: false });
   flashHint(kind === 'mow' ? 'field cleared' : html`${kind === 'plant' ? 'grass' : kind}: <b>${v}</b>`, 2500);
