@@ -22,11 +22,11 @@ export function setHidden(id, what, on, name) {
   if (!people.set(id, what, on, { name, guest, session })) return false;
   bus.emit('hidden'); bus.emit('roster'); return true;
 }
-/** Hide the person here by this name: what that means for me, in words, or null when nobody here has the name. */
-export function hideNamed(name) {
+/** Block the person here by this name: what that means for me, in words, or null when nobody here has the name. */
+export function blockNamed(name) {
   const id = here.identityOf(name); if (!id || name === CONFIG.name) return null;
   setHidden(id, 'hide', true, name);
-  return hideWords(name);
+  return blockWords(name);
 }
 /** Someone is here (net.js, on a join's roster and an arrival), before anything of theirs is shown. True when it is a guest I
  *  hid or muted, back under a new identity. */
@@ -34,6 +34,6 @@ export function metPerson({ id: name, actorId, session = null, guest = false }) 
   here.met.set(name, { session, guest });
   return guest && people.meet(actorId, session);
 }
-/** What hiding someone means, said once it is done. */
-export const hideWords = (name) => `${name} is hidden: you won't see their body, hear them or read what they say, and they can't touch or move you. They aren't told, and they can still see and hear you.`
-  + (here.met.get(name)?.guest ? ' They are a guest, so this lasts until they close their page: if they come back as a new guest, you would hide them again.' : ' It is remembered in this browser until you undo it.');
+/** What Block means (the word people read for `hide`), said once it is done. */
+export const blockWords = (name) => `${name} is blocked: you won't see, hear or read them, and they can't touch or move you. They can still see and hear you.`
+  + (here.met.get(name)?.guest ? ' They are a guest: if they come back as a new one, block them again.' : '');

@@ -93,11 +93,11 @@ export function initConsentPanel() {
     );
     const paintLists = () => {
       lists.textContent = '';
-      const mine = hiddenPeople(); if (mine.length) lists.append(sectionHead('Hidden or muted by you'));
+      const mine = hiddenPeople(); if (mine.length) lists.append(sectionHead('Blocked or muted by you'));
       for (const p of mine) {
         const row = document.createElement('div'); row.className = 'row wide'; row.dataset.list = 'hidden'; row.dataset.id = p.id;
-        const who = document.createElement('span'); who.className = 'nm'; who.textContent = `${p.name} (${p.hide ? 'hidden' : 'muted'})`;
-        const rm = document.createElement('button'); rm.type = 'button'; rm.textContent = p.hide ? 'stop hiding' : 'unmute';
+        const who = document.createElement('span'); who.className = 'nm'; who.textContent = `${p.name} (${p.hide ? 'blocked' : 'muted'})`;
+        const rm = document.createElement('button'); rm.type = 'button'; rm.textContent = p.hide ? 'unblock' : 'unmute';
         rm.onclick = () => { setHidden(p.id, p.hide ? 'hide' : 'mute', false, p.name); };
         const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.append(rm); row.append(who, ctl); lists.append(row);
       }
@@ -115,7 +115,7 @@ export function initConsentPanel() {
         }
       }
       if (!lists.childElementCount) {
-        lists.append(noteRow('Right-click someone in People Here to hide them, or to always or never allow them.'));
+        lists.append(noteRow('Right-click someone in People Here to block them, or to always or never allow them.'));
       }
     };
     paintIncoming(incoming);

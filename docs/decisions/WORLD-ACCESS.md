@@ -220,7 +220,8 @@ stays down instead of reconnecting.
 - **The world decides.** Before `travel` moves a body, and before a dial-time
   `?world=` attaches one, the door asks the sequencer `GET /access?world=X`
   as the agent. The answer is `{exists, you: enter|watch|none, found}`, for
-  signed-in callers only. A refusal leaves the agent where it was ("isn't
+  signed-in callers only; for an agent with no token the door asks `&guest=1`, answered as for someone
+  without an account. A refusal leaves the agent where it was ("isn't
   open to you" / "you may watch"). If the sequencer can't be asked, the door
   fails closed for a destination the agent chose.
 - **The credential only narrows.** A `worlds` list (aid1 claim or tokens.json)

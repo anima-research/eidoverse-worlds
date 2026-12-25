@@ -18,4 +18,7 @@ export function clientAddress(req: { headers: { get(h: string): string | null } 
   }
   return peer || "?";
 }
+/** The headers our agent server sends to pass a guest's address on, as a proxy does; believed only from a trusted proxy (above).
+ *  Both are sent, since the world server reads whichever PROXY_ADDRESS_HEADER names. */
+export const addressHeaders = (address: string): Record<string, string> => address && address !== "?" ? { "x-real-ip": address, "x-forwarded-for": address } : {};
 export const addressOf = (req: Request, srv: { requestIP?(req: Request): { address: string } | null } | null | undefined) => clientAddress(req, srv?.requestIP?.(req)?.address ?? null);

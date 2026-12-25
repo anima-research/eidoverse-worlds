@@ -1,5 +1,6 @@
 import { bodyOf } from "../shared/components.js";
 import { CLASSES } from "../shared/protocol/consent.js";
+import { makePosedBy, mayNotPose } from "../shared/posed-by.js";
 import { helloOf, refusalWords } from "../shared/protocol/hello.js";
 import { mayLeave, socketsUnder, vacatedFromMine, vacatedAt, seatExitPos } from "../shared/socket-body.js";
 import { createSourceStates, applyStateFrame, forgetAllSourceStates } from "../shared/video.js";
@@ -65,6 +66,7 @@ import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, wor
 import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, bodyAvoidRadius, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from "../shared/spawn.js";
 import { colliderFor } from "../shared/body-scale.js";
 
+import { addressHeaders } from "../server/client-address.ts";
 import { recordComponents } from "../shared/protocol/view.js";
 import { modelWord } from "../shared/eido.js";
 import { drawnModel, MEMBERSHIP, rootOf } from "../shared/protocol/objects.js";
@@ -146,6 +148,9 @@ const DOWNED_POSE: Record<string, number[]> = {
   leftLowerLeg: [-0.7, 0, 0, 0.71], rightLowerLeg: [-0.7, 0, 0, 0.71],
 };
 
+/** The headers a request to the world server carries: the credential, and for a guest the address they dialled from. */
+export const callerHeaders = (key: string, guest?: { address: string } | null): Record<string, string> =>
+  ({ ...(key ? { authorization: `Bearer ${key}` } : {}), ...addressHeaders(guest?.address ?? "") });
 export class WorldAgent {
   url: string; name: string; displayName: string; world: string; avatar: string; agentToken = "";
   private dropMentionQualifiers: boolean;
@@ -432,7 +437,7 @@ export class WorldAgent {
   private spelling: Promise<unknown> = Promise.resolve();
   private joinMsg() {
     return { type: "join", world: this.world, id: this.name, avatar: this.avatar, ...(this.declares ? { declares: this.declares } : {}), replica: true,
-      token: process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? "", agentToken: this.agentToken, clock: true, hello: helloOf() };
+      token: this.joinKey, agentToken: this.agentToken, clock: true, hello: helloOf() };
   }
   private pendingRequests = new Map<string, (m: any) => void>();
   private pendingDebug = new Map<string, (m: any) => void>();
@@ -447,7 +452,8 @@ export class WorldAgent {
   actorId: string | null = null;
   readonly chatCache: ChatCache | null;
 
-  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; talkAt?: boolean; wakeOnSay?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null } = {}) {
+  constructor(opts: { url?: string; name?: string; displayName?: string; dropMentionQualifiers?: boolean; talkAt?: boolean; wakeOnSay?: boolean; world?: string; avatar?: string; agentToken?: string; declares?: string | null; tickEveryMs?: number; resolveRelative?: boolean; chatCache?: ChatCache | null; guest?: { address: string; key: string } | null } = {}) {
+    this.guest = opts.guest ?? null;
     this.tickEveryMs = opts.tickEveryMs ?? TICK_MS;
     this.resolveRelative = opts.resolveRelative ?? true;
     this.chatCache = opts.chatCache ?? null;
@@ -463,7 +469,12 @@ export class WorldAgent {
     { const d = opts.declares !== undefined ? opts.declares : process.env.AGENT_DECLARES ?? "agent"; this.declares = d || null; }
   }
 
-  get readHeaders(): Record<string, string> { const k = this.agentToken || (process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? ""); return k ? { authorization: `Bearer ${k}` } : {}; }
+  /** A guest the MCPL server carries: the address they dialled from, and the join key they brought. Bans and limits on guests go
+   *  by address, so every request of theirs names it. */
+  private readonly guest: { address: string; key: string } | null;
+  /** The join key: a guest's own, never this server's (that would let in anyone who dials). */
+  private get joinKey(): string { return this.guest ? this.guest.key : process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? ""; }
+  get readHeaders(): Record<string, string> { return callerHeaders(this.agentToken || this.joinKey, this.guest); }
   get httpBase(): string {
     const u = new URL(this.url);
     u.protocol = u.protocol === "wss:" ? "https:" : "http:";
@@ -568,7 +579,7 @@ export class WorldAgent {
   connect(): Promise<void> {
     return new Promise((resolve, reject) => {
       if (this.closed) return reject(new Error("agent closed"));
-      const ws = new WebSocket(this.url);
+      const ws = new WebSocket(this.url, { headers: addressHeaders(this.guest?.address ?? "") } as any);
       this.ws = ws;
       this.joinRefused = null;
       this.joinRefusedCode = null;
@@ -689,6 +700,7 @@ export class WorldAgent {
             break;
           case "snapshot":
             this.briefing = null;
+            if (msg.guest === true && msg.you) this.name = msg.you;   // the world may give a guest another name ("Rowan (guest)")
             {
               const prevWorld = this.snapshot?.world ?? null;
               const prevActor = this.actorId;
@@ -778,6 +790,7 @@ export class WorldAgent {
               const next = msg.merge ? mergePose(this.heldPoseAuthored ? this.heldPose : null, msg.pose)
                 : (Object.keys(msg.pose).length ? msg.pose : null);
               this.heldPose = next; this.heldPoseAuthored = next != null;
+              this.posedBy.note(this.poserOf(msg), msg.pose, next);
               posed = next ? "posed you" : "released your pose";
             }
             if (msg.anim) {
@@ -787,6 +800,7 @@ export class WorldAgent {
                 this.heldPose = null; this.heldPoseAuthored = false;
               }
               this.ws?.send(JSON.stringify({ type: "anim", ...anim }));
+              this.animBy = this.poserOf(msg);
             }
             if (posed || msg.anim) this.bodyNotice(msg.by, `${posed ?? "posed you"}${msg.anim ? `${posed ? "," : ""} with an animation` : ""}`);
             break;
@@ -2269,7 +2283,11 @@ export class WorldAgent {
     for (const w of waits) w(why);
   }
 
-  stop() { this.abandonWalk(); this.clip = "idle"; }
+  /** `asked`: the agent's own stop, which a walk it ends then says. */
+  stop(asked = false) {
+    this.abandonWalk(); this.clip = "idle";
+    if (asked) this.walkStopReason = `you called stop, so the walk ended where you stood, at (${this.pos.x.toFixed(3)}, ${this.pos.z.toFixed(3)})`;
+  }
 
   private async trackHere(): Promise<{ ok: true } | { ok: false; refused: any } | { open: true }> {
     const to = [r3(this.pos.x), r3(this.pos.y), r3(this.pos.z)];
@@ -2457,7 +2475,8 @@ export class WorldAgent {
     return new Promise((resolve) => {
       const t = setTimeout(() => { this.pendingRequests.delete(id); resolve({ ok: false, refused: { code: "timeout", reason: "the authority did not answer within 8 s", fix: "it may still land: look before trying again", mayHaveLanded: true } }); }, this.requestTimeoutMs);
       this.pendingRequests.set(id, (m) => { clearTimeout(t);
-        if (verb === "consent" && m.reply?.ok) this.noteConsent(args);
+        if (verb === "consent" && m.reply?.ok) { this.noteConsent(args);
+          if (m.reply.table) this.letGoOfPoses(mayNotPose(m.reply, this.replica?.st?.entities?.["@world"]?.c?.["body-default"]), "your consent says no"); }
         resolve(m.reply ?? { ok: false, refused: { code: "no-reply", reason: "the authority's answer had no reply" } }); });
       this.ws!.send(JSON.stringify({ type: "request", id, verb, args }));
     });
@@ -2472,6 +2491,23 @@ export class WorldAgent {
     for (const [who, list] of want.people) {
       const now = Array.isArray(t.block) && t.block.includes(who) ? "block" : Array.isArray(t.allow) && t.allow.includes(who) ? "allow" : null;
       if (now !== list) await this.request("consent", { [list ?? "unlist"]: who }).catch(() => null); }
+  }
+  /** whose doing a puppet message is: null for my own (a guest isn't told its own identity, so by name) */
+  private poserOf(m: { by: string; byActor?: string }): string | null { return (this.actorId ? m.byActor === this.actorId : m.by === this.name) ? null : m.byActor ?? m.by; }
+  private posedBy = makePosedBy();
+  private animBy: string | null = null;
+  /** Let go of the pose and the animation anyone `denied(who)` says yes to put on this body, as a browser's body does. */
+  private letGoOfPoses(denied: (who: string) => boolean, why: string) {
+    const said = (who: string) => this.bodyNotice(this.nameOfActor(who) ?? who, `isn't posing you any more: ${why}, so your body let go of what they set`);
+    if (this.heldPoseAuthored) {
+      const r = this.posedBy.letGo(this.heldPose, denied);
+      if (r.from.length) { this.setPose(r.pose, this.heldPoseSticky === this.heldPose); r.from.forEach(said); }
+    }
+    if (this.animBy && denied(this.animBy)) {
+      this.animEnded("stopped", (a) => a.kind === "track");
+      this.ws?.send(JSON.stringify({ type: "anim", stop: true }));
+      this.animBy = null;
+    }
   }
   private noteConsent(args: Record<string, unknown>) {
     for (const g of ["move", "touch"] as const) if (typeof args[g] === "boolean") this.consentWant[g] = args[g] as boolean;
@@ -2495,6 +2531,7 @@ export class WorldAgent {
       this.pings = this.pings.filter((p) => p.who !== name);
       const p = this.people.get(name); if (p?.pose) p.pose = plainPose(p.pose);
       if (this.draggedBy === name) { this.ws?.send(JSON.stringify({ type: "bodydrag", target: name, end: true })); this.dragAt = 0; }   // the next tick settles me where I am
+      this.letGoOfPoses(this.hidden.isHidden, "you blocked them");
     }
     return true;
   }
@@ -2701,7 +2738,7 @@ export class WorldAgent {
    *  Over your held pose and other animations; `replace` ends them first. */
   animate(data: { dur: number; loop?: boolean; replace?: boolean; tracks: Record<string, { t: number; q: number[] }[]> }) {
     if (!this.joined || this.ws?.readyState !== 1) throw this.notJoined();
-    if (data.replace) this.setPose(null);
+    if (data.replace) { this.setPose(null); this.animBy = null; }
     this.ws.send(JSON.stringify({ type: "anim", dur: data.dur, loop: !!data.loop, tracks: data.tracks,
       replace: data.replace === true }));
   }

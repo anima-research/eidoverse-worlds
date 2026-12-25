@@ -74,11 +74,11 @@ check('setup: a new gate starts shut and has a lookahead', g() === 0 && mg.gateL
 press(); adv(100);
 check('held 100 ms: the gain is open', g() > 0.999, f(g()));
 release();
-check('a release: the tail is going out, 55 ms of it', mg.gateSending() === true && Math.abs(mg.gateTailLeft() - 55) < 1e-6, `${mg.gateSending()} ${mg.gateTailLeft()}`);
-adv(49);
-check('...49 ms on, the gain is still open (the end of the word)', g() > 0.999 && mg.gateSending() === true, f(g()));
+check('a release: the tail is going out, 85 ms of it', mg.gateSending() === true && Math.abs(mg.gateTailLeft() - 85) < 1e-6, `${mg.gateSending()} ${mg.gateTailLeft()}`);
+adv(79);
+check('...79 ms on, the gain is still open (the end of the word)', g() > 0.999 && mg.gateSending() === true, f(g()));
 adv(6.01);
-check('...and shut 55 ms after the release, with the tail over', g() === 0 && mg.gateSending() === false && mg.gateTailLeft() === 0, `${f(g())} ${mg.gateSending()}`);
+check('...and shut 85 ms after the release, with the tail over', g() === 0 && mg.gateSending() === false && mg.gateTailLeft() === 0, `${f(g())} ${mg.gateSending()}`);
 
 // ── 1. finding 2: a quick tap, then a re-press or a mute inside the tail: the gain is where it really is ────────────
 fresh(); press(); adv(1); release(); adv(3);
@@ -97,15 +97,15 @@ fresh(); press(); adv(1); release(); adv(3);
 fresh(); press(); W += 1; release();   // 1 ms apart on the wall clock, the same audio time
 adv(25);
 check('a press and a release in one render quantum: the attack still runs through the tail (open 25 ms on, not held shut)', g() > 0.9, f(g()));
-adv(24.9);
+adv(54.9);
 { const justBefore = g(); adv(0.2);
   check('...and where the cut starts the gain does not jump', Math.abs(g() - justBefore) < 0.1, `before=${f(justBefore)} at the cut=${f(g())}`); }
 
 // ── 3. finding 7: a plain close inside the tail (push-to-talk turned off) leaves the cut a cut ───────────────────────
 fresh(); press(); adv(100); release(); adv(10);
 close();
-adv(46);
-check('push-to-talk turned off 10 ms into the tail: still shut 55 ms after the release (not a voice-activation fade)',
+adv(76);
+check('push-to-talk turned off 10 ms into the tail: still shut 85 ms after the release (not a voice-activation fade)',
   g() === 0 && mg.gateSending() === false, `gain=${f(g())} sending=${mg.gateSending()}`);
 adv(20); close(); press(); adv(100);
 check('...and the gate opens again afterwards', g() > 0.999, f(g()));
@@ -118,13 +118,13 @@ for (const fn of listeners) fn();
 { const sending = mg.gateSending();
   adv(5.01);
   check('a statechange inside a tail that reads "running" (the suspend and resume arrived together): the tail is cut, and nothing goes out dark',
-    sending === false && g() === 0 && peak(40) === 0, `sending=${sending} gain=${f(g())} peak over the old hold=${f(peak(40))}`); }
+    sending === false && g() === 0 && peak(80) === 0, `sending=${sending} gain=${f(g())} peak over the old hold=${f(peak(80))}`); }
 
 // ── 5. finding 25: a gain that refuses one automation call is stepped shut, and what it accepted does not outlive that ─
 fresh(); press(); adv(100);
 gain.refuse = 'ramp';          // the hold's set is accepted, the ramp refused
 release();
-adv(60);
+adv(90);
 check('a release whose ramp is refused after its hold was accepted: the gain is shut and stays shut (the accepted hold is cancelled)',
   g() === 0 && peak(200) === 0 && mg.gateSending() === false, `gain=${f(g())} peak=${f(peak(200))}`);
 

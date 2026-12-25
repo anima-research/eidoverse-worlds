@@ -72,7 +72,7 @@ export function reportForm({ who, name, done }) {
     host.append(buttons(button('Back', 'pm-cancel', ask), button('Send report', 'pm-go', async (b) => {
       b.disabled = true; b.textContent = 'Sending…'; const s = await sendRequest('report', { ...args(r.lines.map((l) => l.seq)), ...(st.picture ? { picture: st.picture.data } : {}) }, { timeoutMs: st.picture ? 60000 : 15000 });
       if (!s?.ok) { b.disabled = false; b.textContent = 'Send report'; return say(plainRefusal('the report', s)); }
-      host.innerHTML = `<div class="pm-field"><b>Report sent</b><p>${r.by.guest ? '' : "We'll let you know once it's reviewed. "}You can also hide ${esc(name)} to stop seeing or hearing them.</p></div>`;
+      host.innerHTML = `<div class="pm-field"><b>Report sent</b><p>${r.by.guest ? '' : "We'll let you know once it's reviewed. "}You can also block ${esc(name)} to stop seeing or hearing them.</p></div>`;
       host.append(buttons(button('Done', 'pm-go', done)));
     })));
   }

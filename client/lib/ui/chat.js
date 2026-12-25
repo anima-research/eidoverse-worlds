@@ -11,7 +11,7 @@ import { escapeHtml as esc } from './markup.js';
 import { versionReady } from '../version.js';
 import { presenceMark, presenceLabel } from '../../../shared/presence-wire.js';
 import { chatLogStore } from './chat-log-store.js';
-import { isHidden, isMuted, idFor, setHidden, hiddenPeople, hideNamed } from '../hidden.js';
+import { isHidden, isMuted, idFor, setHidden, hiddenPeople, blockNamed } from '../hidden.js';
 
 const MAX_LINES = 400;
 const HISTORY = 'ew-chat-history';
@@ -53,9 +53,9 @@ function inline(run) {
   return frag;
 }
 export const moderatorHeader = (world) => `From a moderator of world ‹${world}›, not from Eidoverse`;
-function renderBody(text, names, { links = true } = {}) {
+function renderBody(text, names, { links = true, bare = false } = {}) {
   const frag = document.createDocumentFragment();
-  const pattern = mentionPattern(names, { links });
+  const pattern = mentionPattern(names, { links, bare });
   let i = 0;
   for (const m of String(text).matchAll(pattern)) {
     if (m.index > i) frag.append(inline(text.slice(i, m.index)));
@@ -551,7 +551,7 @@ function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, 
 
   const b = document.createElement('span');
   b.className = 'body';
-  b.append(renderBody(text, namesForHighlight(), { links }));
+  b.append(renderBody(text, namesForHighlight(), { links, bare: sys }));
 
   line.append(t, w, b);
   applyFilter(line);
@@ -768,18 +768,18 @@ const nameHere = (arg) => { const q = arg.replace(/^@/, '').toLowerCase(); retur
 
 const CHAT_LOCAL = {
   w() { logChat('*', 'whisper was removed: everything said in a world is public (everyone here hears it). To address someone, @mention them.'); },
-  ghost() { logChat('*', "ghost was removed: you can't hide your body in a world (spectators, who have none, aren't listed). To stop seeing and hearing someone yourself, /hide them; to remove them, /kick or /ban."); },
+  ghost() { logChat('*', "ghost was removed: you can't hide your body in a world (spectators, who have none, aren't listed). To stop seeing and hearing someone yourself, /block them; to remove them, /kick or /ban."); },
   name(rest, arg) {
     if (!arg) { logChat('*', `you are ${CONFIG.name} — renaming mid-visit isn't supported yet (?join=1 re-opens the join screen; a Discord-verified name is Discord's)`); return; }
     bus.emit('command', { cmd: 'rename', arg });
   },
-  hide(rest, arg) {
-    if (!arg) { const l = hiddenPeople(); logChat('*', l.length ? `hidden or muted by you: ${l.map((p) => `${p.name} (${p.hide ? 'hidden' : 'muted'})`).join(', ')}` : 'you have hidden nobody. /hide <name>: you stop seeing them, hearing them and reading what they say; they aren\'t told'); return; }
-    logChat('*', hideNamed(nameHere(arg)) ?? `nobody called ${arg} is here to hide`);
+  block(rest, arg) {
+    if (!arg) { const l = hiddenPeople(); logChat('*', l.length ? `blocked or muted by you: ${l.map((p) => `${p.name} (${p.hide ? 'blocked' : 'muted'})`).join(', ')}` : 'you have blocked nobody. /block <name>: you stop seeing, hearing and reading them'); return; }
+    logChat('*', blockNamed(nameHere(arg)) ?? `nobody called ${arg} is here to block`);
   },
-  unhide(rest, arg) {
+  unblock(rest, arg) {
     const id = idFor(nameHere(arg));
-    logChat('*', id && setHidden(id, 'hide', false, nameHere(arg)) ? `${arg} is no longer hidden` : `you haven't hidden anyone called ${arg || '…'}`);
+    logChat('*', id && setHidden(id, 'hide', false, nameHere(arg)) ? `${arg} is unblocked` : `you haven't blocked anyone called ${arg || '…'}`);
   },
   me(rest, arg) { if (arg) onSend(`* ${CONFIG.name} ${arg}`); },
   who() {
@@ -966,7 +966,7 @@ function paintSide(force = false) {
       ? people.map((p) => `<button type="button" class="who-row ${p.me ? 'self' : ''}" data-name="${esc(p.id)}"${p.me || !personUi ? '' : ' aria-haspopup="menu"'}>
           <span class="who-mark" data-presence="${esc(presenceMark(p))}" title="${esc(presenceLabel(p))}"></span>
           <span class="n" style="color:${colorFor(p.id)}">${esc(p.id)}${p.me ? ' (you)' : ''}</span>${personUi ? personUi.badgeHtml(p.id, esc) : ''}${personUi?.muted?.(p.id) ? '<span class="who-muted" title="muted by a moderator" aria-label="muted">⊘</span>' : ''}
-          <span class="d">${p.dist == null ? '' : p.dist.toFixed(0) + 'm'}</span></button>${isHidden(p.id) ? '<div class="who-mine">hidden by you</div>' : isMuted(p.id) ? '<div class="who-mine">muted for you</div>' : ''}${stripName === p.id && personUi ? '<div class="pm-strip" data-for="' + esc(p.id) + '"></div>' : ''}`).join('')
+          <span class="d">${p.dist == null ? '' : p.dist.toFixed(0) + 'm'}</span></button>${isHidden(p.id) ? '<div class="who-mine">blocked by you</div>' : isMuted(p.id) ? '<div class="who-mine">muted for you</div>' : ''}${stripName === p.id && personUi ? '<div class="pm-strip" data-for="' + esc(p.id) + '"></div>' : ''}`).join('')
     : '<div class="who-empty">nobody yet</div>';
   const listEl = sideEl('list');
   if (listEl._html === html && !force) return;

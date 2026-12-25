@@ -6,7 +6,7 @@ import { plainRefusal } from '../../../shared/protocol/refusal.js';
 import { listOf, setListed, BLOCK_FOLLOW_WORDS } from '../player/consent.js';
 import { moderatorHeader } from './chat.js';
 import { reportForm } from './reportform.js';
-import { isHidden, isMuted, setHidden, hideWords } from '../hidden.js';
+import { isHidden, isMuted, setHidden, blockWords } from '../hidden.js';
 
 let deps = { mentionPerson: () => {}, presenting: () => false, openModLog: () => {}, toast: () => {}, reach: null };
 export function initPeople(d) { deps = { ...deps, ...d }; }
@@ -29,7 +29,7 @@ function menuFor(display) {
   const hiddenByMe = isHidden(them.id);
   const items = R.personActions(me, them, { muted: them.muted, hiddenByMe, mutedByMe: isMuted(them.id) });
   if (them.me) return items;
-  if (hiddenByMe) return [...items, { id: 'hidden-line', dim: true, label: `${display} can't touch or move you while hidden` }];
+  if (hiddenByMe) return [...items, { id: 'hidden-line', dim: true, label: `${display} can't touch or move you while blocked` }];
   return [...items, ...reachItems(display), { id: 'consent-head', dim: true, label: `Let ${display} touch and move you:` }, ...consentItems(them.id)];
 }
 export const badgeHtml = (display, esc) => { const b = R.badgeOf(personOf(display));
@@ -43,6 +43,8 @@ const REASONS = ['spam', 'harassment', 'other'];
 const VERB = { warn: 'Warn', mute: 'Mute', kick: 'Kick', ban: 'Ban' };
 const SAY = { warn: 'They see a notice they must dismiss.', mute: 'Nobody hears them on the chosen channels until it ends.',
   kick: "They're removed now and may come straight back. A ban keeps them out.", ban: "They're removed and kept out until it ends." };
+/** A guest has no account, so these go by address (server/moderation.ts ADDR_BAN_MS). */
+const GUEST_SAY = ' They are a guest, so this goes by their address: it lasts a day at most, and it also reaches other guests who come from there.';
 
 async function run(verb, args, what) {
   const r = await sendRequest(verb, args);
@@ -56,7 +58,7 @@ export function act(item, display, surface = 'card') {
     case 'mention': return deps.mentionPerson(display);
     case 'history': return deps.openModLog(them.id);
     case 'unmute': return run('unmute', { who: them.id }, `unmute ${display}`);
-    case 'hide': case 'unhide': case 'mute-for-me': case 'unmute-for-me': return forMe(item, display, them);
+    case 'block': case 'unblock': case 'mute-for-me': case 'unmute-for-me': return forMe(item, display, them);
     case 'report': return openReport(display, them, surface);
     case 'role': return roleMenu(display, surface);
     case 'reach': return reachMenu(display, surface);
@@ -66,8 +68,8 @@ export function act(item, display, surface = 'card') {
   }
 }
 
-const FOR_ME = { hide: ['hide', true, hideWords], unhide: ['hide', false, (n) => `${n} is no longer hidden`],
-  'mute-for-me': ['mute', true, (n) => `you won't hear ${n}'s voice; everyone else still does, and they aren't told`], 'unmute-for-me': ['mute', false, (n) => `you can hear ${n} again`] };
+const FOR_ME = { block: ['hide', true, blockWords], unblock: ['hide', false, (n) => `${n} is unblocked`],
+  'mute-for-me': ['mute', true, (n) => `you won't hear ${n}'s voice; everyone else still does`], 'unmute-for-me': ['mute', false, (n) => `you can hear ${n} again`] };
 function forMe(item, display, them) {
   const [what, on, words] = FOR_ME[item];
   if (setHidden(them.id, what, on, display)) deps.toast(words(display), 'info', 8000);
@@ -252,7 +254,7 @@ function openForm(verb, display, surface = 'card') {
     for (const [v, label] of opts) { const b = document.createElement('button'); b.type = 'button'; b.className = 'pm-chip'; b.textContent = label; b.onclick = (e) => { e.stopPropagation(); onPick(v); paint(); }; box.append(b); }
     r.append(box); paint(); return box; };
   { const r = row('pm-who'); const n = document.createElement('b'); n.textContent = `${VERB[verb]} ${display}`; const i = document.createElement('code'); i.textContent = them.id ?? ''; i.title = 'their identity: the authority acts on this, never on a name';
-    const p = document.createElement('p'); p.textContent = SAY[verb]; r.append(n, i, p); }
+    const p = document.createElement('p'); p.textContent = SAY[verb] + (them.anon && PRESETS[verb] ? GUEST_SAY : ''); r.append(n, i, p); }
   if (PRESETS[verb]) {
     const opts = [...PRESETS[verb], ...(verb === 'ban' ? [['forever', 'until lifted']] : [])];
     chips(row('pm-len', 'for how long'), opts, (v) => (v === 'forever' ? st.forever : !st.forever && st.len === v), (v) => { if (v === 'forever') st.forever = true; else { st.forever = false; st.len = v; } });

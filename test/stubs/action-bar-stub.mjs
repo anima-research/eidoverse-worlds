@@ -47,6 +47,7 @@ export function setPosture(p) { postureCalls.push(p); }
 export function sitHere() { postureCalls.push('sitHere'); }
 export function standUp() { postureCalls.push('standUp'); }
 export const getPosture = () => null;
+export const loopAnim = () => false;
 
 // ---- my-body.js
 export const played = [];

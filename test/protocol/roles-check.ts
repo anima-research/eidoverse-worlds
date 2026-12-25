@@ -1177,7 +1177,7 @@ const cases: Case[] = [
   // ---------------- P: S6 the person menu (pure) ----------------
   { id: "P1", what: "personActions: the basic role may mention, mute for itself, hide and report, on anyone, an owner included (Message opened a DM tab until whisper was removed, R 10-18)", run() { const A = RL.personActions;
       const vis = { id: "v", rank: 0, permissions: [] }; return { a: A?.(vis, { id: "b", rank: 100, role: "builder" }).map((x: any) => x.id), b: A?.(vis, { id: "n", rank: 255, role: "owner" }).map((x: any) => x.id) }; },
-    good: (o) => JSON.stringify(o.a) === '["mention","mute-for-me","hide","report"]' && JSON.stringify(o.b) === JSON.stringify(o.a) },
+    good: (o) => JSON.stringify(o.a) === '["mention","mute-for-me","block","report"]' && JSON.stringify(o.b) === JSON.stringify(o.a) },
   { id: "P2", what: "personActions: a moderator acting on a builder gets warn, mute, kick, ban, role and history — no Ghost (removed 10-20)", run() {
       const mo = { id: "m", rank: 200, permissions: RL.BUILTIN?.moderator ? RL.PERMISSION_NAMES.filter((k: string) => RL.BUILTIN.moderator.can[k]) : [] };
       const all = RL.personActions?.({ id: "v", rank: 0, permissions: [] }, { id: "b", rank: 100 }).map((x: any) => x.id) ?? [];   // everyone's (P1 pins them)

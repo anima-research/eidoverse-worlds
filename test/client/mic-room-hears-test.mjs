@@ -153,17 +153,17 @@ const POLLS = 'three glyph polls and many bar frames';
 function afterTurn(who) {
   if (watchTurns) queueMicrotask(() => turns.push({ who, hud: gold(), vr: (xrPaints.at(-1) || '').includes('drop-shadow') }));
 }
-// A push-to-talk release keeps what was said while the key was down: it is still in the 50 ms lookahead, so the cut's
+// A push-to-talk release keeps what was said while the key was down: it is still in the 80 ms lookahead, so the cut's
 // 5 ms ramp starts one lookahead after the release, and the gold holds until that cut has closed. The close repaints
 // the indicators itself (mic-state.js 'audio:ptt-tail-end'), so the gold does not wait for a poll. `release` is the
 // gesture; atOnce is what shows in its own turn, closed() what shows as the cut closes.
-const LOOK_S = 0.05, CUT_S = 0.005, TAIL_MS = (LOOK_S + CUT_S) * 1000;
+const LOOK_S = 0.08, CUT_S = 0.005, TAIL_MS = (LOOK_S + CUT_S) * 1000;
 // ...and not late: the close's own timer fires ~1 ms after the cut, where the glyph's 8 Hz poll could land up to 125 ms
 // after it. "Late" is an order, not a reading of the clock: releaseKey arms a reference timer this long just after the
 // release (see it there), and the close must come before it fires. A stalled process (the gate at peak load: 114.9, 186.9 and 100.6 ms
 // were read against a 100 ms wall-clock bound) delays both timers alike, and they still fire in the order they fall due;
 // a tail-end timer set late, or a poll standing in for it, falls due after the reference and is told apart on any machine.
-const TAIL_LATE_MS = 100;
+const TAIL_LATE_MS = 130;
 const closedOnTime = (c) => !!c && c.ms >= TAIL_MS && !c.late;
 const near = (a, b) => typeof a === 'number' && Math.abs(a - b) < 1e-9;
 const tipNow = () => document.querySelector('#micbtn')?.title || '';
@@ -368,7 +368,7 @@ vc.setPttMode(true); ms.setPttHeld(true);
 t('setup: the device lane is gold under the held key, on the HUD and in VR',
   !!(await tryUntil('gold under PTT', () => gold() && xrShows() && xrGold())), `${state()} ${xrState()}`);
 const keyUp = releaseKey(() => window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyV' })));
-t('PTT keyup: still gold in the same turn, because the last 50 ms said under the key is still going out',
+t('PTT keyup: still gold in the same turn, because the last 80 ms said under the key is still going out',
   keyUp.atOnce.hears === true && keyUp.atOnce.gold === true, `${JSON.stringify(keyUp.atOnce)} ${state()}`);
 t('...and the tooltip says so: released, the end of the word still being sent, not "hold V to speak" beside a gold glyph',
   /^You let go of push-to-talk, and the end of your last word is still being sent\./.test(keyUp.atOnce.title) && !/hold V/.test(keyUp.atOnce.title), keyUp.atOnce.title);
@@ -380,7 +380,7 @@ ms.setPttHeld(true);
 await tryUntil('gold again under the key, in VR too', () => gold() && xrShows() && xrGold());
 // the left XR controller's X release (xr.js): setPttHeld alone, no key event
 const vrRel = releaseKey(() => ms.setPttHeld(false));
-t('VR controller release: the HUD and the indicator stay gold while the last 50 ms goes out',
+t('VR controller release: the HUD and the indicator stay gold while the last 80 ms goes out',
   vrRel.atOnce.gold === true && vrRel.atOnce.xrKey === 'hot', `${JSON.stringify(vrRel.atOnce)} ${xrState()}`);
 const vrClosed = await vrRel.closed();
 t(`...and as the cut closes (${TAIL_MS} ms on, before a ${TAIL_LATE_MS} ms timer armed at the release) the indicator asks for the plain glyph and the HUD drops gold, with no tick`,
@@ -408,12 +408,12 @@ t('the transport turns the mic off with no event: the bar goes dark',
 
 // ── 8. airtight: one read per VR paint, a throwing answer, the bar's loop across a VR exit, the panel rebuilt ────────
 const pttHint = [...document.querySelectorAll('#sec-audio [title]')].map((e) => e.title).find((x) => /^Transmit only while holding V/.test(x)) || '';
-t('the push-to-talk hint says the mic and the gold cut off after a ~50 ms tail that keeps the end of the word, and that it does not control a synth voice',
-  /When you let go, your mic and the gold bar turn off after a short ~50 ms tail, so your last word is not cut short\./.test(pttHint)
+t('the push-to-talk hint says the mic and the gold cut off after a ~80 ms tail that keeps the end of the word, and that it does not control a synth voice',
+  /When you let go, your mic and the gold bar turn off after a short ~80 ms tail, so your last word is not cut short\./.test(pttHint)
   && !/at once|If this device|fades out/.test(pttHint) && /It does not control a synthesized voice\./.test(pttHint), pttHint);
-t('...and before any gate was built it promised neither: 50 ms later where the device can hold the voice back, at once where it can\'t',
-  /When you let go, your mic and the gold bar turn off\. If this device supports it, they first wait a short ~50 ms tail/.test(pttHintBeforeGate)
-  && !/turn off after a short ~50 ms tail|at once/.test(pttHintBeforeGate), pttHintBeforeGate);
+t('...and before any gate was built it promised neither: 80 ms later where the device can hold the voice back, at once where it can\'t',
+  /When you let go, your mic and the gold bar turn off\. If this device supports it, they first wait a short ~80 ms tail/.test(pttHintBeforeGate)
+  && !/turn off after a short ~80 ms tail|at once/.test(pttHintBeforeGate), pttHintBeforeGate);
 // xr.js reads the left controller's X (buttons[4]) for the key; the right's A, the same index, is jump
 t('...and names the key as it is held: V, or X on the left VR controller (not V alone, and not A, which is jump)',
   /^Transmit only while holding V \(or X on the left VR controller\)/.test(pttHint) && !/\bA\//.test(pttHint), pttHint);
@@ -513,7 +513,7 @@ gainLog.length = 0;
 const gainRel = releaseKey(() => ms.setPttHeld(false));
 const relLog = gainLog.slice();
 const relSet = relLog.find((g) => g[0] === 'set'), last = relLog.at(-1) || [];
-t('PTT release cuts the gain one lookahead later: held at its level until +50 ms, then a ramp to 0 that ends at +55 ms; not the voice-activation fade (setTargetAtTime τ 30 ms)',
+t('PTT release cuts the gain one lookahead later: held at its level until +80 ms, then a ramp to 0 that ends at +85 ms; not the voice-activation fade (setTargetAtTime τ 30 ms)',
   !!relSet && relSet[1] > 0.9 && near(relSet[2], LOOK_S) && last[0] === 'ramp' && last[1] === 0 && near(last[2], LOOK_S + CUT_S)
   && !relLog.some((g) => g[0] === 'target' && g[1] === 0 && g[2] > 0.01), JSON.stringify(relLog));
 t('...and gold holds in the same turn: the room is still getting the end of the word', gainRel.atOnce.hears === true && gainRel.atOnce.gold === true,
@@ -545,7 +545,7 @@ t('a mute inside the release tail brings the cut forward: it starts at once, and
   atOnceCut(gainLog) && ms.roomHears() === false && !gold(), `${JSON.stringify(gainLog)} ${state()}`);
 ms.toggleMute(false);
 await pause('past the tail', 100);
-// a re-press inside the tail: the pending cut is cancelled, or it would cut the new word 50 ms in
+// a re-press inside the tail: the pending cut is cancelled, or it would cut the new word 80 ms in
 ms.setPttHeld(true);
 await tryUntil('gold under the key again', () => gold());
 await pause('the key held past the 8 ms attack, so the gain is open when it comes up', 60);
@@ -896,7 +896,7 @@ ctxState = 'running';
 for (const fn of ctxListeners) fn();
 await tryUntil('gold back', () => gold());
 // a release while the context is suspended: the audio clock is stopped, so a hold of one lookahead on it would run only
-// after resume, holding the word near full for 50 ms while gold (the context not running) is dark. With the clock stopped
+// after resume, holding the word near full for 80 ms while gold (the context not running) is dark. With the clock stopped
 // the cut starts at once instead: set at +0, ramp to 0 by +5 ms
 ctxState = 'suspended';
 if (gateGain) gateGain._v = 0.98;   // where the audio clock left the gain under the key
@@ -1119,17 +1119,17 @@ await sfu.sfuMic(true); negotiated(pc);
 room = 1e-4;   // far under the marker
 t('...and it is true: on the consented raw lane, sound far under the marker is going out (gold), which is what the hint now says',
   !!(await tryUntil('the raw lane goes gold under the line', () => gold() && barGoldNow())) && /raw mic audio, room noise included, is sent/.test(floorTip()) && !/Your mic is off/.test(floorTip()), `${state()} ${floorTip()}`);
-t('...and the push-to-talk hint promises no 50 ms tail there: the raw track is switched off at once',
+t('...and the push-to-talk hint promises no 80 ms tail there: the raw track is switched off at once',
   !!(await tryUntil('the raw lane\'s push-to-talk hint', () => /When you let go, your mic and the gold bar turn off at once\./.test(pttTip()), { ms: 2000 }))
-  && !/50 ms/.test(pttTip()), pttTip());
+  && !/80 ms/.test(pttTip()), pttTip());
 // back to a device that can build the gate: the words follow the lane, with no event of their own
 ungatedBox.checked = false; ungatedBox.dispatchEvent(new Event('change'));
 t('the tick taken back with the mic still on: the hint asks for the tick alone (the mic is on already)',
   mt.micLive() === true && /Your mic will not transmit until you tick ‘Transmit ungated’ below\.$/.test(floorTip()), `micLive=${mt.micLive()} ${floorTip()}`);
 synthOn = true; await sfu.sfuMic(false); noGate = false; synthOn = false;
 await sfu.sfuMic(true); negotiated(pc);
-t('the gate built again: both hints are the gated lane\'s again (the marker keeps quiet sound in; a release has its 50 ms tail)',
-  !!(await tryUntil('the gated hints', () => /Quieter sound is not sent as voice/.test(floorTip()) && /turn off after a short ~50 ms tail, so your last word/.test(pttTip()), { ms: 3000 })),
+t('the gate built again: both hints are the gated lane\'s again (the marker keeps quiet sound in; a release has its 80 ms tail)',
+  !!(await tryUntil('the gated hints', () => /Quieter sound is not sent as voice/.test(floorTip()) && /turn off after a short ~80 ms tail, so your last word/.test(pttTip()), { ms: 3000 })),
   `${floorTip()} | ${pttTip()}`);
 // G2-016: the synth fallback (mic wanted, no device to open) is republished when the generator is rebuilt, from the synth
 // provider alone: the mic intent stays on and the device is not asked for again

@@ -125,11 +125,11 @@ export function visibleTo(info: WorldAccessInfo | null, who: Who | null, now = D
   return discoverable(info, who, now) && entryFor(info!, who ?? { account: null }, "watch", { now }) === null;
 }
 /** What `who` may do in this world: enter | watch | none, with the refusal's words. */
-export function youAt(info: WorldAccessInfo, who: Who | null): { you: "enter" | "watch" | "none"; why?: string } {
+export function youAt(info: WorldAccessInfo, who: Who | null): { you: "enter" | "watch" | "none"; why?: string; reason?: Refusal["reason"] } {
   const embody = entryFor(info, who ?? { account: null }, "embody");
   if (!embody || embody.reason === "full") return { you: "enter" };
   const watch = entryFor(info, who ?? { account: null }, "watch");
-  return { you: watch ? "none" : "watch", why: embody.why };
+  return { you: watch ? "none" : "watch", why: embody.why, reason: embody.reason };
 }
 
 const HTTP_CALLER_POLICY = {

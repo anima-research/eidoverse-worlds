@@ -143,12 +143,12 @@ function build() {
       { label: 'delete\tDel',
         run: editSel ? removeKeyTargets : noEdit ? Edits.warnNoBuildRights : needSelHint,
         title: editSel ? undefined : noEdit ? Edits.NO_BUILD_RIGHTS : 'select something first', limited: !editSel },
-      { label: 'make reset button (first selected resets the rest)', run: () => {
+      { label: 'make reset button (the last one clicked resets the rest)', run: () => {
           if (noEdit) { Edits.warnNoBuildRights(); return; }
-          if (sel.length < 2) return flashHint('select the button first, then Ctrl- or Shift-click what it should send home', 4200, 'attn');
+          if (sel.length < 2) return flashHint('select what it should send home, then Ctrl- or Shift-click the button last', 4200, 'attn');
           void Edits.makeResetButton(sel[0], sel.slice(1));
         },
-        title: noEdit ? Edits.NO_BUILD_RIGHTS : 'The first thing you selected becomes a button. Using it (click, or E) puts every other selected thing back where it stands now.', limited: noEdit },
+        title: noEdit ? Edits.NO_BUILD_RIGHTS : 'The active thing, the last one you clicked, becomes a button. Using it (click, or E) puts every other selected thing back where it stands now.', limited: noEdit },
       { label: 'set home here', run: () => {
           if (noEdit) { Edits.warnNoBuildRights(); return; }
           if (!hasSel) return needSelHint();
