@@ -66,3 +66,10 @@ export function emitShader({ TSL: T, THREE }, graph, time, has = () => true) {
   const outputs = {}; for (const [name, i] of Object.entries(graph.outputs)) outputs[name] = built[i];
   return { outputs, discard: graph.discard === null ? null : built[graph.discard], uniforms };
 }
+
+/** Things that wear the same code share its nodes, so each one's numbers are on its material: what is being drawn now reads these. */
+export const numbersOf = ({ material, renderer }) => (material?.__params ? material : renderer?._currentSourceMaterial)?.__params;
+/** Give a material its numbers; a copy of it (a lightmapped one, a ghost) reads the same ones, and so must any other material that is
+ *  given its nodes. Not enumerable: three's program key looks through the rest. */
+export const withNumbers = (m, params) => Object.defineProperties(m, { __params: { value: params, configurable: true },
+  clone: { configurable: true, value() { return withNumbers(Object.getPrototypeOf(this).clone.call(this), params); } } });

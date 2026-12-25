@@ -107,7 +107,7 @@ function pnUngated() {
 
 function wrapMaterial(mat, receiver, pbr) {
   const { colorNode, roughnessNode, metalnessNode } = mat, dry = !!(mat.userData?.noPuddles || receiver?.userData?.noPuddles);
-  Object.assign(mat, once(colorNode ?? materialColor, `${roughnessNode?.id} ${metalnessNode?.id} ${dry} ${pbr}`, () => wetNodes({ colorNode, roughnessNode, metalnessNode }, dry, pbr)));
+  Object.assign(mat, once(colorNode ?? roughnessNode ?? metalnessNode ?? materialColor, `${colorNode?.id} ${roughnessNode?.id} ${metalnessNode?.id} ${dry} ${pbr}`, () => wetNodes({ colorNode, roughnessNode, metalnessNode }, dry, pbr)));
   mat.needsUpdate = true;
 }
 function wetNodes(mat, dry, pbr) {

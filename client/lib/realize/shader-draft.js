@@ -2,7 +2,7 @@ import * as core from '../core.js';
 import { report } from '../base.js';
 import { serverNow } from '../server-clock.js';
 import { compileShader, uniformValue } from '../../../shared/shader-lang.js';
-import { emitShader } from '../render/shader-emit.js';
+import { emitShader, numbersOf, withNumbers } from '../render/shader-emit.js';
 import { registerDraft } from '../../../shared/drafts.js';
 
 export const SHADER = 'antra/shader';
@@ -48,7 +48,6 @@ function nodeCopy(mat) {
 // piece had the same shader built again (12-24, the Wake: 152 times over, 44 s). What differs is each piece's own numbers: they are
 // on its material and read as it is drawn, in a shadow or depth pass from the material the pass stands in for.
 const emitted = new WeakMap();
-const numbersOf = ({ material, renderer }) => (material?.__params ? material : renderer?._currentSourceMaterial)?.__params;
 function nodesOf(graph, mesh) {
   const { THREE, TSL } = core, has = (name) => !!mesh?.geometry?.attributes?.[name], key = `${has('uv')} ${has('color')}`;   // what shaderInputs asks of a geometry
   const made = emitted.get(graph) ?? emitted.set(graph, {}).get(graph); if (made[key]) return made[key];
@@ -56,8 +55,6 @@ function nodesOf(graph, mesh) {
   for (const [name, u] of uniforms) u.node.onObjectUpdate((frame) => numbersOf(frame)?.[name]);
   return made[key] = { ...o, color: o.color && TSL.vec4(o.color, TSL.materialColor.a), normal: o.normal && TSL.transformNormalToView(TSL.normalize(o.normal)), keep: discard?.not(), uniforms };
 }
-/** Give a material its numbers; a copy of it (a lightmapped one, a ghost) reads the same ones. Not enumerable: three's program key looks through the rest. */
-const withNumbers = (m, params) => Object.defineProperties(m, { __params: { value: params }, clone: { value() { return withNumbers(Object.getPrototypeOf(this).clone.call(this), params); } } });
 
 /** A copy of `mat` for `mesh`, drawn by the shader, or null if it can't be built (the caller keeps the plain copy). */
 export function dressShader(mat, sh, mesh) {
