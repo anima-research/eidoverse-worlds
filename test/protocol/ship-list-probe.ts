@@ -967,14 +967,14 @@ try {
     return { set: set.ok ?? set.refused, ownNode: !!own.isNodeMaterial };`);
   check("(setup) the shader was written", r?.set === true, r);
   check("SH2a the thing with the shader wears a copy drawn by it", await waitFor(worn(SA), 15000));
-  const a = await page(`const c = ${mat(SA)}, b = ${mat(SB)}; window.__shFirst = c; return { node: !!c.isNodeMaterial, colorNode: !!c.colorNode, emissiveNode: !!c.emissiveNode, positionNode: !!c.positionNode, tint: c.__uniforms.get('tint').node.value.toArray(), speed: c.__uniforms.get('speed').node.value, otherIsOwn: b === window.__shOwn, mapKept: c.map === window.__shOwn.map };`);
+  const a = await page(`const c = ${mat(SA)}, b = ${mat(SB)}; window.__shFirst = c; return { node: !!c.isNodeMaterial, colorNode: !!c.colorNode, emissiveNode: !!c.emissiveNode, positionNode: !!c.positionNode, tint: c.__params.tint.toArray(), speed: c.__params.speed, otherIsOwn: b === window.__shOwn, mapKept: c.map === window.__shOwn.map };`);
   check("SH2 its copy is a node material carrying the outputs the code assigns (colour, glow; not position), its texture kept; the same model beside it is untouched; a uniform reads the component's params, else 0",
     a?.node && a.colorNode && a.emissiveNode && !a.positionNode && a.mapKept && a.otherIsOwn && JSON.stringify(a.tint) === "[1,0.5,0.25]" && a.speed === 0, a);
   // a uniform the component doesn't name reads the thing's own params (what a script's world.param writes); a value change recompiles nothing
   await page(`const n = await import('/lib/net.js'); await n.sendRequest('set', { id: '${SA}', component: 'params', value: { speed: 3 } }); return true;`);
-  const p1 = await waitFor(`Promise.resolve(${mat(SA)}.__uniforms?.get('speed')?.node.value === 3)`, 15000);
+  const p1 = await waitFor(`Promise.resolve(${mat(SA)}.__params?.speed === 3)`, 15000);
   await page(`const n = await import('/lib/net.js'); await n.sendRequest('set', { id: '${SA}', component: 'antra/shader', value: { code: 'uniform float speed; uniform vec3 tint; color = tint * (0.5 + 0.5 * sin(time * speed)); emissive = tint * 0.2;', params: { tint: [0, 1, 0], speed: 7 } } }); return true;`);
-  const p2 = await waitFor(`Promise.resolve(${mat(SA)}.__uniforms?.get('speed')?.node.value === 7 && ${mat(SA)}.__uniforms.get('tint').node.value.y === 1)`, 15000);
+  const p2 = await waitFor(`Promise.resolve(${mat(SA)}.__params?.speed === 7 && ${mat(SA)}.__params.tint.y === 1)`, 15000);
   const same = await evalJson(`${mat(SA)} === window.__shFirst`);
   check("SH3 the thing's own params feed a uniform the shader's params don't name; the shader's own win; changing a value is a uniform write on the SAME material (nothing recompiles)", p1 && p2 && same === true, { p1, p2, same });
   // new code is a new copy; code that doesn't compile is absent (the thing's own material), and nothing throws

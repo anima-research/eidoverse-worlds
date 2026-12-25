@@ -627,6 +627,20 @@ try {
     await Promise.all(all); on = false; await going; for (let i = 0; i < 5; i++) await wait(); scene.remove(m); const r = p.renderer; return [r._objects.get, r._pipelines.getForRender, r._nodes.getForRenderAsync].map((f) => f.layers?.length);`);
   check("TW6 …and looks and compiles begun during each other leave nothing behind on the renderer's every draw", tw6?.join() === '0,0,0', JSON.stringify(tw6));
 
+  // TW7: ten things wearing the same antra/shader code are drawn by one program (each with nodes of its own, a world of 137 built 152 shaders it
+  // had already built: a minute frozen, 12-24), and each still by its own numbers: in the picture, in a copy of its material (a lightmapped one), and in a
+  // pass that draws every object with a material of its own (a shadow's, the pre-pass's)
+  const tw7 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, D = await import('/lib/realize/shader-draft.js'), { prepareMaterial } = await import('/lib/render/materials.js'); p.clear();
+    const code = 'uniform vec3 tint; uniform float lift; position.y += lift; color = vec3(0.0); emissive = tint;', of = (i) => ({ tint: i % 2 ? [1, 0, 0] : [0, 1, 0], lift: i % 2 ? 1 : -1 });
+    const things = Array.from({ length: 10 }, (_, i) => { const m = new T.Mesh(new T.BoxGeometry(0.5, 0.5, 0.1), p.mat()), sh = D.shaderFor({ 'antra/shader': { code, params: of(i) } });
+      const c = D.dressShader(m.material, sh, m); prepareMaterial(c, m); D.writeShaderUniforms(c, sh, null); m.material = i > 7 ? c.clone() : c; m.position.set((i - 4.5) * 0.7, 0, 0); m.frustumCulled = false; p.S.add(m); return m; });
+    const make = r.backend.createNodeBuilder; let built = 0; r.backend.createNodeBuilder = function (o, ...a) { if (things.includes(o)) built++; return make.call(this, o, ...a); };
+    const look = () => { const px = p.grab(); return things.map((m, i) => { const k = p.at(new T.Vector3(m.position.x, of(i).lift, 0)); return px[k] > 150 && px[k + 1] > 150 ? 'white' : px[k] > 90 && px[k + 1] < 60 ? 'red' : px[k + 1] > 90 && px[k] < 60 ? 'green' : 'none'; }).join(); };
+    try { for (let i = 0; i < 20; i++) await p.frame(); const own = look(), n = built; p.S.overrideMaterial = new T.MeshBasicNodeMaterial({ color: 0xffffff }); for (let i = 0; i < 20; i++) await p.frame(); return { n, own, over: look() }; }
+    finally { p.S.overrideMaterial = null; r.backend.createNodeBuilder = make; p.clear(); }`);
+  check("TW7 ten things with the same shader code: one shader built for them all, and each drawn by its own numbers, a copy of its material and an override pass included",
+    tw7.n === 1 && tw7.own === Array.from({ length: 10 }, (_, i) => (i % 2 ? "red" : "green")).join() && tw7.over === Array(10).fill("white").join(), JSON.stringify(tw7));
+
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }

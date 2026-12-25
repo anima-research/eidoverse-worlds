@@ -3,7 +3,7 @@ import { report, CONFIG } from '../base.js';
 import { serverNow } from '../server-clock.js';
 import { registerFoliage } from '../vegetation/foliage.js';
 import { state } from '../state.js';
-import { shadowMaskBase } from './layers.js';
+import { shadowMaskBase, once } from './layers.js';
 import { effectiveSky } from '../../../shared/forecast.js';
 import { mulberry32 } from '../../../shared/rand.js';
 
@@ -106,12 +106,16 @@ function pnUngated() {
 }
 
 function wrapMaterial(mat, receiver, pbr) {
+  const { colorNode, roughnessNode, metalnessNode } = mat, dry = !!(mat.userData?.noPuddles || receiver?.userData?.noPuddles);
+  Object.assign(mat, once(colorNode ?? materialColor, `${roughnessNode?.id} ${metalnessNode?.id} ${dry} ${pbr}`, () => wetNodes({ colorNode, roughnessNode, metalnessNode }, dry, pbr)));
+  mat.needsUpdate = true;
+}
+function wetNodes(mat, dry, pbr) {
   const upMask = clamp(normalWorld.y, 0, 1).pow(2).mul(U.wet);
-  const puddleGate = (mat.userData?.noPuddles || receiver?.userData?.noPuddles)
-    ? float(0) : float(1);
+  const puddleGate = dry ? float(0) : float(1);
   const flat = smoothstep(0.985, 0.998, normalWorld.y);
   const gates = CONFIG.params.get('pudgate') !== '0';
-  const noPud = gates && (!pbr || !!(mat.userData?.noPuddles || receiver?.userData?.noPuddles));
+  const noPud = gates && (!pbr || dry);
   const pnNode = noPud ? null : !gates ? pnUngated() : Fn(() => {
     const pnv = float(0).toVar();
     If(U.wet.greaterThan(0.35), () => {
@@ -142,14 +146,14 @@ function wrapMaterial(mat, receiver, pbr) {
     .mul(mix(vec3(1, 1, 1), vec3(0.84, 0.91, 1.0), pDepth.mul(0.7)));
   const finalWetRgb = mix(wetCol, waterFloor, puddle);
   const rgb = pbr ? finalWetRgb.mul(cloudShade()) : finalWetRgb;
-  mat.colorNode = vec4(rgb, baseColor4.a);
+  const wet = { colorNode: vec4(rgb, baseColor4.a) };
   if (pbr) {
     const baseRough = mat.roughnessNode ?? materialRoughness;
-    mat.roughnessNode = mix(mix(baseRough, float(0.10), upMask.mul(0.8)), float(0.045), puddle);
+    wet.roughnessNode = mix(mix(baseRough, float(0.10), upMask.mul(0.8)), float(0.045), puddle);
     const baseMetal = mat.metalnessNode ?? materialMetalness;
-    mat.metalnessNode = mix(baseMetal, float(0), puddle);
+    wet.metalnessNode = mix(baseMetal, float(0), puddle);
   }
-  mat.needsUpdate = true;
+  return wet;
 }
 
 const preparedMats = new WeakSet();
@@ -222,7 +226,7 @@ export function prepareMaterial(mat, receiver = null) {
   if (!mat.userData.envWrapped) { wrapMaterial(mat, receiver, pbr); mat.userData.envWrapped = true; }
   if (!mat.userData.shadowFade) {
     const mask = shadowMaskBase(mat.maskShadowNode) ?? mat.maskNode;   // maskShadowNode wins over maskNode in three's depth pass; never wrap lightrig's alpha cut (it is rebuilt per material)
-    mat.maskShadowNode = mask ? FADE_MASK.and(bool(mask)) : FADE_MASK;
+    mat.maskShadowNode = mask ? once(mask, 'fade', () => FADE_MASK.and(bool(mask))) : FADE_MASK;
     mat.userData.shadowFade = true;
   }
   stats.wrapped++;

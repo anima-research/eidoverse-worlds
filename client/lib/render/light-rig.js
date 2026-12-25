@@ -11,7 +11,7 @@ import { ovalOfHost, aimOval, penumbraOf } from './oval-spot.js';
 import { settings, lightBudget } from '../settings.js';
 import { initShadowCache, armShadowCache, drawAtOnce, lampReaches, cacheRow, cacheState } from './shadow-cache.js';
 import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster, RENDER_LAYER_BODY, FADE_MS } from './casters.js';
-import { shadowCuts } from './layers.js';
+import { shadowCuts, once } from './layers.js';
 import { makeClusterLights } from './cluster-lights.js';
 import { warmTwin } from './shader-prewarm.js';
 // Godot's Light3D.shadow_caster_mask for every world point lamp: a body that wears no lamp casts from the sun and spots only
@@ -228,7 +228,9 @@ if (_shadowNodes) renderer._getShadowNodes = (m) => {
     m.maskShadowNode = mine ?? base;
     _cut.set(m, { version: m.version, base, mine });
   }
-  return _shadowNodes(m);
+  const s = _shadowNodes(m);   // what it cuts is made again for each material: made once for the same colour and mask, or things drawn by one program throw their shadows by one each
+  if (s.colorNode && !m.map && !m.castShadowNode && m.colorNode) s.colorNode = once(m.colorNode, `shadow ${(m.maskShadowNode ?? m.maskNode)?.id}`, () => s.colorNode);
+  return s;
 }; else tee('[lightrig] this three has no renderer._getShadowNodes: casters draw their back faces (render-real SC1)');
 // A toon body's outline (MToon: a second material on the same mesh) is thickened by its own shader, which the shadow pass doesn't run: it
 // would draw the body over again. three also keeps one pipeline for a mesh's shadow, so two materials with different sides threw it
