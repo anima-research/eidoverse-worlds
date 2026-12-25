@@ -183,7 +183,7 @@ console.log('\n#298 every way down ends the flight');
   const walk = answerOf(ag.walkTo(T.x, T.z));
   await tick(ag);
   check('a walk asked at 20 m is no instant drop: a tick later the body is still high', ag.pos.y > y0 - 2, `y ${ag.pos.y.toFixed(2)} (was ${y0.toFixed(2)})`);
-  check('...with no flight left, nor a flying body mode', ag.flight == null && ag.bodyModeNow() !== 'fly', `flight ${ag.flight?.phase ?? 'none'}, mode ${ag.bodyModeNow()}`);
+  check('...with no flight left, nor a body held up by the air', ag.flight == null && ag.supportNow() !== 'air', `flight ${ag.flight?.phase ?? 'none'}, support ${ag.supportNow()}`);
   const ys: number[] = [ag.pos.y]; let drift = 0;
   for (let i = 0; i < 100 && ag.pos.y > ag.heightAt(ag.pos.x, ag.pos.z) + 1e-6; i++) {
     await tick(ag); ys.push(ag.pos.y); drift = Math.max(drift, dist(ag.pos, from));
@@ -278,9 +278,9 @@ const walkAloft = async (ag: any, y = 20, timeoutMs?: number) => {
   const y0 = ag.pos.y, r = await ag.takeOff();
   check('take_off during the fall is refused as already airborne', !r.ok && /already airborne/.test(r.text) && ag.flight == null, `${r.text}; flight ${ag.flight?.phase ?? 'none'}`);
   check('...naming a call the agent has, not take_off (bot r1 #14)', !/take_off/.test(r.text) && /move \{mode: "fly"\}/.test(r.text), r.text);
-  const status = ag.flightStatus(), mode = ag.bodyModeNow();
+  const status = ag.flightStatus(), held = ag.supportNow();
   check('during the fall body_state says falling, not on the ground (bot r1 #4)', /^falling/.test(status) && !/on the ground/.test(status), status);
-  check('...and the body publishes the fall mode, as the browser does (bot r1 #5)', mode === 'fall', mode);
+  check('...and the body publishes that nothing holds it up (bot r1 #5)', held === 'none', held);
   await tick(ag);
   check('...and the body falls on from where it was, not from the ground', ag.flight == null && ag.pos.y < y0 && ag.pos.y > y0 - 3, `y ${ag.pos.y.toFixed(2)} (was ${y0.toFixed(2)}), flight ${ag.flight?.phase ?? 'none'}`);
   const m = await handleTool({ agent: ag } as any, 'move', { mode: 'fly', to: [ag.pos.x + 30, ag.pos.z] });
@@ -538,7 +538,7 @@ console.log('\nreview 2026-11-10: every other way out ends the flight');
   await tick(ag, 2);
   const ys = await fallOut(ag, 300);
   check('after a dropped link the flight is over, and on rejoin the body comes down to stand under where it was',
-    ag.flight == null && onGround(ag) && dist(ag.pos, from) < 1e-6 && ag.bodyModeNow() !== 'fly', `flight ${ag.flight?.phase ?? 'none'}; y ${ag.pos.y.toFixed(2)} after ${ys.length - 1} ticks, ${dist(ag.pos, from).toFixed(3)} m off`);
+    ag.flight == null && onGround(ag) && dist(ag.pos, from) < 1e-6 && ag.supportNow() !== 'air', `flight ${ag.flight?.phase ?? 'none'}; y ${ag.pos.y.toFixed(2)} after ${ys.length - 1} ticks, ${dist(ag.pos, from).toFixed(3)} m off`);
 }
 console.log('\nreview 2026-11-10: the course');
 {
@@ -720,6 +720,17 @@ console.log('\nreview 2026-11-10: with the colliders loaded (last: once loaded t
     const again = answerOf(ag.walkTo(ag.pos.x + 5, ag.pos.z));
     for (let i = 0; i < 300 && again.r == null; i++) await tick(ag);
     check('...and a swimmer asked to walk again swims, not waiting for a ground it floats above', again.r === true, `walk ${again.r}; waiting ${ag.landWaits.length}`);
+  }
+  {
+    // 0.2 m steps down, 1 m deep: a tick can end between two, and others are told the body is on the ground all the way
+    const steps = boxMesh(Array.from({ length: 5 }, (_, i) => [99, 0, 100 + i, 101, 1 - i * 0.2, 101 + i]));
+    await registerMeshSupport('flight-exit-test', `${W}/stairs`, { positions: new Float32Array(steps.pos), indices: new Uint32Array(steps.idx) }, { position: [0, 0, 0], yaw: 0, scale: 1 });
+    const ag = bench('stair-walker', W), seen: string[] = [];
+    ag.pos.x = 100; ag.pos.y = 1; ag.pos.z = 100.5; ag.returnBody({ resting: true });
+    const walk = answerOf(ag.walkTo(100, 106));
+    for (let i = 0; i < 80 && walk.r == null; i++) { await tick(ag); seen.push(ag.supportNow()); }
+    check('walking down 0.2 m stairs never publishes that nothing holds the body up', walk.r === true && ag.pos.y < 0.01 && seen.every((s) => s === 'ground'), `walk ${walk.r}, y ${ag.pos.y.toFixed(2)}: ${seen.join(' ')}`);
+    await removeSupport('flight-exit-test', `${W}/stairs`);
   }
   await removeSupport('flight-exit-test', `${W}/deck`);
 }
@@ -975,8 +986,8 @@ console.log('\nbody support ownership (returnBody, root stamp, ragdoll contacts 
     agDrag.knockDown('shover', null, '(knocked over)'); await turn();
     await agDrag.ws.onmessage({ data: JSON.stringify({ type: 'bodydrag', grab: 'hips', by: 'dragger' }) });
     await agDrag.ws.onmessage({ data: JSON.stringify({ type: 'bodydrag', end: true, by: 'dragger', p: [0, 5, 0] }) });
-    const modeDrag = agDrag.bodyModeNow();
-    check('limp drag release aloft without a sim publishes fall', modeDrag === 'fall', `mode=${modeDrag}`);
+    const heldDrag = agDrag.supportNow();
+    check('limp drag release aloft without a sim publishes that nothing holds it up', heldDrag === 'none', heldDrag);
   } finally {
     (globalThis as any).WebSocket = RealWS;
   }

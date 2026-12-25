@@ -566,7 +566,7 @@ export const COMPONENTS = {
 
 for (const [name, what] of Object.entries({
   "anim-pose": "a pose: one frame, only the bones it names (a station's or a grabbable's anim may name one)",
-  "anim-clip": "an animation clip (more than one key) and its playhead; when it has a shape, its own mode (once | loop | hold) and the bodyMode it asks for are fields of it (the agent's anim reads both)",
+  "anim-clip": "an animation clip (more than one key) and its playhead; when it has a shape, its own mode (once | loop | hold) and the posture it asks for are fields of it (the agent's anim reads both)",
   "anim-states": "an animation state machine (states, transitions, params driving clips)",
   camera: "a camera a world places (a view, a screen's source)",
   "spring-joint": "a spring between two bodies",

@@ -1,7 +1,7 @@
 // restore — a rejoin's remembered sample put back on my body: net.js wireNet's onRestore, wired by main.js. Pure over
 // its deps, so test/client/named-pose-test.ts runs this function rather than a copy lifted out of main.js.
 import { foldedIn } from '../../../shared/wing-presence.js';
-import { readBodyMode } from '../../../shared/body-mode.js';
+import { readPosture } from '../../../shared/body-state.js';
 import { standingYFromLyingRoot } from '../../../shared/presence-wire.js';
 
 /** @param deps {{ myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }} */
@@ -13,7 +13,7 @@ export function restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, ho
   myState.pos.set(fin(r.p[0]), fin(r.p[1]), fin(r.p[2]));
   myState.yaw = r.yaw ?? 0;
   setCamYaw(myState.yaw + Math.PI); // camera behind you, facing your way
-  { const m = readBodyMode(r); if (m === 'sit' || m === 'lie') setPosture(m); }   // the body-mode survives a rejoin (an older sample: read off its clip)
+  setPosture(readPosture(r));   // what holds the body up is read from the world again, never restored
   // an enacted pose is authored content: wake holding it, like the spot you stood on. A remembered ragdoll
   // frame (pre-sanitizer entries) is wreckage: wake standing instead.
   // A record from before the server's sanitizer still says ragdoll: its root

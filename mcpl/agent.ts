@@ -40,7 +40,7 @@ import { MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mo
 import { groundStep } from "../shared/ground-step.js";
 import { FOLD_RELEASED, inspectBody } from "../shared/flight-body.js";
 import { foldedIn, wingFoldPresence } from "../shared/wing-presence.js";
-import { bodyModeTracker, isBodyMode, readBodyMode } from "../shared/body-mode.js";
+import { bodyStateWire, keepsPosture, postureWord, readPosture } from "../shared/body-state.js";
 import { clampBodyScale, standingYFromLyingRoot, leaveReasonOf, applyStalledWire } from "../shared/presence-wire.js";
 import { createPoseIdleGate } from "../shared/pose-idle.js";
 import { DEFAULT_LEAF_FORCE as LEAF_FORCE } from "../shared/leaf-force.js";
@@ -1005,7 +1005,7 @@ export class WorldAgent {
         connected: this.joined && !this.closed, receivedAt: this.joined ? Date.now() : this.selfObservedAt,
         source: bones ? this.heldPoseAuthored ? "authored" : "physics" : "unknown",
         pose: this.selfObservedAt != null || this.joined ? structuredClone({
-          p: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, speed: this.speed, clip: this.clip, bodyMode: this.bodyModeNow(), clipTime: this.animHold ?? this.clipPhase(), clipTimeSlot: this.bodyClip(), clipRate: this.animHold != null ? 0 : 1,
+          p: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, speed: this.speed, clip: this.clip, ...this.bodyStateNow(), clipTime: this.animHold ?? this.clipPhase(), clipTimeSlot: this.bodyClip(), clipRate: this.animHold != null ? 0 : 1,
           ...wingFoldPresence(this.wingsFolded), ...(bones ? { pose: bones } : {}),
           ...(this.reaches.size ? { reach: Object.fromEntries(this.reaches) } : {}),
         ...(this.myOccupancy ? { seat: this.myOccupancy } : {}),
@@ -1305,25 +1305,23 @@ export class WorldAgent {
     this.placeBody(to, "unstuck"); this.trackAt = Array.isArray(r.at) ? r.at : to; this.trackArrived = true;
     return { ok: true, text: s.how === "on-top" ? `You're now standing on top of what you were stuck in (${to.map((n) => n.toFixed(1)).join(", ")}).` : `You moved to a free spot nearby (${to.map((n) => n.toFixed(1)).join(", ")}).` };
   }
-  anims: { name: string; mode: "loop" | "hold"; kind: "clip" | "pose" | "live" | "track"; clip?: string; bodyMode?: string }[] = [];
+  anims: { name: string; mode: "loop" | "hold"; kind: "clip" | "pose" | "live" | "track"; clip?: string; posture?: string }[] = [];
   get anim() { return this.anims.at(-1) ?? null; }
-  modeTracker = bodyModeTracker();
-  get bodyMode() { return this.modeTracker.declared ?? "stand"; }
-  set bodyMode(m: string | null) { this.modeTracker.declare(m === "stand" ? null : m); }
+  /** The posture this body chose (shared/body-state.js), null for its ordinary one. It grants nothing. */
+  posture: string | null = null;
   airborne() { return !!this.flight && this.flight.phase !== "GROUND" && this.flight.phase !== "LANDED"; }
-  bodyModeNow() {
-    const s = this.support();
-    const m = this.modeTracker.step({ flying: s === "air", swimming: s === "water" || this.clip === "swim" || this.clip === "tread", falling: s === "none" });
-    return m === "stand" && this.myOccupancy ? "sit" : m;
+  bodyStateNow() {
+    const support = this.supportNow();
+    return bodyStateWire({ support, posture: keepsPosture(support) ? this.posture ?? (this.myOccupancy ? "sit" : null) : null, v: null });
   }
   private sitRest = "sit";
-  restClip(mode: string): string | null {
-    if (mode === "stand") return this.myOccupancy ? null : "idle";
-    if (mode === "sit") return this.myOccupancy ? null : this.sitRest;
-    if (mode === "lie") return "lie";
-    if (mode === "swim") return "tread";
-    if (mode === "fly") return this.flight ? null : "soar";
-    return null;
+  /** The clip a body rests in once its anims stop: its posture's own, treading afloat, or none of its choosing (null). */
+  restClip(): string | null {
+    const { support, posture } = this.bodyStateNow();
+    if (support === "water") return "tread";
+    if (posture === "lie") return "lie";
+    if (support === "air" || support === "none" || this.myOccupancy) return null;
+    return posture === "sit" ? this.sitRest : "idle";
   }
   animHold: number | null = null;
   animStops: { name: string; why: string; ts: number }[] = [];
@@ -1332,7 +1330,7 @@ export class WorldAgent {
     this.anims = this.anims.filter((a) => !gone.includes(a));
     for (const a of gone) {
       if (a.kind === "clip") this.animHold = null;
-      if (a.bodyMode && why !== "stopped") this.bodyMode = "stand";
+      if (a.posture && why !== "stopped") this.posture = null;
       const ts = Date.now(); this.animStops.push({ name: a.name, why, ts }); if (this.animStops.length > 20) this.animStops.shift();
       const text = `stopped {name: ${JSON.stringify(a.name)}, why: ${JSON.stringify(why)}}`;
       this.inbox.push({ ts, kind: "act", who: this.name, text }); this.onEvent?.({ ts, kind: "act", who: this.name, text });
@@ -1340,12 +1338,12 @@ export class WorldAgent {
   }
   animBegan(a: WorldAgent["anims"][number], holdAt: number | null = null) {
     this.animEnded("replaced", (b) => b.kind === a.kind);
-    this.anims.push(a); if (a.bodyMode && isBodyMode(a.bodyMode)) { this.bodyMode = a.bodyMode; if (a.bodyMode === "sit" && a.clip) this.sitRest = a.clip; }
+    this.anims.push(a); if (a.posture) { this.posture = postureWord(a.posture); if (a.posture === "sit" && a.clip) this.sitRest = a.clip; }
     if (a.kind === "clip") this.animHold = a.mode === "hold" ? holdAt : null;
   }
   /** anim {stop}. which null: every anim this body plays or holds, each layer, and any held pose; then the CURRENT
-   *  body-mode's own resting anim plays (restClip; never the bind pose) and the body-mode is unchanged (to stand up,
-   *  declare stand or walk). A name: only that layer; "live" names every ad-libbed one (joints, tracks). Returns what
+   *  posture's own resting anim plays (restClip; never the bind pose) and the posture is unchanged (to stand up, ask for
+   *  posture stand or walk). A name: only that layer; "live" names every ad-libbed one (joints, tracks). Returns what
    *  was stopped (empty: nothing by that name was playing, which is a note, not an error). A fold release the unfold
    *  makes is left in foldReleaseUnsaid for the caller's answer to say. */
   async stopAnims(which: string | null): Promise<string[]> {
@@ -1362,7 +1360,7 @@ export class WorldAgent {
     const newer = this.bodyEpoch !== epoch || this.anims.some((a) => !before.has(a) && a.kind !== "track");
     if ((which == null || kinds.has("clip")) && !newer) {
       if (this.clip === "ragdoll") this.setPose(null);
-      const rest = this.restClip(this.bodyModeNow()); if (rest) { this.stop(); this.clip = rest; }
+      const rest = this.restClip(); if (rest) { this.stop(); this.clip = rest; }
     }
     return hit.map((a) => a.name);
   }
@@ -1512,6 +1510,7 @@ export class WorldAgent {
     if (this.flight && !this.simTicker) this.flying.flightTick(dt);
     if (!this.myOccupancy && !this.draggedBy && !this.respawning && belowWorld(this.replica?.st, [this.pos.x, this.killzY(), this.pos.z])) void this.respawnFell();
     if (this.reaches.size && ++this.reaching.reachTicks % 5 === 0) this.reaching.reachTick();
+    if ((this.speed > 0 && (this.posture === "sit" || this.posture === "lie")) || !keepsPosture(this.supportNow())) this.posture = null;
     this.selfObservedAt = Date.now();
     this.noteClipClock();
     this.sendPoseNow();
@@ -1520,12 +1519,13 @@ export class WorldAgent {
   private clockFences = new Map<number, () => void>();
   private clockFenceSeq = 0;
   private poseGate = createPoseIdleGate();
+  private poseSeq = 0;
 
   /** Send the current pose frame (suppressed when motionless and unchanged within deadbands, except on `force` or keepalive). */
   sendPoseNow(opts?: { force?: boolean; now?: number }) {
     if (!this.ws) return;
     const pose = {
-      p: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, speed: this.speed, clip: this.clip, bodyMode: this.bodyModeNow(), clipTime: this.animHold ?? this.clipPhase(), clipTimeSlot: this.bodyClip(), clipRate: this.animHold != null ? 0 : 1,
+      p: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, speed: this.speed, clip: this.clip, ...this.bodyStateNow(), clipTime: this.animHold ?? this.clipPhase(), clipTimeSlot: this.bodyClip(), clipRate: this.animHold != null ? 0 : 1,
       ...wingFoldPresence(this.wingsFolded),
       ...(this.heldPose && (this.heldPoseAuthored || this.clip === "ragdoll") ? { pose: this.heldPose } : {}),
       ...(this.pins.size ? { pins: [...this.pins].map(([j, at]) => ({ j, at })) } : {}),
@@ -1536,7 +1536,8 @@ export class WorldAgent {
       ...(this.talkAt ? {} : { talkAt: false }),
     };
     if (!this.poseGate.shouldSend(pose, opts?.now ?? Date.now(), opts)) return;
-    this.ws.send(JSON.stringify({ type: "pose", pose }));
+    // each sample's capture time on the authority's clock, and this sender's count, as a browser sends them (spec/PHYSICS.md §5.1)
+    this.ws.send(JSON.stringify({ type: "pose", pose: { ...pose, ...(this.clock ? { t: Math.round(this.serverNow()) } : {}), seq: ++this.poseSeq } }));
     this.pendingAnim = null;
   }
 
@@ -1982,10 +1983,16 @@ export class WorldAgent {
     return this.grounded ? "ground" : "none";
   }
   aloft() { return this.support() === "none"; }
-  feetOffGround() {
+  /** support(), as others are told it: feet on their way down to a floor within a step are still on the ground (stairs). */
+  supportNow(): BodySupport {
+    const s = this.support();
+    return s === "none" && !this.simTicker && !this.flight && this.vy <= 0 && this.feetGap(false) <= MOVER.body.step ? "ground" : s;
+  }
+  feetOffGround() { return this.feetGap() > 0.02; }
+  /** How far the feet are above the floor under them, or above the water over it. */
+  private feetGap(water = true): number {
     const feet = this.flight && !this.simTicker ? this.pos.y : this.feetY(this.isSlumped());
-    const wl = this.levelHere();
-    return feet > Math.max(this.feetAt(this.pos.x, this.pos.z, feet, this.standingGround()), wl ?? -Infinity) + 0.02;
+    return feet - Math.max(this.feetAt(this.pos.x, this.pos.z, feet, this.standingGround()), (water ? this.levelHere() : null) ?? -Infinity);
   }
   private landed() {
     const waits = this.landWaits; this.landWaits = [];
@@ -2159,7 +2166,7 @@ export class WorldAgent {
   }
 
   /** Apply a server-remembered pose restore; pre-sanitizer ragdoll records wake at standingYFromLyingRoot (#339). */
-  applyRestore(r: { p: number[]; yaw?: number; clip?: string; pose?: Record<string, number[]>; floor?: number; scale?: number; wingsFolded?: boolean; bodyMode?: string }) {
+  applyRestore(r: { p: number[]; yaw?: number; clip?: string; pose?: Record<string, number[]>; floor?: number; scale?: number; wingsFolded?: boolean; posture?: string }) {
     this.pos.x = r.p[0]; this.pos.z = r.p[2];
     if (Number.isFinite(r.p[1])) {
       this.pos.y = r.clip === "ragdoll"
@@ -2172,7 +2179,7 @@ export class WorldAgent {
     this.wingsFolded = foldedIn(r) === true;
     this.fitFold();
     if (this.wingsFolded) void this.loadBodyBones();
-    this.bodyMode = readBodyMode(r);
+    this.posture = readPosture(r);
     this.returnBody();
   }
 

@@ -8,6 +8,7 @@ import { pending, P } from './render/scheduler.js';
 import { wingFoldPresence } from '../../shared/wing-presence.js';
 import { presenceWire, voiceWire, bodyWire, floorStillUnder, leavePhrase, leaveReasonOf, applyPresenceWire, applyStalledWire } from '../../shared/presence-wire.js';
 import { createPoseIdleGate } from '../../shared/pose-idle.js';
+import { bodyStateWire } from '../../shared/body-state.js';
 import { serverNow, localNow, noteRoundTrip, clockRtt, noteServerFloor, onClockDoubt } from './server-clock.js';
 import { presence } from './ui/presence.js';
 import { logChat, noteTyping, noteHistoryContext, resyncChatAfter, moderatorHeader } from './ui/chat.js';
@@ -396,7 +397,7 @@ export function sendPose(now) {
     yaw: ov?.yaw ?? s.yaw, speed: s.speed, clip: s.clip,
     pitch: Math.round((ov?.pitch ?? s.pitch ?? 0) * 100) / 100,
     ...wingFoldPresence(s.wingsFolded),
-    ...(s.bodyMode ? { bodyMode: s.bodyMode } : {}),
+    ...bodyStateWire(s),
     ...presenceWire(presence()),
     ...voiceWire(hooks.myVoice()),
   };

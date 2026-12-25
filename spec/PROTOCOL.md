@@ -783,9 +783,10 @@ copy that was updated and is published again keeps its parts' keys.
   yes to an ask is one touch: it ends when the hand lets go, when either
   body leaves, when the target closes that class, or after 10 minutes. The pose packet's fields, and how a
   receiver renders them, are `docs/reference/POSE-WIRE.md`; what binds every
-  implementation is this: a body's declared mode (`pose.bodyMode`) is a
-  self-declared description, and the authority and every server MUST NOT
-  grant or relax any rule, consent check or permission because of it (a
+  implementation is this: what a body says of itself (`pose.support`,
+  `pose.posture`, `pose.v`, and `pose.wish` once anything sends it) are
+  self-declared descriptions, and the authority and every server MUST NOT
+  grant or relax any rule, consent check or permission because of them (a
   rule that depends on a body's state checks what it can verify on the act:
   the water at the position, the fly permission at take-off). A once-played
   anim (`pose.anim`) rides exactly one packet and is never replayed to a

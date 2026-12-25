@@ -15,7 +15,7 @@ import { mergePose } from '../../../shared/humanoid.js';
 import { makePosedBy, mayNotPose } from '../../../shared/posed-by.js';
 import { isHidden } from '../hidden.js';
 import {
-  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe,
+  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setCarriedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe,
 } from './controller.js';
 import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, componentMapOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
@@ -467,6 +467,7 @@ export function initLocalBody({ logChat: logChatFn }) {
   if (!(CONFIG.renderer || CONFIG.spectate)) { const told = takeNotice(); if (told) toast(told, 'info', 15000); }
 
   setMountedHook(() => avatarMounts.has(CONFIG.name), () => dismountMe('menu', null, 'sit'));
+  setCarriedHook(() => ({ held: avatarMounts.has(CONFIG.name) || !!leaving || beingDragged() || myPins.size > 0, limp: downed ? ragdoll ?? { supported: true } : null }));
   setRespawnHooks({ limp: standingPlace, rise: getUp });   // /unstuck and /respawn: a limp body gets up only once the world agrees
   bus.on('body-inbox', (msg) => {
     const u = Array.isArray(msg?.messages) ? msg.messages.find((m) => m?.type === 'vacated') : null;

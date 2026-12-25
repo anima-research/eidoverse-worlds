@@ -5,7 +5,7 @@ import { resolveColliders, lastBlockedTop, lastContacts, findSeat, raySegment, b
 import { bumpTick } from './hidden-bump.js';
 import { outOfMyView } from '../edit/my-view.js';
 import { colliderFor, deskEyeY, canMantle, mantleStep } from '../../../shared/body-scale.js';
-import { walkSpeed, stickSpeed, easeSpeed, stepWalk, waterStance, floatDepth, MOVER } from '../../../shared/mover.js';
+import { walkSpeed, stickSpeed, easeSpeed, stepWalk, waterStance, floatDepth, capsule, MOVER } from '../../../shared/mover.js';
 import { waterLevel, waterAt, waveTime } from '../water.js';
 import { surfaceOffset } from '../../../shared/waves.js';
 import { floatStep, footprintSurface } from '../../../shared/buoyancy.js';
@@ -13,8 +13,8 @@ import { heldFloor, releaseHeightHold } from '../arrival-hold.js';
 import { chat } from '../ui/chat.js';
 import { isOverlayOpen, flashHint, html } from '../ui/ui.js';
 import * as Win from '../ui/windows.js';
-import { selectClip, AIRBORNE_GRACE } from '../avatar/locomotion-clip.js';
-import { bodyModeOf } from '../../../shared/body-mode.js';
+import { selectClip } from '../avatar/locomotion-clip.js';
+import { keepsPosture, supportOf } from '../../../shared/body-state.js';
 import { standingLoop } from '../../../shared/anim-modes.js';
 import { waterAt as volumeAt, waterTime, levelAt, speedAt } from '../realize/water-volumes.js';
 import { swimStep, waveHeight } from '../../../shared/water.js';
@@ -188,7 +188,12 @@ export const myState = {
   anim: null,
   pose: undefined,
   wingsFolded: false,
-  bodyMode: 'stand',
+  get support() { return supportNow(); },
+  /** How I carry myself, as others are told (shared/body-state.js): what I chose, sitting on a seat, or null (ordinary). */
+  get posture() {
+    if (!keepsPosture(supportNow())) return null;
+    return posture && posture !== 'stand' && !standingLoop(posture) ? posture : this.seat || mountedHook() ? 'sit' : null;
+  },
   q: undefined,
   locomotion: undefined,
   seat: null,
@@ -202,6 +207,17 @@ export function setXrProbe(fn, { yaw, snapYaw } = {}) {
   xrSnapYawHook = typeof snapYaw === 'function' ? snapYaw : null;
 }
 let posture = null;
+let floorGap = 0;   // how far my feet are above the floor, as of the last step
+/** What mainly holds my body up (shared/body-state.js): worked out when asked, never stored. Feet on their way down to a
+ *  floor within a step are still on the ground (stairs), unless they jumped. */
+export function supportNow() {
+  return supportOf({ held: climbing() || carriedHook().held, limp: flight?.wings === 'LIMP' ? { supported: false } : carriedHook().limp, flying: !!flight,
+    afloat: swimNow && (grounded || myState.locomotion?.medium === 'water'),
+    onFeet: grounded || !!mantle || (!jumped && vy <= 0 && floorGap <= capsule(meRef()?.userScale).step) });
+}
+let carriedHook = () => ({ held: false, limp: null });
+/** fn: what has my body besides its own feet and wings (local-body.js): {held: a seat, a hand or a nail; limp: its sim} */
+export function setCarriedHook(fn) { if (typeof fn === 'function') carriedHook = fn; }
 let vy = 0, grounded = true, mantle = null, airborneFor = 0, jumped = false, wantMove = false;
 
 export let camYaw = 0, camPitch = 0.32, camDist = 4.2;
@@ -701,7 +717,6 @@ export function updateMe(dt, me) {
     myState.speed = Math.hypot(flight.vel.x, flight.vel.z);
     myState.clip = flight.wings === 'LIMP' ? 'ragdoll'
       : (input.flap ? 'fly' : 'soar');
-    myState.bodyMode = flight.wings === 'LIMP' ? 'fall' : 'fly';
     const boost = flightCfg.pilot?.launchBoost ?? 9.0;
     const fromLaunch = Math.min(1, (flight.launchNow ?? 0) / (boost * 0.55));
     me.wingEffort = input.flap ? 1 : fromLaunch;
@@ -773,10 +788,10 @@ export function updateMe(dt, me) {
     if (myState.pose) myState.pose = null;
   }
 
-  if (swimming) { posture = null; myState.seat = null; }
+  floorGap = myState.pos.y - support;
+  if (swimming || !keepsPosture(supportNow())) { posture = null; myState.seat = null; }
   const sel = selectClip({ mantle, jumped, airborneFor, wantMove, speed: myState.speed, scale: me.userScale, posture, seat: myState.seat });
   myState.clip = swimming && grounded ? (wantMove || myState.speed > 0.15 ? 'swim' : 'tread') : sel.clip;
-  myState.bodyMode = bodyModeOf({ swimming: swimming && grounded, falling: !grounded && !mantle && airborneFor > AIRBORNE_GRACE, chosen: posture ?? (myState.seat ? 'sit' : 'stand') });
 
   me.setClip(myState.clip, myState.speed, sel.opts);
   me.root.position.copy(myState.pos);

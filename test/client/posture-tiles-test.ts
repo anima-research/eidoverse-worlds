@@ -79,7 +79,7 @@ console.log('\na dance');
   reset();
   const looped = Object.keys(ANIM_MODES).filter((n) => loopAnim(n));
   check('of the shared table\'s anims a person\'s button loops dance alone; it is my clip while I stand, and the stand tile ends it',
-    looped.join() === 'dance' && tick() === 'dance' && myState.bodyMode === 'stand' && (standUp(), tick()) === 'idle', JSON.stringify({ looped, clip: myState.clip, mode: myState.bodyMode }));
+    looped.join() === 'dance' && tick() === 'dance' && myState.posture === null && (standUp(), tick()) === 'idle', JSON.stringify({ looped, clip: myState.clip, posture: myState.posture }));
   // the button (action-bar.js) and a step: the step ends the dance for good, a second press of the button stops it
   mock.module('../../client/lib/player/my-body.js', () => ({ getMe: () => null }));
   mock.module('../../client/lib/xr/xr-panels.js', () => ({ registerXRPanel() {} })); mock.module('../../client/lib/ui/windows.js', () => ({ makeFrame() {}, chromeCost() {} }));
@@ -92,6 +92,18 @@ console.log('\na dance');
   stop = true; for (let i = 0; i < 60; i++) tick();
   check('its button starts it and stops it, and a step ends it for good', [one, two, step, myState.clip, getPosture()].join() === 'dance,idle,run,idle,', JSON.stringify([one, two, step, myState.clip, getPosture()]));
 }
+
+console.log('\nwhat holds me up (support), worked out');
+{ const { keys } = await import('../../client/lib/player/input.js');
+  reset(); world.floor = (p: any) => (p.z > -1 ? 0 : -0.2 * (1 + Math.floor((-1 - p.z) / 0.3)));   // 0.2 m steps down, 0.3 m deep
+  ctl.setCamYaw(0); keys.add('KeyW'); keys.add('ShiftLeft'); const seen = new Set<string>();
+  for (let i = 0; i < 90; i++) { tick(); seen.add(myState.support); }
+  check('running down 0.2 m stairs never says falling', myState.pos.y < -2 && [...seen].join() === 'ground', JSON.stringify({ seen: [...seen], y: myState.pos.y }));
+  keys.clear(); for (let i = 0; i < 60; i++) tick();
+  world.floor = null; sitHere(); tick(); const sat = [myState.support, myState.posture];
+  world.floor = () => -40; tick(); tick();
+  check('...and a sitter whose floor goes says falling, and sits no more', sat.join() === 'ground,sit' && myState.support === 'none' && myState.posture === null && getPosture() === null, JSON.stringify({ sat, support: myState.support, posture: getPosture() }));
+  world.floor = null; reset(); for (let i = 0; i < 90; i++) tick(); }
 
 console.log('\nlie');
 reset();
