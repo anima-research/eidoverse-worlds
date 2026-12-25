@@ -664,6 +664,19 @@ try {
     return { mid, outs: [...new Set([...cache.values()].filter((b) => !had.has(b)).map((b) => b.fragmentShader.split(' out ').length - 1))], want: p.post.postDebug()._pipe.scenePass.renderTarget.textures.length, passes: p.post.postDebug().passes };`);
   check("TW9 …and so when a model's shaders are being made as the look begins", tw9.passes === "taa" && tw9.mid > 0 && tw9.want === 3 && tw9.outs.join() === "3", JSON.stringify(tw9));
 
+  // TW10: a new thing whose shaders nobody has made is kept out of the picture until they are, and then drawn with them. Drawn at once, a world's walls and copies
+  // were written inside its first frames (the Awning's crowd: 11 of them, 2.5 s, 12-24). On WebGPU: the page's own WebGL gate is set aside for the row
+  const tw10 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, { scene, camera } = await import('/lib/core.js'), P = await import('/lib/render/shader-prewarm.js'), gate = globalThis.__syncGate; globalThis.__syncGate = null;
+    const thing = () => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), p.mat()); m.material.colorNode = p.TSL.vec3(Math.random(), 0, 0); m.frustumCulled = false; scene.add(m); return m; }, seen = new Map();
+    const make = r._nodes._createNodeBuilder, get = r._objects.get; let inFrame = 0, called = 0; r._nodes._createNodeBuilder = function (o, m) { if (seen.has(o.object) && r._currentRenderContext) inFrame++; return make.call(this, o, m); };
+    r._objects.get = function (...x) { if (seen.has(x[0]) && r._currentRenderContext) seen.set(x[0], seen.get(x[0]) + 1); return get.apply(this, x); };
+    const draw = async (n) => { for (let i = 0; i < n; i++) { p.post.postPass(r, scene, camera)?.(); await new Promise((q) => requestAnimationFrame(q)); } };
+    try { await draw(3); const c = thing(), d = thing(); seen.set(c, 0); seen.set(d, 0); for (const m of [c, d]) P.drawWhenMade(m, () => { called++; }); const held = P.stillUnmade();
+      for (let i = 0; i < 2000 && P.stillUnmade(); i++) await draw(1); await draw(3); const made = { held, inFrame, drawn: seen.get(c) > 0 && seen.get(d) > 0, called, layers: c.layers.mask };
+      const e = thing(); seen.set(e, 0); P.drawWhenMade(e, () => { called++; }); P.showUnmade(); made.still = e.layers.mask === 1 && called === 3 && P.stillUnmade() === 0; await draw(2); await new Promise((q) => setTimeout(q, 300)); made.once = called === 3; scene.remove(c, d, e); return made; }
+    finally { globalThis.__syncGate = gate; r._nodes._createNodeBuilder = make; r._objects.get = get; }`);
+  check("TW10 a new thing is kept out of the picture until its shaders are made, none of them in a frame; a still shows it at once", tw10.held === 2 && tw10.inFrame === 0 && tw10.drawn && tw10.called === 2 && tw10.layers === 1 && tw10.still && tw10.once, JSON.stringify(tw10));
+
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }

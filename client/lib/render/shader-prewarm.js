@@ -4,7 +4,8 @@
 // a scene, not by which scene it is, so when the change is made they are there. A caller makes its change whether or not this
 // worked: without it the change is only slower.
 import { THREE, scene, camera, renderer } from '../core.js';
-import { warm, P_AMBIENT } from './warm-queue.js';
+import { warm, P_AMBIENT, P_GATE } from './warm-queue.js';
+import { nextFrame } from './load-work.js';
 
 /** Put `how(next, args)` round `on[name]`; returns what takes it off again. Several may be on at once and come off in any order: if each
  *  put back what it had found, two that overlapped would leave one on every draw for good. */
@@ -129,4 +130,29 @@ export async function warmMeshes(meshes, live) {
     const start = () => renderer.compileAsync(o, camera, scene);
     await (into ? compileInto(into, start, (x) => x === o) : start());
   }, { p: P_AMBIENT });
+}
+
+const unmade = new Map();   // mesh → the layers it is drawn on, and what waits for it
+/** How many new things are still kept back (main.js: the splash waits for them). */
+export const stillUnmade = () => unmade.size;
+/** The layers a thing is drawn on, kept back or not. */
+export const drawnLayers = (o) => unmade.get(o)?.layers ?? o.layers.mask;
+/** Keep a thing that has just joined the scene out of every picture until its shaders are made, then call `then`: one whose shaders are
+ *  there already waits a few frames, and none is written inside a frame. On WebGL a frame does this itself (sync-gate.js). */
+export function drawWhenMade(o, then = () => {}) {
+  if (globalThis.__syncGate || typeof renderer.compileAsync !== 'function') { then(); return; }
+  unmade.set(o, { layers: o.layers.mask, then }); o.layers.mask = 0;
+  if (unmade.size === 1) void warm('new things', makeNew, { p: P_GATE });
+}
+/** Everything there is belongs in a still (capture.js): what is kept back is shown now, and its shaders made as the still is drawn. */
+export function showUnmade() { for (const [o, { layers, then }] of unmade) { unmade.delete(o); o.layers.mask = layers; then(); } }
+async function makeNew() {
+  for (const [o, { layers, then }] of unmade) {
+    const t0 = performance.now(), { visible, frustumCulled: culled, children: kids } = o; let made = null;
+    if (o.parent) { o.layers.mask = layers; o.visible = true; o.frustumCulled = false; o.children = [];
+      try { made = renderer.compileAsync(o, camera, scene); } finally { o.layers.mask = 0; o.visible = visible; o.frustumCulled = culled; o.children = kids; } }
+    try { await made; } catch { /* a frame will make it, as before */ }
+    if (unmade.delete(o)) { o.layers.mask = layers; then(); }
+    if (performance.now() - t0 > 8) await nextFrame();
+  }
 }

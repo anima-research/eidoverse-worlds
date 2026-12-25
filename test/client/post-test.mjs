@@ -58,7 +58,7 @@ const renderer = {
 const tees = [];
 mock.module(lib('core.js'), () => ({ THREE, TSL: {}, scene, renderer, camera }));
 mock.module(lib('base.js'), () => ({ bus: { on() {}, emit() {} }, tee: (l) => tees.push(String(l)), teeNow: (l) => tees.push(String(l)), report() {}, CONFIG: { params: new URLSearchParams('') } }));
-mock.module(lib('render/warm-queue.js'), () => ({ warm: async (_n, fn) => fn(), warmDepth: async () => {}, P_AMBIENT: 2 }));
+mock.module(lib('render/warm-queue.js'), () => ({ warm: async (_n, fn) => fn(), warmDepth: async () => {}, P_GATE: 0, P_AMBIENT: 2 }));
 mock.module(lib('debug/gpu-time.js'), () => ({ gpuBegin() {}, gpuEnd() {} }));
 mock.module(lib('xr/quad-colour.js'), () => ({ quadMaterial() {} }));
 
