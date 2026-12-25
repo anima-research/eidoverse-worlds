@@ -24,6 +24,8 @@ import { mergePose } from "../shared/humanoid.js";
 import { resolveBriefing } from "../shared/briefing.js";
 import { requestGrid, shapeReady, withShaping } from "../shared/terrain-shape.js";
 import { foldOffset } from "../shared/clock-offset.js";
+import { floraArea, mapGrassArgs, presetStrokes } from "../shared/flora-args.js";
+import { FLORA_PRESETS } from "../shared/flora-presets.js";
 import { bodyHeightFor, bodyHalfWidthFor, cachedBodyHalfWidth, forgetReadings, headerAndJson } from "./rig-bones.ts";
 import { glbJson } from "./rig.ts";
 import { surfaceOffset, waveClock } from "../shared/waves.js";
@@ -1140,7 +1142,8 @@ export class WorldAgent {
     } catch (e) { console.error("[agent] world change:", e); }
   }
   private grassInfo(args: any) {
-    return { area: `${args.species ?? "grass"}, ${args.width ?? args.size}×${args.depth ?? args.size}m around ${JSON.stringify(args.center ?? [0, 0])}` };
+    const { width, depth, center } = floraArea(presetStrokes(mapGrassArgs(args), FLORA_PRESETS)), m = (n: number) => Math.round(n * 10) / 10;
+    return { area: `${args.species ?? args.preset ?? "grass"}, ${m(width)}×${m(depth)}m around ${JSON.stringify(center.map(m))}` };
   }
   private onThingChange({ id, what, comp }: { id: string; what: string; comp?: string }, was: any, live: boolean, actor: string, ts: number, wasOf?: (id: string) => any) {
     const now = this.entities.get(id);
