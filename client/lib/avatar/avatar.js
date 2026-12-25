@@ -801,6 +801,13 @@ export class Avatar {
     return null;
   }
 
+  /** The action that plays `name` in a seat: its own once loaded (asking for it starts the download), until then its
+   *  nearest loaded posture. */
+  _seatAction(name) {
+    let a = this.ensureClip(name);
+    while (!a && CLIP_FALLBACK[name]) { name = CLIP_FALLBACK[name]; a = this.actions[name]; }
+    return a ?? this.actions.idle;
+  }
   /** Hold a socket's pose: `clips` = [[name, weight]] (weights sum to 1), `phase` = null (clips play at their own
    *  rate) or 0..1 (every clip's time is that fraction of its length: locked to the thing's motion, or to an enter's
    *  progress). Called every frame while seated; null lets go, and the body's own clip comes back. A clip still loading
@@ -814,7 +821,7 @@ export class Avatar {
       return;
     }
     if (!this._sb) {
-      const was = this.current, stays = was && clips.some(([n]) => this.actions[n] === was);   // already in the seat's clip: it keeps its weight
+      const was = this.current, stays = was && clips.some(([n]) => this._seatAction(n) === was);   // already in the seat's clip, or in what stands in for it: it keeps its weight
       if (was && !stays && was !== this.onceAnim?.action) was.fadeOut(0.25);
       this._sb = { w: new Map(stays ? [[was, was.getEffectiveWeight()]] : []), want: [], phase: null };
       this.current = null; this.currentSlot = null; this._xfade = null;
@@ -830,21 +837,12 @@ export class Avatar {
     for (const [n, act] of Object.entries(this.actions)) if (act === best) return n;
     return null;
   }
-  /** What the seat blend is doing (probes and the agent's eye): [[clip, weight, time]] as the mixer has it. */
-  seatBlendState() {
-    if (!this._sb) return null;
-    return { phase: this._sb.phase, clips: [...this._sb.w].map(([a, w]) => [a._seatName, +w.toFixed(4), +a.time.toFixed(4)]).filter((x) => x[1] > 1e-3) };
-  }
   _applySeatBlend(dt) {
     const sb = this._sb;
     const target = new Map();
     for (const [name, w] of sb.want) {
-      let use = name, a = this.ensureClip(name) ?? this.actions[name];
-      while (!a && CLIP_FALLBACK[use]) { use = CLIP_FALLBACK[use]; a = this.actions[use]; }
-      a ??= this.actions.idle;
-      if (!a) continue;
-      a._seatName ??= name;
-      target.set(a, (target.get(a) ?? 0) + w);
+      const a = this._seatAction(name);
+      if (a) target.set(a, (target.get(a) ?? 0) + w);
     }
     for (const a of target.keys()) if (!sb.w.has(a)) { a.stopFading(); sb.w.set(a, 0); a.enabled = true; if (sb.phase == null) a.reset(); a.play(); }
     const over = this.onceAnim ? 1 - Math.min(1, this.onceAnim.action.getEffectiveWeight()) : 1;

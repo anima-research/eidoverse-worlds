@@ -1069,10 +1069,17 @@ console.log('\nmeasured jump take-off (#196 review B2):');
   self.setClip('lie'); self.setClip('idle'); await landed(); self.setClip('idle');
   check('a clip that lands after they moved on stays silent', self.currentSlot === 'idle' && self.actions.lie?.getEffectiveWeight() === 0, `${self.currentSlot} ${self.actions.lie?.getEffectiveWeight()}`);
   // Mutation: setSeatBlend starts every clip at weight 0. Somebody seated when I came would rise out of their rest pose.
-  for (const m of ['setSeatBlend', '_applySeatBlend']) self[m] = (Avatar.prototype as any)[m];
+  for (const m of ['setSeatBlend', '_applySeatBlend', '_seatAction']) self[m] = (Avatar.prototype as any)[m];
   self.setClip('sitchair', 0, { fade: 0 }); self.mixer.update(1 / 60);
   self.setSeatBlend([['sitchair', 1]]); self._applySeatBlend(1 / 60); self.mixer.update(1 / 60);
   check('a body already in the seat\'s clip stays in it', self.actions.sitchair.getEffectiveWeight() > 0.99, String(self.actions.sitchair.getEffectiveWeight()));
+  self.setSeatBlend(null);
+  // Mutation: setSeatBlend counts only a loaded clip as already playing. On a first sit the idle that stands in dropped to 1/6 and climbed back.
+  self.mixer.update(1); self.actions.idle.time = 0.4;
+  self.setSeatBlend([['sit', 1]]); self._applySeatBlend(1 / 60);
+  check('a first seat still loading: the idle that stands in keeps its weight and its place', self.actions.idle.getEffectiveWeight() > 0.99 && self.actions.idle.time === 0.4, `${self.actions.idle.getEffectiveWeight()} at ${self.actions.idle.time}`);
+  await landed(); self._applySeatBlend(1 / 60);
+  check('…and hands over smoothly when the clip lands', Math.abs(self.actions.idle.getEffectiveWeight() + self.actions.sit.getEffectiveWeight() - 1) < 1e-6 && self.actions.sit.getEffectiveWeight() > 0, `${self.actions.idle.getEffectiveWeight()} + ${self.actions.sit?.getEffectiveWeight()}`);
   self.setSeatBlend(null);
   // Mutation: the failed load is kept. One lost download and nobody on that page sits until it's reloaded.
   const later = globalThis.setTimeout, said = console.warn; let again = () => {}; (globalThis as any).setTimeout = (f: any) => { again = f; }; console.warn = () => {};
