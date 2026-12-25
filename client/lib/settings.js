@@ -11,7 +11,7 @@ const on = { 1: true, 0: false };
  *  for the panel. Medium is main's default for every row. */
 export const SETTINGS = {
   tier: { type: 'enum', values: ['auto', ...TIERS], default: 'auto', label: 'Quality',
-    hint: 'One choice for everything here that is still on Auto. Low suits phones, headsets and older laptops; High and Ultra want a strong graphics card. Anything you set yourself stays as you set it. Auto is Medium for now, on every device. A few rows need a reload, and say so.' },
+    hint: 'Preset for settings left on Auto. Manual overrides stay as set; rows marked reload apply after refreshing.' },
   'render.backend': { type: 'enum', values: ['auto', 'webgl', 'webgpu'], default: 'auto', reload: true, was: 'ew-backend',
     label: 'Renderer' },
   'quality.fullDetail': { type: 'bool', default: false, was: 'ew-full-detail', wasMap: on,
@@ -32,51 +32,51 @@ export const SETTINGS = {
   'shadows.spotResolution': { type: 'enum', values: [512, 1024, 2048], tiers: { low: 512, medium: 1024, high: 2048, ultra: 2048 },
     shed: { floor: 512 },
     label: 'Lamp shadow resolution', showIf: 'shadows.enabled',   // the id is from when only spots had a size of their own: viewers have it stored
-    hint: 'Detail of the shadows that lamps cast. 1024 is the default, and 2048 sharpens the edges at four times the memory. auto lets the engine lower it while the frame rate is struggling. Changes live.' },
+    hint: 'Detail of the shadows that lamps cast (512 on Low, 1024 on Medium, 2048 on High/Ultra). Auto lets the engine lower it while the frame rate is struggling. Changes live.' },
   'shadows.soft': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'Soft shadows by light size', showIf: 'shadows.enabled',
-    hint: 'A light that a builder has given a size throws a shadow that is sharp where it touches and softer further away. Off draws those lights with the same edge as every other shadow, which costs less. It works with the WebGPU renderer only. Changes live, after a moment.' },
+    hint: 'Softens shadows further from sized lights (WebGPU only). Off uses uniform edges for lower cost. Changes live.' },
   'shadows.lampCount': { type: 'enum', values: [1, 2, 4, 8], tiers: { low: 2, medium: 4, high: 8, ultra: 8 },
     was: 'ew-lamp-shadows', label: 'Shadowed lamps', showIf: 'shadows.enabled',
-    hint: 'How many lamps cast shadows at full detail, of the ones the world asks to: important ones first, then the nearest. The next 15 cast softer, coarser ones, and any past those are not lit until you come closer, so that their light does not come through walls. Each takes graphics memory, and is drawn again only when something in its light moves. Changes live.' },
+    hint: 'Full-detail shadowed lamps (important and nearest first). The next 15 use coarser shadows; any beyond are not lit until you get closer. Changes live.' },
   // Godot's directional_shadow_max_distance (its default 100), the viewer's here: the sun is not a thing with a setting of its own
   'shadows.sunDistance': { type: 'enum', values: [50, 100, 200], default: 100, reload: true, label: 'Sun shadow distance', showIf: 'shadows.enabled',
-    hint: 'How far from you the sun still casts shadows. Nearer makes them sharper, farther lets distant buildings keep theirs. Applies on reload.' },
+    hint: 'How far the sun casts shadows. Shorter is sharper; farther keeps distant shadows. Applies on reload.' },
   'shadows.groundCue': { type: 'enum', values: ['blob', 'real'], tiers: { low: 'blob', medium: 'real', high: 'real', ultra: 'real' },
     label: 'Body shadows', showIf: 'shadows.enabled',
-    hint: 'How people’s bodies meet the ground. real: each body casts a real shadow from the sun and from spotlights, chosen like any other shadow caster (see shadow casters). blob: a soft dark patch that lies on the ground under each body instead, the cheapest. A body that casts no real shadow always gets the patch. Changes live.' },
+    hint: 'Real casts sun and lamp shadows from bodies (up to the shadow casters limit); Blob draws a cheap ground shadow. Changes live.' },
   // VRChat gives its viewers the sharpness of mirrors (Mirror Resolution) and leaves people-only to each world's maker; here both
   // are the viewer's, in one row. In a headset every mirror is drawn twice more, so it starts at people there
   'render.mirrors': { type: 'enum', values: ['off', 'people', 'half', 'full'], tiers: { low: 'people', medium: 'half', high: 'full', ultra: 'full' }, overrides: { xr: 'people' },
     label: 'Mirrors',
-    hint: 'What you see in a mirror. full draws the whole room again, sharp. half does that at half the sharpness. people shows only you and the others, with plain polished metal behind. off leaves the metal alone, and costs nothing. A mirror costs something only while you are near and looking at it, and at most two work at once. In a headset, Auto shows people.' },
+    hint: 'Mirror detail: Full/Half reflect the room, People reflects avatars only, Off disables mirrors (max 2 active; People in VR).' },
   // comfort, not cost alone: a world's post effects are the owner's look, and each viewer may turn them down or off (the
   // world cannot turn them back on). Applied on top of the world's values (render/post.js). The standing rule: every
   // world post effect gets a viewer control here that can only reduce it, and post.enabled off covers all of them
   'post.enabled': { type: 'bool', default: true, label: 'Post effects',
-    hint: 'Screen effects a world asks for, such as glow round bright lamps and fire. Off draws every world plain: cheaper, and kinder to eyes that find them too much. A world never turns them back on for you. In a headset only glow is drawn, and only on a PC.' },
+    hint: 'Screen effects requested by the world (such as glow). Off draws plain for comfort and speed; PC VR draws glow only.' },
   'post.glow': { type: 'enum', values: [0, 25, 50, 75, 100], default: 100, label: 'Glow', showIf: 'post.enabled',
-    hint: 'How strongly you see the glow a world asks for, as a share of what it asks: 100% is the owner\'s look, 0% none (and costs nothing). A world that asks for no glow looks the same at every setting. In a PC headset it comes in after a few smooth seconds and goes for that visit if frames drop; standalone headsets draw none.' },
+    hint: 'Strength of the world\'s bloom/glow (100% is the world\'s look, 0% disables it). Disabled on standalone headsets.' },
   // ambient occlusion: a share of the world's ssaoIntensity, like glow's; 0% builds nothing. Off on the low tier: the pre-pass
   // draws the opaque scene a second time (one override material, but every draw call again), and WebGL 2's frame tracks
   // draw calls. Worlds must look right without it, as with every post effect
   'post.ao': { type: 'enum', values: [0, 25, 50, 75, 100], tiers: { low: 0, medium: 100, high: 100, ultra: 100 }, label: 'Ambient occlusion', showIf: 'post.enabled',
-    hint: 'How strongly you see the soft shadows a world asks for where things meet: corners, under tables, the creases of a body. A share of what it asks: 100% is the owner\'s look, 0% none, and costs nothing. It draws the scene a second time, so it costs more than glow. A world that asks for none looks the same at every setting.' },
+    hint: 'Soft contact shadows in corners and creases (100% is the world\'s look, 0% disables it). Costs an extra scene pass.' },
   // screen-space bounce light: a share of the world's ssilIntensity. Off below high: 48 samples a pixel at full resolution
   // and a denoise, on top of the pre-pass AO also draws (render/ssil.js)
   'post.ssil': { type: 'enum', values: [0, 25, 50, 75, 100], tiers: { low: 0, medium: 0, high: 100, ultra: 100 }, label: 'Bounce light', showIf: 'post.enabled',
-    hint: 'How strongly you see the light a world bounces from what is on screen onto what is near it (a sunlit floor tinting a wall). A share of what it asks: 100% is the owner\'s look, 0% none, and costs nothing. The most costly screen effect. A world that asks for none looks the same at every setting.' },
+    hint: 'Screen-space bounce light between nearby surfaces (100% is the world\'s look, 0% disables it). Highest GPU cost.' },
   // the baked light of a world's gi-volume (render/gi.js). Not a post effect: a grid is a light. Off on every tier until
   // drawing it has been measured on real devices, headsets among them
   'gi.enabled': { type: 'bool', default: false, label: 'Global illumination',
-    hint: 'Shows light from lamps bouncing off walls, floors and furniture, in rooms where a builder has baked it. Where a builder has set lamps to static, those lamps are then drawn from the bake and cost you almost nothing; with this off they are drawn live. Your browser downloads the baked light: a few kilobytes, or up to some megabytes for a room with a lightmap. It never bakes by itself. Off by default for now, because we have not measured it on headsets and laptops yet. A world with no baked light looks the same either way.' },
+    hint: 'Show baked bounce light in rooms that have it (downloads room light data; when off, static lamps are drawn live).' },
   // a client may skip auto exposure (the low tier does: a pipeline and its measurement are a cost); worlds must look right
   // without it, which is exposure fixed at tonemapExposure × the sky's (render/auto-exposure.js)
   'post.autoExposure': { type: 'bool', tiers: { low: false, medium: true, high: true, ultra: true }, label: 'Auto exposure', showIf: 'post.enabled',
-    hint: 'Some worlds adapt their brightness to what you look at, as an eye does: darker towards a bright sky, brighter in a dark room, easing over a few seconds. Off keeps the world at its owner\'s fixed brightness, and costs less. A world that does not adapt looks the same either way. Not drawn in a headset.' },
+    hint: 'Adapts brightness to bright or dark views over a few seconds. Off uses fixed world brightness. Disabled in VR.' },
   // the viewer's own brightness, in stops, on top of whatever the world and auto exposure give; not a post effect, so
   // post.enabled off leaves it in place. A world never sees or sets it. ±2 stops (Firestorm's exposure runs 0.5..4)
   'view.brightness': { type: 'enum', values: [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2], default: 0, label: 'Brightness',
-    hint: 'Your own brightness in every world, in stops. One stop up is twice as bright, and two stops up is four times as bright. Only your view changes, and the change is live.' },
+    hint: 'Personal brightness adjustment in exposure stops (+1 doubles brightness). Only affects your view.' },
   // anisotropic filtering (render/anisotropy.js, #449): a ceiling on every texture's level, as Godot's
   // rendering/textures/default_filters/anisotropic_filtering_level and Unity's QualitySettings.anisotropicFiltering are. 4 on
   // every tier, #449's default; read once at boot so the caches only ever hold one level
@@ -101,22 +101,22 @@ export const SETTINGS = {
   // taa (render/taa.js): off on every tier: on the 4080 it beat MSAA+SMAA at ultra on shadow crawl and edge sparkle for ~+0.5 ms, mixed at high, softer textures in motion
   'render.screenSpaceAA': { type: 'enum', values: ['off', 'smaa', 'taa'], tiers: { low: 'off', medium: 'off', high: 'smaa', ultra: 'smaa' },
     label: 'Screen-space antialiasing',
-    hint: 'smaa, on top of MSAA: finds edges in the finished picture and smooths them, so it also reaches what MSAA cannot: thin outlines, bright speckles, the grain at a soft shadow\'s edge. Costs a little each frame. taa: blends each frame with the last ones, each drawn a fraction of a pixel apart (in place of MSAA). Steadier shadow edges and less sparkle on bright edges, for about half a millisecond more; textures soften while things move, and a fast movement can leave a faint trail. Not drawn in a headset.' },
+    hint: 'Post-process antialiasing (disabled in VR). SMAA smooths edges on top of MSAA; TAA blends frames for steadier edges; fast movement can leave a faint trail.' },
   // Godot's use_debanding, Bevy's DebandDither: on everywhere, a few ALU per pixel in the last pass (render/deband.js)
   'render.debanding': { type: 'bool', default: true, label: 'Debanding',
-    hint: 'Adds a fine, still grain to the finished picture so smooth dark gradients (a floor fading into shadow, a dusk sky) show no steps. It costs almost nothing. Off shows the raw 8-bit colour steps.' },
+    hint: 'Subtle dithering to remove visible banding in dark gradients and dusk skies. Negligible cost.' },
   'sky.detail': { type: 'enum', values: ['balanced', 'high'], tiers: { low: 'balanced', medium: 'balanced', high: 'high', ultra: 'high' },
     reload: true, was: 'ew-sky-quality', label: 'Sky detail',
-    hint: 'This sets how finely the sky is drawn, and high costs more than balanced. Reload the page to see the change.' },
+    hint: 'Sky rendering sharpness (High costs more than Balanced). Applies on reload.' },
   'sky.clouds': { type: 'enum', values: ['off', 'low', 'medium', 'high'], tiers: { low: 'low', medium: 'medium', high: 'medium', ultra: 'high' },
     was: 'ew-cloud-quality', wasMap: { off: 'off', low: 'low', medium: 'medium', high: 'high', live: 'high' }, label: 'Clouds',
-    hint: 'This sets how the clouds are drawn. High draws them live in every frame and costs the most, medium and low redraw them about every ten seconds, and off draws no clouds at all. The picture may freeze for a few seconds the first time you use a setting.' },
+    hint: 'Cloud quality: High renders live every frame, Medium/Low update every ~10s, Off disables clouds (brief pause on first use).' },
   'grass.density': { type: 'enum', values: ['off', 'low', 'medium', 'full'], tiers: { low: 'low', medium: 'full', high: 'full', ultra: 'full' },
     was: 'ew-grass-quality', label: 'Grass',
-    hint: 'This sets how much of the world’s grass is drawn. When the frame rate drops, the engine may also thin the grass, and the field then draws whichever amount is lower.' },
+    hint: 'How much grass is drawn. The engine may thin it further when frame rate drops.' },
   'models.detail': { type: 'enum', values: ['eco', 'balanced', 'full'], tiers: { low: 'eco', medium: 'balanced', high: 'balanced', ultra: 'full' },
     shed: { floor: 'eco' }, was: 'ew-model-quality', label: 'Model detail',
-    hint: 'This sets how soon models at middle distance switch to a lighter version of themselves. Eco switches sooner, and full detail never switches. Auto lets the engine switch sooner while the frame rate is low.' },
+    hint: 'How soon distant models switch to lighter detail (Eco switches sooner; Full never switches; Auto adapts under load).' },
 };
 
 /** How many point lamps are in the pool that lights everything at full cost, and how many lamps may redraw their shadows in a frame,

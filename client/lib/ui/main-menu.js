@@ -21,8 +21,8 @@ let menuSrc = { buildRights: () => false, loginUrl: () => null };
 export function setMenuSources(src) { menuSrc = { ...menuSrc, ...src }; if (!mainMenuEl()?.hidden) paintMainMenu(); }
 
 const NEEDS_RIGHTS = 'needs build rights in this world';
-const SAVE_WHY = 'not yet — this world already keeps every change as it happens (its log); save points need server support. /fork <name> copies its things today, not its chat (owner)';
-const LOAD_WHY = 'not yet — restoring a saved world needs server support; a copy made with /fork is its own world (?world=<name>)';
+const SAVE_WHY = 'not yet — changes save automatically; save points need server support. Owners can copy with /fork <name>.';
+const LOAD_WHY = 'not yet — restoring saved worlds needs server support. Copies made with /fork open as ?world=<name>.';
 const NO_LOGIN = 'this server has no sign-in — it admits by join token';
 const AWAY_MS = 450;
 let away = null;   // the mouse-away close; it belongs to one opening of the menu, so toggleMainMenu clears it
@@ -58,7 +58,7 @@ function initMainMenu() {
   }
   layoutBar = document.createElement('div');
   layoutBar.id = 'layoutbar'; layoutBar.className = 'panel'; layoutBar.hidden = true;
-  layoutBar.innerHTML = `${fsvg('arrows-out-cardinal', 14)}<span>HUD layout — drag panels, the rail's grip, the resting line</span><kbd>Esc</kbd><button class="lb-done">done</button>`;
+  layoutBar.innerHTML = `${fsvg('arrows-out-cardinal', 14)}<span>HUD layout — drag panels, the rail's grip, the resting line</span><kbd>${escapeHtml(keyLabel('cancel'))}</kbd><button class="lb-done">done</button>`;
   layoutBar.querySelector('.lb-done').onclick = () => setLayoutMode(false);
   document.body.appendChild(layoutBar);
   addEventListener('resize', () => { paintLayoutBar(); if (!m.hidden) { anchorBeside(m); placeSub(); } });
@@ -233,14 +233,14 @@ function topItems() {
     { id: 'load', icon: 'folder-open', label: 'Load world', dead: rights ? LOAD_WHY : NEEDS_RIGHTS, tag: rights ? 'not yet' : 'builders' },
     'sep',
     { id: 'panels', icon: 'layout', label: 'Panels', sub: true },
-    { id: 'lite', icon: 'chat-circle', label: 'Lite client', title: "the lite client: chat, the action bar and who's here, with no 3D world", run: () => confirmCenter({
+    { id: 'lite', icon: 'chat-circle', label: 'Lite client', title: 'Text-only client (chat, actions, and roster) with no 3D scene.', run: () => confirmCenter({
       title: 'Switch to the lite client?',
-      body: "Chat, the action bar and who's here, with no 3D world. Useful on a slow or struggling machine. Click the \u2203 logo there to come back.",
+      body: 'Chat, actions, and who\'s here with no 3D scene — useful on slower machines. Click the \u2203 logo there to return.',
       ok: 'Switch', cancel: 'Stay in 3D',
     }).then((yes) => { if (yes) chooseClient(true); }) },
     'sep',
-    { id: 'unstuck', icon: 'person-arms-spread', label: 'Unstuck', title: 'Caught inside something? /unstuck lifts you onto its top, or moves you a few metres to a free spot nearby.', away: true, run: () => bus.emit('command', { cmd: 'unstuck' }) },
-    { id: 'respawn', icon: 'flag', label: 'Respawn', title: '/respawn takes you back to the world\'s arrival place.', away: true, run: () => bus.emit('command', { cmd: 'respawn' }) },
+    { id: 'unstuck', icon: 'person-arms-spread', label: 'Unstuck', title: 'Lift onto or move clear of whatever you are stuck in (/unstuck).', away: true, run: () => bus.emit('command', { cmd: 'unstuck' }) },
+    { id: 'respawn', icon: 'flag', label: 'Respawn', title: 'Return to the world\'s spawn point (/respawn).', away: true, run: () => bus.emit('command', { cmd: 'respawn' }) },
     'sep',
     loginItem(),
     { id: 'help', icon: 'question', label: 'Help', key: keyLabel('key:help'), away: true, run: () => toggleHelp() },
@@ -336,7 +336,7 @@ function commandBarRow() {
   const row = document.createElement('button');
   row.className = 'mrow'; row.dataset.row = 'command-bar'; row.dataset.commandBarToggle = '';
   row.innerHTML = `${fsvg(LANTERN_GLYPH, 15)}<span class="mname">command bar</span>`;
-  row.title = `the command bar — type or say anything (${CHORD}). Its pin keeps the resting line bottom-centre; unpinned, ${CHORD} and the rail's search still open it`;
+  row.title = `Command bar (${CHORD}) — search actions or type to chat. Pin to keep it visible.`;
   row.onclick = () => { isCommandBarOpen() ? closeCommandBar() : openCommandBar(); paintMainMenu(); };
   row.appendChild(pinButton('command-bar', () => setPillPinned(!pillPinned())));
   return row;
@@ -346,7 +346,7 @@ function buildPanels(s) {
   const lay = document.createElement('button');
   lay.className = 'mrow'; lay.dataset.layout = ''; lay.setAttribute('role', 'menuitemcheckbox');
   lay.innerHTML = `${fsvg('arrows-out-cardinal', 15)}<span class="mname">HUD layout mode</span>`;
-  lay.title = 'move panels, the rail (its grip) and the command bar\'s resting line — Esc or a click out in the world ends it';
+  lay.title = `Arrange panels, the rail, and the command bar — press ${keyLabel('cancel')} or click outside to finish.`;
   lay.onclick = () => setLayoutMode(!isLayoutMode());
   s.appendChild(lay);
   s.appendChild(sep());
@@ -356,7 +356,7 @@ function buildPanels(s) {
     const row = document.createElement('button');
     row.className = `mrow${dead ? ' dead' : ''}`; row.dataset.row = `glyph:${key}`;
     row.innerHTML = `${glyph(16)}<span class="mname">${nm}</span>`;
-    if (dead) { row.disabled = true; row.title = 'no headset sensed — Chrome finds the OpenXR runtime only at browser start (chrome://restart after SteamVR is up)'; }
+    if (dead) { row.disabled = true; row.title = 'No VR runtime detected — Chrome checks at startup (use chrome://restart after starting SteamVR).'; }
     else row.onclick = async () => { if (key === 'xr') toggleMainMenu(false); await flip(); paintMainMenu(); };
     const pin = pinButton(`glyph:${key}`, dead ? null : () => setGlyphPinned(key, !glyphPinned(key)));
     pin.dataset.nm = nm;
@@ -403,7 +403,7 @@ function buildPanels(s) {
   const reset = document.createElement('button');
   reset.className = 'mrow'; reset.dataset.reset = '';
   reset.innerHTML = `${fsvg('sparkle', 15)}<span class="mname">reset layout</span>`;
-  reset.title = 'put every window back where it started, and the command bar\'s resting line';
+  reset.title = 'Reset all panels and the command bar to their default positions.';
   reset.onclick = () => { resetHudLayout(); paintDock(); paintMainMenu(); };
   s.appendChild(reset);
 }

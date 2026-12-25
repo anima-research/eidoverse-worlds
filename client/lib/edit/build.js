@@ -30,6 +30,7 @@ import { hasLevel } from '../../../shared/protocol/perceive.js';
 import { refreshSocketGizmos, resetSockets, armSocketPlacement, socketArmed, socketSelected,
   cancelSocketArm, deselectSocket, socketMouseDown, socketKeyDown, updateSocketDrag } from './socket-edit.js';
 import { syncSelectOutline, clearSelectOutline, selectOutlineDebug } from './select-outline.js';
+import { keyLabel, isMac, FIXED_KEYS } from '../../../shared/input.js';
 
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -99,10 +100,11 @@ function setWorkspaceMode(next, { quiet = false } = {}) {
   if (prev === 'see') { seePress = null; seeTouch = null; Sel.clear(); }
   if (prev === 'edit' || mode === 'edit') refreshSocketGizmos();
   if (!quiet) {
+    const buildKey = keyLabel('panel:edit'), undoKey = keyLabel('edit:undo', { mac: isMac });
     flashHint(mode === 'edit'
-      ? html`builder mode — <kbd>G</kbd> move · <kbd>E</kbd> rotate · <kbd>R</kbd> scale · <kbd>Q</kbd> select · <kbd>F</kbd> frame · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>B</kbd> leaves`
+      ? html`builder mode — <kbd>G</kbd> move · <kbd>E</kbd> rotate · <kbd>R</kbd> scale · <kbd>Q</kbd> select · <kbd>F</kbd> frame · <kbd>${undoKey}</kbd> undo · <kbd>${buildKey}</kbd> leaves`
       : mode === 'see'
-      ? html`inspector — <kbd>B</kbd> or <kbd>Esc</kbd> leaves`
+      ? html`inspector — <kbd>${buildKey}</kbd> or <kbd>${keyLabel('cancel')}</kbd> leaves`
       : 'looking again');
   }
   // One workspace event: arg1 is boolean (true = full edit mode) for existing listeners; arg2 is mode (null|'see'|'edit').
@@ -137,7 +139,7 @@ export function canInspectThing(id) {
 export function refuseWrite() {
   if (!Edits.hasBuildRights()) Edits.warnNoBuildRights();
   else flashHint(editSurface()
-    ? 'inspector is read-only — press B to leave, then B for builder mode'
+    ? `inspector is read-only — press ${keyLabel('panel:edit')} to leave, then ${keyLabel('panel:edit')} for builder mode`
     : 'builder mode is for a desktop (or tablet); on a phone you can inspect and play', 3500);
 }
 
@@ -251,8 +253,8 @@ function showInspector(id) {
     `<span><b>${escapeHtml(label.slice(0, 34))}</b></span>` +
     (locked
         ? `<span style="color:var(--dim)">locked — only a builder who may lift the lock edits it, until unchecked</span>`
-        : `<span style="color:var(--dim)">drag move · <kbd>Shift</kbd>+drag up/down · ` +
-          `<kbd>G</kbd> move · <kbd>E</kbd> rotate · <kbd>R</kbd> scale · <kbd>F</kbd> frame · <kbd>X</kbd> remove · <kbd>Esc</kbd> done</span>`) +
+        : `<span style="color:var(--dim)">drag move · <kbd>${FIXED_KEYS.shift}</kbd>+drag up/down · ` +
+          `<kbd>G</kbd> move · <kbd>E</kbd> rotate · <kbd>R</kbd> scale · <kbd>F</kbd> frame · <kbd>X</kbd> remove · <kbd>${keyLabel('cancel')}</kbd> done</span>`) +
     `<label title="nail it down: while locked, nobody's drags, edits or scripts change it (server-enforced) — sitting on it and using it (doors, handlers) stay open; a builder who may lift the lock edits through it" style="display:flex;gap:4px;align-items:center;cursor:pointer">` +
     `<input type="checkbox" data-bact="lock"${locked ? ' checked' : ''}><span class="sp-ico" aria-hidden="true">${iconSvg(locked ? 'lock' : 'lockOpen', 14)}</span> lock</label>`;
   inspector.querySelector('[data-bact="lock"]').onchange = (ev) => {
@@ -319,7 +321,7 @@ bus.on('your-rights', () => {
   if (mode === 'see' && !mayEdit()) seeEnteredWithoutEdit = true;
   if (mode === 'see' && seeEnteredWithoutEdit && mayEdit()) {
     setWorkspaceMode(null, { quiet: true });
-    flashHint('You have build rights here now — press B for builder mode.', 5000);
+    flashHint(`You have build rights here now — press ${keyLabel('panel:edit')} for builder mode.`, 5000);
     return;
   }
   if (mode === 'see' && !maySee()) {
@@ -502,8 +504,8 @@ export async function holdGhost(lib, label) {
     scene.add(obj);
     collapseAll();
     flashHint(lib === '@light' || lib === '@empty'
-      ? html`placing ${lib === '@light' ? html`a <b>light</b>` : html`an <b>empty</b>`} — click to place · <kbd>Esc</kbd> cancel`
-      : html`placing <b>${label ?? meshOf(lib) ?? ''}</b> — click to place · <kbd>Q</kbd>/<kbd>E</kbd> turn · <kbd>,</kbd>/<kbd>.</kbd> size · <kbd>Esc</kbd> cancel`, 6000);
+      ? html`placing ${lib === '@light' ? html`a <b>light</b>` : html`an <b>empty</b>`} — click to place · <kbd>${keyLabel('cancel')}</kbd> cancel`
+      : html`placing <b>${label ?? meshOf(lib) ?? ''}</b> — click to place · <kbd>Q</kbd>/<kbd>E</kbd> turn · <kbd>,</kbd>/<kbd>.</kbd> size · <kbd>${keyLabel('cancel')}</kbd> cancel`, 6000);
     if (lib !== '@light' && lib !== '@empty') engage('ghostKeys');
   } catch (e) { if (pendingAsk === ask) pendingAsk = 0; report('ghost', e); }
 }

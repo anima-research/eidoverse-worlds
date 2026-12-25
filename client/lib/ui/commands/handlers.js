@@ -35,7 +35,7 @@ import { trySitOn, vacateSeat } from '../../player/local-body.js';
 import { getMe } from '../../player/my-body.js';
 import { clearMyReach, limbLabel, myReachLimbs, myDefaultReachLimb, contactSpecsOf, reachToward } from '../../player/reach-net.js';
 import { SIM_ID } from '../../../../shared/sim.js';
-import { keyLabel } from '../../../../shared/input.js';
+import { keyLabel, isMac } from '../../../../shared/input.js';
 import { send, clientLevelFor } from '../../edit/writes.js';
 import * as OP from '../../../../shared/requests.js';
 import { canonicalPoint, CONTACT_POINTS } from '../../../../shared/contact.js';
@@ -269,7 +269,7 @@ register('sculpt', async (arg) => {
   if (!BRUSHES.includes(brush)) return logChat('*', `/sculpt ${BRUSHES.join('|')} [radius] [strength] — for one, /sculpt lower 3 0.4 takes 0.4 m off the ground where you stand, fading to nothing 3 m away`);
   const adds = brush === 'raise' || brush === 'lower';
   const r = await send({ verb: 'sculpt', args: { brush, path: [[+myState.pos.x.toFixed(2), +myState.pos.z.toFixed(2)]], radius: nums[0] ?? 3, ...(nums[1] !== undefined ? { strength: nums[1] } : adds ? { strength: 0.25 } : {}) } }, { what: `sculpting (${brush})` });
-  if (r?.ok && r.sculpted) logChat('*', `${brush}: the ground here went from ${r.sculpted.was.toFixed(2)} m to ${r.sculpted.now.toFixed(2)} m (Ctrl+Z takes it back)`);
+  if (r?.ok && r.sculpted) logChat('*', `${brush}: the ground here went from ${r.sculpted.was.toFixed(2)} m to ${r.sculpted.now.toFixed(2)} m (${keyLabel('edit:undo', { mac: isMac })} takes it back)`);
 });
 
 register('push', (arg) => {
@@ -545,7 +545,7 @@ register('goto', (arg) => {
 });
 
 register('rename', () => {
-  logChat('*', "renaming mid-session isn't supported yet — set your name on the join screen (add ?join=1 to the URL to re-open it; a Discord-verified name is Discord's)");
+  logChat('*', 'click your name in the Profile panel to change it (guests reload with the new name; or add ?join=1 to reopen the join screen; a Discord-verified name is changed on Discord)');
 });
 
 function bearingTo(p) {

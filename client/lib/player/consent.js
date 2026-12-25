@@ -1,12 +1,12 @@
 import { GATES, DEFAULT_GATES, DEFAULT_SPACE_M, MAX_SPACE_M, CONSENT_SHAPE } from '../../../shared/protocol/consent.js';
 export { GATES, DEFAULT_GATES, DEFAULT_SPACE_M, MAX_SPACE_M };
 export const GATE_WORDS = {
-  move: { label: 'Allow being moved', tip: 'Whether other people may move your body: shove or knock you over (a /boom blast too), drag you, carry you, or sit you down on something. On by default, unless this world sets its own default.' },
-  touch: { label: 'Allow being posed and touched', tip: 'Whether other people may put their hands on you (anywhere, intimate places included), reach into your personal space, or pose your body. Off by default, unless this world sets its own default.' },
+  move: { label: 'Allow being moved', tip: 'Allow others to shove, blast (/boom), drag, carry, or seat your body. On, unless this world sets its own default.' },
+  touch: { label: 'Allow being posed and touched', tip: 'Allow others to touch (including intimate areas), reach into your personal space, or pose you. Off, unless this world sets its own default.' },
 };
 export const SPACE_WORDS = {
   label: 'Personal space',
-  tip: 'Extra space around your body where strangers may not reach when touch is off (0 m turns personal space off). People on your Always allowed list are exempt.',
+  tip: 'Buffer around your body that strangers cannot reach into when touch is off (0 m = off; Always allowed are exempt).',
 };
 
 const validSpace = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MAX_SPACE_M ? Math.round(v * 100) / 100 : undefined);
@@ -17,9 +17,9 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private
 const lsDel = (k) => { try { localStorage.removeItem(k); } catch { /* private mode */ } };
 const plainList = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([id, n]) => typeof id === 'string' && typeof n === 'string')) : {});
 
-export const TOUCH_NOTICE = "Your old \u201callow posing\u201d setting couldn't carry over: Allow being posed and touched now covers being touched, intimate places included, as well as being posed, so it is off. To turn it on, open Settings ▸ body and tick Allow being posed and touched.";
+export const TOUCH_NOTICE = "Your old \u201callow posing\u201d setting couldn't carry over because Allow being posed and touched now includes touch and intimate areas, so it is off. Re-enable it in Settings ▸ body.";
 export const BLOCK_FOLLOW_MS = 30 * 86_400_000;
-export const BLOCK_FOLLOW_WORDS = `for ${BLOCK_FOLLOW_MS / 86_400_000} days from when you set it, it follows you into the worlds you enter from the browser you set it in; where it has landed, it stays until you remove it`;
+export const BLOCK_FOLLOW_WORDS = `follows you into worlds you visit from this browser for ${BLOCK_FOLLOW_MS / 86_400_000} days, and stays in each world until you remove it`;
 const OPS = ['allow', 'block', 'unlist'];
 const follows = (q) => q.op === 'block' || (q.op === 'unlist' && q.world === null);
 const liveOp = (q, now) => q && OPS.includes(q.op) && typeof q.id === 'string' && Number.isFinite(q.at) && (!follows(q) || now - q.at < BLOCK_FOLLOW_MS);
@@ -55,7 +55,7 @@ const changed = () => { save(); for (const fn of listeners) fn(current); };
 export function takeNotice() { if (!current.notice) return null; current = { ...current, notice: false }; save(); return TOUCH_NOTICE; }
 /** the join line the join screen says (an agent's is the briefing's `consent`, server/briefing.ts): my two gates, that
  *  everyone's start the same, and where mine are; `chord` is the lantern's key */
-export const introWords = (chord) => `Your body has two switches: ${GATE_WORDS.move.label} (on) and ${GATE_WORDS.touch.label} (off), unless a world sets its own, and everyone else's start the same. Each person opens only their own: Settings ▸ Body, or search 'touch' (${chord}).`;
+export const introWords = (chord) => `Everyone starts with ${GATE_WORDS.move.label} (on) and ${GATE_WORDS.touch.label} (off), unless a world sets its own. Change yours in Settings ▸ Body or search 'touch' (${chord}).`;
 let world = '';
 /** the world this page syncs with (its authority's lists are the ones shown and sent to) */
 export function useWorld(name) { world = String(name ?? ''); }

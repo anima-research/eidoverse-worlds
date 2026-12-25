@@ -122,11 +122,14 @@ assert.deepEqual(['body:sit', 'body:use', 'cancel', 'key:help-anywhere', 'key:hi
 assert.equal(keyLabel('dive', { all: true }), 'C / Ctrl');
 { // the help sheet renders from the table, and reads as it did before the table
   const help = JSON.parse(readFileSync(path.join(import.meta.dir, '../../defs/ui/_help.json'), 'utf8'));
-  const rows = Object.fromEntries(help.keys.map(([l, k]: string[]) => [l, fillKeys(k)]));
-  assert.equal(Object.values(rows).filter((v: any) => v.includes('{{')).length, 0, 'every {{token}} in the help sheet names a binding');
+  const rows = Object.fromEntries(help.keys.map(([l, k]: string[]) => [l, fillKeys(k, { mac: false })]));
+  const secs = (help.sections ?? []).map((s: any) => fillKeys(s.html, { mac: false }));
+  assert.equal([...Object.values(rows), ...secs].filter((v: any) => v.includes('{{')).length, 0, 'every {{token}} in the help sheet (keys and sections) names a binding');
   assert.equal(rows['Swim'], '<kbd>WASD</kbd> move · <kbd>Space</kbd> rise · <kbd>C</kbd> / <kbd>Ctrl</kbd> dive · <kbd>Shift</kbd> faster');
   assert.equal(rows['This help'], '<kbd>?</kbd> or <kbd>H</kbd>');
   assert.equal(rows['Vehicle helm'], '<kbd>E</kbd> at a helm to pilot / exit · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows thrust and steer · <kbd>Space</kbd> rise · <kbd>C</kbd> / <kbd>Ctrl</kbd> dive', 'the helm row names the arrows and Ctrl, which drive it now');
+  assert.equal(rows['Undo'], '<kbd>Ctrl Z</kbd> — your own edits, newest first');
+  assert.equal(fillKeys('{{edit:undo}}', { mac: true }), '<kbd>⌘Z</kbd>', 'fillKeys respects mac for Mod+ bindings');
 }
 
 // ---- #481 guard: only the translator reads physical key codes for held state ----
@@ -210,5 +213,33 @@ walk('client/lib'); walk('shared'); clientTop.forEach(scan);
 }
 assert.equal(offenders.join('\n'), '', 'gameplay reads actions (client/lib/player/input.js readActions), never held key codes');
 assert.equal(/export const xrIntent/.test(readFileSync(path.join(root, 'client/lib/player/controller.js'), 'utf8')), false, 'xrIntent lives in the translator');
+
+// ---- static guard: UI copy reads keyLabel / deviceLabel / fillKeys, never hand-typed key phrases ----
+{
+  const HAND_TYPED = /\b(?:press|hold|holding)\s+(?:<kbd>)?[A-Z](?:<\/kbd>)?\b|\bCtrl\+Z\b|<kbd>Ctrl<\/kbd>\+<kbd>Z<\/kbd>|<kbd>(?:Esc|Tab|Shift)<\/kbd>/;
+  const stripComments = (src: string, rel: string) => rel.endsWith('.json') ? src
+    : src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ''))
+      .split('\n').map((l) => /^\s*(\/\/|\*)/.test(l) ? '' : l.replace(/(^|[^:'"\\])\/\/.*$/, '$1')).join('\n');
+  const hardcodedIn = (src: string, rel: string) => stripComments(src, rel).split('\n')
+    .flatMap((l, i) => HAND_TYPED.test(l) ? [`${rel}:${i + 1}: ${l.trim().slice(0, 120)}`] : []);
+  // control: catches each forbidden form
+  for (const bad of ['flashHint("press B to build")', 'tip("hold V to talk")', 'tip("holding V")', 'tip("Ctrl+Z undo")', 'html`<kbd>Esc</kbd>`']) {
+    assert.equal(hardcodedIn(bad, 'f.js').length, 1, `hardcoded-key guard catches ${bad}`);
+  }
+  // Remaining PR 2 / PR 3 files to burn down — remove each entry as its PR lands.
+  const BURN_DOWN = new Set([
+    'client/lib/audio/audio-panel.js',
+    'client/lib/ui/main-menu.js',
+    'client/lib/ui/command-bar.js',
+    'client/lib/edit/key-hints.js',
+    'client/lib/edit/layout.js',
+    'client/lib/edit/panels.js',
+    'client/lib/edit/socket-edit.js',
+  ]);
+  const allJs = (dir: string): string[] => readdirSync(path.join(root, dir)).flatMap((n) => n === 'node_modules' ? [] : statSync(path.join(root, dir, n)).isDirectory() ? allJs(`${dir}/${n}`) : n.endsWith('.js') ? [`${dir}/${n}`] : []);
+  const targets = [...allJs('client/lib'), 'client/main.js', 'shared/socket-body.js', 'defs/ui/_help.json'].filter((f) => !BURN_DOWN.has(f));
+  const copyHits = targets.flatMap((rel) => hardcodedIn(readFileSync(path.join(root, rel), 'utf8'), rel));
+  assert.equal(copyHits.join('\n'), '', 'UI sentences use keyLabel / deviceLabel / fillKeys instead of hand-typed key names');
+}
 
 console.log('Input normalization and edge checks passed');

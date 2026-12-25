@@ -375,7 +375,7 @@ t('...and the tooltip says so: released, the end of the word still being sent, n
 const keyUpClosed = await keyUp.closed();
 t(`...and dark as the cut closes (${TAIL_MS} ms after the keyup, before a ${TAIL_LATE_MS} ms timer armed at the release), painted by the close itself, not the last poll`,
   closedOnTime(keyUpClosed) && keyUpClosed.hears === false && keyUpClosed.gold === false
-  && /^Push-to-talk is ready: hold V \(or X on the left VR controller\) to speak\./.test(keyUpClosed.title), `${JSON.stringify(keyUpClosed)} ${state()}`);
+  && /^Push-to-talk is ready: hold V to speak\./.test(keyUpClosed.title), `${JSON.stringify(keyUpClosed)} ${state()}`);
 ms.setPttHeld(true);
 await tryUntil('gold again under the key, in VR too', () => gold() && xrShows() && xrGold());
 // the left XR controller's X release (xr.js): setPttHeld alone, no key event
