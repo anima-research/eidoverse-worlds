@@ -2262,7 +2262,11 @@ export class WorldAgent {
     for (const w of waits) w(why);
   }
 
-  stop() { this.abandonWalk(); this.clip = "idle"; }
+  /** `asked`: the agent's own stop, which a walk it ends then says. */
+  stop(asked = false) {
+    this.abandonWalk(); this.clip = "idle";
+    if (asked) this.walkStopReason = `you called stop, so the walk ended where you stood, at (${this.pos.x.toFixed(3)}, ${this.pos.z.toFixed(3)})`;
+  }
 
   private async trackHere(): Promise<{ ok: true } | { ok: false; refused: any } | { open: true }> {
     const to = [r3(this.pos.x), r3(this.pos.y), r3(this.pos.z)];

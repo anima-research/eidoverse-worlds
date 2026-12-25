@@ -132,6 +132,8 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
 type WaitSpec = { why: string };
 const MOVED_TOLD_MS = 3_000;
 
+const isStop = (r: { method: string; params?: unknown }) => r.method === "tools/call" && (r.params as { name?: unknown } | undefined)?.name === "stop";
+
 class Session {
   private conn: McplConnection;
   private agent: WorldAgent;
@@ -147,6 +149,8 @@ class Session {
   private waitRedial = redialer({ first: WAIT_FLOOR_MS, ceiling: WAIT_CAP_MS, full: WAIT_FLOOR_MS });
   private seenTimer: ReturnType<typeof setInterval> | undefined;
   private typing = new TypingRelay();
+  /** Stops that have arrived and that serve() hasn't come to yet. */
+  private stopsWaiting = 0;
   private stream = new StreamRelay();
   private hostStalled = false;
   private mcplClient = false;
@@ -219,6 +223,13 @@ class Session {
           console.error(`[${ts()}] [mcpl:${this.auth.id}] tool input abort failed: ${(e as Error).message?.slice(0, 160)}`);
         }
       }
+    });
+    // serve() answers one request at a time, in order. A walk can take a minute, so a stop also acts as it arrives: it
+    // ends the walk under way, and the walks still waiting ahead of it don't start (ToolCtx.stopWaiting)
+    this.conn.on("request", (r) => {
+      if (!isStop(r)) return;
+      this.stopsWaiting++;
+      if (this.attached && this.toolsAllowed()) this.agent.stop(true);
     });
     this.conn.on("close", () => { this.typing.stop(); this.stream.stop("abort"); });
   }
@@ -1104,6 +1115,7 @@ class Session {
         const msg = await this.conn.nextMessage();
         if (msg.type !== "request") continue;
         const req = msg.request;
+        if (isStop(req)) this.stopsWaiting--;
         const params = (req.params ?? {}) as Record<string, unknown>;
         try {
           switch (req.method) {
@@ -1347,6 +1359,7 @@ class Session {
       setVision: (patch) => visionStore.update(this.auth.id, patch),
       travel: (world) => this.travelTool(world),
       leave: () => this.leaveTool(),
+      stopWaiting: () => this.stopsWaiting > 0,
       laneLine: () => this.laneLine(),
       worldPolicy: { canJoin: (world) => joinAllowed(this.auth, world, this.home), canFound: this.auth.create !== false },
     };

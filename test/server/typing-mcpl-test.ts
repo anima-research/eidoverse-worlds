@@ -605,6 +605,24 @@ try {
   const movedFrom = (p: number[]) => Math.hypot(...p.map((v, k) => v - (walkFrom[k] ?? 0))) > 0.5;
   const walkingFrom = (from: number) => all.slice(from).some((m) => m.type === "frame" && m.poses?.claude?.p && movedFrom(m.poses.claude.p));
   const posNow = () => { for (let k = all.length - 1; k >= 0; k--) { const p = all[k].type === "frame" ? all[k].poses?.claude?.p : undefined; if (p) return p as number[]; } return [0, 0, 0]; };
+
+  // a stop sent mid-walk ends the walk as it arrives, and a walk still waiting ahead of it never starts; every call is
+  // still answered in the order it was sent, and the say between them is still said
+  {
+    const call = (name: string, args: any) => { const id = nextId++; rpc({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }); return id; };
+    walkFrom = posNow(); const at0 = all.length;
+    const walking = call("move", { to: [-18, -18] });   // (away from [18, 18], so the long walk below still outlasts the overdue window)
+    check("a walk to be stopped gets under way", await came(() => walkingFrom(at0), { ms: 5000 }) && !responses.has(walking));
+    const sent = [walking, call("move", { to: [-18, 0] }), call("say", { text: "said on the way" }), call("stop", {})];
+    const answered = await came(() => sent.every((id) => responses.has(id)), { ms: 3000 }), [first, waiting] = sent.map((id) => responses.get(id)?.result);
+    const halt = /at \((\S+), (\S+)\)/.exec(first?.content?.[0]?.text ?? "")?.slice(1).map(Number) ?? [-18, -18];   // where the answer says; the frame that shows it may still be on its way
+    await pause("a body still walking would move on", 1000); const later = posNow();
+    check("stop, sent mid-walk, ends that walk where the body is, and the walk sent after it never starts",
+      answered && first?.isError === true && /you called stop/.test(first.content[0].text) && waiting?.isError === true && /the stop you sent after it/.test(waiting.content[0].text)
+        && Math.hypot(halt[0] + 18, halt[1] + 18) > 5 && Math.hypot(later[0] - halt[0], later[2] - halt[1]) < 0.1, JSON.stringify({ first, waiting, halt, later }));
+    check("the four are answered in the order they were sent, and the say was said",
+      [...responses.keys()].filter((id) => sent.includes(id)).join() === sent.join() && saidSeen("said on the way"), JSON.stringify([...responses.keys()].slice(-5)));
+  }
   await throttleClear();
   seen.length = 0;
   typingFor("world:commons", "start"); const walkStart = performance.now();

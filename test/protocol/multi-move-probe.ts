@@ -29,7 +29,7 @@
 //       mid mesh-scrub puts back the move, not the scrubbed geometry (MM52), and so does a cancelled gizmo drag's hold (MM53); a gizmo press that never moves writes nothing over an older
 //       refused preview (MM80), nor does one whose objectChange leaves the pose as it was (MM84, MM85); a thing grabbed with a selected ancestor
 //       moves that ancestor, which carries it, whichever was selected first, by a mesh drag or a gizmo turn (MM69–MM71); a click that
-//       doesn't travel still selects, or Shift-toggles, the pressed thing (MM72, MM73), and leaves a selection made before its release (MM81); the
+//       doesn't travel still selects, or Shift-picks, the pressed thing (MM72, MM73), and leaves a selection made before its release (MM81); the
 //       primary stays the pressed thing through such a press and drag, never the ancestor (MM74, MM75); a gizmo move does as its turn (MM76); the gizmo's lead is held
 //       from demotion (MM77); a mesh rotate led by the ancestor turns it (MM78), and Esc puts it back, its box with it (MM79); a gizmo turn of two things
 //       in world axes turns them as one about their shared centre, for Bob too (MM86), and with individual origins picked from the
@@ -568,7 +568,7 @@ try {
         check(label, !!at && JSON.stringify(ids) === JSON.stringify(want.map((n) => NODE.get(n))) && myActs().length === n0, { at, ids, want: want.map((n) => NODE.get(n)), acts: actsSince(n0) });
       };
       await clickRow("MM72 the lamp selected, then its desk: a click on the lamp that doesn't travel selects just the lamp (not the desk its drag would move)", ["mm-lamp", "mm-desk"], false, ["mm-lamp"]);
-      await clickRow("MM73 the desk selected, then its lamp: a Shift-click on the lamp that doesn't travel takes the lamp out of the selection", ["mm-desk", "mm-lamp"], true, ["mm-desk"]);
+      await clickRow("MM73 the desk selected, then its lamp: a Shift-click on the lamp that doesn't travel makes the lamp the active one and takes nothing out", ["mm-desk", "mm-lamp"], true, ["mm-lamp", "mm-desk"]);
       {
         await frame("mm-desk", 3);
         const at = rides ? await ownPress("mm-lamp", null) : null;

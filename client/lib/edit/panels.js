@@ -155,7 +155,7 @@ function completeRefPick(targetId) {
   return true;
 }
 const inWorld = (id) => !!state.st.entities?.[id];
-/** Every selected thing still in the world, primary first: one switched off, or still loading, has no object and stays selected. */
+/** Every selected thing still in the world, the active one first: one switched off, or still loading, has no object and stays selected. */
 export function selection() {
   const s = Sel.selection();
   return s.kind === 'things' ? s.ids.filter(inWorld) : [];
@@ -163,7 +163,7 @@ export function selection() {
 let hAnchor = null;
 function rangeSelect(id, add) {
   const rows = visibleRows.filter(inWorld);
-  const from = [hAnchor, Sel.active()].find((a) => a != null && rows.includes(a) && Sel.isSelected(a));
+  const from = [hAnchor, Sel.primary()].find((a) => a != null && rows.includes(a) && Sel.isSelected(a));
   const i = rows.indexOf(from), j = rows.indexOf(id);
   if (i < 0 || j < 0) { sceneSelect(id); hAnchor = id; return true; }
   const run = i <= j ? rows.slice(i, j + 1) : rows.slice(j, i + 1).reverse();
@@ -520,7 +520,7 @@ let painted = [];
 
 /** Several things: the cards of one, with what they all have. A value that differs shows — and typing sets every one. */
 function multiFields(ids) {
-  const act = ids.includes(Sel.active()) ? Sel.active() : ids[0], rest = ids.filter((x) => x !== act), others = rest.map((x) => schemaFor(x)), schema = schemaFor(act);
+  const [act, ...rest] = ids, others = rest.map((x) => schemaFor(x)), schema = schemaFor(act);
   const all = (test) => { const n = ids.filter(test).length; return { on: n === ids.length, some: n > 0 && n < ids.length }; };
   const off = all((id) => state.st.entities[id]?.disabled !== true), mine = all(isMineHidden), lk = all((id) => !!componentMapOf(id)?.lock), some = 'Some are, some aren\'t. ';
   const f = [
@@ -793,8 +793,7 @@ function inspectorDispatch(action, payload, field, opts = {}) {
   const lvl = id && id !== WORLD_ID ? thingLevel(id) : (Edits.hasBuildRights() ? 'edit' : 'none');
   if (action === 'copyid' && id && id !== WORLD_ID) {
     if (hasLevel(lvl, 'see') && (hasLevel(lvl, 'inspect') || seeState.ids.has(id))) {
-      const cid = selection().includes(Sel.active()) ? Sel.active() : id;
-      try { void navigator.clipboard?.writeText(String(cid))?.catch(() => { }); flashHint(`copied its id: ${cid}`); } catch { }
+      try { void navigator.clipboard?.writeText(String(id))?.catch(() => { }); flashHint(`copied its id: ${id}`); } catch { }
     }
     return;
   }

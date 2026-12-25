@@ -2,6 +2,7 @@
 // panels-tour-probe — the HUD's tabbed panels at a 390×844 phone (touch), in the REAL client: World and Settings hold their
 // sections as tabs (ui.js makeSection), Debug its text tabs by job (debug.js dbgTabs), Profile its own tabs.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/client/panels-tour-probe.mjs
+// The last row is a desktop's: the resting command bar doesn't cover Settings.
 // What must hold, per tab, as laid out on a phone: the frame is on screen; the tab is inside the strip's visible width and
 // not covered; nothing in the pane is wider than the pane (no sideways scroll). Profile: chosen, on screen, no sideways scroll.
 // Cut 12-07 (cold read): which pane is open and which tab chosen, and the lantern's section:<host>:<label> actions.
@@ -112,6 +113,12 @@ try {
     await tryUntil(`debug ▸ ${t} is chosen`, () => pg.evaluate((t) => document.querySelector(`.dbg-tabs .pf-tab[data-tab="${t}"]`)?.classList.contains('on'), t), { ms: 5000 }); await frames(pg); await unveil(pg);
     judge(`debug ▸ ${t}`, await tabState(pg, 'debug', '.dbg-pane', '.dbg-tabs .pf-tab'));
   }
+  // ---- on a desktop the resting command bar (bottom, right of chat) lies under an open panel, never over its last rows
+  await pg.setViewportSize({ width: 1280, height: 720 }); await solo(pg, 'settings'); await pg.evaluate(async () => (await import('/lib/ui/windows.js')).getFrame('chat').show());
+  const meet = await tryUntil('the resting command bar and Settings share a spot', () => pg.evaluate(() => { const p = document.getElementById('command-bar-pill'), a = p.getBoundingClientRect(), fr = document.querySelector('.frame[data-frame="settings"]'), b = fr.getBoundingClientRect();
+    const l = Math.max(a.left, b.left), r = Math.min(a.right, b.right), t = Math.max(a.top, b.top), u = Math.min(a.bottom, b.bottom); if (r - l < 4 || u - t < 4 || getComputedStyle(p).visibility !== 'visible') return null;
+    const hit = document.elementFromPoint((l + r) / 2, (t + u) / 2); return { settings: fr.contains(hit), hit: hit?.id || hit?.className }; }), { ms: 8000 });
+  check('settings on a desktop: where the resting command bar meets it, Settings is on top', meet?.settings === true, JSON.stringify(meet));
   // windows-latest's headless WebGPU drops the device; three's error scopes then reject: dropped only once the page says its device is gone (gpu-noise.ts)
   const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;
   check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }));

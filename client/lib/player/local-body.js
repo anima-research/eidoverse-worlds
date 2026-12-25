@@ -50,7 +50,7 @@ function toppleVelocity() {
 export function goLimp(lean = null) {
   const me = getMe();
   if (!me || downed) return;
-  downed = true;
+  downed = true; setPosture(null);
   getUpLatch.disarm();
   me.setLimp(true, { bake: true });
   clearMyReach();
@@ -287,7 +287,7 @@ export function trySitOn(arg, slot = null) {
   const take = () => {
     if (ticket !== sitTicket || avatarMounts.get(CONFIG.name) !== mine) return;
     if (mine) releaseOccupied(getMe());
-    setBodySeat(CONFIG.name, { to: best.sock });
+    setBodySeat(CONFIG.name, { to: best.sock }); setPosture(null);
     const lb = best.body.leaveBy;
     logChat('*', `you ${best.body.action} on ${called(best.id)} (${best.slot}) — ${lb === 'script' ? 'it lets you go when the world does (hold X to get up anyway)' : lb === 'menu' ? 'X to get up' : lb === 'jump' ? 'Space or X to get up' : 'X or move to get off'}`);
   };
@@ -315,12 +315,12 @@ export function updateSeatHint(dt) {
   _hintAcc = 0;
   if (CONFIG.renderer || CONFIG.spectate) return;
   if (_building) { setAmbientHint(null); return; }
-  let hint = null;
+  let hint = null, near;
   if (avatarMounts.has(CONFIG.name)) { const b = occupiedBody(); const key = cancelPrompt();
     const scriptHint = html`this seat lets you go when the world does · hold <kbd>${key}</kbd> to get up anyway`;
     hint = !b || b.leaveBy === 'any' ? (b?.input.move !== 'none' && b ? html`<kbd>${key}</kbd> get up · <kbd>${deviceLabel('move')}</kbd> drive` : html`<kbd>${key}</kbd> get up · <kbd>${deviceLabel('move')}</kbd> hop off`)
       : b.leaveBy === 'script' ? scriptHint : b.leaveBy === 'jump' ? html`<kbd>${jumpPrompt()}</kbd> or <kbd>${key}</kbd> get up` : html`<kbd>${key}</kbd> get up`; }
-  else if (!downed && nearestSeat(null, OCCUPY_REACH.r)) hint = html`<kbd>${keyLabel('body:sit')}</kbd> — sit`;
+  else if (!downed && (near = nearestSeat(null, OCCUPY_REACH.r))) hint = html`<kbd>${keyLabel('body:sit')}</kbd> — ${near.body?.action ?? 'sit'} on ${called(near.id)}`;
   if (!downed) { const hh = handsHint(); if (hh && (myHoldsNow() || !hint)) hint = hh; }
   if (!hint && !downed) hint = usePromptHint();
   setAmbientHint(hint);
@@ -344,7 +344,7 @@ function beginDraggedMode(by) {
   const me = getMe();
   if (!me) return;
   ragdoll?.dispose?.(); ragdoll = null;
-  downed = true;
+  downed = true; setPosture(null);
   getUpLatch.disarm();
   me.setLimp(true, { bake: true });
   myState.clip = 'ragdoll';

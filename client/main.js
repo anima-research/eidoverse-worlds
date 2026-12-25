@@ -48,6 +48,7 @@ import {
 import { initUsePrompt } from './lib/ui/use-prompt.js';
 import { setClimbObjects } from './lib/player/climb.js';
 import { initClickUse, clickUseApi } from './lib/player/click-use.js';
+import { lookAt } from './lib/ui/look-tip.js';
 import { remotes, updateRemotes, updateGaze, serverNow } from './lib/player/remotes.js';
 import { bodyAvoidRadius } from '../shared/spawn.js';
 import { initOccupants } from './lib/player/occupants.js';
@@ -132,7 +133,7 @@ import {
 } from './lib/player/local-body.js';
 import { posable, pushable, setPosable, setPushable } from './lib/player/consent.js';
 import { updateVoiceMouths } from './lib/audio/voice-mouths.js';
-import { initActionBar, canPlayAnim } from './lib/ui/action-bar.js';
+import { initActionBar, triggerAnim } from './lib/ui/action-bar.js';
 import { initXRKeyboard } from './lib/xr/xr-keyboard.js';
 import { initXRAsk } from './lib/xr/xr-ask.js';
 import { initCommands, saveScreenshot } from './lib/ui/commands/handlers.js';
@@ -400,10 +401,10 @@ initClickUse({
   myPos: () => myState.pos,
   personAt,
   openPersonMenu: (who, x, y) => personMenuAt(who, x, y),
-  canInspect: () => maySee(),
-  canInspectThing: (id) => canInspectThing(id),
-  pickInspect: (x, y) => pickVisibleAt(x, y),
-  inspect: (id) => inspectThing(id),
+  canLook: () => maySee(),
+  canLookAt: (id) => canInspectThing(id),
+  pickLook: (x, y) => pickVisibleAt(x, y),
+  look: lookAt,
 });
 initReachNet({
   me: () => getMe(),
@@ -443,10 +444,7 @@ bus.on('key', (e) => {
   if (n && me) {
     const name = ANIM_ORDER[n - 1];
     if (!name) return;
-    if (!canPlayAnim(me, name)) { toast(`this body doesn't have a "${name}" animation`, 'info', 3000); return; }
-    me.playOnce(name);
-    myState.anim = name;
-    flashHint(name);
+    if (triggerAnim(name)) flashHint(name);
   }
 });
 
