@@ -15,7 +15,7 @@ import { mergePose } from '../../../shared/humanoid.js';
 import { makePosedBy, mayNotPose } from '../../../shared/posed-by.js';
 import { isHidden } from '../hidden.js';
 import {
-  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setCarriedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe, handBack, releaseFlight, movedBy,
+  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setCarriedHook, setStumbleHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe, handBack, releaseFlight, movedBy,
 } from './controller.js';
 import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, componentMapOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
@@ -62,6 +62,7 @@ export function goLimp(lean = null) {
   myState.floor = undefined;
   flashHint('limp — move to get up');
 }
+setStumbleHook(() => goLimp());
 /** Where my limp body would stand if it got up now ({x, y, z}: its root's x/z, the floor under it), what getUp goes
  *  to; null when it isn't limp. /unstuck looks from here (a lying root sits below the floor it stands up onto). */
 export function standingPlace() {

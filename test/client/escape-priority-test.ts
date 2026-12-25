@@ -40,7 +40,7 @@ const me = {
   headWorldPosition: () => null, restBonePositions: () => new Map(),
 };
 
-const REAL = new Set(['edit/selection.js', 'base.js', 'player/input.js', 'player/controller.js', 'player/eye-ease.js', 'player/local-body.js', 'edit/build.js', 'ui/use-prompt.js', 'ui/markup.js', 'ui/windows.js', 'edit/multi-move.js', 'edit/dropdown.js']);
+const REAL = new Set(['avatar/locomotion-clip.js', 'edit/selection.js', 'base.js', 'player/input.js', 'player/controller.js', 'player/eye-ease.js', 'player/local-body.js', 'edit/build.js', 'ui/use-prompt.js', 'ui/markup.js', 'ui/windows.js', 'edit/multi-move.js', 'edit/dropdown.js']);
 const overrides: Record<string, Record<string, unknown>> = {
   'core.js': { THREE, scene, camera, canvas, renderer: null },
   'ui/ui.js': {
@@ -557,6 +557,13 @@ neutralPad(); seatMove = 'none'; avatarMounts.delete('me');
   fell.length = 0; goLimp();
   assert.equal(ctl.flying(), false, 'going limp ends the flight, so getting up never takes it up again');
   assert.deepEqual(fell, [{ lean: null, v }], 'and the body goes down at the whole of the flight\'s velocity, with no topple of its own');
+
+  // coming down faster along the ground than legs can run out
+  const { getUp } = await import('../../client/lib/player/local-body.js');
+  const land = (v: number, headset = false) => { getUp(); ctl.setXrProbe(() => headset); myState.pos.set(0, 0.05, 0); ctl.handBack({ v: [v, 0, 0] }); fell.length = 0;
+    for (let i = 0; i < 10; i++) { if (!isDowned()) ctl.updateMe(1 / 60, me as any); } const went = isDowned(); ctl.setXrProbe(() => false); return [went, fell[0] ? Math.round(fell[0].v[0]) : null]; };
+  assert.deepEqual([land(11.5), land(14), land(14, true)], [[false, null], [true, 14], [false, null]], 'a landing at 14 m/s along the ground knocks a body over, one at 11.5 runs out, and in a headset none does');
+  if (isDowned()) getUp();
 }
 
 console.log('Escape priority, input lifetime, limp/seat thresholds and E arbitration checks passed');

@@ -167,7 +167,7 @@ function toggleFlight() {
       pos: { x: myState.pos.x, y: myState.pos.y, z: myState.pos.z },
       yaw: Math.PI / 2 - myState.yaw,
     }, flightCfg);
-    next = flightTakeOff(flightCfg, next, { groundY: groundUnder(myState.pos) });
+    next = flightTakeOff(flightCfg, next, { groundY: groundUnder(myState.pos), vel: { x: vel[0], y: vel[1], z: vel[2] } });
   } catch (e) {
     return `flight failed to start: ${e?.message ?? e}`;
   }
@@ -225,6 +225,12 @@ export function handBack({ resting = false, v = vel } = {}) {
 }
 /** Flight lets go of my body, wherever it is: it goes on at the flight's velocity. */
 export function releaseFlight() { if (flight) handBack({ v: [flight.vel.x, flight.vel.y, flight.vel.z] }); }
+/** Coming down faster along the ground than legs can run out (a flight, a vehicle; never a jump) knocks me over. Not in a
+ *  headset: nothing takes a person's view from them. */
+const tooFast = () => !xrPresenting() && Math.hypot(vel[0], vel[2]) > FEEL.stumble;
+let stumble = () => {};
+/** fn: go limp at the velocity I have (local-body.js goLimp). */
+export function setStumbleHook(fn) { if (typeof fn === 'function') stumble = fn; }
 let movedAt = -Infinity; const movedFrom = new THREE.Vector3();
 /** A seat, a hand or my limp body's sim has put my root where it is now, `s` seconds after the last time: my velocity is that. */
 export function movedBy(s) {
@@ -236,7 +242,7 @@ let floorGap = 0;   // how far my feet are above the floor, as of the last step
 /** What mainly holds my body up (shared/body-state.js): worked out when asked, never stored. Feet on their way down to a
  *  floor within a step are still on the ground (stairs), unless they jumped. */
 export function supportNow() {
-  return supportOf({ held: climbing() || carriedHook().held, limp: flight?.wings === 'LIMP' ? { supported: false } : carriedHook().limp, flying: !!flight,
+  return supportOf({ held: climbing() || carriedHook().held, limp: flight?.wings === 'LIMP' ? { supported: false } : carriedHook().limp, flying: !!flight && flight.launchClear !== false,
     afloat: swimNow && (grounded || myState.locomotion?.medium === 'water'),
     onFeet: grounded || !!mantle || (!jumped && vel[1] <= 0 && floorGap <= capsule(meRef()?.userScale).step) });
 }
@@ -746,6 +752,7 @@ export function updateMe(dt, me) {
       flight = flightDown(flight, { eventId: 'capability-revoked' });
     }
   }
+  let fell = false;   // down too fast to run out: over I go, once this frame is done
   if (flight) {
     const input = pilotInput(act, flight, dt);
     releaseHeightHold();
@@ -759,7 +766,7 @@ export function updateMe(dt, me) {
     myState.clip = flight.wings === 'LIMP' ? 'ragdoll'
       : (input.flap ? 'fly' : 'soar');
     const boost = flightCfg.pilot?.launchBoost ?? 9.0;
-    const fromLaunch = Math.min(1, (flight.launchNow ?? 0) / (boost * 0.55));
+    const fromLaunch = Math.min(1, Math.max(0, flight.launchNow ?? 0) / (boost * 0.55));
     me.wingEffort = input.flap ? 1 : fromLaunch;
     if (flight.phase === 'LANDED' || flight.phase === 'GROUND' || flight.phase === 'RAGDOLL') {
       const endedAt = +flight.t.toFixed(2);
@@ -770,7 +777,7 @@ export function updateMe(dt, me) {
         flashHint?.(`flight ended after ${endedAt}s — landed at y=${lastFlightEnd.y}, ` +
                     `ground ${lastFlightEnd.ground}`, 6000);
       }
-      handBack({ resting: true });
+      handBack({ resting: true }); fell = tooFast();
       myState.clip = 'idle'; myState.speed = 0;
       me.wingEffort = 0;
     }
@@ -779,6 +786,7 @@ export function updateMe(dt, me) {
     me.root.rotation.y = myState.yaw;
     me.pitch = firstPerson ? 0 : THREE.MathUtils.clamp(camPitch - 0.32, -0.45, 0.55);
     updateFollowCamera(dt, me);
+    if (fell) stumble();
     return;
   }
   if (me.wingEffort) me.wingEffort = 0;
@@ -818,6 +826,7 @@ export function updateMe(dt, me) {
         const effFloor = holdY != null ? Math.max(swimming ? ground : support, holdY) : (swimming ? ground : support);
         const walked = Math.hypot(myState.pos.x - x0, myState.pos.z - z0);
         const s = groundStep({ y: myState.pos.y, vy: vel[1], grounded }, effSupport, dt, walked, { floor: effFloor });
+        fell = !grounded && s.grounded && tooFast();
         myState.pos.y = s.y; vel[1] = s.vy; grounded = s.grounded;
       }
       if (!swimming) _float.on = false;
@@ -842,6 +851,7 @@ export function updateMe(dt, me) {
   me.pitch = firstPerson ? 0 : myState.pitch;
 
   updateFollowCamera(dt, me);
+  if (fell) stumble();
 }
 
 const STANDING_CLIPS = new Set(['idle', 'walk', 'run', 'jump', 'climb']);

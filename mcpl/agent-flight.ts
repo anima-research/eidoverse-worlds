@@ -222,7 +222,7 @@ export class AgentFlight {
     const baseFlight = this.a.flight && this.a.flight.phase === "GROUND"
       ? this.a.flight
       : flightState({ phase: "GROUND", pos: { x, y: groundY, z }, yaw: intYaw(yaw) }, cfg);
-    const nextFlight = flightTakeOff(cfg, baseFlight, { groundY });
+    const nextFlight = flightTakeOff(cfg, baseFlight, { groundY, vel: { x: this.a.vel[0], y: this.a.vel[1], z: this.a.vel[2] } });
     const ev = nextFlight.events.find((e: any) => e.kind === "takeoff.refused");
     if (ev) return refused(`still standing — ${flightFixInOurTools(ev.reason)}`);
     if (this.a.myOccupancy) this.a.setOccupant(null);

@@ -1990,7 +1990,7 @@ export class WorldAgent {
     if (this.simTicker) return this.simSupported ? "ground" : "none";
     if (this.flight) {
       if (isDown(this.flight.phase)) return this.feetOffGround() ? "none" : "ground";
-      return this.airborne() ? "air" : "ground";
+      return this.airborne() && this.flight.launchClear !== false ? "air" : "ground";
     }
     if (this.feetSettling) return "held";   // after flight: wings hold a body whose ground is still loading (#488)
     if (this.float.on) {
