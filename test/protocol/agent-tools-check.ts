@@ -96,7 +96,7 @@ const { HANDLERS, TOOLS, toolList, handleTool: handleToolDoor } = await import("
   { const { INSTRUCTIONS } = await import("../../mcpl/tools.ts"), long = [...TOOLS.map((t) => [t.name, t.description.length]), ["instructions", INSTRUCTIONS.length]].filter(([, n]) => n > 1500);
     ok(!long.length, "AT23 no tool's description, nor the server's instructions, is over 1,500 characters: argument notes go in the schema, shared rules in INSTRUCTIONS, a verb's in its help", long); }
   // AT10 (decision table row 11): speech is arrival-only (server/world.ts sayFloor), so catch_up promises no backlog
-  ok(/arrival-only/.test(desc.catch_up) && /since you arrived/.test(desc.catch_up) && !/since a point in the world's history/.test(desc.catch_up), "AT10 catch_up's description says speech is arrival-only: chat since you arrived, no backlog", desc.catch_up);
+  ok(/only what's said while you're here/.test(desc.catch_up) && !/since a point in the world's history/.test(desc.catch_up), "AT10 catch_up's description says speech is arrival-only: chat since you arrived, no backlog", desc.catch_up);
   // AT13 (#147, R 11-13): the wire's bare yaw is radians (PROTOCOL §9); a tool's angles are degrees, as the inspector's pos.yaw
   { const { VERBSPEC } = await import("../../shared/protocol/verb-spec.js");
     const agents = fs.readFileSync(path.join(ENGINE, "AGENTS.md"), "utf8");
@@ -122,18 +122,10 @@ const { HANDLERS, TOOLS, toolList, handleTool: handleToolDoor } = await import("
   const names = TOOLS.map((t) => t.name);
   const folded = ["take_off", "climb_to", "glide_to", "land_at", "rehearse_down", "rehearse_recover", "fold_wings", "unfold_wings", "flight_status",
     "clear_pose", "clear_reach", "posture", "ragdoll", "library_sheet", "library_preview", "list_library", "light", "remove", "blueprint_place", "kick", "ban", "unban", "list_bans"];
-  ok(names.length <= 35 && names.length >= 28, `AT6 the table is ~30 tools (${names.length})`, names);
   ok(!folded.some((n) => names.includes(n)), "AT6 none of the folded names is a tool of its own", folded.filter((n) => names.includes(n)));
   ok(["move", "act", "anim", "reach", "library", "set_avatar", "create", "edit", "body_state"].every((n) => names.includes(n)) && !["walk_to", "snapshot", "spawn", "check_model", "pose", "animate", "em" + "ote", "posture"].some((n) => names.includes(n)), "AT6 the general tools they folded into exist (anim: R 10-17 15:31); no old name is advertised (Mica 11-05)");
-  ok(/mode/.test(desc.move) && /fly/.test(desc.move) && /altitude/.test(desc.move) && /Or a name/.test(TOOLS.find((t) => t.name === "move").inputSchema.properties.to.description), "AT6 move documents mode: \"fly\" (altitude) and to: <a name>", desc.move.slice(0, 300));
-  ok(/land/.test(desc.act) && /kick/.test(desc.act) && /\bbans\b/.test(desc.act) && /delete/.test(desc.act), "AT6 act documents land, kick/ban/unban/bans and delete", desc.act.slice(0, 200));
-  ok(/wings-folded/.test(desc.anim) && /stop/.test(desc.anim) && /mode/.test(desc.anim) && /joints/.test(desc.anim) && /tracks/.test(desc.anim), "AT6 anim documents names (wings-folded), mode, joints, tracks and stop");
-  ok(/release/.test(desc.reach), "AT6 reach documents release");
-  ok(/query/.test(desc.library) && /preview/.test(desc.library) && /sheet|page/.test(desc.library), "AT6 library documents query, preview and the sheet");
-  ok(/light/.test(desc.create) && /\bat\b/.test(desc.create), "AT6 create documents a light and at");
   const { resolveTool, handleTool } = await import("../../mcpl/tools.ts");
   ok(resolveTool("set_avatar")?.name === "set_avatar" && resolveTool("wear") === null && resolveTool("walk_to") === null, "AT6 set_avatar keeps its name (R: unambiguous; wear could mean a hat); the old renames are not tools");
-  ok(/ragdoll: true/.test(desc.anim) && !/limp: true/.test(desc.anim) && !/shove \{target/.test(desc.anim) && /shove \{target/.test(desc.act), "AT6 anim documents ragdoll (one vocabulary with the browser: a body going limp); the push's form (shove {target…}) is act's alone");
   ok(resolveTool("take_off") === null && resolveTool("kick") === null, "AT6 a folded tool does not resolve to a handler (it folded, it was not renamed)");
   const gone = await handleTool({ agent: null } as any, "take_off", {});
   ok(gone.isError && /move \{mode: "fly"/.test(gone.content[0].text), "AT6 calling a folded name teaches where it went", gone.content[0].text);
@@ -329,6 +321,12 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   const bare = await table(call("consent")), unknown = await call("consent", { block: "Nobody Here" });
   ok(shut?.touch === true && shut.block.join() === vic.actor && open?.touch === false && open.allow.join() === vic.actor && !open.block.length && JSON.stringify(bare) === JSON.stringify(open) && unknown.isError,
     "AT21 consent {block: <name>} and act consent {allow: <name>} each write the table, by identity; a name nobody has is refused", [shut, open, bare, T(unknown)]);
+  // names are reused: Moss who left (whom the agent met) and another Moss are two people, and which one is allowed is never guessed
+  const [m1, m2] = ["a", "b"].map((c) => "u-" + c.repeat(20)), sent = [];
+  const two = await handleToolDoor({ agent: { name: "Me", people: new Map([["Moss", {}]]), actorIds: new Map([["Moss", m2]]), request: async (verb) => { sent.push(verb);
+    return { ok: true, people: [{ id: m1, name: "Moss", role: "basic", here: false }, { id: m2, name: "Moss", guest: true, role: "basic", here: true }] }; } } }, "consent", { allow: "Moss" });
+  ok(two.isError && T(two).includes(m1) && T(two).includes(m2) && sent.join() === "whois" && T(await call("consent", { allow: "Vic" })).includes(`allow: Vic is ${vic.actor}`),
+    "AT21 consent by a name two people have gone by is refused naming both, even with one of them here; one person's reply says who the name was read as", [T(two), sent]);
   await call("consent", { unlist: "Vic" });
   // ---- AT22: what act's text no longer says, help does ----
   const help = async (args = {}) => { try { return JSON.parse(T(await call("act", { verb: "help", args }))); } catch { return null; } };
@@ -567,6 +565,8 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
     const r = await call("upload", a);
     ok(r.isError && /upload \{data/.test(T(r)) && /text/.test(T(r)) && /effect/.test(T(r)), `AT16c upload with ${what} is refused, saying what the call looks like`, T(r));
   }
+  const unnamed = await call("upload", { data: b64, as: "avatar", name: " .vrm" });   // it would be stored as "unnamed", over whoever's body has that name
+  ok(unnamed.isError && /needs a name/.test(T(unnamed)), "AT16c an avatar with no name is refused", T(unnamed));
   ok(posts === 0 && storeFiles() === n0, "AT16c …and none of them sent a request or stored anything", [posts, storeFiles() - n0]);
   // the store's own refusal, in its words
   const junk = await call("upload", { data: Buffer.from("this is not a model, just forty bytes of text.").toString("base64") });

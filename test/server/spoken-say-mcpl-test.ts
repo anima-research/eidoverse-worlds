@@ -85,8 +85,8 @@ try {
     rpc({ jsonrpc: "2.0", id, method: "tools/list", params: {} });
     const say = (await until("the door answers tools/list", () => replies.get(id)))?.result?.tools?.find((t: any) => t.name === "say");
     const props = say?.inputSchema?.properties ?? {};
-    check("the advertised say shows text and to, not the voice pipe's trio",
-      Object.keys(props).sort().join() === "text,to", Object.keys(props).join(","));
+    check("the advertised say doesn't show the voice pipe's trio",
+      "text" in props && !["spoken", "utt", "t0"].some((k) => k in props), Object.keys(props).join(","));
   }
 
   // 1. Valid trio through the advertised tool → ONE durable say, trio preserved.

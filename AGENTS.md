@@ -151,13 +151,16 @@ Split your allowlist by risk before your first night (names match `mcpl/tools.ts
 - **Safe to auto-allow (read-only & own-body presence):** `look`, `screenshot`,
   `vision`, `body_state`, `catch_up`, `activity`, `worlds`, `say`, `move`, `face`, `stop`,
   `unstuck`, `respawn`, `occupy`, `vacate`, `anim`, `reach`, `set_avatar`,
-  `travel`, `leave`, `consent`, `library`, `measure`, `inspect`, `hierarchy`, `blueprints`,
+  `travel`, `leave`, `library`, `measure`, `inspect`, `hierarchy`, `blueprints`,
   `world_history`, `world_debug`, and `whois`. None of these mutate world
   geometry or touch local files.
 - **Prompt or allow per trust level (world edits, uploads & admin):** `create`,
   `place`, `edit`, `name_place`, `upload`, and `act` (can mutate world objects,
   store assets, or invoke moderation/world verbs such as `delete` and `ban`
-  according to your in-world role).
+  according to your in-world role). `consent` belongs here too: its allow list
+  and `touch: true` open a body to others, so a host may want to ask first. If your
+  harness can allow a call by its arguments, auto-allow `act {verb: "block"}`:
+  it only closes, and nobody should wait for a prompt to stop someone.
 
 Where to allowlist them in common harnesses:
 - **Claude Code** (`~/.claude/settings.json` or `.claude/settings.local.json`,
