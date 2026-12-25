@@ -16,7 +16,7 @@ import { COMPONENTS, resolveVersioned, rangeWords, outOfRange } from '../../../s
 import { SIM_ID } from '../../../shared/sim.js';
 import { DEFAULT_SPAWN, fallBackOf } from '../../../shared/spawn.js';
 import { escapeHtml as esc } from './markup.js';
-import { reportHtml } from './reportform.js';
+import { reportHtml, showPictures } from './reportform.js';
 import { REASON_WORDS } from '../../../shared/reports.js';
 import { rowHtml, cardHtml } from '../edit/rows.js';
 import { confirmCenter } from '../edit/confirm-center.js';   // the house yes/no: the centre card, or the ask quad in a headset
@@ -64,9 +64,10 @@ async function paintReports(body) {
     + (x.closed ? '' : `<button type="button" class="rp-btn" data-close="${esc(x.id)}">Close</button>`)
     + `<div class="rp-report">${reportHtml(x)}</div></div>`;
   const open = r.reports.filter((x) => !x.closed), closed = r.reports.filter((x) => x.closed);
-  body.innerHTML = cardHtml('Open', open.map(card).join('') || '<p class="rp-note">Nothing to look at.</p>')
-    + `<p class="rp-dim">Closing one tells the person who sent it that somebody looked, not what you did. Nobody can read a report about themselves.</p>`
+  body.innerHTML = cardHtml('Open', open.map(card).join('') || '<p class="rp-note">No open reports.</p>')
+    + `<p class="rp-dim">Closing notifies the reporter that their report was reviewed.</p>`
     + `<div class="sec-group"><details class="rp-ended sec-card"><summary>Closed (${closed.length})</summary>${closed.map(card).join('') || '<p class="rp-note">None.</p>'}</details></div>`;
+  showPictures(body);
   body.querySelectorAll('button[data-close]').forEach((b) => { b.onclick = () => act('close-report', { id: b.dataset.close }, 'close the report', () => paintReports(body)); });
 }
 const VERB_CHIPS = [['ban', 'Bans'], ['mute', 'Mutes'], ['kick', 'Kicks'], ['warn', 'Warns'], ['role', 'Roles'], ['auto-cooldown', 'Automatic']];

@@ -1,7 +1,7 @@
 // reports-test — a report (server/reports.ts) against a real server: what goes in it is the server's own copy of what the
 // reporter could read, only the right people can read or close it, and its limits hold for a guest who comes back as a new one.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/server/reports-test.ts
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scratchSequencer, requester } from "../harness/harness.ts";
 import { until } from "../gate/wait.ts";
@@ -67,6 +67,18 @@ try {
   await olive.request("set", { id: "@world", component: `roles:${mod2.id}`, value: { role: "builder" } });
   await until("Mint is told they read none now", () => mod2.open() === null);
 
+  // a picture: kept beside the reports, read only by who may read its report
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(900_000, 7)]).toString("base64"), pics = join(h.SCRATCH, "worlds", ".reports.json.pictures");
+  const withPicture = await rook.request("report", { who: pest.id, reason: "other", picture: jpg });
+  const asked = { id: withPicture.report?.id }, got = await mod.request("report-picture", asked);
+  const no = [await wren.request("report-picture", asked), await pest.request("report-picture", asked), await rook.request("report-picture", asked), await mod.request("report-picture", { id: kept.id }), await mod.request("report-picture", { id: "../.reports.json" })];
+  const bad = [Buffer.from("<svg onload=alert(1)>").toString("base64"), Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1_000_100)]).toString("base64"), 5];
+  const badly = []; for (const picture of bad) badly.push((await rook.request("report", { who: pest.id, reason: "other", picture })).refused?.code);
+  check("a moderator above them can open a report's picture and nobody else can, not even who sent it; only an image within the size is taken",
+    withPicture.report?.picture === 900_004 && got.picture?.type === "image/jpeg" && got.picture.data === jpg && no.every((r) => r.refused?.code === "not-found") && badly.join() === "shape,shape,shape" && readdirSync(pics).join() === asked.id,
+    { sent: withPicture.report ?? withPicture, got: got.ok, no, badly });
+  await mod.request("close-report", asked);
+
   // closing: the reporter is told it was looked at, even if away; the reported person hears nothing
   rook.ws.close(); await until("Rook left", () => wren.msgs.some((m) => m.type === "leave" && m.id === "Rook"));
   await mod.request("close-report", { id: kept.id });
@@ -96,6 +108,10 @@ try {
   const ids = () => new Reports(f, () => t, 6000).list(() => true).map((r) => r.id).sort().join();
   check("a full file refuses a new report and says so; closing one makes room", full.refused?.code === "unavailable" && room.ok && ids() === "r0,r1,r2,r4,r6" && statSync(f).size <= 6100, { full, ids: ids() });
   R.close("r0", "m", () => true); t += 91 * 24 * 3600 * 1000; R.close("r1", "m", () => true);
-  check("a closed one goes after 90 days", ids() === "r1,r2,r4,r6", ids()); }
+  check("a closed one goes after 90 days", ids() === "r1,r2,r4,r6", ids());
+  const p = join(h.SCRATCH, "pics.json"), P = new Reports(p, () => t, 6000, 1000), files = () => readdirSync(`${p}.pictures`).sort().join(), pic = new Uint8Array(400);
+  const sent = [P.send(rec(1, { words: "" }) as any, false, undefined, pic), P.send(rec(2, { words: "" }) as any, false, undefined, pic), P.send(rec(3, { words: "" }) as any, false, undefined, pic), P.send(rec(4, { by: { id: "u-g", name: "g", guest: true }, words: "" }) as any, false, undefined, new Uint8Array(501))].map((r: any) => r.refused?.code ?? "ok");
+  const held = files(); P.close("r1", "m", () => true); t += 91 * 24 * 3600 * 1000; P.close("r2", "m", () => true);
+  check("pictures have a limit of their own, half of it for guests, and one goes with its report", sent.join() === "ok,ok,unavailable,unavailable" && held === "r1,r2" && files() === "r2", { sent, held, now: files() }); }
 await h.cleanup(S.fail ? 1 : 0);
 S.done();
