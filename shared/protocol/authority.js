@@ -44,7 +44,7 @@ export { WORK_BUDGET, indexAudit } from "./authority/spatial.js";
 import { RANK, RESERVED, backward, banOf, creatorOf, effective, entryBy, inForce, inForceOf, isBanned, isScriptActor, lastSetterOf, madeBy, may, modHolder, muteOf, ownersOf, rankOf, roleOf, sanctionsNow, wcOf, whoRank, youHold } from "./authority/rights.js";
 export { effectiveIn, roleIn, inForceOf, banOf, isBanned, muteOf, sanctionsNow, creatorOf, lastSetterOf } from "./authority/rights.js";
 import { BODY_VERBS, bodyGate, forgetReaches, inboxPush, shieldOf } from "./authority/body-consent.js";
-export { reachAdmits, reachLetGo, noteRefused } from "./authority/body-consent.js";
+export { reachAdmits, reachLetGo, noteRefused, revokeAfter } from "./authority/body-consent.js";
 import { MOD_VERBS } from "./authority/moderation.js";
 import { USE_VERBS, actionsOf, offersFor, pivotOf, reactionCap, toggleOf } from "./authority/use.js";
 import { buildCreateFrom, buildPublish, buildUpdate, thingSaid } from "./authority/blueprints.js";

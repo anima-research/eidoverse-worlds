@@ -7,6 +7,7 @@ import { checkHello, missingFeatures, versionLine } from "../shared/protocol/hel
 import { featureDecision, KNOWN_FEATURES } from "../shared/protocol/features.js";
 const RENAME_COOLDOWN_MS = envNumber("RENAME_COOLDOWN_DAYS", 7) * 86400000;
 import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, PRESENCE_STALL_MS, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, INFERENCE_ALLOW_SOFTWARE_STREAM, UPLOAD_CAP } from "./config.ts";
+import { isExtrasLayout } from "./extras-layout.ts";
 import { inferenceBudget } from "./inference-budget.ts";
 import { type IdentitySession, agentTokens, accountOf, worldCaller } from "./auth.ts";
 import { addrSanctionsFor, saveAddrSanctions, notPersisted } from "./moderation.ts";
@@ -40,6 +41,8 @@ import { screenshots } from "./screenshots.ts";
 import { registerSystem, startTick } from "./tick.ts";
 import { startVideo, retireClient as retireVideo, stateFrame as videoStateFrame } from "./video-sources.ts";
 import { MESSAGES } from "./messages.ts";
+import { reportsAtJoin, tellReports } from "./reports.ts";
+import { sha256 } from "../shared/protocol/hash.js";
 import { LIMITS, envNumber, WORLD_NAME_RE } from "./limits.ts";
 import { defsFingerprint } from "./defs.ts";
 import { seatStore } from "./seats.ts";
@@ -106,6 +109,7 @@ wireSettledPose(settledPose);
 wireRights(
   (w) => { try { sanctionSweep(w); } catch (err) { console.error(`[world:${w.name}] sanction sweep (rights)`, err); }
     for (const c of w.clients) { try { c.ws.send(JSON.stringify({ type: "your-rights", rights: rightsFor(w, c) })); } catch { } }
+    tellReports(w);
     settleAccess(w, expel as Expel); },
 );
 
@@ -626,6 +630,7 @@ const server = Bun.serve({
         const data = (ws as unknown as { data?: { sid?: string | null; addr?: string } }).data;
         c.sid = data?.sid ?? null;
         c.addr = data?.addr ?? null;
+        c.addrBucket = data?.sockKey ? sha256(`eidoverse-addr:${data.sockKey}`).slice(0, 24) : null;
         clients.set(ws, c);
       } catch (err) {
         console.error(`[ws] open failed server-side:`, err);
@@ -783,6 +788,7 @@ const server = Bun.serve({
           sendGeomFollowup(w, c, snap.state);
           if (!c.spectator) w.broadcast({ type: "arrive", id: c.id, avatar: c.avatar, ...(c.declares ? { declares: c.declares } : {}), session: presenceSession(c), ...(c.actorId ? { actorId: c.actorId } : {}), ...(w.log && c.anonymous ? { guest: true } : {}) }, c);
           if (w.log) sanctionSweep(w);
+          if (w.log) reportsAtJoin(w, c);
           if (!c.spectator) w.speechGate.syncStates(Date.now());
           if (!c.spectator) w.scripts.onPresence("enter", c.id, c.actorId);
           console.log(`[world:${w.name}] ${describe(w)}${c.spectator ? ` — ${c.id} watching` : ` — ${c.id} joined`}`);
@@ -1003,6 +1009,6 @@ if (!JOIN_TOKEN) console.log("  ⚠ NO JOIN_TOKEN — the server is OPEN. Fine o
 if (!existsSync(join(ROOT, "client", "node_modules", "three"))) {
   console.log("  ⚠ client/node_modules is MISSING — browsers will hang at the splash. Run: cd client && bun install");
 }
-if (!existsSync(join(LIBRARY_DIR, "eidoverse"))) {
-  console.log(`  ⚠ no eidoverse-video library at ${LIBRARY_DIR} — avatars/sky/vegetation will be absent. Set EIDOVERSE_DIR.`);
+if (!isExtrasLayout(LIBRARY_DIR) && !existsSync(join(LIBRARY_DIR, "eidoverse"))) {
+  console.log(`  ⚠ no eidoverse-extras / eidoverse-video library at ${LIBRARY_DIR} — avatars/sky/vegetation will be absent. Set EIDOVERSE_DIR.`);
 }

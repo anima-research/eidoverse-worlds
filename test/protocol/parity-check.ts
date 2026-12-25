@@ -285,7 +285,7 @@ const cases: Case[] = [
   { id: "P7", what: "world_history (matrix G2): act + say by default; kinds picks others; before + after is a window read forward from after and cut at before", async run() {
       const T = await import(TREE + "mcpl/tools.ts"); const asked: any[] = [];
       const E = [{ seq: 5, kind: "request", verb: "create", by: "ann" }, { seq: 6, kind: "change", by: "ann" }, { seq: 7, kind: "say", by: "bob", text: "hi" }, { seq: 9, kind: "request", verb: "delete", by: "ann" }];
-      const ag: any = { request: async (_v: string, args: any) => { asked.push(args); return { ok: true, entries: E, next: null }; } };
+      const ag: any = { request: async (_v: string, args: any) => { asked.push(args); return { ok: true, entries: E, next: null }; }, hidden: { isHidden: () => false } };
       const t = async (a: any) => (await T.HANDLERS.world_history(ag, a, {}, "world_history"))?.content?.[0]?.text ?? "";
       const def = await t({}), ch = await t({ kinds: ["change"] }), win = await t({ after: 4, before: 8 });
       return { def: [/#5/.test(def), /#6/.test(def), /#7/.test(def)], ch: [/#6/.test(ch), /#5/.test(ch)], win: [/#5/.test(win), /#7/.test(win), /#9/.test(win)], args: asked.map((x) => [x.after ?? null, x.before ?? null]) }; },

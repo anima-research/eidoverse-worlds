@@ -179,11 +179,11 @@ export class ChatCache {
   }
 
   /** Oldest `limit` cached says strictly after `afterSeq` for `(worldId, actorId)`. */
-  readSince(worldId: string | null | undefined, actorId: string | null | undefined, afterSeq: number, limit: number): { said: CachedSay[]; more: boolean } {
+  readSince(worldId: string | null | undefined, actorId: string | null | undefined, afterSeq: number, limit: number, keep: (s: CachedSay) => boolean = () => true): { said: CachedSay[]; more: boolean } {
     if (!validKey(worldId, actorId) || !Number.isFinite(afterSeq)) return { said: [], more: false };
     const n = Math.floor(limit);
     if (!(n > 0)) return { said: [], more: false };
-    const list = this.getActor(actorId!).worlds.get(worldId);
+    const list = this.getActor(actorId!).worlds.get(worldId)?.filter(keep);
     if (!list?.length) return { said: [], more: false };
     let lo = 0, hi = list.length;
     while (lo < hi) {
@@ -196,9 +196,9 @@ export class ChatCache {
   }
 
   /** Newest `limit` cached says for `(worldId, actorId)`. */
-  recent(worldId: string | null | undefined, actorId: string | null | undefined, limit: number): { says: CachedSay[]; truncated: boolean } {
+  recent(worldId: string | null | undefined, actorId: string | null | undefined, limit: number, keep: (s: CachedSay) => boolean = () => true): { says: CachedSay[]; truncated: boolean } {
     if (!validKey(worldId, actorId)) return { says: [], truncated: false };
-    const list = this.getActor(actorId!).worlds.get(worldId);
+    const list = this.getActor(actorId!).worlds.get(worldId)?.filter(keep);
     if (!list?.length) return { says: [], truncated: false };
     const n = Math.floor(limit);
     if (!(n > 0)) return { says: [], truncated: true };

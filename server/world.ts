@@ -66,6 +66,12 @@ export type Client = {
   sentSeq?: number;
   /** Listener-side narrow-only hearing cap in metres (#67), presence-only, never logged. */
   maxHearingRadius?: number | null;
+  /** who this participant hides, and those and the ones they muted, whose voice isn't sent to them (`unheard`); in memory, never told to anyone */
+  hides?: Set<string>; unheard?: Set<string>;
+  /** its address's bucket (an IPv6 /64 is one), hashed: what a guest's reports are counted by */
+  addrBucket?: string | null;
+  /** the open-report count last told to this connection; null once it may no longer read them */
+  reportsTold?: number | null;
   speechStateKey?: string;
   /** Does this connection inspect (server/sight.ts)? Set at each snapshot; a change sends it a fresh cut. */
   sightAll?: boolean;
@@ -281,6 +287,7 @@ export class World {
   private openLog(): WorldLog {
     const log = new WorldLog(this.name);
     log.attach(this.logHost(log));
+    log.live.presence.hides = (who: string, from: string) => { for (const c of this.clients) if (c.actorId === who && c.hides?.has(from)) return true; return false; };
     return log;
   }
 
@@ -288,11 +295,13 @@ export class World {
   get recentSays() { return this.log.recentSays; }
   get poses() { return this.log.poses; }
 
-  /** `skipSlow`: a passing sample, which a socket with a backlog does without (the next one says it all again). */
-  broadcast(msg: unknown, except?: Client, { skipSlow = false } = {}) {
+  /** To everyone, or everyone but `sender`, whose doing the message then says it is (`byActor`: shared/hidden.js drops on it).
+   *  `to`: only these. `skipSlow`: a passing sample, which a socket with a backlog does without (the next one says it all again). */
+  broadcast(msg: any, sender?: Client, { skipSlow = false, to = null as ((c: Client) => boolean) | null } = {}) {
+    if (sender?.actorId) msg = { ...msg, byActor: sender.actorId };
     const data = JSON.stringify(msg);
     // a frame that names things (holds, drag, drive) goes to each connection as its sight allows (server/sight.ts)
-    for (const c of this.clients) { if (c === except || (skipSlow && (c.ws.getBufferedAmount?.() ?? 0) > FRAME_SKIP_BUFFERED)) continue; const m = this.sight.frameFor(c, msg);
+    for (const c of this.clients) { if (c === sender || (to && !to(c)) || (skipSlow && (c.ws.getBufferedAmount?.() ?? 0) > FRAME_SKIP_BUFFERED)) continue; const m = this.sight.frameFor(c, msg);
       if (m === msg) c.ws.send(data); else if (m) c.ws.send(JSON.stringify(m)); }
   }
   readHistory(opts: { before?: number; after?: number; limit?: number; verbs?: Set<string> | null; floor?: number | null; actor?: string | null }) {

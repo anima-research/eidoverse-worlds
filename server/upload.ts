@@ -3,6 +3,7 @@ import { addressOf } from "./client-address.ts";
 import { bearerOf, principalStillHolds } from "./caller.ts";
 import { join, basename, dirname, relative } from "node:path";
 import { JOIN_TOKEN, UPLOAD_CAP, IMAGE_CAP, ROOT, OPT_DIR, PATCH_DIR, STORE_MIN, LIBRARY_DIR, SKIP_OPT_SWEEP, OPT_MEM_BUDGET_MB, OPT_COST_FACTOR, optChildTimeoutMs, optStopGraceMs } from "./config.ts";
+import { libraryDiskPath, listLibraryFiles } from "./extras-layout.ts";
 import { isStoreOriginal, ktx2VariantPath, lodVariantPath, storeShadowsMissing, verdictStands, freshOver, diskIdentity, sourceSidecar, recordedSource, sameIdentity, verdictMarker, readVerdict, KTX2_RECIPE, LOD_RECIPE } from "./store-variants.ts";
 import { worldCaller } from "./auth.ts";
 import { worlds } from "./world.ts";
@@ -113,8 +114,8 @@ const lastRebuild = new Map<string, number>();
 export function rebuildAsset(rel: string): { queued: string[]; cooldownS?: number; busy?: boolean } | null {
   if (!/^(eidoverse\/assets\/models\/[^/]+|store\/[^/]+)\.glb$/.test(rel) || rel.includes("..")) return null;
   const store = rel.startsWith("store/");
-  const src = store ? join(OPT_DIR, rel) : join(LIBRARY_DIR, rel);
-  if (!isStoreOriginal(basename(rel))) return null;
+  const src = store ? join(OPT_DIR, rel) : libraryDiskPath(LIBRARY_DIR, rel);
+  if (!src || !isStoreOriginal(basename(rel))) return null;
   if (!existsSync(src)) return null;
   const dests = store
     ? { "--ktx2": ktx2VariantPath(src), "--lod": lodVariantPath(src) }
@@ -282,15 +283,10 @@ export function sweepLibrary() {
   if (ktx2Skip) return;
   const items: OptItem[] = [];
   const seen = new Set<string>();
-  const walk = (base: string, dir: string, exts: string[], mode: OptItem["mode"]) => {
-    if (!existsSync(dir)) return;
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      const p = join(dir, e.name);
-      if (e.isDirectory()) { walk(base, p, exts, mode); continue; }
-      const ext = exts.find((x) => e.name.toLowerCase().endsWith(x));
-      if (!ext) continue;
-      if (e.name.endsWith(`.ktx2${ext}`)) continue;
-      const rel = relative(base, p);
+  const sweepDir = (base: string, relDir: string, exts: string[], mode: OptItem["mode"]) => {
+    for (const { rel, file: p } of listLibraryFiles(base, relDir, { maxDepth: 6 })) {
+      const ext = exts.find((x) => rel.toLowerCase().endsWith(x));
+      if (!ext || rel.endsWith(`.ktx2${ext}`)) continue;
       if (seen.has(`${mode}:${rel}`)) continue;
       seen.add(`${mode}:${rel}`);
       const dest = join(OPT_DIR, mode === "--ktx2-img" ? `${rel}.ktx2` : mode === "--lod" ? lodVariantPath(rel) : `${rel}.ktx2${ext}`);
@@ -301,13 +297,13 @@ export function sweepLibrary() {
       items.push({ src: p, dest, mode });
     }
   };
-  walk(LIBRARY_DIR, join(LIBRARY_DIR, "eidoverse", "assets", "models"), [".glb"], "--ktx2");
-  walk(LIBRARY_DIR, join(LIBRARY_DIR, "eidoverse", "assets", "models"), [".glb"], "--lod");
-  walk(OPT_DIR, join(OPT_DIR, "eidoverse", "assets", "vrms"), [".vrm"], "--ktx2-vrm");
-  walk(LIBRARY_DIR, join(LIBRARY_DIR, "eidoverse", "assets", "vrms"), [".vrm"], "--ktx2-vrm");
-  walk(LIBRARY_DIR, join(LIBRARY_DIR, "eidoverse", "assets", "grass"), [".png"], "--ktx2-img");
-  walk(LIBRARY_DIR, join(LIBRARY_DIR, "eidoverse", "assets", "sky"), [".png", ".jpg", ".jpeg"], "--ktx2-img");
-  walk(LIBRARY_DIR, join(LIBRARY_DIR, "eidoverse", "assets", "particle_textures"), [".png"], "--ktx2-img");
+  sweepDir(LIBRARY_DIR, "eidoverse/assets/models", [".glb"], "--ktx2");
+  sweepDir(LIBRARY_DIR, "eidoverse/assets/models", [".glb"], "--lod");
+  sweepDir(OPT_DIR, "eidoverse/assets/vrms", [".vrm"], "--ktx2-vrm");
+  sweepDir(LIBRARY_DIR, "eidoverse/assets/vrms", [".vrm"], "--ktx2-vrm");
+  sweepDir(LIBRARY_DIR, "eidoverse/assets/grass", [".png"], "--ktx2-img");
+  sweepDir(LIBRARY_DIR, "eidoverse/assets/sky", [".png", ".jpg", ".jpeg"], "--ktx2-img");
+  sweepDir(LIBRARY_DIR, "eidoverse/assets/particle_textures", [".png"], "--ktx2-img");
   if (!items.length) return;
   console.log(`[ktx2] boot sweep: ${items.length} library asset(s) queued for variants`);
   optQueue.push(...items);

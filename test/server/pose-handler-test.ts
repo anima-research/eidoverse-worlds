@@ -37,7 +37,7 @@ ok(sent.length === 0, "the pose handler answers nothing on the socket");
 // the typing handler (same file) relays only allow-listed states: 'off' (voice-mouths.js, the 🎙 taken down) passes, so a
 // remote clears the cue at once; an unknown state is relayed as plain typing
 { const relayed: any[] = [];
-  const t: any = { id: "c1", world: { name: "w", clients: [], actors: new Map(), broadcast: (m: any) => relayed.push(m) } };
+  const t: any = { id: "c1", world: { name: "w", clients: [], actors: new Map(), speechGate: { broadcastSpeech: (_: any, m: any) => relayed.push(m) } } };
   for (const state of ["mic", "off", "bogus"]) MESSAGES["typing"]({ ...ctx, c: t }, { type: "typing", to: null, state });
   ok(JSON.stringify(relayed.map((m) => m.state ?? null)) === '["mic","off",null]',
     `typing: mic and off relayed as sent, an unknown state dropped (got ${JSON.stringify(relayed)})`); }

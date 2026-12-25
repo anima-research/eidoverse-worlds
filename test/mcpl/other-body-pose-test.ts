@@ -235,6 +235,7 @@ try {
     ["closing the touch gate", { touch: false }, { touch: true }],
     ["blocking them", { block: her }, { unlist: her }],
     ["taking them off the allow list", { unlist: her }, { touch: true }],
+    ["hiding them", null, null],
   ] as const) {
     if (how.startsWith("taking")) { await held.request("consent", { allow: her }); await held.request("consent", { touch: false }); }
     await tool(held, "anim", { joints: { head }, replace: true });
@@ -242,10 +243,10 @@ try {
     const both = await holds(() => eq(held.heldPose, { head, ...arm }) && eq(Object.keys(onScreen() ?? {}), ["head", "leftUpperArm"]));
     await held.request("consent", { space: 0.5 });   // a consent change that says no to nobody
     const kept = eq(held.heldPose, { head, ...arm });
-    await held.request("consent", no);
+    if (no) await held.request("consent", no); else held.setHidden(her!, "hide", true, poser.name);
     check(`${how}: the pose they put on this body is gone with the answer, and its own stays`, both && kept && !!her && eq(held.heldPose, { head }), JSON.stringify({ both, kept, now: held.heldPose }));
     check("...and everyone else sees it go", await holds(() => eq(Object.keys(onScreen() ?? {}), ["head"])), JSON.stringify(onScreen()));
-    await held.request("consent", yes);
+    if (yes) await held.request("consent", yes); else held.setHidden(her!, "hide", false, poser.name);
   }
   held.setPose(null);
   { const sent: any[] = [], ws = held.ws, send = ws.send.bind(ws); ws.send = (d: string) => { const m = JSON.parse(d); if (m.type === "anim") sent.push(m); return send(d); };

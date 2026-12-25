@@ -1,7 +1,9 @@
 import { THREE } from '../core.js';
 
-const BRAND = 0x8fe8c8;
+const MINT = 0x8fe8c8;
 const H = 1.62;
+
+const GREY = 0x8a8f94;
 
 function capsule(len, r, color, opacity = 0.92) {
   const g = new THREE.CapsuleGeometry(r, Math.max(0.01, len - 2 * r), 4, 10);
@@ -13,7 +15,8 @@ function capsule(len, r, color, opacity = 0.92) {
 function alongY(bone, len, r, color, opacity) { const c = capsule(len, r, color, opacity); c.position.y = len / 2; bone.add(c); return c; }
 function alongX(bone, len, r, color, sign, opacity) { const c = capsule(len, r, color, opacity); c.rotation.z = -sign * Math.PI / 2; c.position.x = sign * len / 2; bone.add(c); return c; }
 
-export function makeCapsuleVrm() {
+export function makeCapsuleVrm({ grey = false } = {}) {
+  const BRAND = grey ? GREY : MINT;
   const scene = new THREE.Group(); scene.name = 'capsule-body';
   const mk = (name, x, y, z, parent) => { const b = new THREE.Bone(); b.name = name; b.position.set(x, y, z); parent.add(b); return b; };
   const bones = {};

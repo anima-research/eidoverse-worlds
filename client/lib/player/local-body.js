@@ -13,6 +13,7 @@ import { THREE } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { mergePose } from '../../../shared/humanoid.js';
 import { makePosedBy, mayNotPose } from '../../../shared/posed-by.js';
+import { isHidden } from '../hidden.js';
 import {
   myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe,
 } from './controller.js';
@@ -461,7 +462,7 @@ export function initLocalBody({ logChat: logChatFn }) {
   logChat = logChatFn;
 
   useWorld(CONFIG.world);
-  const consentSync = makeConsentSync({ table: bodyTable, send: (verb, args) => sendRequest(verb, args).then((r) => { letGoOfPoses(r); return r; }), toast, on: (ev, fn) => bus.on(ev, fn), enabled: () => !(CONFIG.renderer || CONFIG.spectate), held: noteHeld, gone: forget, landed });
+  const consentSync = makeConsentSync({ table: bodyTable, send: (verb, args) => sendRequest(verb, args).then((r) => { if (r?.table) letGoOfPoses(mayNotPose(r, componentMapOf('@world')?.['body-default'])); return r; }), toast, on: (ev, fn) => bus.on(ev, fn), enabled: () => !(CONFIG.renderer || CONFIG.spectate), held: noteHeld, gone: forget, landed });
   onConsentChange(consentSync.sync);
   if (!(CONFIG.renderer || CONFIG.spectate)) { const told = takeNotice(); if (told) toast(told, 'info', 15000); }
 
@@ -524,16 +525,15 @@ export function initLocalBody({ logChat: logChatFn }) {
   });
 
   bus.on('puppet', applyPuppet);
+  bus.on('hidden', () => letGoOfPoses(isHidden));
 }
 
 const KEEP = 'ew-posed-by';
 const posedBy = makePosedBy((() => { try { return JSON.parse(sessionStorage.getItem(KEEP)); } catch { return null; } })(),
   (v) => { try { sessionStorage.setItem(KEEP, JSON.stringify(v)); } catch { /* private mode */ } });   // a reload wakes holding the pose (restore.js)
 let animBy = null;   // { who, layer }: the animation someone else last put on me
-/** Let go of what anyone the authority's `answer` doesn't let pose me (any more) set on my body. Everyone else sees it with my next pose. */
-function letGoOfPoses(answer) {
-  if (!answer?.table) return;
-  const denied = mayNotPose(answer, componentMapOf('@world')?.['body-default']);
+/** Let go of what anyone `denied(who)` says yes to set on my body. Everyone else sees it with my next pose. */
+function letGoOfPoses(denied) {
   const r = posedBy.letGo(myState.pose, denied);
   if (r.from.length) { myState.pose = r.pose; flashHint("you're out of the pose they put you in"); }
   if (animBy && denied(animBy.who)) {
