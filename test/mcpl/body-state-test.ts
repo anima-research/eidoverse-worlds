@@ -543,7 +543,8 @@ try {
     check("two agents holding hands: body_state says so, and each hears it once", held.meetings?.[0]?.state === "holding"
       && held.summary.includes(`holding hands with ${reacher.name}`)
       && eq(heard(target), [`${reacher.name} and you are holding hands (your left hand, their right hand)`])
-      && eq(heard(reacher), [`${target.name} and you are holding hands (your right hand, their left hand)`]), JSON.stringify([held.meetings, heard(target), heard(reacher)]));
+      && eq(heard(reacher), [`${target.name} and you are holding hands (your right hand, their left hand)`])
+      && ![target, reacher].some((a: any) => a.pings.some((p: any) => /touches your hand_/.test(p.text ?? ""))), JSON.stringify([held.meetings, target.pings, reacher.pings]));
     await pause("two readings, in which nothing more may be said", 700);
     const freed = await invoke(target, "reach", { release: true });
     await tryUntil("the other hears that it ended", () => heard(reacher).length > 1, { ms: 6000 });
