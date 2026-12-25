@@ -131,8 +131,8 @@ function envRows() {
     title: `the world's ${e.label.toLowerCase()}: click to edit it in the Inspector${may ? `; ✕ removes it (${e.gone})` : ''}`,
     actions: may ? [{ k: 'envdel', label: '✕', danger: true, hover: true, title: `remove: ${e.gone}` }] : [] }; });
 }
-const HOPTS = { ids: 'show ids', kinds: 'show kinds', comps: 'list components' };
-let hopts = { ids: false, kinds: false, comps: false, only: null };
+const HOPTS = { ids: 'show ids', idsFirst: 'ids first', kinds: 'show kinds', comps: 'list components' };
+let hopts = { ids: false, idsFirst: false, kinds: false, comps: false, only: null };
 const ONLY = {
   all: { label: 'show every row', test: null },
   off: { label: 'only switched off', none: 'is switched off', test: (id, w) => w[id]?.disabled === true },
@@ -306,7 +306,7 @@ function hierarchyFields() {
   const q = filter.trim().toLowerCase();
   const nameOnly = (id) => { const c = componentMapOf(id); const l = c?.label; return typeof l === 'string' && l ? l : typeof c?.socket?.name === 'string' ? c.socket.name : null; };
   const shownName = (id) => nameOnly(id) ?? (drawnModelOf(id) ? String(objectNameOf(id)) : (kindHint(world[id]) || 'thing'));
-  const labelOf = (id) => { const l = shownName(id); return hopts.ids ? `${l}  (${id})` : l; };
+  const idOf = (id) => (hopts.ids ? { idText: id, idFirst: hopts.idsFirst } : {});   // drawn dim beside the name (widgets.js)
   const twinOf = (() => { if (hopts.ids) return () => null; const all = Object.keys(world).filter((k) => k !== WORLD_ID); const groups = new Map();
     for (const k of all) { const key = `${world[k]?.parent?.to ?? ''}\u0000${shownName(k).trim().toLowerCase()}`; groups.set(key, (groups.get(key) ?? 0) + 1); }
     return (id) => (groups.get(`${world[id]?.parent?.to ?? ''}\u0000${shownName(id).trim().toLowerCase()}`) > 1 ? `#${handleOf(id, all)}` : null); })();
@@ -335,8 +335,8 @@ function hierarchyFields() {
     const sub = bpLink && typeof bpLink === 'object' ? `${kindHint(world[id])} · ${bpLink.hash ? `${bpLink.name ?? 'blueprint'} copy` : `part ${bpLink.part}`}` : kindHint(world[id]);
     let heldBy = null; for (let p = world[id]?.parent?.to, n = 0; p && n < 32 && !heldBy; p = world[p]?.parent?.to, n++) if (componentMapOf(p)?.lock) heldBy = p;
     const title = [nameOnly(id) ? `${nameOnly(id)}  (id ${id})` : `id ${id}`, sub].filter(Boolean).join(' — ');
-    return { id, label: labelOf(id), ...(hopts.kinds ? { sub } : {}), title, depth: t.depth, active: id === sel, multi: id !== sel && Sel.isSelected(id), badges, locked: !!bag.lock, mine: isMineHidden(id),
-      ...(bag.lock ? { lockLevel: lockWord(lockStrengthOf(id), componentMapOf('@world') ?? {}) } : {}), ...(heldBy && !bag.lock ? { heldBy, heldByLabel: labelOf(heldBy) } : {}),
+    return { id, label: shownName(id), ...idOf(id), ...(hopts.kinds ? { sub } : {}), title, depth: t.depth, active: id === sel, multi: id !== sel && Sel.isSelected(id), badges, locked: !!bag.lock, mine: isMineHidden(id),
+      ...(bag.lock ? { lockLevel: lockWord(lockStrengthOf(id), componentMapOf('@world') ?? {}) } : {}), ...(heldBy && !bag.lock ? { heldBy, heldByLabel: hopts.ids ? `${shownName(heldBy)} (${heldBy})` : shownName(heldBy) } : {}),
       lockable: Edits.mayLift() && (!bag.lock || mayLiftLevel(id)),   // only someone with `build` locks and unlocks (writes.js mayLift; spec/PROTOCOL.md §7 Locks); a lock above your rank isn't yours to lift
       enabled: !selfOff, ...(off ? { off: true } : {}),
       kids: t.kids, open: t.open, ...(t.dim ? { dim: true } : {}) };
@@ -391,7 +391,10 @@ function hierarchyDispatch(action, payload, _field, opts = {}) {
   }
   let sel = sceneSelected();
   switch (action) {
-    case 'hopt:ids': case 'hopt:kinds': case 'hopt:comps': { const k = action.slice(5); hopts[k] = !hopts[k]; saveHopts(); repaintAll(); return; }
+    case 'hopt:ids': case 'hopt:idsFirst': case 'hopt:kinds': case 'hopt:comps': { const k = action.slice(5); hopts[k] = !hopts[k];
+      if (k === 'idsFirst' && hopts.idsFirst) hopts.ids = true;
+      if (!hopts.ids) hopts.idsFirst = false;
+      saveHopts(); repaintAll(); return; }
     case 'honly:all': case 'honly:off': case 'honly:mine': case 'honly:locked': { const k = action.slice(6); hopts.only = k === 'all' ? null : k; saveHopts(); repaintAll(); return; }
     case 'myhide': myHide(payload); return;
     case 'enable': { const id = payload?.id ?? payload; if (id) setEnabled([id], payload?.on ?? state.st.entities[id]?.disabled === true); return; }

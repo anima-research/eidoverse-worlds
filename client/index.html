@@ -1855,6 +1855,7 @@ body.touch #touch { display: block; }
 .sp-pick-cell.on { outline: 2px solid currentColor; outline-offset: 1px; position: relative; z-index: 1; }
 .sp-pick-hex { width: 7.5em; font: inherit; font-family: ui-monospace, monospace; }
 .sp-tree-row .sp-item-label { font-weight: 500; }
+.sp-item-id { flex: 0 1 auto; min-width: 0; color: var(--e-dim, var(--dim)); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* ---- build mode: the look (DESIGN-SPEC 2026-09-30, for R: "dark gray, utilitarian — Resonite/Godot/
    Blender/Maya"). The chrome is grey; the WORLD is the only colour. Colour in the chrome means one of:
    selection/focus (accent), an axis (x/y/z), danger, or a driven value.
@@ -2054,7 +2055,7 @@ body.edit-workspace .frame.docked input[type=text], body.edit-workspace .frame.d
 .sp-tree-row .sp-row-on, .frame.edit .sp-tree-row input.sp-row-on { flex: none; width: 14px; height: 14px; margin: 0 6px 0 0; cursor: pointer; align-self: center; }
 .sp-tree-row .sp-row-on.gap { display: inline-block; visibility: hidden; }
 .sp-tree-row .sp-row-on:disabled { cursor: default; opacity: .55; }
-.sp-tree-row.off .sp-item-label, .sp-tree-row.off .sp-item-sub { opacity: .45; }
+.sp-tree-row.off .sp-item-label, .sp-tree-row.off .sp-item-sub, .sp-tree-row.off .sp-item-id { opacity: .45; }
 .sp-tree .sp-eye.on { position: relative; }
 .frame.edit .sp-tree .sp-eye.on { color: var(--e-mine); }
 .sp-tree .sp-eye.on::after { content: ''; position: absolute; right: 1px; bottom: 1px; width: 5px; height: 5px; border-radius: 50%; background: var(--e-mine, #b08ad8); }

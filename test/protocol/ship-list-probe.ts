@@ -1147,7 +1147,7 @@ try {
   await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(true), true))`);
   await evalJson(`(localStorage.removeItem('ew.hierarchy.view'), true)`);
   const H = `document.querySelector('[data-frame="hierarchy"]')`;
-  const row = () => evalJson(`(() => { const l = [...${H}.querySelectorAll('.sp-tree-row')].find((x) => x.dataset.id === 'cuball'); const m = l?.querySelector('.sp-item-main'); return l ? { label: m.querySelector('.sp-item-label')?.textContent, sub: m.querySelector('.sp-item-sub')?.textContent ?? null, title: m.title } : null; })()`);
+  const row = () => evalJson(`(() => { const l = [...${H}.querySelectorAll('.sp-tree-row')].find((x) => x.dataset.id === 'cuball'); const m = l?.querySelector('.sp-item-main'); return l ? { label: m.querySelector('.sp-item-label')?.textContent, sub: m.querySelector('.sp-item-sub')?.textContent ?? null, title: m.title, id: m.querySelector('.sp-item-id')?.textContent ?? null } : null; })()`);
   await waitFor(`!!${H}?.querySelector('.sp-tree-row')`, 5000);
   const w = await evalJson(`(() => { const l = ${H}.querySelector('.sp-list .sp-item-main'); const ic = l?.querySelector('.sp-ico')?.getBoundingClientRect(), lb = l?.querySelector('.sp-item-label')?.getBoundingClientRect(); return { label: l?.querySelector('.sp-item-label')?.textContent, icon: !!l?.querySelector('.sp-ico svg'), inline: !!ic && !!lb && Math.abs((ic.top + ic.height / 2) - (lb.top + lb.height / 2)) < 6 && lb.left > ic.right - 1, title: l?.title }; })()`);
   check("HQ1 the World row says which world it is (WORLD, then its name), with its glyph on the same line and a tooltip", /^World\S/.test(w?.label ?? "") && w?.icon && w?.inline && /world itself/.test(w?.title ?? ""), w);
@@ -1162,7 +1162,7 @@ try {
     // read off the menu, not counted (the row filters joined it 10-12): each line once, the three view switches among them
     && new Set(face.items).size === face.items.length && ["show ids", "show kinds", "list components"].every((w) => face.items.some((t) => t.endsWith(w)))
     && face.items.filter((t) => /expand all|collapse all/.test(t)).length === 2 && face.search < 2, face);
-  check("HQ3 Options ▸ show ids: the row carries its id again", new RegExp(`Clicker\\s+\\(${N("cuball")}\\)`).test(r1?.label ?? ""), r1);
+  check("HQ3 Options ▸ show ids: the row carries its id again, apart from its name", r1?.label === "Clicker" && r1.id === N("cuball") && r0.id === null, r1);
   await pick("list components");
   // R 10-11 00:03: with components listed, things start FOLDED; opening one shows its components
   const compRows = () => evalJson(`[...${H}.querySelectorAll('.sp-tree-row')].filter((x) => (x.dataset.id ?? '').startsWith('comp:' + 'cuball' + ':')).map((x) => x.querySelector('.sp-item-label').textContent)`);
