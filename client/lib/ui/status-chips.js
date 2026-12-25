@@ -1,3 +1,4 @@
+import { onScreen } from '../render/frame-budget.js';
 import { rsvg } from './icons.js';
 import { bus } from '../base.js';
 
@@ -21,7 +22,7 @@ function ensure() {
     if (!openId || pop.contains(e.target) || chips.get(openId)?.el.contains(e.target)) return;
     collapse();
   }, true);
-  setInterval(() => { if (chips.size && !document.hidden) place(); }, 2000);
+  setInterval(() => { if (chips.size && onScreen()) place(); }, 2000);
 }
 
 export function statusChip({ id, level = 'attn', label, title = label, body = '', lines = null, actions, open = false } = {}) {

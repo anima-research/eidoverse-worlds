@@ -2378,8 +2378,12 @@ body.edit-workspace [data-frame="chat"] .fr-body * { font-style: normal; }
 </style>
 <script>
 /* Back, and a tab the browser reopens, fetch this page again but take our scripts from the cache unasked: after a deploy, a
-   new page over old modules. Loading once more asks for each (a 304 if unchanged). stop() keeps the rest of this page from running. */
-if (performance.getEntriesByType('navigation')[0]?.type === 'back_forward') { stop(); location.reload(); }
+   new page over old modules. Loading once more asks for each (a 304 if unchanged). stop() keeps the rest of this page from running.
+   Once only, whatever the browser calls the second load; without sessionStorage to remember that, not at all. */
+try {
+  const again = performance.getEntriesByType('navigation')[0]?.type === 'back_forward' && !sessionStorage.getItem('ew-loaded-again');
+  if (again) { sessionStorage.setItem('ew-loaded-again', '1'); stop(); location.reload(); } else sessionStorage.removeItem('ew-loaded-again');
+} catch {}
 </script>
 <script>
 /* pre-paint token restore (the default accent flashed for a beat before

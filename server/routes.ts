@@ -240,7 +240,8 @@ function serveFrom(base: string, rel: string, cache = false, req?: Request, immu
   const gzippable = /\.(m?js|json|css|html|vrma|vrm|wasm)$/.test(path) && f.size > 1_000 && gzipsAt(f.size), gz = gzippable && acceptsGzip(req);
   if (gzippable) headers["vary"] = "accept-encoding";
   if (f.size > 0) {
-    const etag = `"${f.size}-${f.lastModified}${gz ? "-gz" : ""}"`;
+    // our code's names this run of the server too: an image built with fixed file times would keep an old copy valid for ever
+    const etag = `"${f.size}-${f.lastModified}${isCode(path) ? `-${Date.parse(BUILD.startedAt)}` : ""}${gz ? "-gz" : ""}"`;
     headers["etag"] = etag;
     if (req?.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
   }

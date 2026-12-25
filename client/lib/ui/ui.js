@@ -1,3 +1,4 @@
+import { onScreen } from '../render/frame-budget.js';
 import { bus, setErrorSink, report } from '../base.js';
 import { fitTabStrip, makeFrame, getFrame, resetLayout, escapeHid } from './windows.js';
 import { svg, fsvg, hasFill } from './icons.js';
@@ -191,7 +192,7 @@ document.addEventListener('input', (e) => {
 export function paintRangesIn(root = document) {
   for (const i of root.querySelectorAll('input[type=range]')) paintRange(i);
 }
-setInterval(() => { if (!document.hidden) paintRangesIn(document); }, 200);   // module-scope timer: a node-side importer of ui.js needs an explicit process.exit
+setInterval(() => { if (onScreen()) paintRangesIn(document); }, 200);   // module-scope timer: a node-side importer of ui.js needs an explicit process.exit
 
 // ============================================================ tooltips
 // Every hover hint is a native title= attribute, which browsers paint in OS chrome no token can reach. One delegated

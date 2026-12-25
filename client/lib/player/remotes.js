@@ -43,6 +43,7 @@ function retryBody(r) {
       if (remotes.get(id) !== r) { av.dispose(); return; }
       r.avatar?.dispose();
       r.avatar = av;
+      r.lastPose = null;   // the new body wears no pose yet
       r.capsuleFor = null;
       r.retries = 0;
       if (r.buf.length) applyImmediate(r);

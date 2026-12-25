@@ -1,3 +1,4 @@
+import { onScreen } from '../render/frame-budget.js';
 import { list, grouped } from './actions.js';
 import { svg, has, rsvg, hasLine, fsvg, hasFill } from './icons.js';
 import { escapeHtml as esc } from './markup.js';
@@ -366,5 +367,5 @@ export function initCommandBar({ submit, settleMs = COMMAND_BAR_SETTLE_MS } = {}
 
   place();
   addEventListener('resize', place);
-  setInterval(() => { if (!document.hidden) place(); }, 500);
+  setInterval(() => { if (onScreen()) place(); }, 500);
 }

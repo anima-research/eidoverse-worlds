@@ -1,3 +1,4 @@
+import { onScreen } from '../render/frame-budget.js';
 import { bus, report } from '../base.js';
 import { makeFrame, getFrame } from './windows.js';
 import { fsvg, hasFill, rsvg, hasLine } from './icons.js';
@@ -168,7 +169,7 @@ export function initDock(entries) {
     }
     paintDock();
   });
-  setInterval(() => { if (!document.hidden) paintDock(); }, 2000);
+  setInterval(() => { if (onScreen()) paintDock(); }, 2000);
   menuHooks.init();
 
 }
