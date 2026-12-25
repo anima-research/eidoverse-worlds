@@ -1,3 +1,4 @@
+import { onScreen } from '../render/frame-budget.js';
 import { makeFrame, chromeCost } from './windows.js';
 import { bus } from '../base.js';
 import { ANIM_ORDER, ANIM_ICONS } from './anim-names.js';
@@ -128,7 +129,9 @@ export function initActionBar() {
   };
   fill();
   bus.on('animnames-updated', fill);
-  setInterval(paint, 500);
+  f.onShow(paint);
+  // a headset draws this frame's DOM even while it is closed on the desktop (xr/dom-quad.js)
+  setInterval(() => { if (onScreen() && (f.visible || f.el.closest('#xr-stage'))) paint(); }, 500);
   f.body.appendChild(grid);
   // the same bar as a VR quad; names, not emoji (a canvas fillText of a missing glyph paints nothing)
   registerXRPanel({

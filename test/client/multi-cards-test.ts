@@ -12,7 +12,8 @@ import { inspectHarness } from "../harness/inspect-harness.ts";
 import { stubResolve } from "../harness/stub.ts";
 import { suite } from "../gate/suite.ts";
 GlobalRegistrator.register({ width: 800, height: 600 });
-globalThis.requestAnimationFrame = () => 0;
+let frames = []; globalThis.requestAnimationFrame = (f) => frames.push(f);
+const paint = () => { const now = frames; frames = []; for (const f of now) f(0); };
 const H = inspectHarness("multi-cards");
 
 // paths compared and written with forward slashes: on Windows they come with backslashes, which match no name here and are escapes in the source below
@@ -62,6 +63,12 @@ console.log("reset transform, together:");
   const xs = () => ["b1", "b2"].map((id) => c(id).transform.pos[0]).join();
   await act(() => bus.emit("edit-reset", "all")); const one = H.sent.length, at = xs(); await act(() => Edits.undo());
   check("MC3 a reset of several is one act, which one Ctrl+Z takes back, as its hint says", one === 1 && at === "0,0" && xs() === "1,2", J([one, at, xs()])); }
+
+console.log("a closed panel:");
+{ const { getFrame } = await import("../../client/lib/ui/windows.js"), h = getFrame("hierarchy"), shows = () => h.body.textContent.includes("late-crate");
+  pick({ lc: { mesh: box, label: "late-crate" } }); bus.emit("entity", {}); paint(); const closed = shows();
+  h.show(); paint(); const open = shows(); h.hide();
+  check("MC9 isn't painted when the world changes, and is when it opens", !closed && open, J([closed, open])); }
 
 console.log("a row is shared only where it is the same field:");
 { pick({ o: { mesh: box, motion: { type: "oscillate", amp: 0.5, period: 2 } }, p: { mesh: box, motion: { type: "pendulum", amp: 0.5, period: 2 } } });

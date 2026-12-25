@@ -637,7 +637,7 @@ try {
   const made = await page(`const m = await import('/lib/net.js'); return await m.sendRequest('create', { id: 'clbox', model: '${CRATE}', components: { label: 'Claimed', transform: { pos: [${me[0]} + 1.5, 0, ${me[1]} + 1], scale: 0.3 } } });`);
   check("(setup) a crate to be dragged by someone else", made?.ok, made);
   await waitFor(`import('/lib/world.js').then((m) => !!m.entities.get('clbox') && !!m.componentMapOf('clbox'))`, 15000); await sleep(400);
-  await key("KeyE"); await sleep(600);   // build mode: the Hierarchy is up
+  await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(true), true))`); await sleep(600);   // the Hierarchy is up: a closed panel isn't painted
   // Zed keeps sending drag samples while we wait for the Hierarchy to repaint. If the samples stopped, his claim would
   // lapse after 1.5 s.
   const seen = await page(`const b = await import('/lib/base.js'); const zed = () => b.bus.emit('drag', { id: 'clbox', pos: [${me[0]} + 1.6, 0, ${me[1]} + 1], yaw: 0, by: 'Zed' }); zed(); const flow = setInterval(zed, 200); await __drawnFor(350); clearInterval(flow);
@@ -661,7 +661,7 @@ try {
     ins.commitEdit('clbox', 'pos.x', ${me[0]} + 1.9, { live: true }); ins.commitEdit('clbox', 'pos.x', ${me[0]} + 2.0, { live: true }); await 0; ins.commitEdit('clbox', 'pos.x', ${me[0]} + 2.0, {});
     await new Promise((r) => setTimeout(r, 400)); WebSocket.prototype.send = orig; return out;`);
   check("CL4 a live scrub of pos.x sends where it is dragged to, and the commit's last sample says end", Array.isArray(sent) && sent.length === 2 && sent.every((m) => m.ops?.[0]?.id === N('clbox') && Math.abs(m.ops[0].value.pos[0] - me[0] - 2) < 0.01) && sent[1].end === true && !sent[0].end, sent);
-  await key("KeyE"); await sleep(300);
+  await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(false), true))`); await sleep(300);
   await page(`const m = await import('/lib/net.js'); return await m.sendRequest('delete', { id: 'clbox' });`).catch(() => null); await sleep(300);
   });
   // ---- AC: aim at the cursor (R, 10-10: a throw "just aims away from your camera view, not at the spot you're aiming with

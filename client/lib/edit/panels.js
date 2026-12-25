@@ -1203,7 +1203,7 @@ function repaintAll() {
     queued = false;
     globalThis.__panelTrace?.push(['paint', performance.now() | 0]);
     lastAway = null;
-    for (const p of PANELS) frames.get(p.id)?.set(p.fields(), (a, v, fld, o) => p.dispatch(a, v, fld, o), Sel.mark());
+    for (const p of PANELS) if (frames.get(p.id)?.frame.visible) frames.get(p.id).set(p.fields(), (a, v, fld, o) => p.dispatch(a, v, fld, o), Sel.mark());
     bus.emit('xr:repaint');
   });
 }
@@ -1228,6 +1228,7 @@ export function initEditPanels() {
     const sf = makeSchemaFrame(p.id, { title: p.title, ...p.frame, hidden: true, className: 'edit' });
     if (p.id === 'inspector') scrubFeelButtons(sf.frame.el);
     frames.set(p.id, sf);
+    sf.frame.onShow(repaintAll);   // a closed panel isn't painted
   }
   setInterval(() => { if (!lastAway || document.hidden || !frames.get('inspector')?.frame?.el?.getClientRects().length) return; const id = sceneSelected(); const o = id === lastAway.id ? entities.get(id) : null;
     if (!o) { lastAway = null; return; } if (Math.round(o.getWorldPosition(_wp).distanceTo(myState.pos)) !== lastAway.m) repaintAll(); }, 500);

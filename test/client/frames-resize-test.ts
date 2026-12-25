@@ -80,6 +80,11 @@ check("pointercancel ends the drag: a stray move does not resize", strayMove() =
 const afterCancel = dragEast(30, "up");
 check("a new drag works after pointercancel", afterCancel !== 0, String(afterCancel));
 
+// --- a header drag too: a touch the browser takes over says pointercancel, never pointerup
+{ const head = f.el.querySelector(".fr-head") as HTMLElement, at = (type: string, x: number) => head.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: 110, button: 0, pointerId: 2, bubbles: true }));
+  const x0 = f.state.x; at("pointerdown", 200); at("pointermove", 260); const moved = f.state.x; at("pointercancel", 260); at("pointermove", 400);
+  check("pointercancel ends a header drag: the frame stays put and is no longer lifted", moved !== x0 && f.state.x === moved && !f.el.classList.contains("lifting"), [x0, moved, f.state.x, f.el.className].join(" ")); }
+
 // --- blur alone finishes
 dragEast(30, "blur");
 check("blur ends the drag: a stray move does not resize", strayMove() === 0, `w ${f.state.w}`);
