@@ -125,6 +125,13 @@ for (const [label, bodies] of [
     && /apart sideways and \d\.\d\dm in height/.test(seen.summary), JSON.stringify([m, seen.summary]));
 }
 {
+  // both on their backs, side by side: the palms lie one on the other, and the lower one doesn't sink below where a hand rested
+  const bodies = beside('claude', 'claude', 0.75).map((b) => ({ ...b, p: [b.p[0], 0.1, 0], q: LIE })), av = browser(bodies), alone = browser(bodies.map((b) => ({ ...b, reach: undefined })), 1);
+  const ys = [wrist(av.ada, 'leftHand')[1], wrist(av.bo, 'rightHand')[1]], rested = wrist(alone.ada, 'leftHand')[1];
+  check('lying side by side: they meet, and no hand sinks', av.ada.reachStatus().leftHand.gap < 0.02 && av.bo.reachStatus().rightHand.gap < 0.02
+    && goal(av.ada, 'leftHand')[1] > rested + 0.01, JSON.stringify([ys, rested, goal(av.ada, 'leftHand')]));
+}
+{
   // three in a ring, facing inward: three separate pairs
   const names = ['ada', 'bo', 'cy'];
   const ring: Body[] = names.map((who, i) => {
