@@ -52,9 +52,9 @@ function inline(run) {
   return frag;
 }
 export const moderatorHeader = (world) => `From a moderator of world ‹${world}›, not from Eidoverse`;
-function renderBody(text, names, { links = true } = {}) {
+function renderBody(text, names, { links = true, bare = false } = {}) {
   const frag = document.createDocumentFragment();
-  const pattern = mentionPattern(names, { links });
+  const pattern = mentionPattern(names, { links, bare });
   let i = 0;
   for (const m of String(text).matchAll(pattern)) {
     if (m.index > i) frag.append(inline(text.slice(i, m.index)));
@@ -550,7 +550,7 @@ function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, 
 
   const b = document.createElement('span');
   b.className = 'body';
-  b.append(renderBody(text, namesForHighlight(), { links }));
+  b.append(renderBody(text, namesForHighlight(), { links, bare: sys }));
 
   line.append(t, w, b);
   applyFilter(line);

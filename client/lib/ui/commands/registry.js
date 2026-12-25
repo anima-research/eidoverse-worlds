@@ -6,7 +6,7 @@ export const COMMANDS = [
   { name: 'ghost', aliases: ['unghost'], listed: false, help: 'ghost was removed', retired: 'ghost was removed: there is no hidden presence in a world' },
   { name: 'name', aliases: ['rename'], help: 'what the world calls you: choose it on the join screen, by reloading with ?join=1 (renaming mid-visit isn\'t supported yet; a Discord-verified name is Discord\'s)' },
   { name: 'me', help: 'describe an action — "/me waves"' },
-  { name: 'anim', help: '/anim <name> — play a gesture animation once (from the action bar 🎭, number keys, or your body\'s own clips)' },
+  { name: 'anim', help: '/anim <name> — play a gesture animation (a dance goes on until you move or /stand up; /anim dance once plays it once; from the action bar 🎭, number keys, or your body\'s own clips)' },
   { name: 'sit', help: '/sit — sit right where you stand; /sit <thing> [slot] sits on that thing (X takes a seat in reach)' },
   { name: 'occupy', aliases: ['ride', 'drive'], help: '/occupy <thing> [socket] — get on a seat or station (/ride and /drive too: any of them takes any station)' },
   { name: 'vacate', help: '/vacate — get off what you occupy (X does it too; /stand up also stands you up from sitting on the ground)' },

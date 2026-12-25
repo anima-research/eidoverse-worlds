@@ -39,6 +39,8 @@ const REASONS = ['spam', 'harassment', 'other'];
 const VERB = { warn: 'Warn', mute: 'Mute', kick: 'Kick', ban: 'Ban' };
 const SAY = { warn: 'They see a notice they must dismiss.', mute: 'Nobody hears them on the chosen channels until it ends.',
   kick: "They're removed now and may come straight back. A ban keeps them out.", ban: "They're removed and kept out until it ends." };
+/** A guest has no account, so these go by address (server/moderation.ts ADDR_BAN_MS). */
+const GUEST_SAY = ' They are a guest, so this goes by their address: it lasts a day at most, and it also reaches other guests who come from there.';
 
 async function run(verb, args, what) {
   const r = await sendRequest(verb, args);
@@ -239,7 +241,7 @@ function openForm(verb, display, surface = 'card') {
     for (const [v, label] of opts) { const b = document.createElement('button'); b.type = 'button'; b.className = 'pm-chip'; b.textContent = label; b.onclick = (e) => { e.stopPropagation(); onPick(v); paint(); }; box.append(b); }
     r.append(box); paint(); return box; };
   { const r = row('pm-who'); const n = document.createElement('b'); n.textContent = `${VERB[verb]} ${display}`; const i = document.createElement('code'); i.textContent = them.id ?? ''; i.title = 'their identity: the authority acts on this, never on a name';
-    const p = document.createElement('p'); p.textContent = SAY[verb]; r.append(n, i, p); }
+    const p = document.createElement('p'); p.textContent = SAY[verb] + (them.anon && PRESETS[verb] ? GUEST_SAY : ''); r.append(n, i, p); }
   if (PRESETS[verb]) {
     const opts = [...PRESETS[verb], ...(verb === 'ban' ? [['forever', 'until lifted']] : [])];
     chips(row('pm-len', 'for how long'), opts, (v) => (v === 'forever' ? st.forever : !st.forever && st.len === v), (v) => { if (v === 'forever') st.forever = true; else { st.forever = false; st.len = v; } });

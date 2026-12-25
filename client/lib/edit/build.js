@@ -212,7 +212,7 @@ function markPicked(ids) {
   for (const m of marks) m.material = m.userData.looks[1];
   picked = marks; return own;
 }
-/** Every selected thing outlined, the first one brighter. What has no shape to outline wears its octahedron or its light's shape, or a
+/** Every selected thing outlined, the active one brighter. What has no shape to outline wears its octahedron or its light's shape, or a
  *  box when it has neither (one still loading, a small one where it will stand; a headset draws no outline). What is hidden in my view wears nothing. Viewport ▾ bounding boxes: a box round each as well. The first
  *  MM.MAX_GROUP boxes are measured again every frame, and MM.MAX_GROUP of the rest in turn, so a big selection costs a bounded amount a frame. */
 function drawOutlines() {
@@ -231,7 +231,7 @@ function drawOutlines() {
   });
 }
 
-let inspector = null;
+let inspector = null, stripFor = null;   // stripFor: the thing the strip names (its lock box acts on it), or null
 function ensureInspector() {
   if (!inspector) { inspector = document.createElement('div'); inspector.className = 'edit-selbar'; }
   return inspector;
@@ -239,12 +239,12 @@ function ensureInspector() {
 const showSelbar = () => claimStatus('selection', { priority: 4, node: ensureInspector() });
 /** The selection bar as a surface other editors write to (socket-edit.js paints its anchor line through this). */
 export function setInspectorHtml(line) {
-  paint(ensureInspector(), line);
+  paint(ensureInspector(), line); stripFor = null;
   showSelbar();
 }
 function showInspector(id) {
   const meta = metaOf(id) ?? {};
-  ensureInspector();
+  ensureInspector(); stripFor = id;
   const label = String(objectNameOf(id));
   const locked = isLocked(id);
   inspector.innerHTML =
@@ -261,7 +261,7 @@ function showInspector(id) {
   };
   showSelbar();
 }
-export function hideInspector() { releaseStatus('selection'); }
+export function hideInspector() { stripFor = null; releaseStatus('selection'); }
 
 const primaryThing = () => { const s = Sel.selection(); return s.kind === 'things' ? s.ids[0] ?? null : null; };
 export function select(id) {
@@ -303,6 +303,7 @@ function followSelection() {
   const sid = mode === 'edit' ? primaryThing() : null; const obj = sid != null ? entities.get(sid) : null;
   if (obj) { if (!selected || selected.id !== sid || selected.obj !== obj) selected = { id: sid, obj }; }
   else if (selected && !dragging) selected = null;
+  if (obj && stripFor != null && stripFor !== sid) showInspector(sid);   // a Ctrl- or Shift-click made another thing the active one
   drawOutlines();
 }
 bus.on('selection', followSelection);
@@ -785,7 +786,7 @@ canvas.addEventListener('mousedown', (e) => {
   const { id: pressed, many: many0 } = MM.pressOf(hit0, s0.kind === 'things' ? s0.ids : [], primaryThing(), objectOfId);
   const id = many0 ? MM.leadOf(pressed, tool) : pressed;
   if (id !== hit0) root = entities.get(id) ?? root;
-  const shiftPick = e.shiftKey && !!primaryThing() && primaryThing() !== pressed;   // keys: selectExtend
+  const shiftPick = e.shiftKey && !!primaryThing();   // keys: selectExtend
   const keepMany = !shiftPick && many0;
   if (keepMany) pressedFirst(pressed, s0.ids);
   else if (!shiftPick) select(pressed);
@@ -820,7 +821,7 @@ canvas.addEventListener('mousedown', (e) => {
   e.preventDefault();
 });
 
-function pressedFirst(first, ids) { Sel.set([first, ...ids.filter((x) => x !== first)], 'things', Sel.active()); showInspector(first); }
+function pressedFirst(first, ids) { Sel.set(ids, 'things', first); showInspector(first); }
 
 const DRAG_SLOP = 4;
 addEventListener('mousemove', (e) => {
@@ -853,7 +854,7 @@ addEventListener('mousemove', (e) => {
 
 addEventListener('mouseup', () => {
   const click = dragging && !dragging.armed && !dragging.traveled && Sel.mark() === dragging.mark;
-  if (click && dragging.shiftPick) bus.emit('edit-extend', dragging.pressed);
+  if (click && dragging.shiftPick) Sel.pick(dragging.pressed);
   if (click && dragging.keepMany) select(dragging.pressed);
   if (dragging?.armed) {
     release();

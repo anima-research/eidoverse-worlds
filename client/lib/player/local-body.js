@@ -4,7 +4,7 @@ import { releaseHeightHold } from '../arrival-hold.js';
 import { raySegment } from '../colliders.js';
 import { driveOccupied, releaseOccupied } from '../avatar/occupy-body.js';
 import { serverNow } from './remotes.js';
-import { sendRequest, identities } from '../net.js';
+import { net, sendRequest, identities } from '../net.js';
 import { plain, called, typeable } from '../ui/entity-names.js';
 import { usePromptHint } from '../ui/use-prompt.js';
 import { handsHint, physicsApi as _phys } from '../hand-actions.js';
@@ -12,8 +12,9 @@ const myHoldsNow = () => _phys.mine().length > 0;
 import { THREE } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { mergePose } from '../../../shared/humanoid.js';
+import { makePosedBy, mayNotPose } from '../../../shared/posed-by.js';
 import {
-  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw,
+  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe,
 } from './controller.js';
 import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, componentMapOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
@@ -50,7 +51,7 @@ function toppleVelocity() {
 export function goLimp(lean = null) {
   const me = getMe();
   if (!me || downed) return;
-  downed = true;
+  downed = true; setPosture(null);
   getUpLatch.disarm();
   me.setLimp(true, { bake: true });
   clearMyReach();
@@ -78,6 +79,7 @@ export function getUp() {
   me?.setLimp(false);
   myState.clip = 'idle';
   myState.pos.set(at.x, at.y, at.z);
+  landMe();   // limp mid-jump, the jump's own speed was still there and threw you back up
   myState.floor = undefined;
 }
 const _seatP = new THREE.Vector3(), _exO = new THREE.Vector3(), _exD = new THREE.Vector3();
@@ -287,7 +289,7 @@ export function trySitOn(arg, slot = null) {
   const take = () => {
     if (ticket !== sitTicket || avatarMounts.get(CONFIG.name) !== mine) return;
     if (mine) releaseOccupied(getMe());
-    setBodySeat(CONFIG.name, { to: best.sock });
+    setBodySeat(CONFIG.name, { to: best.sock }); setPosture(null);
     const lb = best.body.leaveBy;
     logChat('*', `you ${best.body.action} on ${called(best.id)} (${best.slot}) — ${lb === 'script' ? 'it lets you go when the world does (hold X to get up anyway)' : lb === 'menu' ? 'X to get up' : lb === 'jump' ? 'Space or X to get up' : 'X or move to get off'}`);
   };
@@ -315,12 +317,12 @@ export function updateSeatHint(dt) {
   _hintAcc = 0;
   if (CONFIG.renderer || CONFIG.spectate) return;
   if (_building) { setAmbientHint(null); return; }
-  let hint = null;
+  let hint = null, near;
   if (avatarMounts.has(CONFIG.name)) { const b = occupiedBody(); const key = cancelPrompt();
     const scriptHint = html`this seat lets you go when the world does · hold <kbd>${key}</kbd> to get up anyway`;
     hint = !b || b.leaveBy === 'any' ? (b?.input.move !== 'none' && b ? html`<kbd>${key}</kbd> get up · <kbd>${deviceLabel('move')}</kbd> drive` : html`<kbd>${key}</kbd> get up · <kbd>${deviceLabel('move')}</kbd> hop off`)
       : b.leaveBy === 'script' ? scriptHint : b.leaveBy === 'jump' ? html`<kbd>${jumpPrompt()}</kbd> or <kbd>${key}</kbd> get up` : html`<kbd>${key}</kbd> get up`; }
-  else if (!downed && nearestSeat(null, OCCUPY_REACH.r)) hint = html`<kbd>${keyLabel('body:sit')}</kbd> — sit`;
+  else if (!downed && (near = nearestSeat(null, OCCUPY_REACH.r))) hint = html`<kbd>${keyLabel('body:sit')}</kbd> — ${near.body?.action ?? 'sit'} on ${called(near.id)}`;
   if (!downed) { const hh = handsHint(); if (hh && (myHoldsNow() || !hint)) hint = hh; }
   if (!hint && !downed) hint = usePromptHint();
   setAmbientHint(hint);
@@ -344,7 +346,7 @@ function beginDraggedMode(by) {
   const me = getMe();
   if (!me) return;
   ragdoll?.dispose?.(); ragdoll = null;
-  downed = true;
+  downed = true; setPosture(null);
   getUpLatch.disarm();
   me.setLimp(true, { bake: true });
   myState.clip = 'ragdoll';
@@ -459,7 +461,7 @@ export function initLocalBody({ logChat: logChatFn }) {
   logChat = logChatFn;
 
   useWorld(CONFIG.world);
-  const consentSync = makeConsentSync({ table: bodyTable, send: sendRequest, toast, on: (ev, fn) => bus.on(ev, fn), enabled: () => !(CONFIG.renderer || CONFIG.spectate), held: noteHeld, gone: forget, landed });
+  const consentSync = makeConsentSync({ table: bodyTable, send: (verb, args) => sendRequest(verb, args).then((r) => { letGoOfPoses(r); return r; }), toast, on: (ev, fn) => bus.on(ev, fn), enabled: () => !(CONFIG.renderer || CONFIG.spectate), held: noteHeld, gone: forget, landed });
   onConsentChange(consentSync.sync);
   if (!(CONFIG.renderer || CONFIG.spectate)) { const told = takeNotice(); if (told) toast(told, 'info', 15000); }
 
@@ -499,7 +501,7 @@ export function initLocalBody({ logChat: logChatFn }) {
         continue;
       }
       const p = bodyActAsPuppet(m); if (!p) continue;
-      applyPuppet({ by: nameOf(m.from) ?? 'someone', ...p });
+      applyPuppet({ by: nameOf(m.from) ?? 'someone', byActor: m.from, ...p });
     }
   });
   setOccupyHook(() => {
@@ -524,7 +526,25 @@ export function initLocalBody({ logChat: logChatFn }) {
   bus.on('puppet', applyPuppet);
 }
 
-function applyPuppet({ by, pose, merge, anim, ragdoll: rag }) {
+const KEEP = 'ew-posed-by';
+const posedBy = makePosedBy((() => { try { return JSON.parse(sessionStorage.getItem(KEEP)); } catch { return null; } })(),
+  (v) => { try { sessionStorage.setItem(KEEP, JSON.stringify(v)); } catch { /* private mode */ } });   // a reload wakes holding the pose (restore.js)
+let animBy = null;   // { who, layer }: the animation someone else last put on me
+/** Let go of what anyone the authority's `answer` doesn't let pose me (any more) set on my body. Everyone else sees it with my next pose. */
+function letGoOfPoses(answer) {
+  if (!answer?.table) return;
+  const denied = mayNotPose(answer, componentMapOf('@world')?.['body-default']);
+  const r = posedBy.letGo(myState.pose, denied);
+  if (r.from.length) { myState.pose = r.pose; flashHint("you're out of the pose they put you in"); }
+  if (animBy && denied(animBy.who)) {
+    const me = getMe();
+    if (me?._anims?.includes(animBy.layer)) { me.playAnimation({ stop: true }); sendAnim({ stop: true }); }
+    animBy = null;
+  }
+}
+
+function applyPuppet({ by, byActor, pose, merge, anim, ragdoll: rag }) {
+  const who = byActor === net.you ? null : byActor ?? by;   // null: my own
   if (rag) {
     const l = Array.isArray(rag?.lean) && rag.lean.length === 3 && rag.lean.every(Number.isFinite)
       ? _shove.set(rag.lean[0], rag.lean[1], rag.lean[2]) : null;
@@ -533,11 +553,13 @@ function applyPuppet({ by, pose, merge, anim, ragdoll: rag }) {
   }
   if (pose) {
     myState.pose = merge ? mergePose(myState.pose, pose) : (Object.keys(pose).length ? pose : null);
+    posedBy.note(who, pose, myState.pose);
     flashHint(myState.pose ? `${by} posed you` : `${by} released your pose`);
   }
   if (anim) {
     const data = { ...anim, replace: anim.replace !== false };
     if (data.replace) myState.pose = null;
     getMe()?.playAnimation(data); sendAnim(data);
+    animBy = who && { who, layer: getMe()?._anims?.at(-1) };
   }
 }

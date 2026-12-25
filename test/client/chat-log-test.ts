@@ -96,7 +96,7 @@ reset();
 frameStub.visible = false;
 logChat("keir", "quiet start", "agent", { seq: 9, ts, spoken: true, utt: 10 });
 const before = chat.unreadCounts?.() ?? null;
-logChat("keir", "hey tester, look", "agent", { seq: 10, ts: ts + 300, spoken: true, utt: 10 });
+logChat("keir", "hey @tester, look", "agent", { seq: 10, ts: ts + 300, spoken: true, utt: 10 });
 const after = chat.unreadCounts?.() ?? null;
 check("mention in a merged sentence counts while away",
   after && before && after.mentions === before.mentions + 1,
@@ -238,7 +238,7 @@ check("Double-clicking your own row does nothing.", !!selfRow && inpM.value === 
 // SORTING: `mentions` shows the lines that name you; `all` shows the room
 const visible = () => [...log().children].filter((l: any) => !l.classList.contains("filtered"));
 logChat("keir", "a room line", "agent", { seq: 99, ts: Date.now() });
-logChat("keir", "hey tester, look", "agent", { seq: 100, ts: Date.now() });
+logChat("keir", "hey @tester, look", "agent", { seq: 100, ts: Date.now() });
 ([...tabs().querySelectorAll(".tabscroll button")].find((b: any) => b.textContent.trim().startsWith("mentions")) as HTMLElement)?.click();
 check("`mentions` shows only the lines that name you", visible().length > 0 && visible().every((l: any) => l.dataset.kind === "mention"), visible().map((l: any) => l.dataset.kind).join(","));
 const allTab = tabs().querySelector(".tabscroll button") as HTMLElement;
@@ -428,10 +428,10 @@ say('rab', 'one'); say('rab', 'two');
 check('two plain lines while hidden → unread 2, mentions 0', JSON.stringify(chat.unreadCounts()) === '{"unread":2,"mentions":0}', JSON.stringify(chat.unreadCounts()));
 say('keir', 'hey @tester', 'agent');
 check('a mention → unread 3, mentions 1', JSON.stringify(chat.unreadCounts()) === '{"unread":3,"mentions":1}', JSON.stringify(chat.unreadCounts()));
-say('keir', 'Tester, bare whole word', 'agent');
-check('a bare whole-word name is a mention too (case-insensitive) → mentions 2', chat.unreadCounts().mentions === 2, JSON.stringify(chat.unreadCounts()));
-say('keir', 'testers are not you', 'agent');
-check('a longer word is NOT a mention → mentions stay 2, unread 5', JSON.stringify(chat.unreadCounts()) === '{"unread":5,"mentions":2}', JSON.stringify(chat.unreadCounts()));
+say('keir', 'over here, @Tester', 'agent');
+check('a mention in any case → mentions 2', chat.unreadCounts().mentions === 2, JSON.stringify(chat.unreadCounts()));
+say('keir', 'tester without the @, and @testers, are not mentions', 'agent');
+check('a bare name or a longer word is NOT a mention → mentions stay 2, unread 5', JSON.stringify(chat.unreadCounts()) === '{"unread":5,"mentions":2}', JSON.stringify(chat.unreadCounts()));
 say('*', 'the world turns');
 check('a system line never counts', chat.unreadCounts().unread === 5, JSON.stringify(chat.unreadCounts()));
 say('tester', 'my own line');

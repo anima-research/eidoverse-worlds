@@ -15,6 +15,7 @@ import { isOverlayOpen, flashHint, html } from '../ui/ui.js';
 import * as Win from '../ui/windows.js';
 import { selectClip, AIRBORNE_GRACE } from '../avatar/locomotion-clip.js';
 import { bodyModeOf } from '../../../shared/body-mode.js';
+import { standingLoop } from '../../../shared/anim-modes.js';
 import { waterAt as volumeAt, waterTime, levelAt, speedAt } from '../realize/water-volumes.js';
 import { swimStep, waveHeight } from '../../../shared/water.js';
 import { touchState, xrIntent, inputBlocked, readActions, pollInput, noteInput, requestAction, deviceLabel } from './input.js';
@@ -174,7 +175,7 @@ function toggleFlight() {
     const why = next.events?.find(ev => ev.kind === 'takeoff.refused')?.reason ?? next.phase;
     return `cannot take off: ${why}`;
   }
-  flight = next;
+  flight = next; posture = null;
   return 'flying — W/S pitch, A/D bank, Shift spoil, Space flap, F to land';
 }
 
@@ -795,7 +796,7 @@ export function updateFollowCamera(dt, me, carried = false) {
   const headY = deskEyeY(me?.userScale);
   const focus = _eye.set(myState.pos.x, myState.pos.y + headY, myState.pos.z);
   const free = isFreeCam();
-  if (firstPerson && me && (myState.pose || !STANDING_CLIPS.has(myState.clip))) {
+  if (firstPerson && me && (myState.pose || !(STANDING_CLIPS.has(myState.clip) || standingLoop(myState.clip)))) {   // a dance doesn't shake my view
     const hp = me.headWorldPosition(_headWp);
     if (hp) focus.set(hp.x, hp.y + FP_EYE_LIFT, hp.z);
   }
@@ -934,7 +935,17 @@ export function setCamPitch(v) { camPitch = THREE.MathUtils.clamp(v, -0.9, 1.2);
 /** How the camera looks at me, and putting it back (cam-view.js: a refresh keeps it). Never the editor's far camera. */
 export const camView = () => ({ yaw: camYaw, pitch: camPitch, dist: Math.min(camDist, PLAY_DIST) });
 export function setCamView({ yaw, pitch, dist }) { setCamYaw(yaw); setCamPitch(pitch); camDist = THREE.MathUtils.clamp(dist, 0, PLAY_DIST); firstPerson = camDist < 0.4; }
+/** My feet are on the floor under me: no jump, fall or climb onto a ledge is left to finish (local-body.js getUp). */
+export function landMe() { vy = 0; grounded = true; jumped = false; airborneFor = 0; mantle = null; }
 export function setPosture(p) { posture = p; }
+/** Dance until something else happens: a standing loop (shared/anim-modes.js) is held the way lying down is, so the pose
+ *  sends it as its clip and whatever ends lying ends it. False when the anim isn't one, or when a posture can't show (on
+ *  a seat, flying, swimming, climbing, in photo mode): the caller plays it once instead. */
+export function loopAnim(name) {
+  if (!standingLoop(name) || mountedHook() || flight || swimNow || climbing() || photoMode) return false;
+  posture = name; myState.seat = null;
+  return true;
+}
 let mountedHook = () => false, offToSitHook = () => false;
 /** fn: am I on a seat; offToSit: get off it and sit where that puts me, false when the seat keeps me (local-body.js dismountMe) */
 export function setMountedHook(fn, offToSit) { if (typeof fn === 'function') mountedHook = fn; if (typeof offToSit === 'function') offToSitHook = offToSit; }
@@ -1035,6 +1046,6 @@ export function sitHere() {
 }
 export function standUp() {
   if (mountedHook()) { occupyHook(); return; }
-  if (posture === 'sit' || posture === 'lie') { posture = null; myState.seat = null; }
+  if (posture === 'sit' || posture === 'lie' || standingLoop(posture)) { posture = null; myState.seat = null; }
 }
 export const getPosture = () => posture;
