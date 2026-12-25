@@ -1058,7 +1058,7 @@ try {
       await evalJson(`import('/lib/net.js').then((m) => (m.net.ws.close(), true))`);
       await waitFor(`import('/lib/net.js').then((m) => !m.net.joined)`, 3000);
       await type("typed while away");
-      check("CP6 typed while disconnected: the page says it's queued", await lineLike(`/queued “typed while away” — reconnecting/`, 3000), (await lines() as string[]).slice(-2));
+      check("CP6 typed while disconnected: the page says it's queued", await lineLike(`/queued “typed while away” — will send once reconnected/`, 3000), (await lines() as string[]).slice(-2));
       await evalJson(`(window.__holdWs = false, true)`);
       check("CP6 …and it reaches the log once the page is back", await waitDisk(() => entries().some((e) => e?.kind === "say" && e.actor === MY() && e.body?.text === "typed while away"), 20000), (await lines() as string[]).slice(-3)); }
     // CP4 /ban someone the page never saw: found by name through the world's lookup; everyone is told who, not why
@@ -1069,7 +1069,7 @@ try {
       check("CP4 …and the room is told, with names and without the reason", await lineLike(`/editbot banned carl from this world/`) && !(await lines() as string[]).some((l) => /being rude/.test(l)), (await lines() as string[]).slice(-3)); }
     // CP7 a refused say is shown (the rate limit: the reply was ignored, and the line just didn't appear)
     { await page(`const m = await import('/lib/net.js'); await Promise.all(Array.from({ length: 24 }, (_, i) => m.say('flood ' + i))); return true;`);
-      check("CP7 a say refused by the rate limit is shown, in words", await lineLike(`/slow down — you've said a lot/`), (await lines() as string[]).slice(-3)); }
+      check("CP7 a say refused by the rate limit is shown, in words", await lineLike(`/Slow down — .*wasn't sent/`), (await lines() as string[]).slice(-3)); }
     // CP8 the help sheet and the command bar describe the protocol; v1's wording is gone (first-in owners, "everyone else can still build unless", objects flying with /punt)
     { const help = await evalJson(`fetch('/defs').then((r) => r.json()).then((d) => JSON.stringify(d.uiHelp ?? null))`);
       check("CP8 the help sheet carries none of the v1-only lines it had (first in owns, objects fly, everyone else can still build) and says grant * builder", typeof help === "string" && help.length > 100 && !/whoever steps in first|first in owns|Objects fly with|everyone else can still build unless/.test(help) && /grant \* builder/.test(help), String(help).slice(0, 160));
