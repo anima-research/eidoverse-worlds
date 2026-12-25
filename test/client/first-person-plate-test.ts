@@ -54,4 +54,17 @@ check('wheel back out → third person: it shows again', ctl.firstPerson === fal
 me.hideLabel = true; tick();
 check('presenting in VR (xr.js hideLabel) still hides it in third person', me.ownPlateHidden === true);
 
+// R 12-24: her own view swayed with the sitting animation. The head sways 3 cm all along here; the eye comes to rest near it and
+// stays there, goes where the body goes, and moves again only when the pose changes.
+{ let t = 0, y = 0.8; const { camera } = stub, m = ctl.myState;
+  me.headWorldPosition = (v: any) => v.set(0.03 * Math.sin(t * 2), y, 0.03 * Math.cos(t * 3)).applyQuaternion(me.root.quaternion).add(me.root.position);
+  const run = (s: number) => { const at: any[] = []; for (let i = 0; i < s * 60; i++) { t += 1 / 60; tick(); at.push(camera.position.clone().sub(m.pos)); } return at; };
+  const spread = (at: any[]) => Math.max(...at.map((p) => p.distanceTo(at[0])));
+  wheel(-5000); ctl.setPosture('sit'); run(1.5);
+  const sit = run(3); m.pos.x += 3; run(1.2); const moved = run(1);
+  y = 0.3; ctl.setPosture('lie'); run(1.5); const lie = run(3);
+  const r = { sitting: spread(sit), eye: sit[0].y - y, carried: moved[0].distanceTo(sit[0]), lying: spread(lie), lieEye: lie[0].y };
+  check('first person, sitting or lying: the view is still while the head sways, goes along with the body, and settles again when the pose changes',
+    r.sitting < 1e-3 && r.lying < 1e-3 && r.carried < 2e-3 && Math.abs(sit[0].y - 0.86) < 0.01 && Math.abs(r.lieEye - 0.36) < 0.01, JSON.stringify(r)); }
+
 S.done();

@@ -31,3 +31,23 @@ export function easeEye(s, p, dt, { speed = 0, vy = 0, carried = false } = {}) {
   s.last = [...p];
   return p.map((x, i) => x + s.off[i]);
 }
+
+const REST_S = 1, REST_RATE = 8;   // how long the eye takes to come to rest once the body settles into a pose, and how fast it closes in
+
+/** Where the eye rests while you sit, lie or hold a pose: near the head, and still. An animation keeps the head swaying, and in
+ *  first person that is your whole view. */
+export const makeEyeRest = () => ({ key: null, at: null, left: 0 });
+/** The held spot this frame, in the body's own frame (so a swing or a car still carries you). `key`: what the body is doing, an array
+ *  compared item by item; when it changes the eye eases to `live()`, where the head is now, and then holds. `moving`: the head is
+ *  really going somewhere (getting on a seat, getting up, falling limp), so the eye goes with it. */
+export function restEye(s, key, live, dt, moving = false) {
+  if (!s.key || s.key.length !== key.length || key.some((k, i) => k !== s.key[i])) { s.key = key; s.left = REST_S; }
+  if (moving) s.left = REST_S;
+  if (s.left <= 0) return s.at;
+  const p = live();
+  if (!p?.every(Number.isFinite)) return s.at;   // no head to look from, or a frame's bad number
+  const k = moving || !s.at ? 1 : 1 - Math.exp(-REST_RATE * dt);
+  s.at = p.map((x, i) => (s.at ? s.at[i] + (x - s.at[i]) * k : x));
+  s.left -= dt;
+  return s.at;
+}
