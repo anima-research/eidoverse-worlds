@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { OPT_DIR, LIBRARY_DIR } from "./config.ts";
+import { libraryDiskPath } from "./extras-layout.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 
 const INDEX = path.join(OPT_DIR, "eido-index.json");
@@ -17,21 +18,17 @@ const sha = (p: string) => { const st = fs.statSync(p), h = hashed.get(p);
   const hex = sha256Bytes(fs.readFileSync(p));
   if (hashed.size > 4096) hashed.clear();
   hashed.set(p, { size: st.size, mtimeMs: st.mtimeMs, hex }); return hex; };
-const inside = (base: string, rel: string) => { const p = path.normalize(path.join(base, rel)); return p.startsWith(base + path.sep) ? p : null; };
-/** The rung holding a library path's ORIGINAL bytes on this host, or null: a store/ blob in the upload overlay, else in
- *  the asset library's own store/; any other path in the library (the overlay holds its optimized copies). Never the
- *  patch rung: a patch is a modified copy. The one answer for originalOf, /library's ?native=1 and servedGlbPath. */
 export function originalRung(rel: string): string | null {
   if (typeof rel !== "string" || rel.split(/[\/\\]/).includes("..")) return null;
   for (const base of rel.startsWith("store/") ? [OPT_DIR, LIBRARY_DIR] : [LIBRARY_DIR]) {
-    const p = inside(base, rel); if (p && fs.existsSync(p)) return base;
+    const p = libraryDiskPath(base, rel); if (p && fs.existsSync(p)) return base;
   }
   return null;
 }
 /** The original file a library-style path names on this host (the store's blob, or the library's own file), or null. */
 export function originalOf(rel: string): string | null {
   if (typeof rel !== "string" || !/\.(glb|vrm|gi)$/i.test(rel)) return null;
-  const base = originalRung(rel); return base ? inside(base, rel) : null;
+  const base = originalRung(rel); return base ? libraryDiskPath(base, rel) : null;
 }
 /** The full sha256 of the original bytes a path names on this host, or null (no such file). */
 export function contentAddressOf(rel: string): string | null {

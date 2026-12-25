@@ -10,6 +10,7 @@ import { agentGuideResponse } from "./briefing.ts";
 import { creditsFor } from "../shared/lib-credits.js";
 import { libraryCredits } from "./model-catalogue.ts";
 import { ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, PATCH_DIR, LADDER, JOIN_TOKEN, STORE_MIN, WS_PER_ADDRESS, RECORD } from "./config.ts";
+import { libraryDiskPath, listLibraryFiles } from "./extras-layout.ts";
 import { framesStatus } from "./frames.ts";
 import { socketKeyOf, takeSocket, releaseSocket } from "./ws-count.ts";
 import { isStoreOriginal, isServingArtifact, variantStatus, variantSource, freshOver } from "./store-variants.ts";
@@ -112,8 +113,8 @@ export const thumbLimits = { max: envNumber("THUMBS_MAX", 5000, (n) => Number.is
 export function avatarRoster(): { name: string; path: string; height: number | null; perf?: AvatarPerf | null; seat?: unknown }[] {
   const seen = new Map<string, { url: string; file: string; v: string }>();
   for (const base of [...LADDER].reverse()) {
-    const dir = join(base, "eidoverse/assets/vrms");
-    if (!existsSync(dir)) continue;
+    const dir = libraryDiskPath(base, "eidoverse/assets/vrms");
+    if (!dir || !existsSync(dir)) continue;
     for (const f of readdirSync(dir)) {
       if ((f.endsWith(".vrm") && !f.endsWith(".ktx2.vrm")) || (f.endsWith(".glb") && !f.endsWith(".ktx2.glb"))) {
         const v = String(Math.round(Bun.file(join(dir, f)).lastModified));
@@ -149,8 +150,8 @@ export function avatarRoster(): { name: string; path: string; height: number | n
 export function animationRoster(): { name: string; path: string; size: number }[] {
   const seen = new Map<string, { path: string; size: number }>();
   for (const base of [...LADDER].reverse()) {
-    const dir = join(base, "eidoverse/assets/animations");
-    if (!existsSync(dir)) continue;
+    const dir = libraryDiskPath(base, "eidoverse/assets/animations");
+    if (!dir || !existsSync(dir)) continue;
     for (const f of readdirSync(dir)) {
       if (!f.endsWith(".vrma")) continue;
       if (isReservedAnimName(f.replace(".vrma", ""))) { console.error(`[defs] animation "${f}": "live" is reserved (it names ad-libbed anims) — not served`); continue; }
@@ -222,8 +223,8 @@ const VARIANT_CC = "public, max-age=60, stale-while-revalidate=300";
 function serveFrom(base: string, rel: string, cache = false, req?: Request, immutable = false, provisional = false,
   opts: { variant?: boolean; headers?: Record<string, string> } = {}): Response {
   const variant = !!opts.variant;
-  const path = normalize(join(base, rel));
-  if (!path.startsWith(base)) return new Response("forbidden", { status: 403 });
+  const path = libraryDiskPath(base, rel);
+  if (!path) return new Response("forbidden", { status: 403 });
   // a missing file is a 404, not a Bun.file stream blowing up into a 500
   if (!existsSync(path)) return new Response("not found", { status: 404 });
   const f = Bun.file(path);
@@ -275,7 +276,8 @@ function servedGlbPath(rel: string): { path: string; as: "patched copy" | "KTX2 
   }
   const o = join(OPT_DIR, rel);
   if (existsSync(o)) return { path: o, as: "optimized copy" };
-  return { path: join(originalRung(rel) ?? LIBRARY_DIR, rel), as: "original" };
+  const origBase = originalRung(rel) ?? LIBRARY_DIR;
+  return { path: libraryDiskPath(origBase, rel) ?? join(origBase, rel), as: "original" };
 }
 const perfPair = (rel: string, original: string) => {
   const s = servedGlbPath(rel);
@@ -874,17 +876,10 @@ const ROUTES: Route[] = [
     handler: ({ url }) => {
       const rel = url.searchParams.get("dir") ?? "";
       const out: { path: string; size: number }[] = [];
-      const walk = (base: string, sub: string, depth: number) => {
-        if (depth > 4) return;
-        const abs = normalize(join(base, sub));
-        if ((abs !== base && !abs.startsWith(base + sep)) || !existsSync(abs)) return;
-        for (const e of readdirSync(abs, { withFileTypes: true })) {
-          const childRel = sub ? `${sub}/${e.name}` : e.name;
-          if (e.isDirectory()) walk(base, childRel, depth + 1);
-          else if (!isServingArtifact(e.name)) out.push({ path: childRel, size: Bun.file(join(abs, e.name)).size });
-        }
-      };
-      for (const base of [OPT_DIR, LIBRARY_DIR]) walk(base, rel, 0);
+      const filter = (name: string) => !isServingArtifact(name);
+      for (const base of [OPT_DIR, LIBRARY_DIR]) {
+        for (const f of listLibraryFiles(base, rel, { filter })) out.push({ path: f.rel, size: f.size });
+      }
       const seen = new Set<string>();
       const uniq = out.filter((f) => !seen.has(f.path) && seen.add(f.path));
       return new Response(JSON.stringify(uniq), {
@@ -896,23 +891,27 @@ const ROUTES: Route[] = [
     match: (u) => u.pathname === "/library-models",
     handler: ({ url }) => {
       const q = (url.searchParams.get("q") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      const dirs = [join(LIBRARY_DIR, "eidoverse/assets/models"), join(OPT_DIR, "eidoverse/assets/models")];
-      const files = new Map<string, number>();
-      for (const d of dirs) {
-        if (!existsSync(d)) continue;
-        for (const f of readdirSync(d)) {
-          if (!f.endsWith(".glb") || isServingArtifact(f)) continue;
-          const low = f.toLowerCase();
+      const files = new Map<string, { score: number; preview: boolean }>();
+      for (const base of [LIBRARY_DIR, OPT_DIR]) {
+        const listed = listLibraryFiles(base, "eidoverse/assets/models", { filter: (n) => !isServingArtifact(n) });
+        const previews = new Set(listed.filter((f) => /_preview\.jpg$/i.test(f.rel)).map((f) => basename(f.rel)));
+        for (const f of listed) {
+          const name = basename(f.rel);
+          if (!name.endsWith(".glb")) continue;
+          const low = name.toLowerCase();
           const score = q.length ? q.filter((t) => low.includes(t)).length : 1;
-          if (score > 0) files.set(f, Math.max(files.get(f) ?? 0, score));
+          if (score > 0) {
+            const cur = files.get(name);
+            const hasPrev = previews.has(name.replace(/\.glb$/i, "_preview.jpg"));
+            files.set(name, { score: Math.max(cur?.score ?? 0, score), preview: (cur?.preview ?? false) || hasPrev });
+          }
         }
       }
       const hits = [...files]
-        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
         .slice(0, 60)
-        .map(([f]) => {
+        .map(([f, meta]) => {
           const prev = f.replace(/\.glb$/i, "_preview.jpg");
-          const hasPrev = dirs.some((d) => existsSync(join(d, prev)));
           const libOpt = join(OPT_DIR, "eidoverse/assets/models");
           const libSrc = variantSource(`eidoverse/assets/models/${f}`, { opt: OPT_DIR, library: LIBRARY_DIR })!;
           const rebuildable = existsSync(libSrc);
@@ -920,9 +919,9 @@ const ROUTES: Route[] = [
             path: `eidoverse/assets/models/${f}`,
             rebuildable,
             opt: (({ min: _none, ...rest }) => rest)(variantStatus(join(libOpt, f), libOpt, { source: libSrc })),
-            ...perfPair(`eidoverse/assets/models/${f}`, join(LIBRARY_DIR, "eidoverse/assets/models", f)),
+            ...perfPair(`eidoverse/assets/models/${f}`, libSrc),
             name: f.replace(/\.glb$/i, "").replace(/_/g, " ").slice(0, 48),
-            preview: hasPrev ? `eidoverse/assets/models/${prev}` : null,
+            preview: meta.preview ? `eidoverse/assets/models/${prev}` : null,
             credits: creditsFor(libraryCredits(), `eidoverse/assets/models/${f}`),
           };
         });

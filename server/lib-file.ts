@@ -1,10 +1,12 @@
 import { statSync } from "node:fs";
-import { join, normalize, sep } from "node:path";
+import { normalize } from "node:path";
 import { LADDER } from "./config.ts";
+import { libraryDiskPath } from "./extras-layout.ts";
 import { eidoHex } from "../shared/eido.js";
 import { eidoFile } from "./eido-index.ts";
 
-function entryAt(p: string): boolean {
+function entryAt(p: string | null): boolean {
+  if (!p) return false;
   try { statSync(p); return true; } catch { return false; }
 }
 
@@ -15,7 +17,7 @@ function entryAt(p: string): boolean {
  *  - a ".." segment after decoding is refused outright (a normalize()+startsWith(base) check is only a string prefix). */
 export function libraryRel(encoded: string): string | null {
   let rel = encoded;
-  if (rel.includes("%") && !LADDER.some(base => entryAt(join(base, rel)))) {
+  if (rel.includes("%") && !LADDER.some(base => entryAt(libraryDiskPath(base, rel)))) {
     rel = rel.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
       try { const d = decodeURIComponent(run); return d.includes("\0") ? run : d; } catch { return run; }
     });
@@ -35,8 +37,8 @@ export function libraryFile(lib: unknown, extension: RegExp): string | null {
   const rel = libraryRel(encoded);
   if (rel === null || !extension.test(rel)) return null;
   for (const base of LADDER) {
-    const p = normalize(join(base, rel));
-    if (!p.startsWith(base + sep)) return null;
+    const p = libraryDiskPath(base, rel);
+    if (!p) return null;
     let st; try { st = statSync(p); } catch (e: any) {
       if (e?.code === "ENOENT") continue;
       return null;

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync, renameSync, appendFileSync, st
 import { join } from "node:path";
 import { validateProfile, profileStatus } from "../shared/seat-core.js";
 import { OPT_DIR, LIBRARY_DIR, PATCH_DIR } from "./config.ts";
+import { libraryDiskPath } from "./extras-layout.ts";
 import { worlds } from "./world.ts";
 import { sha256Bytes } from "../shared/protocol/hash.js";
 import { atomicWrite } from "./fs-util.ts";
@@ -69,8 +70,8 @@ export class SeatStore {
     this.file = join(this.dir, "profiles.json");
     this.logFile = join(this.dir, "profiles.log.jsonl");
     this.lockFile = join(this.dir, ".write-lock");
-    this.clipBases = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => join(d!, CLIP_REL));
-    this.vrmDirs = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => join(d!, "eidoverse/assets/vrms"));
+    this.clipBases = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => libraryDiskPath(d!, CLIP_REL)).filter((p): p is string => !!p);
+    this.vrmDirs = [patchDir, optDir, libraryDir].filter(Boolean).map((d) => libraryDiskPath(d!, "eidoverse/assets/vrms")).filter((p): p is string => !!p);
     this.fs = { writeFileSync, renameSync, appendFileSync, ...fsOverride };
     this.lockFs = { renameSync, linkSync, fsyncSync, ...lockFs };
     this.lockTimeoutMs = lockTimeoutMs;
