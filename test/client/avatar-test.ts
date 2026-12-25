@@ -1423,6 +1423,10 @@ console.log('\ncreator overlay gesture over moving idle (#555):');
   root.position.set(0, 0, -8); root.updateMatrixWorld(true); const ahead = inView(0, -1), behind = inView(0, 1);
   arm.position.set(30, 0, 0); root.updateMatrixWorld(true); const thrown = inView(30, -1);   // a limb 30 m from where it was bound (a ragdoll, a stretched rig)
   check('a body in front is drawn, one behind the view is not, and one whose limb is far from its bind is drawn where the limb is', on && ahead && !behind && thrown, JSON.stringify({ on, ahead, behind, thrown }));
+  const mitten = new THREE.BoxGeometry(0.1, 0.1, 0.1).translate(6, 1, 0), k = mitten.attributes.position.count, one = new THREE.Bone(), cloud = new THREE.Group();   // a hand floating 6 m from the one bone it hangs on
+  mitten.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(k * 4).fill(0), 4)); mitten.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: k }, () => [1, 0, 0, 0]).flat(), 4));
+  const hand = new THREE.SkinnedMesh(mitten, new THREE.MeshBasicMaterial()); hand.add(one); cloud.add(hand); cloud.position.z = -8; cloud.updateMatrixWorld(true); hand.bind(new THREE.Skeleton([one]), new THREE.Matrix4()); cullAsOneBody(cloud, renderer);
+  inView(6, -1); check('a hand that floats far from its bone is drawn when you look at it', hand.intersectsFrustum(view));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
