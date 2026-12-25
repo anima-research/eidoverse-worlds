@@ -2304,10 +2304,10 @@
    }
   },
   "absentMeans": {
-   "size": "80 m wide and 70 m deep when width and depth aren't given either (a stroke's own: 30 m)",
+   "size": "24 m when width and depth aren't given either (a preset's: 80 m wide and 70 m deep)",
    "species": "grass",
-   "width": "size, else 80 m (a stroke's own: 30 m)",
-   "depth": "size, else 70 m (a stroke's own: 30 m)",
+   "width": "size, else 24 m (a preset's: 80 m)",
+   "depth": "size, else 24 m (a preset's: 70 m)",
    "center": "[0, 0]",
    "height": "the species' own",
    "density": "1",

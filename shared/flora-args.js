@@ -38,6 +38,19 @@ export function mapGrassArgs(a) {
   return out;
 }
 
+/** A stroke's width and depth when it gives none, metres. */
+export const STROKE_SPAN = 24;
+/** The ground these strokes (presetStrokes) cover together. */
+export function floraArea(strokes) {
+  const box = strokes.map(({ width, depth, size, center }) => {
+    const [x, z] = Array.isArray(center) && center.length >= 2 && center.every(Number.isFinite) ? center : [0, 0];
+    const w = (width || size || STROKE_SPAN) / 2, d = (depth || size || STROKE_SPAN) / 2;
+    return [x - w, z - d, x + w, z + d];
+  });
+  const lo = (i) => Math.min(...box.map((b) => b[i])), hi = (i) => Math.max(...box.map((b) => b[i]));
+  return { center: [(lo(0) + hi(2)) / 2, (lo(1) + hi(3)) / 2], width: hi(2) - lo(0), depth: hi(3) - lo(1) };
+}
+
 export function presetStrokes(args, presets = null) {
   if (Array.isArray(args.strokes) && args.strokes.length) return args.strokes.map((st) => ({ ...st }));
   const W = args.width ?? args.size ?? 80, D = args.depth ?? args.size ?? 70;

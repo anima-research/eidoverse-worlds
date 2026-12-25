@@ -782,15 +782,6 @@ async function handle(msg, at) {
       bus.emit('roster');
       break;
 
-    case 'pose': {
-      const r = remotes.get(msg.id);
-      if (r) {
-        if (applyPresenceWire(r, msg.pose)) bus.emit('roster');
-        pushPose(msg.id, msg.pose, msg.t);
-      } else noteStalePresence(msg.id);
-      break;
-    }
-
     case 'frame': {
       noteServerTime(msg.t, at);
       let presenceChanged = false;
@@ -819,7 +810,6 @@ async function handle(msg, at) {
     }
 
     case 'sfu-offer': bus.emit('sfu-offer', msg); break;
-    case 'sfu-ice':   bus.emit('sfu-ice', msg);   break;
     case 'sfu-route': bus.emit('sfu-route', msg); break;
     case 'sfu-cap':   bus.emit('sfu-cap', msg);   break;
     case 'video-answer': case 'video-error': case 'video-closed': case 'video-state': bus.emit(msg.type, msg); break;

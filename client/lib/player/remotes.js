@@ -19,7 +19,7 @@ export const remotes = new Map();
 
 const HIDDEN_BODY = 'hidden';
 const loadBody = (id, path) => path === HIDDEN_BODY ? Promise.resolve(makeCapsuleAvatar(id, { hidden: true })) : CONFIG.params.has('capsule') ? Promise.reject(new Error('?capsule=1: body loads refused')) : makeAvatar(id, path);
-import { noteLateness, interpDelay } from './interp-delay.js';
+import { noteLateness, interpDelay, sendWait } from './interp-delay.js';
 const BUF_MAX = 12;
 
 export { noteServerTime, serverNow } from '../server-clock.js';
@@ -163,7 +163,7 @@ export function pushPose(id, pose, t) {
     }
     r.buf.push(anchor);
   }
-  r.late = noteLateness(r.late ?? null, serverNow() - stamp);
+  r.late = noteLateness(r.late ?? null, serverNow() - stamp + sendWait(r.buf.map((s) => s.t), stamp));
   r.buf.push({ ...pose, t: stamp });
   setBodySeat(id, pose.seat ?? null);
   while (r.buf.length > BUF_MAX) r.buf.shift();

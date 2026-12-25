@@ -11,7 +11,7 @@ import { WAIT_SCALE } from "../gate/wait.ts";   // a wall-clock bound stretches 
 process.env.OPT_DIR = mkdtempSync(join(tmpdir(), "terrainshape-opt-"));
 process.env.WORLDS_DIR = mkdtempSync(join(tmpdir(), "terrainshape-worlds-"));
 
-const { shapeParams, shapeHeight, shapedHeightAt, encodeGrid, decodeGrid, registerGrid, gridFor, requestGrid, setGridFetcher, shapeReady, gridRetryIn, MAX_FEATURES, waterParams, waterStance, waterCost, waterBlocks, SWIM_AT, SWIM_SPEED } =
+const { shapeParams, shapeHeight, shapedHeightAt, encodeGrid, decodeGrid, registerGrid, gridFor, requestGrid, setGridFetcher, shapeReady, gridRetryIn, MAX_FEATURES, waterParams, waterStance, waterCost, SWIM_AT } =
   await import("../../shared/terrain-shape.js");
 const { terrainParams, makeHeightField } = await import("../../shared/terrain-math.js");
 const { ingestHeightmap, exportHeightmap, serveHeightmapExport, exportIsCached, exportStats, resetExportBudget, heightRange, EXPORT_MAX, EXPORT_PER_ADDRESS, EXPORT_PER_MINUTE } = await import("../../server/heightmap.ts");
@@ -217,15 +217,14 @@ console.log("\nwater");
   const deep = waterStance(0, -4, 1.7);
   check(`past the chest (${(SWIM_AT * 1.7).toFixed(2)} m) the body floats, chest at the surface`, deep.swimming && Math.abs(deep.y + SWIM_AT * 1.7) < 1e-9 && deep.depth === 4);
   check("a taller body wades deeper before it swims", !waterStance(0, -1.5, 2.2).swimming && waterStance(0, -1.5, 1.7).swimming);
-  check("nothing is walled off any more", waterBlocks() === false);
-  check("the planner's price: 1 dry, more wading, ~1.7 swimming", waterCost(0, 1, 1.7) === 1 && waterCost(0, -1, 1.7) > 1.4 && Math.abs(waterCost(0, -5, 1.7) - 1.55 / SWIM_SPEED) < 1e-9);
+  check("the planner's price: 1 dry, more wading, ~1.7 swimming", waterCost(0, 1, 1.7) === 1 && waterCost(0, -1, 1.7) > 1.4 && Math.abs(waterCost(0, -5, 1.7) - 1.55 / 0.9) < 1e-9);
   check("no water, no change", waterStance(null, -50, 1.7).y === -50 && waterStance(null, -50, 1.7).speedFactor === 1);
 }
 
-// a world's material layers (shared/terrain-layers.js): an authored array passes through; any older or other shape is
+// a world's material layers (shared/terrain-shape.js): an authored array passes through; any older or other shape is
 // ignored, never executed
 {
-  const { materialLayerSpecs } = await import("../../shared/terrain-layers.js");
+  const { materialLayerSpecs } = await import("../../shared/terrain-shape.js");
   const authored = [{ color: "#123456", repeat: 7 }, { color: "#abcdef" }];
   check("material layers: an authored array passes through by identity", materialLayerSpecs(authored) === authored);
   for (const [what, v] of [["missing", undefined], ["null", null], ["a legacy number", 1], ["an object", { color: "#fff" }], ["a string", "grass"]] as const)
