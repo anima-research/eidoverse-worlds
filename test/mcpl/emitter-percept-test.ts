@@ -51,6 +51,15 @@ async function rig(name = "emitters", at: [number, number] = [0, 0]) {
 const FIRE = { effect: "fire", params: { texture: "eidoverse/assets/particle_textures/flame_05.png" } };
 const SMOKE = { effect: "smoke" };
 
+// ---------------------------------------------------------------- what someone I hid builds is in the world, untold
+{
+  const { A, events, spawn, door } = await rig();
+  A.actorIds.set("pest", "u-pest"); A.setHidden("u-pest", "hide", true, "pest"); await spawn("hearth", [2, 0, 0]);
+  const by = async (who: string, x: number) => { await door.act("set", { id: "hearth", component: "transform", value: { pos: [x, 0, 0] } }, { who, at: T0 }); await door.act("set", { id: "hearth", component: "particles", value: x === 3 ? FIRE : SMOKE }, { who, at: T0 }); return [events.length, A.senses.act30.builds, A.entities.get("hearth")?.pos?.[0]]; };
+  const hid = await by("pest", 3), other = await by("antra", 4);
+  check("a hidden person's build changes my world and isn't told or counted; someone else's is both", JSON.stringify(hid) === "[0,0,3]" && other[0] === 1 && other[1] === 2 && other[2] === 4, { hid, other });
+}
+
 // ---------------------------------------------------------------- A: pull perception (look)
 {
   const { ag, spawn, comp, other, door } = await rig();

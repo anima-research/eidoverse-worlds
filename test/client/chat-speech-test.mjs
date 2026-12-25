@@ -250,6 +250,11 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   };
   const sgProx = new SpeechGate(proxWorld);
   const voiceIn = sgProx.canHearVoice('Lis', 'Spk');
+  cLisV.unheard = new Set(['u-spk']);
+  const voiceUnheard = sgProx.canHearVoice('Lis', 'Spk'), backAnyway = sgProx.canHearVoice('Spk', 'Lis');
+  cLisV.unheard = new Set();
+  check('PS8b the server sends a listener no voice of someone they hid or muted (a voice pipe of theirs included: it hears as its body does), and that person still hears them',
+    voiceIn && !voiceUnheard && backAnyway && sgProx.canHearVoice('Lis', 'Spk'), JSON.stringify({ voiceIn, voiceUnheard, backAnyway }));
   cLisV.maxHearingRadius = 5;
   const voiceEar = sgProx.canHearVoice('Lis', 'Spk');
   cLisV.maxHearingRadius = null; cLisV.lastPose = { p: [30, 0, 0] };
@@ -306,8 +311,8 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
   // PS9b (MUST #2): setting proximity:false with 0 volumes keeps isActive() true during 1 s prevGeos hold across say, caption, and typing
   {
     const spk = mkCli('Spk', 'u-spk', [0, 0, 0]), far = mkCli('Far', 'u-far', [60, 0, 0]);
-    let seq = 1, prox = true, broadcasts = 0;
-    const w = { name: 'r7b', clients: new Set([spk, far]), isAdmin: () => false, broadcast: () => { broadcasts++; },
+    let seq = 1, prox = true;
+    const w = { name: 'r7b', clients: new Set([spk, far]), isAdmin: () => false, broadcast: (m, _from, { to = () => true } = {}) => { if (to(far)) far.sent.push(m); },
       log: { get seq() { return seq; }, live: { state: () => ({ entities: { '@world': { c: { speech: { proximity: prox, near: 3, radius: 20 } } } } }) } } };
     const sg = new SpeechGate(w);
     sg.isActive(); // seed seq=1
@@ -315,12 +320,12 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
     const activeDuringHold = sg.isActive();
     const kf0 = far.sent.length;
     sg.broadcastEntries(seq, [{ kind: 'say', actor: 'u-spk', body: { text: 'held-after-off' } }], null);
-    sg.broadcastCaption(spk, { type: 'caption', text: 'cap-held' });
-    sg.broadcastTyping(spk, { type: 'typing', who: 'Spk' });
-    const farHeardAny = far.sent.slice(kf0).length > 0 || broadcasts > 0;
+    sg.broadcastSpeech(spk, { type: 'caption', text: 'cap-held' });
+    sg.broadcastSpeech(spk, { type: 'typing', who: 'Spk' });
+    const farHeardAny = far.sent.slice(kf0).length > 0;
     sg.dispose();
     check('PS9b MUST #2 flipping proximity:false with 0 volumes keeps isActive() true during grace across say, caption, and typing',
-      activeDuringHold && !farHeardAny, JSON.stringify({ activeDuringHold, farMsgs: far.sent.slice(kf0), broadcasts }));
+      activeDuringHold && !farHeardAny, JSON.stringify({ activeDuringHold, farMsgs: far.sent.slice(kf0) }));
   }
 
   // PS9c (Per-client flood isolation + flood notice + inRange=[] + walking speaker inside 16 ms + HC1 listener-side + HC2 speaker-side + script speaker):

@@ -143,12 +143,15 @@ export function worldGates(v) {
   if (!v || typeof v !== "object") return {};
   return Object.fromEntries(GATES.filter((g) => typeof v[g] === "boolean").map((g) => [g, v[g]]));
 }
+/** Does `to` never allow `from`? On their block list, or hidden by them: `P.hides(to, from)`, which the host answers from what
+ *  their connection said (server/world.ts). Nothing of a hide is kept here, and nothing in the log rests on it. */
+export const blocks = (P, to, from) => listed(P.consent?.[to], "block", from) || !!P.hides?.(to, from);
 /** What `to` says about `from` doing class `cls`: { mode: allow | deny, why }. One order, every body kind:
- *  block list > allow list > your gate for the class > the world's body-default for that gate > DEFAULT_GATES. `gate` is
+ *  block list, or someone they hide > allow list > your gate for the class > the world's body-default for that gate > DEFAULT_GATES. `gate` is
  *  the gate that answered (null: the block list). */
 export function decide(P, from, to, cls, worldDefault) {
   cls = classOf(cls); const t = P.consent?.[to];
-  if (listed(t, "block", from)) return { mode: "deny", gate: null, why: `${to} never allows ${from}` };
+  if (blocks(P, to, from)) return { mode: "deny", gate: null, why: `${to} never allows ${from}` };
   if (listed(t, "allow", from)) return { mode: "allow", listed: true, why: `${to} always allows ${from}` };
   const gate = GATE_OF[cls], wd = worldDefault ?? P.bodyDefault;
   if (!gate) return t?.closed?.[cls] ? { mode: "deny", why: `${to} said no to ${cls} before the gates (kept: migratePresence)` }

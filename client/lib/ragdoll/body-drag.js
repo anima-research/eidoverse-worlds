@@ -1,5 +1,6 @@
 import { THREE, camera, canvas, scene } from '../core.js';
 import { bus } from '../base.js';
+import { isHidden } from '../hidden.js';
 import { remotes, draggedLocal } from '../player/remotes.js';
 import { JOINTS } from './ragdoll.js';
 import { makeRagdoll } from './body-sim.js';
@@ -212,6 +213,8 @@ export function revokeDragged() {
   sendBodyDrag(draggedBy, { end: true });
   draggedBy = null;
 }
+
+bus.on('hidden', () => { if (isHidden(draggedBy)) { revokeDragged(); hooks?.endDragged({}); } });
 
 bus.on('bodydrag', (msg) => {
   if (!hooks) return;

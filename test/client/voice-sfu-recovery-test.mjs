@@ -242,6 +242,16 @@ t('After live-socket rejoin, the bridge builds a fresh connection, keeps the old
   const restored = sfuDiagClient().speakers.some((s) => s.id === 'hesperus' && s.hasStream)
     && sfuSpeakerEntries().some(([id, s]) => id === 'hesperus' && !!s.audio?.srcObject);
   // Replacing pc (sfuConnect / sfuClose) clears old speakerTracks so a stale track from a closed pc is never re-attached.
+  // muted for me: playing now, and again when they come back
+  const { setHidden, useIdentities } = await import('../../client/lib/hidden.js');
+  const silent = () => sfuSpeakerEntries().find(([id]) => id === 'hesperus')?.[1].audio.muted;
+  useIdentities((n) => (n === 'hesperus' ? 'u-hesperus' : null));
+  const heard = silent() === false; setHidden('u-hesperus', 'mute', true, 'hesperus'); const nowSilent = silent();
+  bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: null });
+  bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: 3 });
+  const stillSilent = silent(); setHidden('u-hesperus', 'mute', false, 'hesperus');
+  t('Someone muted for me goes silent at once and stays silent when their voice comes back; unmuted, they are heard.',
+    heard && nowSilent && stillSilent && silent() === false, JSON.stringify({ heard, nowSilent, stillSilent, after: silent() }));
   bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: null });
   pc = await credential('turn:after-drop');
   pc.conn('connected');

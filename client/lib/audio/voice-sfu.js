@@ -3,6 +3,7 @@ import { audioContext } from './audio-ctx.js';
 import { logChat } from '../ui/chat.js';
 import { playWhenAllowed } from './audio-unlock.js';
 import { why } from '../debug-log.js';
+import { isMuted } from '../hidden.js';
 import { rawMicStream, setMicLive, dropDevice, gateFor, gateIsUnavailable, ungatedAllowed,
   setLaneEnabled, setLaneCarrier } from './mic-state.js';
 
@@ -51,6 +52,7 @@ export const sfuMicWanted = () => wantMic;
 function attach(id, track) {
   let s = speakers.get(id);
   if (!s) { s = { audio: new Audio(), wantVolume: 0 }; speakers.set(id, s); }
+  s.audio.muted = isMuted(id);
   s.audio.autoplay = true;
   s.audio.playsInline = true;
   const stream = new MediaStream([track]);
@@ -59,6 +61,8 @@ function attach(id, track) {
   // autoplay policy: a real user's first join needs the unlock queue (audio-unlock.js)
   playWhenAllowed(s.audio, id);
 }
+
+bus.on('roster', () => { for (const [id, s] of speakers) s.audio.muted = isMuted(id); });
 
 export async function sfuConnect(credential, send) {
   cred = credential;

@@ -1184,13 +1184,15 @@ try {
       const mine = `const C = await import('/lib/player/consent.js'), s = (await import('/lib/player/controller.js')).myState, M = await import('/lib/player/my-body.js'), q = [0, 0, 0.6, 0.8];
         const now = () => [Object.keys(s.pose ?? {}).join(), (M.getMe()?._anims ?? []).filter((l) => l.wantWeight > 0).length];`;
       const was = await page(`${mine} const was = C.posable(); C.setPosable(true); return was;`); await touch(true);
-      const on = await page(`${mine} const { bus } = await import('/lib/base.js'); s.pose = { head: q };
-        bus.emit('puppet', { by: 'pal', byActor: 'u-pal', pose: { leftUpperArm: q }, merge: true });
-        bus.emit('puppet', { by: 'pal', byActor: 'u-pal', anim: { dur: 1, loop: true, replace: false, tracks: { spine: [{ t: 0, q }] } } });
-        const on = now(); C.setPosable(false); return on;`);
-      await waitFor(`import('/lib/player/controller.js').then((m) => !m.myState.pose?.leftUpperArm)`);
-      const off = await page(`${mine} const off = now(); s.pose = null; C.setPosable(${was}); return off;`), r = { on, off };
-      check("A1b turning touch off lets go of the pose and the animation someone put on me, and not of my own bone", JSON.stringify(r) === '{"on":["head,leftUpperArm",1],"off":["head",0]}', r); }
+      const no = async (say: string, undo: string) => {
+        const on = await page(`${mine} const { bus } = await import('/lib/base.js'), H = await import('/lib/hidden.js'); s.pose = { head: q };
+          bus.emit('puppet', { by: 'pal', byActor: 'u-pal', pose: { leftUpperArm: q }, merge: true });
+          bus.emit('puppet', { by: 'pal', byActor: 'u-pal', anim: { dur: 1, loop: true, replace: false, tracks: { spine: [{ t: 0, q }] } } });
+          const on = now(); ${say}; return on;`);
+        await waitFor(`import('/lib/player/controller.js').then((m) => !m.myState.pose?.leftUpperArm)`);
+        return { on, off: await page(`${mine} const H = await import('/lib/hidden.js'), off = now(); s.pose = null; ${undo}; return off;`) }; };
+      const hid = await no(`H.setHidden('u-pal', 'hide', true, 'pal')`, `H.setHidden('u-pal', 'hide', false, 'pal')`), r = await no(`C.setPosable(false)`, `C.setPosable(${was})`), want = '{"on":["head,leftUpperArm",1],"off":["head",0]}';
+      check("A1b turning touch off, or hiding them, lets go of the pose and the animation someone put on me, and not of my own bone", JSON.stringify(r) === want && JSON.stringify(hid) === want, { r, hid }); }
     // RK1 (review 10-14 K3): picking a role from the Roles panel keeps the person's exceptions — the set merges when the entry exists
     { const grant = await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: '@world', component: 'roles:${BOB}', value: { role: 'builder', can: { pauseScripts: true } } })).ok;`);
       await waitDisk(() => disk().entities["@world"]?.c[`roles:${BOB}`]?.can?.pauseScripts === true);

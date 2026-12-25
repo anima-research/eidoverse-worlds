@@ -104,7 +104,7 @@ export class Sight {
   chatFor(c: Client, lines: Any[]): Any[] {
     const sees = this.idsFor(c); if (!sees) return lines;
     const base = this.kinds(), seen = (id: string) => base.get(id) === "seen";
-    return lines.map((l) => { const a = actorSeen(l?.actor, seen); return a === l?.actor ? l : { ...l, actor: a }; });
+    return lines.map((l) => { const a = actorSeen(l?.actor, seen); if (a === l?.actor) return l; const { by: _, ...rest } = l; return { ...rest, actor: a }; });
   }
 
   /** Per connection, these fresh entries as it is sent them: the same array for someone who inspects, else each entry
