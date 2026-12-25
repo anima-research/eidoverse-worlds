@@ -228,7 +228,8 @@ console.log("\nan answer to an old edit never puts back a newer one:");
 
   reverts.length = 0; refuseLater();
   const older = commitEdit("g1", "pos.x", 3).reply;
-  const newer = commitEdit("g1", "pos.x", 4).reply; await newer; await H.flush();
+  // (the authority answers in order; an old edit outlives a newer one while its lock question is open, and by then it is on nobody's way: no expect)
+  await Edits.sendOps([OP.setTransform(c("g1"), "g1", { pos: [4, 0, 12] })], { what: "move g1", expect: false }); await H.flush();
   await answered(older);
   check("GEN1 an inspector edit refused AFTER a newer inspector edit of the same thing went through leaves it alone (no put-back)",
     !reverts.includes("g1") && c("g1").transform?.pos?.[0] === 4, JSON.stringify({ reverts, pos: c("g1").transform?.pos }));
@@ -255,7 +256,7 @@ console.log("\nan answer to an old edit never puts back a newer one:");
   check("GEN5 a refused pose write sent through the shared path puts its thing back with no revert of the caller's", reverts.includes("g2"), JSON.stringify(reverts));
   reverts.length = 0; refuseLater();
   const olderRaw = Edits.sendOps([OP.set("g2", "transform", { pos: [2, 2, 12], q: [0, 0, 0, 1], scale: [1, 1, 1] })], { what: "move g2" });
-  await Edits.sendOps([OP.set("g2", "transform", { pos: [2, 3, 12], q: [0, 0, 0, 1], scale: [1, 1, 1] })], { what: "move g2 again" }); await H.flush();
+  await Edits.sendOps([OP.set("g2", "transform", { pos: [2, 3, 12], q: [0, 0, 0, 1], scale: [1, 1, 1] })], { what: "move g2 again", expect: false }); await H.flush();
   await answered(olderRaw);
   check("GEN6 …and its late refusal after a newer pose write of the same thing leaves the newer one", !reverts.includes("g2"), JSON.stringify(reverts));
 
@@ -535,6 +536,38 @@ console.log("\na drag, over several things and the world, and somebody else's (d
   check("#547 R4 basic visitor move on a crate is refused on the real server with NO_BUILD_RIGHTS toast",
     !r.ok && r.refused?.code === "rights" && r.refused?.needs === "build" && H.toasts.slice(t0).includes(Edits.NO_BUILD_RIGHTS),
     JSON.stringify({ refused: r.refused, toasts: H.toasts.slice(t0) }));
+}
+
+// what this viewer has sent and not yet heard back about counts as there, for what is planned next and for its expect
+console.log("\nOWN: a second edit sent before the first is answered:");
+{
+  const { WORLD_ID } = await import("../../shared/world-entity.js"), OP = await import("../../shared/requests.js");
+  const { bus } = await import("../../client/lib/base.js");
+  const fresh = () => { H.wire = null; H.W.call("set", { id: "o1", component: "light", value: { kind: "point", color: 0xffffff, intensity: 5, range: 6 } }); H.W.call("set", { id: "o1", component: "transform", value: { pos: [0, 0, 30], q: [0, 0, 0, 1], scale: [1, 1, 1] } }); H.sync(); H.toasts.length = 0; H.wire = []; };
+  const land = async (n = 99) => { while (n-- > 0 && H.wire.length) { H.wire.shift()(); await H.flush(); } };
+  H.W.seed({ o1: { pos: [0, 0, 30], light: { kind: "point", color: 0xffffff, intensity: 5, range: 6 } } }); H.sync(); H.entities.set("o1", realized());
+
+  fresh(); commitEdit("o1", "light.color", 0x123456); commitEdit("o1", "light.intensity", 9); await land();
+  check("OWN1 a lamp's colour then its brightness: both are kept, and nobody is told of a conflict", c("o1").light.color === 0x123456 && c("o1").light.intensity === 9 && !H.toasts.length, JSON.stringify([c("o1").light, H.toasts]));
+
+  fresh(); void Edits.sendOps([OP.setTransform(c("o1"), "o1", { pos: [1.23456, 0, 30] })], { what: "drag o1" }); commitEdit("o1", "pos.y", 2); commitEdit("o1", "pos.z", 31); commitEdit("o1", "rot.x", 0.3); commitEdit("o1", "rot.y", 0.4); await land();
+  check("OWN2 a drag let go finer than the log keeps it, then four channels typed: each lands, none puts another back", JSON.stringify(c("o1").transform.pos) === "[1.235,2,31]" && sameRotation(c("o1").transform.q, qFromEuler([0.3, 0.4, 0], "XYZ"), 1e-6) && !H.toasts.length, JSON.stringify([c("o1").transform, H.toasts]));
+
+  fresh(); commitEdit(WORLD_ID, "sky.ambient", 0.7); commitEdit(WORLD_ID, "sky.azimuth", 90); void Edits.sendOps([{ verb: "weather", args: { weather: "rain" } }], { what: "weather", expect: false }); commitEdit(WORLD_ID, "sky.ambient", 0.9);
+  commitEdit(WORLD_ID, "terrain.amplitude", 5); commitEdit(WORLD_ID, "terrain.seed", 44); await land();
+  const { sky, terrain } = c(WORLD_ID); check("OWN3 the world's sky and ground, each written whole and with no expect: a second field doesn't put the first back", sky.ambient === 0.9 && Math.abs(sky.azimuth - Math.PI / 2) < 1e-5 && sky.weather === "rain" && terrain.amplitude === 5 && terrain.seed === 44, JSON.stringify([sky, terrain, H.toasts]));
+
+  fresh(); commitEdit("o1", "light.color", 0x123456); commitEdit("o1", "light.intensity", 9); await land(1);
+  H.W.call("set", { id: "o1", component: "light", value: { ...c("o1").light, range: 3 } }, "bob"); await land();
+  check("OWN4 somebody else's change between the two: the second is refused, and theirs stands", c("o1").light.range === 3 && c("o1").light.intensity === 5 && H.toasts.length === 1 && /bob/.test(H.toasts[0]), JSON.stringify([c("o1").light, H.toasts]));
+
+  fresh(); H.W.call("set", { id: "o1", component: "light", value: { ...c("o1").light, range: 3 } }, "bob");
+  let dropped = 0; const off = bus.on("edit-dropped", () => dropped++);
+  commitEdit("o1", "light.color", 0x123456); commitEdit("o1", "light.intensity", 9); const planned = schemaFor("o1").groups.find((g: any) => g.group === "light").fields.find((f: any) => f.k === "intensity").value;
+  await land(); off();
+  check("OWN5 the first refused: the second doesn't land either, and it is said once", c("o1").light.intensity === 5 && c("o1").light.color === 0xffffff && H.toasts.length === 1, JSON.stringify([c("o1").light, H.toasts]));
+  check("OWN6 …the Inspector read 9 while it was on its way, and is told to read the log's 5 again", planned === 9 && dropped === 2 && schemaFor("o1").groups.find((g: any) => g.group === "light").fields.find((f: any) => f.k === "intensity").value === 5, JSON.stringify([planned, dropped]));
+  H.wire = null;
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

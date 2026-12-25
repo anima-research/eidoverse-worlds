@@ -3,5 +3,6 @@
 export const net = { myRights: { permissions: ['scripts'] } };
 export const T = { comps: {}, sent: [], uploadGate: null };
 export const compsOf = (id) => (T.comps[id] ? structuredClone(T.comps[id]) : null);
+export const startOf = (id) => ({ c: compsOf(id), sent: [] });
 export async function send(req) { T.sent.push({ kind: 'send', req }); if (T.uploadGate) await T.uploadGate(); return { ok: true, src: 'sha256:' + 'a'.repeat(64) }; }
 export async function sendOps(ops, opts = {}) { T.sent.push({ kind: 'sendOps', ops, opts: structuredClone(opts) }); return { ok: true }; }
