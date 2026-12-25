@@ -177,7 +177,7 @@ function applyPose(r, a, b, k) {
     if (r.lastPose != null) { r.lastPose = null; r.avatar.clearPose(); }
     return;
   }
-  if (!pa || pa === pb) {
+  if (!pa || pa === pb || k >= 1) {   // a held pose, whose two samples are different objects, is set once
     if (r.lastPose !== pb) { r.lastPose = pb; r.avatar.setPose(pb); }
     return;
   }
