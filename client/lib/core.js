@@ -204,11 +204,14 @@ const groundHaze = () => {
 // It yields: pushed back in depth, so a floor laid flush on it (same height, another mesh) covers it cleanly. Two
 // coplanar meshes otherwise fight for every pixel.
 const groundMaterial = (more) => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, fog: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8, ...more });
-  m.positionNode = groundFollow(); m.colorNode = groundColor(); m.outputNode = groundHaze(); return m; };
+  m.positionNode = groundFollow(); m.colorNode = groundColor(); m.outputNode = hazeUnder(null); return m; };
 /** While a world has water its optics are a fog node on the scene (realize/water-volumes.js), which a material that
  *  fogs itself never meets. So the water hands its fog here as a wrapper round the air's, and the ground wears it over
  *  its own haze; `null` takes it off. Each change rebuilds the two ground programs, as the water's own install does. */
-export function groundUnderFog(wrap) { for (const m of [ground.material, groundRim.material]) { m.outputNode = wrap ? wrap(groundHaze()) : groundHaze(); m.needsUpdate = true; } }
+export function groundUnderFog(wrap) { for (const m of [ground.material, groundRim.material]) { m.outputNode = hazeUnder(wrap); m.needsUpdate = true; } }
+let haze = null, hazeWet = null;   // one of each for the page: made again they would be other programs
+const hazeUnder = (wrap) => { haze ??= groundHaze(); return wrap ? (hazeWet ??= wrap(haze)) : haze; };
+groundUnderFog.stands = (wrap) => [ground, groundRim].filter((g) => g.visible).map((g) => { const m = new THREE.Mesh(g.geometry, g.material.clone()); m.material.outputNode = hazeUnder(wrap); m.receiveShadow = g.receiveShadow; return m; });
 export const ground = new THREE.Mesh(new THREE.CircleGeometry(GROUND_LOOK.solid, 96).rotateX(-Math.PI / 2), groundMaterial());
 // the thinning rim is its own mesh, so the solid middle stays in the opaque pass (glass and water read that pass)
 const groundRim = new THREE.Mesh(new THREE.RingGeometry(GROUND_LOOK.solid, GROUND_LOOK.end, 96, 1).rotateX(-Math.PI / 2), groundMaterial({ transparent: true, depthWrite: false }));

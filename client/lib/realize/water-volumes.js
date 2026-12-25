@@ -1,5 +1,6 @@
 import { THREE, TSL, scene, camera, sun, renderer } from '../core.js';
 import { warm, P_AMBIENT } from '../render/warm-queue.js';
+import { warmTwin } from '../render/shader-prewarm.js';
 import { report } from '../base.js';
 import { state, onWorldChange } from '../state.js';
 import { MAX_WATER, MAX_AIR, mediumAt } from '../../../shared/water.js';
@@ -12,7 +13,7 @@ let hideSkyForWater = (_on) => {};
 export function setSkyHider(fn) { hideSkyForWater = typeof fn === 'function' ? fn : () => {}; }
 // the default ground fogs itself, so the scene's fog node never meets it: it is handed the water's fog as a wrapper
 // round the air's (core.js groundUnderFog), wired in beside the sky hider
-let groundUnderFog = (_wrap) => {};
+let groundUnderFog = (_wrap) => {};   // .stands(wrap): the grounds as they would wear it, for their programs
 export function setGroundFogWearer(fn) { groundUnderFog = typeof fn === 'function' ? fn : () => {}; }
 const { uniform, uniformArray, positionWorld, cameraPosition, output, Fn, Loop, If, Break, Continue, float, int, bool, vec2, vec3, vec4,
   array, select, min, max, exp, distance, all } = TSL;
@@ -230,10 +231,23 @@ export function updateWaterView() {
   placeUnderBackground(lvl);
   camera.getWorldPosition(_cam); showUnderside(_cam.y);
   waterCount.value = waters.length > 0 || lvl ? 1 + waters.length : 0;
-  // installed for the life of the water, never swapped at the surface: a new fog node rebuilds every pipeline (#306)
-  const on = waters.length > 0 || !!levelWaterInfo();
-  if (on && !installed) { scene.fogNode = fogFn(airFogNode(scene.fog), cameraPosition, positionWorld); installed = true; groundUnderFog((air) => fogFn(air, cameraPosition, positionWorld)); }
-  if (!on && installed) { scene.fogNode = airFogNode(scene.fog); installed = false; groundUnderFog(null); }
+  fogFor(zonesNow.bodies.length > 0 || !!levelWaterInfo());
+}
+// Another fog node is another program for everything the fog reaches. So it is worn for the life of the water, never swapped at the surface
+// (#306); a world that has water has it in its first picture, by what the world says and not once its sheet is made (12-24, the Wake: every
+// wall made twice, 6 s in one frame); and when the first water is poured into a dry world, or the last taken out, the programs are made ahead.
+let wantsWater = false, arriving = true, waterFog = null;
+onWorldChange((ev) => { if (ev.type === 'hydrated' || ev.type === 'reset') arriving = true; });
+function fogFor(water) {
+  if (water !== wantsWater) {
+    wantsWater = water;
+    const node = water ? (waterFog ??= fogFn(airFogNode(scene.fog), cameraPosition, positionWorld)) : airFogNode(scene.fog);
+    const wrap = water ? (air) => fogFn(air, cameraPosition, positionWorld) : null;
+    const wear = () => { if (wantsWater !== water || installed === water) return; scene.fogNode = node; installed = water; groundUnderFog(wrap); };
+    if (arriving) wear(); else if (installed !== water) { const live = () => wantsWater === water, stands = groundUnderFog.stands?.(wrap) ?? [];
+      void warmTwin({ fogNode: node, stands }, live).catch(() => {}).then(wear).then(() => requestAnimationFrame(() => requestAnimationFrame(() => stands.forEach((m) => m.material.dispose())))); }
+  }
+  if (state.hydrated) arriving = false;
 }
 export function updateWater() {
   clock.value=(serverNow()%3600000)/1000;

@@ -74,8 +74,9 @@ export function compileAsDrawn(compile, drawnWith) {
     return compileInto(into, start, (_, sc) => sc === scene && !renderer._currentRenderContext);   // not a draw in between: a mirror's has this context too
   };
 }
-/** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone
- *  (each one object or several), or its programs holding `features` (light-features.js). `live()`: still wanted? */
+/** Compile what is in the scene as it would draw with `environmentNode` or `fogNode` in place of its own, or `light` added and `without` gone
+ *  (each one object or several), or its programs holding `features` (light-features.js). `stands`: meshes not in the scene, to be made
+ *  with it. `live()`: still wanted? */
 export function warmTwin(change, live) {
   // one change at a time, each made ahead of the scene the last one left: two made side by side are each ready alone, and the
   // two together are programs nobody made (global illumination and an oval spotlight: 5 s in one frame). One that has
@@ -93,20 +94,23 @@ export function meshKey(o) {
   const morphs = Object.entries(g.morphAttributes ?? {}).map(([k, targets]) => [k, targets.map((t) => t.id)]);
   return JSON.stringify([laid, morphs, !!g.index, o.skeleton?.uuid, o.isInstancedMesh || o.isBatchedMesh || o.count > 1 ? o.uuid : 0, !!o.receiveShadow]);
 }
-async function makeAhead({ environmentNode = scene.environmentNode, light = null, without = null, features = null }, live) {
+async function makeAhead({ environmentNode = scene.environmentNode, fogNode = null, light = null, without = null, features = null, stands = [] }, live) {
   const gone = new Set([].concat(without ?? [])), come = [].concat(light ?? []);
   const twin = new THREE.Scene(); twin.userData.worldTwin = true; twin.userData.lightFeatures = features;   // lit as the world is (cluster-lights.js)
   for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
+  if (fogNode) twin.fogNode = fogNode;
   twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (!gone.has(o)) f(o); }); for (const l of come) f(l); };
   // looked over again until nothing new is there: a person or a model that finished loading meanwhile has shaders to make too
   // (listed once, the bodies on a page that was still loading were all built in the frame the light came on: 7 s)
   const seen = new Set();
   for (let pass = 0, kinds; pass < 6 && live(); pass++) {
     const ways = await drawnInto(); kinds = [];
-    scene.traverseVisible((o) => { if (!o.isMesh || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + meshKey(o); if (m.some((x) => x.lights !== false) && !seen.has(k)) { seen.add(k); kinds.push(o); } });
+    const look = (o) => { if (!(o.isMesh || (fogNode && (o.isSprite || o.isLine || o.isPoints))) || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + meshKey(o);
+      if ((fogNode || m.some((x) => x.lights !== false)) && !seen.has(k)) { seen.add(k); kinds.push(o); } };   // the fog is in an unlit thing's program too
+    if (!pass) stands.forEach(look); scene.traverseVisible(look);
     if (!kinds.length) break;
     for (const o of kinds) for (const into of ways) await warm('light change', async () => {
-      if (!live() || !o.parent) return;
+      if (!live() || !(o.parent || stands.includes(o))) return;
       const start = () => {
         const culled = o.frustumCulled, kids = o.children; o.frustumCulled = false; o.children = [];   // this mesh alone: what hangs from it has a turn of its own
         try { return renderer.compileAsync(o, camera, twin); } finally { o.frustumCulled = culled; o.children = kids; }
