@@ -49,14 +49,17 @@ export function meetAt(a, b) {
 
   // The way a's palm faces (b's faces the other way): as near as it can be to how each palm hangs on an arm held out to
   // the place, with the thumbs turned up on a right hand and, half as strongly, on a left, so a left and a right that would
-  // both turn the same way still settle on one. Neither palm may end up on the far side of the other.
-  const facing = (l) => {
-    if (!l.palm || !l.dir) return [0, 0, 0];
-    const arm = unit(sub(pos, l.root), l.dir), palm = qRotate(qFromUnitVectors(l.dir, arm), l.palm);
+  // both turn the same way still settle on one. Neither palm may end up on the far side of the other. A palm turns about its
+  // own arm, so what of that points along the arms is left out.
+  const armOf = (l) => unit(sub(pos, l.root), l.dir ?? [0, 0, 0]), armA = armOf(a), armB = armOf(b);
+  const facing = (l, arm) => {
+    if (!l.palm) return [0, 0, 0];
+    const palm = qRotate(qFromUnitVectors(l.dir, arm), l.palm);
     return add(palm, cross(arm, palm), l.right ? 1 : -0.5);
   };
-  let face = sub(facing(a), facing(b));
+  let face = sub(facing(a, armA), facing(b, armB));
   face = unit(add(face, toB, Math.max(0, -dot(face, toB))), toB);
+  face = unit(add(add(face, armA, -dot(face, armA) / 2), armB, -dot(face, armB) / 2), toB);
   pos[1] += THICK * Math.min(a.length, b.length) * Math.abs(face[1]) * Math.min(1, Math.max(0, (1 - D / both) / (1 - EASY)));
   return { pos, normals: [[-face[0], -face[1], -face[2]], face] };
 }

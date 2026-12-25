@@ -108,6 +108,24 @@ for (const [label, bodies] of [
   check('in a handshake each right palm faces its own left', shake.ada.palmNow?.('rightHand').normal[0] > 0.8 && shake.bo.palmNow?.('rightHand').normal[0] < -0.8);
 }
 {
+  // walking: arms that swing out of step. The palms stay together, turned to each other, and nothing jumps
+  const bodies = beside('suit', 'suit', 0.75), turn = (q: number[], deg: number) => new THREE.Quaternion(Math.sin(deg * Math.PI / 360), 0, 0, Math.cos(deg * Math.PI / 360)).multiply(new THREE.Quaternion(...q)).toArray();
+  let av: any, gap = 0, off = 0, step = 0, last: number[] | null = null;
+  for (let f = 0; f < 240; f++) {
+    bodies.forEach((b, i) => {
+      const deg = 28 * Math.sin(f / 60 * 2 * Math.PI + i * 3.1);
+      b.pose = { ...HANG, leftUpperArm: turn(HANG.leftUpperArm, deg), rightUpperArm: turn(HANG.rightUpperArm, -deg) };
+      if (av) av[b.who].__posed = false;
+    });
+    av = browser(bodies, 1, undefined, av);
+    const now = wrist(av.ada, 'leftHand');
+    if (f > 120) for (const s of [av.ada.reachStatus().leftHand, av.bo.reachStatus().rightHand]) { gap = Math.max(gap, s.gap); off = Math.max(off, s.palmResidual ?? 180); }
+    if (f > 120 && last) step = Math.max(step, apart(now, last));
+    last = now;
+  }
+  check('walking, arms swinging out of step: the palms stay together and turned to each other', gap < 0.01 && off < 15 && step < 0.05, `gap ${mm(gap)}, ${off.toFixed(0)}° off, hand steps ${mm(step)} a frame`);
+}
+{
   // a small body beside a tall one isn't asked for its last centimetre
   const bodies = beside('doll', 'claude', 0.75), av = browser(bodies), place = goal(av.ada, 'leftHand');
   const use = (a: any, limb: string, bone: string) => { const ch = a._measureChain(limb); return apart(wrist(a, bone), place) / (ch.L1 + ch.L2); };
