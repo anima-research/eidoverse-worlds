@@ -10,7 +10,7 @@
 
 import { noWorldUrl } from '../harness/no-world.ts';
 import { WorldAgent } from '../../mcpl/agent.ts';
-import { devFlightProvider } from '../../shared/flight-cap.js';
+import { allowFlight } from '../harness/allow-flight.ts';
 import { FOLD_RELEASED, WING_NAMES } from '../../shared/flight-body.js';
 import { rigBonesFor, bodyHeightFor } from '../../mcpl/rig-bones.ts';
 import { suite } from "../gate/suite.ts";
@@ -92,7 +92,7 @@ check('unfold_wings releases a folded posture while the bones are unknown',
 console.log('\nA BENCH GRANT ASKS NO BODY');
 const bench: any = new WorldAgent({ url: noWorldUrl(), name: 'mythos', world: 'bone-bench' });
 bench.avatar = 'unread.vrm';
-bench.flightCap = devFlightProvider({ allow: ['mythos'] });
+bench.flightCap = allowFlight(['mythos']);
 r = await bench.takeOff();
 check('a bench provider flies its allow-listed pilot whatever the body, read or not', /took off/.test(text(r)), text(r));
 

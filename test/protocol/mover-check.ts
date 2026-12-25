@@ -57,9 +57,9 @@ const src = (p) => fs.readFileSync(path.join(ENGINE, p), "utf8");
 
 const M = await import(ENGINE + "shared/mover.js").catch((e) => { ok(false, "shared/mover.js imports", String(e)); return null; });
 if (M) {
-  const { MOVER, TRACK, stepWalk, walkToward, bodyBox, capsule, canMantle, toleranceOf, tokensAfter, sweep, walkSpeed, easeSpeed, stickSpeed, MODES } = M;
+  const { MOVER, TRACK, stepWalk, walkToward, bodyBox, capsule, canMantle, toleranceOf, tokensAfter, sweep, walkSpeed, easeSpeed, stickSpeed } = M;
   // ---- M: the mover alone ----
-  ok(MODES.includes("walk") && MOVER.modes.includes("fly") && MOVER.modes.includes("swim") && MOVER.modes.includes("drive"), "M0 modes: walk steps here; fly/swim/drive are names that join without renaming");
+  ok(MOVER.modes.includes("fly") && MOVER.modes.includes("swim") && MOVER.modes.includes("drive"), "M0 modes: fly/swim/drive are names that join without renaming");
   ok(TRACK.step === MOVER.body.step && TRACK.radius === MOVER.body.radius && TRACK.height === MOVER.body.height && TRACK.speed === MOVER.track.speed && TRACK.cap === MOVER.track.cap && TRACK.spawnR === MOVER.track.spawnR, "M0 TRACK is MOVER under the authority's names");
   { const r = stepWalk({ pos: [0, 0, 0], dir: [1, 0], dt: 0.1 });
     ok(near(r.pos[0], 0.155) && r.pos[1] === 0 && r.pos[2] === 0 && near(r.moved, 0.155) && r.blocked === null, "M1 a walk's stride is 1.55 m/s × dt", r);

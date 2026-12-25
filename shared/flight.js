@@ -18,7 +18,6 @@
  *   groundY?:(x:number,z:number)=>number,
  *   lift?:(x:number,y:number,z:number)=>number,
  *   input?:{bank?:number,pitch?:number,yawRate?:number,flap?:boolean,spoil?:boolean},
- *   consent?:{canLandAt:(flier:any,target:any)=>boolean},
  *   box?:{min:number[],max:number[]}|null
  * }} FlightEnv */
 
@@ -76,16 +75,6 @@ export const DEFAULT_CONFIG = {
   },
 
   watchdogSec: 90,
-};
-
-/** Named leaf characters, so "too slow" is a word rather than a patch. `spec` is the authored default; `heavy` is a
- *  real-weight fall that still wanders and rolls; `brisk` sits between. The period shortens as the fall speeds up (from
- *  30 m a 12 m/s fall lasts 2.5 s, under one 3.4 s swing; heavy's 1.5 s gives it one and a half): the one place the
- *  body isn't on the breath. */
-export const LEAF_PRESETS = {
-  spec:  { terminalV: 2.5,  period: BREATH, lateralAmplitudeM: 0.8, bankAmplitudeDeg: 35, spinUpTime: 0.9 },
-  brisk: { terminalV: 6.5,  period: 2.2,    lateralAmplitudeM: 1.1, bankAmplitudeDeg: 40, spinUpTime: 0.8 },
-  heavy: { terminalV: 12.0, period: 1.5,    lateralAmplitudeM: 1.4, bankAmplitudeDeg: 45, spinUpTime: 0.7 },
 };
 
 /** Deep-merge a partial config over the defaults, REJECTING unknown keys and non-finite or out-of-range values (they
@@ -159,12 +148,6 @@ export function bestGlide(cfg) {
   return best;
 }
 
-/** Glide ratio (metres forward per metre down) at an airspeed. */
-export function glideRatio(cfg, airspeed) {
-  const v = clamp(airspeed, cfg.polar.minSpeed, cfg.polar.maxSpeed);
-  return v / sinkRate(cfg, v);
-}
-
 /** Airspeed after one frame at a given pitch: nose down trades altitude for speed, nose up trades it back, so a stall
  *  is reachable by holding the nose up and R1 is a reflex that catches what the pilot did. PHYSICS, not input
  *  mapping, so it lives here. A hand-flown climb spends speed on it; a verb-flown one (mcpl/agent-flight.ts
@@ -208,19 +191,6 @@ export function leafAt(cfg, t, v0 = 0) {
 
   const beatPhase = ((t % L.period) + L.period) % L.period / L.period;
   return { bank, yawRate, pitch, vy, drift, beatPhase, envelope: env };
-}
-
-/** Peak-to-peak lateral wander of the leaf's PATH, in metres, over its first `cycles` cycles (the spec's 1.2-1.8 m
- *  side to side): what an overlay shows beside the attitude. */
-export function leafLateralSwing(cfg, cycles = 3, dt = 1 / 120) {
-  let x = 0, lo = 0, hi = 0;
-  const n = Math.round((cfg.leaf.period * cycles) / dt);
-  for (let i = 0; i < n; i++) {
-    x += leafAt(cfg, i * dt, 0).drift * dt;
-    if (x < lo) lo = x;
-    if (x > hi) hi = x;
-  }
-  return hi - lo;
 }
 
 /** Seconds from `t` until the current oscillation next crosses zero bank: "finish the current beat" (down-spec §3),
@@ -565,23 +535,6 @@ export function takeOff(cfg, state, { launchSpeed = null, boost = null, groundY 
   s.stamina = Math.max(0, s.stamina - boost * cfg.stamina.climbPerMetre);
   s.events.push({ t: s.t, kind: 'took off', altitude: s.pos.y });
   return s;
-}
-
-/** The always-deny default. A caller that forgets to inject a consent
- *  provider gets refusal, not permission -- spec §1 land_at(person) is a HARD
- *  GATE and the failure mode of a missing dependency must be the safe one. */
-export const denyAllConsent = {
-  canLandAt: () => false,
-};
-
-/** Build a consent stub for tests: allow/deny, and revocable mid-descent. */
-export function fakeConsent(initial = false) {
-  let allowed = initial;
-  return {
-    canLandAt: () => allowed,
-    grant() { allowed = true; },
-    revoke() { allowed = false; },
-  };
 }
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }

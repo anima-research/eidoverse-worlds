@@ -170,7 +170,7 @@ function scheduleLoad(id, ent, gen, tier = null) {
   t0.phase = 'queued';
   t0.loading = true;
   schedule({
-    key: `entity:${id}`, owner: `entity:${id}`, lane: 'net',
+    key: `entity:${id}`, owner: `entity:${id}`,
     priority: () => bandForDistance(camWorld().distanceTo(
       _v.set(...(state.st.entities[id]?.pos ?? [0, 0, 0])))),
     run: async (signal) => {

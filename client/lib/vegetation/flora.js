@@ -11,8 +11,6 @@ import { densityCount } from './grass-quality.js';
 import { wireDensityDial, shufflePlants } from './flora-dial.js';
 import { pushHostHook } from '../render/auto-hooks.js';
 
-export { retireField } from './flora-field.js';
-
 let floraMod = null;
 /** Import the vegetation engine (client/lib/vegetation/). A lazy dynamic import: it reads globalThis.THREE and
  *  the Deno asset shim, both present by the time flora work starts, and its weight stays off the boot path. */

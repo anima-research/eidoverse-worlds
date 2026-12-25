@@ -2,7 +2,6 @@ import { RANK, BUILTIN_IDS, PERMISSION_NAMES, PERMISSIONS, BUILTIN, CUSTOM_ID, R
 import { BODY_RANGE, bodyRangeWords } from "./phys-const.js";
 import { skyWithColor, withGradientDefaults } from "../gradient.js";
 export const YAW_LIMIT = 2 * Math.PI + 1e-3;
-export const COMBINE = ["average", "min", "multiply", "max"];
 export const COMPONENTS = {
   // glTF's node TRS: local = T · R · S, world = parent's world × local (PROTOCOL §9.3). A negative scale mirrors;
   // physics reads |scale| (KHR_physics_rigid_bodies' rule)

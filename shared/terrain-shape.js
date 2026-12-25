@@ -277,11 +277,8 @@ export function shapeHeight(base, S, size) {
 
 export { waterStance, waterCost };
 export const SWIM_AT = MOVER.swim.at;
-export const SWIM_SPEED = MOVER.swim.speed;
-export const SWIM_RUN = MOVER.swim.run;
-export const WALK_SPEED = MOVER.walk.speed;
-/** @deprecated wading has no depth limit now — kept so callers of the old rule still read one. */
-export const WADE_DEPTH = 1.0;
+/** A world's material layers as authored; an older or other shape means none. */
+export const materialLayerSpecs = (v) => (Array.isArray(v) ? v : []);
 const HEX = /^#[0-9a-fA-F]{6}$/;
 /** @world's water component, or undefined. @param {Record<string, any>} c  @world's components (or a view: {water, terrain}) */
 export const worldWater = (c) => c?.water;
@@ -296,12 +293,6 @@ export function waterParams(a) {
     opacity: clamp(num(w.opacity, 0.82), 0.1, 1),
   };
 }
-
-/** @deprecated swimming means no step is refused; kept so the old callers read "allowed". */
-export function wadeAllowed() { return true; }
-/** The one place a route planner asks whether water blocks a move: with swimming, it never does —
- *  ask waterCost for what the water costs instead. */
-export function waterBlocks() { return false; }
 
 /** The shaped heightAt for terrain-verb args over a base law — or the base
  *  itself when the args shape nothing. What the client and agents call. */

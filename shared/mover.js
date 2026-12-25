@@ -43,7 +43,6 @@ export const MOVER = Object.freeze({
     deep: 1.3,
   }),
 });
-export const MODES = Object.freeze(["walk"]);
 
 /** The authority's name for the body's track numbers: the same numbers as MOVER, under the names authority.js uses. */
 export const TRACK = Object.freeze({

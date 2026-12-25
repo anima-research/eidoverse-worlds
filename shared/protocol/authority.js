@@ -67,7 +67,7 @@ import { isLookAt, isNum, nearMiss, restCheck, unknownKeys, valueCheck } from ".
 export { schemaRefusal } from "./authority/checks.js";
 import { Admitted, REPAIR_COMP, SAY_MAX, admit, countRefused, lacks, lockCheck, needWords, rateCheck, spokenOf } from "./authority/gate.js";
 export { keyKind, seniorOwnerOf } from "./authority/gate.js";
-import { clearRefsTo, danglingRefs, historyDiff, holdsRefs, lastTouch, opsTouching, stampMedia, stampModelHash, stampShapes, stripDry, touched, touchedOf, warnOrNot, warnings, withoutRefs } from "./authority/follow-ups.js";
+import { clearRefsTo, danglingRefs, historyDiff, holdsRefs, lastTouch, opsTouching, stampMedia, stampModelHash, stampShapes, touched, touchedOf, warnOrNot, warnings, withoutRefs } from "./authority/follow-ups.js";
 export { TOUCH_HORIZON } from "./authority/follow-ups.js";
 import { requestEntry, requestOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needEntity, refuseSocket, offRefuse, outsideWorld, resolve, serverWritten } from "./authority/writes.js";
 import { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS } from "./authority/verbs.js";
@@ -241,22 +241,11 @@ function placeholders(w, verb, args) {
 /** Refusals that don't cost the asker rate (authority.js noteRefusal): about who they are, or the rate itself. */
 const UNCOUNTED = new Set(["rate", "identity", "no-world", "custody", "unreadable", "busy", "banned", "muted"]);   // busy: the host's load or the world's moment, never the sender's doing (ruling 1)
 const PRESENCE_VERBS = new Set(["move", "drive", "body", "reach", "consent", "inbox", "wait", "leave", "vacate"]);
-const REFUSAL_RING = 200, RING_VALUE_BYTES = 2048;
-/** The authority's in-memory ring of refused requests WITH their values (what someone typed): diagnosis, never history.
- *  Not persisted (a reopened world starts empty) and never written to the log. Newest last. */
-export function refusalRing(w) { return (w.refusals ?? []).slice(); }
-function ringRefusal(w, actor, verb, args, code) {
-  let v; try { v = jcs(stripDry(args ?? {})); } catch { v = "(not I-JSON)"; }
-  const rec = { ts: Math.floor(w.now()), actor, verb: String(verb).slice(0, 64), code, args: v.length > RING_VALUE_BYTES ? `${v.slice(0, RING_VALUE_BYTES)}… (${v.length} bytes)` : v };
-  const ring = (w.refusals ??= []);
-  ring.push(rec); if (ring.length > REFUSAL_RING) ring.splice(0, ring.length - REFUSAL_RING);
-}
-/** A refused request: answered to the asker, never appended to the log. It goes in the in-memory ring,
- *  and a refused write still costs its asker rate: one act in the window writeRateOf reads (gate.js countRefused), as
+/** A refused request: answered to the asker, never appended to the log.
+ *  A refused write still costs its asker rate: one act in the window writeRateOf reads (gate.js countRefused), as
  *  its log entry did. Reads, dry runs, presence, a body's own grab, a contact punt and the codes in UNCOUNTED never did. */
 function noteRefusal(w, actor, verb, args, code) {
   try {
-    if (w.exists) ringRefusal(w, actor, verb, args, code);
     if (!w.exists || !(Object.hasOwn(VERBS, verb) || /^[a-z][a-z0-9-]{0,31}$/.test(String(verb))) || READ_ONLY.has(verb) || args?.dry === true || !isIdentity(actor) || RESERVED.has(actor)) return;
     if (PRESENCE_VERBS.has(verb) || (verb === "grab" && String(args?.id ?? "").startsWith("body:")) || (verb === "punt" && args?.contact === true) || UNCOUNTED.has(code)) return;
     countRefused(w, actor);

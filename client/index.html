@@ -540,10 +540,6 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
   /* .pf-tab's recipe, kept flex so the strip still shares width evenly and still
      scrolls when it cannot. An underline says "this pane belongs to this tab"
      without needing any horizontal space of its own. */
-  /* `justify-content: center` centres the label+x pair AS A UNIT, so on a closable tab the glyph rides out
-     past the padding box and doesn't render. Centring is right for the fixed tabs; a closable one needs
-     the glyph to occupy real space, so .has-x switches to space-between and pays for it with a wider floor
-     and room on the right. */
   /* GROW to share the strip, but never SHRINK below the label — both halves at
      once. A flex-basis of 0 crushes the tabs until the row cannot overflow and
      the arrows have nothing to scroll; `flex: none` stops the crushing but also
@@ -560,12 +556,6 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
   color: var(--dim); white-space: nowrap; cursor: pointer;
 }
 .chat-tabs button:hover { color: var(--fg); background: rgb(143 232 200 / .13); }   /* the LIVELIER of the pair: hover reaches for you, selection just sits there (R, 2026-09-11: "reverse the current tab colors when hovering vs selected") */
-/* a DM tab carries a visible close — right-click worked and told nobody */
-.chat-tabs button .tabx {
-  flex: none; margin-left: 2px; margin-right: 0; padding: 0 2px; border-radius: 4px;
-  color: var(--dim); opacity: .55; font-size: var(--fs-xs); line-height: 1;
-}
-.chat-tabs button .tabx:hover { opacity: 1; color: var(--fg); background: var(--hov); }
 .chat-tabs button.on {
   /* HIGHLIGHTED, not merely tinted. The rail is on .tabscroll so the tab's own bottom border has a line
      of its own (on one line the parent's border wins and the underline vanishes), and a .tile.on-style
@@ -646,21 +636,6 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
 .ac-row.on .ac-l { color: var(--accent); }
 .ac-row .ac-h { color: var(--dim); font-size: var(--fs-xs); text-align: right; overflow: hidden; }
 
-.chat-tabs button.has-unread { color: var(--fg); font-weight: 600; }
-.chat-tabs button.has-x {
-  /* A DM TAB IS SIZED BY ITS NAME, not by an equal share. `flex: 1 1 0` gave
-     every tab the same width, so @Hesperus (62.8px of text) was squeezed into a
-     ~56px content box and ellipsised to "@He…" — the truncation meant to be a
-     last resort fired at four tabs. Content-sized with a ceiling: it takes the
-     room the name needs, gives way before the fixed tabs do, and only truncates
-     past 168px, where the scroller has already taken over. */
-  flex: 0 1 auto; justify-content: space-between; min-width: 74px; max-width: 168px; padding-right: 5px;
-}
-.chat-tabs button.has-x > span:not(.tabx) {
-  /* A long DM name must TRUNCATE so the glyph keeps its place: `white-space: nowrap` means the label never
-     yields, and an x pushed past the tab's own right edge does not render. */
-  min-width: 0; overflow: hidden; text-overflow: ellipsis;
-}
 .chat-typing {
   display: none; padding: 0 10px 3px; font-size: var(--fs-xs); color: var(--dim);
   font-style: italic; flex: none;
@@ -895,7 +870,6 @@ input[type=range]:disabled { accent-color: color-mix(in srgb, var(--control) 40%
 .pf-bodies .sp-row:has(.sp-list) > .sp-label { margin-top: 6px; }
 .pf-bodies .sp-row > .sp-info { color: var(--dim); font-size: var(--fs-sm); }
 .pf-bodies .sp-row > .sp-range { width: 100%; min-width: 0; }
-.pf-bodies .sp-row > .sp-val { min-width: 34px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 
 /* who's-here list */
 /* .who-row is a <button> (chat.js): _contentClaims exempts only BUTTON/INPUT/
@@ -1382,11 +1356,6 @@ body.arranging #dock .dock-grip { display: grid; }
 #dock button[data-toggles="edit"].on { color: var(--attn); }
 #dock button[data-toggles="edit"].on::before { background: var(--attn); }
 #dock button[hidden] { display: none; }
-/* keybtn: buttons that mirror physical KEYS read as key-caps — a darker well,
-   no outline (the doctrine: visible boxes only for key-mirrors and committal actions) */
-button.keybtn { background: var(--well); border: none; box-shadow: none; border-radius: 7px; }
-button.keybtn:hover { background: color-mix(in srgb, var(--well) 60%, var(--hov)); }
-button.keybtn:active { box-shadow: inset 0 1px 3px rgb(0 0 0 / .6); }
 /* the rail WELDS to its edge — it is part of the window frame, not a floating card */
 #dock[data-edge="left"]   { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: none; }
 #dock[data-edge="left"][data-corner="1"] { border-top-right-radius: 0; border-top: none; }
@@ -2047,10 +2016,6 @@ body.edit-workspace .frame.docked input[type=text], body.edit-workspace .frame.d
 .frame.edit .sp-tree { gap: 0; max-height: none; }
 .frame.edit .sp-row.sp-f-tree > .sp-tree { flex: 1 1 auto; min-width: 0; }   /* the rows span the panel (a short list shrank to its longest name, and the eye sat mid-row) */
 /* the Add Component / New Script bar under Transform: two buttons on one line, its own little area */
-/* provenance dot on a card's title (amber: a draft; hollow: nothing here reads it) */
-.frame.edit .sp-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 7px; vertical-align: middle; }
-.frame.edit .sp-dot-draft { background: #e0a33a; }
-.frame.edit .sp-dot-foreign { border: 1.5px solid var(--e-dim); box-sizing: border-box; }
 /* a card's title-line actions (remove …): on the right, shown while the line is hovered or focused */
 .frame.edit .sp-row.sp-f-group.has-acts { position: relative; }
 .frame.edit .sp-gacts { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: none; gap: 2px; }
@@ -2312,7 +2277,7 @@ body.edit-workspace #dock button:focus-visible { outline: 1px solid var(--edge-h
 /* tool rail: every glyph the same grey; active = press + an accent glyph; key hints faint in the corner */
 body.edit-workspace .edit-tools { background: var(--e-bg0); border-right: 1px solid var(--e-line); }
 .edit-tool { color: var(--e-dim); border-radius: 4px; display: grid; place-items: center; }
-.edit-tool svg, .edit-vbtn svg, .edit-btn svg, #structbar .sb-btn svg { stroke-width: 2.25; display: block; }   /* 1.5 px at 16 px */
+.edit-tool svg, .edit-vbtn svg, .edit-btn svg { stroke-width: 2.25; display: block; }   /* 1.5 px at 16 px */
 .edit-tool:hover { background: var(--e-hover); color: var(--e-text); }
 .edit-tool.on { background: var(--e-press); color: var(--e-accent); box-shadow: none; }
 .edit-tool-key, .edit-tool.on .edit-tool-key { color: var(--e-faint); font: 9px/1 var(--font-code); right: 3px; bottom: 3px; background: none; border: none; box-shadow: none; padding: 0; }

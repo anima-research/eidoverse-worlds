@@ -1054,8 +1054,7 @@ refuses the whole batch with that child's code and its index (`index`), never bu
 
 For any `change`, verb-specific checks MAY add to `admit`, never replace it. Accepted, the
 authority appends the request as a `request` entry (`body {args, salt}`) and its result as one `change` entry
-caused by it. A refused request is answered to its asker and nothing is appended. The reference authority keeps
-it, values included, in an in-memory ring for diagnosis, never persisted. A refused write still costs its asker
+caused by it. A refused request is answered to its asker and nothing is appended. A refused write still costs its asker
 rate, as an entry would; a refusal of what a body does or says about itself (`move`, `body`, `reach`, `consent`,
 `inbox`, `wait`, `leave`), and one about the asker's identity, the rate itself, or `busy` (the host's load or the
 world's moment, never the sender's doing, including an engine cut refused while things are in flight), doesn't. **Every
