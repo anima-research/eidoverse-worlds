@@ -67,8 +67,8 @@ function write(clone, orig, o) {
   const op = o.opacity ?? orig.opacity; clone.opacity = op; clone.transparent = orig.transparent || op < 1;
 }
 
-function applyMaterials(id) {
-  const obj = entities.get(id); if (!obj) return 0;
+function applyMaterials(id, obj = entities.get(id)) {
+  if (!obj) return 0;
   const bag = drawnBagOf(id); let n = 0; const slots = slotsOf(obj);
   for (const mesh of meshes(obj)) {
     const orig = origOf(mesh); const clones = (mesh.userData.__matClones ??= []);
@@ -100,8 +100,12 @@ export function initMaterialOverrides() {
   bus.on('comp', ({ id, type }) => {
     if (mine(type) || ((type === 'mesh' || type === 'model' || type === 'params') && hasMine(id))) applyMaterials(id);
   });
+  // On WebGPU a model is dressed before its shaders are made ahead, or they are made for a look it never wears. (WebGL links a frame's
+  // programs together: sync-gate.js.) One dressed ahead is dressed again when it stands: its component may have gone while it loaded.
+  const dressedAhead = new WeakSet();
+  bus.on('before-compile', ({ id, obj }) => { if (!globalThis.__syncGate && hasMine(id)) { applyMaterials(id, obj); dressedAhead.add(obj); } });
   bus.on('entity', ({ id, kind }) => {
-    if (kind === 'spawn' && hasMine(id)) requestAnimationFrame(() => applyMaterials(id));
+    if (kind === 'spawn' && (hasMine(id) || dressedAhead.has(entities.get(id)))) requestAnimationFrame(() => applyMaterials(id));
   });
   globalThis.__syncGate?.responders.push((rec) => {
     const code = rec.material?.__code; if (typeof code !== 'string') return false;
