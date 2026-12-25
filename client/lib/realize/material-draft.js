@@ -96,9 +96,13 @@ function applyMaterials(id) {
 
 export function initMaterialOverrides() {
   const mine = (k) => k === MAT || String(k).startsWith(`${MAT}:`) || isShaderKey(k);
-  bus.on('comp', ({ id, type }) => { if (mine(type)) applyMaterials(id); });
-  bus.on('entity', ({ id, kind }) => { if (kind === 'spawn' || kind === 'place') { const bag = drawnBagOf(id); if (bag && Object.keys(bag).some(mine)) requestAnimationFrame(() => applyMaterials(id)); } });
-  bus.on('comp', ({ id }) => { const obj = entities.get(id); if (obj && meshes(obj).some((m) => m.userData.__matClones?.some(Boolean))) applyMaterials(id); });
+  const hasMine = (id) => { const bag = drawnBagOf(id); return !!bag && Object.keys(bag).some(mine); };
+  bus.on('comp', ({ id, type }) => {
+    if (mine(type) || ((type === 'mesh' || type === 'model' || type === 'params') && hasMine(id))) applyMaterials(id);
+  });
+  bus.on('entity', ({ id, kind }) => {
+    if (kind === 'spawn' && hasMine(id)) requestAnimationFrame(() => applyMaterials(id));
+  });
   globalThis.__syncGate?.responders.push((rec) => {
     const code = rec.material?.__code; if (typeof code !== 'string') return false;
     refuseShaderCode(code);

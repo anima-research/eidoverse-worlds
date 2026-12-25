@@ -87,6 +87,11 @@ const DEFS = [
   { name: 'Collider', category: 'Physics', needs: ['Model'], summary: 'how bodies bump into it',
     params: paramsOf('Collider', { shape: { default: 'mesh' } }),
     fallback: { text: '(none)' }, note: 'wire: comp.collider {shape} (written by comp), or the spawn verb\'s legacy `collide`; comp.collider wins when both are present. Absent = the browser decides by size' },
+  { name: 'Physics', category: 'Physics', needs: ['Model'], summary: 'falls, rolls, tumbles and gets pushed by the physics engine',
+    params: { kind: { t: 'choice', options: [...COMPONENTS.physics.enums.kind], default: 'dynamic', required: true },
+      who: { t: 'choice', options: ['basic', 'builder', 'owner'], default: 'basic' },
+      mass: { t: 'num', default: null } },
+    fallback: { text: 'physics (<kind>)' }, note: 'wire: comp.physics {kind, who?, mass?}' },
   { name: 'Light', category: 'Rendering', summary: 'a point light',
     params: paramsOf('Light'),
     fallback: { visual: 'a glowing gizmo when the slot pool is spent', text: '(light)' },
@@ -296,6 +301,7 @@ export function componentsOf(ent) {
       continue;
     }
     if ((key === 'light' || key === 'collider') && isBag(data)) { out.push(compInstance(key === 'light' ? 'Light' : 'Collider', key, data)); continue; }
+    if (key === 'physics' && isBag(data)) { out.push({ type: 'Physics', key, params: { ...data } }); continue; }
     if (key === 'mesh' && isBag(data)) { out.push({ type: 'Mesh', key, params: { ...data } }); continue; }
     if (key === 'zone' && isBag(data)) { out.push({ type: 'Zone', key, params: { ...data } }); continue; }
     if (key === 'gi-volume' && isBag(data)) { out.push({ type: 'GiVolume', key, params: { ...data } }); continue; }
@@ -343,6 +349,7 @@ export function entityOf({ components, stamps = {} }) {
       }
       case 'Model': ent.model = p.lib; break;
       case 'Collider': if (inst.key != null) comp[inst.key] = compBag(inst); else ent.collide = p.shape; break;
+      case 'Physics': comp[inst.key ?? 'physics'] = { ...p }; break;
       case 'Parent': ent.parent = { ...p }; break;
       case 'Pivot': comp[inst.key ?? 'pivot'] = { pos: p.pos }; break;
       case 'Lock': case 'Hidden': comp[inst.key] = inst.wire?.value ?? true; break;

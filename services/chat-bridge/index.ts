@@ -187,6 +187,10 @@ function connectWorld() {
   ws.onmessage = (ev) => {
     let msg: any;
     try { msg = JSON.parse(String(ev.data)); } catch { return; }
+    if (msg.type === "ping") {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "pong" }));
+      return;
+    }
     if (msg.type === "error") { log(`world says: ${msg.error}`); return; }
     if (msg.type === "refused") { refusedWith = refusalWords(msg); return; }
     if (msg.type === "reply") {

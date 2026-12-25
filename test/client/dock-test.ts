@@ -744,6 +744,60 @@ console.log("DOCK — #481 Escape closers: closing one is never also a cancel");
   sel.nextElementSibling?.remove(); sel.remove();
 }
 
+// ============================================================ status-chips.js: 3-chip 1280px no-overlap & compact icon fallback
+console.log("DOCK — status-chips: 3 chips at 1280px shrink to icons instead of overlapping the action bar");
+{
+  const { statusChip, clearStatusChip, placeStatusChips } = await import("../../client/lib/ui/status-chips.js");
+  clearStatusChip("esc");
+  const prevW = window.innerWidth;
+  Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true });
+  const rectOf = (l: number, t: number, w: number, h: number) => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h, x: l, y: t, toJSON() {} });
+  const hud = document.getElementById("menu-button")!;
+  const ear = document.createElement("button"); ear.id = "earbtn"; document.body.append(ear);
+  const existingAct = document.querySelector('.frame[data-frame="actions"]') as HTMLElement | null;
+  const act = existingAct ?? (() => { const d = document.createElement("div"); d.className = "frame"; d.dataset.frame = "actions"; document.body.append(d); return d; })();
+  const prevActDisplay = act.style.display, prevActHidden = act.hidden, prevActRect = act.getBoundingClientRect;
+  act.style.display = "block"; act.hidden = false;
+  hud.getBoundingClientRect = () => rectOf(8, 6, 28, 28) as any;
+  ear.getBoundingClientRect = () => rectOf(74, 8, 28, 24) as any;
+  act.getBoundingClientRect = () => rectOf(464, 10, 352, 32) as any;
+  statusChip({ id: "wgl", label: "WebGL 2" });
+  statusChip({ id: "gpu", level: "err", label: "graphics reset ×2" });
+  const strip = document.getElementById("hudstatus")!;
+  // simulate real chip widths: 2 chips = 228 px (fits in 464 - 8 - 110 = 346 px), 3 chips = 370 px (exceeds 346 px), compact = 84 px
+  Object.defineProperty(strip, "scrollWidth", {
+    configurable: true,
+    get() {
+      const n = strip.children.length;
+      if (strip.classList.contains("compact")) return n * 24 + Math.max(0, n - 1) * 6;
+      return n === 1 ? 86 : n === 2 ? 228 : 370;
+    },
+  });
+  Object.defineProperty(strip, "offsetWidth", { configurable: true, get() { return strip.scrollWidth; } });
+  placeStatusChips();
+  const twoCompact = strip.classList.contains("compact");
+  const twoMax = parseInt(strip.style.maxWidth || "0", 10);
+  statusChip({ id: "simp", label: "shaders simplified" });
+  placeStatusChips();
+  const threeCompact = strip.classList.contains("compact");
+  const threeLeft = parseInt(strip.style.left || "0", 10);
+  const threeRight = threeLeft + strip.offsetWidth;
+  const titlesSet = [...strip.children].every((c) => Boolean((c as HTMLElement).title));
+  clearStatusChip("simp");
+  placeStatusChips();
+  const backFull = !strip.classList.contains("compact");
+  check("2 chips at 1280px stay full-label and clamp maxWidth clear of the action bar (left=464)",
+    !twoCompact && twoMax > 0 && 110 + twoMax <= 464, JSON.stringify({ twoCompact, twoMax }));
+  check("3 chips exceeding the gap at 1280px shrink to compact icon mode, stay clear of the action bar, and set hover titles",
+    threeCompact && threeRight <= 464 - 8 && titlesSet, JSON.stringify({ threeCompact, threeLeft, threeRight, titlesSet }));
+  check("removing the 3rd chip restores full labels", backFull, JSON.stringify({ backFull }));
+  clearStatusChip("wgl"); clearStatusChip("gpu");
+  ear.remove();
+  if (existingAct) { act.style.display = prevActDisplay; act.hidden = prevActHidden; act.getBoundingClientRect = prevActRect; }
+  else act.remove();
+  Object.defineProperty(window, "innerWidth", { value: prevW, configurable: true });
+}
+
 // ============================================================ the wrench's auto-pin across a RELOAD (from dock-boot-test)
 // the session above cannot see a boot: the edit gate's first rights report is where you START, not a grant/revoke edge
 {

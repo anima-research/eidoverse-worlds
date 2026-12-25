@@ -841,6 +841,7 @@ function componentSections(ent, groups, live = {}, id = '?') {
         else sec.info = [['shape', `${String(ent.collide)} (overridden by the collider component)`]];
         sec.removable = inst.key != null;
         break;
+      case 'Physics': sec.title = 'Physics'; sec.fields = refs('physics'); sec.removable = true; break;
       case 'Parent': { const on = live.world?.[ent.parent?.to]; const sk = on?.c?.socket ?? on?.socket;
         sec.info = sk && typeof sk === 'object' ? [['socket', `${String(sk.name)} on ${String(on.parent?.to ?? on.c?.parent?.to ?? '?')}`]] : []; }
         sec.fields = refs('parent', (f) => f.k !== 'children'); break;
@@ -1073,6 +1074,11 @@ function addOwnOps(ent, id, name, value, live = {}) {
     const shape = value === 'box' || value === 'sphere' ? value : value == null || value === '' || value === 'mesh' || value === 'exact' ? 'mesh' : null;
     if (!shape) return { ops: [], errors: ['a collider shape is "mesh", "box" or "sphere"'] };
     return { ops: [OP.set(id, 'collider', { shape })], errors: [] };
+  }
+  if (name === 'Physics') {
+    if (c.physics != null) return { ops: [], errors: [`${id} already has physics`] };
+    const kind = SPEC.physics.enums.kind.includes(value) ? value : 'dynamic';
+    return { ops: [OP.set(id, 'physics', { kind })], errors: [] };
   }
   if (name === 'Grabbable') {
     if (c.grabbable != null) return { ops: [], errors: [`${id} already has grabbable`] };

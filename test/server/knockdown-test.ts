@@ -65,6 +65,7 @@ function human(name: string): Promise<Human> {
       const m = JSON.parse(String(e.data));
       if (m.type === "error") errors.push(String(m.error));
       if (m.type === "frame") for (const [id, p] of Object.entries(m.poses ?? {}) as [string, any][]) if (Array.isArray(p?.p)) seen.set(id, p.p);
+      if (m.type === "snapshot") for (const o of m.present ?? []) { const q = o?.pose?.p; if (Array.isArray(q)) seen.set(o.id, q); }
       if (m.type === "snapshot") res({
         ws, send, errors,
         close: () => ws.close(),

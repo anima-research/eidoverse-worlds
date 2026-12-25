@@ -1,10 +1,20 @@
-import { RTCPeerConnection, MediaStreamTrack, MediaStream, RTCRtpCodecParameters } from "werift";
+import { RTCPeerConnection, MediaStreamTrack, MediaStream, RTCRtpCodecParameters, useAudioLevelIndication, RTP_EXTENSION_URI } from "werift";
 import type { RtpPacket } from "werift";
+import { SFU_MAX_AUDIBLE } from "./config.ts";
 import { transportErrorsSwallowed } from "./sfu-guard.ts";
 
 const AUDIO_CODEC = new RTCRtpCodecParameters({
   mimeType: "audio/opus", clockRate: 48000, channels: 2, payloadType: 111,
 });
+const AUDIO_LEVEL_URI = RTP_EXTENSION_URI.audioLevelIndication;
+
+/** Per-listener ranking for a speaker (higher gain, then larger effectiveRadius, then smaller distSq). */
+export interface VoiceRank {
+  audible?: boolean;
+  gain: number;
+  effectiveRadius: number;
+  distSq: number | null;
+}
 
 export interface SfuLeg {
   /** (id, surface, gen): a leg belongs to ONE generation; a takeover retires it rather than mutating it. */
@@ -35,35 +45,54 @@ export class Sfu {
    *  route inflates the SDP and double-delivers; three routes need ONE exchange. */
   private dirty = new Set<string>();
 
-  constructor(private opts: { onNegotiationNeeded?: (legId: string) => void } = {}) {}
+  constructor(private opts: {
+    onNegotiationNeeded?: (legId: string) => void;
+    onCapChange?: (legId: string, extra: number, cap: number) => void;
+  } = {}) {}
 
   private pos = new Map<string, { x: number; y: number; z: number; at: number }>();
   /** Packets suppressed because nobody could have heard them. Diagnostic only. */
   gated = 0;
   /** Packets suppressed by the per-listener speaker cap. Diagnostic only. */
   capped = 0;
-  private slots = new Map<string, Set<string>>();
+  private slots = new Map<string, Map<string, number>>();
+  private cappedSpeakers = new Map<string, Map<string, number>>();
+  private rejectedUntil = new Map<string, Map<string, number>>();
+  private lastExtra = new Map<string, number>();
+  private capTimer: ReturnType<typeof setInterval> | null = null;
   private speechGate: ((listenerId: string, speakerId: string) => boolean) | null = null;
+  private voiceRank: ((listenerId: string, speakerId: string, updateHysteresis?: boolean) => VoiceRank | null) | null = null;
 
   /** Attach the world's authoritative speech gate (#67). When set, replaces the standalone client-reported position gate. */
-  setSpeechGate(gate: ((listenerId: string, speakerId: string) => boolean) | null) {
+  setSpeechGate(
+    gate: ((listenerId: string, speakerId: string) => boolean) | null,
+    rankOf: ((listenerId: string, speakerId: string, updateHysteresis?: boolean) => VoiceRank | null) | null = null,
+  ) {
     this.speechGate = gate;
+    this.voiceRank = rankOf;
   }
 
   private static readonly ENTER_M = 20;
   private static readonly HYSTERESIS = 1.10;
   private static readonly POS_STALE_MS = 5000;
+  private static readonly CAP_TTL_MS = 1500;
+  private static readonly REJECT_COOLDOWN_MS = 200;
+  /** RFC 6464 audio level is -dBov (0 = loudest, 127 = digital silence); <= 55 (-55 dBov) counts as active speech. */
+  private static readonly SILENCE_DBOV = 55;
+  private static readonly GAIN_EPS = 1e-4;
 
   /** Cap on simultaneous speakers per listener (Basis's BasisAudioCapJob): forty people in one plaza all pass the
    *  distance gate, so without it the worst case is N². Not hard: a speaker with no position can't be ranked and is
-   *  admitted past it (withinCap). 0 disables it (the default: dropping a speaker is policy). */
-  maxAudiblePerListener = 0;
+   *  admitted past it (withinCap). Defaults to SFU_MAX_AUDIBLE (10); 0 disables it. */
+  maxAudiblePerListener = SFU_MAX_AUDIBLE;
   private static readonly STICKINESS = 0.8;
   private inRange = new Map<string, Map<string, boolean>>();
 
   /** Tell the SFU where a participant is. OPTIONAL: a world that never calls this never gates. */
   setPosition(legId: string, x: number, y: number, z: number, now = Date.now()) {
     this.pos.set(legId, { x, y, z, at: now });
+    this.rejectedUntil.delete(legId);
+    for (const row of this.rejectedUntil.values()) row.delete(legId);
   }
 
   private inEarshot(listenerId: string, speakerId: string, now = Date.now()): boolean {
@@ -85,28 +114,132 @@ export class Sfu {
     return nowIn;
   }
 
-  private withinCap(listenerId: string, speakerId: string): boolean {
+  /** Number of active audible speakers currently trimmed by the per-listener cap ("+N nearby"). */
+  extraNearby(listenerId: string, now = Date.now()): number {
+    if (this.maxAudiblePerListener <= 0) return 0;
+    const row = this.cappedSpeakers.get(listenerId);
+    if (!row || !row.size) return 0;
+    for (const [id, at] of row) if (now - at > Sfu.CAP_TTL_MS) row.delete(id);
+    return row.size;
+  }
+
+  private notifyCap(listenerId: string, now = Date.now()) {
+    const extra = this.extraNearby(listenerId, now);
+    const prev = this.lastExtra.get(listenerId) ?? 0;
+    if (extra === prev) return;
+    if (extra > 0) this.lastExtra.set(listenerId, extra);
+    else this.lastExtra.delete(listenerId);
+    if (this.lastExtra.size > 0 && !this.capTimer) {
+      this.capTimer = setInterval(() => {
+        const t = Date.now();
+        for (const id of [...this.lastExtra.keys()]) this.notifyCap(id, t);
+      }, 1000);
+      this.capTimer.unref?.();
+    } else if (this.lastExtra.size === 0 && this.capTimer) {
+      clearInterval(this.capTimer);
+      this.capTimer = null;
+    }
+    try { this.opts.onCapChange?.(listenerId, extra, this.maxAudiblePerListener); } catch {}
+  }
+
+  private markCapped(listenerId: string, speakerId: string, at: number, now: number) {
+    let row = this.cappedSpeakers.get(listenerId);
+    if (!row) { row = new Map(); this.cappedSpeakers.set(listenerId, row); }
+    row.set(speakerId, at);
+    this.notifyCap(listenerId, now);
+  }
+
+  private clearCapped(listenerId: string, speakerId: string, now = Date.now()) {
+    const row = this.cappedSpeakers.get(listenerId);
+    if (row?.delete(speakerId)) this.notifyCap(listenerId, now);
+  }
+
+  /** True when the RTP packet carries speech; absent RFC 6464 header fails open (counts as speech). */
+  private static isSpeechPacket(extensions?: Record<string, unknown>): boolean {
+    const ext = extensions?.[AUDIO_LEVEL_URI] as { level?: unknown } | undefined;
+    if (!ext || typeof ext.level !== "number") return true;
+    return ext.level <= Sfu.SILENCE_DBOV;
+  }
+
+  private static isWorseRank(candidate: VoiceRank, currentWorst: VoiceRank): boolean {
+    if (Math.abs(candidate.gain - currentWorst.gain) >= Sfu.GAIN_EPS) {
+      return candidate.gain < currentWorst.gain;
+    }
+    if (candidate.effectiveRadius !== currentWorst.effectiveRadius) {
+      return candidate.effectiveRadius < currentWorst.effectiveRadius;
+    }
+    return (candidate.distSq ?? Infinity) > (currentWorst.distSq ?? Infinity);
+  }
+
+  private static beatsIncumbent(challenger: VoiceRank, incumbent: VoiceRank): boolean {
+    const dg = challenger.gain - incumbent.gain;
+    if (Math.abs(dg) >= Sfu.GAIN_EPS) {
+      return challenger.gain * Sfu.STICKINESS > incumbent.gain
+        || (challenger.gain >= 1 - Sfu.GAIN_EPS && incumbent.gain < 1 - Sfu.GAIN_EPS && dg > 0.05);
+    }
+    if (challenger.effectiveRadius !== incumbent.effectiveRadius) {
+      return challenger.effectiveRadius > incumbent.effectiveRadius;
+    }
+    if (challenger.distSq === null || incumbent.distSq === null) return false;
+    return challenger.distSq < incumbent.distSq * Sfu.STICKINESS;
+  }
+
+  private rankFor(listenerId: string, speakerId: string, now: number): VoiceRank | null {
+    if (this.voiceRank) return this.voiceRank(listenerId, speakerId, false);
+    const d = this.d2(listenerId, speakerId, now);
+    if (d === null) return null;
+    return { gain: 1, effectiveRadius: Sfu.ENTER_M, distSq: d };
+  }
+
+  private withinCap(listenerId: string, speakerId: string, now = Date.now(), preRank?: VoiceRank | null): boolean {
     const cap = this.maxAudiblePerListener;
     if (cap <= 0) return true;
     let held = this.slots.get(listenerId);
-    if (!held) { held = new Set(); this.slots.set(listenerId, held); }
-    if (held.has(speakerId)) return true;
-    if (held.size < cap) { held.add(speakerId); return true; }
-
-    const me = this.d2(listenerId, speakerId);
-    if (me === null) return true;
-    let worstId: string | null = null, worstD2 = -1;
-    for (const h of held) {
-      const d = this.d2(listenerId, h);
-      if (d === null) continue;
-      const effective = d * Sfu.STICKINESS;
-      if (effective > worstD2) { worstD2 = effective; worstId = h; }
-    }
-    if (worstId !== null && me < worstD2) {
-      held.delete(worstId); held.add(speakerId);
-      this.inRange.get(listenerId)?.delete(worstId);
+    if (!held) { held = new Map(); this.slots.set(listenerId, held); }
+    if (held.has(speakerId)) {
+      held.set(speakerId, now);
+      this.rejectedUntil.get(listenerId)?.delete(speakerId);
+      this.clearCapped(listenerId, speakerId, now);
       return true;
     }
+    if (held.size >= cap) {
+      for (const [h, at] of held) if (now - at > Sfu.CAP_TTL_MS) held.delete(h);
+    }
+    if (held.size < cap) {
+      held.set(speakerId, now);
+      this.rejectedUntil.get(listenerId)?.delete(speakerId);
+      this.clearCapped(listenerId, speakerId, now);
+      return true;
+    }
+
+    const until = this.rejectedUntil.get(listenerId)?.get(speakerId);
+    if (until !== undefined && now < until) {
+      this.markCapped(listenerId, speakerId, now, now);
+      return false;
+    }
+
+    const me = preRank !== undefined ? preRank : this.rankFor(listenerId, speakerId, now);
+    if (me === null) return true;
+    let worstId: string | null = null;
+    let worstRank: VoiceRank | null = null;
+    for (const h of held.keys()) {
+      const r = this.rankFor(listenerId, h, now);
+      if (r === null) continue;
+      if (worstRank === null || Sfu.isWorseRank(r, worstRank)) { worstRank = r; worstId = h; }
+    }
+    if (worstId !== null && worstRank !== null && Sfu.beatsIncumbent(me, worstRank)) {
+      const worstAt = held.get(worstId) ?? now;
+      held.delete(worstId); held.set(speakerId, now);
+      this.inRange.get(listenerId)?.delete(worstId);
+      this.rejectedUntil.get(listenerId)?.delete(speakerId);
+      this.markCapped(listenerId, worstId, worstAt, now);
+      this.clearCapped(listenerId, speakerId, now);
+      return true;
+    }
+    let cd = this.rejectedUntil.get(listenerId);
+    if (!cd) { cd = new Map(); this.rejectedUntil.set(listenerId, cd); }
+    cd.set(speakerId, now + Sfu.REJECT_COOLDOWN_MS);
+    this.markCapped(listenerId, speakerId, now, now);
     return false;
   }
 
@@ -129,6 +262,7 @@ export class Sfu {
     this.closeLeg(id);
     const pc = new RTCPeerConnection({
       codecs: { audio: [AUDIO_CODEC] },
+      headerExtensions: { audio: [useAudioLevelIndication()] },
       bundlePolicy: "max-bundle",
       iceUseIpv6: false,
     });
@@ -140,21 +274,40 @@ export class Sfu {
       // subscribe once: ontrack fires per transceiver and after each renegotiation; re-subscribing forwards every packet N times
       if (leg.ingress) return;
       leg.ingress = e.track;
-      e.track.onReceiveRtp.subscribe((rtp) => this.fanout(leg, rtp));
+      e.track.onReceiveRtp.subscribe((rtp, extensions) => this.fanout(leg, rtp, extensions));
     };
     this.legs.set(id, leg);
     return leg;
   }
 
-  private fanout(from: SfuLeg, rtp: RtpPacket) {
+  private fanout(from: SfuLeg, rtp: RtpPacket, extensions?: Record<string, unknown>, now = Date.now()) {
     // the closed check comes first: werift's subscription outlives the leg, so packets still arrive after closeLeg
     if (from.closed || this.muted.has(from.id)) return;
     from.rxPackets++;
+    const speaking = Sfu.isSpeechPacket(extensions);
+    const cap = this.maxAudiblePerListener;
     for (const [listenerId, listener] of this.legs) {
       if (listenerId === from.id || listener.closed) continue;
       if (!this.allows(listenerId, from.id)) continue;
-      if (!this.inEarshot(listenerId, from.id)) { this.gated++; continue; }
-      if (!this.withinCap(listenerId, from.id)) { this.capped++; continue; }
+      const rank = this.voiceRank ? this.voiceRank(listenerId, from.id, true) : undefined;
+      const audible = rank !== undefined ? (rank !== null && rank.audible !== false) : this.inEarshot(listenerId, from.id, now);
+      if (!audible) { this.gated++; this.clearCapped(listenerId, from.id, now); continue; }
+      if (cap > 0) {
+        if (!speaking) {
+          const held = this.slots.get(listenerId);
+          if (held) {
+            for (const [h, at] of held) if (now - at > Sfu.CAP_TTL_MS) held.delete(h);
+          }
+          const at = held?.get(from.id);
+          if (at === undefined && (held?.size ?? 0) >= cap) {
+            this.clearCapped(listenerId, from.id, now);
+            continue;
+          }
+        } else if (!this.withinCap(listenerId, from.id, now, rank)) {
+          this.capped++;
+          continue;
+        }
+      }
       const route = listener.outbound.get(from.id);
       if (!route) continue;
       route.track.writeRtp(rtp);
@@ -241,6 +394,11 @@ export class Sfu {
     if (!row) { row = new Map(); this.consent.set(listenerId, row); }
     row.set(speakerId, allowed);
     if (allowed) this.ensureRoute(listenerId, speakerId);
+    else {
+      this.slots.get(listenerId)?.delete(speakerId);
+      this.rejectedUntil.get(listenerId)?.delete(speakerId);
+      this.clearCapped(listenerId, speakerId);
+    }
   }
 
   setMuted(speakerId: string, muted: boolean) {
@@ -248,7 +406,13 @@ export class Sfu {
   }
 
   setDeafened(listenerId: string, deaf: boolean) {
-    if (deaf) this.deafened.add(listenerId); else this.deafened.delete(listenerId);
+    if (deaf) {
+      this.deafened.add(listenerId);
+      this.slots.delete(listenerId);
+      this.rejectedUntil.delete(listenerId);
+      this.cappedSpeakers.delete(listenerId);
+      this.notifyCap(listenerId);
+    } else this.deafened.delete(listenerId);
   }
 
   /** Revocation. Local and immediate — no webhook, no credential TTL, no
@@ -264,6 +428,17 @@ export class Sfu {
     this.pos.delete(id);
     this.slots.delete(id);
     for (const held of this.slots.values()) held.delete(id);
+    this.rejectedUntil.delete(id);
+    for (const row of this.rejectedUntil.values()) row.delete(id);
+    this.cappedSpeakers.delete(id);
+    this.lastExtra.delete(id);
+    for (const [lis, row] of this.cappedSpeakers) {
+      if (row.delete(id)) this.notifyCap(lis);
+    }
+    if (this.lastExtra.size === 0 && this.capTimer) {
+      clearInterval(this.capTimer);
+      this.capTimer = null;
+    }
     this.inRange.delete(id);
     for (const row of this.inRange.values()) row.delete(id);
     this.consent.delete(id);
@@ -283,11 +458,16 @@ export class Sfu {
       })),
       forwarded: this.forwarded,
       suppressed: { gated: this.gated, capped: this.capped },
+      maxAudiblePerListener: this.maxAudiblePerListener,
       muted: [...this.muted],
       deafened: [...this.deafened],
       transportErrorsSwallowed: transportErrorsSwallowed(),
     };
   }
 
-  closeAll() { for (const id of [...this.legs.keys()]) this.closeLeg(id); }
+  closeAll() {
+    for (const id of [...this.legs.keys()]) this.closeLeg(id);
+    if (this.capTimer) { clearInterval(this.capTimer); this.capTimer = null; }
+    this.lastExtra.clear();
+  }
 }

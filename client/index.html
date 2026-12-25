@@ -1575,6 +1575,8 @@ html:not(.lite) body.photo > :not(canvas):not(video):not(audio):not(script):not(
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 .stchip .st-label { display: block; min-width: 0; line-height: 1; overflow: hidden; text-overflow: ellipsis; }
+#hudstatus.compact .stchip { padding: 0 5px; gap: 0; }
+#hudstatus.compact .stchip .st-label { display: none; }
 .stchip[data-level="err"] { --c: var(--err); color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, transparent); }
 .stchip svg { opacity: .65; flex: none; display: block; }
 .stchip:hover, .stchip[aria-expanded="true"] { color: var(--c); border-color: color-mix(in srgb, var(--c) 65%, transparent); background: color-mix(in srgb, var(--c) 10%, var(--chip)); }

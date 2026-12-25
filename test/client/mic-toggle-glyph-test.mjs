@@ -144,5 +144,22 @@ t('muted: a replacement synth track is off before any sender gets it', rebuilt.e
 ms.toggleMute(false);
 t('...and on again at unmute', rebuilt.enabled === true);
 delete window.__sfuMicOn;
+
+// ── 4. "+N nearby" voice cap badge on HUD headphones ─────────────────────────
+{
+  const { bus } = await import(lib('base.js'));
+  vc.setReceiveVoice(true); vc.setHush(false);
+  const badge = document.querySelector('#voice-cap-badge');
+  t('voice cap badge starts hidden when extra=0', !!badge && badge.style.display === 'none');
+  bus.emit('sfu-cap', { extra: 12, cap: 10 });
+  t('voice cap badge shows "+12 nearby" when capped',
+    badge.style.display !== 'none' && badge.textContent === '+12 nearby' && (document.querySelector('#earbtn')?.title || '').includes('+12 nearby'));
+  vc.setHush(true);
+  t('voice cap badge hides when hushed', badge.style.display === 'none');
+  vc.setHush(false);
+  bus.emit('sfu-cap', { extra: 0, cap: 10 });
+  t('voice cap badge hides when extra returns to 0', badge.style.display === 'none' && badge.textContent === '');
+}
+
 console.log(`${ok} ok, ${bad} failed`);
 process.exit(bad ? 1 : 0);

@@ -114,10 +114,27 @@ try {
   await lost('…overlapping none of the rail, the glyphs or the action bar', cl0.length === 0, JSON.stringify(cl0), async () => cl0.join() === 'no strip' && await gone());
 
   // a third chip: the general "shaders simplified" chip fed by governor/sky/budget cuts (lod-client-test holds when)
+  const actBefore = await box(pg, '.frame[data-frame="actions"]');
   await pg.evaluate(async () => { const { reportSimplified } = await import('/lib/ui/graphics-notice.js'); reportSimplified('gov:lod', { what: 'distant objects', why: 'frame budget' }); });
   await until('the shaders-simplified chip is up', () => chip(pg, 'simplified'), { ms: 3000 });
   await frames(pg);
-  check('three chips (shaders simplified the third): every chip still clear of the rail, glyphs and action bar', (await clash(pg)).length === 0, JSON.stringify(await clash(pg)));
+  const actAfter = await box(pg, '.frame[data-frame="actions"]');
+  check('three chips (shaders simplified the third): every chip still clear of the rail, glyphs and action bar, and the action bar did not move',
+    (await clash(pg)).length === 0 && (!actBefore || !actAfter || Math.abs(actBefore.l - actAfter.l) <= 1), JSON.stringify({ clash: await clash(pg), actBefore, actAfter }));
+  // crowd the strip past the action-bar gap on every font: chips shrink to compact icons without moving the action bar
+  await pg.evaluate(async () => { const { statusChip } = await import('/lib/ui/status-chips.js'); statusChip({ id: 'crowd-test', label: 'Can’t connect, still trying…' }); });
+  await frames(pg);
+  const crowded = await pg.evaluate(() => {
+    const s = document.getElementById('hudstatus');
+    const lbl = document.querySelector('#stchip-crowd-test .st-label');
+    return { compact: !!s?.classList.contains('compact'), labelHidden: lbl ? getComputedStyle(lbl).display === 'none' : false };
+  });
+  const actCrowded = await box(pg, '.frame[data-frame="actions"]');
+  check('crowded strip at 1280px shrinks to compact icons clear of the action bar without moving the bar',
+    crowded.compact && crowded.labelHidden && (await clash(pg)).length === 0 && (!actBefore || !actCrowded || Math.abs(actBefore.l - actCrowded.l) <= 1),
+    JSON.stringify({ crowded, clash: await clash(pg), actBefore, actCrowded }));
+  await pg.evaluate(async () => { const { clearStatusChip } = await import('/lib/ui/status-chips.js'); clearStatusChip('crowd-test'); });
+  await frames(pg);
   await pg.mouse.move(640, 500);
   await shot(pg, '10-status-chips-1280x720.png');
 
