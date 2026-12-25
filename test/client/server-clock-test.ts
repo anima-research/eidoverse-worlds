@@ -501,6 +501,9 @@ console.log("\n— the browser takes the clock as its server clock —\n");
     check("one quick sample after a slow spell lowers it only a little (a jitter buffer drains slowly)", ID.interpDelay(est) < high && ID.interpDelay(est) > high - 20, `${high} -> ${ID.interpDelay(est)}`);
     for (let i = 0; i < 50; i++) est = ID.noteLateness(est, 5000);
     check("…and never past the cap", ID.interpDelay(est) === ID.INTERP_MAX_MS);
+    // Mutation (must go red): take the wait from the last gap alone.
+    const waits = (gaps: number[]) => { let t = 0; const ts = [0]; return gaps.map((g) => { t += g; const w = ID.sendWait(ts, t); ts.push(t); return w; }); };
+    check("a body sent every 100 ms waits 34 ms more; one that stood still for a moment doesn't", waits([100, 100, 200, 100]).every((w: number) => w === 34) && waits([66, 66, 150, 66, 240, 66]).every((w: number) => w === 0), `${waits([100, 100, 200, 100])} / ${waits([66, 66, 150, 66, 240, 66])}`);
     check("a non-finite lateness changes nothing", ID.noteLateness(42, NaN) === 42 && ID.noteLateness(null, Infinity) === null);
     // end to end: a body whose samples arrive 300 ms late is drawn between them, not frozen at the newest
     const slow = await remotesMod.ensureRemote("slow", null);

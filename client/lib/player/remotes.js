@@ -16,7 +16,7 @@ import { distanceGuard, intrudesDistanceGuard } from './distance-guard.js';
 export const remotes = new Map();
 
 const loadBody = (id, path) => CONFIG.params.has('capsule') ? Promise.reject(new Error('?capsule=1: body loads refused')) : makeAvatar(id, path);
-import { noteLateness, interpDelay, SEND_MS } from './interp-delay.js';
+import { noteLateness, interpDelay, sendWait } from './interp-delay.js';
 const BUF_MAX = 12;
 
 export { noteServerTime, serverNow } from '../server-clock.js';
@@ -151,9 +151,7 @@ export function pushPose(id, pose, t) {
     }
     r.buf.push(anchor);
   }
-  // a body that sends less often than SEND_MS (the agent server's: every 100 ms) needs that much more, or it stops between samples
-  const gap = last ? stamp - last.t : 0, wait = gap > SEND_MS && gap <= IDLE_ANCHOR_GAP_MS ? gap - SEND_MS : 0;
-  r.late = noteLateness(r.late ?? null, serverNow() - stamp + wait);
+  r.late = noteLateness(r.late ?? null, serverNow() - stamp + sendWait(r.buf.map((s) => s.t), stamp));
   r.buf.push({ ...pose, t: stamp });
   setBodySeat(id, pose.seat ?? null);
   while (r.buf.length > BUF_MAX) r.buf.shift();

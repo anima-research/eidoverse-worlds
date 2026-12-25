@@ -78,9 +78,10 @@ export function makeClearingMask(area) {
       const wx = obj.position.x + bx * c + bz * n;
       const wz = obj.position.z - bx * n + bz * c;
       ctx.save();
-      ctx.translate(((wx - X) / W) * MASK, ((wz - Z) / D) * MASK);
+      ctx.scale(MASK / W, MASK / D);   // metres first: a turned house on a field that isn't square
+      ctx.translate(wx - X, wz - Z);
       ctx.rotate(-obj.rotation.y);
-      ctx.fillRect((-hw / W) * MASK, (-hd / D) * MASK, (2 * hw / W) * MASK, (2 * hd / D) * MASK);
+      ctx.fillRect(-hw, -hd, 2 * hw, 2 * hd);
       ctx.restore();
     }
     tex.needsUpdate = true;

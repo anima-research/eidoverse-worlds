@@ -282,14 +282,31 @@ console.log("\nfield lifecycle (grow → replace → mow)");
   check("its bare update is unhooked too", autos.length === 0);
 }
 
+/** The six numbers of a 2D canvas transform. */
+class Turned {
+  v = [1, 0, 0, 1, 0, 0];
+  mul(a: number, b: number, c: number, d: number, e: number, f: number) {
+    const [A, B, C, D, E, F] = this.v;
+    this.v = [A * a + C * b, B * a + D * b, A * c + C * d, B * c + D * d, A * e + C * f + E, B * e + D * f + F];
+  }
+  at(x: number, y: number) { const [A, B, C, D, E, F] = this.v; return [A * x + C * y + E, B * x + D * y + F]; }
+}
+
 console.log("\nthe clearing mask (no plants inside a building)");
 {
   const { mock } = await import("bun:test");
   const { bus } = await import("../../client/lib/base.js");
   const client = `${import.meta.dir}/../../client/lib/`, colliders = new Map<string, any>();
   class Vector2 { x = 0; y = 0; set(x: number, y: number) { this.x = x; this.y = y; return this; } }
-  let paints = 0, house: number[] = [];
-  const ctx = new Proxy({}, { get: (_t, k) => (k === "translate" ? (x: number, y: number) => { house = [x, y]; } : () => {}), set: () => true });
+  // a canvas that keeps its transform: `house` is the last rectangle's middle in mask pixels, `spans` the box round it
+  let paints = 0, house: number[] = [], spans: number[] = [], m = new Turned();
+  const ctx = new Proxy({} as any, { set: () => true, get: (_t, k) => ({
+    save: () => {}, restore: () => { m = new Turned(); }, scale: (x: number, y: number) => m.mul(x, 0, 0, y, 0, 0),
+    translate: (x: number, y: number) => m.mul(1, 0, 0, 1, x, y), rotate: (r: number) => m.mul(Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0),
+    fillRect: (x: number, y: number, w: number, h: number) => {
+      const at = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([u, v]) => m.at(u, v)), side = (i: number) => at.map((p) => p[i]);
+      house = m.at(x + w / 2, y + h / 2); spans = [0, 1].map((i) => Math.max(...side(i)) - Math.min(...side(i)));
+    } } as any)[k] ?? (() => {}) });
   const saved = (globalThis as any).document;
   (globalThis as any).document = { createElement: () => ({ getContext: () => ctx }) };
   mock.module(`${client}core.js`, () => ({ THREE: { Vector2, Vector3: Vector2, Frustum: Vector2, Matrix4: Vector2, Sphere: Vector2, CanvasTexture: class { set needsUpdate(_: boolean) { paints++; } dispose() {} } }, TSL: { uniform: (value: any) => ({ value }) }, camera: {}, renderer: {} }));
@@ -312,6 +329,12 @@ console.log("\nthe clearing mask (no plants inside a building)");
     return !near(house[0], 128 + (east / wide) * 256) || !near(house[1], 128);
   }));
   check("the mask lies over the field that grows, whatever its size and place", !wrong.length, wrong.map(([name]) => name).join("; "));
+
+  // 10 × 4 m, with the 0.15 m margin, turned a quarter on a 60 × 20 m field: 4.3 m of the 60 across, 10.3 of the 20 deep
+  colliders.set("house", { interior: true, box: { min: { x: -5, z: -2 }, max: { x: 5, z: 2 } }, obj: { position: { x: 0, z: 0 }, rotation: { y: Math.PI / 2 } } });
+  makeClearingMask({ center: [0, 0], width: 60, depth: 20 }).dispose();
+  check("a turned house clears its own ground on a field that isn't square", near(spans[0], 4.3 / 60 * 256) && near(spans[1], 10.3 / 20 * 256), `${spans.map((s) => s.toFixed(1))} px`);
+  check("a stroke whose place isn't one stands at the middle", [null, 5, [3], ["a", 1]].every((center) => { try { const a = floraArea([{ center }] as any); return a.width === 24 && a.center.join() === "0,0"; } catch { return false; } }));
 
   const hooks = autoHooks(), n = hooks.length, mask = makeClearingMask({ center: [0, 0], width: 10, depth: 10 }), frame = () => { for (const h of hooks) h(0); };
   const count = (f: () => void) => { const was = paints; f(); return paints - was; };
