@@ -99,6 +99,7 @@ function makePlaceholder(id, ent, g, { visible = entDist(ent) > residencyRadius(
   mesh.visible = visible;
   mesh.userData.noWet = true;
   mesh.userData.noCloudShadow = true;
+  mesh.userData.noMaterialOverride = true;   // boxOfStandIn knows it by what it wears
   grp.add(mesh);
   holdFarBox(mesh);
   grp.userData.entityId = id;
@@ -181,7 +182,7 @@ function scheduleLoad(id, ent, gen, tier = null) {
       await negotiationReady;
       if (signal.aborted) return;
       const want = tier ?? tierFor(ent, null);
-      const obj = await loadGLB(ent.model, { tier: want, wear: (o) => bus.emit('model-loaded', { id, obj: o }) });
+      const obj = await loadGLB(ent.model, { tier: want, wear: (o) => bus.emit('glb-loaded', { id, obj: o }) });
       const cur = state.st.entities[id];
       const t = tracked.get(id);
       if (t?.gen === gen) t.loading = false;

@@ -485,6 +485,20 @@ console.log('\n  same-tier keeps — shared libs, in-flight interleavings, the p
   place('pa', 5);
   await beat(); drain();
   check('R9b\' …on the promote', !obj('pa')?.userData.placeholder && discarded(PA2), JSON.stringify(disposals(PA2)));
+  // a material component (the real realize/material-draft.js): it leaves a stand-in alone, whose box the realizer finds by what it wears (its load failing threw, 12-24); and
+  // taken off while the model it dressed is still on its way, it is off when the model lands
+  { const D: any = await import('../../client/lib/realize/material-draft.js'), wearing = (o: any) => { let m: any = null; o?.traverse((n: any) => { if (n.isMesh && !m) m = n.material; }); return m; };
+    (globalThis as any).requestAnimationFrame ??= (f: any) => setImmediate(f); D.initMaterialOverrides();
+    const paint = (id: string) => door('set', { id, component: 'hesperus/material', value: { color: 0xff0000 } });
+    spawnAt('dressed', 400); await settle(); const was = wearing(obj('dressed')); paint('dressed'); await settle(); const now = wearing(obj('dressed'));
+    let threw = ''; try { await beat(); } catch (e: any) { threw = String(e.message); }
+    check('R9f a stand-in keeps its own look under a material component, and the realizer still finds its box', !!was && now === was && !threw, JSON.stringify({ kept: now === was, threw }));
+    let go: any; stub.setPreparing(new Promise((r) => { go = r; }));
+    place('dressed', 5); await beat(); const ahead = wearing(lastClone('dressed'))?.color.getHex();
+    door('delete', { id: 'dressed', component: 'hesperus/material' }); await settle(); stub.setPreparing(null); go(); await settle(); await settle();
+    check('R9g a material taken off while its model is on its way is off when it lands (it was dressed ahead)', ahead === 0xff0000 && !obj('dressed')?.userData.placeholder && wearing(obj('dressed'))?.color.getHex() === 0xffffff,
+      JSON.stringify({ ahead, landed: !obj('dressed')?.userData.placeholder, now: wearing(obj('dressed'))?.color.getHex() }));
+    door('delete', { id: 'dressed' }); await settle(); drain(); }
   spawnAt('pr', 400); await settle();
   const PR0 = watch(obj('pr'));
   door('delete', { id: 'pr' }); await settle();
