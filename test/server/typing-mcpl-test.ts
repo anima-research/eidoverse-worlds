@@ -615,10 +615,11 @@ try {
     check("a walk to be stopped gets under way", await came(() => walkingFrom(at0), { ms: 5000 }) && !responses.has(walking));
     const sent = [walking, call("move", { to: [-18, 0] }), call("say", { text: "said on the way" }), call("stop", {})];
     const answered = await came(() => sent.every((id) => responses.has(id)), { ms: 3000 }), [first, waiting] = sent.map((id) => responses.get(id)?.result);
-    const halt = posNow(); await pause("a body still walking would move on", 1000); const later = posNow();
+    const halt = /at \((\S+), (\S+)\)/.exec(first?.content?.[0]?.text ?? "")?.slice(1).map(Number) ?? [-18, -18];   // where the answer says; the frame that shows it may still be on its way
+    await pause("a body still walking would move on", 1000); const later = posNow();
     check("stop, sent mid-walk, ends that walk where the body is, and the walk sent after it never starts",
       answered && first?.isError === true && /you called stop/.test(first.content[0].text) && waiting?.isError === true && /the stop you sent after it/.test(waiting.content[0].text)
-        && Math.hypot(halt[0] + 18, halt[2] + 18) > 5 && Math.hypot(later[0] - halt[0], later[2] - halt[2]) < 0.1, JSON.stringify({ first, waiting, halt, later }));
+        && Math.hypot(halt[0] + 18, halt[1] + 18) > 5 && Math.hypot(later[0] - halt[0], later[2] - halt[1]) < 0.1, JSON.stringify({ first, waiting, halt, later }));
     check("the four are answered in the order they were sent, and the say was said",
       [...responses.keys()].filter((id) => sent.includes(id)).join() === sent.join() && saidSeen("said on the way"), JSON.stringify([...responses.keys()].slice(-5)));
   }
