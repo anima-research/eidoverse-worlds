@@ -417,6 +417,7 @@ function rosetteGeometry(spec, rng) {
 
 import { resetFloraOccupancy, valueNoise2D, placing, placeRows, placeExplicit } from '../../../shared/flora-placement.js';
 export { resetFloraOccupancy } from '../../../shared/flora-placement.js';
+import { STROKE_SPAN } from '../../../shared/flora-args.js';
 
 function surfaceSampler(surface) {
     const meshes = Array.isArray(surface) ? surface : [surface];
@@ -461,7 +462,7 @@ function floraOptions(opts) {
     let spec = FLORA_SPECIES[opts.species === 'meadow_blades' ? 'grass' : opts.species];
     if (!spec) throw new Error(`[grass2] unknown species '${opts.species}' — have: ${Object.keys(FLORA_SPECIES).join(', ')}`);
     const o = {
-        width: 24, depth: 24, center: [0, 0], y: 0, seed: 7,
+        width: STROKE_SPAN, depth: STROKE_SPAN, center: [0, 0], y: 0, seed: 7,
         maxSlope: 0.9, sunDir: [-0.5, 0.8, 0.3], windDir: [1, 0.3],
         ...opts,
     };

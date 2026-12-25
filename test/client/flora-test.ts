@@ -11,12 +11,12 @@
 //   Group frees nothing, so re-growing a meadow used to leak all of it.
 //   retireField must drain every hook and call the field's own dispose().
 //
-// The modules under test are deliberately DOM-free and THREE-free so this runs as a
+// The modules under test are deliberately DOM-free and THREE-free (the mask's are stubbed) so this runs as a
 // plain bun script:  bun test/client/flora-test.ts
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mapGrassArgs, presetStrokes, hexToMultiplier, isLegacyArgs } from "../../shared/flora-args.js";
+import { mapGrassArgs, presetStrokes, floraArea, hexToMultiplier, isLegacyArgs } from "../../shared/flora-args.js";
 import { composeField, retireField } from "../../client/lib/vegetation/flora-field.js";
 import { bladeLodIndex, bladeCoarseIndex, BLADE_VERTS, BLADE_INDICES,
   BLADE_COARSE_INDICES } from "../../client/lib/vegetation/flora-lod.js";
@@ -280,6 +280,46 @@ console.log("\nfield lifecycle (grow → replace → mow)");
   retireField(legacyField, autos, scene);
   check("a field without dispose() falls back to mesh teardown", geoFreed === 1 && matFreed === 1);
   check("its bare update is unhooked too", autos.length === 0);
+}
+
+console.log("\nthe clearing mask (no plants inside a building)");
+{
+  const { mock } = await import("bun:test");
+  const { bus } = await import("../../client/lib/base.js");
+  const client = `${import.meta.dir}/../../client/lib/`, colliders = new Map<string, any>();
+  class Vector2 { x = 0; y = 0; set(x: number, y: number) { this.x = x; this.y = y; return this; } }
+  let paints = 0, house: number[] = [];
+  const ctx = new Proxy({}, { get: (_t, k) => (k === "translate" ? (x: number, y: number) => { house = [x, y]; } : () => {}), set: () => true });
+  const saved = (globalThis as any).document;
+  (globalThis as any).document = { createElement: () => ({ getContext: () => ctx }) };
+  mock.module(`${client}core.js`, () => ({ THREE: { Vector2, Vector3: Vector2, Frustum: Vector2, Matrix4: Vector2, Sphere: Vector2, CanvasTexture: class { set needsUpdate(_: boolean) { paints++; } dispose() {} } }, TSL: { uniform: (value: any) => ({ value }) }, camera: {}, renderer: {} }));
+  mock.module(`${client}assets.js`, () => ({ primeFiles: () => {} }));
+  mock.module(`${client}colliders.js`, () => ({ colliders }));
+  mock.module(`${client}player/controller.js`, () => ({ myState: {} }));
+  mock.module(`${client}player/remotes.js`, () => ({ remotes: new Map() }));
+  const { makeClearingMask } = await import("../../client/lib/vegetation/flora.js");
+  const { autoHooks } = await import("../../client/lib/render/auto-hooks.js");
+
+  // a house in the middle of each field is in the middle of its mask, and one 10 m east is 10 m east of it
+  const FIELDS: [string, any, number[], number][] = [
+    ["a field with no numbers (one 24 m stroke)", {}, [0, 0], 24],
+    ["a preset with none (80 m wide)", { preset: "p" }, [0, 0], 80],
+    ["a field off the origin", { width: 60, depth: 40, center: [100, -50] }, [100, -50], 60],
+    ["strokes with their own places", { width: 5, strokes: [{ width: 20, depth: 20, center: [30, 0] }, { size: 20, center: [70, 0] }] }, [50, 0], 60]];
+  const wrong = FIELDS.filter(([, args, [x, z], wide]) => [0, 10].some((east) => {
+    colliders.set("house", { interior: true, box: { min: { x: -2, z: -2 }, max: { x: 2, z: 2 } }, obj: { position: { x: x + east, z }, rotation: { y: 0 } } });
+    makeClearingMask(floraArea(presetStrokes(mapGrassArgs(args), { p: { strokes: [{ species: "grass" }] } }))).dispose();
+    return !near(house[0], 128 + (east / wide) * 256) || !near(house[1], 128);
+  }));
+  check("the mask lies over the field that grows, whatever its size and place", !wrong.length, wrong.map(([name]) => name).join("; "));
+
+  const hooks = autoHooks(), n = hooks.length, mask = makeClearingMask({ center: [0, 0], width: 10, depth: 10 }), frame = () => { for (const h of hooks) h(0); };
+  const count = (f: () => void) => { const was = paints; f(); return paints - was; };
+  const got = [count(() => { for (let i = 0; i < 50; i++) bus.emit("entity", { id: `t${i}`, kind: "place" }); frame(); frame(); }),
+    count(() => { bus.emit("entity", { id: "t", kind: "spawn" }); frame(); }), count(() => { bus.emit("entity", { id: "t", kind: "remove" }); frame(); })];
+  mask.dispose();
+  check("fifty things placed in a frame paint it once, a spawn not at all, a removal once; disposing takes its hook", got.join() === "1,0,1" && hooks.length === n, `${got} hooks ${n} → ${hooks.length}`);
+  (globalThis as any).document = saved;
 }
 
 S.done();
