@@ -2,7 +2,7 @@
 export const INTERP_MS = 110;
 /** the most a body is drawn behind: past this, lag reads worse than a hitch */
 export const INTERP_MAX_MS = 600;
-const SEND_MS = 66;
+export const SEND_MS = 66;
 const RISE = 0.25, FALL = 0.02;
 
 /** One sample's lateness (ms between its stamp and its arrival, on serverNow()) folded into a body's estimate (null: none yet). */

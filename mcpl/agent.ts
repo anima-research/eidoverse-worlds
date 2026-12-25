@@ -1517,6 +1517,7 @@ export class WorldAgent {
   private clockFences = new Map<number, () => void>();
   private clockFenceSeq = 0;
   private poseGate = createPoseIdleGate();
+  private poseSeq = 0;
 
   /** Send the current pose frame (suppressed when motionless and unchanged within deadbands, except on `force` or keepalive). */
   sendPoseNow(opts?: { force?: boolean; now?: number }) {
@@ -1533,7 +1534,8 @@ export class WorldAgent {
       ...(this.talkAt ? {} : { talkAt: false }),
     };
     if (!this.poseGate.shouldSend(pose, opts?.now ?? Date.now(), opts)) return;
-    this.ws.send(JSON.stringify({ type: "pose", pose }));
+    // the clock is read off arriving frames, so t is early by their delay and never late (spec/PHYSICS.md §5.1)
+    this.ws.send(JSON.stringify({ type: "pose", pose: { ...pose, ...(this.clock ? { t: Math.floor(this.serverNow()) } : {}), seq: ++this.poseSeq } }));
     this.pendingAnim = null;
   }
 

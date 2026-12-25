@@ -508,6 +508,11 @@ console.log("\n— the browser takes the clock as its server clock —\n");
     let xs = NaN;
     for (let i = 0; i <= 30; i++) xs = heldAt(p0 + 1000 + i * 66, () => { remotesMod.pushPose("slow", { p: [i, 0, 0], yaw: 0 }, remotesMod.serverNow() - 300); remotesMod.updateRemotes(0.016); return slow.avatar.root.position.x; });
     check("samples 300 ms late: the body is drawn between two of them, not stuck at the newest", xs < 30 - 0.5 && xs > 20, `x = ${xs} (30 is the newest sample)`);
+    // the agent server sends every 100 ms: drawn as a 15 Hz sender, a body walked by it reached its newest sample and stopped, ten times a second
+    const tenth = await remotesMod.ensureRemote("tenth", null); tenth.avatar = { ...slow.avatar, root: new stubs.THREE.Object3D() };
+    for (let i = 0; i <= 30; i++) heldAt(p0 + 5000 + i * 100, () => remotesMod.pushPose("tenth", { p: [i, 0, 0], yaw: 0 }, remotesMod.serverNow() - 70));
+    xs = heldAt(p0 + 5000 + 30 * 100 + 90, () => { remotesMod.updateRemotes(0.016); return tenth.avatar.root.position.x; });
+    check("a body sent every 100 ms is still between two samples just before its next arrives", xs < 30 && xs > 29, `x = ${xs} (30 is the newest sample)`);
   }
 
   // The lite client keeps no clock of its own: net.js hands participants_lite's noteServerTime the one-way samples and reads
