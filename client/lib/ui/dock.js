@@ -145,10 +145,10 @@ export function initDock(entries) {
       bus.emit('dock-moved');
     };
     const up = (ev) => {
-      removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
       snapDock(ev);
     };
-    addEventListener('pointermove', move); addEventListener('pointerup', up);
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   });
   el.dock.appendChild(grip);
   applyDockEdge(loadDockEdge());
@@ -168,7 +168,7 @@ export function initDock(entries) {
     }
     paintDock();
   });
-  setInterval(paintDock, 2000);
+  setInterval(() => { if (!document.hidden) paintDock(); }, 2000);
   menuHooks.init();
 
 }

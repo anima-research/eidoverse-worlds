@@ -96,7 +96,7 @@ function _hit(e) {
 }
 let _resizing = false;
 document.addEventListener('pointermove', (e) => {
-  if (_resizing) return;
+  if (_resizing || document.pointerLockElement) return;   // mouselook has no pointer to be over an edge
   const h = _hit(e);
   document.body.style.cursor = (h && !_contentClaims(e)) ? _CURSORS[h.z] : '';
 }, true);
@@ -418,16 +418,17 @@ export function makeFrame(id, opts = {}) {
       snapPosition(id, state, root.offsetHeight);
       paint();
     };
+    const ends = ['pointerup', 'pointercancel', 'lostpointercapture'];   // a touch the browser takes over never says pointerup
     const up = () => {
       head.removeEventListener('pointermove', move);
-      head.removeEventListener('pointerup', up);
+      for (const ev of ends) head.removeEventListener(ev, up);
       root.classList.remove('lifting');
       const d = document.querySelector('#dock')?.getBoundingClientRect(), hh = root.offsetHeight;
       state.underDock = !!(d && d.width && d.left < state.x + state.w && state.x < d.right && d.top < state.y + hh && state.y < d.bottom);
       markMoved('xy'); save();
     };
     head.addEventListener('pointermove', move);
-    head.addEventListener('pointerup', up);
+    for (const ev of ends) head.addEventListener(ev, up);
   });
   root.addEventListener('pointermove', (e) => {
     if (locked || _resizing) { root.style.cursor = ''; return; }

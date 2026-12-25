@@ -180,7 +180,8 @@ new MutationObserver(buildCursors)
 
 function paintRange(i) {
   const min = +i.min || 0, max = +i.max || 100;
-  i.style.setProperty('--p', `${(((+i.value || 0) - min) / (max - min || 1)) * 100}%`);
+  const p = `${(((+i.value || 0) - min) / (max - min || 1)) * 100}%`;
+  if (i.style.getPropertyValue('--p') !== p) i.style.setProperty('--p', p);
 }
 document.addEventListener('input', (e) => {
   if (e.target.matches?.('input[type=range]')) paintRange(e.target);
@@ -190,7 +191,7 @@ document.addEventListener('input', (e) => {
 export function paintRangesIn(root = document) {
   for (const i of root.querySelectorAll('input[type=range]')) paintRange(i);
 }
-setInterval(() => paintRangesIn(document), 200);   // module-scope timer: a node-side importer of ui.js needs an explicit process.exit
+setInterval(() => { if (!document.hidden) paintRangesIn(document); }, 200);   // module-scope timer: a node-side importer of ui.js needs an explicit process.exit
 
 // ============================================================ tooltips
 // Every hover hint is a native title= attribute, which browsers paint in OS chrome no token can reach. One delegated

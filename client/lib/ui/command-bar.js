@@ -366,5 +366,5 @@ export function initCommandBar({ submit, settleMs = COMMAND_BAR_SETTLE_MS } = {}
 
   place();
   addEventListener('resize', place);
-  setInterval(place, 500);
+  setInterval(() => { if (!document.hidden) place(); }, 500);
 }
