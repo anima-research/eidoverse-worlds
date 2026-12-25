@@ -34,6 +34,11 @@ step(0.001, (HANG_MS - 100) / 20);                 // quiet for 100ms less than 
 t('the hang still holds through a pause', g.info().speaking === true);
 step(0.001, 10);                                   // 100ms past it
 t('and it closes after the hang', g.info().speaking === false);
+step(0.4, 2); step(0.2, 30);                       // a word that trails off: 600 ms under the line, over the lower one (0.175)
+step(0.001, (HANG_MS - 100) / 20);
+const trailing = g.info().speaking;
+step(0.001, 10);
+t('a word that trails off under the line keeps its hang: its end is not clipped, and the gate still closes', trailing === true && g.info().speaking === false);
 // the wall clock stepping back inside the hang (NTP, a person): the hang ends when it would have, and the mic with it
 step(0.001, 40);
 step(0.4, 2);
