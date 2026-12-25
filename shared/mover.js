@@ -44,6 +44,9 @@ export const MOVER = Object.freeze({
   }),
 });
 
+/** How fast a falling body speeds up, m/s² (thrown things fall at 9.81, shared/sim.js). */
+export const GRAVITY = 16;
+
 /** The authority's name for the body's track numbers: the same numbers as MOVER, under the names authority.js uses. */
 export const TRACK = Object.freeze({
   speed: MOVER.track.speed, cap: MOVER.track.cap, spawnR: MOVER.track.spawnR,

@@ -38,7 +38,7 @@ import { HeadlessBody, setHeightField, setWaterField, standOn, collidersReady, n
 import { makeNavGrid, NAV_SUBSTEP, NAV_NUDGE, NAV_STEP, type NavProbe, type NavTarget } from "../shared/nav-grid.js";
 import { names } from "../shared/places.js";
 import { colliderOf } from "../shared/components.js";
-import { MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mover.js";
+import { GRAVITY, MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mover.js";
 import { FOLD_RELEASED, inspectBody } from "../shared/flight-body.js";
 import { foldedIn, wingFoldPresence } from "../shared/wing-presence.js";
 import { bodyModeTracker, isBodyMode, readBodyMode } from "../shared/body-mode.js";
@@ -86,7 +86,6 @@ type WalkGate = { mode: "sync" | "tracked" | "open"; permit: number[] | null; bu
 const STATURE_FALLBACK = MOVER.body.height;
 const COLLIDE_SUBSTEP = NAV_SUBSTEP;
 const STALL_PROGRESS = 0.2, STALL_TICKS = 15;
-const GRAVITY = 16;
 
 type Vec2 = { x: number; z: number };
 const WALK_READY_MS = 15_000;
