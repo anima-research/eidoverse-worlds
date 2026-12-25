@@ -26,7 +26,7 @@ const done = openNewScript("bell");
 (document.querySelector("#script-new .sn-ok") as any).click();
 const r: any = await done;
 const ops = S.T.sent.find((x: any) => x.kind === "sendOps");
-const base = ops?.opts?.base?.bell;
+const base = ops?.opts?.base?.bell?.c;
 check("the card created the script on its action (use: the bell had none when planned)", r?.ok === true && r.action === "use", r);
 check("its batch's expect is read from the bell as planned: base holds the bell without the reaction added during the upload", !!base && !("reactions" in base) && base.label === "a bell", ops?.opts ?? null);
 console.log(`[scriptcard-expect] ${pass} passed, ${fail} failed`);

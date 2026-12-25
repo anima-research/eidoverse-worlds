@@ -67,13 +67,13 @@ debugAnswer = async () => ({ events: [{ ts: 0, kind: 'deny', verb: 'spawn' }] })
 said = await run('debug', '5');
 check('(control) /debug with one event prints it', said.length === 1 && /\[deny\] verb=spawn/.test(said[0]), JSON.stringify(said));
 
-// #285: the join screen opens on ?join (or legacy ?door, main.js firstRun), not on clearing ew-name, which only turns the name into a guest's
+// #285: /rename and /name's help point to Profile for mid-visit rename (and ?join=1 for the join screen), never clearing ew-name
 said = await run('rename');
-check("/rename's hint says ?join re-opens the join screen, a Discord-verified name being Discord's, and never to clear ew-name",
-  said.length === 1 && /\?join/.test(said[0]) && /join screen/.test(said[0]) && /Discord/.test(said[0]) && !/ew-name/.test(said[0]) && !/authority/.test(said[0]), JSON.stringify(said));
+check("/rename's hint points to Profile (and ?join=1), a Discord-verified name being Discord's, and never claims unsupported or to clear ew-name",
+  said.length === 1 && /Profile/.test(said[0]) && /\?join/.test(said[0]) && /Discord/.test(said[0]) && !/isn't supported/.test(said[0]) && !/ew-name/.test(said[0]) && !/authority/.test(said[0]), JSON.stringify(said));
 const nameHelp = COMMANDS.find((c: any) => c.name === 'name')?.help ?? '';
-check("/name's help says the name is chosen on the join screen by ?join (not 'the authority'), a Discord-verified one being Discord's",
-  /join screen/.test(nameHelp) && /\?join/.test(nameHelp) && !/authority/.test(nameHelp) && /Discord/.test(nameHelp), nameHelp);
+check("/name's help points to Profile (and ?join=1), a Discord-verified one being Discord's",
+  /Profile/.test(nameHelp) && /\?join/.test(nameHelp) && !/isn't supported/.test(nameHelp) && !/authority/.test(nameHelp) && /Discord/.test(nameHelp), nameHelp);
 
 
 // /unstuck and /respawn: which answer of controller.js unstickMe / respawnAsked the reply tells apart. Not stuck and nothing

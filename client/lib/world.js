@@ -144,7 +144,6 @@ const segmentsFor = (args) => (Number.isFinite(args.segments) || !shapingOf(args
 export function applyTerrainState(args) {
   const flat = flatHeightOf(args);
   const key = args ? JSON.stringify(args) : null;
-  if (pendingTerrain && JSON.stringify(pendingTerrain.args) === key) pendingTerrain = null;
   const shown = groundPreviewed; groundPreviewed = false; draggedGround = null;
   if (!args || args.stageFloor === true || flat !== null) {
     wanted = null;
@@ -252,16 +251,6 @@ function retryTerrainWhenGridLands(args, key, ref) {
 export const terrainPending = () => terrainRetry !== null && lastTerrainArgs !== null && !shapeReady(shapeParams(JSON.parse(lastTerrainArgs)));
 
 export function currentTerrainArgs() { return lastTerrainArgs ? JSON.parse(lastTerrainArgs) : null; }
-
-let pendingTerrain = null;
-const PENDING_MS = 5000;
-/** The bag a new terrain edit should build on: the newest sent-but-unechoed edit, else the built one. */
-export function terrainEditBase() {
-  if (pendingTerrain && Date.now() - pendingTerrain.at < PENDING_MS) return structuredClone(pendingTerrain.args);
-  return currentTerrainArgs();
-}
-/** Record a terrain bag as sent, so the next edit composes with it. Returns the bag. */
-export function noteTerrainSent(args) { pendingTerrain = { args, at: Date.now() }; return args; }
 
 function reshapeTerrain(t, args, box = null) {
   t.base ??= t.heightAt;

@@ -112,9 +112,9 @@ function paintPane(pane) {
   }
 
   const STUB = {
-    satchel: 'A stub — what you carry, once there is somewhere to carry it from.',
-    worlds: 'A stub — places you know, once the server keeps a list.',
-    friends: 'A stub — people you keep, once there is a way to keep them.',
+    satchel: 'Coming soon — items you carry across worlds will appear here.',
+    worlds: 'Coming soon — saved and recent worlds will appear here.',
+    friends: 'Coming soon — your friends list will appear here.',
   };
   if (STUB[tab]) {
     const d = document.createElement('div');
@@ -135,13 +135,13 @@ function openRenameDialog() {
   const dlg = document.createElement('div'); dlg.className = 'pf-rename-dlg'; dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true');
   dlg.innerHTML = `<div class="pf-rename-card panel">
       <h3>Your name</h3>
-      <p>This is the name everyone sees over your head, in chat and in the history of what you build.${kind === 'account'
-        ? ' You stay the same person whatever it says: your roles and your things stay yours.' : ''}</p>
+      <p>Shown over your head, in chat, and in build history.${kind === 'account'
+        ? ' Your roles and items stay yours.' : ''}</p>
       <input class="pf-rename-in" maxlength="32" value="${escape(CONFIG.name)}" ${wait ? 'disabled' : ''} aria-label="your name">
-      <p class="pf-rename-warn">${kind === 'signin' ? 'Your name comes from the account you signed in with: change it there, and it changes here the next time you come in.'
-        : kind === 'guest' ? 'You\'re a guest: each visit you\'re someone new to the world, so a name is all you carry. Changing it reloads the page.'
+      <p class="pf-rename-warn">${kind === 'signin' ? 'Your name comes from your sign-in account; change it there to update it on your next visit.'
+        : kind === 'guest' ? 'As a guest, changing your name reloads the page.'
         : wait ? `You changed it recently. You can change it again on <b>${escape(when)}</b>.`
-        : `Pick carefully: once you change it, you can't change it again for ${days} days.`}</p>
+        : `You can change your name once every ${days} days.`}</p>
       <p class="pf-rename-err" hidden></p>
       <div class="pf-rename-btns"><button type="button" class="pf-rename-cancel">${wait ? 'Close' : 'Cancel'}</button>${wait ? '' : '<button type="button" class="pf-rename-ok" disabled>Change my name</button>'}</div>
     </div>`;

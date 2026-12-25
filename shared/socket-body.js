@@ -9,6 +9,7 @@ import { isRedacted } from './protocol/fold.js';
 import { isNum, isObj } from './protocol/is.js';
 import { MOVER } from './mover.js';
 import { pickBesidePos, BODY_AVOID_R, BODY_SEP_M } from './spawn.js';
+import { keyLabel } from './input.js';
 
 export const ANCHORS = COMPONENTS.station.enums.anchor;
 const LEAVE_BY = COMPONENTS.station.enums.leaveBy;
@@ -375,7 +376,7 @@ export function describeBody(slot, b, { forAgent = false } = {}) {
   if (b.input.look === 'locked') bits.push('view locked forward'); else if (b.look.limited) bits.push(`head turns ${b.look.yaw[0]}…${b.look.yaw[1]}°`);
   if (b.enter || b.approach) bits.push(`gets on${b.approach ? ' from its approach point' : ''}${b.enter ? ` with ${b.enter}` : ''}`);
   if (forAgent) bits.push(b.leaveBy === 'script' ? 'lets you go when the world does (vacate {escape: true} gets you up anyway)' : 'vacate, or a move, gets you off');
-  else bits.push(b.leaveBy === 'script' ? 'lets you go when the world does (hold X to get up anyway)' : b.leaveBy === 'menu' ? 'get up explicitly to leave' : b.leaveBy === 'jump' ? 'jump or get up to leave' : 'walk or get up to leave');
+  else bits.push(b.leaveBy === 'script' ? `lets you go when the world does (hold ${keyLabel('leave')} to get up anyway)` : b.leaveBy === 'menu' ? 'get up explicitly to leave' : b.leaveBy === 'jump' ? 'jump or get up to leave' : 'walk or get up to leave');
   if (b.fromSeat) bits.push('you can move here from another seat');
   if (b.who) bits.push(`${whoWords(b.who)} only`);
   return `${slot}: ${b.action} (${bits.join('; ')})`;

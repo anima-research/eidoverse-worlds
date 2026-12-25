@@ -140,7 +140,7 @@ export function begin(ids, about = null) {
   const items = ids.map((id) => {
     const o = entities.get(id); if (!o) return { id, gone: true };
     o.updateWorldMatrix(true, false);
-    return { id, p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone(), w: o.getWorldPosition(new THREE.Vector3()), pivot: new THREE.Vector3(...pivotOf(id)), comps: Edits.compsOf(id), chain: carriersOf(id).join() };
+    return { id, p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone(), w: o.getWorldPosition(new THREE.Vector3()), pivot: new THREE.Vector3(...pivotOf(id)), start: Edits.startOf(id), chain: carriersOf(id).join() };
   });
   return { items, about: about?.clone() ?? null, delta: null, leadSent: -Infinity, lastSent: 0, cursor: 0 };
 }
@@ -199,7 +199,7 @@ export function pose(st, d) {
 }
 
 /** The writes, by `opsFor(id, obj)` (each surface's own; null, or { errors: [GONE] }, for a thing it finds no record of).
- *  Returns { ops, base, errors } — base: id → its components at the start, for the release's expect. A thing whose object is
+ *  Returns { ops, base, errors } — base: id → its writes.js startOf, for the release's expect. A thing whose object is
  *  gone is an error, not a skip: the drag is one act, so a release that can't write all of it writes none. */
 export const GONE = 'A selected thing went away during the drag, so nothing was written.';
 export function ops(st, opsFor) {
@@ -208,7 +208,7 @@ export function ops(st, opsFor) {
     const o = entities.get(it.id); if (!o || it.gone) { out.errors.push(GONE); continue; }
     const r = opsFor(it.id, o); if (!r) { out.errors.push(GONE); continue; }
     out.errors.push(...(r.errors ?? []));
-    if (r.ops?.length) { out.ops.push(...r.ops); if (it.comps) out.base[it.id] = it.comps; }
+    if (r.ops?.length) { out.ops.push(...r.ops); if (it.start) out.base[it.id] = it.start; }
   }
   return out;
 }

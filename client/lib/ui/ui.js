@@ -6,7 +6,7 @@ import { defsRegistry } from '../defs.js';
 import { register as registerAction, get as getAction } from './actions.js';
 import { setPillQuiet, resetPillPlace } from './command-bar.js';
 import { EMOJI_ICON, ensureDockEntry } from './dock.js';
-import { fillKeys } from '../../../shared/input.js';
+import { fillKeys, keyLabel, isMac } from '../../../shared/input.js';
 export { html, markup } from './markup.js';
 
 let loadingItems = () => [];
@@ -136,10 +136,11 @@ export function setAmbientHint(line) {
   ambientHint = line;
   if (ambientHint) claimStatus('ambient', { priority: 5, content: ambientHint }); else releaseStatus('ambient');
 }
+const hidePanelsKey = keyLabel('panel:hide');
 bus.on('esc-quiet', (did) => {
   setPillQuiet(did === 'closed');
-  if (did === 'closed') flashHint(html`<span>${escapeHid() ? 'panels hidden' : 'hidden'} · <kbd>Tab</kbd> to bring back</span>`, 4000);   // one span: the bar is a flex row, which would eat the space
-  else if (did === 'restored' && statusShown() === 'flash' && /hidden · Tab to bring back/.test(el.hint.textContent)) endFlash();
+  if (did === 'closed') flashHint(html`<span>${escapeHid() ? 'panels hidden' : 'hidden'} · <kbd>${hidePanelsKey}</kbd> to bring back</span>`, 4000);   // one span: the bar is a flex row, which would eat the space
+  else if (did === 'restored' && statusShown() === 'flash' && el.hint.textContent.includes(`hidden · ${hidePanelsKey} to bring back`)) endFlash();
 });
 /** Borrow the bar for a moment. `line` is text unless built with html`` (markup.js). tone 'attn': something you asked for
  *  didn't happen, and why, every time you ask — it outranks everything and holds while pointed at. */
@@ -431,10 +432,10 @@ export function buildHelp() {
       <p class="sub">${h.sub}</p>
       <h2>Keys</h2>
       <dl class="keys">${h.keys.map(([label, k]) => `<dt>${label}</dt><dd>${fillKeys(k)}</dd>`).join('')}</dl>
-      ${(h.sections ?? []).map((x) => `<h2>${x.h}</h2><p class="sub">${x.html}</p>`).join('')}`}
+      ${(h.sections ?? []).map((x) => `<h2>${x.h}</h2><p class="sub">${fillKeys(x.html)}</p>`).join('')}`}
       <h2>Your layout</h2>
       <p class="sub">Every panel moves and resizes, and where you put it is
-        remembered. <kbd>Alt</kbd>+drag moves a panel from anywhere on it. Once
+        remembered.${globalThis.matchMedia?.('(pointer: coarse)').matches ? '' : ` <kbd>${isMac ? '⌥' : 'Alt'}</kbd>+drag moves a panel from anywhere on it.`} Once
         you like it, lock it in the ∃ menu: Panels ▸ layout unlocked.
         <button id="help-reset" style="margin-left:6px">reset layout</button></p>`;
     s.querySelector('.close-x').onclick = () => closeOverlay(el.help);
