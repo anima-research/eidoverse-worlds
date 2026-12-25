@@ -101,7 +101,7 @@ export const SETTINGS = {
   // taa (render/taa.js): off on every tier: on the 4080 it beat MSAA+SMAA at ultra on shadow crawl and edge sparkle for ~+0.5 ms, mixed at high, softer textures in motion
   'render.screenSpaceAA': { type: 'enum', values: ['off', 'smaa', 'taa'], tiers: { low: 'off', medium: 'off', high: 'smaa', ultra: 'smaa' },
     label: 'Screen-space antialiasing',
-    hint: 'Post-process antialiasing (disabled in VR). SMAA smooths edges on top of MSAA; TAA blends frames for steadier edges with slight motion blur.' },
+    hint: 'Post-process antialiasing (disabled in VR). SMAA smooths edges on top of MSAA; TAA blends frames for steadier edges; fast movement can leave a faint trail.' },
   // Godot's use_debanding, Bevy's DebandDither: on everywhere, a few ALU per pixel in the last pass (render/deband.js)
   'render.debanding': { type: 'bool', default: true, label: 'Debanding',
     hint: 'Subtle dithering to remove visible banding in dark gradients and dusk skies. Negligible cost.' },
