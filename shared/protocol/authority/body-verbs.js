@@ -346,7 +346,9 @@ const EMBODIED_VERBS = {
     for (const { id, r } of out) if (!r.ok && w.presence.holds[id]?.by === actor) returnHeld(w, actor, id, r.refused?.real ?? r.refused?.code, "left");   // the true reason (a lock), not the one line a basic holder was told
     endDrivesBy(w, w.state(), actor);
     if (CTX.isAnon(actor)) C.forgetIdentity(w.presence, actor);
-    delete w.presence.bodies[actor]; forgetReaches(w.presence, actor); clearOccupant(w, actor); w.savePresence();
+    delete w.presence.bodies[actor]; forgetReaches(w.presence, actor); clearOccupant(w, actor);
+    if (w.presence.inbox) delete w.presence.inbox[actor];   // it was for the body that left: a shove from before mustn't land on arrival
+    w.savePresence();
     return { ok: true, left: true, dropped: out.map(({ id, r }) => ({ id, ok: r.ok, ...(r.refused ? { refused: r.refused.reason } : {}) })) };
   },
   vacate(w, actor, a = {}) {
