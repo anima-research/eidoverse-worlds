@@ -40,6 +40,7 @@ import { FOLD_RELEASED, inspectBody } from "../shared/flight-body.js";
 import { foldedIn, wingFoldPresence } from "../shared/wing-presence.js";
 import { bodyModeTracker, isBodyMode, readBodyMode } from "../shared/body-mode.js";
 import { clampBodyScale, standingYFromLyingRoot, leaveReasonOf, applyStalledWire } from "../shared/presence-wire.js";
+import { createPoseIdleGate } from "../shared/pose-idle.js";
 import { DEFAULT_LEAF_FORCE as LEAF_FORCE } from "../shared/leaf-force.js";
 import { yawTowardNearest } from "../shared/facing.js";
 
@@ -522,6 +523,7 @@ export class WorldAgent {
     forgetAllSourceStates(this.videoStates);
     for (const id of this.ground.heldIds()) this.ground.dropSupport(id);
     this.joined = false;
+    this.poseGate.reset();
     if (this.ws?.readyState === 1) {
       try { this.ws.close(opts?.code ?? 1000, opts?.reason ?? "left"); } catch { }
     } else {
@@ -588,6 +590,7 @@ export class WorldAgent {
       ws.onopen = () => ws.send(JSON.stringify(this.joinMsg()));
       ws.onclose = (ev) => {
         this.joined = false;
+        this.poseGate.reset();
         for (const done of this.clockFences.values()) done();
         this.clockFences.clear();
         if (this.flight) this.endFlight("link");
@@ -744,6 +747,7 @@ export class WorldAgent {
             void this.ground.supportReady(10_000).then(() => { if (this.settleGen === sGen) this.feetSettling = false; });
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
             this.joined = true; this.redial.reset();
+            this.poseGate.reset();
             this.speechState = null;
             if (this.maxHearingRadius != null && this.ws?.readyState === 1) {
               this.ws.send(JSON.stringify({ type: "max-hearing-radius", radius: this.maxHearingRadius }));
@@ -893,6 +897,7 @@ export class WorldAgent {
             break;
           case "left":
             this.joined = false;
+            this.poseGate.reset();
             if (this.pendingLeft) { const fn = this.pendingLeft; this.pendingLeft = null; fn(); }
             break;
           case "avatar-updated":
@@ -1495,30 +1500,31 @@ export class WorldAgent {
 
   private clockFences = new Map<number, () => void>();
   private clockFenceSeq = 0;
+  private poseGate = createPoseIdleGate();
 
-  /** Send the current pose frame immediately (used by the 20 Hz tick and by syncPoseFence). */
-  sendPoseNow() {
-    this.ws?.send(JSON.stringify({
-      type: "pose",
-      pose: {
-        p: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, speed: this.speed, clip: this.clip, bodyMode: this.bodyModeNow(), clipTime: this.animHold ?? this.clipPhase(), clipTimeSlot: this.bodyClip(), clipRate: this.animHold != null ? 0 : 1,
-        ...wingFoldPresence(this.wingsFolded),
-        ...(this.heldPose && (this.heldPoseAuthored || this.clip === "ragdoll") ? { pose: this.heldPose } : {}),
-        ...(this.pins.size ? { pins: [...this.pins].map(([j, at]) => ({ j, at })) } : {}),
-        ...(this.clip === "ragdoll" && this.rootCanned() ? { floor: this.pos.y } : {}),
-        ...(this.pendingAnim ? { anim: this.pendingAnim } : {}),
-        ...(this.reaches.size ? { reach: Object.fromEntries(this.reaches) } : {}),
-        ...(this.myOccupancy ? { seat: this.myOccupancy } : {}),
-        ...(this.talkAt ? {} : { talkAt: false }),
-      },
-    }));
+  /** Send the current pose frame (suppressed when motionless and unchanged within deadbands, except on `force` or keepalive). */
+  sendPoseNow(opts?: { force?: boolean; now?: number }) {
+    if (!this.ws) return;
+    const pose = {
+      p: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw, speed: this.speed, clip: this.clip, bodyMode: this.bodyModeNow(), clipTime: this.animHold ?? this.clipPhase(), clipTimeSlot: this.bodyClip(), clipRate: this.animHold != null ? 0 : 1,
+      ...wingFoldPresence(this.wingsFolded),
+      ...(this.heldPose && (this.heldPoseAuthored || this.clip === "ragdoll") ? { pose: this.heldPose } : {}),
+      ...(this.pins.size ? { pins: [...this.pins].map(([j, at]) => ({ j, at })) } : {}),
+      ...(this.clip === "ragdoll" && this.rootCanned() ? { floor: this.pos.y } : {}),
+      ...(this.pendingAnim ? { anim: this.pendingAnim } : {}),
+      ...(this.reaches.size ? { reach: Object.fromEntries(this.reaches) } : {}),
+      ...(this.myOccupancy ? { seat: this.myOccupancy } : {}),
+      ...(this.talkAt ? {} : { talkAt: false }),
+    };
+    if (!this.poseGate.shouldSend(pose, opts?.now ?? Date.now(), opts)) return;
+    this.ws.send(JSON.stringify({ type: "pose", pose }));
     this.pendingAnim = null;
   }
 
   /** Flush current pose (with reaches) and await a TCP-ordered clock echo on the same socket so any synchronous
    *  reach-refused inbox delivery from server gateReach has arrived before we inspect reachRefusals. */
   syncPoseFence(timeoutMs = 800): Promise<void> {
-    this.sendPoseNow();
+    this.sendPoseNow({ force: true });
     if (!this.ws || !this.joined || this.closed) return Promise.resolve();
     const t0 = ++this.clockFenceSeq;
     return new Promise((resolve) => {

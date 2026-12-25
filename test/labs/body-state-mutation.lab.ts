@@ -16,7 +16,7 @@ const cases = [
   { name: "posture not applied", file: "mcpl/body-state.ts", from: "if (item.animation) this.clips.apply", to: "if (false) this.clips.apply", test: BODY, witness: "sitchair changes the current knee" },
   { name: "missing clip is silently replaced by rest geometry", file: "mcpl/body-state.ts", from: "animation = await this.clips.load(slot)", to: "animation = null; void Promise.resolve()", test: BODY, witness: "a reach toward an unevaluated seated body" },
   { name: "the headless sender's tick drops its yaw", file: "mcpl/agent.ts",
-    from: 'type: "pose",\n      pose: {\n        p: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw,', to: 'type: "pose",\n      pose: {\n        p: [this.pos.x, this.pos.y, this.pos.z], yaw: 0,',
+    from: 'const pose = {\n      p: [this.pos.x, this.pos.y, this.pos.z], yaw: this.yaw,', to: 'const pose = {\n      p: [this.pos.x, this.pos.y, this.pos.z], yaw: 0,',
     test: BODY, witness: "yaw × agent" },
   { name: "body_state drops the named poses", file: "mcpl/body-state.ts", from: "poses: Array.isArray(p?.poses) ? p.poses : null,", to: "poses: null,", test: BODY, witness: "named pose × browser" },
   { name: "FK drops body scale (the pivot never sizes)", file: "mcpl/physics.ts",

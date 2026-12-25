@@ -360,3 +360,14 @@ export function rangeDistToPoint(a: RangePair | null, pt: readonly number[], yOf
   const d2 = Math.hypot(a.shown[0] - pt[0], a.shown[1] + yOffset - pt[1], a.shown[2] - pt[2]);
   return Math.max(d1, d2);
 }
+
+/** Advance a client whose speed-bounded rangeTrack is still catching up to their lastPose while they stand still
+ *  (with idle pose suppression, no new poses arrive for up to 5 s). Returns true when stepped and committed. */
+export function catchUpRangeTrack(c: Client, now: number): boolean {
+  const rt = c.rangeTrack, p = (c.lastPose as { p?: unknown } | null)?.p;
+  if (!rt || !fin3(p)) return false;
+  if (Math.abs(rt.at[0] - p[0]) <= 1e-4 && Math.abs(rt.at[1] - p[1]) <= 1e-4 && Math.abs(rt.at[2] - p[2]) <= 1e-4) return false;
+  stepRangeTrack(c, c.lastPose as { p?: unknown; scale?: unknown; clip?: unknown }, now);
+  commitRelayedPose(c);
+  return true;
+}
