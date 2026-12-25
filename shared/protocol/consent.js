@@ -10,6 +10,9 @@ export const DEFAULT_GATES = Object.freeze({ move: true, touch: false });
 export const DEFAULT_SPACE_M = 0.35;
 export const MAX_SPACE_M = 1.5;
 export const CORE_RADIUS_M = 0.30;
+/** The upright body the coarse volume is drawn for, metres: its top, and the private band between hips and chest. A body
+ *  whose own height is known (`extent.height`) gets all three scaled to it. */
+const CORE = Object.freeze({ height: 1.85, privateFrom: 0.8, privateTo: 1.5 });
 export const KIND_CLASS = { pose: "pose", anim: "pose", shove: "shove", drag: "displace", occupy: "displace", carry: "displace", touch: "touch" };
 const LEGACY_TIER = Object.freeze({ strangers: "everyone" });
 const LEGACY_MODE = Object.freeze({ everyone: "allow", nobody: "deny" });
@@ -70,7 +73,7 @@ const inBodyClamp = (dx, dy, dz, margin = 0) =>
 
 /** Single signed-distance + direct-class evaluator over everything that answers touch on a body: declared contact
  *  receivers (capsules/spheres) plus its coarse body volume (clamped `meshBox` for meshed non-humanoids, else the
- *  core standing cylinder of radius CORE_RADIUS_M, y ∈ [-0.05, 1.85]). Both `pointClass` and `reachHitClass` share
+ *  core standing cylinder of radius CORE_RADIUS_M, from -0.05 to the body's height). Both `pointClass` and `reachHitClass` share
  *  this geometry, so wings, tails, ears, and non-humanoid meshes all grow the wearer's personal-space bubble by
  *  construction. Callers convert world coordinates into body-local via `worldToBodyLocal` first. */
 function bodyHit(bodyAt, p, extent = null) {
@@ -101,10 +104,11 @@ function bodyHit(bodyAt, p, extent = null) {
   } else {
     const h = Math.hypot(dx, dz);
     const dh = Math.max(0, h - CORE_RADIUS_M);
-    const dv = dy < -0.05 ? -0.05 - dy : dy > 1.85 ? dy - 1.85 : 0;
+    const top = extent?.height > 0 ? extent.height : CORE.height, k = top / CORE.height;
+    const dv = dy < -0.05 ? -0.05 - dy : dy > top ? dy - top : 0;
     const d = Math.hypot(dh, dv);
     if (d < minDist) minDist = d;
-    if (d === 0) coarseCls = h <= 0.2 && dy >= 0.8 && dy <= 1.5 ? "intimate" : "touch";
+    if (d === 0) coarseCls = h <= 0.2 && dy >= CORE.privateFrom * k && dy <= CORE.privateTo * k ? "intimate" : "touch";
   }
   return { dx, dy, dz, cls: recCls ?? coarseCls, dist: minDist };
 }

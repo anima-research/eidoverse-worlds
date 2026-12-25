@@ -725,7 +725,8 @@ copy that was updated and is published again keeps its parts' keys.
   `touch`, `intimate` (for `chest_front`, the waist, the hips, or
   intimate-tier contacts), or `near` (outside the body's touch volume —
   contact receivers plus the coarse body volume, where "humanoid" means
-  a rig with VRM humanoid bones — but within the wearer's `space`
+  a rig with VRM humanoid bones, whose volume and private band scale
+  with its own height — but within the wearer's `space`
   margin, 0–1.5 m in 0.01 m increments, browser slider step 0.05 m,
   default 0.35 m, 0 = off; governed by the wearer's `touch` gate and
   allow/block lists; an allowed `near` reach passes without fabricating

@@ -227,6 +227,13 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     ],
     extensions: { VRMC_vrm: { humanoid: { humanBones: { chest: { node: 0 } } } } },
   });
+  // a rig whose head joint is at y stands y + 0.13 m tall (rig.js stature); its body volume and private band scale with it
+  const tall = (y: number) => profileOf({ asset: { version: '2.0' }, scenes: [{ nodes: [0] }], nodes: [{ name: 'Hips', translation: [0, y / 2, 0], children: [1] }, { name: 'Head', translation: [0, y / 2, 0] }],
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 }, head: { node: 1 } } } } } }).bounds;
+  const HEIGHTS: [string, number, number, string | null][] = [['1 m: over its head', 0.87, 1.2, null], ['1 m: its head', 0.87, 0.95, 'touch'], ['1 m: its middle', 0.87, 0.5, 'intimate'], ['1 m: its knees', 0.87, 0.3, 'touch'],
+    ['2.5 m: its head', 2.37, 2.4, 'touch'], ['2.5 m: its chest', 2.37, 1.9, 'intimate'], ['2.5 m: its thighs', 2.37, 0.9, 'touch']];
+  const offH = HEIGHTS.filter(([, head, y, want]) => pointClass([0, 0, 0], [0, y, 0], tall(head)) !== want);
+  check("a body's touch volume and private band follow its own height", !offH.length, JSON.stringify(offH.map(([what, head, y]) => [what, pointClass([0, 0, 0], [0, y, 0], tall(head))])));
   check('#14 receiver capsules cover wings without claiming empty air in front of them',
     pointClass([0, 0, 0], [1.5, 1.4, -0.2], winged.bounds) === 'touch'
     && pointClass([0, 0, 0], [1.2, 1.4, 0.1], winged.bounds) === null);
