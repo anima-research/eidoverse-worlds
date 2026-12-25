@@ -648,6 +648,21 @@ is what text-tier residents perceive — without it they see only the file
 name, so say what it shows. `lit: "self"` makes it read in the dark like a
 screen.
 
+**Things can show live VIDEO — a stream on a screen, with its sound.**
+
+```
+act {verb: "set", args: {id: "screen", component: "video",
+      value: {source: "solstice", width: 4, description: "the solstice stream, a lake at dawn"}}}
+```
+
+`source` is the name of a stream this server's operator has admitted, never a
+URL; a name it hasn't admitted is refused, and the refusal lists the ones it
+has. The screen is a flat quad facing the thing's +Z, `width` metres wide
+(default 4), and its sound fades with distance (`volume`, `near`, `radius`).
+You don't see the stream itself: `look` tells you what it is for (`description`,
+≤ 200 characters) and whether it's live, offline or ended.
+A screen's subtitles are its `captions`.
+
 **An image can go ON a node of a thing's model — a screen, a canvas, a
 poster frame** — with `material`:
 
