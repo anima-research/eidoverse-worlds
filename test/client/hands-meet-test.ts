@@ -66,6 +66,7 @@ async function agent(bodies: Body[], detail = 'all', reader = new BodyStateReade
   return reader.read(bodies[0].who, detail, undefined, ((id: string) => seen.get(id) ?? null) as any, () => [...seen.values()] as any);
 }
 const goal = (av: any, limb: string): number[] => { const t = av._reach.get(limb).target(); return Array.isArray(t) ? t : t.pos; };
+const goalNormal = (av: any, limb: string): number[] => av._reach.get(limb).target().normal;
 const apart = (a: number[], b: number[]) => Math.hypot(...a.map((v, i) => v - b[i]));
 const mm = (m: number) => `${(m * 1000).toFixed(2)}mm`;
 const wrist = (av: any, bone: string) => av.nodes[bone].getWorldPosition(new THREE.Vector3()).toArray();
@@ -107,9 +108,10 @@ for (const [label, bodies] of [
   const shake = browser([{ who: 'ada', rig: 'suit', p: [0, 0, 0], reach: { rightHand: at('bo', 'hand_r') } }, { who: 'bo', rig: 'suit', p: [0, 0, 0.8], yaw: Math.PI, reach: { rightHand: at('ada', 'hand_r') } }]);
   check('in a handshake each right palm faces its own left', shake.ada.palmNow?.('rightHand').normal[0] > 0.8 && shake.bo.palmNow?.('rightHand').normal[0] < -0.8);
 }
+const turn = (q: number[], deg: number) => new THREE.Quaternion(Math.sin(deg * Math.PI / 360), 0, 0, Math.cos(deg * Math.PI / 360)).multiply(new THREE.Quaternion(...q)).toArray();
 {
   // walking: arms that swing out of step. The palms stay together, turned to each other, and nothing jumps
-  const bodies = beside('suit', 'suit', 0.75), turn = (q: number[], deg: number) => new THREE.Quaternion(Math.sin(deg * Math.PI / 360), 0, 0, Math.cos(deg * Math.PI / 360)).multiply(new THREE.Quaternion(...q)).toArray();
+  const bodies = beside('suit', 'suit', 0.75);
   let av: any, gap = 0, off = 0, step = 0, last: number[] | null = null;
   for (let f = 0; f < 240; f++) {
     bodies.forEach((b, i) => {
@@ -143,11 +145,11 @@ for (const [label, bodies] of [
     && /apart sideways and \d\.\d\dm in height/.test(seen.summary), JSON.stringify([m, seen.summary]));
 }
 {
-  // both on their backs, side by side: the palms lie one on the other, and the lower one doesn't sink below where a hand rested
-  const bodies = beside('claude', 'claude', 0.75).map((b) => ({ ...b, p: [b.p[0], 0.1, 0], q: LIE })), alone = browser(bodies.map((b) => ({ ...b, reach: undefined })), 1), av = browser(bodies);
+  // both on their backs, side by side, propped up a little so the arms slope to the ground: the palms lie one on the other, and the lower one doesn't sink below where a hand rested
+  const bodies = beside('claude', 'claude', 0.75).map((b) => ({ ...b, p: [b.p[0], 0.3, 0], q: LIE, pose: { ...HANG, leftUpperArm: turn(HANG.leftUpperArm, 25), rightUpperArm: turn(HANG.rightUpperArm, 25) } })), alone = browser(bodies.map((b) => ({ ...b, reach: undefined })), 1), av = browser(bodies);
   const ys = [wrist(av.ada, 'leftHand')[1], wrist(av.bo, 'rightHand')[1]], rested = wrist(alone.ada, 'leftHand')[1];
-  check('lying side by side: they meet, and no hand sinks', av.ada.reachStatus().leftHand.gap < 0.02 && av.bo.reachStatus().rightHand.gap < 0.02
-    && ys.every((y) => y > rested + 0.01), JSON.stringify([ys, rested]));
+  check('lying side by side: they meet, and no hand sinks or slants', av.ada.reachStatus().leftHand.gap < 0.02 && av.bo.reachStatus().rightHand.gap < 0.02
+    && ys.every((y) => y > rested + 0.04) && Math.abs(goalNormal(av.ada, 'leftHand')[1]) > 0.98, JSON.stringify([ys, rested, goalNormal(av.ada, 'leftHand')]));
 }
 {
   // three in a ring, facing inward: three separate pairs
