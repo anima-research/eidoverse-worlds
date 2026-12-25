@@ -259,7 +259,7 @@ function paintAccess(body) {
     const noRole = () => (d === 'invite-only' || d === 'watch' ? [...new Set(identities.values())].filter((id) => !listedIn(worldComp(), id, serverNow())).length : 0);
     // counted again once it is answered: someone who arrived while it was asked is asked about too
     for (let told = 0, out = noRole(); out > told; told = out, out = noRole())
-      if (!(await confirmCenter({ title: 'Restrict access?', body: `${out} ${out === 1 ? 'person' : 'people'} here ${out === 1 ? 'has' : 'have'} no role and will have to leave${d === 'watch' ? ' (they may watch)' : ''}.`, ok: 'Restrict it', cancel: 'Keep it open' }))) return;
+      if (!(await confirmCenter({ title: 'Restrict access?', body: `${out} ${out === 1 ? 'person' : 'people'} here ${out === 1 ? 'has' : 'have'} no role and will have to leave${d === 'watch' ? ' (they may watch)' : ''}.`, ok: 'Restrict it', cancel: 'Keep it open', safe: true }))) return;
     const ops = accessModeWrites(d, worldComp()).map((w) => ({ verb: 'set', args: { id: '@world', component: w.component, value: w.value } }));
     act(ops.length === 1 ? ops[0].verb : 'batch', ops.length === 1 ? ops[0].args : { requests: ops, label: `access: ${d}` }, `access: ${d}`).then(() => paintAccess(body)); }; });
   body.querySelectorAll('[data-k]').forEach((x) => { x.addEventListener('keydown', (e) => e.stopPropagation()); x.onchange = () => {

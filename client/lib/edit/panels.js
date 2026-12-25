@@ -489,7 +489,7 @@ async function toggleLock(id) {
   const asked = await lockNow();
   const by = asked?.by ?? lockerOf(id), word = lockWord(lockStrengthOf(id), componentMapOf('@world') ?? {});
   if (by && by !== net.you) {
-    const yes = await confirmCenter({ title: 'Unlock it?', body: `${Edits.nameOf(by)} locked this (${word} may lift it). Unlocking lets anyone who may build here move or remove it; History shows who unlocked it.`, ok: 'Unlock', cancel: 'Keep it locked' });
+    const yes = await confirmCenter({ title: 'Unlock it?', body: `${Edits.nameOf(by)} locked this (${word} may lift it). Unlocking lets anyone who may build here move or remove it; History shows who unlocked it.`, ok: 'Unlock', cancel: 'Keep it locked', safe: true });
     if (!yes) return;
     if (!componentMapOf(id)?.lock) return;
     if ((await lockNow())?.seq !== asked?.seq) return toggleLock(id);
