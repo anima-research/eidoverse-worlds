@@ -4,7 +4,7 @@ import { fileIncludes } from "./durable.ts";
 import { join } from "node:path";
 import { TRUST_NAMES } from "./config.ts";
 import { checkHello, missingFeatures, versionLine } from "../shared/protocol/hello.js";
-import { featureDecision, KNOWN_FEATURES } from "../shared/protocol/features.js";
+import { worldDecision } from "../shared/protocol/features.js";
 const RENAME_COOLDOWN_MS = envNumber("RENAME_COOLDOWN_DAYS", 7) * 86400000;
 import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, PRESENCE_STALL_MS, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, INFERENCE_ALLOW_SOFTWARE_STREAM, UPLOAD_CAP } from "./config.ts";
 import { inferenceBudget } from "./inference-budget.ts";
@@ -558,7 +558,7 @@ function buildSnapshot(w: World, c: Client) {
         .map(x => ({ surface: x.surface, gen: x.gen })),
       recording: RECORD,
       ...w.log.info(), ...w.sight.snapshotFor(c, w.log.clientSnapshot(actorIdOf(c))),
-      ...versionLine(featureDecision(w.log.live?.entries ?? [], KNOWN_FEATURES).requires),
+      ...versionLine(worldDecision(w.log.live).requires),
       chat: chatWindowFor(w, c),
       throughSeq: w.log.snapSeq,
       avatars: avatarRoster(),
@@ -758,7 +758,7 @@ const server = Bun.serve({
             return;
           }
           if (msg.hello !== undefined) {
-            const r = missingFeatures(featureDecision(w.log?.live?.entries ?? [], KNOWN_FEATURES).requires, msg.hello.features);
+            const r = missingFeatures(worldDecision(w.log?.live).requires, msg.hello.features);
             if (r) { ws.send(JSON.stringify(r)); ws.close(4005, "unsupported-feature"); unmap(ws); return; }
           }
           c.replica = msg.replica === true;

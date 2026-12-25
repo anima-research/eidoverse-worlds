@@ -8,11 +8,10 @@ import { DEFAULT_SPACE_M, spaceOf } from "../shared/protocol/consent.js";
 import { WORK_BUDGET, forkCopy, operatorRepair as authorityOperatorRepair, request as authorityRequest, requestIndexOf, undoDepth, roleIn, isBanned, muteOf, sanctionsNow, effectiveIn, seniorOwnerOf, tick as authorityTick, settle as authoritySettle, checkpointNow as authorityCheckpointNow, presenceEvent, scriptsView, settleOrphans, reachAdmits, reachLetGo, noteRefused, expireRoles as authorityExpireRoles, drives as authorityDrives, inboxSeen } from "../shared/protocol/authority.js";
 import { authorityTime, METER_SCALE } from "./read-meter.ts";
 import { UNDO_DEPTH } from "../shared/requests.js";
-import { txnOutcome, txnRefusal, wedgedOf } from "../shared/protocol/authority/storage.js";
+import { purgedSeqs, txnOutcome, txnRefusal, wedgedOf } from "../shared/protocol/authority/storage.js";
 import { LIMITS as SCRIPT_LIMITS } from "../shared/protocol/script-rules.js";
 import { DISK } from "../shared/protocol/authority/ctx.js";
 import { clientSnapshotOf, spokenOf } from "../shared/protocol/replica.js";
-import { redactedBodies } from "../shared/protocol/fold.js";
 import { viewState, idOut } from "../shared/protocol/view.js";
 import { holdWire } from "../shared/grab.js";
 import { hear } from "../shared/chat-window.js";
@@ -404,13 +403,7 @@ export class WorldLog {
   redactedSaySeqs(): number[] {
     const entries = this.live?.entries;
     if (!Array.isArray(entries) || !entries.length) return [];
-    const bodies = redactedBodies(entries);
-    if (!bodies.size) return [];
-    const out: number[] = [];
-    for (const s of bodies) {
-      if (entries[s]?.kind === "say") out.push(s);
-    }
-    return out;
+    return [...purgedSeqs(this.live) as Set<number>].filter((s) => entries[s]?.kind === "say");   // kept with the log: a join doesn't reread it
   }
 
   info() { return { name: this.name, verbs: "send {type: 'request', id, verb, args}; reply {type: 'reply', id, …}" }; }

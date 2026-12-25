@@ -188,6 +188,11 @@ const comps = (hw) => hw.log.live.state().entities["@world"]?.c ?? {};
   fs.renameSync = function (a, b) { if (String(b) === pp) order.push(`rename ${a}`); return o.rename.call(fs, a, b); };
   try { hw.log.rememberPose("u-p", { at: [1, 2, 3] }, (p) => p); } finally { Object.assign(fs, { openSync: o.open, fsyncSync: o.sync, renameSync: o.rename }); }
   const ren = order.findIndex((e) => e.startsWith("rename ")), tmp = ren >= 0 ? order[ren].slice(7) : null;   // the file renamed onto poses.json
-  ok(ren > 0 && order.slice(0, ren).includes(`sync ${tmp}`) && JSON.parse(fs.readFileSync(pp, "utf8"))["u-p"]?.at?.[2] === 3, "DW1 remembered poses: the new file is synced before it replaces the old", { order }); }
+  ok(ren > 0 && order.slice(0, ren).includes(`sync ${tmp}`) && JSON.parse(fs.readFileSync(pp, "utf8"))["u-p"]?.at?.[2] === 3, "DW1 remembered poses: the new file is synced before it replaces the old", { order });
+  ok(order.filter((e) => e.startsWith("rename ")).length === 1, "DW1b …once for everybody who left since the last tick", { order });
+  // a join is told which says were redacted from what the log keeps, and a redaction since the last join is among them
+  hw.log.requestSync("olive", "say", { text: "gone soon" }); const seq = hw.log.live.entries.findLastIndex((e) => e.kind === "say"), was = hw.log.redactedSaySeqs();
+  hw.log.live.append({ kind: "redaction", actor: "system", body: { values: [{ seq }] } });
+  ok(seq > 0 && was.length === 0 && hw.log.redactedSaySeqs().join() === String(seq), "DW2 a say redacted after one join is named to the next", { seq, was, now: hw.log.redactedSaySeqs() }); }
 fs.rmSync(root, { recursive: true, force: true });
 console.log(`[reset-race-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
