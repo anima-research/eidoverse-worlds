@@ -795,10 +795,15 @@ const cases: Case[] = [
       s.call("bob", "set", { id: "slate", component: "lock", value: true });
       // a lock is inspection: bob (a builder) reads it; a basic reader is told one line (roles-check IN18)
       s.call("bob", "move", { to: [-0.3, 0, 0.6] }); const v = s.call("bob", "grab", { id: "slate" });
-      return { g: [code(g), g.refused?.fix], p: [code(p), p.refused?.fix], v: [code(v), v.refused?.fix] }; },
+      // the world's own role at the lock's rank is named too, not "rank 150 and up"
+      s.call("olive", "set", { id: "@world", component: "role-defs", value: { crew: { name: "Crew", rank: 150, can: { build: true } } } }); s.call("olive", "set", { id: "@world", component: "roles:carol", value: { role: "crew" } });
+      s.call("carol", "create", { id: "log", model: "book", components: { grabbable: { who: "basic" } }, place: { at: [-0.3, 0.3] } });
+      const lk = s.call("carol", "set", { id: "log", component: "lock", value: true }), c = s.call("bob", "grab", { id: "log" });
+      return { g: [code(g), g.refused?.fix], p: [code(p), p.refused?.fix], v: [code(v), v.refused?.fix], c: [show(lk), c.refused?.fix] }; },
     good: (o) => o.g[0] === "locked" && /^owners only \(it was locked by .*olive.*\) can unlock it first/.test(o.g[1] ?? "") && !/builder/.test(o.g[1] ?? "")
       && o.p[0] === "locked" && /^owners only \(it was locked by .*olive.*\) can unlock it first/.test(o.p[1] ?? "")
-      && o.v[0] === "locked" && /^Builder and up \(it was locked by .*bob.*\) can unlock it first/.test(o.v[1] ?? "") },
+      && o.v[0] === "locked" && /^Builder and up \(it was locked by .*bob.*\) can unlock it first/.test(o.v[1] ?? "")
+      && o.c[0] === "ok" && /^Crew and up \(it was locked by .*carol.*\) can unlock it first/.test(o.c[1] ?? "") },
   { id: "U11", what: "a thing that goes home keeps its size: an explicit home.scale is the scale it goes home at, and without one its size in the world is kept (homeScale), not its local scale copied into another frame", run(s) { cast(s);
       // an explicit home.scale
       s.call("olive", "create", { id: "book", model: "book", components: { grabbable: { who: "basic", release: "return" } }, place: { at: [0.3, 0] } });

@@ -14,7 +14,7 @@ import { delOp, lockedC, scratch, setOp } from "./storage.js";
 import { ancestors, descendants, localFrom, qYaw, worldT } from "./math.js";
 import { familyOf, groundOf, groundReady, hitsIx, near, supportBelow, supportUnder, objectAabb, objectSurfsIx } from "./spatial.js";
 import { objectIn } from "../objects.js";
-import { admits, lastSetterOf, lockStrength, may, roleOf, youHold } from "./rights.js";
+import { admits, lastSetterOf, lockStrength, may, roleOf, wcOf, youHold } from "./rights.js";
 import { whoWords } from "../roles.js";
 import { BODY_VERBS, bodyGate, farFrom, forgetReaches, noteBlastRefusals } from "./body-consent.js";
 import { thingSaid } from "./blueprints.js";
@@ -28,7 +28,7 @@ import * as R from "../roles.js";
 const PHYSICS = new WeakMap();
 const physicsOf = (st) => { let a = PHYSICS.get(st.entities); if (!a) PHYSICS.set(st.entities, (a = physicsVolumesOf(st))); return a; };
 const unlockFix = (w, st, k) => { const by = lastSetterOf(w, k, "lock");
-  return `${R.lockWord(lockStrength(w, st, k))}${by && !by.deleted ? ` (it was locked by ${said(by.by)})` : ""} can unlock it first: delete {id: '${k}', component: 'lock'}`; };
+  return `${R.lockWord(lockStrength(w, st, k), wcOf(st))}${by && !by.deleted ? ` (it was locked by ${said(by.by)})` : ""} can unlock it first: delete {id: '${k}', component: 'lock'}`; };
 /** put {id, to, socket?}: the one socket of to it goes into (the free fitting one nearest your hand, within reach), or a refusal naming why. */
 function aimAt(w, st, id, g, a, hand) {
   if (typeof a.to !== "string" || !a.to) refuse("shape", "put's to is the thing whose socket it goes into (an id)", "put {id, to, socket?}");
