@@ -158,10 +158,11 @@ async function uploadPicture(file) {
   return path;
 }
 
-function pickFile(accept) {
+/** The browser's file chooser: the file picked, or with `multiple` an array of them. */
+export function pickFile(accept, multiple = false) {
   return new Promise((resolve) => {
-    const inp = Object.assign(document.createElement('input'), { type: 'file', accept });
-    inp.onchange = () => resolve(inp.files?.[0] ?? null);
+    const inp = Object.assign(document.createElement('input'), { type: 'file', accept, multiple });
+    inp.onchange = () => resolve(multiple ? [...inp.files] : inp.files?.[0] ?? null);
     inp.click();
   });
 }

@@ -1,6 +1,3 @@
-import { enc } from '../../../shared/protocol/names.js';
-import * as OP from '../../../shared/requests.js';
-import { sendOps } from './writes.js';
 import { TIER_COLORS } from '../../../shared/perf-rank.js';
 import { CONFIG, report, bus } from '../base.js';
 import { libLabels } from '../assets.js';
@@ -225,30 +222,3 @@ async function paintAvatars(body) {
   }
   body.appendChild(grid);
 }
-
-addEventListener('dragover', (e) => e.preventDefault());
-addEventListener('drop', async (e) => {
-  e.preventDefault();
-  const file = e.dataTransfer?.files?.[0];
-  if (!file) return;
-  const isVrm = /\.vrm$/i.test(file.name);
-  if (!/\.(glb|vrm)$/i.test(file.name)) {
-    toast(`can't ingest ${file.name} — .glb and .vrm only`, 'warn');
-    return;
-  }
-  toast(`uploading ${file.name} (${(file.size / 1e6).toFixed(1)}MB)…`, 'info');
-  try {
-    const q = new URLSearchParams();
-    if (isVrm) { q.set('as', 'avatar'); q.set('name', file.name); }
-    const r = await fetch(`/upload${q.size ? `?${q}` : ''}`, { method: 'POST', body: file, headers: CONFIG.token ? { authorization: `Bearer ${CONFIG.token}` } : {} });
-    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
-    const { path, name } = await r.json();
-    if (isVrm) {
-      toast(`avatar "${name}" is on the roster — pick it in the avatar panel`, 'info', 9000);
-    } else {
-      const label = file.name.replace(/\.glb$/i, '');
-      sendOps([OP.set('@world', `assets:${enc(path)}`, { name: label, path })], { what: `add ${label} to this world's assets`, expect: false });
-      await holdGhost(path, label);
-    }
-  } catch (err) { report(`upload ${file.name}`, err); }
-});

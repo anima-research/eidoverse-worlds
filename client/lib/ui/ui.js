@@ -43,6 +43,7 @@ export function toast(message, kind = 'info', ttl = kind === 'err' ? 9000 : 5000
     act.type = 'button';
     act.className = 'toast-act';
     act.textContent = action.label || 'Undo';
+    act.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });   // keys: none — a focused button's Enter / Space
     act.onclick = (e) => {
       e.stopPropagation();
       if (act.disabled) return;
@@ -56,7 +57,7 @@ export function toast(message, kind = 'info', ttl = kind === 'err' ? 9000 : 5000
   el.toasts.appendChild(node);
   liveToasts.set(key, { node, count, n: 1, timer: setTimeout(() => dismiss(key), ttl) });
   while (el.toasts.children.length > 5) el.toasts.removeChild(el.toasts.firstChild);
-  return { dismiss: () => dismiss(key) };
+  return { dismiss: () => dismiss(key), say: (text) => { body.ariaLive = 'off'; body.textContent = text; } };
 }
 function dismiss(key) {
   const t = liveToasts.get(key);
