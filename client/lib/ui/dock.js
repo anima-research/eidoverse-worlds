@@ -146,7 +146,7 @@ export function initDock(entries) {
     };
     const up = (ev) => {
       removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-      snapDock(ev);
+      snapDock(ev.type === 'pointercancel' ? null : ev);   // a cancel's own position is no use (0, 0 in Chrome)
     };
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   });
