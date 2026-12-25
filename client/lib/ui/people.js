@@ -3,7 +3,7 @@ import { net, identities, guests, sendRequest, replica } from '../net.js';
 import { contextMenu, closeContextMenu } from '../edit/field-panels.js';
 import * as R from '../../../shared/protocol/roles.js';
 import { plainRefusal } from '../../../shared/protocol/refusal.js';
-import { listOf, setListed, BLOCK_FOLLOW_WORDS } from '../player/consent.js';
+import { listOf, setListed, gate, BLOCK_FOLLOW_WORDS } from '../player/consent.js';
 import { moderatorHeader } from './chat.js';
 import { reportForm } from './reportform.js';
 import { isHidden, isMuted, setHidden, blockWords } from '../hidden.js';
@@ -228,9 +228,11 @@ function reachPointMenu(display, limb, surface) {
 }
 
 const LIST_ITEMS = [['consent-allow', 'allow', 'Always allow'], ['consent-block', 'block', 'Never allow'], ['consent-default', null, 'Default']];
+/** What Default comes to now: my two switches, the ones that answer anyone on neither list. */
+const defaultWords = () => (gate('touch') ? (gate('move') ? 'both' : 'touch only') : gate('move') ? 'move only' : 'neither');
 function consentItems(id) {
   const now = listOf(id);
-  return LIST_ITEMS.map(([k, list, label]) => ({ id: k, label: `${now === list ? '✓ ' : ''}${label}`, ...(list === 'block' ? { danger: true } : {}) }));
+  return LIST_ITEMS.map(([k, list, label]) => ({ id: k, label: `${now === list ? '✓ ' : ''}${label}${list ? '' : `: ${defaultWords()}`}`, ...(list === 'block' ? { danger: true } : {}) }));
 }
 function listPerson(item, display) {
   const them = personOf(display); if (!them.id || them.me) return false;
