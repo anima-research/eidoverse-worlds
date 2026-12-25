@@ -1,7 +1,9 @@
 import { bus } from '../base.js';
 import { CONTACT_POINTS, canonicalPoint } from '../../../shared/contact.js';
 import { REACH_NOTE_MS } from '../../../shared/protocol/consent.js';
+import { contactEffector, meetingLimb } from '../../../shared/reach-order.js';
 import { deriveLandmarks, landmarkWorld } from '../avatar/landmarks.js';
+import { meetTarget } from '../avatar/meeting.js';
 import {
   REACH_LIMBS, defaultReachLimb,
   isReachLimbName, TOUCH_GAP, normalizeReachBag, normalizeReachTarget, sameReach,
@@ -27,14 +29,20 @@ function contactFrameOf(avatar, point, standoff = 0.02) {
   return hit ? { pos: hit.pos.toArray(), normal: hit.normal.toArray() } : null;
 }
 
-function resolveEntryFn(ownerId, entry) {
+const limbAt = (who, point) => contactEffector(point, contactSpecsOf(who) ?? CONTACT_POINTS, hooks.avatarOf(who)?.bodyTags?.chains);
+const reachTargetOf = (who, limb) => hooks.avatarOf(who)?._reach?.get(limb)?.relation;
+/** The limb this reach meets: the one it's aimed at, when that one is aimed back. For setReach's `meets`. */
+const meetsFn = (ownerId, limb, t) => (t.who === undefined || t.who === ownerId ? null : () => meetingLimb(ownerId, limb, t, reachTargetOf, limbAt));
+
+function resolveEntryFn(ownerId, limb, entry) {
   const t = entry.t;
   if (t.who !== undefined) {
-    const standoff = t.standoff ?? 0.02;
-    if (entry.palm === false) {
-      return () => contactFrameOf(hooks.avatarOf(t.who), t.point, standoff)?.pos ?? null;
-    }
-    return () => contactFrameOf(hooks.avatarOf(t.who), t.point, standoff);
+    const standoff = t.standoff ?? 0.02, meets = meetsFn(ownerId, limb, t);
+    const frame = () => {
+      const them = hooks.avatarOf(t.who), hit = contactFrameOf(them, t.point, standoff), theirs = meets?.();
+      return theirs ? meetTarget(hooks.avatarOf(ownerId), limb, them, theirs, hit) : hit;
+    };
+    return entry.palm === false ? () => frame()?.pos ?? null : frame;
   }
   const p = t.p;
   if (!t.space) return () => p;
@@ -59,11 +67,11 @@ export function applyRemoteReach(r, sample) {
     if (!isReachLimbName(limb)) continue;
     const d = bag?.[limb] ?? null, p = prev?.[limb] ?? null;
     if (d && (!p || !sameReach(p, d))) {
-      r.avatar?.setReach(limb, resolveEntryFn(r.id, d), { relation: d.t, palm: d.palm });
+      r.avatar?.setReach(limb, resolveEntryFn(r.id, limb, d), { relation: d.t, palm: d.palm, meets: meetsFn(r.id, limb, d.t) });
     } else if (!d && p) {
       r.avatar?.clearReach(limb);
     } else if (d && r.avatar && !r.avatar._limp && !r.avatar._reach?.has(limb)) {
-      r.avatar.setReach(limb, resolveEntryFn(r.id, d), { relation: d.t, palm: d.palm });
+      r.avatar.setReach(limb, resolveEntryFn(r.id, limb, d), { relation: d.t, palm: d.palm, meets: meetsFn(r.id, limb, d.t) });
     }
   }
   r.lastReach = bag;
@@ -196,7 +204,7 @@ export function setMyReach(limb, spec, opts = {}) {
   if (!target) return 'unusable target — a contact point name, [who, point], [x,y,z], or {p, space}';
   const entry = { t: target, ...(opts.palm === false ? { palm: false } : {}) };
   me._reachOwner = hooks.myId();
-  if (!me.setReach(limb, resolveEntryFn(hooks.myId(), entry), { ...opts, relation: target })) return `no reachable chain "${limb}"`;
+  if (!me.setReach(limb, resolveEntryFn(hooks.myId(), limb, entry), { ...opts, relation: target, meets: meetsFn(hooks.myId(), limb, target) })) return `no reachable chain "${limb}"`;
   myBag = { ...(myBag ?? {}), [limb]: entry };
   return null;
 }

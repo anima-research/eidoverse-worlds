@@ -6,7 +6,7 @@ import { clampBodyScale } from "../shared/presence-wire.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
 import { CONTACT_POINTS, FAIL_CLOSED_BODY_BOUNDS, contactSeed, bodyProfileFromGltf, resolveContactAnchor, type BodyBounds, type ContactPoint } from "../shared/contact.js";
 import { bodyTagsFromGltf, advertisedReachNames } from "../shared/body-tags.js";
-import { solveTaggedChain } from "../shared/body-reach.js";
+import { solveTaggedChain, floatingLimb } from "../shared/body-reach.js";
 import { leafForceFor, DEFAULT_LEAF_FORCE } from "../shared/leaf-force.js";
 import { bodyFrame, fromBody } from "../shared/joints.js";
 import { colliderFor } from "../shared/body-scale.js";
@@ -695,6 +695,14 @@ export class ReachBody {
     return total;
   }
 
+  /** One limb at the CURRENT pose, as shared/reach-meet.js takes it, or null for one that can't go to a given place. */
+  limb(limb: string): any {
+    const ch = this.chain(limb);
+    if (ch) return this.solverView(() => this.m.reachbone.limbOf(ch));
+    const tag = this.bodyTags?.ok ? this.bodyTags.chains?.[limb] : null, joints = tag && this.taggedJoints(tag);
+    return joints ? floatingLimb(tag, joints.map((j) => this.av.root.localToWorld(new this.m.THREE.Vector3(...j.pos)).toArray())) : null;
+  }
+
   private taggedJoints(tagChain: any): { name: string; pos: number[] }[] | null {
     if (!tagChain || !this.anchorCtx) return null;
     const T = this.m.THREE;
@@ -718,11 +726,11 @@ export class ReachBody {
 
   /** Solve one limb toward a world target at the CURRENT pose. Returns plain
    *  data — the same verdict fields the browser's reachStatus reports. */
-  solve(limb: string, target: number[] | { pos: number[]; normal?: number[] }, opts: { palm?: boolean; apply?: boolean; history?: any; dt?: number } = {}) {
+  solve(limb: string, target: number[] | { pos: number[]; normal?: number[]; meet?: boolean }, opts: { palm?: boolean; apply?: boolean; history?: any; dt?: number } = {}) {
     return this.solverView(() => this.solveNormalized(limb, target, opts));
   }
 
-  private solveNormalized(limb: string, target: number[] | { pos: number[]; normal?: number[] }, opts: { palm?: boolean; apply?: boolean; history?: any; dt?: number }) {
+  private solveNormalized(limb: string, target: number[] | { pos: number[]; normal?: number[]; meet?: boolean }, opts: { palm?: boolean; apply?: boolean; history?: any; dt?: number }) {
     const ch = this.chain(limb);
     if (!ch) {
       // Non-humanoid / tagged `reach:<name>` chain via shared `solveTaggedChain` (Aim Chain FK or Stretchy/Floating Position IK)
@@ -773,7 +781,7 @@ export class ReachBody {
     const n = !Array.isArray(target) && opts.palm !== false ? target.normal : null;
     const palm = Array.isArray(n) && n.length === 3 ? { dir: [-n[0], -n[1], -n[2]] } : null;
     const out = this.m.reachbone.solveChain(ch, this.av, tw, opts.history?.elbowOffset ?? null,
-      { palm, ...opts.history, dt: opts.dt });
+      { palm, ...opts.history, dt: opts.dt, meet: !Array.isArray(target) && target.meet === true });
     if (!out.ok) return { ok: false as const, why: String(out.why) };
     if (opts.apply) {
       ch.nodes.upper.quaternion.fromArray(out.upper);

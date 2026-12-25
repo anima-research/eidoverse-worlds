@@ -876,8 +876,8 @@ console.log('\nISOLATION -- only the gated entry points (and physics.ts below th
   // mcpl/physics.ts and mcpl/agent.ts import only leaf-force.js (the leaf forces
   // on the headless Bullet stand-in). They take no capability decision (their
   // caller already resolved one), so they are listed here rather than exempted
-  // and the per-importer checks below skip them.
-  const ALLOWED = ['mcpl/agent.ts', 'mcpl/agent-flight.ts', 'client/lib/player/controller.js', 'mcpl/physics.ts'];
+  // and the per-importer checks below skip them. mcpl/body-state.ts only asks whether a body has wings (inspectBody).
+  const ALLOWED = ['mcpl/agent.ts', 'mcpl/body-state.ts', 'mcpl/agent-flight.ts', 'client/lib/player/controller.js', 'mcpl/physics.ts'];
   // Only the two ENTRY POINTS must gate; physics.ts and agent.ts are downstream of a gate.
   const GATEKEEPERS = ['mcpl/agent-flight.ts', 'client/lib/player/controller.js'];
   check(`only expected modules import flight (${importers.length})`,

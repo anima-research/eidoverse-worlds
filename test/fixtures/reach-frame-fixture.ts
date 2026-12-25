@@ -12,7 +12,7 @@ const {existsSync}=await import('node:fs');
 export const rigNamed=(name:string)=>[...(existsSync(VRM_DIR)?rigs():[]),...libraryRigs()].find((r:any)=>!r.err&&r.name===name)??fixtureRig(name);
 export function frameBody(rig:any){
  const av:any=makeAvatar(rig.P,{realParent:rig.realParent,vrm0:rig.vrm0});av._composed=new Map();
- for(const name of ['_measureChain','setReach','clearReach','reachStatus','_applyReach','_writeBone','_composeBegin','_composeEnd'])av[name]=(Avatar.prototype as any)[name];
+ for(const name of ['meeting','_noteFreeLimbs','_freeLimb','palmNow','_measureChain','setReach','clearReach','reachStatus','_applyReach','_writeBone','_composeBegin','_composeEnd'])av[name]=(Avatar.prototype as any)[name];
  return av;
 }
 export function frame(av:any,f:number){

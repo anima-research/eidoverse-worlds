@@ -1513,7 +1513,7 @@ export class WorldAgent {
     if (this.landWaits.length && (!this.aloft() || this.held())) { if (this.held()) this.abandonWalk(FALL_TAKEN); else this.landed(); }
     if (this.flight && !this.simTicker) this.flying.flightTick(dt);
     if (!this.myOccupancy && !this.draggedBy && !this.respawning && belowWorld(this.replica?.st, [this.pos.x, this.killzY(), this.pos.z])) void this.respawnFell();
-    if (this.reaches.size && ++this.reaching.reachTicks % 5 === 0) this.reaching.reachTick();
+    if ((this.reaches.size || this.reaching.held.size) && ++this.reaching.reachTicks % 5 === 0) this.reaching.reachTick();
     this.selfObservedAt = Date.now();
     this.noteClipClock();
     this.sendPoseNow();

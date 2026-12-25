@@ -5,8 +5,9 @@ import { report, angleDelta } from '../base.js';
 import { swimPose, usesSwimPose } from '../../../shared/swim-pose.js';
 import { defsRegistry } from '../defs.js';
 import { bodyRuntimeFor, bodyDefFor, capEmissive } from './body-runtime.js';
-import { measureChain, solveChain } from './reach-bone.js';
-import { solveTaggedChain, solveAimChain } from '../../../shared/body-reach.js';
+import { measureChain, solveChain, limbOf, palmOf } from './reach-bone.js';
+import { settleLater } from './meeting.js';
+import { solveTaggedChain, solveAimChain, floatingLimb } from '../../../shared/body-reach.js';
 import { REACH_CHAINS } from '../../../shared/joints.js';
 import { attachLamps, releaseOwner, updateRequest, glowScale, registerCaster, releaseCaster, casterCasting, shadowsOn, lampCasts, sunOrSpotReaches } from '../render/light-rig.js';
 import { RENDER_LAYER_BODY } from '../render/casters.js';
@@ -648,6 +649,7 @@ export class Avatar {
       lastWrist: prev?.lastWrist ?? null,
       relation: opts.relation ?? null,
       palm: opts.palm !== false,
+      meets: opts.meets ?? null,
       owner: opts.owner ?? null,
       hint: opts.hint ?? null,
       _nu: prev?._nu, _nl: prev?._nl, _nh: prev?._nh,
@@ -667,6 +669,26 @@ export class Avatar {
     for (const [k, r] of this._reach ?? []) out[k] = { weight: r.weight, gap: r.gap ?? null, bound: r.bound, penetration: r.penetration ?? null, palmResidual: r.palmResidual ?? null };
     return out;
   }
+
+  /** Is one of my limbs meeting somebody else's (meeting.js)? */
+  meeting() {
+    if (!this._limp) for (const r of this._reach?.values() ?? []) if (r.meets?.()) return true;
+    return false;
+  }
+
+  /** Note where my meeting limbs are without the reach, for both sides to work out the place from. */
+  _noteFreeLimbs() {
+    restoreReachNodes(this);
+    this.root.updateMatrixWorld(true);
+    for (const [key, r] of this._reach) r.free = r.meets?.() ? this._freeLimb(key) : null;
+  }
+  _freeLimb(key) {
+    const tag = this.bodyTags?.ok && !this.bodyTags.fromVrm ? this.bodyTags.chains?.[key] : null;
+    if (!tag) { const ch = this._measureChain(key); return ch ? limbOf(ch) : null; }
+    return floatingLimb(tag, tag.nodes.map((nm, i) => this._nodeByName(nm, tag.nodeIndices?.[i])?.getWorldPosition(new THREE.Vector3()).toArray()));
+  }
+  /** My palm as drawn: {pos, normal}, or null for a limb without one. */
+  palmNow(key) { const ch = this._chains?.get(key); return ch ? palmOf(ch) : null; }
 
   _applyReach(dt, now) {
     if (!this._reach?.size) return;
@@ -756,7 +778,7 @@ export class Avatar {
       const palm = (r.palm !== false && normal && normal.length === 3 && normal.every(Number.isFinite))
         ? { dir: [-normal[0], -normal[1], -normal[2]] } : null;
       const hint = typeof r.hint === 'function' ? r.hint() : r.hint;
-      const out = solveChain(ch, this, tw, r.lastElbow, { palm, lastPick: r.lastPick, lastSwivel: r.lastSwivel, lastTwist: r.lastTwist, lastWrist: r.lastWrist, lastGap: r.lastGap, dt,
+      const out = solveChain(ch, this, tw, r.lastElbow, { palm, lastPick: r.lastPick, lastSwivel: r.lastSwivel, lastTwist: r.lastTwist, lastWrist: r.lastWrist, lastGap: r.lastGap, dt, meet: raw?.meet === true,
         ...(Array.isArray(hint) && hint.length === 3 && hint.every(Number.isFinite) ? { hintWorld: hint } : {}) });
       if (!out.ok) { r.bound = [out.why]; continue; }
       r.bound = out.res.bound; r.gap = out.res.gap; r.lastPick = out.pick ?? null; r.lastSwivel = out.swivelUsed ?? null; r.penetration = out.penetration ?? 0; r.lastElbow = out.elbowOffset;
@@ -1412,6 +1434,13 @@ export class Avatar {
     if (this._seatHold && !this._limp) this._applySeatHold(dt);
     if (this._holdPose && !this._limp) this._applyHoldPose(dt);
 
+    // A body whose limb meets another's waits here until every body has its pose for this frame (meeting.js).
+    if (this.meeting()) { this._noteFreeLimbs(); settleLater(this, dt, now); } else this.settle(dt, now);
+  }
+
+  /** The rest of the frame, from the reach on. */
+  settle(dt, now) {
+    const BC = globalThis.__ewBC ?? (() => {});
     BC('av:reach');
     if (this._reach?.size && !this._limp) this._applyReach(dt, now);
     else if (this._limp && this._reach?.size) { restoreReachNodes(this); this._reach.clear(); }

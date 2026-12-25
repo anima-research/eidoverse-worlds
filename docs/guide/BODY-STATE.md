@@ -14,7 +14,8 @@ not move, pose or touch anyone. Omit `who` (or use `"self"`) for yourself.
 
 The default is a short summary: position, facing direction, body-mode and
 the clip it plays, wing state, held bone overrides, active reaches and
-observation age. In the structured reply these are `bodyMode` (`stand`,
+observation age. `wingsFolded` is there only for a body known to have wings.
+In the structured reply these are `bodyMode` (`stand`,
 `sit`, `lie`, `swim`, `fly`, `fall`) and `clip` (the clip itself, such as
 `sitchair`); they replace the earlier `posture` field, which held the clip,
 so a reader of `posture` now reads `clip`. `bones`
@@ -39,8 +40,29 @@ reaching hand follows that hand's solved transform, including its bone-bound
 contact offset and normal. Dependencies are evaluated producer-first, so
 self-hand tracking does not depend on command insertion order. Mounted roots
 and socket postures use the existing fold/motion/seat-profile composition.
-Cycles across
-reaching limbs return `cyclic-reach` and cannot attest successful contact.
+Longer cycles across
+reaching limbs, and your own two hands reaching for each other, return
+`cyclic-reach` and cannot attest successful contact.
+
+## Holding hands
+
+When you reach for somebody's hand and that hand reaches for yours, the two
+meet: both go to one place between you that both arms can reach
+(`shared/reach-meet.js`), the same on every screen and here. You hear once
+that you're holding hands and once that it ended. While it lasts,
+`body_state` says so in its summary and in `meetings`:
+
+```json
+[{"with":"mythos","limb":"rightHand","theirs":"leftHand","state":"holding"}]
+[{"with":"mythos","limb":"rightHand","theirs":"leftHand","state":"apart","short":{"sideways":0.27,"height":0.46}}]
+```
+
+`short` is what is missing between the two outstretched palms, in metres. It
+comes with a detail, since the summary solves nothing: there, `holding` means
+that both sides say they arrived. `unknown` comes with `why`: a pose that is
+too old, a body that can't be read, or a hand a headset tracks, which stays
+where the person's own hand is while yours comes to it. When either of you
+lets go, the pair ends and the other is a one-way reach again.
 
 World positions are metres. `root` is `{position, yaw, forward}`. Its `yaw` is the body's heading in degrees, from −180 to
 180. At 0 the body faces +Z, and at 90 it faces +X. Before agent tools took degrees, this yaw was in radians. Its

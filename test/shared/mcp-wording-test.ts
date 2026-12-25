@@ -635,7 +635,7 @@ try {
   check("a limb the rig can't move says another limb may",
     /^this body's rig has no measurable leftHand chain \(.+\), so the solver can't move this limb; another limb may have one$/.test(chainless.reachEvaluation?.leftHand?.why ?? ""), JSON.stringify(chainless.reachEvaluation));
   const loop = await ask("a", "all", scene(reacher("a", { rightHand: { t: { who: "b", point: "hand_l" } } }),
-    facing("b", "body.vrm", { reach: { leftHand: { t: { who: "a", point: "hand_r" } } } })));
+    facing("b", "body.vrm", { reach: { leftHand: { t: { who: "c", point: "hand_r" } } } }), reacher("c", { rightHand: { t: { who: "a", point: "hand_r" } } })));
   check("a loop of reaches keeps its code in body_state", loop.reachEvaluation?.rightHand?.why === "cyclic-reach", JSON.stringify(loop.reachEvaluation));
   // a chain of reaches, each body reaching for the next, 66 bodies long
   const chain = Array.from({ length: 66 }, (_, i) => reacher(`l${i}`, i < 65 ? { rightHand: { t: { who: `l${i + 1}`, point: "shoulder_l" } } } : undefined));
