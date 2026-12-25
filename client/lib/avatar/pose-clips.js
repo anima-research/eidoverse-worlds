@@ -17,8 +17,8 @@ const prepared = new WeakMap();   // animation -> Map(rig -> WeakRef(tracks)): k
 export function retargetPoseAnimation(animation, vrm) {
   const { humanoidTracks: h, expressionTracks: e, lookAtTrack } = animation;
   if (lookAtTrack || e.preset.size || e.custom.size) return createVRMAnimationClip(animation, vrm);   // a face's tracks are bound to its own body
-  const rig = [vrm.meta.metaVersion, vrm.humanoid.normalizedRestPose.hips.position[1],   // everything the keyframes are made from
-    ...[...h.translation.keys(), ...h.rotation.keys()].map((n) => vrm.humanoid.getNormalizedBoneNode(n)?.name)].join('|');
+  const rig = JSON.stringify([vrm.meta.metaVersion, vrm.humanoid.normalizedRestPose.hips.position[1],   // everything the keyframes are made from
+    ...[...h.translation.keys(), ...h.rotation.keys()].map((n) => vrm.humanoid.getNormalizedBoneNode(n)?.name)]);
   if (!prepared.has(animation)) prepared.set(animation, new Map());
   const rigs = prepared.get(animation);
   let tracks = rigs.get(rig)?.deref();

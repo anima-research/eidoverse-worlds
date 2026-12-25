@@ -44,6 +44,7 @@ export const LIMP_SPRINGS = {
 };
 
 const CORE_CLIPS = ['idle', 'walk'];
+const CLIP_RETRY_MS = 5000;
 const CLIP_FALLBACK = {
   run: 'walk', jump: 'idle', climb: 'walk',
   sit: 'idle', lie: 'idle', sitchair: 'sit',
@@ -163,7 +164,7 @@ export class Avatar {
 
     this.mixer = new THREE.AnimationMixer(vrm.scene);
     this._gestureMixer = new THREE.AnimationMixer(vrm.scene);
-    this.actions = {};
+    this.actions = Object.create(null);   // keyed by names off the wire
     this.extraClips = new Map();
     for (const [slot, clip] of Object.entries(clips)) {
       const a = this.mixer.clipAction(clip);
@@ -313,7 +314,7 @@ export class Avatar {
     this._setAction(this.actions[use], use, fade, ease);
     const a = this.actions[use];
     if (!a) return;
-    a.timeScale = slot === 'swim' || slot === 'tread' ? 1 : clipRate(speed, CLIP_SPEED[slot], this.userScale);
+    a.timeScale = slot === 'swim' || slot === 'tread' ? 1 : clipRate(speed, CLIP_SPEED[use] ?? CLIP_SPEED[slot], this.userScale);
   }
 
   /** Look up a scene node by glTF node index first (surviving Three.js name sanitization of `Mitten.L`, spaces,
@@ -795,7 +796,7 @@ export class Avatar {
         const a = this.mixer.clipAction(clip);
         a.enabled = true; a.setEffectiveWeight(0); a.play();
         this.actions[name] = a;
-      }).catch((e) => { console.warn(`[clips] '${name}' unavailable — the nearest posture stands in`, e?.message ?? e); }));
+      }).catch((e) => { console.warn(`[clips] '${name}' unavailable — the nearest posture stands in`, e?.message ?? e); setTimeout(() => this._clipLoads.delete(name), CLIP_RETRY_MS); }));
     }
     return null;
   }
@@ -845,7 +846,7 @@ export class Avatar {
       a._seatName ??= name;
       target.set(a, (target.get(a) ?? 0) + w);
     }
-    for (const a of target.keys()) if (!sb.w.has(a)) { a.stopFading(); sb.w.set(a, a === this.current ? a.getEffectiveWeight() : 0); a.enabled = true; if (sb.phase == null) a.reset(); a.play(); }
+    for (const a of target.keys()) if (!sb.w.has(a)) { a.stopFading(); sb.w.set(a, 0); a.enabled = true; if (sb.phase == null) a.reset(); a.play(); }
     const over = this.onceAnim ? 1 - Math.min(1, this.onceAnim.action.getEffectiveWeight()) : 1;
     const k = Math.min(1, 10 * dt);
     for (const [a, cur] of sb.w) {
@@ -1562,14 +1563,13 @@ export function makeCapsuleAvatar(id, { hidden = false } = {}) {
   return av;
 }
 /** `posture` says which clip they're in when the body is ready, so that somebody already sitting doesn't appear standing. */
-export async function makeAvatar(id, libPath, { full = false, urgent = false, posture = null } = {}) {
+export async function makeAvatar(id, libPath, { urgent = false, posture = null } = {}) {
   loadTrack(`avatar:${id}`, `${id} materializing`);
   const work = beginWork(`avatar ${id}`);
   const priority = urgent ? 2 : 1;
   try {
-    const slots = full ? CLIP_SLOTS : CORE_CLIPS;
     work.phase('body');
-    const [vrm] = await Promise.all([loadVRM(libPath, { priority }), ...slots.map(vrmaBytes)]);
+    const [vrm] = await Promise.all([loadVRM(libPath, { priority }), ...CORE_CLIPS.map(vrmaBytes)]);
     const bodyDef = await bodyDefFor(libPath).catch(() => null);
     const bodyRuntime = await bodyRuntimeFor(libPath, (m, e) => report(`${id} ${m}`, e), bodyDef);
     bodyRuntime?.init(vrm);
@@ -1587,7 +1587,7 @@ export async function makeAvatar(id, libPath, { full = false, urgent = false, po
     }
     const now = posture?.();
     if (vrm.humanoid) {
-      for (const slot of slots) {
+      for (const slot of CORE_CLIPS) {
         if (clips[slot]) continue;
         try { clips[slot] = await clipFor(vrm, slot, { priority }); } catch (e) { report(`clip ${slot}`, e); }
       }

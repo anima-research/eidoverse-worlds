@@ -105,7 +105,8 @@ import { bodyEngine, setBodyEngine, listBodyEngines } from './lib/ragdoll/body-s
 import { initHandActions, physicsApi, simShown, requestWithBody as handActionsRequest, moveTracked, trackedPlace } from './lib/hand-actions.js';
 import { initMods, tickMods, modsApi } from './lib/mods.js';
 import { initBoot, markPhase, finishBoot, bootDone, setBootAssets } from './lib/boot.js';
-import { protoStats, forgetBytes, loadingItems, bootBytes } from './lib/assets.js';
+import { protoStats, forgetBytes, loadingItems, bootBytes, vrmaBytes, CLIP_SLOTS } from './lib/assets.js';
+import { SEAT_CLIP_FILE } from '../shared/clip-defs.js';
 import { grassTiles, heightAt, hasTerrain } from './lib/terrain.js';
 import { grassDiag } from './lib/debug/grass-diag.js';
 import { warmStats } from './lib/render/warm-queue.js';
@@ -153,6 +154,8 @@ if (CONFIG.params.has('mintthumbs')) {
 } else {
 
 const isViewer = CONFIG.spectate || CONFIG.renderer;
+// a page with a body has fetched every clip for itself; one without would show the first person to sit as standing
+if (isViewer) for (const slot of [...CLIP_SLOTS, SEAT_CLIP_FILE]) vrmaBytes(slot).catch(() => {});
 
 setResidencyFocus(() => myState?.pos ?? null);
 setScreenshotLook({ hold: holdLook, info: lookInfo });   // an agent's screenshot quality (render/screenshot-quality.js)

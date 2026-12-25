@@ -1074,6 +1074,12 @@ console.log('\nmeasured jump take-off (#196 review B2):');
   self.setSeatBlend([['sitchair', 1]]); self._applySeatBlend(1 / 60); self.mixer.update(1 / 60);
   check('a body already in the seat\'s clip stays in it', self.actions.sitchair.getEffectiveWeight() > 0.99, String(self.actions.sitchair.getEffectiveWeight()));
   self.setSeatBlend(null);
+  // Mutation: the failed load is kept. One lost download and nobody on that page sits until it's reloaded.
+  const later = globalThis.setTimeout, said = console.warn; let again = () => {}; (globalThis as any).setTimeout = (f: any) => { again = f; }; console.warn = () => {};
+  asked.length = 0; setClipFor(async (_v: any, file: string) => { asked.push(file); throw new Error('offline'); });
+  self.setClip('fall'); for (let i = 0; i < 6; i++) await null; self.setClip('fall'); again(); self.setClip('fall');
+  globalThis.setTimeout = later; console.warn = said;
+  check('a clip whose download failed is asked for again a little later, not every frame', asked.length === 2, asked.join());
   asked.length = 0; self.setClip('swim'); self.setClip('tread');
   check('swimming is drawn, so no file is asked for', asked.length === 0, asked.join());
   setClipFor(async () => null);

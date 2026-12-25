@@ -577,6 +577,7 @@ export const protoStats = () => ({
 });
 
 const vrmaCache = new Map();
+const fileOf = (slot) => (Object.hasOwn(CLIP_FILES, slot) ? CLIP_FILES[slot] : slot);
 const vrmaSha = new Map();
 export function vrmaShaLoaded(file) { return vrmaSha.get(file) ?? null; }
 // ?v=<mtime> from /animations: the only invalidation reaching caches we don't control
@@ -595,10 +596,11 @@ function clipPath(file) {
 
 // by file, not by slot: fly and soar are one file
 export function vrmaBytes(slot) {
-  const file = CLIP_FILES[slot] ?? slot;
+  const file = fileOf(slot);
   if (!vrmaCache.has(file)) {
     const p = clipPath(file).then((rel) => fetchBytes(`/library/${rel}`));
     vrmaCache.set(file, p);
+    p.catch(() => vrmaCache.delete(file));   // the next ask tries again
     p.then(async (buf) => {
       const d = await crypto.subtle.digest('SHA-256', buf);
       vrmaSha.set(file, [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join(''));
@@ -609,7 +611,7 @@ export function vrmaBytes(slot) {
 
 const vrmaAnimCache = new Map();
 function vrmaAnimation(slot, priority = 1) {
-  const file = CLIP_FILES[slot] ?? slot;
+  const file = fileOf(slot);
   if (!vrmaAnimCache.has(file)) {
     const p = (async () => {
       const buf = await vrmaBytes(file);
