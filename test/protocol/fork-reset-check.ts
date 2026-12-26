@@ -208,10 +208,12 @@ ok(tool(["found", "fl-big", "--owner", "Fay"]).code === 0, "(FL3 setup) found fl
   await pause("a few pings before the copy starts", 300);
   const t0 = performance.now(); const fk = await fay.raw({ type: "world-fork", to: "fl-big-copy" }, "world-forked", 60000); const took = performance.now() - t0;
   going = false; await pinger;
-  const during = pings.filter((p) => p.t >= t0 && p.t <= t0 + took), worst = Math.max(...pings.map((p) => p.ms));
-  ok(built.every((x) => x === "ok") && !!jg.snapshot && fk?.type === "world-forked" && took > 500 && during.length >= 3 && pings.every((p) => p.ok) && worst < Math.max(800, took / 4),
-    "FL3 while a 20 MB world is copied, another socket in it keeps getting answers (no ping waits 800 ms, or a quarter of a slow machine's copy; a copy that held the event loop made one wait all of it)",
-    { built: built.filter((x) => x !== "ok"), fork: fk?.error ?? fk?.type, tookMs: Math.round(took), pingsDuring: during.length, worstMs: Math.round(worst), refused: pings.filter((p) => !p.ok).length, first: pings.find((p) => !p.ok)?.r });
+  const during = pings.filter((p) => p.t >= t0 && p.t + p.ms <= t0 + took);   // asked and answered while the copy ran
+  // no clock: a copy that yields between its acts lets 33 to 63 through, on a fast machine or a starved one; one that never
+  // yields 1, one that doesn't between acts 4 (both seen red, 12-26)
+  ok(built.every((x) => x === "ok") && !!jg.snapshot && fk?.type === "world-forked" && during.length >= 10 && pings.every((p) => p.ok),
+    "FL3 while a 20 MB world is copied, another socket in it keeps getting answers (ten or more, one after another, before the copy is done)",
+    { built: built.filter((x) => x !== "ok"), fork: fk?.error ?? fk?.type, tookMs: Math.round(took), answeredDuring: during.length, worstMs: Math.round(Math.max(...pings.map((p) => p.ms))), refused: pings.filter((p) => !p.ok).length, first: pings.find((p) => !p.ok)?.r });
   fay.close(); gil.close(); P.proc.kill(); }
 // FL4 / FL5: the copy yields, so the source can be reset, or its forker banned server-wide, while it runs
 const copying = (to) => { const d = fs.readdirSync(W).find((x) => x.startsWith(`.forking-${to}-`)); if (!d) return false;

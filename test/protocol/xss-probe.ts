@@ -94,6 +94,9 @@ try {
       ["S4 release", "puppet", { by: SVG, pose: {} }, "released your pose"],
     ];
     await evalJson(`import('/lib/player/consent.js').then((m) => (m.setPosable(true), true))`);   // a renamed setter throws, not a silent skip
+    // the world has my yes before anyone poses me, as it does for real: it refuses a pose till then. A pose put on the bus
+    // sooner is let go again when the answer from before the yes comes in, and that hint covers S3's (macOS 12-25, Ubuntu 12-26)
+    check("S (setup) the world has heard that I may be posed", await waitFor(`import('/lib/player/consent.js').then((m) => m.posable() && m.bodyTable().opened.length === 0)`));
     for (const [name, ev, msg, words] of cases) {
       await emit(ev, msg);
       const fired = await waitFor(`${hint}.includes(${JSON.stringify(words)})`, 3000);
