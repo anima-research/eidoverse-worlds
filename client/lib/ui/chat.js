@@ -1089,7 +1089,6 @@ export function initChat({ send, typing, people, person }) {
         <div id="chatlog" class="chat-log"></div>
         <button id="chat-jump" class="chat-jump"></button>
         <div class="chat-typing"></div>
-        <div class="chat-earshot"></div>
         <div class="chat-compose">
           <div id="chat-ac" class="ac panel"></div>
           <textarea id="chatline" rows="1" enterkeyhint="send" placeholder="say something…  @ to mention · / for commands"></textarea>
@@ -1294,29 +1293,6 @@ function paintTypers() {
   el.style.display = names.length ? 'block' : 'none';
 }
 setInterval(paintTypers, 1200);
-
-// Who is close enough to read what I type, when that isn't everyone here (a world where distance counts, a room that keeps sound in): the
-// server's own list (docs/reference/WIRE.md `speech-state`), re-sent as people walk.
-let earshot = null;
-function paintEarshot() {
-  const el = frame?.body.querySelector('.chat-earshot');
-  if (!el) return;
-  const others = getPeople().filter((p) => !p.me).map((p) => p.id);
-  const near = Array.isArray(earshot) ? others.filter((id) => earshot.includes(id)) : others;
-  const some = near.length < others.length;
-  el.textContent = !some ? ''
-    : near.length === 0 ? 'Nobody else is close enough to read this'
-      : near.length === 1 ? `Only ${near[0]} is close enough to read this`
-        : near.length === 2 ? `Only ${near[0]} and ${near[1]} are close enough to read this`
-          : `${near.length} of ${others.length} people are close enough to read this`;
-  el.title = some && near.length > 2 ? near.join(', ') : '';
-  el.style.display = some ? 'block' : 'none';
-}
-// only where the world itself keeps sound in: elsewhere the list is short because somebody narrowed their own hearing, which is
-// theirs to say, and they still get what is typed
-bus.on('speech-state', (m) => { earshot = m && (m.proximity || m.zone) ? m.inRange : null; paintEarshot(); });
-let earshotSoon = null;
-bus.on('roster', () => { clearTimeout(earshotSoon); earshotSoon = setTimeout(paintEarshot, 400); });   // someone new is on the roster a moment before they are in the list
 
 bus.on('pinged', () => {
   frame?.el.classList.add('flash');

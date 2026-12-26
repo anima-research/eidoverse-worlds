@@ -977,7 +977,7 @@ async function onSnapshot(msg) {
   }
   net.myRights = msg.yourRights ?? { role: 'builder', gen: true };
   if (msg.world && lastNoticedZone && msg.world !== lastNoticedZone.world) { lastNoticedZone = null; }
-  net.speechState = null; bus.emit('speech-state', null);
+  net.speechState = null;
   if (msg.avatars) { net.avatars = msg.avatars; bus.emit('avatars', msg.avatars); }
   bus.emit('your-rights', net.myRights);
   markPhase('connect', 1);
