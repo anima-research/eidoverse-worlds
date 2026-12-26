@@ -1,15 +1,12 @@
 /** Priority bands. FIFO within a band; a function priority is re-read at
  *  dequeue so "near" can follow the camera without rescheduling. */
 export const P = Object.freeze({
-  BODY_SELF: 100,
-  BODY: 80,
   NEAR: 60,
   VISIBLE: 40,
   FAR: 20,
-  COSMETIC: 10,
 });
 
-const LANES = { net: { max: 6, running: 0 }, cpu: { max: 2, running: 0 }, gpu: { max: 2, running: 0 } };
+const MAX_RUNNING = 6;
 
 const queued = new Map();
 const running = new Map();
@@ -22,14 +19,13 @@ const prioOf = (job) => (typeof job.priority === 'function' ? Number(job.priorit
  *  ONE job at the higher of the two priorities (a number from then: a function
  *  priority is no longer re-read), with the newer run; a key
  *  currently running finishes, and the new job queues behind it. */
-export function schedule({ key, owner = null, lane = 'cpu', priority = P.VISIBLE, run }) {
-  if (!LANES[lane]) throw new Error(`[scheduler] unknown lane "${lane}"`);
+export function schedule({ key, owner = null, priority = P.VISIBLE, run }) {
   if (typeof run !== 'function') throw new Error('[scheduler] run must be a function');
   key ??= `anon-${Math.random().toString(36).slice(2)}`;
 
   const prev = queued.get(key);
   const job = {
-    key, owner, lane, priority, run,
+    key, owner, priority, run,
     ctrl: new AbortController(),
     seq: nextSeq++,
     resolve: null, reject: null,
@@ -93,21 +89,17 @@ function pump() {
   pumping = true;
   queueMicrotask(() => {
     pumping = false;
-    for (const lane of Object.keys(LANES)) {
-      const L = LANES[lane];
-      while (L.running < L.max) {
-        const job = takeBest(lane);
-        if (!job) break;
-        start(L, job);
-      }
+    while (running.size < MAX_RUNNING) {
+      const job = takeBest();
+      if (!job) break;
+      start(job);
     }
   });
 }
 
-function takeBest(lane) {
+function takeBest() {
   let best = null;
   for (const job of queued.values()) {
-    if (job.lane !== lane) continue;
     if (running.has(job.key)) continue;
     if (!best || prioOf(job) > prioOf(best) || (prioOf(job) === prioOf(best) && job.seq < best.seq)) best = job;
   }
@@ -115,14 +107,12 @@ function takeBest(lane) {
   return best;
 }
 
-function start(L, job) {
-  L.running++;
+function start(job) {
   running.set(job.key, job);
   Promise.resolve()
     .then(() => job.run(job.ctrl.signal))
     .then(job.resolve, job.reject)
     .finally(() => {
-      L.running--;
       running.delete(job.key);
       settleIdle();
       pump();
@@ -130,12 +120,4 @@ function start(L, job) {
 }
 
 /** Test/debug introspection — counts only, never the jobs. */
-export function laneStats() {
-  const out = {};
-  for (const [name, L] of Object.entries(LANES)) {
-    let q = 0;
-    for (const j of queued.values()) if (j.lane === name) q++;
-    out[name] = { running: L.running, queued: q, max: L.max };
-  }
-  return out;
-}
+export const loadStats = () => ({ running: running.size, queued: queued.size, max: MAX_RUNNING });

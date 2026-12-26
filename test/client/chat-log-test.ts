@@ -195,7 +195,7 @@ check("both scroll arrows exist", tabs().querySelectorAll(".tabarrow").length ==
 { const inp = document.querySelector("#chatline") as HTMLInputElement; const n0 = says.length;
   for (const line of ["/w keir psst", "/r hello"]) { inp.value = line; inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }
   const sys = [...log().children].filter((l: any) => l.classList.contains("sys")).map((l: any) => l.textContent).join(" | ");
-  check("/w and /r are answered: whisper was removed, nothing is sent", says.length === n0 && (sys.match(/whisper was removed/g) ?? []).length === 2, JSON.stringify({ said: says.slice(n0), sys: sys.slice(-200) }));
+  check("/w and /r are answered: whispers were removed, nothing is sent", says.length === n0 && (sys.match(/Whispers were removed/g) ?? []).length === 2, JSON.stringify({ said: says.slice(n0), sys: sys.slice(-200) }));
   check("...and no conversation tab opens", tabLabels().join("|") === "all|mentions|system", tabLabels().join("|")); }
 
 // the People Here pane: double-click a name -> a mention of them in the compose box (it opened a DM tab until R 10-18)

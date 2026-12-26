@@ -1134,7 +1134,7 @@ async function shut(h: { ws: WebSocket }) {
     const depAfterKeep = JSON.parse(readFileSync(statePath, "utf8")).__departed?.roamer;
     check("#58 dialing ?world= for a different world enters it and clears persisted departure",
       ch5[0]?.id === "world:keep"
-        && !s5.init.result?.instructions
+        && /^You have a body/.test(s5.init.result?.instructions ?? "")
         && (s5.policy.result?.notes ?? []).length === 0
         && depAfterKeep === undefined
         && (await worldPresent("keep", "roamer")),
@@ -1159,7 +1159,7 @@ async function shut(h: { ws: WebSocket }) {
     const s7 = await connectHost("roamer-token", RESUME);
     const ch7 = (await s7.request("channels/list", {})).result?.channels ?? [];
     check("#58 explicit travel after departed reconnect clears departure so a subsequent reconnect enters normally",
-      !reEntered.result?.isError && ch7[0]?.id === "world:commons" && !s7.init.result?.instructions
+      !reEntered.result?.isError && ch7[0]?.id === "world:commons" && !/left "/.test(s7.init.result?.instructions ?? "")
         && (await worldPresent("commons", "roamer")),
       JSON.stringify({ reEntered: txt(reEntered), ch7, instr: s7.init.result?.instructions }));
     await shut(s7);

@@ -32,6 +32,10 @@ for(const vrm0 of [false,true])for(const slot of ['idle','sit','sitchair','lie']
  const bytes=postureFixture(slot),animation=await parsePoseAnimation(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
  await parity(`${slot}, VRM${vrm0?'0':'1'}`,glbJson(fixture(1,vrm0)),vrm0,animation,(an,body,t)=>clips.apply(an,body,t));
 }
+// Bodies with one rig share one set of keyframes (0.1 MB a clip each, otherwise); a taller body's hips keep their own height.
+{const animation=await parsePoseAnimation(postureFixture('idle').slice().buffer),bodyAt=async(tall:number)=>{const g=glbJson(fixture(tall,false)),wp=worldPositions(g),P:any={};for(const [n,i] of Object.entries(humanBones(g)))P[n]=wp(i as number);return (await ReachBody.fromSkeleton(P,{}))!.av.vrm;};
+ const [a,b,tall]=[await bodyAt(1),await bodyAt(1),await bodyAt(1.5)].map(v=>retargetPoseAnimation(animation,v));
+ check('two bodies with one rig share keyframes but not the clip; a taller one has its own',a.tracks===b.tracks&&a.uuid!==b.uuid&&a.tracks!==tall.tracks);}
 const library=process.env.EIDOVERSE_DIR;
 check('EIDOVERSE_DIR names the asset library',!!library&&existsSync(join(library,'eidoverse/assets/vrms')));
 if(library){

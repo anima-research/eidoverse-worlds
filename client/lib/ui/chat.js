@@ -767,7 +767,7 @@ function sttReport() {
 const nameHere = (arg) => { const q = arg.replace(/^@/, '').toLowerCase(); return [...getPeople().map((p) => p.id), ...hiddenPeople().map((p) => p.name)].find((n) => n.toLowerCase() === q) ?? arg; };
 
 const CHAT_LOCAL = {
-  w() { logChat('*', 'whisper was removed: everything said in a world is public (everyone here hears it). To address someone, @mention them.'); },
+  w() { logChat('*', 'Whispers were removed — chat is public. Use @name to address someone.'); },
   ghost() { logChat('*', "ghost was removed: you can't hide your body in a world (spectators, who have none, aren't listed). To stop seeing and hearing someone yourself, /block them; to remove them, /kick or /ban."); },
   name(rest, arg) {
     if (!arg) { logChat('*', `you are ${CONFIG.name} — renaming mid-visit isn't supported yet (?join=1 re-opens the join screen; a Discord-verified name is Discord's)`); return; }

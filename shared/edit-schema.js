@@ -122,8 +122,8 @@ const socketsOf = (id, live) => (live?.world ? socketsIn(live.world, id, { all: 
 const SHADER_KEY = 'antra/shader';
 const INSTANCES_NOTHING = 'this draws no copies: give at: [[x, y, z], …] (copies placed by hand) or scatter: {count, shape, radius} (copies from a seed)';
 const draftTrustButton = (name, live) => (isTrusted(name, live.trusted)
-  ? { t: 'btn', k: 'trust', label: 'stop trusting it in this world', hint: `Takes ${name} off this world's trusted list: back to a draft (amber), offered under "drafts". Nothing stored changes.` }
-  : { t: 'btn', k: 'trust', label: 'trust this in this world', hint: "Not engine-official, but used and trusted in this world: the owner's word (@world.trusted-components). It moves into the main Add Component list with a blue chip. The engine still doesn't read it." });
+  ? { t: 'btn', k: 'trust', label: 'stop trusting it in this world', hint: `Remove ${name} from this world's trusted list (moves back to drafts; stored data is unchanged).` }
+  : { t: 'btn', k: 'trust', label: 'trust this in this world', hint: 'Mark this draft as trusted in this world (@world.trusted-components). Moves it to the main Add Component list.' });
 /** What a model's material is where the page can't say: glTF's own defaults, and three's. */
 const MAT_BARE = { roughness: 1, metalness: 0, opacity: 1, emissiveStrength: 1 };
 const HAND = {
@@ -155,12 +155,12 @@ const HAND = {
         const zeros = (u) => (u.type === 'float' ? '0' : `[${Array(+u.type.slice(3)).fill(0).join(', ')}]`);
         if (slot) fields.push({ t: 'info', k: `${pre}head`, label: '', value: `${slot} only` });
         fields.push({ t: 'text', k: `${pre}code`, label: 'code', value: code, multiline: true, placeholder: 'color = baseColor;',
-            hint: 'What it looks like, as code: assign color, emissive, roughness, metalness, opacity, position or normal. It may read position, normal, uv, time, baseColor and more, and call sin, mix, noise, fbm… (docs/guide/SHADERS.md).' },
+            hint: 'Shader code: assign color, emissive, roughness, metalness, opacity, position, or normal (docs/guide/SHADERS.md).' },
           r.ok ? { t: 'info', k: `${pre}says`, label: 'writes', value: [...Object.keys(r.outputs), ...(r.discard !== null ? ['discard'] : [])].join(', ') }
             : { t: 'info', k: `${pre}says`, label: 'problem', value: `line ${r.error.line}, column ${r.error.col}: ${r.error.message}` },
           { t: 'text', k: `${pre}params`, label: 'params', value: c[key].params && typeof c[key].params === 'object' ? JSON.stringify(c[key].params) : '',
             placeholder: r.ok && r.uniforms.length ? `{${r.uniforms.map((u) => `"${u.name}": ${zeros(u)}`).join(', ')}}` : 'its uniforms, as JSON',
-            hint: `The code's uniforms by name, as JSON: a number, or a list for a vec. ${r.ok && r.uniforms.length ? `This code declares ${r.uniforms.map((u) => `${u.name} (${u.type})`).join(', ')}.` : 'This code declares none (uniform float speed;).'} One left out reads the thing's own params, else 0.` });
+            hint: `Uniform values as JSON (number or vec array). ${r.ok && r.uniforms.length ? `Declares: ${r.uniforms.map((u) => `${u.name} (${u.type})`).join(', ')}.` : 'No uniforms declared.'} Missing keys default to 0.` });
       }
       if (live.mayTrust === true) fields.push(draftTrustButton(SHADER_KEY, live));
       return { group: 'ashader', label: 'Shader', types: HAND.Shader.keys(c), fields };
@@ -188,7 +188,7 @@ const HAND = {
     read(c, id, live) {
       const says = describeInstances(c[INSTANCES]);
       const fields = [{ t: 'info', k: 'says', label: says ? 'draws' : 'problem', value: says ?? INSTANCES_NOTHING,
-        hint: 'at: [[x, y, z, yaw?, scale?], …] places copies by hand, in the thing\'s own frame. scatter: {count, shape: disc | ring | box | grid | line | sphere, radius, inner, size, to, seed, scale: [min, max], yaw: random | out | in | radians, tilt, jitter}. ground: true stands each copy on the ground. original: false draws only the copies. Copies are drawn, never solid (docs/guide/INSTANCES.md).' }];
+        hint: 'Place copies with at: [[x,y,z,yaw?,scale?], …] or scatter: {count, shape, radius, …}. Set ground: true to snap to terrain, original: false to hide the source. Copies are visual only (docs/guide/INSTANCES.md).' }];
       if (live.mayTrust === true) fields.push(draftTrustButton(INSTANCES, live));
       return { group: 'ainst', label: 'Instances', types: [INSTANCES], fields };
     },
@@ -222,12 +222,10 @@ const HAND = {
         if (own.length && at < 0) fields.push({ t: 'info', k: `slot|${slot}|gone`, label: slot.slice(0, 18), value: "this model has no such material any more: the override does nothing", hint: `hesperus/material:${slot}` },
           { t: 'btn', k: `slot|${slot}|reset`, label: 'remove it', hint: 'Removes the override for a material this model no longer has.' });
         else block(`slot|${slot}|`, c[k], own[at], `${label(own[at], at)} only`); }
-      if (!ov) fields.push({ t: 'btn', k: 'override', label: own.length > 1 ? 'change every material…' : 'override its look…', hint: "Change its colour, roughness, metalness, glow or opacity. What you don't change stays the model's own." });
+      if (!ov) fields.push({ t: 'btn', k: 'override', label: own.length > 1 ? 'change every material…' : 'override its look…', hint: 'Override colour, roughness, metalness, glow, or opacity. Unchanged properties stay from the model.' });
       if (own.length > 1) for (const [i, m] of own.slice(0, 12).entries()) if (!slotKeys.includes(`${MATK}:${m.slot}`))
         fields.push({ t: 'btn', k: `slot|${m.slot}|add`, label: `change ${label(m, i)} only…`, hint: `Override just the model's material "${m.name}".` });
-      if (live.mayTrust === true) fields.push(isTrusted(MATK, live.trusted)
-        ? { t: 'btn', k: 'trust', label: 'stop trusting it in this world', hint: 'Takes hesperus/material off this world\'s trusted list: back to a draft (amber), offered under "drafts". Nothing stored changes.' }
-        : { t: 'btn', k: 'trust', label: 'trust this in this world', hint: 'Not engine-official, but used and trusted in this world: the owner\'s word (@world.trusted-components). It moves into the main Add Component list with a blue chip. The engine still doesn\'t read it.' });
+      if (live.mayTrust === true) fields.push(draftTrustButton(MATK, live));
       return { group: 'hmat', label: 'Material', types: [...(ov ? [MATK] : []), ...slotKeys], fields };
     },
     write({ k, raw, c, comps, errors, ops = [], live = {} }) {
@@ -257,20 +255,20 @@ const HAND = {
       return { group: 'grabbable', label: 'grabbable', types: ['grabbable'], fields: [
         G('enabled', { label: 'can be picked up', hint: 'Off: nobody can pick it up for now. (A loose ball can still be punted.)' }),
         G('who', { label: 'who may', options: GRAB_WHO.map((v) => ({ v, label: isBase(v) ? 'anyone' : `${v}s` })) }),
-        G('steal', { label: 'can be taken from a hand', hint: 'On: someone else can grab it out of your hands. Off: it stays with whoever holds it until they let go (a world owner can still take it).' }),
-        G('range', { label: 'reach', hint: 'How far away your hand can pick it up from. Arm\'s reach is 1.5 m; set it further and the thing flies to your hand when grabbed.' }),
-        G('priority', { label: 'priority', hint: 'When several things are in reach, the one with the highest number is picked up first. Give small things on big things a higher number: the key, not the table it sits on.' }),
+        G('steal', { label: 'can be taken from a hand', hint: 'When on, others can take it from your hand. When off, only you (or an owner) can release it.' }),
+        G('range', { label: 'reach', hint: 'Maximum grab distance (arm\'s reach is 1.5 m; farther values pull the thing to your hand).' }),
+        G('priority', { label: 'priority', hint: 'Higher priority is grabbed first when multiple things are in reach (e.g., a key over a table).' }),
         G('hold', { label: 'hold', options: [['auto', 'auto: while gripping in VR, sticky on desktop'], ['press', 'only while gripping'], ['toggle', 'sticky everywhere (a tool)']].map(([v, label]) => ({ v, label })) }),
-        { t: 'enum', k: 'anim', label: 'held as', value: raw.anim ?? (raw.pose !== 'two-hand' ? raw.pose : null) ?? 'by size', def: 'by size', options: opts([...new Set(['by size', ...GRAB_HOLD_POSES, ...(typeof raw.anim === 'string' ? [raw.anim] : [])])]), hint: 'How a body without tracked hands holds it: a pose by name (built in: in one hand, carried in both arms, like a torch, like a pistol, on the shoulder; any other name a body knows). "by size" picks one hand for small things and both arms for big ones; a name the body doesn\'t know is held by size too. Two hands: switch on two-handed.' },
-        G('twoHanded', { label: 'two-handed', hint: 'On: it can be held in both hands at once, like a rifle or a broom. The first hand carries it and the second hand aims it. Off: only one hand holds it, so grabbing it with your other hand moves it to that hand.' }),
-        { t: 'check', k: 'carries', label: 'can carry other entities', value: g.carries, hint: 'On: picking it up brings along whatever is resting on it, like a tray of food. Off: only it comes up, and what was on it falls off, like taking a book out of a pile.' },
-        G('throw', { label: 'throw', hint: 'How hard it flies when thrown: 1 is normal, 2 is twice as fast, 0 means it can only be dropped.' }),
+        { t: 'enum', k: 'anim', label: 'held as', value: raw.anim ?? (raw.pose !== 'two-hand' ? raw.pose : null) ?? 'by size', def: 'by size', options: opts([...new Set(['by size', ...GRAB_HOLD_POSES, ...(typeof raw.anim === 'string' ? [raw.anim] : [])])]), hint: 'Held pose for bodies without tracked hands. "by size" picks one hand for small things and both arms for large ones.' },
+        G('twoHanded', { label: 'two-handed', hint: 'Allow holding with both hands at once (first hand carries, second aims). Off switches hands on grab.' }),
+        { t: 'check', k: 'carries', label: 'can carry other entities', value: g.carries, hint: 'When on, lifting it carries things resting on it (like a tray). When off, stacked things stay behind.' },
+        G('throw', { label: 'throw', hint: 'Throw speed multiplier: 1 is normal, 2 is twice as fast, 0 drops only.' }),
         G('release', { label: 'let go', options: [['drop', 'it falls, or is set down'], ['stay', 'it stays where you let go'], ['return', 'it goes home']].map(([v, label]) => ({ v, label })) }),
-        G('returnAfter', { label: 'goes home after', hint: 'Left lying around for this many seconds, it returns to its home spot. 0 = it never returns on its own.' }),
-        { t: 'text', k: 'fits', label: 'fits sockets', value: g.fits.join(', '), placeholder: 'key, sword…', hint: 'Words that say what it is (key, sword…). Let go near a socket that accepts one of these words and it snaps into the socket.' },
-        { t: 'text', k: 'use', label: 'use while held', value: g.use ? [g.use.down ?? '', g.use.up ?? ''].filter((x, i) => x || i === 0).join(' / ') : '', placeholder: 'action, or down / up', hint: 'What happens when you press the use button while holding it: the name of one of this thing\'s actions. Two names as "down / up" run one on press and the other on release.' },
-        { t: 'text', k: 'prompt', label: 'hover text', value: g.prompt ?? '', placeholder: 'Pick up…', hint: 'The words shown when you point at it, in place of "pick up …". Up to 40 characters.' },
-        { t: 'btn', k: 'gripedit', label: grips.length ? `edit grips (${grips.length}): ${grips.join(', ')}` : 'add grips…', hint: 'Where the hand takes hold of it, and how. Opens a see-through hand you drag into place; mirror it for the other hand, then try it.' },
+        G('returnAfter', { label: 'goes home after', hint: 'Seconds left unattended before returning home (0 = never).' }),
+        { t: 'text', k: 'fits', label: 'fits sockets', value: g.fits.join(', '), placeholder: 'key, sword…', hint: 'Tags (e.g. key, sword) that let this snap into matching sockets when released nearby.' },
+        { t: 'text', k: 'use', label: 'use while held', value: g.use ? [g.use.down ?? '', g.use.up ?? ''].filter((x, i) => x || i === 0).join(' / ') : '', placeholder: 'action, or down / up', hint: 'Action to run when using while held. Use "down / up" for separate press and release actions.' },
+        { t: 'text', k: 'prompt', label: 'hover text', value: g.prompt ?? '', placeholder: 'Pick up…', hint: 'Custom hover prompt in place of "pick up …" (up to 40 characters).' },
+        { t: 'btn', k: 'gripedit', label: grips.length ? `edit grips (${grips.length}): ${grips.join(', ')}` : 'add grips…', hint: 'Edit where and how hands grip this thing using a 3D preview hand.' },
       ] };
     },
     write({ k, key, f, raw, c, comps, errors, writeField }) {
@@ -321,15 +319,15 @@ export function inspectSchema(ent, id, live = {}) {
   let gimbal = false;
   {
     transform.push({ t: 'num', k: 'yaw', label: 'heading', value: round(pv.yaw ?? 0, 12), step: 5, deg: true, alias: 'rot', ...tf,
-      hint: tf.hint ?? `turn about ${L.mounted ? 'its parent\'s' : 'world'} up to this heading, keeping any tilt (the Rotate channels are the full orientation)` });
+      hint: tf.hint ?? `Turn around ${L.mounted ? 'parent' : 'world'} up to this heading, keeping tilt.` });
     const S = scale3(entScale(ent));
     transform.push({ t: 'num', k: 'scale', label: 'scale', value: round(S[1]), def: 1, step: 0.05, dp: 2, min: 0.01, softMax: 12, ...tf,
-      alias: 'scale', hint: tf.hint ?? 'sets all three axes to one number (the channels are scale x / y / z)' });
+      alias: 'scale', hint: tf.hint ?? 'Sets all three scale axes at once.' });
     ['x', 'y', 'z'].forEach((a, i) => transform.push({ t: 'num', k: `s${a}`, label: `scale ${a}`, value: round(S[i]), def: 1, step: 0.05, dp: 2, min: 0.01, softMax: 12, ...tf }));
     const order = rotOrderOf(live);
     const q = pv.q ?? qFromYaw(pv.yaw ?? 0);
     rotation.push({ t: 'enum', k: 'order', label: 'rotate order', value: order, def: 'XYZ', options: ROT_MODES.map((v) => ({ v, label: v === QUAT_MODE ? 'quaternion' : v })),
-      hint: 'your view: how YOUR Rotate channels read the orientation (Maya\'s rotateOrder: XYZ applies X first). Kept on this device, never sent, never moves the thing, so neither a lock nor a mount stops it' });
+      hint: 'Display order for Rotate channels in your view only (never sent or saved).' });
     if (order !== QUAT_MODE) {
       let e;
       if (!pv.q) e = [0, pv.yaw ?? 0, 0];
@@ -351,22 +349,22 @@ export function inspectSchema(ent, id, live = {}) {
   const kids = live.world ? childrenOf(live.world, id) : null;
   groups.push({ group: 'parent', label: 'Parent', fields: [
     { t: 'ref', k: 'to', label: 'parent', value: mounted ? ent.parent.to : null,
-      hint: 'pick its new parent — a row, or the thing itself in the world; it stays where it stands. Clear it to make it a root' },
+      hint: 'Pick a parent in the Hierarchy or world (thing stays in place). Clear to unparent.' },
     ...(kids ? [{ t: 'info', k: 'children', label: 'children', value: kids.length ? kids.join(', ') : 'none' }] : []),
     ...(mounted ? [{ t: 'btn', k: 'unparent', label: 'unparent', ...({ hint: 'make it a root, where it stands' }) }] : []),
   ] });
 
   const flags = [];
   groups.push({ group: 'flags', label: 'Flags', fields: [...flags,
-    { t: 'check', k: 'lock', label: 'locked in place', value: locked, hint: 'nail it down: nobody\'s drags, edits or scripts change it (server-enforced); sitting on it and using it (doors, handlers) stay open, and a builder who may lift the lock edits through it. Not a door\'s lock (that is Openable\'s "door locked")' },
-    { t: 'check', k: 'hidden', label: 'hidden', value: c.hidden === true, hint: 'not drawn, still there — a comp every client honours' },
-    { t: 'check', k: 'clickthrough', label: 'clicks go through', value: c.clickthrough === true, hint: 'a pointer click passes through it to what is behind; it is still drawn, collides, and a hand or a tool can still take it' },
-    { t: 'check', k: 'disabled', label: 'switched off', value: c.disabled === true, hint: 'switched off: kept in the record and the Hierarchy, but nobody downloads, sees or touches it, and it has no physics; what hangs under it goes with it. Switch it on again to bring it back' },
+    { t: 'check', k: 'lock', label: 'locked in place', value: locked, hint: "Nobody can move, change or delete this until it's unlocked. Sitting and using still work. For doors, use Openable's \"door locked\"." },
+    { t: 'check', k: 'hidden', label: 'hidden', value: c.hidden === true, hint: 'Not drawn, still present (honoured by all clients).' },
+    { t: 'check', k: 'clickthrough', label: 'clicks go through', value: c.clickthrough === true, hint: 'Pointer clicks pass through to things behind it; still visible, solid, and grabbable.' },
+    { t: 'check', k: 'disabled', label: 'switched off', value: c.disabled === true, hint: 'Hide and disable for everyone (no download, rendering, or physics, including children); stays in Hierarchy.' },
     { t: 'enum', k: 'layer', label: 'layer', value: LAYERS.includes(c[LAYER_KEY]) ? c[LAYER_KEY] : 'auto', options: [{ v: 'auto', label: `auto (${defaultLayer(ent)})` }, ...LAYERS.map((v) => ({ v, label: v }))],
-      hint: 'which selection layer it is on: each person chooses in Select ▾ which layers their clicks can land on (the Hierarchy selects anything). auto = by kind; anything riding an avatar is on people' },
-    { t: 'text', k: 'label', label: 'name', value: typeof c.label === 'string' ? c.label : '', placeholder: 'give it a name', hint: 'what people see; rename it freely — its id never changes' },
+      hint: 'Selection layer for Viewport Select ▾ filtering (Hierarchy always selects). Auto picks by type.' },
+    { t: 'text', k: 'label', label: 'name', value: typeof c.label === 'string' ? c.label : '', placeholder: 'give it a name', hint: 'Display name; rename freely (its id never changes).' },
     { t: 'text', k: 'description', label: 'description', value: typeof c.description === 'string' ? c.description : '', multiline: true, placeholder: 'what it is and looks like, for people who can\'t see it and for agents',
-      hint: `${graphemes(typeof c.description === 'string' ? c.description : '')} / ${SPEC.description.maxLen}. Don't list what it does: that is read from its components. A visible nameplate is a child thing with a sign (Text, billboard yaw)` },
+      hint: `${graphemes(typeof c.description === 'string' ? c.description : '')} / ${SPEC.description.maxLen}. Describe appearance, not actions (those come from components).` },
     { t: 'info', k: 'reads', label: 'reads as', value: (() => { const r = readOut(c, { name: typeof c.label === 'string' ? c.label : null, sockets: live.world ? socketsIn(live.world, id) : null }); return [r.name ? `«${r.name}»` : '(no name)', readLine(r, { max: 120 })].filter(Boolean).join(': ') || '—'; })() },
   ] });
 
@@ -393,7 +391,7 @@ export function inspectSchema(ent, id, live = {}) {
       const T = typeof la.target === 'string' ? la.target : null;
       const LA = (p, over = {}) => rowOf('LookAt', p, la, { ...over, k: `${pre}${p}`, label: `${nm}${over.label ?? p}` });
       fields.push(LA('target', { label: 'faces', value: T && !T.startsWith('@') && !/^u-/.test(T) ? T : null, words: { '@viewer': 'the viewer', '@nearest': 'nearest person' }, word: T?.startsWith('@') || /^u-/.test(T ?? '') ? T : null,
-          hint: 'what it turns to face: pick a thing (a row, or the thing in the world), or "the viewer" (each viewer sees it face them) or "nearest person"' }),
+          hint: 'Target to face: a thing, "the viewer" (per-person), or "nearest person".' }),
         { t: 'enum', k: `${pre}target@`, label: `${nm}or`, value: T?.startsWith('@') ? T : '', options: [{ v: '', label: '(a thing)' }, { v: '@viewer', label: 'the viewer' }, { v: '@nearest', label: 'nearest person' }] },
         LA('mode', { label: 'turns', value: la.mode === 'aim' ? 'aim' : 'yaw', options: [{ v: 'yaw', label: 'around its up (stays upright)' }, { v: 'aim', label: 'fully (tilts too)' }] }),
         LA('forward', { label: 'front', value: fwdOf(la.forward), options: axOpts(fwdOf(la.forward), true), hint: 'which of its own axes points at the target' }),
@@ -415,30 +413,30 @@ export function inspectSchema(ent, id, live = {}) {
       intensity: () => L('intensity', { label: 'brightness', t: 'range', softMax: sunKind ? 8 : 64, step: sunKind ? 0.1 : 1, dp: sunKind ? 1 : 0, def: lightDefault(kind).intensity, ...drawn('intensity') }),
       range: () => L('range', { label: 'range', t: 'range', softMax: 40, step: 1, dp: 0 }),
       decay: () => L('decay', { label: 'falloff', hint: 'how fast it dims with distance (2 is physical; absent, 1.7)', ...drawn('decay') }),
-      angle: () => L('angle', { label: 'cone half-angle', hint: 'the cone\'s half-angle, in degrees, up to 90. It is measured from the light\'s -Z axis. Scale the light unevenly in X and Y for an oval beam: this is then its wider side', ...drawn('angle') }),
-      inner: () => L('inner', { label: 'inner angle', hint: 'the angle where the edge starts to soften, in degrees from the axis. It must be smaller than the cone\'s half-angle', ...drawn('inner') }),
+      angle: () => L('angle', { label: 'cone half-angle', hint: 'Spot cone half-angle in degrees (up to 90°, along -Z). Uneven X/Y scale creates an oval beam.', ...drawn('angle') }),
+      inner: () => L('inner', { label: 'inner angle', hint: 'Angle where edge softening starts (must be smaller than cone half-angle).', ...drawn('inner') }),
       cookie: () => { const t = src.cookie ? mediaTier(src.cookie, 'image') : null; return L('cookie', { label: 'cookie', value: src.cookie ?? '', placeholder: 'none: upload, or store/images/…, or an https link',
-        hint: `A picture the light shines through, like leaves or a window frame. White lets light through, black or transparent stops it, a colour tints it. ${t ? (t.tier === 'bad' ? 'It needs a file in the store, or an https link' : tierWords(t, 'image')) : 'Clear it to shine plain'}` }); },
+        hint: `Image projected through the light (white passes, black blocks, colour tints). ${t ? (t.tier === 'bad' ? 'Needs a store file or https URL.' : tierWords(t, 'image')) : 'Clear for a plain beam.'}` }); },
       shadows: () => L('shadows', { label: 'shadows' }),
-      size: () => L('size', { label: 'size', unit: 'm', hint: `The lamp's radius. A lamp with a size throws shadows that are sharp where they touch and softer further away. 0 gives every shadow the same edge.${src.shadows === true ? '' : ' Turn shadows on to see it.'} People on low quality, or on the WebGL 2 renderer, see the plain edge` }),
-      angularDistance: () => L('angularDistance', { label: 'sun width', hint: 'How wide the sun looks, in degrees. Its shadows get softer the further they fall. The real sun is 0.5, and 0 gives every shadow the same edge. People on low quality, or on the WebGL 2 renderer, see the plain edge' }),
-      important: () => L('important', { label: 'important', hint: 'first claim on a light slot (more such lights than slots: the nearest cast)' }),
-      daytime: () => L('daytime', { label: 'burns at noon', hint: 'on: daytime full (opts out of the day cycle); off: daytime dim' }),
-      bakeMode: () => (movesWhole(c) || moves(live.world, c.parent?.to) ? { t: 'info', label: 'mode', value: 'Realtime: it moves', hint: 'Only a light that stays still can be baked' }
+      size: () => L('size', { label: 'size', unit: 'm', hint: `Lamp radius for distance-softened shadows (0 = uniform edge).${src.shadows === true ? '' : ' Enable shadows to see.'} Ignored on Low quality or WebGL 2.` }),
+      angularDistance: () => L('angularDistance', { label: 'sun width', hint: 'Apparent sun width in degrees for distance-softened shadows (real sun ≈ 0.5°, 0 = uniform edge). Ignored on Low quality or WebGL 2.' }),
+      important: () => L('important', { label: 'important', hint: 'Priority claim on shadowed light slots.' }),
+      daytime: () => L('daytime', { label: 'burns at noon', hint: 'On: full brightness during day; off: dims in daytime.' }),
+      bakeMode: () => (movesWhole(c) || moves(live.world, c.parent?.to) ? { t: 'info', label: 'mode', value: 'Realtime: it moves', hint: 'Only stationary lights can be baked.' }
         // Unity's words for Godot's three: the stored ones are Godot's
         : L('bakeMode', { label: 'mode', value: lit?.bakeMode ?? 'dynamic', options: [{ v: 'disabled', label: 'Realtime' }, { v: 'dynamic', label: 'Mixed' }, { v: 'static', label: 'Baked' }],
-          hint: 'What Bake does with this light. Realtime: nothing, it shines live and has no bounce; for a light that flickers or changes. Mixed: it shines live, and its bounce off the walls is baked. Baked: all of it is baked, shadows too, so it costs almost nothing to draw; change it and you need to bake again. A Baked light gives no shine on metal, and shines live until it is baked' })),
+          hint: 'How GI Bake uses this light: Realtime (live only), Mixed (live + baked bounce), Baked (fully baked, no specular until baked).' })),
       skyMode: () => L('skyMode', { label: 'sky', value: lit?.skyMode ?? 'light-only', options: [{ v: 'light-only', label: 'Light only' }, { v: 'light-and-sky', label: 'Light, and a sun in the sky' }, { v: 'sky-only', label: 'A sun in the sky only' }],
-        hint: 'Should the sun in the sky be where this light comes from? With Light only, the sky\'s sun follows the time of day' }),
-      atmosphere: () => (lit?.skyMode === 'light-and-sky' ? L('atmosphere', { label: 'colour from the sky', hint: 'The air colours the light, as it does the sky: orange when the sun is low, gone when it has set. The colour above is then the light of a high sun' }) : null),
+        hint: 'Link the sky\'s sun to this light\'s direction. Light only leaves the sun on the day cycle.' }),
+      atmosphere: () => (lit?.skyMode === 'light-and-sky' ? L('atmosphere', { label: 'colour from the sky', hint: 'Tint light by sun elevation (warm at sunset, off at night); colour above is the noon tint.' }) : null),
     };
     const fields = LIGHT_READS[kind].map((k) => ROWS[k]()).filter(Boolean);
-    if (kind === 'spot') fields.splice(fields.findIndex((x) => x.k === 'cookie') + 1, 0, { t: 'btn', k: 'upload', label: 'upload cookie…', client: true, hint: 'PNG, JPEG or WebP into this server\'s store. It is stretched to a square. Make sure you own the rights to it before you upload it' });
-    if (sunKind) fields.push({ t: 'info', label: 'sun', value: 'Works like sunlight: only its direction matters, and roofs block it', hint: 'Where it stands makes no difference. For a light inside a room, use a spot or a point. A world uses one directional light at a time, in place of the sky\'s own sunlight: the first that also puts a sun in the sky, or else the first. The sky\'s own is about 2.6 at noon' });
+    if (kind === 'spot') fields.splice(fields.findIndex((x) => x.k === 'cookie') + 1, 0, { t: 'btn', k: 'upload', label: 'upload cookie…', client: true, hint: 'Upload PNG, JPEG, or WebP to this server (stretched to square). Only upload images you have rights to.' });
+    if (sunKind) fields.push({ t: 'info', label: 'sun', value: 'Works like sunlight: only its direction matters, and roofs block it', hint: 'Direction only; position does not matter. One directional light replaces the sky\'s sun (sky noon ≈ 2.6).' });
     const over = !sunKind && typeof live.giOver === 'function' ? live.giOver() : null;
     if (over) { const said = bakeSaid(over), [short, why] = said[0].split(': '); fields.push({ t: 'info', k: 'status', label: 'baked light', value: short, hint: `${why ? `Because ${why}. ` : ''}${said[1] ?? ''}` },
-      { t: 'btn', k: 'store', label: 'Bake', client: true, disabled: over.is === 'baking', hint: 'Bakes the GI volume this light is in, as the room is now, and stores it for everyone. A volume takes in every lamp whose light reaches into its box' }); }
-    if (live.casting === false) fields.push({ t: 'info', label: '', value: 'not lit on your screen right now: it casts shadows, and lamps nearer you have all the places for one. Come closer, or raise Shadowed lamps in Video' });
+      { t: 'btn', k: 'store', label: 'Bake', client: true, disabled: over.is === 'baking', hint: 'Bake bounce light for this light\'s GI volume and save it for everyone.' }); }
+    if (live.casting === false) fields.push({ t: 'info', label: '', value: 'Not lit on your screen right now (closer shadowed lamps take priority). Move closer or raise Shadowed lamps in Video.' });
     groups.push({ group: 'light', label: 'light', types: ['light'], fields });
   }
 
@@ -475,8 +473,8 @@ export function inspectSchema(ent, id, live = {}) {
       const b = typeof live.gi === 'function' ? live.gi(id) : g.bake ? null : { is: 'none' };   // render/gi.js bakeStatus; an agent's own (mcpl/tools.ts)
       const said = bakeSaid(b);
       fields.push({ t: 'info', k: 'status', label: 'bake', value: said[0], hint: said[1] });
-      if (b?.unseen) fields.push({ t: 'info', k: 'unseen', label: 'you see it', value: `no: ${b.unseen}`, hint: 'The Global illumination setting is under Video. Other people see the bake if theirs is on' });
-      fields.push({ t: 'btn', k: 'store', label: 'Bake GI volume', client: true, disabled: b?.is === 'baking', hint: 'Bakes the bounce light of this room as it is now, and stores it for everyone. Things that move are left out, and so are lights whose bake mode is disabled' });
+      if (b?.unseen) fields.push({ t: 'info', k: 'unseen', label: 'you see it', value: `no: ${b.unseen}`, hint: 'Enable Global illumination in Video settings to see baked light.' });
+      fields.push({ t: 'btn', k: 'store', label: 'Bake GI volume', client: true, disabled: b?.is === 'baking', hint: 'Bake this room\'s bounce light and save it for everyone (moving things and Realtime lights are excluded).' });
     }
     groups.push({ group: 'gi', label: 'GI volume', types: ['gi-volume'], fields });
   }
@@ -484,13 +482,13 @@ export function inspectSchema(ent, id, live = {}) {
   if (isObj(c['reflection-probe'])) {
     const boxed = isObj(c.zone) && c.zone.shape === 'box' && c.zone.global !== true;
     groups.push({ group: 'reflection', label: 'reflection probe', types: ['reflection-probe'], fields: [{ t: 'info', k: 'reflects', label: '', value: boxed ? 'inside its zone, metal and glass reflect the room' : '⚠ it reads a box zone: give this thing a box Zone (its extent)',
-      hint: 'The picture is taken from the middle of the box, and again when the room, its lamps or the hour change. Fit the box to the room and keep its middle clear. What moves is not in the picture' }] });
+      hint: 'Captures reflections from the box centre when lighting changes. Fit to the room and keep the centre clear; moving things are excluded.' }] });
   }
 
   if (isObj(c.mirror)) {
     const flat = isObj(c.mesh) && c.mesh.shape === 'plane';
     groups.push({ group: 'mirror', label: 'mirror', types: ['mirror'], fields: [{ t: 'info', k: 'mirrors', label: '', value: flat ? 'its upper face is a mirror' : '⚠ a mirror is flat: give this thing a plane mesh',
-      hint: 'The arrow that points up out of the plane is the way the mirror looks. Everyone sees themselves in it. Each viewer chooses under Video how mirrors are drawn for them, and sees at most the two nearest working at once' }] });
+      hint: 'Reflects along the plane\'s +Y normal. Viewers control mirror quality in Video settings (up to 2 active at once).' }] });
   }
 
   // the collider component (PROTOCOL §4), or the spawn verb's
@@ -501,8 +499,8 @@ export function inspectSchema(ent, id, live = {}) {
     const opts = ['mesh', 'box', 'sphere'];
     groups.push({ group: 'collider', label: 'collider', ...(isObj(c.collider) ? { types: ['collider'] } : {}), fields: [
       rowOf('Collider', 'shape', isObj(c.collider) ? c.collider : { shape }, { label: 'shape', options: (opts.includes(shape) ? opts : [...opts, String(shape)]).map((v) => ({ v, label: v })),
-        hint: isObj(c.collider) ? 'mesh = its triangles, box = its bounding box, sphere = a ball (rolls, under an engine that carries spheres); remove the component to let its size decide'
-          : 'set by its spawn; changing it here writes a collider component, which takes precedence' }),
+        hint: isObj(c.collider) ? 'mesh = exact triangles, box = bounding box, sphere = ball. Remove component to use automatic sizing.'
+          : 'Set by spawn; changing it here writes a collider component that takes precedence.' }),
     ] });
   }
 
@@ -555,7 +553,7 @@ export function inspectSchema(ent, id, live = {}) {
     const o = c.openable; const slides = Array.isArray(o.slide); const box = live.box; const O = (p, over) => rowOf('Openable', p, o, over);
     const fields = [
       O('open', { label: 'open', hint: 'its state now; anyone using it flips this (its reactions)' }),
-      O('locked', { label: 'door locked', hint: "bars opening while on (an open handler with unless: 'locked'): the door's own lock, for the people using it. Pinning it in place is the Lock component's" }),
+      O('locked', { label: 'door locked', hint: 'Prevents opening when used (for reactions with unless: "locked"). Use Lock to prevent editing.' }),
       { t: 'enum', k: 'by', label: 'opens by', value: slides ? 'slide' : 'turn', def: 'turn', options: [['turn', 'turning about its pivot (a hinge)'], ['slide', 'sliding']].map(([v, label]) => ({ v, label })) },
     ];
     if (slides) ['x', 'y', 'z'].forEach((a, i) => fields.push({ t: 'num', k: `slide|${i}`, label: `slide ${a}`, value: +o.slide[i] || 0, def: 0, step: 0.05, dp: 2, ...limitsOf('openable', 'slide'), hint: SPEC.openable.docs.slide }));
@@ -660,7 +658,7 @@ export function inspectSchema(ent, id, live = {}) {
       ...(tier.tier === 'link' && live.untrusted === false ? [{ t: 'info', label: '', value: '🛡 you don\'t see this: it links to a site that isn\'t trusted (Settings › 🛡 safety)' }] : []),
       { t: 'btn', k: 'upload', label: 'upload image…', client: true, hint: 'PNG, JPEG or WebP into this server\'s store; the path fills in. Make sure you own the rights to it before you upload it' },
       ...['x', 'y', 'z'].map((ax, i) => ({ t: 'num', k: `size.${ax}`, label: ['width', 'depth', 'length'][i], axis: ax, value: +size[i].toFixed(3), step: 0.1, dp: 2, unit: 'm', ...limitsOf('decal', 'size'),
-        hint: [`The picture's width, along the thing's X`, `How deep it reaches through the surface, along the thing's Y, half of it each way. Deep enough for a curve or a step, shallow enough to miss what is behind`, `The picture's height, along the thing's Z`][i] })),
+        hint: ['Width along X.', 'Projection depth along Y (half each way): deep enough for curves, shallow enough to miss surfaces behind.', 'Height along Z.'][i] })),
       DE('modulate', { label: 'tint', value: Number.isInteger(d.modulate) ? d.modulate : 0xffffff, hint: 'The picture\'s colours are multiplied by it. White leaves them as they are' }),
       DE('opacity', { label: 'opacity', hint: '1 is as solid as the picture, 0 can\'t be seen' }),
       DE('description', { label: 'description', value: d.description ?? '', placeholder: 'what it shows, in words', hint: `${DESCRIPTION_HINT} (≤${PICTURE_DESCRIPTION_MAX})` }),
@@ -750,7 +748,7 @@ export function inspectSchema(ent, id, live = {}) {
   const scriptKeys = Object.keys(c).filter((k) => k.startsWith('script:') && isObj(c[k]));
   if (scriptKeys.length) groups.push({ group: 'script', label: 'scripts', types: scriptKeys,
     fields: scriptKeys.map((k) => ({ t: 'check', k: k.slice(7), label: 'paused', value: c[k].paused === true,
-      hint: 'stop this script without changing it (its source, scope and sponsor stay as they are); History and the world\'s scripts list say who paused it' })) });
+      hint: 'Pause this script without changing its code or settings (logged in History).' })) });
   for (const g of groups) {
     if (!g.types?.length || g.group === 'flags') continue;
     for (const type of g.types) if (c[type] != null) g.fields.push({ t: 'json', k: `json|${type}`, label: g.types.length > 1 ? type : '', value: JSON.stringify(c[type], null, 2), collapsed: true, commit: `comp.${type}`, hint: `the whole ${type} component — a saved edit replaces it wholesale` });

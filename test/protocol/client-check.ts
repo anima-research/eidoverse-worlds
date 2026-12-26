@@ -701,7 +701,7 @@ try {
       head?.title === shown?.[B]?.name && head?.handle === shown?.[B]?.handle && head?.more === "+ 1 more" && head?.line, { head, shown });
     check("MS4 …hovering '+ 1 more' names the others (never a raw id), and no raw id is anywhere in the header",
       head?.tip?.includes(shown?.[A]?.name) && !head?.top?.includes(A) && !head?.top?.includes(B), { head, A, B });
-    check("MS5 …and says typing sets every one in one undo, and Ctrl-click drops one", await evalJson(`[...${insp}.querySelectorAll('[title]')].some((e) => e.title.includes('Typing sets every one, in one undo. Ctrl-click one to drop it.'))`), await evalJson(`${insp}.textContent.slice(0, 400)`));
+    check("MS5 …and says edits apply to all in one undo, and Ctrl-click deselects", await evalJson(`[...${insp}.querySelectorAll('[title]')].some((e) => /Edits apply to all in one undo/.test(e.title) && /(Ctrl|⌘)-click to deselect/.test(e.title))`), await evalJson(`${insp}.textContent.slice(0, 400)`));
     // differing values: Unity's '—' in the field, never a '≠' on the label
     const chans = await evalJson(`(async () => { const W = await import('/lib/world.js'); const a = W.entities.get(${JSON.stringify(A)}).position, b = W.entities.get(${JSON.stringify(B)}).position;
       const x = [...${insp}.querySelectorAll('.sp-row')].find((r) => r.dataset.axis === 'x');   // the first x channel: translate x
@@ -735,7 +735,7 @@ try {
     check("MS11 under a filter, a range covers only the rows it shows", fl?.length >= 4 && sameSet(fs2, fl) && allRows.length > fl.length && MS.every((id: string) => fl.includes(id)), { fl, fs2 });
     await fresh(); await evalJson(`(__editPanels().hierDo('filter', ''), true)`); await painted("clear the filter");
     const tip = await evalJson(`${rowEl(A)}?.querySelector('.sp-item-main')?.title ?? ''`);
-    check("MS12 a row's tooltip says Ctrl-click adds or drops one and Shift-click selects the run", /Ctrl/.test(tip) && /Shift-click selects/.test(tip), tip);
+    check("MS12 a row's tooltip says Ctrl/⌘-click adds or drops one and Shift-click selects the run", /(?:Ctrl|⌘)/.test(tip) && /Shift-click selects/.test(tip), tip);
     await fresh(); await page(`const s = await import('/lib/scene-graph.js'); ${selBefore ? `s.sceneSelect(${JSON.stringify(selBefore)})` : "s.sceneDeselect()"}; return true;`); await painted("put the selection back");
     check("(MS setup) every gesture above was painted before its row read the panels", unpainted.length === 0, unpainted);
   }
@@ -793,13 +793,13 @@ try {
   check("SF2 …clicking speed steps it (medium → fast), and it's remembered per viewer", await evalJson(`document.querySelector('[data-frame="inspector"] .sp-scrub-speed').textContent === 'fast' && JSON.parse(localStorage.getItem('ew-scrub-feel')).speed === 'fast'`));
   await evalJson(`(() => { const b = document.querySelector('[data-frame="inspector"] .sp-scrub-speed'); b.click(); b.click(); return true; })()`);
   const tips = await evalJson(`[...document.querySelectorAll('[data-frame="inspector"] .sp-f-num')].filter((r) => !r.classList.contains('disabled')).map((r) => r.title)`);
-  check("SF3 every editable number says its modifiers in its tooltip (Shift finer · Ctrl whole numbers)", tips?.length > 0 && tips.every((t) => /Shift finer/.test(t) && /Ctrl whole numbers/.test(t)), tips?.slice(0, 2));
+  check("SF3 every editable number says its modifiers in its tooltip (Shift finer · Ctrl/⌘ whole numbers)", tips?.length > 0 && tips.every((t) => /Shift finer/.test(t) && /(?:Ctrl|⌘) whole numbers/.test(t)), tips?.slice(0, 2));
   const travel = await page(`const P = await import('/lib/edit/field-panels.js'); const a = P.scrubTravel(300); P.setScrubFeel({ accel: false }); const l = P.scrubTravel(300); P.setScrubFeel({ accel: true }); return JSON.stringify([a, l]);`);
   check("SF4 accelerating travels further than linear on a long drag (300 px)", JSON.parse(travel)[0] > JSON.parse(travel)[1] * 2, travel);
 
   // keyhints (R 10-04): before = tooltip, during = the status line at the bottom
   const moveTip = await evalJson(`document.querySelector('.edit-tool[data-tool="move"]')?.title ?? ''`);
-  check("KH1 the move tool's tooltip says the gizmo's hidden key (hold Ctrl to snap) and the tool letters", /hold Ctrl to snap/.test(moveTip) && /P pivot/.test(moveTip), moveTip);
+  check("KH1 the move tool's tooltip says the gizmo's hidden key (hold Ctrl/⌘ to snap) and the tool letters", /hold (?:Ctrl|⌘) to snap/.test(moveTip) && /P pivot/.test(moveTip), moveTip);
   await page(`(await import('/lib/scene-graph.js')).sceneSelect('pebble'); return true;`);
   check("KH (setup) the Inspector shows the pebble, painted, before KH2 scrubs its first number row", await inspectorShows(), await selected());
   const nK = myActs().length;
@@ -807,7 +807,7 @@ try {
     n.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 7, clientX: r.left + 5, clientY: r.top + 5 }));
     n.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 7, clientX: r.left + 30, clientY: r.top + 5 })); return true; })()`);
   const during = await evalJson(`document.getElementById('hintbar')?.textContent ?? ''`);
-  check("KH2 while scrubbing, the status line says the keys (Shift finer · Ctrl whole numbers)", /Shift finer/.test(during) && /Ctrl whole numbers/.test(during), during);
+  check("KH2 while scrubbing, the status line says the keys (Shift finer · Ctrl/⌘ whole numbers)", /Shift finer/.test(during) && /(?:Ctrl|⌘) whole numbers/.test(during), during);
   await evalJson(`(() => { const n = [...document.querySelectorAll('[data-frame="inspector"] .sp-f-num .sp-num')].find((x) => !x.disabled); n.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7 })); return true; })()`);
   await sleep(300);
   check("KH3 …and gives the bar back when the drag ends", await evalJson(`!/Shift finer/.test(document.getElementById('hintbar')?.textContent ?? '') || document.getElementById('hintbar').classList.contains('gone')`), await evalJson(`document.getElementById('hintbar')?.textContent`));
@@ -1054,7 +1054,7 @@ try {
       await evalJson(`import('/lib/net.js').then((m) => (m.net.ws.close(), true))`);
       await waitFor(`import('/lib/net.js').then((m) => !m.net.joined)`, 3000);
       await type("typed while away");
-      check("CP6 typed while disconnected: the page says it's queued", await lineLike(`/queued “typed while away” — reconnecting/`, 3000), (await lines() as string[]).slice(-2));
+      check("CP6 typed while disconnected: the page says it's queued", await lineLike(`/queued “typed while away” — will send once reconnected/`, 3000), (await lines() as string[]).slice(-2));
       await evalJson(`(window.__holdWs = false, true)`);
       check("CP6 …and it reaches the log once the page is back", await waitDisk(() => entries().some((e) => e?.kind === "say" && e.actor === MY() && e.body?.text === "typed while away"), 20000), (await lines() as string[]).slice(-3)); }
     // CP4 /ban someone the page never saw: found by name through the world's lookup; everyone is told who, not why
@@ -1065,7 +1065,7 @@ try {
       check("CP4 …and the room is told, with names and without the reason", await lineLike(`/editbot banned carl from this world/`) && !(await lines() as string[]).some((l) => /being rude/.test(l)), (await lines() as string[]).slice(-3)); }
     // CP7 a refused say is shown (the rate limit: the reply was ignored, and the line just didn't appear)
     { await page(`const m = await import('/lib/net.js'); await Promise.all(Array.from({ length: 24 }, (_, i) => m.say('flood ' + i))); return true;`);
-      check("CP7 a say refused by the rate limit is shown, in words", await lineLike(`/slow down — you've said a lot/`), (await lines() as string[]).slice(-3)); }
+      check("CP7 a say refused by the rate limit is shown, in words", await lineLike(`/Slow down — .*wasn't sent/`), (await lines() as string[]).slice(-3)); }
     // CP8 the help sheet and the command bar describe the protocol; v1's wording is gone (first-in owners, "everyone else can still build unless", objects flying with /punt)
     { const help = await evalJson(`fetch('/defs').then((r) => r.json()).then((d) => JSON.stringify(d.uiHelp ?? null))`);
       check("CP8 the help sheet carries none of the v1-only lines it had (first in owns, objects fly, everyone else can still build) and says grant * builder", typeof help === "string" && help.length > 100 && !/whoever steps in first|first in owns|Objects fly with|everyone else can still build unless/.test(help) && /grant \* builder/.test(help), String(help).slice(0, 160));

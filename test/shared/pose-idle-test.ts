@@ -1,6 +1,7 @@
 // test/shared/pose-idle-test.ts — idle pose suppression for browser (client/lib/net.js), /mcpl (mcpl/agent.ts),
 // and first-step interpolation anchor in client/lib/player/remotes.js
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/shared/pose-idle-test.ts
+import { sampleTime } from "../../shared/presence-wire.js";
 import { createPoseIdleGate, posesEquivalent, POSE_EPS, POSE_KEEPALIVE_MS } from "../../shared/pose-idle.js";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { suite } from "../gate/suite.ts";
@@ -97,6 +98,14 @@ const basePose = (over: Record<string, unknown> = {}) => ({
   ag.sendPoseNow({ now: 3300 + POSE_KEEPALIVE_MS + 100 });
   check("M3 WorldAgent talkAt, force=true (syncPoseFence), keepalive, and reset each send immediately",
     sent.length === 6 && sent[2].pose.talkAt === false, { sent: sent.length });
+
+  // the server's clock is an hour ahead of this machine's, and its frames take 40 ms to arrive
+  const HOUR = 3_600_000, server = () => ag.localNow() + HOUR;
+  ag.noteServerTime(server() - 40);
+  ag.pos.x += 0.5; ag.sendPoseNow({ now: 20000 });
+  const p = sent.at(-1).pose, frameT = server();
+  check("M4 a WorldAgent pose carries its count, and its capture time on the server's clock once that is known: one a receiver takes",
+    sent.slice(0, 6).every((m, i) => m.pose.seq === i + 1 && !("t" in m.pose)) && p.seq === 7 && sampleTime(p, frameT) === p.t && p.t <= frameT && p.t > frameT - 200, { seq: sent.map((m) => m.pose.seq), t: p.t - frameT });
 }
 
 // ---- 3. Browser net.js + remotes.js first-step anchor after 5 s quiet ----

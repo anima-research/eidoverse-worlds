@@ -126,7 +126,6 @@ function build(card, c) {
   return Object.freeze({ key: c.key, card, ...(c.type ? { type: c.type } : {}), fields: Object.freeze(fields.map(Object.freeze)), extra: Object.freeze([...(c.extra ?? [])]), ...(c.floor ? { floor: true } : {}), ...(c.hand ? { hand: true } : {}), ...(c.writeDp !== undefined ? { writeDp: c.writeDp } : {}) });
 }
 export const DESCRIPTORS = Object.freeze(Object.fromEntries(Object.entries(CARDS).map(([card, c]) => [card, build(card, c)])));
-export const descriptorFor = (card) => DESCRIPTORS[card] ?? null;
 
 /** What a card's value is with its defaults written in, as the AUTHORITY writes them: materialize(key, {type}). */
 export const materializedOf = (card) => { const d = DESCRIPTORS[card]; return d ? materialize(d.key, d.type ? { type: d.type } : {}).value : null; };
@@ -149,8 +148,5 @@ export function claimOf(card, k) {
   for (const seg of String(k).split('|')) { const f = d.fields.find((x) => x.k === seg); if (f) return f; if (d.extra.includes(seg)) return { k: seg, extra: true }; }
   return null;
 }
-/** Every registry key some descriptor speaks for. */
-export const DESCRIBED_KEYS = Object.freeze([...new Set(Object.values(DESCRIPTORS).map((d) => d.key))]);
-export const HAND_CARDS = Object.freeze(Object.values(DESCRIPTORS).filter((d) => d.hand).map((d) => d.card));
 /** The keys a typed card speaks for — not raw JSON on the inspector's floor (the `floor` cards keep theirs there). */
 export const CLAIMED_KEYS = Object.freeze([...new Set(Object.values(DESCRIPTORS).filter((d) => !d.floor).map((d) => d.key))]);

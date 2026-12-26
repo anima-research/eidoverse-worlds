@@ -7,9 +7,6 @@ const mk = (tag, className, cssText) => {
   return n;
 };
 
-export const SELECT_CSS = 'font:11px var(--font); background:rgba(4,14,20,.9); '
-  + 'color:var(--fg); border:1px solid var(--edge); border-radius:5px; padding:5px;';
-
 /** A column of labelled sliders over a mutable table.
  *
  *  fields: [key, lo, hi, step][] — a field whose current value reads undefined

@@ -16,7 +16,8 @@ import { GI_PLACE } from '../render/gi-outline.js';
 import { ESSENTIAL_NAMES, ESSENTIALS } from '../../../shared/particle-effects.js';
 import { THREE, scene } from '../core.js';
 import { svg as iconSvg } from '../ui/icons.js';
-import { withKeys, KEYHINTS } from './key-hints.js';
+import { withKeys, KEYHINTS, isMac, MOD, SHIFT, modKey } from './key-hints.js';
+import { keyLabel, moveLabel } from '../../../shared/input.js';
 import * as Edits from './writes.js';
 import { hasLevel } from '../../../shared/protocol/perceive.js';
 import { structureTools, currentTool as structureTool } from './structure-ui.js';
@@ -38,12 +39,17 @@ try { const stored = JSON.parse(localStorage.getItem(LS) || 'null'); L = { ...DE
 const save = () => { try { localStorage.setItem(LS, JSON.stringify(L)); } catch { } };
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+const ESC = keyLabel('cancel');
+const EDIT_KEY = keyLabel('panel:edit');
+const USE_KEY = keyLabel('body:use');
+const MOVE_KEYS = moveLabel().keys;
+
 const TOOLS = [
-  { id: 'select', icon: 'mousePointer2', key: 'Q', title: 'select (Q) — click a thing to select all of it, and click it again to select the part under the pointer. Dragging never moves anything' },
-  { id: 'move', icon: 'move', key: 'G', title: 'move (G) — drag moves; Shift+drag raises · G again or right-click: world / object axes' },
-  { id: 'rotate', icon: 'rotateCw', key: 'E', title: 'rotate (E) — drag turns about up · E again or right-click: world / object axes' },
-  { id: 'scale', icon: 'scale3d', key: 'R', title: 'scale (R) — drag sizes; the handles stretch one axis' },
-  { id: 'pivot', icon: 'locateFixed', key: 'P', title: 'origin (P) — a thing turns and scales about its origin. Drag the handle to put the origin somewhere else; the handle snaps to the model\'s centre, base, corners and faces. What it draws stays where it is' },
+  { id: 'select', icon: 'mousePointer2', key: 'Q', title: 'Select (Q) — click selects the thing; click again selects a part. Dragging never moves anything.' },
+  { id: 'move', icon: 'move', key: 'G', title: `Move (G) — drag to move · ${SHIFT}+drag raises/lowers · P pivot · G again or right-click toggles world/object axes.` },
+  { id: 'rotate', icon: 'rotateCw', key: 'E', title: 'Rotate (E) — drag to rotate · E again or right-click toggles world/object axes.' },
+  { id: 'scale', icon: 'scale3d', key: 'R', title: 'Scale (R) — drag to resize; handles stretch one axis.' },
+  { id: 'pivot', icon: 'locateFixed', key: 'P', title: 'Origin (P) — drag to move the pivot (snaps to centre, base, corners, faces) without moving the mesh.' },
 ];
 
 const RTABS = [['inspector', 'Inspector'], ['attributes', 'Attributes'], ['history', 'History']];
@@ -88,8 +94,7 @@ function build() {
     b.innerHTML = iconSvg(t.icon, 21);
     if (t.key) b.append(el('kbd', 'edit-tool-key', t.key));
     b.dataset.tool = t.id; b.disabled = !!t.disabled;
-    b.title = withKeys(withKeys(t.title, { select: 'selectExtend', move: 'gizmo', rotate: 'gizmo', scale: 'gizmo', pivot: 'gizmo' }[t.id]), 'toolKeys');
-    b.title = withKeys(b.title, { select: 'editCamera', move: 'resetTransform', rotate: 'resetTransform', scale: 'resetTransform', pivot: 'resetTransform' }[t.id]);
+    b.title = t.id === 'select' ? withKeys(t.title, 'selectExtend') : withKeys(t.title, 'gizmo');
     b.onclick = () => setTool(t.id);
     if (SPACES[t.id]?.length > 1) b.oncontextmenu = (e) => {
       e.preventDefault(); closeMenus();
@@ -107,8 +112,8 @@ function build() {
         const objectAxes = getSpace('rotate') === 'object';
         row.disabled = objectAxes; if (objectAxes) row.style.opacity = '0.5';
         row.title = objectAxes
-          ? 'This option only works in world axes. In object axes, each thing already turns around its own pivot.'
-          : 'With several things selected, a turn in world axes turns each about its own pivot instead of turning them together about their shared centre.';
+          ? 'Only applies in world axes; in object axes each thing already rotates around its own pivot.'
+          : 'Rotate each selected thing around its own pivot instead of their shared centre.';
         row.onclick = () => { pop.remove(); setOwnOrigins(!getOwnOrigins()); setTool(t.id); };
         pop.append(row);
       }
@@ -125,11 +130,11 @@ function build() {
   const canEditSel = () => { if (!mayWrite()) return false; const sel = selection(); return sel.length > 0 && sel.every((id) => hasLevel(Edits.clientLevelFor(id), 'edit')); };
   const editMenu = menu('Edit', () => {
     const inSee = workspaceMode() === 'see';
-    const leaveItem = { label: inSee ? 'leave inspector\tB' : 'leave builder mode\tB', run: () => (inSee ? setReadOnlyMode(false) : setBuildMode(false)) };
+    const leaveItem = { label: inSee ? `leave inspector\t${EDIT_KEY}` : `leave builder mode\t${EDIT_KEY}`, run: () => (inSee ? setReadOnlyMode(false) : setBuildMode(false)) };
     // Hide write controls in the inspector (for everyone) and whenever the viewer lacks effective build rights.
     if (!mayWrite()) {
       return [
-        { label: 'deselect\tEsc', run: deselectAll },
+        { label: `deselect\t${ESC}`, run: deselectAll },
         leaveItem,
       ];
     }
@@ -139,24 +144,24 @@ function build() {
     const noEdit = hasSel && !editSel;
     const needSelHint = () => flashHint('select something first', 3000, 'attn');
     return [
-      { label: 'undo\tCtrl+Z', run: undo, title: KEYHINTS.undo.before },
-      { label: 'redo\tCtrl+Shift+Z', run: redo, title: KEYHINTS.undo.before },
-      { label: 'deselect\tEsc', run: deselectAll },
+      { label: `undo\t${modKey('Z')}`, run: undo, title: KEYHINTS.undo.before },
+      { label: `redo\t${isMac ? '⌘⇧Z' : 'Ctrl+Shift+Z'}`, run: redo, title: KEYHINTS.undo.before },
+      { label: `deselect\t${ESC}`, run: deselectAll },
       { label: 'delete\tDel',
         run: editSel ? removeKeyTargets : noEdit ? Edits.warnNoBuildRights : needSelHint,
         title: editSel ? undefined : noEdit ? Edits.NO_BUILD_RIGHTS : 'select something first', limited: !editSel },
       { label: 'make reset button (the last one clicked resets the rest)', run: () => {
           if (noEdit) { Edits.warnNoBuildRights(); return; }
-          if (sel.length < 2) return flashHint('select what it should send home, then Ctrl- or Shift-click the button last', 4200, 'attn');
+          if (sel.length < 2) return flashHint(`Select the things to reset, then ${MOD}- or ${SHIFT}-click the button last.`, 4200, 'attn');
           void Edits.makeResetButton(sel[0], sel.slice(1));
         },
-        title: noEdit ? Edits.NO_BUILD_RIGHTS : 'The active thing, the last one you clicked, becomes a button. Using it (click, or E) puts every other selected thing back where it stands now.', limited: noEdit },
+        title: noEdit ? Edits.NO_BUILD_RIGHTS : `Turns the last-clicked thing into a reset button. Using it (click or ${USE_KEY}) returns the other selected things to their current positions.`, limited: noEdit },
       { label: 'set home here', run: () => {
           if (noEdit) { Edits.warnNoBuildRights(); return; }
           if (!hasSel) return needSelHint();
           void Edits.setHomeHere(sel);
         },
-        title: noEdit ? Edits.NO_BUILD_RIGHTS : 'Where a reset button sends the selected things back to: where they stand now.', limited: noEdit },
+        title: noEdit ? Edits.NO_BUILD_RIGHTS : 'Save the selected things\' current positions as their home for reset buttons.', limited: noEdit },
       leaveItem,
     ];
   });
@@ -184,12 +189,12 @@ function build() {
       lights.push({
         label: 'GI volume',
         run: () => createAtLook({ zone: { shape: 'box', size: [...GI_PLACE.size] }, 'gi-volume': {}, label: GI_PLACE.label }, { what: 'create GI volume', yOffset: GI_PLACE.size[1] / 2 }),
-        title: 'A box of baked bounce light for a room (Godot\'s VoxelGI, Unity\'s Adaptive Probe Volume): its lamps\' light off the walls, floor and furniture. It stands where the camera is looking; resize it with the scale tool. What moves is left out of the bake',
+        title: 'Box of baked bounce light for a room. Resize with Scale; moving things are excluded from the bake.',
       });
       lights.push({
         label: 'Reflection probe',
         run: () => createAtLook({ zone: { shape: 'box', size: [...GI_PLACE.size] }, 'reflection-probe': {}, label: 'Reflection probe' }, { what: 'create reflection probe', yOffset: GI_PLACE.size[1] / 2 }),
-        title: 'A box fitted to a room: inside it, metal and glass reflect the room instead of the sky (Godot\'s and Unity\'s Reflection Probe). It stands where the camera is looking; fit it to the walls with the scale tool and keep its middle clear',
+        title: 'Box fitted to a room so metal and glass reflect the room instead of the sky. Fit to walls with Scale and keep the centre clear.',
       });
       const effects = ESSENTIAL_NAMES.map((name) => ({
         label: cap(name),
@@ -220,12 +225,12 @@ function build() {
         { label: 'Shape', children: shapes, title: 'Parametric mesh primitives' },
         { label: 'Light', children: lights, title: 'Scene lights' },
         { label: 'Mirror', run: () => createAtLook({ mesh: { shape: 'plane', size: [...MIRROR_SIZE] }, mirror: {}, label: 'mirror' }, { what: 'create mirror', yOffset: MIRROR_SIZE[2] / 2, facing: true }),
-          title: 'A mirror on the wall you are looking at, or standing on the ground facing you. Everyone sees themselves in it' },
+          title: 'Places a mirror on the wall you are looking at, or standing on the ground facing you.' },
         { label: 'Sound…', run: () => createSoundAtLook(), title: 'Upload an audio clip and place a spatial sound where the camera is looking' },
         { label: 'Picture…', run: () => createPictureAtLook(), title: 'Upload an image and place a picture quad where the camera is looking' },
         { label: 'Upload…', run: chooseModels, title: 'Upload a 3D model (.glb) and place it' },
         { label: 'or drag a file onto the page', disabled: true },
-        { label: 'Decal…', run: () => createDecalAtLook(), title: 'Upload an image and lay it on the wall, floor or thing the camera is looking at' },
+        { label: 'Decal…', run: () => createDecalAtLook(), title: 'Upload an image and project it onto the surface you are looking at' },
         { label: 'Effect', children: effects, title: 'Built-in particle presets' },
         hasSel
           ? { label: 'Seat / socket', run: () => armSocketPlacement(sel[0]), title: `Click a spot on ${sel[0]} to place a station socket` }
@@ -246,20 +251,20 @@ function build() {
       label: `${f.visible ? '● ' : '○ '}${panelName(f.id)}`, run: () => { f.toggle(); if (f.visible) f.el.style.zIndex = '30'; },
     })));
   menus.append(editMenu, createMenu, layoutMenu, hudPanelsMenu);
-  const undoBtn = el('button', 'edit-btn'); undoBtn.innerHTML = `${iconSvg('undo2', 14)}<span>undo</span>`; undoBtn.title = 'Ctrl+Z'; undoBtn.onclick = () => undo();
+  const undoBtn = el('button', 'edit-btn'); undoBtn.innerHTML = `${iconSvg('undo2', 14)}<span>undo</span>`; undoBtn.title = modKey('Z'); undoBtn.onclick = () => undo();
   const view = el('div', 'edit-viewbtns');
   const tick = (on) => (on ? '✓ ' : '   ');   // a plain check mark: ☑ draws as a colour emoji on some systems
   const vmenu = menu('Viewport', () => [
-    { label: `${tick(isolating())}isolate selected`, title: 'show only what is selected (with what it rides and what rides it), in your view only', run: () => toggleIsolate() },
+    { label: `${tick(isolating())}isolate selected`, title: 'Show only the selection (and its parents/children) in your view.', run: () => toggleIsolate() },
     { label: `${tick(shade === 'shaded')}shaded`, run: () => setShade('shaded') },
     { label: `${tick(shade === 'wire')}wireframe`, run: () => setShade('wire') },
-    { label: `${tick(shade === 'flat')}flat shaded`, title: 'every face lit flat, in one grey: the forms without their textures', run: () => setShade('flat') },
-    { label: `${tick(editGridWanted())}grid`, title: 'the builder\'s grid: faint metre squares on the ground\'s level, with the X axis red and the Z axis blue (in your view only, and only in builder mode)', run: () => setEditGridShown(!editGridWanted()) },
-    { label: `${tick(boxesWanted())}bounding boxes`, title: 'a box round what is selected, and the space each decal paints into (in your view only)', run: () => setBoxesShown(!boxesWanted()) },
-    { label: `${tick(worldEdgeWanted())}world edge`, title: 'draw the world\'s bounds as a fence (things are kept in either way)', run: () => setWorldEdgeShown(!worldEdgeWanted()) },
+    { label: `${tick(shade === 'flat')}flat shaded`, title: 'Flat grey shading without textures to inspect geometry.', run: () => setShade('flat') },
+    { label: `${tick(editGridWanted())}grid`, title: 'Metre grid on the ground (X red, Z blue); visible only to you in builder mode.', run: () => setEditGridShown(!editGridWanted()) },
+    { label: `${tick(boxesWanted())}bounding boxes`, title: 'Draw selection and decal bounding boxes (your view only).', run: () => setBoxesShown(!boxesWanted()) },
+    { label: `${tick(worldEdgeWanted())}world edge`, title: 'Show world boundaries as a fence.', run: () => setWorldEdgeShown(!worldEdgeWanted()) },
   ]);
   vmenu.dataset.menu = 'viewport';
-  const smenu = menu('Select', () => LAYERS.map((ly) => ({ label: `${tick(layerOn(ly))}${ly}`, title: `${LAYER_HINT[ly]}: click to ${layerOn(ly) ? 'stop clicks landing on' : 'let clicks land on'} these (in your view only)`, run: () => setLayerOn(ly, !layerOn(ly)) })));
+  const smenu = menu('Select', () => LAYERS.map((ly) => ({ label: `${tick(layerOn(ly))}${ly}`, title: `${LAYER_HINT[ly]} — click to toggle selection (your view only)`, run: () => setLayerOn(ly, !layerOn(ly)) })));
   smenu.dataset.menu = 'select';
   const wire = el('button', 'edit-vbtn'); wire.innerHTML = iconSvg('box', 16); wire.title = 'wireframe'; wire.dataset.view = 'wire';
   wire.onclick = () => { setShade(shade === 'wire' ? 'shaded' : 'wire'); };
@@ -268,7 +273,8 @@ function build() {
   full.onclick = toggleFullscreen;
   document.addEventListener('fullscreenchange', () => full.classList.toggle('on', !!document.fullscreenElement));
   const camSw = el('span', 'edit-camsw');
-  for (const [k, label, title] of [['body', 'Body', 'the camera orbits your body; WASD walks'], ['free', 'Free', 'the camera is on its own: WASD flies it, your body waits where it stood. B steps back into your body and keeps this spot; Body resets it']]) {
+  camSw.title = KEYHINTS.editCamera.before;
+  for (const [k, label, title] of [['body', 'Body', `Camera orbits your body; ${MOVE_KEYS} walks.`], ['free', 'Free', `Free camera: ${MOVE_KEYS} flies while your body stays put. ${EDIT_KEY} returns to your body; Body resets camera.`]]) {
     const b = el('button', 'edit-btn edit-cam', label); b.dataset.cam = k; b.title = title;
     b.onclick = () => { setFreeCam(k === 'free'); paintCam(); };
     camSw.append(b);
@@ -279,8 +285,9 @@ function build() {
   vbar.append(vmenu, camSw, wire, smenu);
   view.append(full);
   const mode = el('span', 'build-mode-label');
-  const roLeave = el('button', 'edit-btn edit-ro-leave', 'leave (B)');
-  roLeave.title = 'leave inspector (B or Esc)';
+  mode.title = `${KEYHINTS.toolKeys.before}\n${KEYHINTS.resetTransform.before}`;
+  const roLeave = el('button', 'edit-btn edit-ro-leave', `leave (${EDIT_KEY})`);
+  roLeave.title = `Leave inspector (${EDIT_KEY} or ${ESC})`;
   roLeave.onclick = () => setReadOnlyMode(false);
   roLeave.hidden = true;
   const roTabs = el('span', 'edit-ro-tabs');
@@ -334,7 +341,7 @@ function paintStrip() {
   name.innerHTML = iconSvg(info.icon, 14);
   name.append(el('span', '', info.label));
   els.strip.append(name, el('span', 'edit-toolstrip-hint', info.hint), el('span', 'edit-toolstrip-esc'));
-  els.strip.lastChild.append(el('kbd', '', 'Esc'), document.createTextNode(' to drop'));
+  els.strip.lastChild.append(el('kbd', '', ESC), document.createTextNode(' to drop'));
 }
 
 let shade = 'shaded', shadeBtn = null;
@@ -350,11 +357,11 @@ function setShade(v) {
 }
 function toggleIsolate() {
   const all = Object.keys(replica.st?.entities ?? {}), parentOf = (id) => replica.st?.entities?.[id]?.c?.parent?.to ?? null;
-  if (isolating()) { setIsolate(null, parentOf, all); flashHint('isolate off: everything is shown again', 2000); return; }
+  if (isolating()) { setIsolate(null, parentOf, all); flashHint('Isolate off — everything is visible again.', 2000); return; }
   const ids = selection();
-  if (!ids.length) { flashHint('select something first, then Viewport ▸ isolate selected', 3000); return; }
+  if (!ids.length) { flashHint('Select something first, then use Viewport ▸ isolate selected.', 3000); return; }
   const n = setIsolate(ids, parentOf, all);
-  flashHint(`isolated: ${n} thing${n === 1 ? '' : 's'} shown, in your view only — Viewport ▸ isolate selected again shows the rest`, 4000);
+  flashHint(`Isolated ${n} thing${n === 1 ? '' : 's'} (your view only). Run Viewport ▸ isolate selected again to show all.`, 4000);
 }
 
 function toggleFullscreen() {
@@ -363,7 +370,7 @@ function toggleFullscreen() {
 }
 register({ id: 'view:fullscreen', title: 'full screen', key: 'F11', group: 'view',
   keywords: ['fullscreen', 'full screen', 'video', 'record', 'hide browser', 'kiosk'],
-  detail: 'the whole screen, no browser chrome: F11 or the button toggles it; Esc leaves it', run: toggleFullscreen });
+  detail: `Toggle fullscreen (F11); ${ESC} exits`, run: toggleFullscreen });
 // F11 is taken here: the browser's own F11 full screen sets no fullscreenElement and Esc can't leave it; the page's is
 // the Fullscreen API's, which Esc leaves. Taken even in a field (F11 types nothing).
 addEventListener('keydown', (e) => {
@@ -500,7 +507,7 @@ function apply() {
   const TOP = 40, RAIL = 42;
   top.style.cssText = `left:0; right:0; top:0; height:${TOP}px`;
   const dockBottom = fitDock(TOP);
-  roLeave.textContent = narrow && !editSurface() ? 'leave' : 'leave (B)';
+  roLeave.textContent = narrow && !editSurface() ? 'leave' : `leave (${EDIT_KEY})`;
   const chat = getFrame('chat');
   if (narrow) {
     tools.hidden = true; lsplit.hidden = true; rsplit.hidden = true;

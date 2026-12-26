@@ -26,7 +26,7 @@ function drawnInto() {
 const look = () => new Promise((done) => {
   const tally = new Map(), t0 = performance.now(); let frame = 0;
   const off = layer(renderer._objects, 'get', (next, a) => {
-    if (a[2] === scene && (a[3] === camera || a[3]?.userData?.renderLane === 'mirror') && !a[7] && !scene.overrideMaterial && !renderer._compilationPromises) {
+    if (a[2] === scene && (a[3] === camera || a[3]?.userData?.renderLane === 'mirror') && !a[7] && !scene.overrideMaterial && renderer._currentRenderContext === a[5]) {   // being drawn: what is compiled passes here too, with nothing set
       const k = `${a[5].id} ${renderer.contextNode?.id}`; if (!tally.has(k)) tally.set(k, { context: a[5], main: a[3] === camera, target: renderer.getRenderTarget(), mrt: renderer.getMRT(), shading: renderer.contextNode }); }
     return next(...a); });
   const next = () => { if (++frame < 3 && performance.now() - t0 < 1000) { requestAnimationFrame(next); return; } off(); const ways = [...tally.values()].sort((x, y) => y.main - x.main); done(ways[0]?.main ? ways : [null, ...ways]); };
@@ -63,6 +63,17 @@ async function compileInto(into, start, mine) {
     try { done = pointedAt(into, start); } finally { contexts.get = get; }
     await done;
   } finally { for (const f of undo) f(); }
+}
+/** compileAsync as the world's own pass draws, when a post effect draws it (`drawnWith()`: post.js sceneDrawnWith). Compiled as the plain renderer
+ *  would draw it, a model, a body or the ground was thrown away, and made again inside the frame that first showed it. (No render target
+ *  also means: not already inside compileInto, which points the renderer elsewhere.) */
+export function compileAsDrawn(compile, drawnWith) {
+  return (o, cam, target = null, ...rest) => {
+    const start = () => compile(o, cam, target, ...rest), into = cam === camera && (target ?? o) === scene && !scene.overrideMaterial && renderer.getRenderTarget() === null && drawnWith();
+    if (!into) return start();
+    const way = { ...into, main: true, context: renderer._renderContexts.get(into.target, into.mrt) };
+    return compileInto(way, start, (_, sc) => sc === scene && !renderer._currentRenderContext);   // not a draw in between: a mirror's has this context too
+  };
 }
 /** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone
  *  (each one object or several), or its programs holding `features` (light-features.js). `live()`: still wanted? */

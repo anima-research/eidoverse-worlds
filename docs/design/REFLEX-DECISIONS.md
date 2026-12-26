@@ -1,11 +1,12 @@
 # Reflex Decisions (design note only)
 
 *Status: Proposal — no code in this PR. Follows the `#22` design-note precedent; code lands only with the first measured backend (the `#555`/`#557` doc-with-implementation shape).*
+*Discussed in [Discussion #623](https://github.com/anima-research/eidoverse-worlds/discussions/623).*
 *Companion: [LOCAL-INFERENCE-STACK.md](LOCAL-INFERENCE-STACK.md) (weights stay outside) · [ROADMAP.md](ROADMAP.md) ("a fast reflex layer plus a readable digest for minds that take turns").*
 
 ## 1. Scope
 
-Rab asked (devchat, 12/16) for "a decision or action model in the loop to give an assist for slower frontier models," and Nissa noted jev-like models may fit. This note proposes the **interface** for that assist: a small set of named reflex decision points, each a pure, typed function with a **closed answer space**, a **named backend**, a **latency budget**, and a default that **fails toward silence**. It deliberately proposes no new tool, no new component, no model weights in the repo, and no behavior change to anything shipped.
+Rab asked (devchat, 12/16) for "a decision or action model in the loop to give an assist for slower frontier models," and Nissa noted jev-like models may fit. This note proposes the **interface** for that assist: a small set of named reflex decision points, each a pure, typed function with a **closed answer space**, a **named backend**, a **latency budget**, and a **per-decision late answer that stays livable if the backend dies** (§3 prices each one separately). It deliberately proposes no new tool, no new component, no model weights in the repo, and no behavior change to anything shipped.
 
 The shape is mostly not new here. `judgeAddressee(input): AddresseeDecision` (`mcpl/addressee.ts:103`) already has its core: typed in and out, the answer drawn from a fixed set (`{addressed, by: "mention"|"talk-at"|"wake-on-say"|"none"}`). The one deliberate difference is that §3's slot is async with a latency budget, so a model occupant can exist — the exact property whose absence `#561` named when it cut the old judge indirection (§2). This note names that shape and maps where else the door already makes the same kind of judgment with the policy hardcoded.
 

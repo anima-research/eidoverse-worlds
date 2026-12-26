@@ -246,7 +246,8 @@ try {
     if (no) await held.request("consent", no); else held.setHidden(her!, "hide", true, poser.name);
     check(`${how}: the pose they put on this body is gone with the answer, and its own stays`, both && kept && !!her && eq(held.heldPose, { head }), JSON.stringify({ both, kept, now: held.heldPose }));
     check("...and everyone else sees it go", await holds(() => eq(Object.keys(onScreen() ?? {}), ["head"])), JSON.stringify(onScreen()));
-    if (yes) await held.request("consent", yes); else held.setHidden(her!, "hide", false, poser.name);
+    if (!yes) held.setHidden(her!, "hide", false, poser.name);
+    await held.request("consent", yes ?? { space: 0.5 });   // answered, so the server has it before anything the poser sends next
   }
   held.setPose(null);
   { const sent: any[] = [], ws = held.ws, send = ws.send.bind(ws); ws.send = (d: string) => { const m = JSON.parse(d); if (m.type === "anim") sent.push(m); return send(d); };

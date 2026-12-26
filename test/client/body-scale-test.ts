@@ -107,7 +107,6 @@ console.log('the maths:');
   check('unmeasured fit (k = 1): body = rig = u', J(xrScales(1.3, undefined)) === J({ puppet: 1, body: 1.3, rig: 1.3 }), J(xrScales(1.3, undefined)));
   check('a garbage size composes as 1 (never a zero-scale rig)', xrScales(NaN, 0.9)?.rig === 1, J(xrScales(NaN, 0.9)));
   check('desktop eye: 1.45 m × size', near(fn(BS, 'deskEyeY')(1.5), 1.45 * 1.5) && near(fn(BS, 'deskEyeY')(undefined), 1.45));
-  check('stride: speed × size', near(fn(BS, 'scaledSpeed')(1.55, 0.7), 1.55 * 0.7));
   check('collider: radius and height × size (the mover\'s body, shared/mover.js: 0.2 × 1.7)', J(fn(BS, 'colliderFor')(0.5)) === J({ r: 0.1, tall: 0.85 }), J(fn(BS, 'colliderFor')(0.5)));
   check('clip cadence: a 2× body walking 2× as fast plays the walk at its natural rate', near(fn(BS, 'clipRate')(3.1, 1.55, 2), 1) && near(fn(BS, 'clipRate')(1.55, 1.55, 1), 1)
     && near(fn(BS, 'clipRate')(1.55, 1.55, 2), 0.6), `${fn(BS, 'clipRate')(3.1, 1.55, 2)}`);

@@ -106,12 +106,13 @@ import { bodyEngine, setBodyEngine, listBodyEngines } from './lib/ragdoll/body-s
 import { initHandActions, physicsApi, simShown, requestWithBody as handActionsRequest, moveTracked, trackedPlace } from './lib/hand-actions.js';
 import { initMods, tickMods, modsApi } from './lib/mods.js';
 import { initBoot, markPhase, finishBoot, bootDone, setBootAssets } from './lib/boot.js';
-import { protoStats, forgetBytes, loadingItems, bootBytes } from './lib/assets.js';
+import { protoStats, forgetBytes, loadingItems, bootBytes, vrmaBytes, CLIP_SLOTS } from './lib/assets.js';
+import { SEAT_CLIP_FILE } from '../shared/clip-defs.js';
 import { grassTiles, heightAt, hasTerrain } from './lib/terrain.js';
 import { grassDiag } from './lib/debug/grass-diag.js';
 import { warmStats } from './lib/render/warm-queue.js';
 import { budgetStats } from './lib/render/frame-budget.js';
-import { pending, P, onIdle, laneStats as schedLaneStats } from './lib/render/scheduler.js';
+import { pending, P, onIdle, loadStats } from './lib/render/scheduler.js';
 import { laneStats as loadLaneStats } from './lib/render/load-work.js';
 import { colliderCacheStats } from './lib/colliders.js';
 import { statusChip, paintHud } from './lib/ui/status-chips.js';
@@ -154,6 +155,8 @@ if (CONFIG.params.has('mintthumbs')) {
 } else {
 
 const isViewer = CONFIG.spectate || CONFIG.renderer;
+// a page with a body has fetched every clip for itself; one without would show the first person to sit as standing
+if (isViewer) for (const slot of [...CLIP_SLOTS, SEAT_CLIP_FILE]) vrmaBytes(slot).catch(() => {});
 
 setResidencyFocus(() => myState?.pos ?? null);
 setScreenshotLook({ hold: holdLook, info: lookInfo });   // an agent's screenshot quality (render/screenshot-quality.js)
@@ -685,48 +688,6 @@ globalThis.__bodies = () => [
   springbonesRunning: !av.__simHair && !!av.vrm?.springBoneManager,
   avatar: av,
 }));
-// The audio isolation test, from the console. It needs a click first for the context, so it reports the context state.
-globalThis.testAudioLayers = async () => {
-  // the shared context: one of its own could exhaust the context budget and report silence it caused
-  const { audioContext } = await import('./lib/audio/audio-ctx.js');
-  const ctx = audioContext();
-  await ctx.resume().catch(() => {});
-  const SRC = '/assets/audio_test_beacon.ogg';
-  const r = { ctx: ctx.state };
-
-  const a = new Audio(SRC); a.loop = true;
-  try { await a.play(); r.A_plainAudio = 'playing'; }
-  catch (e) { r.A_plainAudio = `FAILED ${e.name}`; }
-
-  const b = new Audio(SRC); b.loop = true;
-  try {
-    const n = ctx.createMediaElementSource(b);
-    const g = ctx.createGain(); g.gain.value = 1;
-    n.connect(g).connect(ctx.destination);
-    await b.play(); r.B_throughWebAudio = 'playing';
-  } catch (e) { r.B_throughWebAudio = `FAILED ${e.name}`; }
-
-  try {
-    const o = ctx.createOscillator(); const g = ctx.createGain();
-    g.gain.value = 0.15; o.frequency.value = 440;
-    o.connect(g).connect(ctx.destination); o.start();
-    setTimeout(() => { try { o.stop(); } catch {} }, 6000);
-    r.C_oscillator = 'started (6s)';
-  } catch (e) { r.C_oscillator = `FAILED ${e.message}`; }
-
-  setTimeout(() => {
-    console.log('%c[audio] after 3s — A t=' + a.currentTime.toFixed(2) +
-      '  B t=' + b.currentTime.toFixed(2) +
-      '  Aerr=' + (a.error?.code ?? 'none') + '  Berr=' + (b.error?.code ?? 'none'),
-      'font-size:14px;color:#6cf');
-    console.log('%cWHICH DID YOU HEAR?  A only → WebAudio output dead · A+C → ' +
-      'createMediaElementSource is the break · C only → decode/file · none → ' +
-      'below the page · all → page fine', 'color:#fc6');
-  }, 3000);
-  console.log('%c[audio] ' + JSON.stringify(r, null, 1), 'font-size:14px;color:#6cf');
-  return r;
-};
-
 setWaveClock(() => participants.serverNow());
 
 const EW = globalThis.EW = {
@@ -865,7 +826,7 @@ const EW = globalThis.EW = {
   gi: giDebug, reflections: reflectionProbeDebug, mirrors: mirrorDebug,
   warm: warmStats,
   budget: budgetStats,
-  lanes: () => ({ sched: schedLaneStats(), load: loadLaneStats() }),
+  lanes: () => ({ sched: loadStats(), load: loadLaneStats() }),
   colliderCache: colliderCacheStats,
 };
 

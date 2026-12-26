@@ -138,6 +138,7 @@ export const laneSynthetic = () => !!_lane?.synthetic;
 let _carrier = null;
 export const setLaneCarrier = (fn) => { _carrier = fn; };
 const carried = () => !!_lane && !!_carrier?.(_lane);   // may throw: roomHears() is where a throw is told
+/** Does the transport carry the lane? (the mic tests read it) */
 export const laneCarried = () => { try { return carried(); } catch { return false; } };
 
 /** THE ONE ANSWER TO "IS MY VOICE GOING OUT TO THE ROOM RIGHT NOW". The lane is sending (micGateInfo), its track is

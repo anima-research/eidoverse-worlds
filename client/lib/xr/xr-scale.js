@@ -1,5 +1,5 @@
 import { THREE } from '../core.js';
-import { CONFIG, bus, tee, wornNameOf } from '../base.js';
+import { bus, tee, wornNameOf } from '../base.js';
 
 let scaleHost = { presenting: () => false, self: () => null };
 export function bindScaleHost(host) { scaleHost = host; }
@@ -10,7 +10,6 @@ bus.on('avatar-worn', (v) => { wornName = wornNameOf(v); if (!scaleHost.presenti
 const xrScale = () => ({ ...scaleState, samples: scaleState.samples.length });
 /** The multiplier the self puppet wears while presenting (Basis: avatar scaled to the player). 1 when unmeasured. */
 export const puppetScale = () => (scaleHost.presenting() && scaleState.k > 0 ? 1 / scaleState.k : 1);
-export const xrSimSample = (y) => { if (CONFIG.params.has('xrsim')) sampleDeviceScale(y); };
 export function avatarEyeY() {
   const av = scaleHost.self(); const h = av?.vrm?.humanoid;
   if (!h) return null;

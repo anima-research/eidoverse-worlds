@@ -1,6 +1,6 @@
 import { bus, CONFIG } from '../base.js';
 import { net, sendRelayCredRequest, sendVoiceConsent, sendJoined, sendMaxHearingRadius } from '../net.js';
-import { sfuConnect, sfuOnOffer, sfuOnIce, sfuMic, sfuPeerLevels, sfuMyLevel,
+import { sfuConnect, sfuOnOffer, sfuMic, sfuPeerLevels, sfuMyLevel,
   sfuDiagClient, sfuClose, sfuActive, sfuSpeakerEntries, sfuInboundStats, sfuMicOn,
   sfuMicWanted, sfuDropSpeaker, sfuRestoreSpeaker, sfuRepublishSynth } from './voice-sfu.js';
 import { remotes } from '../player/remotes.js';
@@ -92,7 +92,6 @@ export function initVoiceSfu(name) {
   bus.on('audio:max-hearing-radius', (r) => sendMaxHearingRadius(r));
 
   bus.on('sfu-offer', (m) => sfuOnOffer(m.sdp, send));
-  bus.on('sfu-ice', (m) => sfuOnIce(m.candidate));
   bus.on('sfu-want-negotiate', () => send({ type: 'sfu-want-negotiate' }));
 
   let audioVols = [];

@@ -13,7 +13,6 @@
 import { humanBones } from './rig.js';
 
 export const SINGULAR_TAGS = Object.freeze(['root', 'head', 'gaze', 'seat', 'pelvis', 'nameplate']);
-export const REPEATABLE_PREFIXES = Object.freeze(['reach', 'foot']);
 export const REACH_MODES = Object.freeze(['ik', 'aim']);
 export const MAX_REACH_EXTEND_M = 3.0;
 export const DEFAULT_FREE_EXTEND_M = 2.0;

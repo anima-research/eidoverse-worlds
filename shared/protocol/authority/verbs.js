@@ -18,6 +18,7 @@ import { scriptCeiling, scriptDefaults, scriptMemo } from "./scripts.js";
 import { CAPACITY, CAPACITY_CEILING } from "./capacity.js";
 import { SAY_MAX, admit, rateCheck, spokenOf } from "./gate.js";
 import { rigOf } from "../../default-lighting.js";
+import { NEW_WORLD_SPEECH } from "../../speech.js";
 import { requestOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, commit } from "./writes.js";
 
 const FOUNDING_VERBS = {
@@ -46,7 +47,7 @@ const FOUNDING_VERBS = {
       setOp("@world", `roles:${actor}`, { role: "owner" }),
       setOp("@world", "default-role", { role: "builder" }),
       setOp("@world", "role-defs", { moderator: { can: { readChat: true } } }),
-      setOp("@world", "speech", { proximity: true, near: 3, radius: 20 }),
+      setOp("@world", "speech", { ...NEW_WORLD_SPEECH }),
       // a new world's tone curve is Neutral (absent stays ACES for every world before it) and its floor the tiles (absent
       // stays the plain one); a fork copies its parent's. And it is founded with a light of its own (shared/default-lighting.js): a
       // directional light thing anyone may move or delete, and an ambient colour, which puts the scene's plain lights out.

@@ -36,6 +36,13 @@ const d = (q, o = {}) => decide({
 });
 
 const desk = (q, o = {}) => d(q, { mobile: false, ...o });
+// Chrome 2026-12-24: Back after a deploy ran the new page over the old modules, which are no-cache and were taken unasked
+{ const first = inlineScript(/<script>[\s\S]*?<\/script>/);
+  const kept = new Map(), sessionStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) };
+  const did = (type) => { const log = []; runInPage(first, { sessionStorage, performance: { getEntriesByType: () => [{ type }] }, stop: () => log.push('stop'), location: { reload: () => log.push('reload') } }); return log.join(); };
+  const seen = ['back_forward', 'reload', 'navigate', 'back_forward', 'back_forward'].map(did);
+  check("the page's first script loads it once more after Back or a reopened tab, so a deploy never mixes old modules with a new page; never twice running, even where the second load is called Back too",
+    seen.join(' | ') === 'stop,reload |  |  | stop,reload | ', seen.join(' | ')); }
 console.log('LITE CHOICE');
 check('a capable desktop gets the full world', desk('').lite === false && desk('').why === 'default');
 check('a phone starts in lite (owner, 10-01)', d('').lite === true && d('').why === 'phone');

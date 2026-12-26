@@ -26,7 +26,7 @@ import { VisionStreamController } from "./vision-stream.ts";
 import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { makeHidden } from "../shared/hidden.js";
-import { toolList, handleTool, cutSpeech, type ToolCtx } from "./tools.ts";
+import { toolList, handleTool, cutSpeech, INSTRUCTIONS, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
 import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
@@ -1317,11 +1317,11 @@ class Session {
     // the manifest (§5.1) with its §17.2 revision, as mcpl/manifest answers; cast because mcpl-core-ts types are 0.4's
     const serverCaps = MANIFEST_WITH_REVISION as unknown as McplCapabilities;
     const capabilities: InitializeCapabilities = { tools: {}, ...(mcplRequested ? { experimental: { mcpl: serverCaps } } : {}) };
-    const result: McplInitializeResult & { instructions?: string } = {
+    const result: McplInitializeResult & { instructions: string } = {
       protocolVersion: "2024-11-05",
       capabilities,
       serverInfo: { name: "eidoverse-worlds", version: "0.1.0" },
-      ...(this.departed ? { instructions: this.departedNotice() } : {}),
+      instructions: this.departed ? `${this.departedNotice()}\n${INSTRUCTIONS}` : INSTRUCTIONS,
     };
     this.conn.sendResponse(msg.request.id, result);
     const inited = await this.conn.nextMessage();

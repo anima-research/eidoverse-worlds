@@ -361,8 +361,8 @@ contract: docs/design/PHYSICS-DIRECTION.md.
   a one-way fallback until the first round trip
   (`client/lib/server-clock.js`).
 - **Every presence sample may carry its capture time and count**: `t` on the
-  authority's clock (from the sender's estimate, sent once a round trip has
-  measured it) and `seq`, the sender's own count. Receivers interpolate at
+  authority's clock (from the sender's estimate: a round trip's, or one read
+  off arriving frames, which is early by their delay and never late) and `seq`, the sender's own count. Receivers interpolate at
   capture time when it is sane against the carrying frame (not after it,
   not older than 1 s), else at the frame's. The server's fence drops a bad
   `t` or `seq`, never the pose; neither is part of the pose remembered for

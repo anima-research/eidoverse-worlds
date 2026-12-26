@@ -9,8 +9,6 @@ const MAX_LINE = 1 << 20, MAX_DEPTH = 64, BIG = 2 ** 53;
 export const ENVELOPE = new Set(["world", "kind", "ts", "actor", "cause", "op", "verb", "body", "head", "sig"]);
 export const KINDS = new Set(["genesis", "change", "request", "physics", "say", "redaction", "governance"]);
 export const WORD_OF = Object.freeze({ change: "op", request: "verb", physics: "verb" });
-/** The kinds whose whole body is purgeable (hashed as {commitment} in the chain skeleton, §12). */
-export const BODY_KINDS = Object.freeze(["request", "say", "physics"]);
 export const IDENT = "[a-z0-9-]{1,64}";
 export const ENTITY = /^(?:[a-z0-9-]{1,64}|@world)$/;
 const DOMAIN = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*/";

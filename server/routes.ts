@@ -230,6 +230,10 @@ const BUILD = (() => {
 const hardCacheable = (path: string) =>
   !/\.vrma?$/i.test(path) && !/\.(m?js|json)$/i.test(path);
 
+/** Our own code: a browser keeps it but asks every time (a 304 while its ETag stands), so a deploy reaches the next load.
+ *  Back and a reopened tab reuse kept files without asking: client/index.html's first script reloads those. */
+const isCode = (path: string) => /\.(m?js|css|json)$/i.test(path);
+
 const VARIANT_CC = "public, max-age=60, stale-while-revalidate=300";
 function serveFrom(base: string, rel: string, cache = false, req?: Request, immutable = false, provisional = false,
   opts: { variant?: boolean; headers?: Record<string, string> } = {}): Response {
@@ -244,11 +248,12 @@ function serveFrom(base: string, rel: string, cache = false, req?: Request, immu
   headers["cache-control"] = provisional ? "no-cache"
     : variant ? VARIANT_CC
     : immutable ? "public, max-age=31536000, immutable"
-    : cache && hardCacheable(path) ? "public, max-age=86400" : cache ? "no-cache" : "no-store";
-  const gzippable = /\.(m?js|json|css|html|vrma|vrm|wasm)$/.test(path) && f.size > 10_000 && gzipsAt(f.size), gz = gzippable && acceptsGzip(req);
+    : cache && hardCacheable(path) ? "public, max-age=86400" : cache || isCode(path) ? "no-cache" : "no-store";
+  const gzippable = /\.(m?js|json|css|html|vrma|vrm|wasm)$/.test(path) && f.size > 1_000 && gzipsAt(f.size), gz = gzippable && acceptsGzip(req);
   if (gzippable) headers["vary"] = "accept-encoding";
   if (f.size > 0) {
-    const etag = `"${f.size}-${f.lastModified}${gz ? "-gz" : ""}"`;
+    // our code's names this run of the server too: an image built with fixed file times would keep an old copy valid for ever
+    const etag = `"${f.size}-${f.lastModified}${isCode(path) ? `-${Date.parse(BUILD.startedAt)}` : ""}${gz ? "-gz" : ""}"`;
     headers["etag"] = etag;
     if (req?.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
   }

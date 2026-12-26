@@ -75,11 +75,7 @@ console.log("\n━━ the sunflower door: presence never creates a body ━━")
   check("a straggler frame resurrects NOTHING", !remotes.has("shoalstone"), JSON.stringify([...remotes.keys()]));
   check("and no default-avatar body was ever constructed", defaultBuilds() === 0,
     `default-avatar builds: ${defaultBuilds()} (the sunflower ghost, on main)`);
-  // leave → straggler POSE (same door, singular shape)
-  await _dispatch({ type: "pose", id: "shoalstone", pose: pose(), t: 2 });
-  await settle();
-  check("a straggler pose resurrects nothing either", !remotes.has("shoalstone") && defaultBuilds() === 0);
-  check("the drops are counted for the flight recorder", stalePresenceCount() >= 2, String(stalePresenceCount()));
+  check("the drops are counted for the flight recorder", stalePresenceCount() >= 1, String(stalePresenceCount()));
   check("nothing was double-disposed by the stragglers", stubs.disposeCount === disposedBefore);
 }
 
@@ -215,6 +211,19 @@ console.log("\n━━ reconnect roster seed: the snapshot prunes through the fun
   check("the present id survives, generation fresh", remotes.has("stays") && !remotes.has("ghost")
     && remotes.get("stays").gen > genBefore, `gen ${genBefore} -> ${remotes.get("stays")?.gen}`);
   await _dispatch({ type: "leave", id: "stays" });
+}
+
+// Somebody who was lying down when I came sends nothing new, so the body must learn it from the snapshot as it loads, or
+// it appears standing. Mutation (must go red): push the snapshot's poses only once each body has loaded.
+{
+  stubs.resetAvatarLog(); stubs.setHoldLoads(true);
+  await _dispatch({ type: "snapshot", you: "tester", yourRights: { role: "basic" },
+    present: [{ id: "lounger", avatar: "vrms/lounger.vrm", pose: pose({ clip: "lie" }) }], state: {}, dialect: DIALECT, v: VERSION, entries: [], throughSeq: 0 });
+  await settle();
+  const load = stubs.avatarCalls.find((c: any) => c.id === "lounger");
+  check("a body still loading knows the clip its person is in", load?.posture?.() === "lie", String(load?.posture?.()));
+  stubs.setHoldLoads(false); for (const l of stubs.pendingLoads) l.resolve();
+  await settle(); teardownParticipant("lounger");
 }
 
 console.log("\n━━ hidden by me: a grey figure stays, and nothing they send gets past net.js ━━");

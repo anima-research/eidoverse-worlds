@@ -41,31 +41,6 @@ export function mediumAt(p, waters, airs, time = 0) {
   }
   return null;
 }
-export function boxInterval(a, b, box) {
-  const local = p => box.toLocal ? box.toLocal(p) : p.map((v, i) => v - box.center[i]);
-  a = local(a); b = local(b);
-  let lo = 0, hi = 1;
-  for (let i = 0; i < 3; i++) {
-    const d = b[i] - a[i], h = box.size[i] / 2;
-    if (Math.abs(d) < 1e-10) { if (Math.abs(a[i]) > h) return null; }
-    else { const x = (-h-a[i])/d, y = (h-a[i])/d; lo = Math.max(lo, Math.min(x,y)); hi = Math.min(hi, Math.max(x,y)); }
-  }
-  return hi > lo ? [lo,hi] : null;
-}
-export function unionLength(intervals) {
-  let length = 0, end = -Infinity;
-  for (const [a,b] of intervals.filter(Boolean).sort((a,b) => a[0]-b[0])) {
-    length += Math.max(0, b-Math.max(a,end)); end = Math.max(end,b);
-  }
-  return length;
-}
-export function waterPath(a, b, water, airs = []) {
-  const wet = boxInterval(a,b,water);
-  if (!wet) return 0;
-  const dry = airs.filter(box => excludes(box, water)).map(box => boxInterval(a,b,box)).filter(Boolean)
-    .map(([lo,hi]) => [Math.max(lo,wet[0]), Math.min(hi,wet[1])]).filter(([lo,hi]) => hi>lo);
-  return Math.max(0,wet[1]-wet[0]-unionLength(dry)) * Math.hypot(...b.map((v,i) => v-a[i]));
-}
 export function swimStep(pos, velocity, input, water, dt, time) {
   const stature = Number.isFinite(input.stature) && input.stature > 0 ? input.stature : 1;
   return stepSwim(vector(pos), vector(velocity), { ...input, direction: vector(input.direction), height: MOVER.body.height * stature },

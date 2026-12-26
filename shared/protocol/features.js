@@ -71,15 +71,20 @@ export function featureDecision(entries, known) {
 /** May an entry at `seq` use feature `id`? Only once declared at an earlier (or the same governance) seq. */
 export const declaredBefore = (decision, id, seq) => decision.declaredAt[id] !== undefined && decision.declaredAt[id] <= seq;
 
-/** Does world `w` (its log, w.entries) declare feature `id` now? Kept per world and extended by the entries appended since
- *  it was last asked, so a request pays for its own entries, not the log's (featureDecision walks them all). */
 const DECLARES = new WeakMap();
 /** Does world `w` have objects (object-root), so what is made gets a root? */
 export const objectsOn = (w) => worldDeclares(w, OBJECT_ROOTS);
-export function worldDeclares(w, id) {
-  const E = w?.entries; if (!E?.length) return false;
+/** featureDecision of world `w`'s log (w.entries) as it stands. Kept per world and extended by the entries appended since
+ *  it was last asked, so a request or a join pays for those, not for the whole log. */
+export function worldDecision(w) {
+  const E = w?.entries; if (!E?.length) return featureDecision([], KNOWN_FEATURES);
   let m = DECLARES.get(w);
   if (!m || m.E !== E || m.n > E.length) { m = { E, n: E.length, d: featureDecision(E, KNOWN_FEATURES) }; DECLARES.set(w, m); }
   else if (m.n < E.length) { if (E.slice(m.n).some((e) => e?.kind === "governance")) m.d = featureDecision(E, KNOWN_FEATURES); m.n = E.length; }
-  return !m.d.unsupported && !m.d.malformed && declaredBefore(m.d, id, E.length);
+  return m.d;
+}
+/** Does world `w` declare feature `id` now? */
+export function worldDeclares(w, id) {
+  const d = worldDecision(w);
+  return !d.unsupported && !d.malformed && declaredBefore(d, id, w?.entries?.length ?? 0);
 }

@@ -143,6 +143,9 @@ console.log('\nBODIES MEET THE GROUND AS THINGS DO -- a caster in the one budget
   const nextTask = () => new Promise((go) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); go(); }; c.port2.postMessage(0); });
   const passes = async (n = 8) => { for (let i = 0; i < n; i++) { t += 400; updateRig(t); scene.onBeforeRender?.(renderer, scene, camera, null); await nextTask(); } };   // a frame: the rig, then the first view, where the lamps' maps are drawn
   const av = new Avatar('walker', plainVrm(), {});
+  // Mutation: `actions` a plain {}. A pose is somebody else's to write, and one that throws here stops everybody after it.
+  let threw = ''; try { for (const n of ['constructor', '__proto__', 'toString']) av.setClip(n); } catch (e) { threw = String(e?.message ?? e); }
+  check('a clip named like something every object has is only an unknown clip', !threw, threw);
   const mesh = (n) => { let f = null; av.vrm.scene.traverse((o) => { if (o.name === n) f = o; }); return f; };
   // the ground cue: the projected decal, or the flat sprite past the decal's cap (either one)
   const blob = async () => { av.update(1 / 60, t); return av.shadow.visible || av.groundDecal.visible; };

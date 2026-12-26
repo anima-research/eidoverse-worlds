@@ -46,7 +46,7 @@ const refuser = () => Bun.serve({ port: 0, fetch(req, srv) { return srv.upgrade(
   check("HR3 net.js handles a refused message (live and buffered by the early socket) in refusalWords' terms (source)",
     /noteRefusal\(refusalWords\(msg\)/.test(live) && /msg\?\.type === 'refused'\) noteRefusal\(refusalWords\(msg\)/.test(net), ""); }
 { const net = read("client/lib/net.js"); const at = net.indexOf("if (!replica.adopt(msg))"), body = net.slice(at, net.indexOf("return;", at));
-  check("HR4 a snapshot in a version this page doesn't read: the toast's first line is NEWER_ENGINE (source)", at > 0 && /toast\(`\$\{NEWER_ENGINE\}\\n/.test(body), body.slice(0, 300)); }
+  check("HR4 a snapshot in a version this page doesn't read: the toast begins with NEWER_ENGINE (source)", at > 0 && /toast\(`\$\{NEWER_ENGINE\}/.test(body), body.slice(0, 300)); }
 
 console.log(`[hello-refused-check] ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

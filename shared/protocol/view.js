@@ -34,15 +34,6 @@ export const isCompKey = (k) => k !== "model" && k !== "transform" && k !== "par
 export const compKeys = (c) => Object.keys(c ?? {}).filter(isCompKey);
 /** …and its [key, value] pairs. */
 export const compEntries = (c) => Object.entries(c ?? {}).filter(([k]) => isCompKey(k));
-/** The record's component bag (every key but model/transform/parent/imported:*), keys names.dec'd, values cloned; undefined when empty. */
-export function compOf(c) {
-  let comp;
-  for (const [k, v] of Object.entries(c ?? {})) {
-    if (!isCompKey(k)) continue;
-    (comp ??= {})[idOut(k)] = clone(v);
-  }
-  return comp;
-}
 
 /** The one-line adapter the editor's entry points stand behind: a fold record `c` ({transform?, model?, parent?,
  *  …components}) reads as its view; a view record (the suites' fixtures, an agent's foldRecord) passes through. A view

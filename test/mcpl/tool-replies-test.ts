@@ -535,24 +535,13 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
     await handleTool(ctxOf(mk()), "anim", { tracks: { hips: [{ t: 0, q: [0, 0, 0, 1] }] }, dur: 1, target: "Moss" })];
   ok(outs.every((r) => r?.isError === true && /refused/.test(textOf(r))), "462 stop, ragdoll and tracks on a target each report its refusal", outs.map(textOf)); }
 
-// G5-017: act's force text says which bodies a blast gates (its push at least BLAST.min, not every body in radius)
-{ const { TOOLS } = await import("../../mcpl/tools.ts"); const { BLAST } = await import("../../shared/protocol/phys-const.js");
-  const force = (TOOLS.find((t) => t.name === "act")?.description ?? "").match(/force \{at[^|]*/)?.[0] ?? "";
-  ok(!/each body in radius/.test(force) && force.includes(`${BLAST.min} m/s`) && force.includes(`nearest ${BLAST.things}`), "G5-017 act's force text names the push floor and the loose-thing cap", force);
-  // ...and the other gates body-verbs.js force applies: the world's body range from the caster, a world that runs physics,
-  // and punt's own gates on each of the nearest things, none further off taking a refused one's place (bot #392 4)
-  const { bodyRangeWords } = await import("../../shared/protocol/phys-const.js");
-  ok(force.includes(bodyRangeWords()) && /runs physics/.test(force) && /punt's own gates/.test(force) && /none further off/.test(force),
-    "act's force text names the body range, the physics gate, punt's gates and that the cap is counted before them (bot #392 4)", force); }
-
-// every tool that takes a thing says how it reads the name (thingRef; R 10-17). A tool takes a thing when its schema has a
-// string argument namedThings reads (THING_KEYS) or `at`, unless that argument's description says it is a participant;
-// act's things are inside its `args` object, which the schema can't show
-{ const { TOOLS, THING_NAMES, THING_KEYS } = await import("../../mcpl/tools.ts");
-  const str = (p: any) => p?.type === "string" || (p?.anyOf ?? []).some((x: any) => x?.type === "string");
-  const takes = (t: any) => t.name === "act" || Object.entries<any>(t.inputSchema?.properties ?? {}).some(([k, p]) => [...THING_KEYS, "at"].includes(k) && str(p) && !/^a participant/.test(p.description ?? ""));
-  const takers = TOOLS.filter(takes).map((t) => t.name), mute = TOOLS.filter((t) => takes(t) && !t.description.includes(THING_NAMES)).map((t) => t.name);
-  ok(takers.length >= 11 && !mute.length, "every tool that takes a thing says how a thing is named (THING_NAMES)", { takers, mute }); }
+// G5-017: help {verb: "force"} says which bodies a blast gates (its push at least BLAST.min, not every body in radius) and
+// the other gates body-verbs.js force applies: the body range, a world that runs physics, and punt's own gates on each of
+// the nearest things, none further off taking a refused one's place (bot #392 4)
+{ const { VERBSPEC } = await import("../../shared/protocol/verb-spec.js"); const { BLAST, bodyRangeWords } = await import("../../shared/protocol/phys-const.js");
+  const force = VERBSPEC.force.doc;
+  ok(!/each body in radius/.test(force) && force.includes(`${BLAST.min} m/s`) && force.includes(`nearest ${BLAST.things}`) && force.includes(bodyRangeWords()) && /runs physics/.test(force) && /punt's own gates/.test(force) && /none further off/.test(force),
+    "G5-017 force's help names the push floor, the loose-thing cap, the body range, the physics gate and punt's gates", force); }
 
 // AGENTS.md allowlisting section: every tool named in the safe/gated lists, Claude Code examples, and smoke check exists in TOOLS
 { const { TOOLS } = await import("../../mcpl/tools.ts");

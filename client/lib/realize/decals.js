@@ -105,14 +105,26 @@ function frameOf(e, half) {
   return new THREE.Matrix4().compose(_p, _q, _one);
 }
 const near = (o, at, r) => { _sphere.copy(o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).applyMatrix4(o.matrixWorld); return _sphere.center.distanceTo(at) <= _sphere.radius + r; };
-const keyOf = (o, inv) => `${o.uuid}:${o.geometry.uuid}:${o.geometry.attributes.position.version}:${o.isInstancedMesh ? `${o.count}:${o.instanceMatrix.version}` : ''}:${_rel.multiplyMatrices(inv, o.matrixWorld).elements.map((v) => v.toFixed(3)).join()}`;
+// what a patch was cut from, to the millimetre, as a flat list: compared every frame for every decal, so no strings are built
+const _key = [], mm = (v) => _key.push(Math.round(v * 1000) || 0);
+const keyMatrix = (m) => { for (let i = 0; i < 16; i++) mm(m.elements[i]); };
+function keyOf(half, inv, floor, on) {
+  _key.length = 0; mm(half.x); mm(half.y); mm(half.z);
+  if (floor) keyMatrix(_rel.multiplyMatrices(inv, floor));
+  for (const o of on) {
+    _key.push(o.uuid, o.geometry.uuid, o.geometry.attributes.position.version, o.isInstancedMesh ? o.count : -1, o.isInstancedMesh ? o.instanceMatrix.version : -1);
+    keyMatrix(_rel.multiplyMatrices(inv, o.matrixWorld));
+  }
+  return _key;
+}
+const sameKey = (a, b) => { if (a?.length !== b.length) return false; for (let i = 0; i < b.length; i++) if (a[i] !== b[i]) return false; return true; };
 
 function step(e, relist) {
   const half = new THREE.Vector3(), world = frameOf(e, half), inv = world.clone().invert(), at = _c.setFromMatrixPosition(world), r = half.length();
   if (relist) e.on = list.filter((o) => near(o, at, r));
   const floor = floorAt(at.x, at.z);
-  const key = `${half.x.toFixed(3)},${half.y.toFixed(3)},${half.z.toFixed(3)}|${floor ? _rel.multiplyMatrices(inv, floor).elements.map((v) => v.toFixed(3)).join() : ''}|${e.on.map((o) => keyOf(o, inv)).join('|')}`;
-  if (key === e.key) return false;
+  const now = keyOf(half, inv, floor, e.on); if (sameKey(e.key, now)) return false;
+  const key = now.slice();
   const t0 = performance.now(), flat = []; e.why = null;
   let fits = !floor || clipInto(flat, FLOOR, inv.clone().multiply(floor), half);
   for (const o of e.on) {

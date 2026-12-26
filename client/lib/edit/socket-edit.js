@@ -10,6 +10,8 @@ import { motionNode } from '../../../shared/protocol/names.js';
 import { mouse } from '../player/controller.js';
 import { flashHint, html } from '../ui/ui.js';
 import { engage, release } from './key-hints.js';
+import { keyLabel } from '../../../shared/input.js';
+const ESC = keyLabel('cancel');
 import { setBuildMode, isBuilding, deselect,
   setInspectorHtml, hideInspector } from './build.js';
 import { registerHandler } from './inspect.js';
@@ -94,7 +96,7 @@ function selectSocket(pick) {
   const meta = metaOf(pick.id) ?? {};
   const label = String(objectNameOf(pick.id));
   setInspectorHtml(
-    html`<span><b>${pick.slot}</b> anchor on <b>${label.slice(0, 24)}</b></span><span style="color:var(--dim)">drag move · <kbd>Q</kbd><kbd>E</kbd> face · <kbd>Del</kbd> remove · <kbd>Esc</kbd> done</span>`);   // one html``: markup + markup would concatenate to a plain (text) string
+    html`<span><b>${pick.slot}</b> anchor on <b>${label.slice(0, 24)}</b></span><span style="color:var(--dim)">drag move · <kbd>Q</kbd><kbd>E</kbd> turn · <kbd>Del</kbd> remove · <kbd>${ESC}</kbd> done</span>`);   // one html``: markup + markup would concatenate to a plain (text) string
 }
 export function deselectSocket() {
   if (seatSel) release();
@@ -143,7 +145,7 @@ export function armSocketPlacement(id) {
   if (!id || !entities.get(id)) return;
   setBuildMode(true, { quiet: true });
   seatArm = id;
-  flashHint(html`click the spot where the occupant goes — the arrow will face you · <kbd>Esc</kbd> cancels`, 8000);
+  flashHint(html`Click where the occupant goes (arrow faces you) · <kbd>${ESC}</kbd> cancels`, 8000);
 }
 
 export function cancelSocketArm() {
@@ -160,7 +162,7 @@ function placeSeatAt(e) {
   const root = entities.get(id);
   if (!root) { seatArm = null; return; }
   const hit = raycaster.intersectObject(root, true)[0];
-  if (!hit) { flashHint(html`that missed the thing — click ON it, or <kbd>Esc</kbd>`); return; }
+  if (!hit) { flashHint(html`Click on the thing to place the seat, or <kbd>${ESC}</kbd> to cancel`); return; }
   seatArm = null;
   const { pos, part, partNode } = seatFromHit(id, root, hit);
   camera.getWorldPosition(_saEye);
@@ -170,7 +172,7 @@ function placeSeatAt(e) {
   while (names.has(slot)) slot = `seat${n++}`;
   sendOps([OP.addSocket(id, { name: slot, ...(part ? { part } : {}) }, { id: '$seat', pos, q: qFromYaw(yaw).map((v) => +v.toFixed(6)), station: { action: 'sit' } })], { what: 'seat anchor' })
     ?.then?.((r) => { const sid = r?.ids?.$seat; if (sid) { refreshSocketGizmos(); if (seatGizmos.has(sid)) selectSocket({ id, sock: sid, slot }); } });
-  flashHint(html`<b>${slot}</b> declared${part ? ' (rides ' + part + ')' : ''} — drag refines · <kbd>Q</kbd><kbd>E</kbd> face · <kbd>Del</kbd> removes`);
+  flashHint(html`<b>${slot}</b> placed${part ? ' (rides ' + part + ')' : ''} — drag to move · <kbd>Q</kbd><kbd>E</kbd> turn · <kbd>Del</kbd> remove`);
 }
 
 /** build.js's mousedown hands seat gestures here FIRST (the mesh a gizmo floats over would otherwise win every click).

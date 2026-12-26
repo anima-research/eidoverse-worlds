@@ -72,8 +72,8 @@ try {
     capabilities: {},
     clientInfo: { name: 'stdio-door-test', version: '0' },
   }, 30000);
-  check('initialize answers with the server identity',
-    init.result?.serverInfo?.name === 'eidoverse-worlds', JSON.stringify(init.result?.serverInfo));
+  check('initialize answers with the server identity, and the rules the tools share',
+    init.result?.serverInfo?.name === 'eidoverse-worlds' && /^You have a body/.test(init.result?.instructions ?? ''), JSON.stringify(init.result));
   child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
 
   const list = await rpc('tools/list');

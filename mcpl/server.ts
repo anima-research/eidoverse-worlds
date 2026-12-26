@@ -3,7 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { ListToolsRequestSchema, CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { WorldAgent } from "./agent.ts";
 import { pingLine } from "./ping-wire.ts";
-import { toolList, handleTool, TOOL_MESSAGE_BYTES, type ToolCtx } from "./tools.ts";
+import { toolList, handleTool, INSTRUCTIONS, TOOL_MESSAGE_BYTES, type ToolCtx } from "./tools.ts";
 
 const agent = new WorldAgent();
 await agent.connect();
@@ -25,7 +25,7 @@ const PENDING_PINGS_TOOL = {
 
 const server = new Server(
   { name: "eidoverse-worlds", version: "0.1.0" },
-  { capabilities: { tools: {} } },
+  { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
 );
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({

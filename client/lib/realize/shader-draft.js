@@ -2,7 +2,8 @@ import * as core from '../core.js';
 import { report } from '../base.js';
 import { serverNow } from '../server-clock.js';
 import { compileShader, uniformValue } from '../../../shared/shader-lang.js';
-import { emitShader } from '../render/shader-emit.js';
+import { emitShader, geometryKey, numbersOf, withNumbers } from '../render/shader-emit.js';
+import { sharedNodes } from '../render/layers.js';
 import { registerDraft } from '../../../shared/drafts.js';
 
 export const SHADER = 'antra/shader';
@@ -44,37 +45,48 @@ function nodeCopy(mat) {
   return c;
 }
 
+// One set of nodes for everything that wears the same code, or every piece has the same shader built again (sharedNodes). What differs
+// is each piece's own numbers: they are on its material and read as it is drawn, in a shadow or depth pass from the material the pass stands in for.
+function nodesOf(graph, mesh) {
+  const has = (name) => !!mesh?.geometry?.attributes?.[name];
+  return sharedNodes(graph, geometryKey(has), () => {
+    const { THREE, TSL } = core, { outputs: o, discard, uniforms } = emitShader({ TSL, THREE }, graph, time(), has);
+    for (const [name, u] of uniforms) u.node.onObjectUpdate((frame) => numbersOf(frame)?.[name]);
+    return { ...o, color: o.color && TSL.vec4(o.color, TSL.materialColor.a), normal: o.normal && TSL.transformNormalToView(TSL.normalize(o.normal)), keep: discard?.not(), uniforms };
+  });
+}
+
 /** A copy of `mat` for `mesh`, drawn by the shader, or null if it can't be built (the caller keeps the plain copy). */
 export function dressShader(mat, sh, mesh) {
   try {
-    const { THREE, TSL } = core; if (!TSL) return null;
+    const { TSL } = core; if (!TSL) return null;
     const c = nodeCopy(mat); if (!c) return null;
-    const { outputs: o, discard, uniforms } = emitShader({ TSL, THREE }, sh.graph, time(), (name) => !!mesh?.geometry?.attributes?.[name]);
+    const o = nodesOf(sh.graph, mesh);
     const wrapped = !!mat.userData?.envWrapped;
     if (o.color || o.roughness || o.metalness) {
       if (wrapped) { c.colorNode = null; c.roughnessNode = null; c.metalnessNode = null; delete c.userData.envWrapped; }
-      if (o.color) c.colorNode = TSL.vec4(o.color, TSL.materialColor.a);
+      if (o.color) c.colorNode = o.color;
       if (o.roughness) c.roughnessNode = o.roughness;
       if (o.metalness) c.metalnessNode = o.metalness;
     }
     if (o.emissive) c.emissiveNode = o.emissive;
     if (o.opacity) c.opacityNode = o.opacity;
     if (o.position) c.positionNode = o.position;
-    if (o.normal) c.normalNode = TSL.transformNormalToView(TSL.normalize(o.normal));
-    if (discard) {
-      c.maskNode = c.maskNode ? TSL.bool(c.maskNode).and(discard.not()) : discard.not();
+    if (o.normal) c.normalNode = o.normal;
+    if (o.keep) {
+      c.maskNode = c.maskNode ? TSL.bool(c.maskNode).and(o.keep) : o.keep;
       if (wrapped) { c.maskShadowNode = null; delete c.userData.shadowFade; }
     }
-    c.__uniforms = uniforms; c.__seeThrough = !!o.opacity;
-    return c;
+    c.__uniforms = o.uniforms; c.__seeThrough = !!o.opacity;
+    return withNumbers(c, {});
   } catch (e) { report?.('shader draft', e); return null; }
 }
-/** Write a dressed copy's uniforms from the component's params and the thing's own. */
+/** Write a dressed copy's numbers from the component's params and the thing's own. */
 export function writeShaderUniforms(c, sh, thingParams) {
   if (!c?.__uniforms) return;
   for (const [name, u] of c.__uniforms) {
     const v = uniformValue({ name, type: u.type }, sh.params, thingParams);
-    if (u.type === 'float') u.node.value = v[0]; else u.node.value.fromArray(v);
+    if (u.type === 'float') c.__numbers[name] = v[0]; else (c.__numbers[name] ??= u.node.value.clone()).fromArray(v);
   }
   if (c.__seeThrough) c.transparent = true;
 }

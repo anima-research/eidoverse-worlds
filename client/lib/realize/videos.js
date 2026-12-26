@@ -21,14 +21,10 @@ let nextOfferAt = 0;
 
 const screens = new Map();
 export const _screens = screens;
-export const _builds = [];
 const revision = new Map();
 const bump = (id) => { const r = (revision.get(id) ?? 0) + 1; revision.set(id, r); return r; };
 const current = (id, r) => revision.get(id) === r;
 let reqN = 0;
-
-/** This viewer's playback state for a screen (probes, the inspector): {state, why} or null. */
-export function playbackState(id) { const s = screens.get(id); return s ? { state: s.state, why: s.why ?? null } : null; }
 
 const WORDS = { connecting: 'connecting…', buffering: 'buffering…', stalled: 'stalled: no new frames', error: 'not playing', blocked: 'not shown here', playing: '' };
 function plateTexture(state, why) {
@@ -201,7 +197,6 @@ function applyFrom(id, data, { fresh = false, why = 'comp' } = {}) {
     return;
   }
   const rev = bump(id);
-  _builds.push({ id, why: n == null ? `${why}: down` : why, at: Math.round(performance.now()) }); if (_builds.length > 200) _builds.shift();
   takeDown(id);
   if (n == null) return;
   const s = { id, video: n.ok ? n.video : { width: 4, lit: 'self' }, state: 'connecting', why: null, aspect: 9 / 16, attempt: 0 };

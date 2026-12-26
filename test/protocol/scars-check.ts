@@ -7,8 +7,8 @@
 //   bun test/protocol/scars-check.ts --mutants       remove each fix in turn (a copy of those four): its rows must go red; a
 //                                                    no-op control mutation must stay green
 // Rows:
-//   L   a refused request appends nothing (older logs' refused entries are legacy, PROTOCOL §1 request): the values go
-//       to an in-memory ring, a refused write still costs its asker rate, and history never lists a legacy one (L9)
+//   L   a refused request appends nothing (older logs' refused entries are legacy, PROTOCOL §1 request), a refused
+//       write still costs its asker rate, and history never lists a legacy one (L9)
 //   K   look: a viewer sees their own consent table and who touches them; nobody else's
 //   O   sitting is consent, standing up is the exit (scars r8 M1): an edit by someone else that would move a seat
 //       (transform, parent, motion) lands and lets each occupant go; the seat's own reaction or script is the occupant exemption; moving
@@ -44,7 +44,6 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a legacy refused request is the latest act", "protocol/authority/undo.js", " && !isRetiredRefusal(e)) x.lastAct = i;", ") x.lastAct = i;", ["L9"]],
   ["only a rights refusal is retired", "protocol/refusal.js", "typeof e.body?.refused === \"object\" && e.body.refused !== null;", "e.body?.refused?.code === \"rights\";", ["L9"]],
   ["only a refused set is retired", "protocol/refusal.js", "typeof e.body?.refused === \"object\" && e.body.refused !== null;", "typeof e.body?.refused === \"object\" && e.body.refused !== null && e.verb === \"set\";", ["L9"]],
-  ["the refusal ring", "protocol/authority.js", "  ring.push(rec); if (ring.length > REFUSAL_RING) ring.splice(0, ring.length - REFUSAL_RING);", "", ["L3"]],
   ["look shows everyone's table", "protocol/authority/reads.js", "...(id === actor ? { shield: shieldOf(P, id) } : {}),", "shield: shieldOf(P, id),", ["K1"]],
   ["look shows who touches whom", "protocol/authority/reads.js", ".filter(([k, r]) => r.to === id && (id === actor || k === actor)).map(([k]) => k) }));", ".filter(([k, r]) => r.to === id).map(([k]) => k) }));", ["K2"]],
   ["edits unseat no one", "protocol/authority/gate.js", "const vacate = CTX.forking ? [] : vacatesFor(w, st, who, norm);", "const vacate = [];", ["O1", "O2", "O7", "O8"]],
@@ -111,20 +110,13 @@ const read = (p: string) => fs.readFileSync(path.join(TREE, p), "utf8");
 type Case = { id: string; what: string; run: (s: any) => any; good: (o: any) => boolean };
 const cases: Case[] = [
   // ---------------- L: a refused request appends nothing ----------------
-  { id: "L1", what: "a refused write appends nothing: the asker is answered, the log is unchanged, and the value a participant typed is nowhere in it (only the in-memory ring, L3)", run(s) { cast(s);
+  { id: "L1", what: "a refused write appends nothing: the asker is answered, the log is unchanged, and the value a participant typed is nowhere in it", run(s) { cast(s);
       s.call("olive", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
       const n0 = s.entries().length;
       const r = s.call("vic", "set", { id: "lamp", component: "label", value: "my phone is 555-0100" });
       const v = s.call("vic", "zz-no-such-verb", { secret: "555-0100" });
       return { r: code(r), v: code(v), appended: s.entries().length - n0, log: JSON.stringify(s.entries()).includes("555-0100") }; },
     good: (o) => o.r === "rights" && o.v === "unknown-verb" && o.appended === 0 && !o.log },
-  { id: "L3", what: "…the values go to the authority's in-memory ring (never persisted), capped", run(s) { cast(s);
-      s.call("olive", "create", { id: "lamp", model: "crate", place: { at: [0, 0] } });
-      s.call("vic", "set", { id: "lamp", component: "label", value: "hello there" });
-      const ring = D.refusalRing ? D.refusalRing(s.w()) : [];
-      const big = s.call("vic", "set", { id: "lamp", component: "label", value: "x".repeat(5000) }); const ring2 = D.refusalRing ? D.refusalRing(s.w()) : [];
-      return { last: ring.at(-1), bigLen: JSON.stringify(ring2.at(-1) ?? {}).length, reopened: D.refusalRing ? D.refusalRing(s.reopen()).length : -1, big: code(big) }; },
-    good: (o) => o.last?.verb === "set" && o.last?.actor === "vic" && o.last?.code === "rights" && /hello there/.test(o.last?.args ?? "") && o.bigLen < 2600 && o.reopened === 0 },
   { id: "L7", what: "one consent per body, and nothing around it (recut A2, house plan #260 10-20; two gates and two lists, R 10-28): what consent grants lands in presence fields (poseBy, draggedBy, tumble, the reaches a relay caches), and the authority and the relay write them in bodyconsent.js alone, where every path (a request, a script's world.pose, a seat, a stream) is decided first; a write anywhere else in shared/ or server/ is a path around the gates", run() {
       const walk = (d: string): string[] => fs.readdirSync(path.join(TREE, d), { withFileTypes: true }).flatMap((e) => e.isDirectory() ? (e.name === "node_modules" ? [] : walk(path.join(d, e.name))) : /\.(js|ts|mjs)$/.test(e.name) ? [path.join(d, e.name)] : []);
       const WRITE = /\.(poseBy|poseSponsor|draggedBy|dragSponsor|tumble)\s*(=[^=]|\?\?=)|reaches\s*\?\?=|\.reaches\)?\[[^\]]+\]\s*=[^=]/;

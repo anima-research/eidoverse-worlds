@@ -14,7 +14,6 @@
 export const SIMMATH_ID = 'simmath@0.1.0';
 
 export const PI = Math.PI;
-export const TAU = 2 * PI;
 
 const PIO2_HI = 1.57079632673412561417e+00;
 const PIO2_LO = 6.07710050650619224932e-11;

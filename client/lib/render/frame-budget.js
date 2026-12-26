@@ -51,16 +51,17 @@ export function tick(now = performance.now()) {
   roll(now);
 }
 
+/** Whether anybody can see what is drawn. A hidden document whose render loop still ticks is a PC headset session (the
+ *  desktop window minimised or covered): its rAF is the session's clock (xr_frame_clock), and its panels are being read. */
+export const onScreen = () => typeof document === 'undefined' || !document.hidden || performance.now() - lastTickWall < WATCHDOG_MS;
+
 /** Resolve on the next frame: window rAF (the session's clock in a real XR session, via xr_frame_clock), a macrotask
  *  in a hidden tab, and never later than WATCHDOG_MS whatever the clock is doing. */
 export function nextFrame() {
   return new Promise((res) => {
     let done = false, wd = 0;
     const once = (ts) => { if (done) return; done = true; clearTimeout(wd); roll(ts); res(); };
-    // a hidden document whose render loop still ticks is a PC headset session (the desktop window occluded): its rAF is
-    // the session's clock (xr_frame_clock), so it stays on rAF rather than rolling a fresh frame per timeout
-    const loopLive = performance.now() - lastTickWall < WATCHDOG_MS;
-    const hidden = typeof document !== 'undefined' && document.hidden && !loopLive;
+    const hidden = !onScreen();   // in a headset it stays on rAF rather than rolling a fresh frame per timeout
     if (!hidden && typeof requestAnimationFrame === 'function') requestAnimationFrame(once);
     else setTimeout(() => once(performance.now()), hidden ? 0 : 16);
     wd = setTimeout(() => once(performance.now()), WATCHDOG_MS);

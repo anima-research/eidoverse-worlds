@@ -20,7 +20,6 @@ export const sha256Bytes = BunHasher
   : sha256hexBytes;
 
 export const sha256Portable = sha256hex;
-export const sha256BytesPortable = sha256hexBytes;
 
 /** hex string → bytes */
 export const hexBytes = (h) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));

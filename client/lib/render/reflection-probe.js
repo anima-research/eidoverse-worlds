@@ -24,6 +24,7 @@ import { pending, P } from './scheduler.js';
 import { ask, spent } from './frame-budget.js';
 import { warm, P_AMBIENT } from './warm-queue.js';
 import { warmTwin } from './shader-prewarm.js';
+import { withNumbers } from './shader-emit.js';
 import { aimOval, penumbraOf } from './oval-spot.js';
 import { discardNow } from './discard.js';
 import { glowScale } from './light-rig.js';
@@ -111,6 +112,7 @@ function plainOf(src) {
   if (!m || m.userData.key !== key) {
     m = new (basic ? THREE.MeshBasicNodeMaterial : THREE.MeshLambertNodeMaterial)(); m.name = 'room picture'; m.fog = false; m.userData.key = key; plain.set(src, m);
     if (src.colorNode?.isNode) m.colorNode = src.colorNode; if (src.emissiveNode?.isNode && !basic) m.emissiveNode = src.emissiveNode;
+    if (src.__numbers) withNumbers(m, src.__numbers);
   }
   for (const k of ['map', 'emissiveMap', 'alphaMap', 'alphaTest', 'side', 'vertexColors', 'emissiveIntensity', 'flatShading']) if (k in m && src[k] !== undefined) m[k] = src[k];
   // a metal has no colour of its own to light: as bright as paint it would stand in the picture as a white thing
