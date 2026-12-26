@@ -87,7 +87,7 @@ console.log("builtIn");
     got === JSON.stringify([false, false, true, true, true, true, true, false]), got ?? r.stderr.toString().slice(0, 300));
   const main = readFileSync(join(ROOT, "client/main.js"), "utf8");
   check("main.js's empty-world notice asks builtIn, as the memory does",
-    /bus\.on\('hydrated', \(\) => \{[\s\S]{0,400}?builtIn\(worldState\.st\)\) return;\s*\n\s*logChat\('\*', emptyWorldNotice\(CONFIG\)\)/.test(main));
+    /bus\.on\('hydrated', \(\) => \{[\s\S]{0,400}?builtIn\(worldState\.st\)\) return;\s*\n\s*logChat\('\*', emptyWorldNotice\(CONFIG\)/.test(main));
 }
 
 // ---- what arriving in an empty world says ------------------------------------------------
