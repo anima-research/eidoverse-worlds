@@ -198,7 +198,8 @@ export function domQuadsPick(handRay, click = false) {
 
 export const TEXT_SEL = 'input:not([type]),input[type=text],input[type=search],input[type=number],input[type=password],input[type=email],input[type=url],'
   + 'textarea,[contenteditable=""],[contenteditable="true"]';
-const NEEDS_PRESS = 'input[type=range],[role=slider],' + TEXT_SEL;
+const CAPTURE_SEL = 'input[type=range],[role=slider],.sp-wheel,[data-drag]';
+const isDisabled = (el) => !!(el.disabled || el.getAttribute?.('aria-disabled') === 'true');
 const DRAG_PX = 20;
 function aim(handRay) {
   _m.identity().extractRotation(handRay.matrixWorld);
@@ -224,15 +225,27 @@ export function domQuadsPress(handRay) {
   if (!hit.uv) return { dist: hit.distance, press: null };
   const data = { x: hit.uv.x, y: 1 - hit.uv.y };
   const el = hit.object.material.map.elementAt?.(data.x, data.y);
-  if (!el || el.closest?.(NEEDS_PRESS)) { domQuadsPick(handRay, true); return { dist: hit.distance, press: null }; }
+  const cap = el?.closest?.(CAPTURE_SEL);
+  if (cap && !isDisabled(cap)) {
+    hit.object.dispatchEvent({ type: 'pointerdown', data, el: cap });
+    return { dist: hit.distance, press: { mesh: hit.object, capture: cap, data, dragging: true } };
+  }
+  if (!el || (!cap && el.closest?.(TEXT_SEL))) { domQuadsPick(handRay, true); return { dist: hit.distance, press: null }; }
   return { dist: hit.distance, press: { mesh: hit.object, el, data, lastY: data.y, travel: 0, dragging: false, t: performance.now() } };
 }
 
-/** Trigger held after a press: the panel's content scrolls with the laser once it has moved DRAG_PX. */
+/** Trigger held after a press: a captured control streams pointermove (no scroll); otherwise the panel scrolls once travel reaches DRAG_PX. */
 export function domQuadsDrag(handRay, press) {
   aim(handRay);
   const hit = _rc.intersectObject(press.mesh, false)[0];
   if (!hit?.uv) return;
+  if (press.capture) {
+    if (press.capture.isConnected && !isDisabled(press.capture)) {
+      press.data = { x: hit.uv.x, y: 1 - hit.uv.y };
+      press.mesh.dispatchEvent({ type: 'pointermove', data: press.data, el: press.capture });
+    }
+    return;
+  }
   const map = press.mesh.material.map;
   const y = 1 - hit.uv.y, h = map.dom?.getBoundingClientRect().height ?? 0;
   const dPx = (y - press.lastY) * h;
@@ -242,16 +255,24 @@ export function domQuadsDrag(handRay, press) {
   if (press.dragging && dPx) map.scrollAt?.(press.data.x, press.data.y, -dPx);
 }
 
-/** Trigger up: a press that never dragged is a click where it began. `cancel` (a grab took over) drops it, and so does
- *  a panel hidden meanwhile (B/Y, a close): a hidden button is not clicked. */
+/** Trigger up: a captured control receives pointerup (or pointercancel if cancelled/hidden); otherwise a press that never dragged clicks where it began. */
 export function domQuadsRelease(press, cancel = false) {
-  if (!press || cancel || press.dragging || !press.mesh.parent || !press.mesh.visible) return;
+  if (!press) return;
+  if (press.capture) {
+    const cap = press.capture;
+    press.capture = null;
+    if (!cap.isConnected) return;
+    const cancelled = cancel || isDisabled(cap) || !press.mesh.parent || !press.mesh.visible;
+    press.mesh.dispatchEvent({ type: cancelled ? 'pointercancel' : 'pointerup', data: press.data, el: cap });
+    return;
+  }
+  if (cancel || press.dragging || !press.mesh.parent || !press.mesh.visible) return;
   const now = press.mesh.material.map?.elementAt?.(press.data.x, press.data.y);
   if (press.el && now !== press.el && !press.el.contains?.(now)) return;
   fire(press.mesh, press.data, press.t);
 }
 
-const CONTROL_SEL = 'a[href],button,input,select,textarea,label,summary,.dd,[role=button],[role=checkbox],[role=radio],[role=switch],'
+const CONTROL_SEL = 'a[href],button,input,select,textarea,label,summary,.dd,.sp-wheel,[data-drag],[role=button],[role=checkbox],[role=radio],[role=switch],'
   + '[role=slider],[role=tab],[role=option],[role=link],[role=menuitem],[contenteditable=""],[contenteditable="true"],[tabindex]:not([tabindex="-1"])';
 /** The interactive element at uv (x, y down) on a quad's texture, or null (background, title, text). */
 export function controlAt(map, x, y) {

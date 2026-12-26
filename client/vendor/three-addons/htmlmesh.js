@@ -62,6 +62,11 @@ class HTMLMesh extends Mesh {
 		this.addEventListener( 'mousemove', onEvent );
 		this.addEventListener( 'mouseup', onEvent );
 		this.addEventListener( 'click', onEvent );
+		// EIDO (14): pointer events for captured VR laser drags (sliders, colour wheels, [data-drag])
+		this.addEventListener( 'pointerdown', onEvent );
+		this.addEventListener( 'pointermove', onEvent );
+		this.addEventListener( 'pointerup', onEvent );
+		this.addEventListener( 'pointercancel', onEvent );
 
 		/**
 		 * Frees the GPU-related resources allocated by this instance and removes all event listeners.
@@ -80,6 +85,10 @@ class HTMLMesh extends Mesh {
 			this.removeEventListener( 'mousemove', onEvent );
 			this.removeEventListener( 'mouseup', onEvent );
 			this.removeEventListener( 'click', onEvent );
+			this.removeEventListener( 'pointerdown', onEvent );
+			this.removeEventListener( 'pointermove', onEvent );
+			this.removeEventListener( 'pointerup', onEvent );
+			this.removeEventListener( 'pointercancel', onEvent );
 
 		};
 
@@ -125,7 +134,9 @@ class HTMLTexture extends CanvasTexture {
 
 		if ( event.data ) {
 
-			htmlevent( this.dom, event.type, event.data.x, event.data.y );
+			htmlevent( this.dom, event.type, event.data.x, event.data.y, event.el ?? null, () => {
+				if ( ! this.scheduleUpdate ) this.scheduleUpdate = setTimeout( () => this.update(), Math.max( 16, this.minInterval - ( performance.now() - this.lastUpdate ) ) );
+			} );
 
 		}
 
@@ -760,7 +771,7 @@ function html2canvas( element, scale = 1 ) {   // EIDO (1)
 
 }
 
-function htmlevent( element, event, x, y ) {
+function htmlevent( element, event, x, y, forcedTarget = null, onMutate = null ) {
 
 	const mouseEventInit = {
 		clientX: ( x * element.offsetWidth ) + element.offsetLeft,
@@ -786,32 +797,71 @@ function htmlevent( element, event, x, y ) {
 	// sets an inline pointer-events:none so the DESKTOP mouse can't reach it, and that inherits into every staged
 	// element, hiding which nones are deliberate. So for the pick only, inline nones on the panel and its ancestors are
 	// lifted (and restored before anything is dispatched): the computed styles then show just the panel's own CSS.
-	let target = null;
-	const lifted = [];
-	for ( let n = element; n && n.style; n = n.parentElement ) if ( n.style.pointerEvents === 'none' ) { lifted.push( n ); n.style.pointerEvents = 'auto'; }
-	try {
-	( function find( node, clip, pe, off ) {
+	let target = forcedTarget;
+	if ( ! target ) {
+		const lifted = [];
+		for ( let n = element; n && n.style; n = n.parentElement ) if ( n.style.pointerEvents === 'none' ) { lifted.push( n ); n.style.pointerEvents = 'auto'; }
+		try {
+		( function find( node, clip, pe, off ) {
 
-		if ( node.nodeType !== Node.ELEMENT_NODE ) return;
-		const st = getComputedStyle( node );
-		if ( st.display === 'none' || st.visibility === 'hidden' ) return;
-		if ( st.pointerEvents === 'none' && pe !== 'none' ) off = true;
-		else if ( st.pointerEvents !== 'none' && pe === 'none' ) off = false;
-		const r = node.getBoundingClientRect();
-		const inClip = ! clip || ( x > clip.left && x < clip.right && y > clip.top && y < clip.bottom );
-		if ( ! off && inClip && x > r.left && x < r.right && y > r.top && y < r.bottom ) target = node;
-		if ( st.overflowX !== 'visible' || st.overflowY !== 'visible' ) {
-			clip = clip ? { left: Math.max( clip.left, r.left ), top: Math.max( clip.top, r.top ), right: Math.min( clip.right, r.right ), bottom: Math.min( clip.bottom, r.bottom ) } : r;
-		}
-		for ( let i = 0; i < node.childNodes.length; i ++ ) find( node.childNodes[ i ], clip, st.pointerEvents, off );
+			if ( node.nodeType !== Node.ELEMENT_NODE ) return;
+			const st = getComputedStyle( node );
+			if ( st.display === 'none' || st.visibility === 'hidden' ) return;
+			if ( st.pointerEvents === 'none' && pe !== 'none' ) off = true;
+			else if ( st.pointerEvents !== 'none' && pe === 'none' ) off = false;
+			const r = node.getBoundingClientRect();
+			const inClip = ! clip || ( x > clip.left && x < clip.right && y > clip.top && y < clip.bottom );
+			if ( ! off && inClip && x > r.left && x < r.right && y > r.top && y < r.bottom ) target = node;
+			if ( st.overflowX !== 'visible' || st.overflowY !== 'visible' ) {
+				clip = clip ? { left: Math.max( clip.left, r.left ), top: Math.max( clip.top, r.top ), right: Math.min( clip.right, r.right ), bottom: Math.min( clip.bottom, r.bottom ) } : r;
+			}
+			for ( let i = 0; i < node.childNodes.length; i ++ ) find( node.childNodes[ i ], clip, st.pointerEvents, off );
 
-	} )( element, null, 'auto', false );
-	} finally { for ( const n of lifted ) n.style.pointerEvents = 'none'; }
+		} )( element, null, 'auto', false );
+		} finally { for ( const n of lifted ) n.style.pointerEvents = 'none'; }
+	}
 	if ( ! target ) return;
+
+	// EIDO (14): pointer events for captured laser drags on sliders, colour wheels, and [data-drag] controls.
+	if ( /^pointer(down|move|up|cancel)$/.test( event ) ) {
+
+		const view = element.ownerDocument.defaultView;
+		const PE = view?.PointerEvent ?? globalThis.PointerEvent ?? MouseEvent;
+		target.dispatchEvent( new PE( event, {
+			clientX: x, clientY: y, button: 0, buttons: ( event === 'pointerup' || event === 'pointercancel' ) ? 0 : 1,
+			pointerId: 1, pointerType: 'pen', isPrimary: true, bubbles: true, cancelable: true, view
+		} ) );
+
+		if ( target instanceof HTMLInputElement && target.type === 'range' && target.isConnected && ! target.disabled ) {
+
+			if ( event === 'pointerdown' || event === 'pointermove' ) {
+				const r = target.getBoundingClientRect();
+				if ( r.width <= 0 ) return;
+				const min = Number.isFinite( parseFloat( target.min ) ) ? parseFloat( target.min ) : 0;
+				const max = Number.isFinite( parseFloat( target.max ) ) ? parseFloat( target.max ) : 100;
+				const step = parseFloat( target.step );
+				const t = Math.min( 1, Math.max( 0, ( x - r.left ) / ( r.width || 1 ) ) );
+				const raw = min + ( max - min ) * t;
+				const val = Number.isFinite( step ) && step > 0 ? Math.min( max, Math.max( min, min + Math.round( ( raw - min ) / step ) * step ) ) : raw;
+				const prev = target.value;
+				target.value = String( val );
+				if ( target.value !== prev || event === 'pointerdown' ) {
+					target.dispatchEvent( new Event( 'input', { bubbles: true } ) );
+					onMutate?.();
+				}
+			} else if ( event === 'pointerup' ) {
+				target.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+				onMutate?.();
+			}
+
+		}
+		return;
+
+	}
 
 	target.dispatchEvent( new MouseEvent( event, { ...mouseEventInit, bubbles: true, cancelable: true } ) );
 
-	if ( target instanceof HTMLInputElement && target.type === 'range' && ( event === 'mousedown' || event === 'click' ) ) {
+	if ( target instanceof HTMLInputElement && target.type === 'range' && target.isConnected && ! target.disabled && ( event === 'mousedown' || event === 'click' ) ) {
 
 		const r = target.getBoundingClientRect();
 		const [ min, max ] = [ 'min', 'max' ].map( property => parseFloat( target[ property ] ) );
