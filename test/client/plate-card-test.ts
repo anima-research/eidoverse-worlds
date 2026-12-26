@@ -8,7 +8,7 @@ import { plugin } from "bun";
 import { stubModule } from "../harness/stub.ts";
 import { suite } from "../gate/suite.ts";
 plugin({ name: "platecard-stub", setup(b) {
-  stubModule(b, /^(\.\.?\/)+base\.js$/, "const h=new Map(); export const bus={on(t,f){(h.get(t)??h.set(t,[]).get(t)).push(f);},emit(t,p){for(const f of h.get(t)??[])f(p);}}, CONFIG={name:'tester',world:'w',token:'',params:new URLSearchParams()}, tee=()=>{}, report=()=>{};");
+  stubModule(b, /^(\.\.?\/)+base\.js$/, "const h=new Map(); export const bus={on(t,f){(h.get(t)??h.set(t,[]).get(t)).push(f);},emit(t,p){for(const f of h.get(t)??[])f(p);}}, CONFIG={name:'tester',world:'w',token:'',params:new URLSearchParams()}, tee=()=>{}, report=()=>{}; globalThis.__bus=bus;");
   stubModule(b, /^(\.\.?\/)+xr\/dom-quad\.js$/, "export const prepareQuadMaterial = () => {};");
 } });
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -56,6 +56,10 @@ const glyph = (k: string) => card.querySelector(`[data-k=${k}] svg`)?.outerHTML 
 const offGlyph = glyph("hear");
 check("…headphones off wears the crossed-out headphones glyph (data-on false)", card.querySelector("[data-k=hear]")?.getAttribute("data-on") === "false" && offGlyph.length > 0, card.querySelector("[data-k=hear]")?.outerHTML);
 check("…beside the plate, right of it", card.dataset.side === "right" && parseFloat(card.style.left) > p.x, [card.dataset.side, card.style.left, p]);
+{ const bus = (globalThis as any).__bus; let t = 1300;
+  const says = (m: object | null) => { bus.emit("speech-state", m); PC.updatePlates(++t); return card.querySelector("[data-k=earshot]")?.textContent ?? ""; };
+  const far = { proximity: true, zone: null, inRange: ["nearhear"] }, seen = [says(null), says(far), says({ ...far, inRange: ["nearmute"] }), says({ proximity: false, zone: { id: "booth" }, inRange: [] }), says({ proximity: false, zone: null, inRange: [] })];
+  check("…whether they're in earshot, only where the world or a room limits it", seen.join("|") === "|out of earshot|in earshot|out of earshot|", seen); }
 remotes.get("nearmute").xrOn = true; PC.updatePlates(1400);
 check("…the VR row turns to 'in VR' live", /in VR/.test(card.querySelector("[data-k=xr]")!.textContent!) && !/not in VR/.test(card.textContent!), card.textContent);
 const x0 = parseFloat(card.style.left); remotes.get("nearmute").avatar.root.position.x = -1; scene.updateMatrixWorld(true); const p2 = at("nearmute"); move(p2.x, p2.y); PC.updatePlates(1500);
