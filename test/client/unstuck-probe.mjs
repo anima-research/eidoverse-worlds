@@ -46,6 +46,15 @@ try {
   const recorded = await moves();
   check('P6 …and the authority recorded it: one more teleport by me, with no reason (below-bounds is for a fall)',
     recorded.length === before + 1 && recorded.at(-1).reason === null, JSON.stringify(recorded));
+  // P8: this page came in without a saved place, as a newcomer's does. A dropped connection (or a new body, the same rejoin)
+  // brings the world again, and that isn't an arrival. Red with main.js's `placed = true` after respawnMe taken out.
+  const spawned = await pg.evaluate(async () => (await (await import('./lib/net.js')).sendRequest('set', { id: '@world', component: 'spawn', value: { pos: [-4, 0, -4] } }))?.ok === true);
+  await put(6, 0, 3);
+  await pg.evaluate(async () => { const { bus } = await import('./lib/base.js'); globalThis.__again = 0; bus.on('hydrated', () => { globalThis.__again++; }); (await import('./lib/net.js')).net.ws.close(); });
+  const again = !!(await tryUntil('back in the world', () => pg.evaluate(() => globalThis.__again > 0), { ms: 30000, step: 200 }));
+  await pause('a frame or two after the world is back', 300);
+  const still = await pos();
+  check('P8 a newcomer whose connection drops comes back where they stood, not at the arrival place', spawned && again && Math.hypot(still.x - 6, still.z - 3) < 0.3, JSON.stringify({ spawned, again, still }));
   // windows-latest's headless WebGPU drops the device; three's error scopes then reject: dropped only once the page says its device is gone (gpu-noise.ts)
   const { real, gpuGone, dropped, note } = await beyondGpuNoise(errs, (x) => pg.evaluate(x)); gpuNote = note;
   check('no page errors (beyond headless GPU noise)', real.length === 0, JSON.stringify({ gpuGone, dropped, real: real.slice(0, 3) }));
