@@ -335,7 +335,7 @@ setLoadingItems(loadingItems);
 setBootAssets({ items: loadingItems, bytes: bootBytes });
 registerXRPanel(chatXRPanel);
 
-let restoredPosition = false;
+let placed = false;
 keepCamView({ world: () => CONFIG.world, camView });
 wireNet({
   participants,
@@ -346,7 +346,7 @@ wireNet({
   myState,
   me: () => getMe(),
   myVoice: () => ({ mic: micLive(), hear: earOn() }),
-  onRestore: (r) => { restoredPosition = true; restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }); const v = takeCamView({ world: CONFIG.world }); if (v) setCamView(v); },
+  onRestore: (r) => { placed = true; restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }); const v = takeCamView({ world: CONFIG.world }); if (v) setCamView(v); },
   onSnapshotDone: () => {},
 });
 
@@ -466,7 +466,7 @@ function people() {
 let hydrated = false, propsWait = false;
 bus.on('hydrated', () => {
   updateWater();
-  if (!restoredPosition) {
+  if (!placed) {
     const snap = net.arrivalSpread ?? { byId: new Map(), arrivingSlot: 0 };
     // Merge by participant id: keep synchronous snapshot poses for remotes still loading, and prefer live
     // positions only once a remote has actually received a pose (avoiding pre-pushPose [0,0,0] artifacts).
@@ -479,10 +479,11 @@ bus.on('hydrated', () => {
     }
     respawnMe(replica.st, undefined, { occupied: [...merged.values()], arrivingSlot: snap.arrivingSlot });
     net.arrivalSpread = null;
+    placed = true;   // a dropped connection or a new body brings this again, and I stay where I am
   }
   hydrated = true; checkReady();
 });
-bus.on('world-reset', () => { restoredPosition=false;myState.q=undefined;myState.locomotion=undefined; });
+bus.on('world-reset', () => { placed=false;myState.q=undefined;myState.locomotion=undefined; });
 
 bus.on('hydrated', () => {
   if (entities.size > 0 || builtIn(worldState.st)) return;
