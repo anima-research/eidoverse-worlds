@@ -9,9 +9,10 @@
  *     monotonically sequenced RTP packets (payloadType 111, 960 samples/frame).
  *
  * Inbound (optional `--hear`):
- *   - `FfmpegOpusDecoder`: lazy per-speaker ffmpeg RTP->PCM16LE decoder on loopback UDP
- *     (reaped on speaker silence/departure) so STT / Live API consumers receive clean mono
- *     PCM16LE at their chosen sample rate (default 16 kHz) without linking native C++ Opus.
+ *   - `FfmpegOpusDecoder`: lazy per-speaker ffmpeg Ogg/Opus->PCM16LE decoder fed directly over
+ *     stdin (zero loopback UDP ports; reaped on speaker silence/departure) so STT / Live API
+ *     consumers receive clean mono PCM16LE at their chosen sample rate (default 16 kHz) without
+ *     linking native C++ Opus.
  */
 import { createSocket, type Socket } from "node:dgram";
 import { existsSync } from "node:fs";
@@ -231,46 +232,58 @@ export class FfmpegOpusEncoder implements OpusEncoder {
   }
 }
 
-async function bindUdp(port: number): Promise<Socket> {
-  const s = createSocket("udp4");
-  return await new Promise<Socket>((res, rej) => {
-    const onErr = (e: Error) => { try { s.close(); } catch {} rej(e); };
-    s.once("error", onErr);
-    s.bind(port, "127.0.0.1", () => { s.off("error", onErr); res(s); });
-  });
+// Ogg (RFC 3533) + OggOpus (RFC 7845) framing for feeding raw Opus RTP payloads directly to ffmpeg's stdin.
+const OGG_CRC_TABLE = new Uint32Array(256).map((_, i) => {
+  let r = i << 24;
+  for (let k = 0; k < 8; k++) r = (r & 0x80000000) ? ((r << 1) ^ 0x04c11db7) : (r << 1);
+  return r >>> 0;
+});
+
+function oggCrc(buf: Uint8Array): number {
+  let c = 0;
+  for (let i = 0; i < buf.length; i++) c = ((c << 8) ^ OGG_CRC_TABLE[((c >>> 24) ^ buf[i]!) & 0xff]!) >>> 0;
+  return c;
 }
 
-/** Probe a free consecutive loopback UDP port pair `(P, P+1)` for RTP + RTCP (ffmpeg's SDP demuxer binds both). */
-export async function findFreeUdpPair(
-  maxAttempts = 16,
-  pickFirst: () => Promise<Socket> = () => bindUdp(0),
-): Promise<number> {
-  for (let i = 0; i < maxAttempts; i++) {
-    const a = await pickFirst();
-    const p = (a.address() as { port: number }).port;
-    if (p >= 65535) { await new Promise<void>((r) => a.close(() => r())); continue; }
-    try {
-      const b = await bindUdp(p + 1);
-      await new Promise<void>((r) => b.close(() => r()));
-      await new Promise<void>((r) => a.close(() => r()));
-      return p;
-    } catch {
-      await new Promise<void>((r) => a.close(() => r()));
-    }
-  }
-  throw new Error("could not find a free loopback UDP port pair for RTP/RTCP");
+function oggPage(seq: number, data: Uint8Array, granule: bigint, flags = 0): Buffer {
+  const segs: number[] = [];
+  let n = data.length;
+  while (n >= 255) { segs.push(255); n -= 255; }
+  segs.push(n);
+  const hdr = Buffer.alloc(27 + segs.length);
+  hdr.write("OggS", 0);
+  hdr[5] = flags;
+  hdr.writeBigUInt64LE(granule, 6);
+  hdr.writeUInt32LE(1, 14); // stream serial
+  hdr.writeUInt32LE(seq >>> 0, 18);
+  hdr[26] = segs.length;
+  hdr.set(segs, 27);
+  const page = Buffer.concat([hdr, data]);
+  page.writeUInt32LE(oggCrc(page), 22);
+  return page;
 }
 
-/** Decode incoming Opus RTP packets for one remote speaker into mono PCM16LE at `outRate` Hz via ffmpeg. */
+const OPUS_HEAD = (() => {
+  const b = Buffer.alloc(19);
+  b.write("OpusHead", 0);
+  b[8] = 1; // version
+  b[9] = 2; // channels (Opus frames self-describe mono/stereo; ffmpeg downmixes to -ac 1)
+  b.writeUInt16LE(0, 10); // pre-skip
+  b.writeUInt32LE(48000, 12); // input sample rate
+  return b;
+})();
+
+const OPUS_TAGS = Buffer.concat([Buffer.from("OpusTags"), Buffer.from([1, 0, 0, 0, 101, 0, 0, 0, 0])]);
+
+/** Decode incoming Opus RTP packets for one remote speaker into mono PCM16LE at `outRate` Hz via ffmpeg stdin (Ogg). */
 export class FfmpegOpusDecoder {
-  private sender: Socket | null = null;
   private proc: Bun.Subprocess<"pipe", "pipe", "pipe"> | null = null;
-  private rtpPort = 0;
   private closed = false;
-  private gotPcm = false;
-  private canSend = false;
-  private pendingRtp: Buffer[] = [];
-  private ready: Promise<void>;
+  private oggSeq = 0;
+  private granule = 0n;
+  private lastSsrc: number | null = null;
+  private lastSeq: number | null = null;
+  private lastTs: number | null = null;
   private readonly bin: string;
 
   constructor(
@@ -280,134 +293,89 @@ export class FfmpegOpusDecoder {
   ) {
     this.bin = resolveFfmpegBin(opts.ffmpegBin);
     const onErr = opts.onError ?? ((m) => console.warn("[agent-audio:dec]", m));
-    this.ready = this.start(onErr, opts.onExit).catch((e) => {
-      if (!this.closed) {
-        this.closed = true;
-        this.pendingRtp.length = 0;
-        if (this.sender) { try { this.sender.close(); } catch {} this.sender = null; }
-        onErr(`decoder startup failed: ${(e as Error).message}`);
-        opts.onExit?.();
-      }
-    });
+    this.start(onErr, opts.onExit);
   }
 
-  private async start(onError: (msg: string) => void, onExit?: () => void): Promise<void> {
-    if (this.closed) return;
-    const MAX_BIND_RETRIES = 5;
-    if (!this.sender) {
-      this.sender = createSocket("udp4");
-      this.sender.on("error", () => {});
-    }
-    for (let attempt = 0; attempt < MAX_BIND_RETRIES; attempt++) {
-      // Probe a free consecutive (P, P+1) UDP pair on loopback: ffmpeg's SDP demuxer binds P (RTP) and P+1 (RTCP).
-      this.rtpPort = await findFreeUdpPair();
-      if (this.closed) return;
-      const port = this.rtpPort;
-      const sdp = [
-        "v=0",
-        "o=- 0 0 IN IP4 127.0.0.1",
-        "s=eido-in",
-        "c=IN IP4 127.0.0.1",
-        "t=0 0",
-        `m=audio ${port} RTP/AVP 111`,
-        "a=rtpmap:111 opus/48000/2",
-        "",
-      ].join("\r\n");
-      const p = Bun.spawn({
-        cmd: [
-          this.bin, "-hide_banner", "-loglevel", "error",
-          "-protocol_whitelist", "pipe,udp,rtp",
-          "-listen_timeout", "86400",
-          "-f", "sdp", "-i", "pipe:0",
-          "-f", "s16le", "-ar", String(this.outRate), "-ac", "1", "pipe:1",
-        ],
-        stdin: "pipe", stdout: "pipe", stderr: "pipe",
-      });
-      this.proc = p;
-      const stderrDone = new Response(p.stderr).text().catch(() => "");
+  private writeOgg(data: Uint8Array, granule: bigint, flags = 0): void {
+    const p = this.proc;
+    if (this.closed || !p || p.exitCode !== null) return;
+    try {
+      const r = p.stdin.write(oggPage(this.oggSeq++, data, granule, flags));
+      if (r instanceof Promise) r.catch(() => {});
+      const f = p.stdin.flush();
+      if (f instanceof Promise) f.catch(() => {});
+    } catch {}
+  }
+
+  private start(onError: (msg: string) => void, onExit?: () => void): void {
+    const p = Bun.spawn({
+      cmd: [
+        this.bin, "-hide_banner", "-loglevel", "error",
+        "-fflags", "nobuffer", "-probesize", "32", "-analyzeduration", "0",
+        "-f", "ogg", "-i", "pipe:0",
+        "-f", "s16le", "-ar", String(this.outRate), "-ac", "1", "-flush_packets", "1", "pipe:1",
+      ],
+      stdin: "pipe", stdout: "pipe", stderr: "pipe",
+    });
+    this.proc = p;
+    const stderrDone = new Response(p.stderr).text().catch(() => "");
+    this.writeOgg(OPUS_HEAD, 0n, 2); // BOS
+    this.writeOgg(OPUS_TAGS, 0n, 0);
+
+    void (async () => {
+      const reader = p.stdout.getReader();
       try {
-        p.stdin.write(sdp);
-        p.stdin.end();
-      } catch {}
-
-      // First PCM chunk on stdout proves ffmpeg bound both ports and is decoding; until then keep pendingRtp for retry.
-      let attemptGotPcm = false;
-      const stdoutDone = (async () => {
-        const reader = p.stdout.getReader();
-        try {
-          while (!this.closed) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (value && value.byteLength) {
-              if (!this.gotPcm) {
-                this.gotPcm = true;
-                this.pendingRtp.length = 0;
-              }
-              attemptGotPcm = true;
-              this.onPcm(value);
-            }
-          }
-        } catch {}
-      })();
-
-      // Give ffmpeg a brief moment to bind both UDP ports before flushing queued opening packets.
-      const exitedEarly = await Promise.race([
-        p.exited.then(() => true).catch(() => true),
-        new Promise<false>((r) => setTimeout(() => r(false), 45)),
-      ]);
-      if (this.closed) return;
-      if (!exitedEarly) {
-        this.canSend = true;
-        for (const buf of this.pendingRtp) {
-          if (this.closed || this.proc !== p) break;
-          try { this.sender?.send(buf, port, "127.0.0.1"); } catch {}
+        while (!this.closed) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength) this.onPcm(value);
         }
-        await p.exited.catch(() => {});
-      }
-      await stdoutDone;
-      if (this.proc === p) this.proc = null;
-      this.canSend = false;
-      if (this.closed) return;
+      } catch {}
+    })();
 
+    void p.exited.then(async () => {
+      if (this.proc === p) this.proc = null;
       const errText = (await stderrDone).trim().slice(0, 300);
-      if (!attemptGotPcm && !this.gotPcm && attempt + 1 < MAX_BIND_RETRIES && /address already in use|bind failed/i.test(errText)) {
-        continue;
-      }
       if (errText && !this.closed) onError(errText);
       if (!this.closed) {
         this.closed = true;
-        this.pendingRtp.length = 0;
-        if (this.sender) { try { this.sender.close(); } catch {} this.sender = null; }
         onExit?.();
       }
-      return;
-    }
+    }).catch(() => {});
   }
 
   feedRtp(rtp: RtpPacket): void {
-    if (this.closed) return;
-    const buf = rtp.serialize();
-    // Normalize payload type to 111 to match the local SDP header.
-    if (buf.length >= 2) buf[1] = (buf[1] & 0x80) | 111;
-    if (!this.gotPcm) {
-      if (this.pendingRtp.length >= 50) this.pendingRtp.shift();
-      this.pendingRtp.push(buf);
+    if (this.closed || !this.proc) return;
+    const payload = rtp.payload;
+    if (!payload.byteLength || payload.byteLength > 65025) return;
+    const { ssrc, sequenceNumber: seq, timestamp: ts } = rtp.header;
+    if (this.lastSsrc !== null && ssrc !== this.lastSsrc) {
+      this.lastSeq = null;
+      this.lastTs = null;
     }
-    if (this.canSend && this.sender && this.rtpPort) {
-      try { this.sender.send(buf, this.rtpPort, "127.0.0.1"); } catch {}
+    this.lastSsrc = ssrc;
+    if (this.lastSeq !== null) {
+      const seqDelta = (seq - this.lastSeq) & 0xffff;
+      if (seqDelta === 0 || seqDelta >= 0x8000) return; // drop duplicate or late/out-of-order RTP
     }
-    void this.ready;
+    const tsDelta = this.lastTs === null ? OPUS_FRAME_SAMPLES : ((ts - this.lastTs) >>> 0);
+    const step = tsDelta > 0 && tsDelta <= 480000 ? tsDelta : OPUS_FRAME_SAMPLES;
+    this.lastSeq = seq;
+    this.lastTs = ts;
+    this.granule += BigInt(step);
+    this.writeOgg(payload, this.granule, 0);
   }
 
   isAlive(): boolean {
-    return !this.closed;
+    return !this.closed && this.proc !== null && this.proc.exitCode === null;
   }
 
   close(): void {
     this.closed = true;
-    this.canSend = false;
-    this.pendingRtp.length = 0;
-    if (this.sender) { try { this.sender.close(); } catch {} this.sender = null; }
-    if (this.proc) { try { this.proc.kill("SIGKILL"); } catch {} this.proc = null; }
+    if (this.proc) {
+      try { this.proc.stdin.end(); } catch {}
+      try { this.proc.kill("SIGKILL"); } catch {}
+      this.proc = null;
+    }
   }
 }

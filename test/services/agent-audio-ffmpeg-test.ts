@@ -4,14 +4,13 @@
 // fails loudly (exit 77) if ffmpeg is missing rather than skipping quietly.
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/services/agent-audio-ffmpeg-test.ts
-import { createSocket, type Socket } from "node:dgram";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RtpPacket } from "werift";
 import { suite } from "../gate/suite.ts";
 import { pause, tryUntil } from "../gate/wait.ts";
-import { FfmpegOpusDecoder, FfmpegOpusEncoder, findFreeUdpPair, resolveFfmpegBin } from "../../services/agent-audio/codec.ts";
+import { FfmpegOpusDecoder, FfmpegOpusEncoder, OpusPacketizer, resolveFfmpegBin } from "../../services/agent-audio/codec.ts";
 import { runCodecPreflight } from "../../services/agent-audio/preflight.ts";
 import { AgentAudioPipe } from "../../services/agent-audio/pipe.ts";
 
@@ -252,51 +251,16 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
   }
 }
 
-// 9. RTP/RTCP port-pair probe & late startup bind-race retry:
-// findFreeUdpPair rejects candidate P when P+1 (RTCP) is held busy; if ffmpeg still hits a transient bind race
-// even after the initial 45 ms settle window (e.g. 200 ms under CPU load), FfmpegOpusDecoder retains pendingRtp
-// until first PCM arrives, retries on a fresh pair, and replays queued packets without firing onExit.
+// 9. Portless Ogg-over-stdin decoder: synchronous opening burst at t=0 decodes without dropping first words,
+// duplicate and late/out-of-order RTP packets are dropped, packet gaps advance cleanly, and an SSRC change recovers.
 {
-  const bindLoopback = (port: number) => new Promise<Socket>((res, rej) => {
-    const s = createSocket("udp4");
-    const onErr = (e: Error) => { try { s.close(); } catch {} rej(e); };
-    s.once("error", onErr);
-    s.bind(port, "127.0.0.1", () => { s.off("error", onErr); res(s); });
-  });
-  const busyBase = await findFreeUdpPair();
-  const busyNext = await bindLoopback(busyBase + 1);
-  let pickCalls = 0;
-  let pairPort = 0;
-  try {
-    pairPort = await findFreeUdpPair(16, () => pickCalls++ === 0 ? bindLoopback(busyBase) : bindLoopback(0));
-  } finally {
-    await new Promise<void>((r) => busyNext.close(() => r()));
-  }
-  const skippedBusyRtcp = pairPort > 0 && pairPort < 65535 && pairPort !== busyBase && pickCalls >= 2;
-
-  const dir = mkdtempSync(join(tmpdir(), "eido-dec-bind-"));
-  const marker = join(dir, "once.flag");
-  const wrapper = join(dir, "ffmpeg-bind-race.sh");
-  writeFileSync(wrapper, [
-    "#!/bin/sh",
-    `if [ ! -f ${JSON.stringify(marker)} ]; then`,
-    `  touch ${JSON.stringify(marker)}`,
-    "  sleep 0.2",
-    '  echo "udp://127.0.0.1:0: bind failed: Address already in use" >&2',
-    "  exit 183",
-    "fi",
-    `exec ${JSON.stringify(resolvedFfmpeg)} "$@"`,
-    "",
-  ].join("\n"));
-  chmodSync(wrapper, 0o755);
-
   const pkts: RtpPacket[] = [];
   const enc = new FfmpegOpusEncoder((rtp) => pkts.push(rtp), { ffmpegBin: resolvedFfmpeg, inRate: 48000, inChannels: 1 });
-  const tone = new Uint8Array(48000 * 2 * 0.4);
+  const tone = new Uint8Array(48000 * 2 * 0.5);
   const dv = new DataView(tone.buffer);
-  for (let i = 0; i < 48000 * 0.4; i++) dv.setInt16(i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / 48000) * 14000), true);
+  for (let i = 0; i < 48000 * 0.5; i++) dv.setInt16(i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / 48000) * 14000), true);
   try {
-    await enc.encodeAndDrain(tone, 18, 4000);
+    await enc.encodeAndDrain(tone, 24, 4000);
   } finally {
     enc.close();
   }
@@ -304,21 +268,29 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
   let pcmBytes = 0, exited = false;
   const errors: string[] = [];
   const dec = new FfmpegOpusDecoder(16000, (pcm) => { pcmBytes += pcm.byteLength; }, {
-    ffmpegBin: wrapper,
+    ffmpegBin: resolvedFfmpeg,
     onError: (m) => errors.push(m),
     onExit: () => { exited = true; },
   });
   try {
-    // Queue opening packets immediately while attempt 1 sits for 200 ms and then dies with a late bind race.
-    for (const pkt of pkts) dec.feedRtp(pkt);
-    const decoded = await tryUntil("decoder recovers from late startup bind race and decodes queued packets",
-      () => pcmBytes >= 2400, { ms: 4000 });
-    check("FfmpegOpusDecoder skips busy P+1 and retries late startup bind races without dropping queued packets or firing onExit",
-      skippedBusyRtcp && decoded && !exited && errors.length === 0,
-      JSON.stringify({ busyBase, pairPort, pickCalls, skippedBusyRtcp, pcmBytes, exited, errors }));
+    // Feed opening burst synchronously at t=0 (pipe buffers while ffmpeg starts):
+    // include a duplicate, an out-of-order late packet, a 2-packet loss gap, and an SSRC change mid-stream.
+    const uniqueSent = 18;
+    for (let i = 0; i < 8; i++) dec.feedRtp(pkts[i]!);
+    dec.feedRtp(pkts[7]!); // duplicate (dropped)
+    dec.feedRtp(pkts[5]!); // late/out-of-order (dropped)
+    for (let i = 10; i < 16; i++) dec.feedRtp(pkts[i]!); // 2-packet gap (8, 9 skipped)
+    const rePktz = new OpusPacketizer((pkts[0]!.header.ssrc ^ 0x5555) >>> 0);
+    for (let i = 16; i < 20; i++) dec.feedRtp(rePktz.wrap(pkts[i]!.payload)); // new SSRC mid-stream
+    const decoded = await tryUntil("portless Ogg-over-stdin decoder decodes opening burst cleanly",
+      () => pcmBytes >= 8000, { ms: 4000 });
+    // Duplicate + late packets must NOT inflate PCM beyond what the 18 unique 20 ms frames (18 * 640 = 11520 B) produce.
+    const notInflated = pcmBytes <= (uniqueSent + 1) * 640;
+    check("FfmpegOpusDecoder decodes opening burst over stdin Ogg without UDP bind races, dropping duplicates/late packets and surviving gaps + SSRC change",
+      decoded && notInflated && !exited && errors.length === 0,
+      JSON.stringify({ pcmBytes, uniqueSent, notInflated, exited, errors }));
   } finally {
     dec.close();
-    rmSync(dir, { recursive: true, force: true });
   }
 }
 
