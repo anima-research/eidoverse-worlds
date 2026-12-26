@@ -316,14 +316,12 @@ export class AgentReach {
   noteReachEvents(id: string, prev: Pose | null, pose: Pose) {
     const bag = normalizeReachBag((pose as { reach?: unknown }).reach);
     const prevBag = prev ? normalizeReachBag((prev as { reach?: unknown }).reach) : null;
-    const held: Record<string, string[]> = { release: this.hands.limbsOf(id) };
     this.hands.look();
-    held.touch = this.hands.limbsOf(id);
     if (!bag && !prevBag) return;
     if (!prev) return;
     const REACH_REFRACT_MS = 15_000;
     for (const ev of diffReach(prevBag, bag, this.a.name)) {
-      if (held[ev.type]?.includes(ev.limb)) continue;   // said of the pair
+      if (this.hands.told(id, ev)) continue;
       const limbW = limbWord(ev.limb);
       if (ev.type === "release") {
         this.a.gate.act(id, `reach-release:${ev.limb}`, `withdraws their ${limbW}`);

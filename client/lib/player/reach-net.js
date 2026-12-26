@@ -93,16 +93,14 @@ export function applyRemoteReach(r, sample) {
  *  so a touch during a VRM load is still heard. Edge-triggered; a body first seen mid-reach seeds silently. */
 export function noteReachEvents(r, pose) {
   const bag = normalizeReachBag(pose?.reach);
-  const prev = r.lastReachEvt, held = { release: hands.limbsOf(r.id) };
+  const prev = r.lastReachEvt;
   r.lastReachEvt = bag;
   hands.look();
   if (bag === null && prev == null) return;
-  held.touch = hands.limbsOf(r.id);
   const myId = hooks.myId();
   if (prev !== undefined && myId) {
     for (const ev of diffReach(prev, bag, myId)) {
-      if (held[ev.type]?.includes(ev.limb)) continue;   // said of the pair
-      bus.emit(ev.type, { who: r.id, limb: ev.limb, point: ev.entry?.t?.point, entry: ev.entry });
+      if (!hands.told(r.id, ev)) bus.emit(ev.type, { who: r.id, limb: ev.limb, point: ev.entry?.t?.point, entry: ev.entry });
     }
   }
 }

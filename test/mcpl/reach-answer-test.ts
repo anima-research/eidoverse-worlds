@@ -131,6 +131,14 @@ await scene(async ({ ann, reach, ag }) => {
   const r = await reach();
   check("a no that comes while the reach is being measured: the reply is the no", no(r) && /isn't taking touch/.test(r.text), JSON.stringify(r));
 });
+await scene(async ({ ann, reach, ag }) => {
+  consent(ann, { touch: true }); const said: string[] = []; ag.ping = (e: any) => said.push(e.text);
+  ag.people.get("Ann").pose.reach = { leftHand: { t: { who: "me", point: "hand_r" }, reached: true } };
+  let sees: any = { state: "ok", reached: true, gap: 0, bound: [] }; ag.reaching.solveReachEntry = () => sees;
+  const r = await reach({ who: "Ann", point: "hand_l" });
+  sees = { state: "err", err: "a clip that can't be read" }; ag.reaching.reachTick(); await tryUntil("the reading is over", () => !ag.reaching.reachReadingBusy, { ms: 3000, step: 5 });
+  check("the reply says we hold hands, once, and a reading that can't tell ends nothing", /^you're holding hands with Ann \(your right hand, their left hand\)/.test(r.text) && !said.length && ag.reaches.get("rightHand")?.reached === true, JSON.stringify([r.text, said]));
+});
 fs.rmSync(root, { recursive: true, force: true });
 console.log(tally.failed ? `${tally.failed} failed` : "all passed");
 process.exit(tally.failed ? 1 : 0);

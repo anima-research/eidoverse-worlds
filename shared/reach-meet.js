@@ -1,6 +1,7 @@
 import { qRotate } from './rot.js';
 import { qFromUnitVectors } from './reach.js';
 import { meetingLimb } from './reach-order.js';
+import { TOUCH_GAP } from './reach-wire.js';
 
 const add = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
 const sub = (a, b) => add(a, b, -1);
@@ -70,12 +71,14 @@ const bothHands = (p) => /Hand$/.test(p.limb) && /Hand$/.test(p.theirs);
 /** "holding hands with X", or for other limbs what is joined. `who` false leaves the name out. */
 export const holdingWords = (p, who = true) => `${bothHands(p) ? 'holding hands' : 'joined'}${who ? ` with ${p.with}` : ''}${bothHands(p) ? '' : `, ${limbWord(p.limb)} to ${limbWord(p.theirs)}`}`;
 export const shortWords = (s) => `${s.sideways.toFixed(2)}m apart sideways and ${s.height.toFixed(2)}m in height`;
-export const apartWords = (p, short) => `your ${limbWord(p.limb)} and ${p.with}'s ${limbWord(p.theirs)} reach for each other${short ? ` but don't meet yet: ${shortWords(short)}; they meet once you're both close enough` : ''}, and you'll hear when they hold.`;
+/** Is there a distance to tell of? Two palms that are there wait only for word of it. */
+const isShort = (s) => !!s && Math.hypot(s.sideways, s.height) > TOUCH_GAP;
+export const apartWords = (p, short) => `your ${limbWord(p.limb)} and ${p.with}'s ${limbWord(p.theirs)} reach for each other${isShort(short) ? ` but don't meet yet: ${shortWords(short)}; they meet once you're both close enough` : ''}, and you'll hear when they hold.`;
 
 /** How long after they left a hand that held theirs is given again by itself: a new avatar is a leave and a join. */
 const BACK_MS = 5000;
-/** And how long I look at nobody's hand after I came in anew: the hands I held still lie where they were until their people
- *  have heard that I left and let go. */
+/** And how long I don't go by the hand I held after I came in anew: it lies where it was until its person has heard that I
+ *  left, and let go. */
 const SETTLE_MS = 1000;
 
 /**
@@ -93,12 +96,19 @@ const SETTLE_MS = 1000;
 export class HeldHands {
   #pairs = new Map();   // by my limb
   #left = new Map();    // the same, for a hand that ended because they left: { pair, reach, until }
-  #from = 0;
+  #over = new Set();    // `who>limb` of theirs whose pair I know is over, until they take that hand back
+  #from = new Map();    // who → when I go by their hands again
   constructor(host) { this.host = { now: Date.now, ...host }; }
 
   pair(limb) { return this.#pairs.get(limb) ?? null; }
-  /** The limbs of `who` that are in a pair with one of mine. */
-  limbsOf(who) { return [...this.#pairs.values()].filter((p) => p.with === who).map((p) => p.theirs); }
+  /** Is this event about a hand of theirs (diffReach) already told by the pair it is or was in? Ask of each, after `look`. */
+  told(who, { type, limb }) {
+    if (this.#settling(who)) return true;
+    if (type === 'touch') return [...this.#pairs.values()].some((p) => p.with === who && p.theirs === limb);
+    return this.#over.delete(`${who}>${limb}`) && type === 'release';
+  }
+  #settling(who) { return this.host.now() < (this.#from.get(who) ?? 0); }
+  #forget(p) { this.#pairs.delete(p.limb); this.#over.add(`${p.with}>${p.theirs}`); }
 
   /** Call when a pose of theirs came or a reach of mine changed. `answering`: the limb whose reach call says itself what it holds. */
   look(answering = null) {
@@ -112,15 +122,15 @@ export class HeldHands {
       const who = e.t.who, bag = who === undefined || who === id ? null : bagOf(who);
       if (!bag) continue;
       let p = this.#pairs.get(limb);
-      if (p && !aimsBack(p, limb)) { this.#pairs.delete(limb); letGo(limb); this.#ended(p, `their ${limbWord(p.theirs)} let go, and yours with it`); continue; }
+      if (p && !aimsBack(p, limb)) { this.#forget(p); letGo(limb); this.#ended(p, `their ${limbWord(p.theirs)} let go, and yours with it`); continue; }
       if (!p) {
-        if (!e.shown || now() < this.#from) continue;
+        if (!e.shown || this.#settling(who)) continue;
         const theirs = meetingLimb(id, limb, e.t, (_who, l) => bag[l]?.t, limbAt);
         if (!theirs) continue;
         this.#pairs.set(limb, p = { with: who, limb, theirs, point: bag[theirs].t.point, holding: false });
       }
       const there = !!e.reached && !!bag[p.theirs].reached;
-      if (p.holding && !there) { const s = short(p); this.#ended(p, s ? `you're ${shortWords(s)}` : "they don't meet any more"); p.holding = false; }
+      if (p.holding && !there) { const s = short(p); this.#ended(p, isShort(s) ? `you're ${shortWords(s)}` : "they don't meet any more"); p.holding = false; }
       else if (!p.holding && there && e.shown && (!e.asked || answering === limb)) {
         p.holding = true;
         if (answering !== limb) this.host.say(who, `and you are ${holdingWords(p, false)} (your ${limbWord(limb)}, their ${limbWord(p.theirs)})`);
@@ -146,14 +156,14 @@ export class HeldHands {
   /** I came in anew, or lost the world: for the others I left. My hands still reach, and the relay answers each again. */
   anew() {
     for (const p of this.#pairs.values()) if (p.holding) this.#ended(p, `you left, or came in anew; your ${limbWord(p.limb)} still reaches for theirs`);
-    if (this.#pairs.size) this.#from = this.host.now() + SETTLE_MS;
-    this.#pairs.clear();
+    for (const p of this.#pairs.values()) { this.#from.set(p.with, this.host.now() + SETTLE_MS); this.#forget(p); }
   }
   /** I let go with one limb, or all, or aim it elsewhere, or the relay said no. Returns the pairs that held, for my caller to say. */
   drop(limb = null) {
-    const held = [...this.#pairs.values()].filter((p) => p.holding && (limb === null || p.limb === limb));
-    for (const m of [this.#pairs, this.#left]) if (limb === null) m.clear(); else m.delete(limb);
-    return held;
+    const pairs = [...this.#pairs.values()].filter((p) => limb === null || p.limb === limb);
+    for (const p of pairs) this.#forget(p);
+    if (limb === null) this.#left.clear(); else this.#left.delete(limb);
+    return pairs.filter((p) => p.holding);
   }
   /** `drop`, and says so. Returns whether any held. */
   end(limb = null) {
