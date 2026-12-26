@@ -310,6 +310,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     c.contacts = prof.contacts;
     c.bounds = prof.bounds;
     c.reachLimbs = prof.reachLimbs;
+    c.reachChains = prof.chains;
   }
     {
       const rawSurface = msg.surface == null ? "world" : String(msg.surface);
@@ -482,6 +483,7 @@ function installJoin(c: Client, w: World) {
     }
     c.gen = ++GEN;
     c.legGen = w.legGen();
+    c.reachTold = undefined;   // whoever joins again (another body, a resync) has forgotten the answers, so each hand gets one again
     c.lastHeardAt = Date.now();
     c.stallProbedAt = undefined;
     c.stalled = false;

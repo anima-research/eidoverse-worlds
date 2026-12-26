@@ -739,7 +739,9 @@ copy that was updated and is published again keeps its parts' keys.
   joiners. The relay tells the reacher what became of each limb whenever
   that changes, a yes as well as a no: `reach-shown`, `reach-refused`
   (`code`: `consent`, `out-of-range` for the world's range, `not-here`,
-  `shape`) or `reach-revoked` (the target let go of it, `consent {clear}`),
+  `shape`) or `reach-revoked` (the target let go of it, `consent {clear}`; with
+  `pair: true`, the two hands reached for each other and the other one
+  went, whatever ended it: a pair lets go together),
   each `{limb, n}`, in a `body-inbox` to the connection that reached. A
   limb's entry may carry the reacher's own number for the try (`n`, an
   integer); the answer repeats it and peers never see it. A new `n` or a

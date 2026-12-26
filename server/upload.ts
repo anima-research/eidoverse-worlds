@@ -612,6 +612,7 @@ async function uploadBy(req: Request, url: URL, srv: UploadSrv, opts?: { importS
           c.contacts = prof.contacts;
           c.bounds = prof.bounds;
           c.reachLimbs = prof.reachLimbs;
+          c.reachChains = prof.chains;
           updatedHere = true;
         }
         c.ws.send(update); notified++;

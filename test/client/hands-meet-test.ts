@@ -229,18 +229,20 @@ const turn = (q: number[], deg: number) => new THREE.Quaternion(Math.sin(deg * M
   check('while the world has not said my hand is shown, nobody is told we hold hands', mine.meetings?.[0]?.state === 'unknown' && /hasn't said yet/.test(mine.meetings[0].why), JSON.stringify(mine.meetings));
 }
 {
-  // what is said, and when: H holding, A apart, U can't be told, - they no longer reach for me
+  // what is said, and when: H holding, A apart, U can't be told, ? they're missing from the reading, - my own hand let go
   const line = (seq: string) => {
     const holds = new Holds(), out: string[] = [];
     [...seq].forEach((s, i) => {
       const m: any = { with: 'bo', limb: 'leftHand', theirs: 'rightHand', state: { H: 'holding', A: 'apart', U: 'unknown' }[s], short: { sideways: 1, height: 0 }, why: 'x' };
-      for (const { text } of holds.note(s === '-' ? [] : [m], () => 'gone')) out.push(`${i}${/no longer/.test(text) ? '-' : '+'}${text.split(': ')[1] ?? ''}`);
+      for (const { text } of holds.note('-?'.includes(s) ? [] : [m], () => s !== '-')) out.push(`${i}${/no longer/.test(text) ? '-' : '+'}${text.split(': ')[1] ?? ''}`);
     });
     return out.join();
   };
   const far = "you're 1.00m apart sideways and 0.00m in height", U = 'U'.repeat(20);
   const cases: [string, string, string][] = [
-    ['begins at once and ends at once when they let go', 'AAH-', '2+,3-gone'],
+    ['begins at once and ends at once when I let go', 'AAH-', '2+,3-your left hand let go'],
+    ['a partner missing for a while (their body loads) is still held', 'H???H', '0+'],
+    ['...and for long, no more than can be told', `H${'?'.repeat(20)}`, "0+,20-as far as can be told, since nothing shows where bo's right hand is"],
     ['a wobble is not an end', 'HAAHAAH', '0+'],
     ['at the edge of reach it is said once, until they hold steadily again', 'HAAAHAAAHAAAHHH', `0+,3-${far},14+`],
     ['letting go and taking the hand again is said at once', 'HAAA-H', `0+,3-${far},5+`],
@@ -280,12 +282,14 @@ function whole(rig: string) {
   answer('reach-shown'); frames(90);
   setMyReach('leftHand', ['bo', 'hand_r']); frames(60);
   check('the same hand held out again, not answered yet, is still the one they see: nothing ends', me._reach?.has('leftHand') && me.meeting());
-  theirs(undefined); frames(60);
-  check('they let go of my hand: mine lets go too', !me._reach?.has('leftHand') && !myReachBag());
+  av.bo = null; frames(60); av.bo = bo; theirs(undefined); frames(60);
+  check('their body loads again, or their hand is missing here: I keep mine, and nothing is said', me._reach?.has('leftHand') && told.length === said + 1, JSON.stringify(told));
+  answer('reach-revoked', { pair: true }); frames(60);
+  check('the world says they let go: mine lets go too', !me._reach?.has('leftHand') && !myReachBag());
   setMyReach('leftHand', ['bo', 'hand_r']); answer('reach-shown'); theirs({ rightHand: at('ada', 'hand_l') }); frames(90); answer('reach-refused'); frames(60);
   check('...and a person hears when it begins and ends, in the sentences an AI hears', JSON.stringify(told) === JSON.stringify([
     'bo and you are holding hands (your left hand, their right hand)', 'bo and you are holding hands (your left hand, their right hand)',
-    'bo and you are no longer holding hands: their right hand no longer reaches for yours, so yours let go too',
+    'bo and you are no longer holding hands: your left hand is no longer shown',
     'bo and you are holding hands (your left hand, their right hand)', 'bo and you are no longer holding hands: your left hand is no longer shown']), JSON.stringify(told));
   setMyReach('leftHand', ['bo', 'hand_r']); answer('reach-shown'); frames(1);
   const settle = me.settle; let drew = 0; me.settle = () => { throw new Error('ada\'s frame'); }; const theirSettle = bo.settle; bo.settle = function (...a: any[]) { drew++; return theirSettle.apply(this, a); };

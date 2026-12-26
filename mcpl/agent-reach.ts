@@ -2,7 +2,7 @@ import type { WorldAgent } from "./agent.ts";
 import { type ActResult, type Pose, done, refused, posePosition } from "./agent-result.ts";
 import { ReachBody } from "./physics.ts";
 import { names } from "../shared/places.js";
-import { REACH_LIMBS, canonicalLimb, defaultReachLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, sameReach } from "../shared/reach-wire.js";
+import { REACH_LIMBS, canonicalLimb, defaultReachLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, sameReach, answersTry } from "../shared/reach-wire.js";
 import { advertisedReachNames } from "../shared/body-tags.js";
 import { bodyTagsFor } from "./rig-bones.ts";
 import { limbEnd, meetingLimb } from "../shared/reach-order.js";
@@ -57,13 +57,9 @@ export class AgentReach {
   readonly holds = new Holds();
   /** `asked`: the limb a reach call is about, whose reply says that it holds. */
   private noteMeetings(reading: any, asked?: string) {
-    if (!reading?.reaches || reading.ok === false) return;
-    const gone = (m: Meeting) => {
-      if (this.a.reaches.get(m.limb)?.t.who !== m.with) return `your ${limbWord(m.limb)} let go`;
-      this.a.reaches.delete(m.limb);
-      return letGoWords(m, this.a.people.has(m.with));
-    };
-    for (const { who, text } of this.holds.note(reading.meetings ?? [], gone, asked)) this.a.ping({ ts: Date.now(), kind: "touch", who, text });
+    if (!reading?.reaches) return;
+    const mine = (m: Meeting) => this.a.reaches.get(m.limb)?.t.who === m.with;
+    for (const { who, text } of this.holds.note(reading.meetings ?? [], mine, asked)) this.a.ping({ ts: Date.now(), kind: "touch", who, text });
   }
   /** Forget the holds of the limbs that no longer reach, and say so in the same sentence. */
   private endHolds(limb?: string, say = (what: string) => ` You're no longer ${what}.`): string {
@@ -89,7 +85,7 @@ export class AgentReach {
     const limb = String(m.limb), entry = this.a.reaches.get(limb);
     // a relay from before numbered tries repeats no `n`, and refuses for consent only
     if (m.n === undefined && m.type === "reach-refused") m = { ...m, code: "consent" };
-    if (!entry || (m.n !== undefined && entry.n !== m.n)) return null;
+    if (!entry || !answersTry(m, entry, (who: string) => this.a.actorIds.get(who))) return null;
     const t = this.tryOf(entry), asked = t.asked, owed = t.owed, had = t.shown, what = `your ${limbWord(limb)} toward ${describeTarget(entry.t, this.a.name)}`;
     t.owed = false; t.shown = m.type === "reach-shown";
     let over = "";
@@ -105,7 +101,7 @@ export class AgentReach {
   /** Why, by name, with the rule after a consent no. Never an invitation to try again (11 refused reaches, 12-13). */
   private noWords(m: any): string {
     const id = String(m.to ?? m.by ?? ""), who = this.a.nameOfActor(id) ?? id;
-    const why = m.type === "reach-revoked" ? `${who} let go of it` : String(m.why ?? "it can't be shown");
+    const why = m.type === "reach-revoked" ? letGoWords(m, who) : String(m.why ?? "it can't be shown");
     return [id ? why.split(id).join(who) : why, m.fix].filter(Boolean).map((x) => String(x).replace(/\.?$/, ".")).join(" ");
   }
   private static poseToWorld(pose: any, local: number[]): number[] | null {

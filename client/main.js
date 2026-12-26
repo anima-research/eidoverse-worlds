@@ -5,7 +5,7 @@ import { updateReflectionProbes, reflectionProbeDebug } from './lib/render/refle
 import { setMirrorHost, mirrorDebug } from './lib/render/mirrors.js';
 import { setRoomObjects } from './lib/render/static-room.js';
 
-import { say } from './lib/net.js';
+import { say, identities } from './lib/net.js';
 import { setInputAvailable } from './lib/player/input.js';
 import { updateHelm, helmHull } from './lib/player/vehicles.js';
 import { chooseClient } from './lib/ui/lite-choice.js';
@@ -413,6 +413,7 @@ initReachNet({
   me: () => getMe(),
   myId: () => CONFIG.name,
   avatarOf: (id) => (id === CONFIG.name ? getMe() : remotes.get(id)?.avatar ?? null),
+  actorOf: (id) => identities.get(id) ?? null,
 });
 initMods();
 initLocalBody({ logChat });

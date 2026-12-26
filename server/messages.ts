@@ -359,10 +359,11 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     }
     stepRangeTrack(c, pose, now);
     gateReach(c, pose);
-    const prevP = c.lastPose?.p;
+    const prevP = c.lastPose?.p, prevReach = c.lastPose?.reach;
     const prevScale = clampBodyScale(c.lastPose?.scale);
     c.lastPose = pose;
     c.world.dirty.set(c.id, pose);
+    if (prevReach) c.world.endPairs(c, prevReach);
     if (clampBodyScale(pose.scale) !== prevScale) c.world.regateReaches();
     if (c.world.speechGate && (!prevP || prevP[0] !== pose.p[0] || prevP[1] !== pose.p[1] || prevP[2] !== pose.p[2])) {
       c.world.speechGate.onPoseMoved(c);

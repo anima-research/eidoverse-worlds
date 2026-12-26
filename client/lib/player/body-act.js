@@ -1,10 +1,11 @@
 import { refusalFix, refusalWords } from '../../../shared/protocol/consent.js';
+import { letGoWords } from '../../../shared/holding.js';
 /** My reach the relay doesn't show, or no longer (`had`), as one sentence. A consent no is the uniform words, then the rule
  *  with my own lantern key (`chord`), built here, never from the server's text (no raw ids). Any other says the relay's `why`. */
 export function reachRefusedWords(m, nameOf, chord, had = false) {
   const to = m.to ?? m.by, who = nameOf(to) ?? 'someone';
   const lead = `your hand${to ? ` toward ${who}` : ''} ${had ? "isn't shown any more" : "wasn't shown to anyone"}`;
-  if (m.type === 'reach-revoked') return `${lead}: ${who} let go of it`;
+  if (m.type === 'reach-revoked') return `${lead}: ${letGoWords(m, who)}`;
   return m.class ? `${lead}: ${refusalWords(who, m.class)}. ${refusalFix(m.class, chord)}` : `${lead}: ${m.why}`;
 }
 /** An act the authority let reach my body (`{type: "body", kind, spec}`: the body verb, which my lists and gates

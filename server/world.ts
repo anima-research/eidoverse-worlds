@@ -5,6 +5,7 @@ import type { FrameRecorder } from "./frames.ts";
 import { WorldLog, isWorldSaved, resetWorld } from "./world-log.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
 import { gateReach, reachHitsOf, type ReachTold } from "./reach-gate.ts";
+import { limbEnd, meetingLimb } from "../shared/reach-order.js";
 import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
 import { admitMessage, newBucket, type MsgBucket } from "./msg-rate.ts";
 import { accessTrace, lookup } from "./world-index.ts";
@@ -78,6 +79,7 @@ export type Client = {
   contacts?: Record<string, any>;
   bounds?: BodyBounds | null;
   reachLimbs?: Set<string> | null;
+  reachChains?: Record<string, unknown> | null;   // limb → its chain, for a body that declares its own
   /** What this leg was last told about each limb it reaches with (reach-gate.ts). */
   reachTold?: Map<string, ReachTold>;
   reachPoints?: number[];   // when it was last answered about a bare point (reach-gate.ts)
@@ -140,7 +142,7 @@ export class World {
   }
   /** Target-side reach barriers (#183): keyed by `reacherActor\0targetActor\0limb`. Holds until the reacher's same leg
    *  sends a pose without that limb aimed at the target, or disconnects/reconnects on a new leg generation. */
-  private reachBarriers = new Map<string, { reacherActor: string; targetActor: string; limb: string; legGen: number; at: number }>();
+  private reachBarriers = new Map<string, { reacherActor: string; targetActor: string; limb: string; legGen: number; at: number; pair?: boolean }>();
   private static barrierKey(reacher: string, target: string, limb: string) { return `${reacher}\0${target}\0${limb}`; }
   private static legOf(c: Client) { return c.legGen ?? c.gen ?? 0; }
   private gcBarriers(): void {
@@ -149,13 +151,14 @@ export class World {
     for (const c of this.clients) if (c.actorId) live.add(`${c.actorId}\0${World.legOf(c)}`);
     for (const [k, b] of this.reachBarriers) if (!live.has(`${b.reacherActor}\0${b.legGen}`)) this.reachBarriers.delete(k);
   }
-  reachBlockedByBarrier(c: Client, targetActor: string, limb: string): boolean {
-    if (!c.actorId) return false;
+  /** The barrier this limb is behind, or null. `pair`: they held each other, and the other hand went. */
+  reachBlockedByBarrier(c: Client, targetActor: string, limb: string): { pair?: boolean } | null {
+    if (!c.actorId) return null;
     const key = World.barrierKey(c.actorId, targetActor, limb);
     const b = this.reachBarriers.get(key);
-    if (!b) return false;
-    if (b.legGen !== World.legOf(c)) { this.reachBarriers.delete(key); return false; }
-    return true;
+    if (!b) return null;
+    if (b.legGen !== World.legOf(c)) { this.reachBarriers.delete(key); return null; }
+    return b;
   }
   pruneReachBarriers(c: Client, rawLimbs: Set<string>): void {
     if (!c.actorId || !this.reachBarriers.size) return;
@@ -167,7 +170,7 @@ export class World {
     }
   }
   /** Target-authored immediate clear of active incoming reaches (#183). Never mutates standing consent. */
-  clearIncomingReaches(targetActor: string, fromRaw: string | null, limbFilter: string | null) {
+  clearIncomingReaches(targetActor: string, fromRaw: string | null, limbFilter: string | null, pair = false) {
     this.gcBarriers();
     const cleared: { from: string; name: string; target: string; limb: string; point: string | null; state: "released" }[] = [];
     const now = Date.now();
@@ -183,7 +186,7 @@ export class World {
           if (h.tc.actorId !== targetActor) continue;
           if (limbFilter !== null && limb !== limbFilter) { keptTargetForClient = true; continue; }
           this.reachBarriers.set(World.barrierKey(c.actorId, targetActor, limb), {
-            reacherActor: c.actorId, targetActor, limb, legGen: World.legOf(c), at: now,
+            reacherActor: c.actorId, targetActor, limb, legGen: World.legOf(c), at: now, ...(pair ? { pair } : {}),
           });
           cleared.push({ from: c.actorId, name: c.id, target: targetActor, limb, point: h.point ?? null, state: "released" });
           clearedAnyForClient = true;
@@ -202,8 +205,24 @@ export class World {
       if (!c.lastPose?.reach) continue;
       const p = structuredClone(c.lastPose) as Record<string, unknown>; gateReach(c, p, { quiet: true });
       if (JSON.stringify(p.reach ?? null) === JSON.stringify(c.lastPose.reach)) continue;
-      c.lastPose = p as Client["lastPose"]; this.dirty.set(c.id, p);
+      const was = c.lastPose.reach;
+      c.lastPose = p as Client["lastPose"]; this.dirty.set(c.id, p); this.endPairs(c, was);
     }
+  }
+  /** Two hands that reach for each other let go together: for each limb in `was` that no longer reaches where it did, the hand
+   *  that reached back for it is let go of too, and its person told. Here and not in each client, which sees only that a hand is
+   *  missing and not why. */
+  endPairs(c: Client, was: any): void {
+    if (!was || !c.actorId) return;
+    let ended = false;
+    for (const [limb, e] of Object.entries(was) as [string, any][]) {
+      const o = e?.t?.who && [...this.clients].find((x) => x.id === e.t.who && !x.spectator && (x.surface ?? "world") === "world"), now = (c.lastPose as any)?.reach?.[limb];
+      if (!o || !o.actorId || (now && now.t?.who === e.t.who && now.t?.point === e.t.point)) continue;
+      const limbAt = (who: string, point: string) => { const b = who === c.id ? c : o; return limbEnd(point, b.contacts ?? undefined, b.reachChains ?? null); };
+      const theirs = meetingLimb(c.id, limb, e.t, (_who: string, l: string) => (o.lastPose as any)?.reach?.[l]?.t, limbAt);
+      if (theirs && this.clearIncomingReaches(c.actorId, o.actorId, theirs, true).length) ended = true;
+    }
+    if (ended) this.regateReaches();
   }
   /** Commit speed-bounded range positions for every client whose pose just went out on stage-frames (#344). */
   commitRelayedPoses(ids: Iterable<string>): void {
