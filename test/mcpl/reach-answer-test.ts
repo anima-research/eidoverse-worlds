@@ -117,6 +117,17 @@ await scene(async ({ ann, reach, told }) => {
   w.clients.delete(ann); w.regateReaches();
   check("they leave: each hand that was on them ends, and why", both.every(yes) && !!(await told(/left hand .* no longer shown: nobody called Ann is here/)) && !!(await told(/right hand .* no longer shown: nobody called Ann is here/)), JSON.stringify(both));
 });
+await scene(async ({ ann, leg, ag, reach }) => {
+  const send = leg.ws.send;   // a relay from before 2026-12: refuses for consent only, repeats no number, never says yes
+  leg.ws.send = (d: string) => { const m = JSON.parse(d); m.messages = m.messages?.filter((x: any) => x.type !== "reach-shown").map(({ n, code, ...x }: any) => x); send(JSON.stringify(m)); };
+  const shut = await reach();
+  check("an older relay's no is taken, in her words, and the hand is withdrawn", no(shut) && shut.text.includes(`Ann's consent refused it (class touch): ${NO}`), JSON.stringify(shut));
+});
+await scene(async ({ ann, reach, ag }) => {
+  consent(ann, { touch: true }); const held = await reach(), e = ag.reaches.get("rightHand"), was = ag.reaching.tryOf(e).shown;
+  ag.reaching.linkLost();
+  check("a lost connection takes back what the relay said of a hand, and keeps the reach", yes(held) && was === true && ag.reaching.tryOf(e).shown === false && ag.reaches.has("rightHand"));
+});
 fs.rmSync(root, { recursive: true, force: true });
 console.log(tally.failed ? `${tally.failed} failed` : "all passed");
 process.exit(tally.failed ? 1 : 0);

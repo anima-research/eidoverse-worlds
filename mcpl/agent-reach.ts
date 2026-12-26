@@ -56,12 +56,16 @@ export class AgentReach {
     if (!t) this.tries.set(entry, t = { shown: false });
     return t;
   }
+  /** The connection is gone: what the relay said of my hands no longer stands. The next one answers each again. */
+  linkLost() { for (const e of this.a.reaches.values()) this.tryOf(e).shown = false; }
   /** The relay's answer about one limb (server/reach-gate.ts: reach-shown, reach-refused, reach-revoked). A no ends the reach
    *  here too. Returns what to say as an event: null when a reach call is waiting and its reply says it, when it is no news, or
    *  when it is about a try I have already replaced or let go. */
   answered(m: any): string | null {
     const limb = String(m.limb), entry = this.a.reaches.get(limb);
-    if (!entry || entry.n !== m.n) return null;
+    // a relay from before numbered tries repeats no `n`, and refuses for consent only
+    if (m.n === undefined && m.type === "reach-refused") m = { ...m, code: "consent" };
+    if (!entry || (m.n !== undefined && entry.n !== m.n)) return null;
     const t = this.tryOf(entry), asked = t.asked, owed = t.owed, had = t.shown, what = `your ${AgentReach.LIMB_WORD[limb] ?? limb} toward ${describeTarget(entry.t, this.a.name)}`;
     t.owed = false; t.shown = m.type === "reach-shown";
     if (!t.shown) {

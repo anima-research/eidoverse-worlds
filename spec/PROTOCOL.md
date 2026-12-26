@@ -742,13 +742,16 @@ copy that was updated and is published again keeps its parts' keys.
   integer); the answer repeats it and peers never see it. A new `n` or a
   new target is a new try and is always answered; the same try sent again
   is not, until its answer changes: so a gate that closes on a held hand,
-  or a body that leaves, is said without the reacher asking. No answer
+  or a body that leaves, is said without the reacher asking. Answers about
+  a bare point come at most 4 in 15 s, a yes held back like a no, and the
+  rest once there is room, as things stand then. An entry without `n` is
+  told no refusal but a consent one. No answer
   yet means no answer, never a yes or a no. A consent refusal says one
   sentence whatever the cause (`<them> isn't taking <class> right now`,
   or `that's too close to <them>` for `near`: a closed touch gate and a
   block read the same, and `look`, wire replies, and refusals never
   print another body's `space`, gates, or lists; known limits: closer-and-closer
-  coordinate probing can trace a bubble's edge — and quick probing shows in
+  coordinate probing can still, slowly, trace a bubble's edge — and quick probing shows in
   the wearer's own list as one try per 15 s — and bystanders see whether a relayed reach
   landed or was stripped, the same exposure as the `touch` gate),
   and the general rule (`refusalFix`: touch is opt-in, and how a person
