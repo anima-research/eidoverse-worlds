@@ -689,6 +689,16 @@ try {
     finally { globalThis.__syncGate = gate; globalThis.setTimeout = later; r.compileAsync = compile; }`);
   check("TW11 shaders that never come hold up neither the next thing nor the next job, and a long job that is still going isn't taken for one", tw11.held === 2 && tw11.left === 0 && tw11.layers.join() === "1,1" && tw11.long1.whole && tw11.long1.stuck === 0 && tw11.next && tw11.stuck === 1, JSON.stringify(tw11));
 
+  // TW12: a change called off while its shaders are being compiled, and the next one asked for: the next must not lay its fog in the one twin scene the first is
+  // still being compiled against (compileAsync reads it over several tasks)
+  const tw12 = await js(`const p = globalThis.__tp, r = p.renderer, P = await import('/lib/render/shader-prewarm.js'), compile = r.compileAsync, wait = (ms) => new Promise((q) => setTimeout(q, ms)), held = [], fogs = []; let twin = null, open = false, wanted = true;
+    const one = p.TSL.fog(p.TSL.color(0xff0000), p.TSL.float(0.1)), two = p.TSL.fog(p.TSL.color(0x0000ff), p.TSL.float(0.1));
+    r.compileAsync = (o, c, t, ...a) => { if (!t?.userData?.worldTwin) return compile.call(r, o, c, t, ...a); twin = t; fogs.push(t.fogNode === one ? 1 : t.fogNode === two ? 2 : 0); return open ? Promise.resolve() : new Promise((q) => held.push(q)); };
+    try { const first = P.warmTwin({ fogNode: one }, () => wanted); for (let i = 0; i < 200 && !held.length; i++) await wait(20); const began = held.length; wanted = false; const second = P.warmTwin({ fogNode: two }, () => true);
+      await wait(600); const during = twin?.fogNode === one; open = true; for (const q of held.splice(0)) q(); await Promise.all([first, second]); return { began, during, first: fogs.slice(0, began).every((f) => f === 1), then: fogs.length > began && fogs.slice(began).every((f) => f === 2) }; }
+    finally { r.compileAsync = compile; }`);
+  check("TW12 a change asked for while a called-off one is still being compiled leaves the scene that one is read from alone, and is then made with its own fog", tw12.began > 0 && tw12.during && tw12.first && tw12.then, JSON.stringify(tw12));
+
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }

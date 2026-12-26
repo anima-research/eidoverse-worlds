@@ -102,15 +102,19 @@ export function meshKey(o) {
   return JSON.stringify([laid, morphs, !!g.index, o.skeleton?.uuid, o.isInstancedMesh || o.isBatchedMesh || o.count > 1 ? o.uuid : 0, !!o.receiveShadow]);
 }
 // one twin for the page: three keeps what it made for each scene it has seen, 245 records more at every pour and drain
-const twin = new THREE.Scene(); twin.userData.worldTwin = true;
+const twin = new THREE.Scene(); twin.userData.worldTwin = true; let filled = 0;
 // at once. The Awning's 98 for its first water (RTX 4080): 35 s one by one, 12 s by eight; by sixteen 11 s, and a frame of 1 s
 const AT_ONCE = 8;
 async function makeAhead({ environmentNode = scene.environmentNode, fogNode = null, light = null, without = null, features = null, stands = [] }, live) {
   const gone = new Set([].concat(without ?? [])), come = [].concat(light ?? []);
-  twin.userData.lightFeatures = features;   // lit as the world is (cluster-lights.js)
-  for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
-  if (fogNode) twin.fogNode = fogNode;
-  twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (!gone.has(o)) f(o); }); for (const l of come) f(l); };
+  // in each job and not before: a change that was called off may still be compiling against the twin (taa-pixels TW12)
+  const fill = () => {
+    twin.userData.lightFeatures = features;   // lit as the world is (cluster-lights.js)
+    for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
+    if (fogNode) twin.fogNode = fogNode;
+    twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (!gone.has(o)) f(o); }); for (const l of come) f(l); };
+    return ++filled;
+  };
   // looked over again until nothing new is there: a person or a model that finished loading meanwhile has shaders to make too
   // (listed once, the bodies on a page that was still loading were all built in the frame the light came on: 7 s)
   const seen = new Set();
@@ -124,7 +128,8 @@ async function makeAhead({ environmentNode = scene.environmentNode, fogNode = nu
     for (const into of ways) for (let i = 0; i < kinds.length && live(); i += AT_ONCE) await warm('light change', async () => {
       const now = live() ? kinds.slice(i, i + AT_ONCE).filter((o) => (hidden.includes(o) ? unseenNow().includes(o) : o.parent || stands.includes(o))) : [];
       const start = () => Promise.allSettled(now.map((o) => asIf(o, ALONE, () => renderer.compileAsync(o, camera, twin))));
-      if (now.length) await (into ? compileInto(into, start, (_, sc) => sc === twin) : start());
+      if (!now.length) return; const mine = fill();
+      await (into ? compileInto(into, start, (_, sc) => sc === twin && mine === filled) : start());   // one that hangs doesn't point the next one's
     }, { p: P_AMBIENT });
   }
   return seen.size;
