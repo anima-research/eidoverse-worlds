@@ -135,7 +135,7 @@ Every message belongs to exactly one plane:
 
 - `snapshot` — the join answer, flat: `{type: "snapshot", dialect, v, requires,
   world: <world id>, name: <directory name>, you, actor, gen, seq, state,
-  physics, names, holds, mine, verbs, chat: {recentChat, chatTotal, floored}, yourSurfaces,
+  physics, names, holds, mine, verbs, voice, chat: {recentChat, chatTotal, floored}, yourSurfaces,
   recording, avatars (roster), yourRights, restore, present[{id, avatar, pose,
   declares?, surfaces, session}], briefing}`. `world` is the world id, as in the log; the
   directory name is `name`; `you` is this connection's id and `actor` the id
@@ -144,7 +144,8 @@ Every message belongs to exactly one plane:
   sim layer's snapshot (what flies, from which launch); `chat` is always
   `recentChat: []`, since speech is arrival-only, `chatTotal` the master
   log's line count for an admin, else the says this reader can page back to (those since
-  their arrival), and `floored` whether an arrival floor is in effect (as on `history`). `briefing` is `{motd, consent, docs: [{title,
+  their arrival), and `floored` whether an arrival floor is in effect (as on `history`). `voice` is
+  whether this server carries voice (`VOICE_TRANSPORT`); when false, `relay-cred` is refused. `briefing` is `{motd, consent, docs: [{title,
   url, version}]}` (`consent`: the one-sentence join line on body consent): each `url` is absolute at the server's public origin when
   `IDENTITY_NATIVE_ORIGIN` (legacy fallback: `HN_NATIVE_ORIGIN`) is set to an http(s) one, and otherwise relative to the
   world server's HTTP base (resolve it against that base with a trailing `/`), and
@@ -302,8 +303,9 @@ attached to a live embodied primary of the same account) may signal on the SFU
 and `attest` alongside embodied primaries (`sfu-pos` remains primary-only since
 `SpeechGate` reads the primary body's authoritative pose); see `services/agent-audio/README.md`.
 Reach travels inside presence pose bags (`pose.reach`; the server drops a limb
-whose target isn't here or hasn't consented, `server/reach-gate.ts` gateReach, and
-relays the rest unchanged — see the amended spec/PROTOCOL.md §5).
+whose target isn't here, is out of the world's range or hasn't consented, tells the
+reacher what became of each limb, `server/reach-gate.ts` gateReach, and
+relays the rest — see the amended spec/PROTOCOL.md §5).
 
 Wire additions since the v0 freeze (each flagged in its commit):
 physics (spec/PHYSICS.md): `snapshot.physics` (the sim layer's snapshot: what flies,

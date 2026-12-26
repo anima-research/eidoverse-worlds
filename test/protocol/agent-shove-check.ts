@@ -321,8 +321,8 @@ try {
         const tB = T(await wB);
         rec.ok(!/late2/.test(tB), "AS8 …and stopped, it does not report the first walk's crate", tB);
         rec.ok(!/solid|late2 is in the way/.test(tA), "AS8 …nor does the superseded walk claim the authority refused it", tA);
-        // G6-092: and what each did say: neither arrived; each ended as an interrupted walk (superseded, then stopped)
-        rec.ok(/^walk interrupted/.test(tA) && /^you called stop, so the walk ended/.test(tB), "AS8 …the first ended as an interrupted walk, the second says that stop ended it", { tA, tB }); }
+        // G6-092: and what each did say: neither arrived; each says what ended it (a newer walk, then stop)
+        rec.ok(/^a newer walk took over/.test(tA) && /^you called stop, so the walk ended/.test(tB), "AS8 …the first says a newer walk took over, the second says that stop ended it", { tA, tB }); }
     })(),
 
     // ---- yard-4: AS7, AS9, AS10 ----

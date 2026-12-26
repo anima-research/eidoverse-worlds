@@ -48,7 +48,7 @@ const MOTION_EDITOR = { axis: { wire: AXIS, ui: { t: 'enum', def: false, own: tr
 const CARDS = {
   Transform: { key: 'transform', hand: true, show: ['pos', 'q', 'scale'], editor: { scale: { wire: UNIFORM } } },
   Pivot: { key: 'pivot', extra: ['x', 'y', 'z'] },
-  Collider: { key: 'collider', editor: { shape: { ui: { t: 'enum', def: false } } } },
+  Collider: { key: 'collider', editor: { shape: { ui: { t: 'enum', def: false } }, layer: { ui: { t: 'text', def: false } }, mask: { ui: { t: 'text', def: false } } } },
   Zone: { key: 'zone', show: ['shape', 'radius', 'height', 'blend', 'weight', 'priority', 'global'], extra: ['size.x', 'size.y', 'size.z'], writeDp: 3,
     editor: { shape: { ui: { t: 'enum', def: false } }, radius: { ui: { t: 'num', step: 0.1, dp: 2, def: false } }, height: { ui: { t: 'num', step: 0.1, dp: 2, def: false } },
       blend: { ui: { t: 'num', step: 0.1, dp: 2, absent: 0, def: false } }, weight: { ui: { t: 'num', step: 0.05, dp: 2, absent: 1, def: false } },

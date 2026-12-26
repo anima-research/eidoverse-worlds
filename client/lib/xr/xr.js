@@ -1067,11 +1067,11 @@ export async function initXR() {
 
   slots[0] ??= makeHand(0); slots[1] ??= makeHand(1);
   hands.left ??= slots[0]; hands.right ??= slots[1];
-  warm('xr hands', async () => {
+  warm('xr hands', async (alive) => {
     const dots = [hands.left?.dot, hands.right?.dot].filter(Boolean);
     for (const d of dots) { d.visible = true; setSurfaceDotKind(d, 'click'); d.userData.parts.rim.visible = d.userData.parts.core.visible = true; }
     const meshes = []; rig.traverse((o) => { if (o.isMesh) meshes.push(o); });
-    try { for (const m of meshes) { m.frustumCulled = false; try { await renderer.compileAsync(m, camera, scene); } catch { } } }
+    try { for (const m of meshes) { m.frustumCulled = false; try { await renderer.compileAsync(m, camera, scene); } catch { } alive(); } }
     finally { for (const d of dots) { setSurfaceDotKind(d, 'dot'); if (d.parent === rig) d.visible = false; } }
   }, { p: P_AMBIENT });
 

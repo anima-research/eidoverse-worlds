@@ -515,6 +515,25 @@ try {
       /not said/i.test(bargeText1) && /not said/i.test(bargeText2) && !leakedDurable && !leakedSpeak,
       JSON.stringify({ bargeText1, bargeText2, leakedDurable, leakedSpeak }));
 
+    // 2d') An AI who faces claude and speaks wakes it and lets it finish: the streaming line stays up, and no notice comes
+    const kin = new WebSocket(watcher.url), kinMsgs: any[] = [];
+    kin.onmessage = (e) => kinMsgs.push(JSON.parse(String(e.data)));
+    await until("the kin's socket opens", () => kin.readyState === 1, { ms: 4000 });
+    kin.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "kin", avatar: "a.vrm", replica: true, declares: "agent" }));
+    await until("the kin joined", () => kinMsgs.some((m) => m.type === "snapshot"), { ms: 6000 });
+    kin.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
+    await until("the kin faces claude", () => all.some((m) => m.type === "frame" && m.poses?.kin?.yaw === 0), { ms: 4000 });
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk", params: { toolCallId: "tc-kin", name: "say", argument: "text", index: 0, delta: "And another thing", arguments: {} } });
+    await until("claude is mid-sentence", () => all.some((m) => m.type === "caption" && m.id === "claude" && m.text === "And another thing"), { ms: 3000 });
+    const incKin = incoming.length, capKin = all.length;
+    kin.send(JSON.stringify({ type: "request", id: "k1", verb: "say", args: { text: "I was just thinking that." } }));
+    const kinHit = await until("claude hears the kin", () => incoming.slice(incKin).find((m) => m.content?.[0]?.text?.includes("just thinking that")), { ms: 4000 });
+    await pause("an interruption would have come with it", 200);
+    check("an AI facing claude wakes it without cutting off its line",
+      kinHit?.metadata?.addressedBy === "talk-at" && !incoming.slice(incKin).some((m) => m.metadata?.interrupted) && !all.slice(capKin).some((m) => m.type === "caption" && m.id === "claude" && m.state !== "streaming"),
+      JSON.stringify({ kinHit, after: incoming.slice(incKin).map((m) => m.metadata), caps: all.slice(capKin).filter((m) => m.type === "caption") }));
+    rpc({ jsonrpc: "2.0", method: "tools/input/abort", params: { toolCallId: "tc-kin" } }); kin.close();
+
     // 2e) Operator token-row default (`talkAt: false, interruptible: false`) reaches the agent AND setting pulse_sec alone does not lock in defaults
     const hostQ = new WebSocket(`ws://127.0.0.1:${MPORT}/?token=quiet-agent-token`);
     const qResponses = new Map<number, any>();

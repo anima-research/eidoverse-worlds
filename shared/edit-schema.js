@@ -501,6 +501,10 @@ export function inspectSchema(ent, id, live = {}) {
       rowOf('Collider', 'shape', isObj(c.collider) ? c.collider : { shape }, { label: 'shape', options: (opts.includes(shape) ? opts : [...opts, String(shape)]).map((v) => ({ v, label: v })),
         hint: isObj(c.collider) ? 'mesh = exact triangles, box = bounding box, sphere = ball. Remove component to use automatic sizing.'
           : 'Set by spawn; changing it here writes a collider component that takes precedence.' }),
+      ...(isObj(c.collider) ? [
+        rowOf('Collider', 'layer', c.collider, { label: 'layer', value: (c.collider.layer ?? []).join(', '), placeholder: '1', hint: 'The collision layers it is in: numbers 1 to 32 or names, separated by commas. A moving thing bumps into it only if its mask has one of them. Empty means 1.' }),
+        rowOf('Collider', 'mask', c.collider, { label: 'mask', value: (c.collider.mask ?? []).join(', '), placeholder: '1', hint: 'For a vehicle: the collision layers it bumps into as it drives, separated by commas. People and loose things always bump into 1. Empty means 1.' }),
+      ] : []),
     ] });
   }
 
@@ -1272,7 +1276,7 @@ export function editOps(ent, id, edits, live = {}) {
       || ((group === 'picture' || group === 'decal' || group === 'sound' || group === 'video') && !['upload'].includes(k)) || (group === 'light' && isObj(c.light) && !!fieldOf('Light', k));
     if (key === 'flags.guard') { errors.push('flags.guard: the guard flag no longer exists: when an old world is translated, each guard is merged into `lock`. To protect a thing now, set flags.lock (PROTOCOL §7 Locks)'); return; }
     if (!known) { errors.push(`${key}: no such field on ${id}`); return; }
-    if (f?.disabled) { errors.push(`${key}: ${f.hint ?? 'read-only'}`); return; }
+    if (f?.disabled) { errors.push(`${key} on ${typeof c.label === 'string' && c.label ? c.label : id}: ${f.hint ?? 'read-only'}`); return; }
     if (f?.client) { errors.push(`${key}: a viewport gesture, not a value — set the fields it would have set`); return; }
     switch (group) {
       case 'pos': {
@@ -1475,10 +1479,13 @@ export function editOps(ent, id, edits, live = {}) {
         break;
       }
       case 'collider': {
-        if (k !== 'shape') { errors.push(`${key}: no such field`); break; }
-        const why = compRefusal('collider', { shape: raw });
+        if (!['shape', 'layer', 'mask'].includes(k)) { errors.push(`${key}: no such field`); break; }
+        const why = k === 'shape' ? compRefusal('collider', { shape: raw }) : null;
         if (why) { errors.push(`collider: ${why}`); break; }
-        comps.set('collider', { ...(isObj(c.collider) ? c.collider : {}), shape: raw });
+        const v = k === 'shape' ? raw : [...new Set((Array.isArray(raw) ? raw : String(raw ?? '').split(',').map((x) => x.trim()).filter(Boolean)).map((x) => (/^\d+$/.test(x) ? +x : x)))];
+        const next = { ...(comps.get('collider') ?? (isObj(c.collider) ? c.collider : {})), [k]: v };
+        if (k !== 'shape' && !v.length) delete next[k];
+        comps.set('collider', next);
         break;
       }
       case 'pivot': {

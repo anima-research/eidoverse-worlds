@@ -173,7 +173,7 @@ export function setSpace(t, s) {
   return s;
 }
 let ownOrigins = (() => { try { return localStorage.getItem('ew-own-origins') === '1'; } catch { return false; } })();
-/** Individual origins: a world-axes group turn turns each thing about its own pivot, not the group's shared centre. Viewer state. */
+/** Individual origins: a group turn (in world axes) or resize takes each thing about its own pivot, not the group's shared centre. Viewer state. */
 export const getOwnOrigins = () => ownOrigins;
 export function setOwnOrigins(on) {
   ownOrigins = !!on; try { localStorage.setItem('ew-own-origins', ownOrigins ? '1' : '0'); } catch { }
@@ -471,13 +471,14 @@ export async function placeBlueprintAtLook(hash, label = 'blueprint') {
 }
 
 export async function holdPicture() {
+  if (!mayEdit()) { refuseWrite(); return; }
   const ask = ++pickAsk;
   const { pickPicture } = await import('../realize/pictures.js');
   const src = await pickPicture();
   if (src && ask === pickAsk) await holdGhost(`@picture:${src}`, 'picture');
 }
 export async function holdGhost(lib, label) {
-  setBuildMode(true, { quiet: true });
+  if (!setBuildMode(true, { quiet: true })) { refuseWrite(); return; }   // nothing in hand that a click couldn't put down
   cancelGhost();
   const ask = ++ghostAsk;
   pendingAsk = ask;
@@ -843,7 +844,7 @@ addEventListener('mousemove', (e) => {
     }
     if (dragging.reverted) { dragging = null; return; }
     const ids = [dragging.id, ...dragging.follow];
-    dragging.g = MM.begin(ids, dragging.mode === 'rotate' ? MM.turnAbout(ids, getSpace('rotate'), ownOrigins) : null);
+    dragging.g = MM.begin(ids, dragging.mode === 'rotate' ? MM.turnAbout(ids, getSpace('rotate'), ownOrigins) : dragging.mode === 'scale' ? MM.groupCentre(ids, ownOrigins) : null);
     if (!dragging.g) { dragging = null; return; }
     dragging.gen = Edits.hold(MM.idsOf(dragging.g));
     dragging.mark = Sel.mark();
