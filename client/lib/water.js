@@ -7,6 +7,7 @@ import { dryAt } from './realize/water-volumes.js';
 import { waterParams } from '../../shared/terrain-shape.js';
 import { analyzeWater, waterGridSeg } from '../../shared/water-kind.js';
 import { warm, P_AMBIENT } from './render/warm-queue.js';
+import { alsoReady } from './render/shader-prewarm.js';
 import { rippleField, tickRipples, clearRipples } from './realize/ripples.js';
 
 let current = null;
@@ -188,6 +189,8 @@ function dressUnderside(c) {
     await compiled.catch(() => {});
   }, { p: P_AMBIENT });
 }
+
+alsoReady(() => current?.under);
 
 /** Show the sheet's underside while the eye is within a metre of the level or below it (water-volumes.js, every frame). */
 export function showUnderside(eyeY) {

@@ -26,6 +26,7 @@ export function skyNeighbours({ THREE, TSL = {}, renderer = {}, mocks = {} }) {
   stand('render/frame-budget.js', { busy: () => false });
   stand('render/light-rig.js', { setDayness() {}, releaseForeignLights() {} });
   stand('render/warm-queue.js', { warm: async (_n, fn) => fn(), P_AMBIENT: 0 });
+  stand('render/shader-prewarm.js', { alsoReady() {} });   // all water.js uses of it
   stand('terrain.js', { rainSurfaceAt: () => null });   // all sky.js reads of terrain
   stand('render/auto-hooks.js', { claimUnowned: () => [], releaseHook() {}, autoHooks: [], ownHook: (fn) => fn });
   stand('sky/default-sky.js', { showConstructSky() {}, hideConstructForWater() {}, constructSkyShown: () => false });   // the sky of a world with none

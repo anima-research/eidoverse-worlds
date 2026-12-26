@@ -1,6 +1,6 @@
 import { THREE, TSL, scene, camera, sun, renderer } from '../core.js';
 import { warm, P_AMBIENT } from '../render/warm-queue.js';
-import { warmTwin } from '../render/shader-prewarm.js';
+import { warmTwin, alsoReady } from '../render/shader-prewarm.js';
 import { report } from '../base.js';
 import { state, onWorldChange } from '../state.js';
 import { MAX_WATER, MAX_AIR, mediumAt } from '../../../shared/water.js';
@@ -212,6 +212,9 @@ function warmUnderBackground() {
     if (!backgroundOn && underBackground.getCacheKey() !== key) await compile();
   }, { p: P_AMBIENT });
 }
+// three draws a background with a mesh it keeps for the scene, and only this one is a node here: once compiled above, it is made ahead of a change as
+// the sheet's underside is (the first water in a dry world: both were made under the air's fog, then again in the frame of the first dive)
+alsoReady(() => (backgroundWarmed ? renderer._background?.get(scene).backgroundMesh : null));
 const NO_WATER = [1e7, 1e7, 1e7];
 function cameraDryBox() {
   camera.getWorldPosition(_cam);

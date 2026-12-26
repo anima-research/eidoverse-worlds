@@ -89,6 +89,11 @@ export function warmTwin(change, live) {
   return mine;
 }
 const turns = new Set();
+const unseen = new Set();
+/** Name a mesh nothing shows yet that must be ready the moment it is (what is only seen from under water): `find()` gives it, or null while
+ *  there is none. A change made ahead is made for these too: the list of what is drawn has none of them. */
+export const alsoReady = (find) => { unseen.add(find); };
+const unseenNow = () => [...unseen].map((find) => find()).filter(Boolean);
 /** What of a mesh, beside its material, three names its program by (RenderObject getGeometryCacheKey, getMaterialCacheKey). By attribute
  *  names alone an eyebrow passed for the other one: seven kinds in a furnished room went unmade, a second in one frame. */
 export function meshKey(o) {
@@ -109,13 +114,13 @@ async function makeAhead({ environmentNode = scene.environmentNode, fogNode = nu
     const ways = await drawnInto(); kinds = [];
     const look = (o) => { if (!(o.isMesh || (fogNode && (o.isSprite || o.isLine || o.isPoints))) || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + meshKey(o);
       if ((fogNode || m.some((x) => x.lights !== false)) && !seen.has(k)) { seen.add(k); kinds.push(o); } };   // the fog is in an unlit thing's program too
-    if (!pass) stands.forEach(look); scene.traverseVisible(look);
+    if (!pass) stands.forEach(look); scene.traverseVisible(look); const hidden = unseenNow(); hidden.forEach(look);
     if (!kinds.length) break;
     for (const o of kinds) for (const into of ways) await warm('light change', async () => {
-      if (!live() || !(o.parent || stands.includes(o))) return;
+      if (!live() || !(hidden.includes(o) ? unseenNow().includes(o) : o.parent || stands.includes(o))) return;
       const start = () => {
-        const culled = o.frustumCulled, kids = o.children; o.frustumCulled = false; o.children = [];   // this mesh alone: what hangs from it has a turn of its own
-        try { return renderer.compileAsync(o, camera, twin); } finally { o.frustumCulled = culled; o.children = kids; }
+        const { visible, frustumCulled: culled, children: kids } = o; o.visible = true; o.frustumCulled = false; o.children = [];   // this mesh alone: what hangs from it has a turn of its own
+        try { return renderer.compileAsync(o, camera, twin); } finally { o.visible = visible; o.frustumCulled = culled; o.children = kids; }
       };
       await (into ? compileInto(into, start, (_, sc) => sc === twin) : start());
     }, { p: P_AMBIENT });
