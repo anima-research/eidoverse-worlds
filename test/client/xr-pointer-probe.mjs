@@ -478,7 +478,7 @@ try {
       along: +off.dot(r).toFixed(3), want: +(hw + (10 + w / 2) * s).toFixed(3), up: +off.y.toFixed(3), rightOfPill: +(off.dot(r) - meshW / 2 - hw).toFixed(3),
       facing: +nz.dot(toEye).toFixed(4), upright: +Math.abs(new T.Vector3(1, 0, 0).applyQuaternion(m.getWorldQuaternion(new T.Quaternion())).y).toFixed(4),
       radPerPx: +(meshW / w / dist).toFixed(5), raster: +(cv.width / w).toFixed(2), solid: +(solid / (cv.width * cv.height)).toFixed(3), bright,
-      xr: card.dataset.xr !== undefined, buttons: [...card.querySelectorAll('button')].map((b) => b.dataset.act), more: !!more && more.getClientRects().length > 0, text: card.textContent.replace(/\s+/g, ' ').trim(), offDesk: card.getBoundingClientRect().right < 0,
+      xr: card.dataset.xr !== undefined, buttons: [...card.querySelectorAll('button')].map((b) => b.dataset.act), more: !!more && more.getClientRects().length > 0, text: card.textContent.replace(/\s+/g, ' ').trim(), icons: [...card.querySelectorAll('.pc-icon')].map((i) => `${i.getAttribute('aria-label')} ${i.dataset.on}${i.querySelector('svg') ? '' : ' undrawn'}`), offDesk: card.getBoundingClientRect().right < 0,
       laser: { vis: hand.laser.visible, len: +hand.laser.scale.z.toFixed(3), op: hand.laser.userData.opacity.value, want: +ray0.distanceTo(P).toFixed(3) } };
   });
   console.log(`  · ${at()} card`, J(geo));
@@ -489,7 +489,7 @@ try {
   check('C5 …facing the eye, upright (no roll)', geo.facing > 0.995 && geo.upright < 0.01, J({ facing: geo.facing, upright: geo.upright }));
   check('C6 …at the panels\' angular size (0.002 rad per CSS px), rasterised at 2.5 px per CSS px', Math.abs(geo.radPerPx - 0.002) < 0.0001 && Math.abs(geo.raster - 2.5) < 0.05, J({ radPerPx: geo.radPerPx, raster: geo.raster }));
   check('C7 …drawn: its raster landed, an opaque card with ink on it (not an empty or faded raster)', geo.rastered === true && geo.solid > 0.8 && geo.bright > 200, J({ rastered: geo.rastered, solid: geo.solid, bright: geo.bright }));
-  check('C8 rows: name, mic off, headphones off', /vrpeer/.test(geo.text) && /mic off/.test(geo.text) && /headphones off/.test(geo.text), geo.text);
+  check('C8 the name, and an icon each for mic off and headphones off', /vrpeer/.test(geo.text) && ['mic off false', 'headphones off false'].every((i) => geo.icons.includes(i)), J({ text: geo.text, icons: geo.icons }));
   // VR has no right-click, so ⋯ is the only way from the card to the person menu
   check('C9 …⋯ is its one button and shows in VR; the DOM card is off the desktop mirror', geo.xr && geo.buttons.join() === 'more' && geo.more && geo.offDesk, J({ xr: geo.xr, buttons: geo.buttons, more: geo.more, offDesk: geo.offDesk }));
   await ev(pg, () => __h.down('right'));
