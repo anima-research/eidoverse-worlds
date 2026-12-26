@@ -79,12 +79,12 @@ const ROW = {
     const stop = tree ? width - pad - 34 - (r.mine != null ? 40 : 0) - 8 : width - pad;
     const fit = (t, w) => { t = String(t); if (w <= 0) return ''; if (g.measureText(t).width <= w) return t; while (t.length && g.measureText(t + '…').width > w) t = t.slice(0, -1); return t ? t + '…' : ''; };
     font(15, r.active ? 600 : 400); g.fillStyle = r.off ? C.label : C.text;
-    const name = fit(String(r.label).slice(0, 34), stop - lx);
+    const name = fit(String(r.idText != null && r.idFirst ? r.idText : r.label).slice(0, 34), stop - lx);
     g.fillText(name, lx, y + rowH * 0.62);
-    if (tree && (r.sub || r.badges?.length)) {
+    if (tree && (r.sub || r.idText != null || r.badges?.length)) {
       const sx = lx + Math.min(220, g.measureText(name).width + 14);
       font(11); g.fillStyle = C.label;
-      const sub = fit([r.sub, ...(r.badges ?? [])].filter(Boolean).join(' · ').slice(0, 40), stop - sx);
+      const sub = fit([r.idText != null ? (r.idFirst ? r.label : r.idText) : null, r.sub, ...(r.badges ?? [])].filter(Boolean).join(' · ').slice(0, 40), stop - sx);
       if (sub) g.fillText(sub, sx, y + rowH * 0.62);
     }
     regions.push({ x: pad, y, w: width * 0.6, h: rowH, action: parent.k ?? 'row', payload: r.id });
@@ -146,9 +146,9 @@ const ROW = {
       }
     }
     font(V.minText, r.active ? 600 : 400);
-    const lw = text(g, r.label, x0, y + rowH / 2, r.dim || r.off ? T.dim : T.text, right - x0 - 8);
-    if (tree && (r.sub || r.badges?.length)) {
-      font(V.minText); text(g, [r.sub, ...(r.badges ?? [])].filter(Boolean).join(' · '), x0 + lw + 10, y + rowH / 2, T.dim, right - (x0 + lw + 10) - 8);
+    const lw = text(g, r.idText != null && r.idFirst ? r.idText : r.label, x0, y + rowH / 2, r.dim || r.off ? T.dim : T.text, right - x0 - 8);
+    if (tree && (r.sub || r.idText != null || r.badges?.length)) {
+      font(V.minText); text(g, [r.idText != null ? (r.idFirst ? r.label : r.idText) : null, r.sub, ...(r.badges ?? [])].filter(Boolean).join(' · '), x0 + lw + 10, y + rowH / 2, T.dim, right - (x0 + lw + 10) - 8);
     }
     regions.push({ x: pad, y, w: width * 0.6, h: rowH, action: parent.k ?? 'row', payload: r.id });
     if (tree && r.kids) {
@@ -800,6 +800,7 @@ export const WIDGETS = {
         if (r.off) line.classList.add('off');
         const main = el('span', 'sp-item-main');
         main.append(put(el('span', 'sp-item-label'), r.label, ro.icons));
+        if (r.idText != null) main[r.idFirst ? 'prepend' : 'append'](el('span', 'sp-item-id', String(r.idText)));
         if (r.sub || r.badges?.length) main.append(put(el('span', 'sp-item-sub'), [r.sub, ...(r.badges ?? [])].filter(Boolean).join(' · '), ro.icons));
         main.onclick = (e) => edit(f.k, r.id, f, { extend: e.shiftKey || e.ctrlKey || e.metaKey, toggle: e.ctrlKey || e.metaKey, range: e.shiftKey });   // keys: treeSelect
         main.title = withKeys(r.title ?? (r.sub ? `${r.label} — ${r.sub}` : r.label), 'treeSelect');

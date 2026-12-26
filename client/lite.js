@@ -55,7 +55,8 @@ const TAP = globalThis.matchMedia?.('(pointer: coarse)').matches ? 'Tap' : 'Clic
 const BANNER_TEXT = {
   phone: `You're on a phone, so you're in the lite client: chat, the action bar and who's here. ${TAP} the \u2203 Eidoverse logo (top left) to load the full 3D world.`,
   crash: `This world didn't finish loading on this device last time, so you're in the lite client: chat, the action bar and who's here. ${TAP} the \u2203 Eidoverse logo (top left) to load the full 3D world.`,
-    'no-gpu': "This browser has no 3D support, so you're in the lite client: chat, the action bar and who's here.",
+  'no-gpu': "This browser has no 3D support, so you're in the lite client: chat, the action bar and who's here.",
+  'gpu-failed': `3D couldn't start this time, so you're in the lite client: chat, the action bar and who's here. ${TAP} the \u2203 Eidoverse logo (top left) to try 3D again.`,
   saved: `You chose the lite client on this device: chat, the action bar and who's here. ${TAP} the \u2203 Eidoverse logo (top left) to load the full 3D world.`,
   url: `This link opens the lite client: chat, the action bar and who's here. ${TAP} the \u2203 Eidoverse logo (top left) to load the full 3D world.`,
 };

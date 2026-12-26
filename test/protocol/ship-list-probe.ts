@@ -744,9 +744,11 @@ try {
     return { ok: !!reply?.ok, refused: reply?.refused ?? null, left, leftFrame, leftBeforeReply, replyAt, replyFrame, maxGap: Math.round(maxGap), jump: +jump.toFixed(3), snap: +snap.toFixed(3), snapFrame, snapGap, pending: t.physicsApi.pending(), swaps: t.physicsApi.swaps(), tail: S.slice(0, 18) };`); };
   const prDiag = (a: any) => a ? { left: a.left, leftFrame: a.leftFrame, leftBeforeReply: a.leftBeforeReply, replyAt: a.replyAt, replyFrame: a.replyFrame, maxGap: a.maxGap, tail: a.tail } : a;
   const control = await arm(false, 'prbox0');
-  check("PR0 (control) with prediction off and a 300 ms request lag, the thrown crate waits in the hand until the reply arrives", control?.ok && control.left !== null && control.left >= 250 && control.leftBeforeReply === false, prDiag(control));
+  // the change is drawn a moment before its reply resolves, so a crate that waited may leave on the reply's own frame
+  const waited = !!control && control.left !== null && (!control.leftBeforeReply || control.leftFrame === control.replyFrame);
+  check("PR0 (control) with prediction off and a 300 ms request lag, the thrown crate waits in the hand until the reply arrives", control?.ok && waited && control.left >= 250, prDiag(control));
   const real = await arm(true, 'prbox1');
-  check("PR1 with prediction the crate leaves the hand within 10 drawn frames and before the lagged reply arrives (control waits for the reply)", real?.ok && real.leftFrame !== null && real.leftFrame <= 10 && real.leftBeforeReply === true && control?.leftBeforeReply === false, { real: prDiag(real), control: prDiag(control) });
+  check("PR1 with prediction the crate leaves the hand within 10 drawn frames and before the lagged reply arrives (control waits for the reply)", real?.ok && real.leftFrame !== null && real.leftFrame <= 10 && real.leftBeforeReply === true && waited, { real: prDiag(real), control: prDiag(control) });
   check("PR2 …and when the real entry lands no single frame snaps it more than 35 cm past 2 m/s × (gap + prevGap) (the guess and the truth agree, or the difference decays)", real?.ok && real.snap < 0.35, real);
   check("PR3 …and nothing is left pending once the entry is in", real?.ok && Object.keys(real.pending ?? {}).length === 0, real?.pending);
   // PR4: the page's clock STEPS (a wall clock that jumps against the page's monotonic one: an estimate left on the old
@@ -1147,7 +1149,7 @@ try {
   await evalJson(`import('/lib/edit/build.js').then((m) => (m.setBuildMode(true), true))`);
   await evalJson(`(localStorage.removeItem('ew.hierarchy.view'), true)`);
   const H = `document.querySelector('[data-frame="hierarchy"]')`;
-  const row = () => evalJson(`(() => { const l = [...${H}.querySelectorAll('.sp-tree-row')].find((x) => x.dataset.id === 'cuball'); const m = l?.querySelector('.sp-item-main'); return l ? { label: m.querySelector('.sp-item-label')?.textContent, sub: m.querySelector('.sp-item-sub')?.textContent ?? null, title: m.title } : null; })()`);
+  const row = () => evalJson(`(() => { const l = [...${H}.querySelectorAll('.sp-tree-row')].find((x) => x.dataset.id === 'cuball'); const m = l?.querySelector('.sp-item-main'); return l ? { label: m.querySelector('.sp-item-label')?.textContent, sub: m.querySelector('.sp-item-sub')?.textContent ?? null, title: m.title, id: m.querySelector('.sp-item-id')?.textContent ?? null } : null; })()`);
   await waitFor(`!!${H}?.querySelector('.sp-tree-row')`, 5000);
   const w = await evalJson(`(() => { const l = ${H}.querySelector('.sp-list .sp-item-main'); const ic = l?.querySelector('.sp-ico')?.getBoundingClientRect(), lb = l?.querySelector('.sp-item-label')?.getBoundingClientRect(); return { label: l?.querySelector('.sp-item-label')?.textContent, icon: !!l?.querySelector('.sp-ico svg'), inline: !!ic && !!lb && Math.abs((ic.top + ic.height / 2) - (lb.top + lb.height / 2)) < 6 && lb.left > ic.right - 1, title: l?.title }; })()`);
   check("HQ1 the World row says which world it is (WORLD, then its name), with its glyph on the same line and a tooltip", /^World\S/.test(w?.label ?? "") && w?.icon && w?.inline && /world itself/.test(w?.title ?? ""), w);
@@ -1162,7 +1164,7 @@ try {
     // read off the menu, not counted (the row filters joined it 10-12): each line once, the three view switches among them
     && new Set(face.items).size === face.items.length && ["show ids", "show kinds", "list components"].every((w) => face.items.some((t) => t.endsWith(w)))
     && face.items.filter((t) => /expand all|collapse all/.test(t)).length === 2 && face.search < 2, face);
-  check("HQ3 Options ▸ show ids: the row carries its id again", new RegExp(`Clicker\\s+\\(${N("cuball")}\\)`).test(r1?.label ?? ""), r1);
+  check("HQ3 Options ▸ show ids: the row carries its id again, apart from its name", r1?.label === "Clicker" && r1.id === N("cuball") && r0.id === null, r1);
   await pick("list components");
   // R 10-11 00:03: with components listed, things start FOLDED; opening one shows its components
   const compRows = () => evalJson(`[...${H}.querySelectorAll('.sp-tree-row')].filter((x) => (x.dataset.id ?? '').startsWith('comp:' + 'cuball' + ':')).map((x) => x.querySelector('.sp-item-label').textContent)`);

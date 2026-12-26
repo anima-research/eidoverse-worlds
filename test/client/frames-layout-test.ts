@@ -245,6 +245,19 @@ console.log("FRAMES — a viewport too small for the default arrangement opens o
   check("...and CHAT is exempt: the one pane that carries the composer still opens",
     chat.state.hidden === false, JSON.stringify(chat.state));
 
+  // …except on a touch screen, where it would cover the walking stick; the lite client is chat, so there it is always up
+  const mm = globalThis.matchMedia;
+  (globalThis as any).matchMedia = (q: string) => ({ matches: /pointer:\s*coarse/.test(q) });
+  chat.resetLayout();
+  const inWorld = chat.state.hidden;
+  (globalThis as any).__ewLite = true; chat.resetLayout();
+  check("on a touch screen chat starts closed in the 3D world, and open in the lite client", inWorld === true && chat.state.hidden === false, `3D hidden=${inWorld} lite hidden=${chat.state.hidden}`);
+  // 3D's saved choice doesn't close the lite client's only pane, and lite saves nothing over it
+  const kept = JSON.stringify({ ...chat.state, hidden: true });
+  localStorage.setItem("ew-frame-chat", kept); const next = await import("../../client/lib/ui/windows.js" + "?next-visit"), lite = measurable(next.makeFrame("chat", { title: "chat" })), up = lite.state.hidden === false; lite.hide(); lite.show(); lite.el.remove();
+  check("...whatever 3D saved, lite opens with chat up, and saves nothing over it", up && localStorage.getItem("ew-frame-chat") === kept, JSON.stringify([up, localStorage.getItem("ew-frame-chat")]));
+  delete (globalThis as any).__ewLite; (globalThis as any).matchMedia = mm; chat.resetLayout();
+
   // An ORDINARY laptop must NOT be auto-minimized: fitsDefaults needs the tallest open default plus the
   // bar, never the sum of panel heights (world is anchored top-right, chat bottom-left; they share no column).
   (window as any).innerWidth = 1280; (window as any).innerHeight = 720;

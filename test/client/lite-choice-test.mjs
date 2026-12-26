@@ -110,6 +110,7 @@ check('saved lite is honoured', d('', { stored: '1' }).lite === true && d('', { 
 check('saved full is honoured on a healthy device', d('', { stored: '0' }).lite === false);
 check('saved full still loses to no-GPU? no — an explicit choice outranks inference',
   d('', { stored: '0', gpuApi: false }).lite === false);
+check('…but 3D that was tried and failed to start outranks it, and only a ?lite=0 link tries again', d('', { stored: '0', gpuFailed: true }).why === 'gpu-failed' && desk('', { gpuFailed: true }).lite && !desk('lite=0', { gpuFailed: true }).lite);
 check('?lite=1 overrides saved full', d('lite=1', { stored: '0' }).lite === true);
 
 console.log('  -- the page itself, end to end (the call site, not just the function) --');
@@ -117,8 +118,8 @@ console.log('  -- the page itself, end to end (the call site, not just the funct
  *  (a 3D-capable one unless it says otherwise), `st` localStorage, `ss` sessionStorage (optional, simulates same tab).
  *  The caller keeps `st`, so consecutive loads can share it. Returns the decision and the keys left in storage. */
 const died = (agoMs = 30_000, tab = 'dead-tab') => `${tab}:${Date.now() - agoMs}`;
-const runPage = ({ search = '', nav = {}, st = new Map(), ss = new Map() } = {}) => {
-  const h = { ...g, location: { search }, navigator: { gpu: {}, ...nav },
+const runPage = ({ search = '', nav = {}, st = new Map(), ss = new Map(), navigator = { gpu: {}, ...nav }, getContext } = {}) => {
+  const h = { ...g, location: { search }, navigator, document: { ...g.document, createElement: () => ({ getContext }) },
     localStorage: { getItem: (k) => (st.has(k) ? st.get(k) : null), setItem: (k, v) => st.set(k, String(v)), removeItem: (k) => st.delete(k) },
     sessionStorage: { getItem: (k) => (ss.has(k) ? ss.get(k) : null), setItem: (k, v) => ss.set(k, String(v)), removeItem: (k) => ss.delete(k) },
     setInterval: () => 1, clearInterval: () => {},
@@ -137,6 +138,14 @@ const phoneUA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chr
   check('page: a Windows desktop after a died boot loads FULL (retry), and spends its retry', a1.lite === false && a1.why === 'retry' && st.has('ew-boot-retried:default'), JSON.stringify(a1));
   const a2 = run2();   // that retry died too (no handler ran, same tab reloaded): the trip key is still set
   check('page: …and if the retry dies too, the next visit is lite (crash)', a2.lite === true && a2.why === 'crash', JSON.stringify(a2));
+}
+{ // the WebGL API without a drawing context (acceleration off) is no 3D; core.js's word that 3D didn't start lasts one load
+  const nogpu = { userAgent: winUA }, gl = { getExtension: () => null };
+  const dead = runPage({ navigator: nogpu, getContext: () => null }), live = runPage({ navigator: nogpu, getContext: () => gl });
+  check('page: a browser that has the WebGL API but gives no context loads lite (no-gpu); one that gives a context loads full', dead.why === 'no-gpu' && live.why === 'default', JSON.stringify([dead, live]));
+  const ss = new Map([['ew-no-gpu', '1']]), st = new Map([['ew-lite', '0']]);
+  const told = runPage({ ss, st }), next = runPage({ ss, st });
+  check("page: after 3D didn't start, this load is lite over a saved 3D, and the next tries 3D again", told.why === 'gpu-failed' && next.why === 'saved' && !next.lite, JSON.stringify([told, next]));
 }
 { // Item 12: live second tab, stale flag from hours ago, and genuine recent crash
   const liveTab = runPage({ nav: { userAgent: winUA, deviceMemory: 8 }, st: new Map([['ew-boot-attempt:default', died(2_000, 'tab-a')]]) });

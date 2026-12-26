@@ -15,6 +15,7 @@ import { settings, AUTO_TIER } from './settings.js';
 import { classifyDevice, gatherDeviceInputs } from './render/device-class.js';
 import { installOutput } from './render/deband.js';
 import { airFogNode, withFogLayer } from './render/air-fog.js';
+import { noGpuToLite } from './ui/lite-choice.js';
 
 export { THREE, TSL };
 
@@ -133,7 +134,11 @@ if (_forceWebGL && (XR_BOOT || headsetSeenRecently()) && CONFIG.params.get('xrct
   if (gl) renderer.backend.parameters.context = gl;
   globalThis.__xrCtx = { ms: +(performance.now() - t).toFixed(1), xrCompatible: gl?.getContextAttributes()?.xrCompatible ?? null };
 }
-await renderer.init();
+try { await renderer.init(); } catch (e) {
+  console.error('[render] 3D could not start', e);
+  if (noGpuToLite()) await new Promise(() => {});   // the page is leaving: nothing after this runs
+  throw new Error("this browser couldn't start 3D. Put lite=1 in the link to come in with chat only", { cause: e });
+}
 if (AUTO_TIER) settings.foundDevice(classifyDevice(gatherDeviceInputs(renderer)));
 if (globalThis.__xrCtx) { const a = _xrGl?.getContextAttributes(); Object.assign(globalThis.__xrCtx, { used: !!_xrGl && renderer.backend?.gl === _xrGl, antialias: a?.antialias ?? null, threeWanted: renderer.currentSamples > 0 }); }
 globalThis.__xrPassSplit = separateXRPass(renderer);

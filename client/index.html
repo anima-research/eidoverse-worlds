@@ -1856,6 +1856,7 @@ body.touch #touch { display: block; }
 .sp-pick-cell.on { outline: 2px solid currentColor; outline-offset: 1px; position: relative; z-index: 1; }
 .sp-pick-hex { width: 7.5em; font: inherit; font-family: ui-monospace, monospace; }
 .sp-tree-row .sp-item-label { font-weight: 500; }
+.sp-item-id { flex: 0 1 auto; min-width: 0; color: var(--e-dim, var(--dim)); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* ---- build mode: the look (DESIGN-SPEC 2026-09-30, for R: "dark gray, utilitarian — Resonite/Godot/
    Blender/Maya"). The chrome is grey; the WORLD is the only colour. Colour in the chrome means one of:
    selection/focus (accent), an axis (x/y/z), danger, or a driven value.
@@ -2055,7 +2056,7 @@ body.edit-workspace .frame.docked input[type=text], body.edit-workspace .frame.d
 .sp-tree-row .sp-row-on, .frame.edit .sp-tree-row input.sp-row-on { flex: none; width: 14px; height: 14px; margin: 0 6px 0 0; cursor: pointer; align-self: center; }
 .sp-tree-row .sp-row-on.gap { display: inline-block; visibility: hidden; }
 .sp-tree-row .sp-row-on:disabled { cursor: default; opacity: .55; }
-.sp-tree-row.off .sp-item-label, .sp-tree-row.off .sp-item-sub { opacity: .45; }
+.sp-tree-row.off .sp-item-label, .sp-tree-row.off .sp-item-sub, .sp-tree-row.off .sp-item-id { opacity: .45; }
 .sp-tree .sp-eye.on { position: relative; }
 .frame.edit .sp-tree .sp-eye.on { color: var(--e-mine); }
 .sp-tree .sp-eye.on::after { content: ''; position: absolute; right: 1px; bottom: 1px; width: 5px; height: 5px; border-radius: 50%; background: var(--e-mine, #b08ad8); }
@@ -2513,7 +2514,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     globalThis.__ewRetryKey = retryKey;   // boot.js and lite-choice.js clear it with the trip key
     globalThis.__ewTripKey = tripKey;   // boot.js disarms the same key
 
-    const decideLite = ({ params, stored, lastBootDied, retried, deviceMemory, gpuApi, mobile }) => {
+    const decideLite = ({ params, stored, lastBootDied, retried, deviceMemory, gpuApi, gpuFailed, mobile }) => {
       // 0. A RENDERER IS NEVER LITE. A ?renderer page exists to draw (the /screenshot renderers that
       //    deploy/render-watchdog.ts keeps), and a lite one is a renderer that cannot render. The
       //    watchdog kills its renderer for a living and a kill runs no pagehide, so the tripwire
@@ -2524,6 +2525,9 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
       //    way back for someone whose device just died mid-boot. (Only a renderer
       //    outranks it: rule 0.)
       if (params.has('lite')) return { lite: params.get('lite') !== '0', why: 'url' };
+      // 1b. The full client just tried to start 3D here and couldn't (lite-choice.js noGpuToLite): it was tried,
+      //     so it outranks a saved "3D", which would only try it again.
+      if (gpuFailed) return { lite: true, why: 'gpu-failed' };
       // 2. The last full boot armed the tripwire and never came back to clear it.
       //    Whatever killed it — RAM, GPU, an OS that reaped the tab — this device has
       //    DEMONSTRATED it cannot, which beats every guess below. It is also the only
@@ -2612,6 +2616,18 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     };
     globalThis.__ewTripIsCrash = tripIsCrash;   // test seam
 
+    // A browser can carry the WebGL API and still not draw (acceleration off, a blocked driver), so WebGL is asked for
+    // a context. WebGPU can only be asked asynchronously: core.js finds out, and comes back here if there is nothing.
+    const makesContext = () => {
+      try {
+        const gl = document.createElement('canvas').getContext('webgl2');
+        gl?.getExtension('WEBGL_lose_context')?.loseContext();   // given back: a page may hold only a few
+        return !!gl;
+      } catch { return false; }
+    };
+    let gpuFailed = false;   // for one load, so a browser that has 3D again next time gets it
+    try { gpuFailed = sessionStorage.getItem('ew-no-gpu') === '1'; sessionStorage.removeItem('ew-no-gpu'); } catch { /* storage blocked */ }
+
     const params = new URLSearchParams(location.search);
     const now = Date.now();
     let stored = null, lastBootDied = false, retried = false;
@@ -2634,7 +2650,8 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
       lastBootDied,
       retried,
       deviceMemory: navigator.deviceMemory ?? 0,
-      gpuApi: ('gpu' in navigator) || !!globalThis.WebGL2RenderingContext,
+      gpuApi: ('gpu' in navigator) || makesContext(),
+      gpuFailed,
       mobile: isMobile(navigator),
     });
     globalThis.__ewLite = lite;
@@ -2832,7 +2849,7 @@ input[type=checkbox]:focus-visible { outline: 1px solid var(--edge-hi); outline-
 #confirm-center .cc-ok { background: var(--brand-deep); color: var(--ink-on-brand, var(--bg)); border: 1px solid var(--brand); font-weight: 600; }
 #confirm-center .cc-alt { background: var(--chip); color: var(--fg); border: 1px solid var(--edge); }
 #confirm-center .cc-danger { background: #5a2424; color: #ffd9d4; border: 1px solid #b0524a; font-weight: 600; }
-#confirm-center .cc-btns button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+#confirm-center .cc-btns button:focus-visible, #confirm-center .cc-no:focus { outline: 2px solid var(--brand); outline-offset: 2px; }
 #confirm-center .cc-btns.cc-many { flex-wrap: wrap; }
 #confirm-center .cc-input { min-height: 32px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--edge-hi); background: var(--chip); color: var(--fg); font: 14px var(--font); }
 
@@ -2992,7 +3009,8 @@ html.lite .frame.panel { max-width: 100%; }
   // WebGPU) would otherwise leave this splash saying "waking the engine"
   // forever. So any uncaught error or rejection before the engine marks
   // itself up is shown ON the splash, and twenty silent seconds earn a
-  // diagnosis hint. core.js sets __ewEngineUp after renderer.init() (module
+  // diagnosis hint. One of the page's modules not arriving (the network blinked) isn't an error on window: the entry
+  // <script> hears it, and the page loads once more when the server answers. core.js sets __ewEngineUp after renderer.init() (module
   // resolution AND the GPU both proven); lite.js sets it for itself.
   (() => {
     const phase = () => document.querySelector('.sp-phase');
@@ -3002,20 +3020,36 @@ html.lite .frame.panel { max-width: 100%; }
       el.textContent = msg;
       el.style.color = '#ff9d8a';
     };
-    addEventListener('error', (e) => fail(
-      `the engine failed to load — ${e.message || (e.target && e.target.src) || 'see the console'}`));
-    addEventListener('unhandledrejection', (e) => fail(
-      `the engine failed to start — ${(e.reason && e.reason.message) || e.reason || 'see the console'}`));
+    addEventListener('error', (e) => { told = true; fail(
+      `the engine failed to load — ${e.message || 'see the console'}`); });
+    // A reload, not a second import: the browser may hand back the failed module from memory. Not before the server
+    // answers, or a page that is still offline is swapped for the browser's own error page. Once, then the words.
+    let told = false;   // the real reason is up: the timers below only guess
+    const RETRY = 'ew-load-retried';
+    document.addEventListener('load', (e) => { if (e.target.id === 'entry') try { sessionStorage.removeItem(RETRY); } catch { /* storage blocked */ } }, true);
+    addEventListener('error', (e) => {
+      if (e.target.id !== 'entry') return;
+      let again = false;
+      try { again = sessionStorage.getItem(RETRY) !== '1'; if (again) sessionStorage.setItem(RETRY, '1'); else sessionStorage.removeItem(RETRY); } catch { /* storage blocked: no way to count, so no retry */ }
+      told = true;
+      if (!again) return fail("part of this page didn't arrive. Reload to try again");
+      fail('the connection dropped while this page was loading. It will try again as soon as it can');
+      const ask = () => fetch(e.target.src, { cache: 'no-store', signal: AbortSignal.timeout?.(8000) })
+        .then((r) => { if (r.status < 500) location.reload(); else throw r; }).catch(() => setTimeout(ask, 2000));
+      setTimeout(ask, 1000);
+    }, true);
+    addEventListener('unhandledrejection', (e) => { told = true; fail(
+      `the engine failed to start — ${(e.reason && e.reason.message) || e.reason || 'see the console'}`); });
     // An XR boot (?xr=1) asks for an XR-compatible GL context inside renderer.init(), and that call
     // blocks on the OpenXR runtime: SteamVR started after Chrome, or a runtime mid-handshake, hangs the
     // engine before ANY module can report. Name it early.
     const xrBoot = new URLSearchParams(location.search).has('xr');
     if (xrBoot) setTimeout(() => {
-      if (globalThis.__ewEngineUp) return;
+      if (globalThis.__ewEngineUp || told) return;
       fail('VR boot: waiting on the headset runtime for an XR-compatible GPU context (8 s). If SteamVR started after Chrome: chrome://restart, then this link again. To get in without VR, drop xr=1 from the URL.');
     }, 8000);
     setTimeout(() => {
-      if (globalThis.__ewEngineUp) return;
+      if (globalThis.__ewEngineUp || told) return;
       fail(xrBoot
         ? 'still no XR-compatible context after 20 s — chrome://restart with SteamVR already running, or drop xr=1 from the URL. Open the browser console to see what init is waiting on.'
         : 'still waking after 20 s — try reloading, or open the browser console for details. The client needs WebGPU or WebGL 2 (current Chrome or Firefox).');
@@ -3030,6 +3064,7 @@ html.lite .frame.panel { max-width: 100%; }
   (() => {
     const s = document.createElement('script');
     s.type = 'module';
+    s.id = 'entry';   // the watchdog above listens for it
     s.src = globalThis.__ewLite ? './lite.js' : './main.js';
     document.body.appendChild(s);
   })();

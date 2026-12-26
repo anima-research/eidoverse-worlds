@@ -1,5 +1,6 @@
 import { CONFIG, bus, colorFor, assignColors } from '../base.js';
 import { mentionRx, mentionPattern } from './mention-rx.js';
+import { typeShortcode } from './shortcodes.js';
 import { lastWhy } from '../debug-log.js';
 import { initAttention, mountAttentionControls } from './attention.js';
 import { makeFrame } from './windows.js';
@@ -499,15 +500,16 @@ export function logChat(who, text, kind = '', meta = {}) {
   } else logEl.appendChild(line);
   trimLog();
 
-  account(line, { who, text, merged: false,
+  account(line, { who, text, merged: false, tell: meta.tell === true,
     newlyPinged: line.dataset.kind === 'mention', wasAtBottom });
 }
 
-function account(line, { who, text, merged, newlyPinged, wasAtBottom }) {
+/** `tell`: a system line that counts as unread, since nothing else says it. */
+function account(line, { who, text, merged, newlyPinged, wasAtBottom, tell = false }) {
   const seen = frame.visible && wasAtBottom;
   if (seen) scrollToEnd();
   else {
-    if (!merged && line.dataset.kind !== 'system') unread++;
+    if (!merged && (tell || line.dataset.kind !== 'system')) unread++;
     if (newlyPinged) unreadMentions++;
     paintUnread();
   }
@@ -1135,7 +1137,8 @@ export function initChat({ send, typing, people, person }) {
     if (logEl.scrollTop < 60) loadOlder();
   });
 
-  inputEl.addEventListener('input', () => {
+  inputEl.addEventListener('input', (e) => {
+    typeShortcode(inputEl, e);
     sizeInput();
     updateAC();
     const now = performance.now();
