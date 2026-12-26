@@ -76,11 +76,11 @@ const AIM = function (mode) {
  *  When `callMs > 0` (or per-call `timeoutMs > 0`), each call is bounded so a wedged page fails naming the method;
  *  default `callMs = 0` applies no per-call timeout (probes manage their own deadlines). */
 function cdpClient(ws, callMs = 0) {
-  let id = 0; const waiting = new Map(), listeners = new Set();
+  let id = 0, answered = 0, last = performance.now(); const waiting = new Map(), listeners = new Set();
   ws.addEventListener('message', (ev) => {
     const m = JSON.parse(String(ev.data));
     if (m.id !== undefined && waiting.has(m.id)) {
-      const w = waiting.get(m.id); waiting.delete(m.id); if (w.timer) clearTimeout(w.timer);
+      const w = waiting.get(m.id); waiting.delete(m.id); if (w.timer) clearTimeout(w.timer); answered++; last = performance.now();
       m.error ? w.rej(new Error(`${w.method}: ${m.error.message}`)) : w.res(m.result);
       return;
     }
@@ -95,18 +95,27 @@ function cdpClient(ws, callMs = 0) {
         const timer = timeoutMs > 0 && Number.isFinite(timeoutMs)
           ? setTimeout(() => { if (waiting.delete(myId)) rej(new Error(`${method}: timed out`)); }, timeoutMs)
           : null;
-        waiting.set(myId, { res, rej, method, timer });
+        waiting.set(myId, { res, rej, method, timer, params, t: performance.now() });
         try { ws.send(JSON.stringify({ id: myId, method, params, ...(sessionId ? { sessionId } : {}) })); }
         catch (e) { waiting.delete(myId); if (timer) clearTimeout(timer); rej(e); }
       });
     },
     listen(f) { listeners.add(f); return () => listeners.delete(f); },
+    /** where the suite is with the browser: how many calls were answered, and the oldest still open */
+    doing() {
+      const w = waiting.values().next().value, s = (t) => ((performance.now() - t) / 1000).toFixed(0);
+      if (!w) return `${answered} calls answered, none open for ${s(last)} s`;
+      const js = String(w.params?.expression ?? w.params?.url ?? '').replace(/^.*?\(0, eval\)\("/, '').replace(/"\); if \(v instanceof Promise[^]*$/, '').replace(/(?:\\n|\s)+/g, ' ').slice(0, 140);   // evaluateHeld's wrapper off
+      return `${answered} calls answered, waiting ${s(w.t)} s for ${w.method}${js ? ` ${js}` : ''}`;
+    },
   };
 }
 
 /** Launch a fresh Chromium (`exe`, else findChrome) driven over raw CDP. Every `page()` runs in its own BrowserContext
- *  (`disposeOnDetach: true`), explicitly disposed on `pg.close()`, and `close()` tears down the browser and profile. */
-export async function connectBrowser({ args = [], exe = null, headed = false, logFiles = null, callMs = 0 } = {}) {
+ *  (`disposeOnDetach: true`), explicitly disposed on `pg.close()`, and `close()` tears down the browser and profile.
+ *  Every `sayMs` it writes one line saying where the suite is: the gate prints a killed suite's last lines, and a slow
+ *  suite and a stuck one otherwise look the same there (both silent). */
+export async function connectBrowser({ args = [], exe = null, headed = false, logFiles = null, callMs = 0, sayMs = 30_000 } = {}) {
   const bin = exe || findChrome();
   if (!bin) throw new Error("no Chromium to launch: set CHROME, or install playwright's (bun node_modules/playwright/cli.js install chromium)");
   const port = await new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
@@ -115,7 +124,10 @@ export async function connectBrowser({ args = [], exe = null, headed = false, lo
   const child = spawn(bin, [...chromeArgs({ headed, port, profile, extra: args }), 'about:blank'], { stdio, windowsHide: true });
   if (Array.isArray(stdio)) { fs.closeSync(stdio[1]); fs.closeSync(stdio[2]); }
   const unreap = reapAtExit(child, profile);
+  let doing = () => 'waiting for Chromium to answer on its debugging port'; const t0 = performance.now();
+  const saying = setInterval(() => console.error(`[browser] ${((performance.now() - t0) / 1000).toFixed(0)} s since launch: ${doing()}`), sayMs); saying.unref();
   const killFresh = async () => {
+    clearInterval(saying);
     await until('Chrome exits', () => child.exitCode !== null || child.signalCode !== null, { ms: 5000 }).catch(() => {});
     killChild(child);
     try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* locked: goes with the scratch dir */ }
@@ -144,7 +156,7 @@ export async function connectBrowser({ args = [], exe = null, headed = false, lo
     await killFresh();
     throw e;
   }
-  const C = cdpClient(ws, callMs);
+  const C = cdpClient(ws, callMs); doing = C.doing;
   const cspViolations = [];
   const disposeContext = async (browserContextId) => {
     if (!browserContextId) return;
