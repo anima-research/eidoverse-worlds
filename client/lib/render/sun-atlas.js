@@ -17,8 +17,8 @@
 import { Compatibility, DepthTexture, GreaterEqualCompare, LessEqualCompare, LinearFilter, NearestFilter,
   RedFormat, ShadowNode, OrthographicCamera, Matrix4, Vector2, Vector3, Vector4, WebGPUCoordinateSystem } from 'three/webgpu';
 import { FOOTPRINT_TEXELS } from './shadow-filter.js';
-import { softSun } from './soft-shadow.js';
-import { Fn, If, abs, all, float, mix, normalWorld, positionView, reference, renderGroup, shadowPositionWorld, smoothstep, uniform, vec2, vec3, vec4 } from 'three/tsl';
+import { softSun, softSunIn } from './soft-shadow.js';
+import { Fn, If, Loop, abs, all, float, mix, normalWorld, positionView, reference, renderGroup, select, shadowPositionWorld, smoothstep, uniform, vec2, vec3, vec4 } from 'three/tsl';
 
 const SPLITS = [0.1, 0.2, 0.5];          // Light3D directional_shadow_split_1..3
 export const BLEND = 0.1;                         // pssm_blend: smoothstep(split − 0.1 split, split)
@@ -156,19 +156,23 @@ export class CascadedSunShadowNode extends ShadowNode {
       // near to far, each blend band leaving the rest to the cascade behind it (the last one's to no shadow). The tiles are fitted
       // to one view and read by others too (a mirror, the desktop view of a headset): a point that is not in a cascade's own tile
       // goes to the next that has it (reading the neighbour's tile, a mirror showed no shadows 9 to 18 m behind you)
-      for (let i = 0; i < this.cascades; i++) {
-        const [M, D, B] = this.cascadeUniforms(i);
-        If(left.greaterThan(0).and(depth.lessThan(D.y)), () => {
-          const p = M.mul(vec4(world.add(nrm.mul(D.w)), 1));
-          const q = p.xyz.div(p.w).toVar();
-          If(all(abs(vec3(q.xy.mul(vec2(this.cols, this.rows)).sub(vec2(...this.at(i))), q.z).sub(0.5)).lessThanEqual(vec3(0.5))), () => {
-            const coord = vec3(q.x, q.y.oneMinus(), reversed ? q.z.sub(B) : q.z.add(B));
-            const s = this.setupShadowFilter(b, { filterFn: softSun(this, i, this.shadow.filterNode), shadowTexture: shadowMap.texture, depthTexture, shadowCoord: coord, shadow: this._filterShadow, depthLayer: this.depthLayer });
-            const rest = left.mul(smoothstep(D.z, D.y, depth)).toVar();
-            value.subAssign(left.sub(rest).mul(s.oneMinus())); left.assign(rest);
-          });
+      const cascade = ([M, D, B], at, filterFn) => If(left.greaterThan(0).and(depth.lessThan(D.y)), () => {
+        const p = M.mul(vec4(world.add(nrm.mul(D.w)), 1));
+        const q = p.xyz.div(p.w).toVar();
+        If(all(abs(vec3(q.xy.mul(vec2(this.cols, this.rows)).sub(at), q.z).sub(0.5)).lessThanEqual(vec3(0.5))), () => {
+          const coord = vec3(q.x, q.y.oneMinus(), reversed ? q.z.sub(B) : q.z.add(B));
+          const s = this.setupShadowFilter(b, { filterFn, shadowTexture: shadowMap.texture, depthTexture, shadowCoord: coord, shadow: this._filterShadow, depthLayer: this.depthLayer });
+          const rest = left.mul(smoothstep(D.z, D.y, depth)).toVar();
+          value.subAssign(left.sub(rest).mul(s.oneMinus())); left.assign(rest);
         });
-      }
+      });
+      const terms = this.cams.map((_, i) => this.cascadeUniforms(i));
+      // a sun with a size reads terms of its own for each; any other's are written once and gone round, or they are a third of every lit shader's writing
+      if (softSunIn(b)) terms.forEach((t, i) => cascade(t, vec2(...this.at(i)), softSun(this, i, this.shadow.filterNode)));
+      else Loop(this.cascades, ({ i }) => {
+        const of = (k) => terms.slice(1).reduce((v, t, n) => select(i.equal(n + 1), t[k], v), terms[0][k]).toVar();
+        cascade([of(0), of(1), of(2)], vec2(i.mod(this.cols), i.div(this.cols)), this.shadow.filterNode);
+      });
       return mix(1, value, intensity);
     })().toVar();
   }

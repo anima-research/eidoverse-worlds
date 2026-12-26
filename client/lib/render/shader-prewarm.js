@@ -1,10 +1,11 @@
 // twin-warm — a change every lit material's program depends on (another environment node, one more light) made ready before it is
 // made. three builds those programs at the next draw, all in one frame: a furnished room froze for 4.4 s on an RTX 4080. So each
-// is compiled first against a twin of the scene that has the change already, one a frame. three finds programs by what is in
+// is compiled first against a twin of the scene that has the change already, a few a frame. three finds programs by what is in
 // a scene, not by which scene it is, so when the change is made they are there. A caller makes its change whether or not this
 // worked: without it the change is only slower.
 import { THREE, scene, camera, renderer } from '../core.js';
-import { warm, P_AMBIENT } from './warm-queue.js';
+import { warm, within, asIf, P_AMBIENT, P_GATE } from './warm-queue.js';
+import { nextFrame } from './load-work.js';
 
 /** Put `how(next, args)` round `on[name]`; returns what takes it off again. Several may be on at once and come off in any order: if each
  *  put back what it had found, two that overlapped would leave one on every draw for good. */
@@ -75,8 +76,9 @@ export function compileAsDrawn(compile, drawnWith) {
     return compileInto(way, start, (_, sc) => sc === scene && !renderer._currentRenderContext);   // not a draw in between: a mirror's has this context too
   };
 }
-/** Compile what is in the scene as it would draw with `environmentNode` in place of its own, or `light` added and `without` gone
- *  (each one object or several), or its programs holding `features` (light-features.js). `live()`: still wanted? */
+/** Compile what is in the scene as it would draw with `environmentNode` or `fogNode` in place of its own, or `light` added and `without` gone
+ *  (each one object or several), or its programs holding `features` (light-features.js). `stands`: meshes not in the scene, to be made
+ *  with it. `live()`: still wanted? */
 export function warmTwin(change, live) {
   // one change at a time, each made ahead of the scene the last one left: two made side by side are each ready alone, and the
   // two together are programs nobody made (global illumination and an oval spotlight: 5 s in one frame). One that has
@@ -87,6 +89,11 @@ export function warmTwin(change, live) {
   return mine;
 }
 const turns = new Set();
+const unseen = new Set();
+/** Name a mesh nothing shows yet that must be ready the moment it is (what is only seen from under water): `find()` gives it, or null while
+ *  there is none. A change made ahead is made for these too: the list of what is drawn has none of them. */
+export const alsoReady = (find) => { unseen.add(find); };
+const unseenNow = () => [...unseen].map((find) => find()).filter(Boolean);
 /** What of a mesh, beside its material, three names its program by (RenderObject getGeometryCacheKey, getMaterialCacheKey). By attribute
  *  names alone an eyebrow passed for the other one: seven kinds in a furnished room went unmade, a second in one frame. */
 export function meshKey(o) {
@@ -94,25 +101,35 @@ export function meshKey(o) {
   const morphs = Object.entries(g.morphAttributes ?? {}).map(([k, targets]) => [k, targets.map((t) => t.id)]);
   return JSON.stringify([laid, morphs, !!g.index, o.skeleton?.uuid, o.isInstancedMesh || o.isBatchedMesh || o.count > 1 ? o.uuid : 0, !!o.receiveShadow]);
 }
-async function makeAhead({ environmentNode = scene.environmentNode, light = null, without = null, features = null }, live) {
+// one twin for the page: three keeps what it made for each scene it has seen, 245 records more at every pour and drain
+const twin = new THREE.Scene(); twin.userData.worldTwin = true; let filled = 0;
+// at once. The Awning's 98 for its first water (RTX 4080): 35 s one by one, 12 s by eight; by sixteen 11 s, and a frame of 1 s
+const AT_ONCE = 8;
+async function makeAhead({ environmentNode = scene.environmentNode, fogNode = null, light = null, without = null, features = null, stands = [] }, live) {
   const gone = new Set([].concat(without ?? [])), come = [].concat(light ?? []);
-  const twin = new THREE.Scene(); twin.userData.worldTwin = true; twin.userData.lightFeatures = features;   // lit as the world is (cluster-lights.js)
-  for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
-  twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (!gone.has(o)) f(o); }); for (const l of come) f(l); };
+  // in each job and not before: a change that was called off may still be compiling against the twin (taa-pixels TW12)
+  const fill = () => {
+    twin.userData.lightFeatures = features;   // lit as the world is (cluster-lights.js)
+    for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
+    if (fogNode) twin.fogNode = fogNode;
+    twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (!gone.has(o)) f(o); }); for (const l of come) f(l); };
+    return ++filled;
+  };
   // looked over again until nothing new is there: a person or a model that finished loading meanwhile has shaders to make too
   // (listed once, the bodies on a page that was still loading were all built in the frame the light came on: 7 s)
   const seen = new Set();
   for (let pass = 0, kinds; pass < 6 && live(); pass++) {
     const ways = await drawnInto(); kinds = [];
-    scene.traverseVisible((o) => { if (!o.isMesh || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + meshKey(o); if (m.some((x) => x.lights !== false) && !seen.has(k)) { seen.add(k); kinds.push(o); } });
+    const look = (o) => { if (!(o.isMesh || (fogNode && (o.isSprite || o.isLine || o.isPoints))) || !o.material) return; const m = [].concat(o.material), k = m.map((x) => x.uuid).join() + meshKey(o);
+      if ((fogNode || m.some((x) => x.lights !== false)) && !seen.has(k)) { seen.add(k); kinds.push(o); } };   // the fog is in an unlit thing's program too
+    if (!pass) stands.forEach(look); scene.traverseVisible(look); const hidden = unseenNow(); hidden.forEach(look);
     if (!kinds.length) break;
-    for (const o of kinds) for (const into of ways) await warm('light change', async () => {
-      if (!live() || !o.parent) return;
-      const start = () => {
-        const culled = o.frustumCulled, kids = o.children; o.frustumCulled = false; o.children = [];   // this mesh alone: what hangs from it has a turn of its own
-        try { return renderer.compileAsync(o, camera, twin); } finally { o.frustumCulled = culled; o.children = kids; }
-      };
-      await (into ? compileInto(into, start, (_, sc) => sc === twin) : start());
+    // one way of drawing at a time, and the renderer pointed once for all that are made together: a mirror's way can have the frame's own context
+    for (const into of ways) for (let i = 0; i < kinds.length && live(); i += AT_ONCE) await warm('light change', async () => {
+      const now = live() ? kinds.slice(i, i + AT_ONCE).filter((o) => (hidden.includes(o) ? unseenNow().includes(o) : o.parent || stands.includes(o))) : [];
+      const start = () => Promise.allSettled(now.map((o) => asIf(o, ALONE, () => renderer.compileAsync(o, camera, twin))));
+      if (!now.length) return; const mine = fill();
+      await (into ? compileInto(into, start, (_, sc) => sc === twin && mine === filled) : start());   // one that hangs doesn't point the next one's
     }, { p: P_AMBIENT });
   }
   return seen.size;
@@ -126,4 +143,32 @@ export async function warmMeshes(meshes, live) {
     const start = () => renderer.compileAsync(o, camera, scene);
     await (into ? compileInto(into, start, (x) => x === o) : start());
   }, { p: P_AMBIENT });
+}
+
+const ALONE = { visible: true, frustumCulled: false, children: [] };   // seen, and by itself: what hangs from it has a turn of its own
+const MAKE_MS = 10000;   // once it is a thing's turn, it is kept back no longer than this for its own shaders: past it a frame makes them, as it would have
+const unmade = new Map();   // mesh → the layers it is drawn on, and what waits for it
+// out of the picture, not out of reach: a ray (a press, an aim) meets what is kept back as if it were drawn
+for (const k of ['intersectObject', 'intersectObjects']) { const cast = THREE.Raycaster.prototype[k];
+  THREE.Raycaster.prototype[k] = function (...a) { for (const [o, u] of unmade) o.layers.mask = u.layers; try { return cast.apply(this, a); } finally { for (const o of unmade.keys()) o.layers.mask = 0; } }; }
+/** How many new things are still kept back (main.js: the splash waits for them). */
+export const stillUnmade = () => unmade.size;
+/** The layers a thing is drawn on, kept back or not. */
+export const drawnLayers = (o) => unmade.get(o)?.layers ?? o.layers.mask;
+/** Keep a thing that has just joined the scene out of every picture until its shaders are made, then call `then`: one whose shaders are
+ *  there already waits a few frames, and none is written inside a frame. On WebGL a frame does this itself (sync-gate.js). */
+export function drawWhenMade(o, then = () => {}) {
+  if (globalThis.__syncGate || typeof renderer.compileAsync !== 'function') { then(); return; }
+  unmade.set(o, { layers: o.layers.mask, then }); o.layers.mask = 0;
+  if (unmade.size === 1) void warm('new things', makeNew, { p: P_GATE });
+}
+/** Everything there is belongs in a still (capture.js): what is kept back is shown now, and its shaders made as the still is drawn. */
+export function showUnmade() { for (const [o, { layers, then }] of unmade) { unmade.delete(o); o.layers.mask = layers; then(); } }
+async function makeNew(alive) {
+  for (const [o, { layers, then }] of unmade) {
+    const t0 = performance.now(); alive();
+    try { if (o.parent) await within(MAKE_MS, asIf(o, ALONE, () => { o.layers.mask = layers; try { return renderer.compileAsync(o, camera, scene); } finally { o.layers.mask = 0; } })).end; } catch { /* a frame will make it, as before */ }
+    if (unmade.delete(o)) { o.layers.mask = layers; then(); }
+    if (performance.now() - t0 > 8) await nextFrame();
+  }
 }

@@ -351,6 +351,9 @@ function meshGeometry({ shape, size: [x, y, z] }) {
     default: return new THREE.BoxGeometry(x, y, z).translate(0, y / 2, 0);
   }
 }
+let drawWhenMade = (_mesh) => {};
+/** What keeps a new part out of the picture until its shaders are made (main.js: render/shader-prewarm.js drawWhenMade). */
+export function setPartGate(fn) { drawWhenMade = fn; }
 function meshMaterial(shape) {
   const mat = new THREE.MeshStandardNodeMaterial({ color: 0x9a9a9a, roughness: 0.8, metalness: 0, ...(shape === 'plane' ? { side: THREE.DoubleSide } : {}) });
   mat.name = 'surface';
@@ -376,7 +379,7 @@ function syncParts(id) {
     part.castShadow = part.receiveShadow = true;
     part.userData = { meshPart: true, meshShape: m.shape, meshSize: m.size, key };
     prepareMaterial(part.material, part);
-    meshParts.set(id, part); changed = true;
+    meshParts.set(id, part); changed = true; drawWhenMade(part);
   } else if (m && part.userData.key !== key) { setMeshShape(part, m); part.userData.key = key; changed = true; }
   if (part && part.parent !== obj) obj.add(part);
   if (ent.socket && typeof ent.socket === 'object' && !Array.isArray(ent.socket)) obj.userData.socket = true; else delete obj.userData.socket;

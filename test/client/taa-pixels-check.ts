@@ -664,6 +664,50 @@ try {
     return { mid, outs: [...new Set([...cache.values()].filter((b) => !had.has(b)).map((b) => b.fragmentShader.split(' out ').length - 1))], want: p.post.postDebug()._pipe.scenePass.renderTarget.textures.length, passes: p.post.postDebug().passes };`);
   check("TW9 …and so when a model's shaders are being made as the look begins", tw9.passes === "taa" && tw9.mid > 0 && tw9.want === 3 && tw9.outs.join() === "3", JSON.stringify(tw9));
 
+  // TW10: a new thing whose shaders nobody has made is kept out of the picture until they are, and then drawn with them. Drawn at once, a world's walls and copies
+  // were written inside its first frames (the Awning's crowd: 11 of them, 2.5 s, 12-24). On WebGPU: the page's own WebGL gate is set aside for the row
+  const tw10 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, { scene, camera } = await import('/lib/core.js'), P = await import('/lib/render/shader-prewarm.js'), K = await import('/lib/render/capture.js'), gate = globalThis.__syncGate; globalThis.__syncGate = null;
+    const thing = () => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), p.mat()); m.material.colorNode = p.TSL.vec3(Math.random(), 0, 0); m.frustumCulled = false; scene.add(m); return m; }, seen = new Map();
+    const make = r._nodes._createNodeBuilder, get = r._objects.get; let inFrame = 0, called = 0; r._nodes._createNodeBuilder = function (o, m) { if (seen.has(o.object) && r._currentRenderContext) inFrame++; return make.call(this, o, m); };
+    r._objects.get = function (...x) { if (seen.has(x[0]) && r._currentRenderContext) seen.set(x[0], seen.get(x[0]) + 1); return get.apply(this, x); };
+    const draw = async (n) => { for (let i = 0; i < n; i++) { p.post.postPass(r, scene, camera)?.(); await new Promise((q) => requestAnimationFrame(q)); } };
+    try { await draw(3); const c = thing(), d = thing(); seen.set(c, 0); seen.set(d, 0); for (const m of [c, d]) P.drawWhenMade(m, () => { called++; }); const held = P.stillUnmade();
+      for (let i = 0; i < 2000 && P.stillUnmade(); i++) await draw(1); await draw(3); const made = { held, inFrame, drawn: seen.get(c) > 0 && seen.get(d) > 0, called, layers: c.layers.mask };
+      const e = thing(); seen.set(e, 0); P.drawWhenMade(e, () => { called++; }); K.captureFrame(); made.still = e.layers.mask === 1 && called === 3 && P.stillUnmade() === 0; await draw(2); await new Promise((q) => setTimeout(q, 300)); made.once = called === 3; scene.remove(c, d, e); return made; }
+    finally { globalThis.__syncGate = gate; r._nodes._createNodeBuilder = make; r._objects.get = get; }`);
+  check("TW10 a new thing is kept out of the picture until its shaders are made, none of them in a frame; a still (capture.js) shows it at once", tw10.held === 2 && tw10.inFrame === 0 && tw10.drawn && tw10.called === 2 && tw10.layers === 1 && tw10.still && tw10.once, JSON.stringify(tw10));
+
+  // TW11: shaders that never come (a pipeline the GPU process lost) hold nobody up. One did: every wall after it stayed out of the picture for good, and the
+  // splash stood its whole 45 s (12-26). The waits, 10 s for a thing and 20 for a job, go by at fifty times the pace here
+  const tw11 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, { scene } = await import('/lib/core.js'), P = await import('/lib/render/shader-prewarm.js'), Q = await import('/lib/render/warm-queue.js'), gate = globalThis.__syncGate, later = globalThis.setTimeout, compile = r.compileAsync;
+    const thing = () => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), p.mat()); scene.add(m); return m; }, wait = (ms) => new Promise((q) => later(q, ms)), never = new Promise(() => {}), before = Q.warmStats().stuck; let next = false, whole = false;
+    const lost = thing(), after = thing(); globalThis.__syncGate = null; globalThis.setTimeout = (f, ms, ...a) => later(f, ms >= 1e4 ? ms / 50 : ms, ...a); r.compileAsync = (o, ...a) => (o === lost ? never : compile.call(r, o, ...a));
+    try { P.drawWhenMade(lost); P.drawWhenMade(after); await wait(60); const held = P.stillUnmade(); for (let i = 0; i < 200 && P.stillUnmade(); i++) await wait(50);
+      const things = { held, left: P.stillUnmade(), layers: [lost.layers.mask, after.layers.mask] };
+      const long = Q.warm('a long job', async (alive) => { for (let i = 0; i < 7; i++) { await wait(120); alive(); } whole = true; }); await long; const long1 = { whole, stuck: Q.warmStats().stuck - before };
+      void Q.warm('a lost job', () => never); void Q.warm('the next', async () => { next = true; }); for (let i = 0; i < 100 && !next; i++) await wait(50); scene.remove(lost, after); return { ...things, long1, next, stuck: Q.warmStats().stuck - before }; }
+    finally { globalThis.__syncGate = gate; globalThis.setTimeout = later; r.compileAsync = compile; }`);
+  check("TW11 shaders that never come hold up neither the next thing nor the next job, and a long job that is still going isn't taken for one", tw11.held === 2 && tw11.left === 0 && tw11.layers.join() === "1,1" && tw11.long1.whole && tw11.long1.stuck === 0 && tw11.next && tw11.stuck === 1, JSON.stringify(tw11));
+
+  // TW12: a change called off while its shaders are being compiled, and the next one asked for: the next must not lay its fog in the one twin scene the first is
+  // still being compiled against (compileAsync reads it over several tasks)
+  const tw12 = await js(`const p = globalThis.__tp, r = p.renderer, P = await import('/lib/render/shader-prewarm.js'), compile = r.compileAsync, wait = (ms) => new Promise((q) => setTimeout(q, ms)), held = [], fogs = []; let twin = null, open = false, wanted = true;
+    const one = p.TSL.fog(p.TSL.color(0xff0000), p.TSL.float(0.1)), two = p.TSL.fog(p.TSL.color(0x0000ff), p.TSL.float(0.1));
+    r.compileAsync = (o, c, t, ...a) => { if (!t?.userData?.worldTwin) return compile.call(r, o, c, t, ...a); twin = t; fogs.push(t.fogNode === one ? 1 : t.fogNode === two ? 2 : 0); return open ? Promise.resolve() : new Promise((q) => held.push(q)); };
+    try { const first = P.warmTwin({ fogNode: one }, () => wanted); for (let i = 0; i < 200 && !held.length; i++) await wait(20); const began = held.length; wanted = false; const second = P.warmTwin({ fogNode: two }, () => true);
+      await wait(600); const during = twin?.fogNode === one; open = true; for (const q of held.splice(0)) q(); await Promise.all([first, second]); return { began, during, first: fogs.slice(0, began).every((f) => f === 1), then: fogs.length > began && fogs.slice(began).every((f) => f === 2) }; }
+    finally { r.compileAsync = compile; }`);
+  check("TW12 a change asked for while a called-off one is still being compiled leaves the scene that one is read from alone, and is then made with its own fog", tw12.began > 0 && tw12.during && tw12.first && tw12.then, JSON.stringify(tw12));
+
+  // TW13: a new thing whose shaders aren't made yet is out of the picture and not out of reach: a box just put down can be pressed (build-probe SD, on a slow Mac)
+  const tw13 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, P = await import('/lib/render/shader-prewarm.js'), { scene } = await import('/lib/core.js'), compile = r.compileAsync, wait = (ms) => new Promise((q) => setTimeout(q, ms)); let go = null;
+    const box = new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshStandardNodeMaterial()); box.position.set(0, 500, 0); scene.add(box); box.updateMatrixWorld(true);
+    const ray = new T.Raycaster(new T.Vector3(0, 500, 5), new T.Vector3(0, 0, -1)), hits = () => ray.intersectObjects([box], true).length > 0 && ray.intersectObject(box).length > 0;
+    r.compileAsync = (o, ...a) => (o === box ? new Promise((q) => { go = q; }) : compile.call(r, o, ...a));
+    const gate = globalThis.__syncGate; try { globalThis.__syncGate = null; P.drawWhenMade(box); globalThis.__syncGate = gate; for (let i = 0; i < 200 && !go; i++) await wait(20); const kept = { turn: !!go, seen: box.layers.mask !== 0, hit: hits(), after: box.layers.mask !== 0 }; go?.(); for (let i = 0; i < 200 && box.layers.mask === 0; i++) await wait(20); return { kept, then: box.layers.mask !== 0 && hits() }; }
+    finally { r.compileAsync = compile; scene.remove(box); }`);
+  check("TW13 a new thing whose shaders aren't made is kept out of the picture and can still be pressed", tw13.kept.turn && !tw13.kept.seen && tw13.kept.hit && !tw13.kept.after && tw13.then, JSON.stringify(tw13));
+
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }

@@ -13,7 +13,7 @@
 // A spot is one square; a point lamp's cube is six of a third each way. Every face is drawn a little wider than it is read (GUARD
 // texels a side), so the filter never needs a neighbour's.
 import { Mesh, NodeMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Quaternion, RenderTarget, DepthTexture, RedFormat, LinearFilter, NearestFilter, LessEqualCompare, AlwaysDepth, NoBlending, Compatibility, Scene, Matrix4, Vector3 } from 'three/webgpu';
-import { Fn, If, abs, cross, float, int, ivec2, max, mix, normalWorld, positionGeometry, positionWorld, select, texture, textureLoad, vec2, vec4 } from 'three/tsl';
+import { Fn, If, abs, cross, float, int, ivec2, max, mix, normalWorld, positionGeometry, positionWorld, select, texture, textureLoad, vec2, vec3, vec4 } from 'three/tsl';
 import { taps5, slopeTo, REACH_TEXELS, FOOTPRINT_TEXELS } from './shadow-filter.js';
 import { softLamp } from './soft-shadow.js';
 import { castsInto } from './layers.js';
@@ -105,6 +105,22 @@ export function makeLampShadows() {
     put(3, 0, d.q.x); put(3, 1, d.q.y); put(3, 2, d.q.z); put(3, 3, d.q.w);
     put(4, 0, d.pos.x); put(4, 1, d.pos.y); put(4, 2, d.pos.z);
   }
+  /** Where a ray from the lamp lands: its depth, and its texel in the layer (y down). `q`: a spot's turn; `sq`: the corner of the lamp's square and a face's
+   *  texels; `tan`: half a face's width, a metre off. One function of the shader, called at every tap: written out at each, it was most of the lit
+   *  shader of a world with soft lamps (the Wake: 480 ms to write one, 190 without). */
+  const landsAt = Fn(([v, q, spot, sq, tan]) => {
+    const l = v.toVar(), z = float(0).toVar(), xy = vec2(0, 0).toVar(), corner = sq.xy.toVar(), n = sq.z;
+    If(spot.greaterThan(0.5), () => { l.assign(v.add(cross(q.xyz, cross(q.xyz, v).sub(v.mul(q.w))).mul(2))); z.assign(l.z.negate()); xy.assign(l.xy); })
+    .Else(() => {
+      const m = abs(l).toVar(), face = float(0).toVar(), s = float(1).toVar();
+      If(m.x.greaterThanEqual(m.y).and(m.x.greaterThanEqual(m.z)), () => { s.assign(select(l.x.lessThan(0), -1, 1)); z.assign(m.x); xy.assign(vec2(l.z.mul(s), l.y)); })
+      .ElseIf(m.y.greaterThanEqual(m.z), () => { s.assign(select(l.y.lessThan(0), -1, 1)); z.assign(m.y); xy.assign(vec2(l.x.mul(s), l.z)); face.assign(2); })
+      .Else(() => { s.assign(select(l.z.lessThan(0), -1, 1)); z.assign(m.z); xy.assign(vec2(l.x.mul(s).negate(), l.y)); face.assign(4); });
+      face.addAssign(select(s.lessThan(0), 1, 0)); corner.addAssign(vec2(face.mod(3), face.div(3).floor()).mul(n));
+    });
+    z.assign(max(z, NEAR));   // a ray past a spot's square (a soft shadow's disk, a cone over 86°) reads the square's own edge, never the next lamp's
+    return vec3(z, corner.add(vec2(xy.x, xy.y.negate()).div(z.mul(tan)).mul(0.5).add(0.5).mul(n).clamp(GUARD, n.sub(GUARD))));
+  }, { name: 'ewLampTexel', type: 'vec3', inputs: [{ name: 'v', type: 'vec3' }, { name: 'q', type: 'vec4' }, { name: 'spot', type: 'float' }, { name: 'sq', type: 'vec3' }, { name: 'tan', type: 'float' }] });
   /** How much of its light the lamp of column `col` gives the surface being lit: 1 unshadowed. */
   const shade = (tex, col, row) => Fn((_i, builder) => {
     const at = (r) => textureLoad(tex, ivec2(col, row + r)), a = at(0).toVar(), out = float(1).toVar();
@@ -113,28 +129,16 @@ export function makeLampShadows() {
       const here = builder.material.receivedShadowPositionNode ?? builder.context.shadowPositionWorld ?? positionWorld;
       const ray = here.add(normalWorld.mul(a.w)).sub(at(4).xyz).toVar();
       const toMap = (z) => float(1 / NEAR).sub(float(1).div(z)).div(float(1 / NEAR).sub(float(1).div(c.x))), inverse = (d) => float(1 / NEAR).sub(d.mul(float(1 / NEAR).sub(float(1).div(c.x))));
-      /** Where a ray from the lamp lands: its depth, and its texel in the layer (y down), from the corner of its face. */
-      const project = (v) => {
-        const l = v.toVar(), z = float(0).toVar(), xy = vec2(0, 0).toVar(), corner = sq.xy.toVar();
-        If(spot, () => { l.assign(v.add(cross(q.xyz, cross(q.xyz, v).sub(v.mul(q.w))).mul(2))); z.assign(l.z.negate()); xy.assign(l.xy); })
-        .Else(() => {
-          const m = abs(l).toVar(), face = float(0).toVar(), s = float(1).toVar();
-          If(m.x.greaterThanEqual(m.y).and(m.x.greaterThanEqual(m.z)), () => { s.assign(select(l.x.lessThan(0), -1, 1)); z.assign(m.x); xy.assign(vec2(l.z.mul(s), l.y)); })
-          .ElseIf(m.y.greaterThanEqual(m.z), () => { s.assign(select(l.y.lessThan(0), -1, 1)); z.assign(m.y); xy.assign(vec2(l.x.mul(s), l.z)); face.assign(2); })
-          .Else(() => { s.assign(select(l.z.lessThan(0), -1, 1)); z.assign(m.z); xy.assign(vec2(l.x.mul(s).negate(), l.y)); face.assign(4); });
-          face.addAssign(select(s.lessThan(0), 1, 0)); corner.addAssign(vec2(face.mod(3), face.div(3).floor()).mul(n));
-        });
-        z.assign(max(z, NEAR)); return { z, corner, at: vec2(xy.x, xy.y.negate()).div(z.mul(tan)).mul(0.5).add(0.5).mul(n).clamp(GUARD, n.sub(GUARD)).toVar() };   // a ray past a spot's square (a soft shadow's disk, a cone over 86°) reads the square's own edge, never the next lamp's
-      };
+      const project = (v) => { const r = landsAt(v, q, spot.select(1, 0), sq.xyz, tan).toVar(); return { z: r.x, at: r.yz }; };
       const compare = (t, d) => texture(depth, t.div(sq.w)).depth(layer).compare(d);
       const plain = () => {
         const p = project(ray), slope = slopeTo(ray.normalize().negate());
         const d = toMap(p.z.mul(float(1).sub(slope.mul(2 * REACH_TEXELS).mul(tan).div(n)))).add(a.z).min(1).toVar();   // pulled toward the lamp by the filter's reach on the slope: a texel spans 2 z tan / n
-        let sum = float(0); for (const [w, x, y] of taps5(p.at, float)) sum = sum.add(w.mul(compare(p.corner.add(vec2(x, y)), d)));
+        let sum = float(0); for (const [w, x, y] of taps5(p.at, float)) sum = sum.add(w.mul(compare(vec2(x, y), d)));
         return sum.div(144);
       };
-      const soft = softLamp(builder, { ray, size: c.z, texel: tan.mul(2).div(n), project, compare: (p, z) => compare(p.corner.add(p.at), toMap(z).min(1)),
-        inverse: (p) => inverse(textureLoad(depth, ivec2(p.corner.add(p.at))).depth(layer)) }, plain);
+      const soft = softLamp(builder, { ray, size: c.z, texel: tan.mul(2).div(n), project, compare: (p, z) => compare(p.at, toMap(z).min(1)),
+        inverse: (p) => inverse(textureLoad(depth, ivec2(p.at)).depth(layer)) }, plain);
       out.assign(mix(1, soft ?? plain(), a.y));
     });
     return out;

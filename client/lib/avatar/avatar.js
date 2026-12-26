@@ -1597,7 +1597,7 @@ export async function makeAvatar(id, libPath, { urgent = false, posture = null }
     } else {
       // through the warm conductor (warm-queue.js), mesh by mesh with a frame between: the body's MToon set in one
       // gulp is a compile stall. frustumCulled off defeats the compile walk's culling while the body is detached.
-      await warm(`avatar ${id}`, async () => {
+      await warm(`avatar ${id}`, async (alive) => {
         const meshes = [];
         vrm.scene.traverse((o) => { if (o.isMesh) meshes.push(o); });
         for (const mesh of meshes) {
@@ -1605,7 +1605,7 @@ export async function makeAvatar(id, libPath, { urgent = false, posture = null }
           mesh.frustumCulled = false;
           try { await renderer.compileAsync(mesh, camera, scene).catch(() => {}); }
           finally { mesh.frustumCulled = culled; }
-          await nextFrame();
+          await nextFrame(); alive();
         }
       }, { p: urgent ? P_GATE : undefined });
       markVrmWarmed(vrm);
