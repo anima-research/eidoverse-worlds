@@ -208,13 +208,15 @@ export class World {
     for (const [id, s] of this.steppedOut) if (now - s.at > BACK_MS) this.steppedOut.delete(id);
     this.steppedOut.set(c.id, { actorId: c.actorId, ws: c.ws, at: now });
   }
-  /** Is `name` out for a moment, or back from it as the same person without having said yet what they allow? */
-  mayBeBack(name: string): boolean {
+  /** Is `name` out for a moment, or back from it as the same person without having said yet what they allow? `yesFrom`: the join
+   *  (`gen`) of theirs that last allowed this hand; a no after a yes is a no. */
+  mayBeBack(name: string, yesFrom?: number): boolean {
     const s = this.steppedOut.get(name);
     if (!s || Date.now() - s.at > BACK_MS) return false;
     const c = [...this.clients].find((x) => x.id === name && !x.spectator && (x.surface ?? "world") === "world");
     if (!c) return true;
-    if (!c.actorId || !this.log.live || (c.ws !== s.ws && c.actorId !== s.actorId)) return false;   // a guest joins under a new identity each time
+    // an account's lists outlast its leaving, so they already answer; a guest comes back on the same socket under a new identity
+    if (!c.actorId || !this.log.live || c.ws !== s.ws || c.actorId === s.actorId || c.gen === yesFrom) return false;
     const t = tableOf(this.log.live.presence, c.actorId);
     return t.touch == null && !t.block.length;
   }

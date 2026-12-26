@@ -161,15 +161,19 @@ const head0 = w.log.seq;
   const real = Date.now; let at = real(); Date.now = () => at;
   try {
     const yul = person("Yul", "7y", [0, 0, -21]), zed = person("Zed", "7z", [0.6, 0, -21]), allow = () => req(yul, "consent", { touch: true });
-    const out = () => { w.clients.delete(yul); w.noteSteppedOut(yul); w.regateReaches(); }, back = (id, ws = yul.ws) => { Object.assign(yul, { actorId: A(id), ws }); w.clients.add(yul); w.regateReaches(); };
+    const out = () => { w.clients.delete(yul); w.noteSteppedOut(yul); w.regateReaches(); }, back = (id, ws = yul.ws, judged = true) => { Object.assign(yul, { actorId: A(id), ws, gen: (yul.gen ?? 0) + 1 }); w.clients.add(yul); if (judged) w.regateReaches(); };
     const holds = () => { yul.actorId = A("7y"); w.clients.add(yul); allow(); reachTo(zed, {}); pose(zed, { p: zed.lastPose.p, yaw: 0 }); reachTo(zed, { who: "Yul", point: "hand_l" }); return hand(); };
     const hand = () => !!zed.lastPose?.reach, got = {};
     got.away = [holds(), (out(), hand()), (back("7g"), hand()), (allow(), w.regateReaches(), hand())];
     got.no = [holds(), (out(), back("7h"), hand()), (req(yul, "consent", { touch: false }), w.regateReaches(), hand())];
     const ws = yul.ws; got.other = [holds(), (out(), back("7j", { send() {} }), hand())]; yul.ws = ws;
+    const only = (op) => { req(yul, "consent", { [op]: zed.actorId }); w.regateReaches(); return hand(); };   // Zed by name, and no gate of Yul's own
+    const byName = (id) => { yul.actorId = A(id); w.clients.add(yul); pose(zed, { p: zed.lastPose.p, yaw: 0 }); only("allow"); reachTo(zed, { who: "Yul", point: "hand_l" }); return hand(); };
+    got.account = [byName("7k"), (out(), hand()), (back("7k", yul.ws, false), only("unlist"))];   // the no is the first thing judged since they're back
+    got.guest = [byName("7m"), (out(), back("7n"), hand()), only("allow"), only("unlist")];
     got.gone = [holds(), (out(), hand()), (at += 5001, w.regateReaches(), hand())];
-    ok(got.away.every(Boolean) && String(got.no) === "true,true,false" && String(got.other) === "true,false" && String(got.gone) === "true,true,false",
-      "RG28 a hand on somebody changing avatar stays; a no they say, somebody else under their name, or five seconds without them end it", got);
+    ok(got.away.every(Boolean) && String(got.no) === "true,true,false" && String(got.other) === "true,false" && String(got.gone) === "true,true,false" && String(got.account) === "true,true,false" && String(got.guest) === "true,true,true,false",
+      "RG28 a hand on somebody changing avatar stays; a no they say, a yes they take back, somebody else under their name, or five seconds without them end it", got);
   } finally { Date.now = real; } }
 
 // RT (R 2026-12-13, replacing the once-a-minute notice to the target): a refused act on my body pushes ME nothing; I read
