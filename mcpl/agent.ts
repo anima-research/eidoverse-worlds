@@ -2689,7 +2689,6 @@ export class WorldAgent {
     this.bodyReader?.forget(this.name);
     this.endFloat();
     this.bodyH = null;
-    void bodyHalfWidthFor(this.httpBase, path);   // read now: which of its limbs a point is on (cachedReachProfile)
     if (this.water) void this.measureStature(); else { this.statureFor = null; ++this.statureGen; }
     if (this.joined && this.ws?.readyState === 1) {
       this.ws.send(JSON.stringify(this.joinMsg()));

@@ -279,9 +279,9 @@ export class BodyStateReader {
       }
       return rows;
     };
+    const profileOf = (o?: BodyObservation | null, body?: ReachBody) => (body ? { specs: body.contactSpecs, chains: body.bodyTags?.ok ? body.bodyTags.chains : null } : cachedReachProfile(this.httpBase, o?.avatar ?? ""));
     /** The limbs of `o` that reach for one that reaches back (heldLimbs), and how far apart those that don't hold are, once
      *  they're solved. */
-    const profileOf = (o?: BodyObservation | null, body?: ReachBody) => (body ? { specs: body.contactSpecs, chains: body.bodyTags?.ok ? body.bodyTags.chains : null } : cachedReachProfile(this.httpBase, o?.avatar ?? ""));
     const meetingsOf = (o: BodyObservation, loaded?: Map<string, { observation: BodyObservation; body: ReachBody }>, solved?: Map<string, any>): Meeting[] => {
       const of = (id: string) => (id === o.who ? o : id ? loaded?.get(id)?.observation ?? observe(id) : null);
       const bagOf = (id: string) => { const x = of(id); return x?.pose ? reachOf(x.pose, freshness(x).status !== "current") : null; };
