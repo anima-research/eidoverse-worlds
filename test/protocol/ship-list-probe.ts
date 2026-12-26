@@ -744,9 +744,11 @@ try {
     return { ok: !!reply?.ok, refused: reply?.refused ?? null, left, leftFrame, leftBeforeReply, replyAt, replyFrame, maxGap: Math.round(maxGap), jump: +jump.toFixed(3), snap: +snap.toFixed(3), snapFrame, snapGap, pending: t.physicsApi.pending(), swaps: t.physicsApi.swaps(), tail: S.slice(0, 18) };`); };
   const prDiag = (a: any) => a ? { left: a.left, leftFrame: a.leftFrame, leftBeforeReply: a.leftBeforeReply, replyAt: a.replyAt, replyFrame: a.replyFrame, maxGap: a.maxGap, tail: a.tail } : a;
   const control = await arm(false, 'prbox0');
-  check("PR0 (control) with prediction off and a 300 ms request lag, the thrown crate waits in the hand until the reply arrives", control?.ok && control.left !== null && control.left >= 250 && control.leftBeforeReply === false, prDiag(control));
+  // the change is drawn a moment before its reply resolves, so a crate that waited may leave on the reply's own frame
+  const waited = !!control && control.left !== null && (!control.leftBeforeReply || control.leftFrame === control.replyFrame);
+  check("PR0 (control) with prediction off and a 300 ms request lag, the thrown crate waits in the hand until the reply arrives", control?.ok && waited && control.left >= 250, prDiag(control));
   const real = await arm(true, 'prbox1');
-  check("PR1 with prediction the crate leaves the hand within 10 drawn frames and before the lagged reply arrives (control waits for the reply)", real?.ok && real.leftFrame !== null && real.leftFrame <= 10 && real.leftBeforeReply === true && control?.leftBeforeReply === false, { real: prDiag(real), control: prDiag(control) });
+  check("PR1 with prediction the crate leaves the hand within 10 drawn frames and before the lagged reply arrives (control waits for the reply)", real?.ok && real.leftFrame !== null && real.leftFrame <= 10 && real.leftBeforeReply === true && waited, { real: prDiag(real), control: prDiag(control) });
   check("PR2 …and when the real entry lands no single frame snaps it more than 35 cm past 2 m/s × (gap + prevGap) (the guess and the truth agree, or the difference decays)", real?.ok && real.snap < 0.35, real);
   check("PR3 …and nothing is left pending once the entry is in", real?.ok && Object.keys(real.pending ?? {}).length === 0, real?.pending);
   // PR4: the page's clock STEPS (a wall clock that jumps against the page's monotonic one: an estimate left on the old
