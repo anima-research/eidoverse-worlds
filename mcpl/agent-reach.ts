@@ -2,7 +2,7 @@ import type { WorldAgent } from "./agent.ts";
 import { type ActResult, type Pose, done, refused, posePosition } from "./agent-result.ts";
 import { ReachBody } from "./physics.ts";
 import { names } from "../shared/places.js";
-import { REACH_LIMBS, canonicalLimb, defaultReachLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, sameReach } from "../shared/reach-wire.js";
+import { REACH_LIMBS, canonicalLimb, defaultReachLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, sameReach, answersTry } from "../shared/reach-wire.js";
 import { advertisedReachNames } from "../shared/body-tags.js";
 import { bodyTagsFor } from "./rig-bones.ts";
 import { shown } from "../shared/shown.js";
@@ -65,7 +65,7 @@ export class AgentReach {
     const limb = String(m.limb), entry = this.a.reaches.get(limb);
     // a relay from before numbered tries repeats no `n`, and refuses for consent only
     if (m.n === undefined && m.type === "reach-refused") m = { ...m, code: "consent" };
-    if (!entry || (m.n !== undefined && entry.n !== m.n)) return null;
+    if (!entry || !answersTry(m, entry, (who: string) => this.a.actorIds.get(who))) return null;
     const t = this.tryOf(entry), asked = t.asked, owed = t.owed, had = t.shown, what = `your ${AgentReach.LIMB_WORD[limb] ?? limb} toward ${describeTarget(entry.t, this.a.name)}`;
     t.owed = false; t.shown = m.type === "reach-shown";
     if (!t.shown) {

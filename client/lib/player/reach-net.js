@@ -5,6 +5,7 @@ import {
   REACH_LIMBS, defaultReachLimb,
   isReachLimbName, TOUCH_GAP, normalizeReachBag, normalizeReachTarget, sameReach,
   reachTargetsWho, diffReach, classifyIncomingReach,
+  answersTry,
 } from '../../../shared/reach-wire.js';
 
 const LIMB_WORD = { leftHand: 'left hand', rightHand: 'right hand', leftFoot: 'left foot', rightFoot: 'right foot' };
@@ -14,6 +15,7 @@ let hooks = {
   me: () => null,
   myId: () => null,
   avatarOf: () => null,
+  actorOf: () => null,
 };
 export function initReachNet(h) { hooks = { ...hooks, ...h }; }
 
@@ -96,7 +98,7 @@ bus.on('snapshot-adopted', () => { for (const mine of myTries.values()) mine.sho
  *  reach here too. Returns whether the hand had been shown until now, or null when it's about a try I've replaced or let go. */
 export function reachAnswered(m) {
   const mine = myTries.get(m.limb), had = mine?.shown;
-  if (!mine || (m.n !== undefined && mine.n !== m.n)) return null;   // a relay from before numbered tries repeats no `n`
+  if (!mine || !answersTry(m, { n: mine.n, t: myBag?.[m.limb]?.t ?? {} }, hooks.actorOf)) return null;
   if (m.type === 'reach-shown') { const { report } = mine; mine.shown = true; mine.report = null; report?.(); }
   else clearMyReach(m.limb);
   return { had };
@@ -165,7 +167,8 @@ export function reachToward(limb, who, point, logChatFn = null, opts = null) {
 
 /** Release path for the right-click person menu. */
 export function releaseReachAt(who, logChatFn = null) {
-  const dropped = clearMyReachesAt(who);
+  const dropped = myReachesAt(who).map((r) => r.limb);
+  for (const limb of dropped) clearMyReach(limb);
   if (!dropped.length) return [];
   if (dropped.length === 1) logChatFn?.('*', `you lower your ${limbLabel(dropped[0])}`);
   else logChatFn?.('*', `you let go of ${who}`);
@@ -206,20 +209,6 @@ export function clearMyReach(limb = null) {
     const { [limb]: _, ...rest } = myBag;
     myBag = Object.keys(rest).length ? rest : null;
   }
-}
-
-/** Drop my own outgoing reach(es) aimed at `targetId` (optionally only `limb`), leaving other reaches intact.
- *  Returns the list of dropped limb keys. */
-export function clearMyReachesAt(targetId, limb = null) {
-  if (!myBag) return [];
-  const dropped = [];
-  for (const [l, entry] of Object.entries(myBag)) {
-    if (limb && l !== limb) continue;
-    const hit = targetId ? reachTargetsWho(entry, targetId) : true;
-    const bare = !entry?.t?.who && !entry?.t?.space;
-    if (hit || (limb && bare)) { clearMyReach(l); dropped.push(l); }
-  }
-  return dropped;
 }
 
 /** Active incoming reaches currently aimed at `myId` across `remotes`, distinguishing contact vs out-of-range vs tracking. */

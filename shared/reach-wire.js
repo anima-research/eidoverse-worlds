@@ -138,6 +138,13 @@ export function reachTargetsWho(entry, id) {
 }
 
 /** Same reach, ignoring the `reached` flag (the identity edge detection cares about). Both sides normalized. */
+/** Is the relay's answer `m` about this try of mine? By its number; from a relay that repeats none, by the person it names, when
+ *  that is known. `actorOf(who)`: the identity behind a name. */
+export function answersTry(m, { n, t }, actorOf) {
+  if (m.n !== undefined) return m.n === n;
+  const to = m.to ?? m.by, mine = t.who && actorOf(t.who);
+  return !to || !mine || to === mine || to === t.who;
+}
 export function sameReach(a, b) {
   if (!a || !b) return false;
   if ((a.palm === false) !== (b.palm === false)) return false;

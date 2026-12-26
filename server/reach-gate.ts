@@ -131,8 +131,8 @@ function noTo(c: Client, h: Hit, limb: string, quiet: boolean): No | null {
 /** Takes out of `pose.reach` (in place) every limb that may not be shown, and tells the reacher what became of each limb
  *  whenever that changes: `reach-shown`, `reach-refused` (`code` says which kind of no) or `reach-revoked` (they let go of it).
  *  A new try (another `n`, or for a reach without one another aim) is always answered, so nobody has to read an answer out of
- *  silence; about a bare point the answer may wait (POINT_ANSWERS). A reach without `n` comes from a client that takes every
- *  `reach-refused` for a consent no, so it hears no other kind. Then tells the authority which bodies a relayed limb
+ *  silence; about a bare point the answer may wait (POINT_ANSWERS). A reach without `n` comes from a client that knows no yes and
+ *  takes every `reach-refused` for a consent no, so it hears nothing else. Then tells the authority which bodies a relayed limb
  *  rests on: a touch on record ends on the first packet without its hand (an absent reach is "nobody is reaching", reach-
  *  wire.js).
  *
@@ -169,9 +169,10 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
     now.verdict = no ? `${no.code} ${no.to ?? ""}` : "shown";
     told.set(limb, now);
     if (quiet ? last && last.verdict !== now.verdict : last?.aim !== now.aim || last.verdict !== now.verdict) {
-      if (t && t.who === undefined && !pointAnswer(c)) {   // said by a later packet, as it stands then
+      const heard = now.n !== undefined || no?.code === "consent" || no?.code === "let-go";
+      if (heard && t && t.who === undefined && !pointAnswer(c)) {   // said by a later packet, as it stands then
         told.set(limb, last?.aim === now.aim ? last : { ...now, verdict: "" });
-      } else if (!no || no.code === "consent" || no.code === "let-go" || now.n !== undefined) {
+      } else if (heard) {
         const about = { limb, ...(now.n !== undefined ? { n: now.n } : {}) };
         news.push(!no ? { type: "reach-shown", ...about }
           : no.code === "let-go" ? { type: "reach-revoked", by: no.to, ...about, ...(no.point ? { point: no.point } : {}) }
@@ -179,7 +180,7 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
       }
     }
     if (no) { delete bag[limb]; continue; }
-    if (bag[limb].n !== undefined) delete bag[limb].n;   // between the reacher and the relay
+    delete bag[limb].n;   // between the reacher and the relay
     const hits = at as Hit[];
     if (t!.who !== undefined && hits[0]?.point) bag[limb].t = { ...t, point: hits[0].point };
     for (const h of hits) if (h.cls !== "near" && h.tc.actorId) aimed.add(h.tc.actorId);

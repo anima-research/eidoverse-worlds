@@ -136,7 +136,9 @@ const head0 = w.log.seq;
 { // a client from before numbered tries reads every reach-refused as a consent no
   const k = sly.got.length; reachTo(sly, { who: "Nobody", point: "hand_l" }); const old = refusals(sly, k).length;
   reachTo(sly, {}, { reach: { rightHand: { t: { who: "Nobody", point: "hand_l" }, n: 901 } } });
-  ok(old === 0 && refusals(sly, k)[0]?.code === "not-here", "RG1e a reach without a number hears no refusal but a consent one", refusals(sly, k)); }
+  ok(old === 0 && refusals(sly, k)[0]?.code === "not-here", "RG1e a reach without a number hears no refusal but a consent one", refusals(sly, k));
+  sly.reachPoints = []; const k2 = sly.got.length, at = vic.lastPose.p; for (let i = 0; i < 6; i++) reachTo(sly, { p: [30 + i, 1, 30] }); reachTo(sly, { p: [at[0], 1.2, at[2]] });
+  ok(refusals(sly, k2).length === 1, "RG1e …and six yeses it can't read don't hold back the no", sly.got.slice(k2)); }
 
 // RT (R 2026-12-13, replacing the once-a-minute notice to the target): a refused act on my body pushes ME nothing; I read
 // the tries when I choose (bare consent), one row per asker and kind, and those of people I block apart
