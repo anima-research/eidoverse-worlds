@@ -9,7 +9,7 @@ import { noWorldUrl } from "../harness/no-world.ts";
 import { mkCheck } from "../harness/harness.ts";
 import { withFakeClock } from "../harness/fake-clock.ts";
 import { tryUntil } from "../gate/wait.ts";
-import { handleTool, screenshotTool, screenshotCallBudgetMs, screenshotClock, TOOLS } from "../../mcpl/tools.ts";
+import { handleTool, screenshotTool, screenshotCallBudgetMs, screenshotClock } from "../../mcpl/tools.ts";
 import { shown } from "../../shared/shown.js";
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { BodyStateReader } from "../../mcpl/body-state.ts";
@@ -328,8 +328,6 @@ try {
   const forwarded = await call("act", { verb: "fly_away", args: {} });
   check("act passes a verb it doesn't know on to the world, whose authority answers it",
     forwarded.isError !== true && JSON.stringify(agent.requests.at(-1)) === JSON.stringify(["fly_away", {}]), said(forwarded));
-  const desc = TOOLS.find((t: any) => t.name === "act")!.description;
-  check("...and act's description says the world's authority, not the door, answers", desc.includes("answered by the world's authority itself"));
 
   console.log("\nLIMITS AND POINTS (catch_up's and move's rules, on every tool)");
   // a non-number limit is the default, as catch_up's (never NaN, which the wire would carry as null)

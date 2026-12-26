@@ -11,12 +11,12 @@
 //   Group frees nothing, so re-growing a meadow used to leak all of it.
 //   retireField must drain every hook and call the field's own dispose().
 //
-// The modules under test are deliberately DOM-free and THREE-free so this runs as a
+// The modules under test are deliberately DOM-free and THREE-free (the mask's are stubbed) so this runs as a
 // plain bun script:  bun test/client/flora-test.ts
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { mapGrassArgs, presetStrokes, hexToMultiplier, isLegacyArgs } from "../../shared/flora-args.js";
+import { mapGrassArgs, presetStrokes, floraArea, hexToMultiplier, isLegacyArgs } from "../../shared/flora-args.js";
 import { composeField, retireField } from "../../client/lib/vegetation/flora-field.js";
 import { bladeLodIndex, bladeCoarseIndex, BLADE_VERTS, BLADE_INDICES,
   BLADE_COARSE_INDICES } from "../../client/lib/vegetation/flora-lod.js";
@@ -280,6 +280,69 @@ console.log("\nfield lifecycle (grow → replace → mow)");
   retireField(legacyField, autos, scene);
   check("a field without dispose() falls back to mesh teardown", geoFreed === 1 && matFreed === 1);
   check("its bare update is unhooked too", autos.length === 0);
+}
+
+/** The six numbers of a 2D canvas transform. */
+class Turned {
+  v = [1, 0, 0, 1, 0, 0];
+  mul(a: number, b: number, c: number, d: number, e: number, f: number) {
+    const [A, B, C, D, E, F] = this.v;
+    this.v = [A * a + C * b, B * a + D * b, A * c + C * d, B * c + D * d, A * e + C * f + E, B * e + D * f + F];
+  }
+  at(x: number, y: number) { const [A, B, C, D, E, F] = this.v; return [A * x + C * y + E, B * x + D * y + F]; }
+}
+
+console.log("\nthe clearing mask (no plants inside a building)");
+{
+  const { mock } = await import("bun:test");
+  const { bus } = await import("../../client/lib/base.js");
+  const client = `${import.meta.dir}/../../client/lib/`, colliders = new Map<string, any>();
+  class Vector2 { x = 0; y = 0; set(x: number, y: number) { this.x = x; this.y = y; return this; } }
+  // a canvas that keeps its transform: `house` is the last rectangle's middle in mask pixels, `spans` the box round it
+  let paints = 0, house: number[] = [], spans: number[] = [], m = new Turned();
+  const ctx = new Proxy({} as any, { set: () => true, get: (_t, k) => ({
+    save: () => {}, restore: () => { m = new Turned(); }, scale: (x: number, y: number) => m.mul(x, 0, 0, y, 0, 0),
+    translate: (x: number, y: number) => m.mul(1, 0, 0, 1, x, y), rotate: (r: number) => m.mul(Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0),
+    fillRect: (x: number, y: number, w: number, h: number) => {
+      const at = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([u, v]) => m.at(u, v)), side = (i: number) => at.map((p) => p[i]);
+      house = m.at(x + w / 2, y + h / 2); spans = [0, 1].map((i) => Math.max(...side(i)) - Math.min(...side(i)));
+    } } as any)[k] ?? (() => {}) });
+  const saved = (globalThis as any).document;
+  (globalThis as any).document = { createElement: () => ({ getContext: () => ctx }) };
+  mock.module(`${client}core.js`, () => ({ THREE: { Vector2, Vector3: Vector2, Frustum: Vector2, Matrix4: Vector2, Sphere: Vector2, CanvasTexture: class { set needsUpdate(_: boolean) { paints++; } dispose() {} } }, TSL: { uniform: (value: any) => ({ value }) }, camera: {}, renderer: {} }));
+  mock.module(`${client}assets.js`, () => ({ primeFiles: () => {} }));
+  mock.module(`${client}colliders.js`, () => ({ colliders }));
+  mock.module(`${client}player/controller.js`, () => ({ myState: {} }));
+  mock.module(`${client}player/remotes.js`, () => ({ remotes: new Map() }));
+  const { makeClearingMask } = await import("../../client/lib/vegetation/flora.js");
+  const { autoHooks } = await import("../../client/lib/render/auto-hooks.js");
+
+  // a house in the middle of each field is in the middle of its mask, and one 10 m east is 10 m east of it
+  const FIELDS: [string, any, number[], number][] = [
+    ["a field with no numbers (one 24 m stroke)", {}, [0, 0], 24],
+    ["a preset with none (80 m wide)", { preset: "p" }, [0, 0], 80],
+    ["a field off the origin", { width: 60, depth: 40, center: [100, -50] }, [100, -50], 60],
+    ["strokes with their own places", { width: 5, strokes: [{ width: 20, depth: 20, center: [30, 0] }, { size: 20, center: [70, 0] }] }, [50, 0], 60]];
+  const wrong = FIELDS.filter(([, args, [x, z], wide]) => [0, 10].some((east) => {
+    colliders.set("house", { interior: true, box: { min: { x: -2, z: -2 }, max: { x: 2, z: 2 } }, obj: { position: { x: x + east, z }, rotation: { y: 0 } } });
+    makeClearingMask(floraArea(presetStrokes(mapGrassArgs(args), { p: { strokes: [{ species: "grass" }] } }))).dispose();
+    return !near(house[0], 128 + (east / wide) * 256) || !near(house[1], 128);
+  }));
+  check("the mask lies over the field that grows, whatever its size and place", !wrong.length, wrong.map(([name]) => name).join("; "));
+
+  // 10 × 4 m, with the 0.15 m margin, turned a quarter on a 60 × 20 m field: 4.3 m of the 60 across, 10.3 of the 20 deep
+  colliders.set("house", { interior: true, box: { min: { x: -5, z: -2 }, max: { x: 5, z: 2 } }, obj: { position: { x: 0, z: 0 }, rotation: { y: Math.PI / 2 } } });
+  makeClearingMask({ center: [0, 0], width: 60, depth: 20 }).dispose();
+  check("a turned house clears its own ground on a field that isn't square", near(spans[0], 4.3 / 60 * 256) && near(spans[1], 10.3 / 20 * 256), `${spans.map((s) => s.toFixed(1))} px`);
+  check("a stroke whose place isn't one stands at the middle", [null, 5, [3], ["a", 1]].every((center) => { try { const a = floraArea([{ center }] as any); return a.width === 24 && a.center.join() === "0,0"; } catch { return false; } }));
+
+  const hooks = autoHooks(), n = hooks.length, mask = makeClearingMask({ center: [0, 0], width: 10, depth: 10 }), frame = () => { for (const h of hooks) h(0); };
+  const count = (f: () => void) => { const was = paints; f(); return paints - was; };
+  const got = [count(() => { for (let i = 0; i < 50; i++) bus.emit("entity", { id: `t${i}`, kind: "place" }); frame(); frame(); }),
+    count(() => { bus.emit("entity", { id: "t", kind: "spawn" }); frame(); }), count(() => { bus.emit("entity", { id: "t", kind: "remove" }); frame(); })];
+  mask.dispose();
+  check("fifty things placed in a frame paint it once, a spawn not at all, a removal once; disposing takes its hook", got.join() === "1,0,1" && hooks.length === n, `${got} hooks ${n} → ${hooks.length}`);
+  (globalThis as any).document = saved;
 }
 
 S.done();

@@ -39,9 +39,10 @@ const src = (p) => fs.readFileSync(path.join(ENGINE, p), "utf8");
   const agent = src("mcpl/agent.ts"), auth = ["shared/protocol/authority.js", ...fs.readdirSync(path.join(ENGINE, "shared/protocol/authority")).filter((f) => f.endsWith(".js")).sort().map((f) => "shared/protocol/authority/" + f)].map(src).join("\n"), ctrl = src("client/lib/player/controller.js"),
     coll = src("client/lib/colliders.js"), scale = src("shared/body-scale.js"), thing = src("client/lib/hand-actions.js");
   const own = {
-    agent: fs.readdirSync(path.join(ENGINE, "mcpl")).filter((f) => /^agent(-[a-z]+)?\.ts$/.test(f)).map((f) => src("mcpl/" + f)).join("\n").match(/^const (WALK|RUN|ARRIVE)\b\s*=.*$/m)?.[0] ?? null,   // the agent and its pieces
+    agent: fs.readdirSync(path.join(ENGINE, "mcpl")).filter((f) => /^agent(-[a-z]+)?\.ts$/.test(f)).map((f) => src("mcpl/" + f)).join("\n").match(/^const (WALK|RUN|ARRIVE|GRAVITY)\b\s*=.*$/m)?.[0] ?? null,   // the agent and its pieces
     authority: auth.match(/^const TRACK\s*=.*$/m)?.[0] ?? null,
     colliders: [coll.match(/^const STEP\s*=.*$/m)?.[0], coll.match(/^const TALL\s*=.*$/m)?.[0]].filter(Boolean),
+    fall: src("client/lib/player/ground-step.js").match(/GRAVITY\s*=.*$/m)?.[0] ?? null,
     bodyscale: scale.match(/COLLIDER_R\s*=\s*[\d.]+/)?.[0] ?? null,
     // the controller's pace and stride are the mover's calls, in its code (a comment naming them is not a call; stripping
     // comments can only hide a call, so it can't make this pass)
@@ -50,16 +51,16 @@ const src = (p) => fs.readFileSync(path.join(ENGINE, p), "utf8");
   };
   const stepOf = { agent: own.agent ? "none (terrain only: no floors)" : "mover", authority: auth.match(/step:\s*([\d.]+)/)?.[1] ?? "mover", client: coll.match(/^const STEP\s*=\s*([\d.]+)/m)?.[1] ?? "mover" };
   const same = Object.values(own).every((v) => v === null || (Array.isArray(v) && v.length === 0));
-  ok(same, "D1 no walker carries its own locomotion numbers or stride (agent WALK/RUN/ARRIVE, authority TRACK, colliders STEP/TALL, bodyscale COLLIDER_R), and the controller paces and strides through the mover (walkSpeed, stickSpeed, stepWalk)", { own, "is a 0.7 m ledge a floor? step =": stepOf });
+  ok(same, "D1 no walker carries its own locomotion numbers or stride (agent WALK/RUN/ARRIVE/GRAVITY, groundStep GRAVITY, authority TRACK, colliders STEP/TALL, bodyscale COLLIDER_R), and the controller paces and strides through the mover (walkSpeed, stickSpeed, stepWalk)", { own, "is a 0.7 m ledge a floor? step =": stepOf });
   for (const [f, s] of [["mcpl/agent.ts", agent], ["shared/protocol/authority.js", auth], ["client/lib/player/controller.js", ctrl], ["client/lib/colliders.js", coll], ["shared/body-scale.js", scale], ["client/lib/hand-actions.js", thing]])
     ok(/from ["'](\.\.?\/)+(shared\/)?mover\.js["']|from ["']\.\.\/mover\.js["']/.test(s), `D2 ${f} reads shared/mover.js`);
 }
 
 const M = await import(ENGINE + "shared/mover.js").catch((e) => { ok(false, "shared/mover.js imports", String(e)); return null; });
 if (M) {
-  const { MOVER, TRACK, stepWalk, walkToward, bodyBox, capsule, canMantle, toleranceOf, tokensAfter, sweep, walkSpeed, easeSpeed, stickSpeed, MODES } = M;
+  const { MOVER, TRACK, stepWalk, walkToward, bodyBox, capsule, canMantle, toleranceOf, tokensAfter, sweep, walkSpeed, easeSpeed, stickSpeed } = M;
   // ---- M: the mover alone ----
-  ok(MODES.includes("walk") && MOVER.modes.includes("fly") && MOVER.modes.includes("swim") && MOVER.modes.includes("drive"), "M0 modes: walk steps here; fly/swim/drive are names that join without renaming");
+  ok(MOVER.modes.includes("fly") && MOVER.modes.includes("swim") && MOVER.modes.includes("drive"), "M0 modes: fly/swim/drive are names that join without renaming");
   ok(TRACK.step === MOVER.body.step && TRACK.radius === MOVER.body.radius && TRACK.height === MOVER.body.height && TRACK.speed === MOVER.track.speed && TRACK.cap === MOVER.track.cap && TRACK.spawnR === MOVER.track.spawnR, "M0 TRACK is MOVER under the authority's names");
   { const r = stepWalk({ pos: [0, 0, 0], dir: [1, 0], dt: 0.1 });
     ok(near(r.pos[0], 0.155) && r.pos[1] === 0 && r.pos[2] === 0 && near(r.moved, 0.155) && r.blocked === null, "M1 a walk's stride is 1.55 m/s × dt", r);

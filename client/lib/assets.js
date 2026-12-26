@@ -410,7 +410,7 @@ export const libLabels = new Map();
 export const modelName = (model) => modelWord(model, (m) => libLabels.get(m) ?? null);
 
 const glbCache = new Map();
-export async function loadGLB(libPath, { tier = 'full', wear = null } = {}) {
+export async function loadGLB(libPath, { tier = 'full', beforeCompile = null } = {}) {
   await negotiationReady;
   const req = resolveLoadRequest(libPath, tier);
   tier = req.tier;
@@ -454,7 +454,7 @@ export async function loadGLB(libPath, { tier = 'full', wear = null } = {}) {
   const obj = skeletonClone(proto);
   keepWhenDropped(obj, glbKey);
   registerFoliage(obj);
-  wear?.(obj);   // what it will be drawn in, before its shaders are made
+  beforeCompile?.(obj);
   // all three compile paths go through the warm conductor (warm-queue.js): a bare compileAsync starves rAF
   if (compiledLibs.has(glbKey)) {
     await warm(`compile ${short}`, () => renderer.compileAsync(obj, camera, scene).catch(() => {}));
@@ -580,8 +580,9 @@ export const protoStats = () => ({
 });
 
 const vrmaCache = new Map();
+const fileOf = (slot) => (Object.hasOwn(CLIP_FILES, slot) ? CLIP_FILES[slot] : slot);
 const vrmaSha = new Map();
-export function vrmaShaLoaded(slot) { return vrmaSha.get(slot) ?? null; }
+export function vrmaShaLoaded(file) { return vrmaSha.get(file) ?? null; }
 // ?v=<mtime> from /animations: the only invalidation reaching caches we don't control
 // lazy: a top-level fetch would gate the module graph
 let clipRoster = null;
@@ -596,24 +597,28 @@ function clipPath(file) {
   return clipRoster.then((m) => m.get(file) ?? `eidoverse/assets/animations/${file}.vrma`);
 }
 
+// by file, not by slot: fly and soar are one file
 export function vrmaBytes(slot) {
-  if (!vrmaCache.has(slot)) {
-    const p = clipPath(CLIP_FILES[slot] ?? slot).then((rel) => fetchBytes(`/library/${rel}`));
-    vrmaCache.set(slot, p);
+  const file = fileOf(slot);
+  if (!vrmaCache.has(file)) {
+    const p = clipPath(file).then((rel) => fetchBytes(`/library/${rel}`));
+    vrmaCache.set(file, p);
+    p.catch(() => vrmaCache.delete(file));   // the next ask tries again
     p.then(async (buf) => {
       const d = await crypto.subtle.digest('SHA-256', buf);
-      vrmaSha.set(slot, [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join(''));
+      vrmaSha.set(file, [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join(''));
     }).catch(() => { });
   }
-  return vrmaCache.get(slot);
+  return vrmaCache.get(file);
 }
 
 const vrmaAnimCache = new Map();
 function vrmaAnimation(slot, priority = 1) {
-  if (!vrmaAnimCache.has(slot)) {
+  const file = fileOf(slot);
+  if (!vrmaAnimCache.has(file)) {
     const p = (async () => {
-      const buf = await vrmaBytes(slot);
-      const work = beginWork(`vrma ${slot}`);
+      const buf = await vrmaBytes(file);
+      const work = beginWork(`vrma ${file}`);
       try {
         work.phase('queued');
         return await enqueue(async () => {
@@ -622,10 +627,10 @@ function vrmaAnimation(slot, priority = 1) {
         }, { lane: 'cpu', priority });
       } finally { work.end(); }
     })();
-    p.catch(() => vrmaAnimCache.delete(slot));
-    vrmaAnimCache.set(slot, p);
+    p.catch(() => vrmaAnimCache.delete(file));
+    vrmaAnimCache.set(file, p);
   }
-  return vrmaAnimCache.get(slot);
+  return vrmaAnimCache.get(file);
 }
 
 export async function clipFor(vrm, slot, { priority = 1 } = {}) {

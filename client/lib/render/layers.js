@@ -23,7 +23,7 @@ export const drawnLast = (o, material) => !!(material?.isMeshBasicMaterial || ma
 /** Part of somebody's body, or hung on one (avatar.js marks its root). */
 export function onBody(o) { for (let n = o, k = 0; n && k < 64; n = n.parent, k++) if (n.userData?.isBody) return true; return false; }
 
-/** Nodes made once from the same `base` and `key`: three names a program by its nodes' ids, so made again for every material they are
- *  the same shader built again for every material. */
-const madeFrom = new WeakMap();
-export function once(base, key, make) { const by = madeFrom.get(base) ?? madeFrom.set(base, new Map()).get(base); if (!by.has(key)) by.set(key, make()); return by.get(key); }
+/** Nodes shared by every material that would otherwise make the same ones: three names a program by its nodes' ids, so nodes made per
+ *  material are the same shader built once per material. Kept for as long as `owner` is. */
+const shared = new WeakMap();
+export function sharedNodes(owner, key, make) { const by = shared.get(owner) ?? shared.set(owner, new Map()).get(owner); if (!by.has(key)) by.set(key, make()); return by.get(key); }

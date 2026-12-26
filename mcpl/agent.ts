@@ -24,6 +24,8 @@ import { mergePose } from "../shared/humanoid.js";
 import { resolveBriefing } from "../shared/briefing.js";
 import { requestGrid, shapeReady, withShaping } from "../shared/terrain-shape.js";
 import { foldOffset } from "../shared/clock-offset.js";
+import { floraArea, mapGrassArgs, presetStrokes } from "../shared/flora-args.js";
+import { FLORA_PRESETS } from "../shared/flora-presets.js";
 import { bodyHeightFor, bodyHalfWidthFor, cachedBodyHalfWidth, forgetReadings, headerAndJson } from "./rig-bones.ts";
 import { glbJson } from "./rig.ts";
 import { surfaceOffset, waveClock } from "../shared/waves.js";
@@ -36,7 +38,7 @@ import { HeadlessBody, setHeightField, setWaterField, standOn, collidersReady, n
 import { makeNavGrid, NAV_SUBSTEP, NAV_NUDGE, NAV_STEP, type NavProbe, type NavTarget } from "../shared/nav-grid.js";
 import { names } from "../shared/places.js";
 import { colliderOf } from "../shared/components.js";
-import { MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mover.js";
+import { GRAVITY, MOVER, TRACK, walkToward, toleranceOf, waterStance } from "../shared/mover.js";
 import { FOLD_RELEASED, inspectBody } from "../shared/flight-body.js";
 import { foldedIn, wingFoldPresence } from "../shared/wing-presence.js";
 import { bodyModeTracker, isBodyMode, readBodyMode } from "../shared/body-mode.js";
@@ -85,7 +87,6 @@ type WalkGate = { mode: "sync" | "tracked" | "open"; permit: number[] | null; bu
 const STATURE_FALLBACK = MOVER.body.height;
 const COLLIDE_SUBSTEP = NAV_SUBSTEP;
 const STALL_PROGRESS = 0.2, STALL_TICKS = 15;
-const GRAVITY = 16;
 
 type Vec2 = { x: number; z: number };
 const WALK_READY_MS = 15_000;
@@ -1147,7 +1148,8 @@ export class WorldAgent {
     } catch (e) { console.error("[agent] world change:", e); }
   }
   private grassInfo(args: any) {
-    return { area: `${args.species ?? "grass"}, ${args.width ?? args.size}×${args.depth ?? args.size}m around ${JSON.stringify(args.center ?? [0, 0])}` };
+    const { width, depth, center } = floraArea(presetStrokes(mapGrassArgs(args), FLORA_PRESETS)), m = (n: number) => Math.round(n * 10) / 10;
+    return { area: `${args.species ?? args.preset ?? "grass"}, ${m(width)}×${m(depth)}m around ${JSON.stringify(center.map(m))}` };
   }
   private onThingChange({ id, what, comp }: { id: string; what: string; comp?: string }, was: any, live: boolean, actor: string, ts: number, wasOf?: (id: string) => any) {
     const now = this.entities.get(id);
@@ -1522,6 +1524,7 @@ export class WorldAgent {
   private clockFences = new Map<number, () => void>();
   private clockFenceSeq = 0;
   private poseGate = createPoseIdleGate();
+  private poseSeq = 0;
 
   /** Send the current pose frame (suppressed when motionless and unchanged within deadbands, except on `force` or keepalive). */
   sendPoseNow(opts?: { force?: boolean; now?: number }) {
@@ -1538,7 +1541,8 @@ export class WorldAgent {
       ...(this.talkAt ? {} : { talkAt: false }),
     };
     if (!this.poseGate.shouldSend(pose, opts?.now ?? Date.now(), opts)) return;
-    this.ws.send(JSON.stringify({ type: "pose", pose }));
+    // the clock is read off arriving frames, so t is early by their delay and never late (spec/PHYSICS.md §5.1)
+    this.ws.send(JSON.stringify({ type: "pose", pose: { ...pose, ...(this.clock ? { t: Math.floor(this.serverNow()) } : {}), seq: ++this.poseSeq } }));
     this.pendingAnim = null;
   }
 

@@ -4,14 +4,12 @@ import { primeFiles } from '../assets.js';
 import { colliders } from '../colliders.js';
 import { myState } from '../player/controller.js';
 import { remotes } from '../player/remotes.js';
-import { mapGrassArgs, presetStrokes } from '../../../shared/flora-args.js';
+import { mapGrassArgs, presetStrokes, floraArea } from '../../../shared/flora-args.js';
 import { composeField } from './flora-field.js';
 import { bladeLodIndex, bladeCoarseIndex } from './flora-lod.js';
 import { densityCount } from './grass-quality.js';
 import { wireDensityDial, shufflePlants } from './flora-dial.js';
-import { pushHostHook } from '../render/auto-hooks.js';
-
-export { retireField } from './flora-field.js';
+import { pushHostHook, releaseHook } from '../render/auto-hooks.js';
 
 let floraMod = null;
 /** Import the vegetation engine (client/lib/vegetation/). A lazy dynamic import: it reads globalThis.THREE and
@@ -54,8 +52,12 @@ async function ensureFloraAssets(mod, species) {
 
 const MASK = 256;
 
-function makeClearingMask(W, D) {
-  const span = TSL.uniform(new THREE.Vector2(W, D));
+/** Black where a building stands, over `area` (floraArea): the plants there are sunk out of its rooms. */
+export function makeClearingMask(area) {
+  const span = TSL.uniform(new THREE.Vector2()), corner = TSL.uniform(new THREE.Vector2());
+  let W, D, X, Z;
+  const cover = ({ center, width, depth }) => { W = width; D = depth; X = center[0] - W / 2; Z = center[1] - D / 2; span.value.set(W, D); corner.value.set(X, Z); };
+  cover(area);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = MASK;
   const ctx = canvas.getContext('2d');
@@ -76,14 +78,19 @@ function makeClearingMask(W, D) {
       const wx = obj.position.x + bx * c + bz * n;
       const wz = obj.position.z - bx * n + bz * c;
       ctx.save();
-      ctx.translate(((wx + W / 2) / W) * MASK, ((wz + D / 2) / D) * MASK);
+      ctx.scale(MASK / W, MASK / D);   // metres first: a turned house on a field that isn't square
+      ctx.translate(wx - X, wz - Z);
       ctx.rotate(-obj.rotation.y);
-      ctx.fillRect((-hw / W) * MASK, (-hd / D) * MASK, (2 * hw / W) * MASK, (2 * hd / D) * MASK);
+      ctx.fillRect(-hw, -hd, 2 * hw, 2 * hd);
       ctx.restore();
     }
     tex.needsUpdate = true;
   };
-  const unsubscribe = bus.on('entity', paint);
+  // painting walks every collider and uploads the picture, and joining a world is one event a thing: once a frame. The two
+  // kinds left out bring no collider yet (its own event follows).
+  let stale = false;
+  const unsubscribe = bus.on('entity', ({ kind }) => { if (kind !== 'placeholder' && kind !== 'spawn') stale = true; });
+  const tick = pushHostHook(() => { if (stale) { stale = false; paint(); } });
   paint();
   const wire = (mat) => {
     if (!mat) return;
@@ -91,13 +98,13 @@ function makeClearingMask(W, D) {
     const orig = mat.positionNode;
     mat.positionNode = Fn(() => {
       const p = vec3(orig).toVar();
-      const uv = p.xz.add(span.mul(0.5)).div(span);
+      const uv = p.xz.sub(corner).div(span);
       const mask = texture(tex, uv).r;
       const sink = float(1).sub(mask).mul(4);
       return p.sub(vec3(0, sink, 0));
     })();
   };
-  return { tex, paint, wire, resize: (w, d) => { if (w === W && d === D) return; W = w; D = d; span.value.set(w, d); paint(); }, dispose: () => { unsubscribe(); tex.dispose(); } };
+  return { tex, wire, resize: (a) => { cover(a); paint(); }, dispose: () => { unsubscribe(); releaseHook(tick); tex.dispose(); } };
 }
 
 // ---- frustum culling -------------------------------------------------------
@@ -417,8 +424,7 @@ export async function buildFloraField(rawArgs, { scene, heightFn }) {
   const species = [...new Set(strokes.map((st) => st.species ?? 'grass'))];
   for (const sp of species) await ensureFloraAssets(mod, sp);
   mod.resetFloraOccupancy();
-  const W = args.width ?? args.size ?? 30, D = args.depth ?? args.size ?? 30;
-  const mask = makeClearingMask(W, D);
+  const mask = makeClearingMask(floraArea(strokes));
   const group = new THREE.Group();
   const fields = [];
   try {
@@ -485,7 +491,7 @@ export async function buildFloraField(rawArgs, { scene, heightFn }) {
     if (strokeKind(to) !== kind) return false;
     mod.resetFloraOccupancy();
     const grown = []; for (const [i, st] of to.entries()) { const A = await fields[i].replant({ ...st, heightFn }, breathe); shufflePlants(PLANT_ATTRS.map(([, k, itemSize]) => ({ array: A[k], itemSize })), A.count); grown.push(A); await breathe(); }
-    mask.resize(next.width ?? next.size ?? 30, next.depth ?? next.size ?? 30);
+    mask.resize(floraArea(to));
     for (const [i, A] of grown.entries()) all = fields[i].refill(A) && all;
     return all;
   };

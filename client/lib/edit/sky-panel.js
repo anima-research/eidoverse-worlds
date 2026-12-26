@@ -195,7 +195,7 @@ export function paintSky(body) {
     };
     envInputs[key] = input;
     const row = mkRow(label, input, val);
-    row.title = 'the world\'s environment, not the sky: it holds whatever lights the world';
+    row.title = 'World environment setting (applies regardless of sky type)';
     body.appendChild(row);
   }
   const syncEnv = () => {
@@ -235,7 +235,7 @@ export function paintSky(body) {
       const d = real ? 'none' : '';
       if (row.style.display !== d) row.style.display = d;
     }
-    presetWrap.title = real ? 'under a real clock the presets set the look, not the hour' : '';
+    presetWrap.title = real ? 'Under a real clock, presets set the look but not the hour.' : '';
   };
   ck.onchange = () => {
     if (ck.value !== '') local.tz = ck.value;
@@ -247,11 +247,11 @@ export function paintSky(body) {
     commit.classList.add('dirty');
   };
   syncClockUi();
-  ckRow.title = 'real time: the sun tracks the named city’s actual clock — noon is noon';
+  ckRow.title = 'Real time: sun tracks the chosen city\'s actual clock.';
   body.appendChild(ckRow);
 
   commit.textContent = '✓ Log to world';
-  commit.title = 'Share this sky with everyone, permanently';
+  commit.title = 'Save this sky to the world for everyone';
   let loggedTimer = 0, commitSeq = 0;
   commit.onclick = async () => {
     // clean at once, so the write's own echo (which can beat its reply) forgets `local`; a refusal makes it unsaved again.

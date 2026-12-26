@@ -3,7 +3,7 @@ import { report, CONFIG } from '../base.js';
 import { serverNow } from '../server-clock.js';
 import { registerFoliage } from '../vegetation/foliage.js';
 import { state } from '../state.js';
-import { shadowMaskBase, once } from './layers.js';
+import { shadowMaskBase, sharedNodes } from './layers.js';
 import { effectiveSky } from '../../../shared/forecast.js';
 import { mulberry32 } from '../../../shared/rand.js';
 
@@ -106,8 +106,8 @@ function pnUngated() {
 }
 
 function wrapMaterial(mat, receiver, pbr) {
-  const { colorNode, roughnessNode, metalnessNode } = mat, dry = !!(mat.userData?.noPuddles || receiver?.userData?.noPuddles);
-  Object.assign(mat, once(colorNode ?? roughnessNode ?? metalnessNode ?? materialColor, `${colorNode?.id} ${roughnessNode?.id} ${metalnessNode?.id} ${dry} ${pbr}`, () => wetNodes({ colorNode, roughnessNode, metalnessNode }, dry, pbr)));
+  const { colorNode: c, roughnessNode: r, metalnessNode: m } = mat, dry = !!(mat.userData?.noPuddles || receiver?.userData?.noPuddles);
+  Object.assign(mat, sharedNodes(c ?? r ?? m ?? materialColor, `wet ${c?.id} ${r?.id} ${m?.id} ${dry} ${pbr}`, () => wetNodes(mat, dry, pbr)));
   mat.needsUpdate = true;
 }
 function wetNodes(mat, dry, pbr) {
@@ -226,7 +226,7 @@ export function prepareMaterial(mat, receiver = null) {
   if (!mat.userData.envWrapped) { wrapMaterial(mat, receiver, pbr); mat.userData.envWrapped = true; }
   if (!mat.userData.shadowFade) {
     const mask = shadowMaskBase(mat.maskShadowNode) ?? mat.maskNode;   // maskShadowNode wins over maskNode in three's depth pass; never wrap lightrig's alpha cut (it is rebuilt per material)
-    mat.maskShadowNode = mask ? once(mask, 'fade', () => FADE_MASK.and(bool(mask))) : FADE_MASK;
+    mat.maskShadowNode = mask ? sharedNodes(mask, 'fade', () => FADE_MASK.and(bool(mask))) : FADE_MASK;
     mat.userData.shadowFade = true;
   }
   stats.wrapped++;

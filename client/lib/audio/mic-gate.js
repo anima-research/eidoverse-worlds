@@ -198,7 +198,7 @@ export function driveRawTracks(open) {
 
 
 let _mon = null, _delay = null, _wanted = 0;
-let MONITOR_DELAY = 0.4;
+const MONITOR_DELAY = 0.4;
 export function setMonitor(on, level = 0.35) {
   if (!_ctx || !_gain) return false;
   if (!on) {
@@ -231,6 +231,7 @@ export const monitoring = () => !!_mon;
 /** Is any signal reaching the wire right now? Reports the gate's intent, not the mid-fade .value, so the indicator
  *  never flickers through an envelope. */
 export const gateOpenness = () => (_gain ? _wanted : (_gateUnavailable && _rawStream ? _rawWanted : 0));
+/** What the gain node holds this moment (the mic tests read it). */
 export const gateGainNow = () => (_gain ? _gain.gain.value : 0);
 
 
@@ -274,16 +275,6 @@ export function release() {
 /** The raw stream, for anything that must measure the true input (the analyser: measuring the gated output would
  *  make the gate self-latching). */
 export const rawStream = () => _rawStream;
-
-/** Retune the monitor delay live, in seconds (0…2); unused in-repo, kept for console tuning. */
-export function setMonitorDelay(sec) {
-  MONITOR_DELAY = Math.max(0, Math.min(2, Number(sec) || 0));
-  if (_delay && _ctx) {
-    try { _delay.delayTime.setTargetAtTime(MONITOR_DELAY, _ctx.currentTime, 0.05); }
-    catch { _delay.delayTime.value = MONITOR_DELAY; }
-  }
-  return MONITOR_DELAY;
-}
 
 /** RMS level meter over whatever stream `getMeasured` currently names; null means "muted or no stream": report 0
  *  and learn nothing. Reuses the one shared AudioContext and disconnects the replaced analyser pair. */

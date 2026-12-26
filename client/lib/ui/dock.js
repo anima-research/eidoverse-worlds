@@ -1,3 +1,4 @@
+import { onScreen } from '../render/frame-budget.js';
 import { bus, report } from '../base.js';
 import { makeFrame, getFrame } from './windows.js';
 import { fsvg, hasFill, rsvg, hasLine } from './icons.js';
@@ -145,10 +146,10 @@ export function initDock(entries) {
       bus.emit('dock-moved');
     };
     const up = (ev) => {
-      removeEventListener('pointermove', move); removeEventListener('pointerup', up);
-      snapDock(ev);
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      snapDock(ev.type === 'pointercancel' ? null : ev);   // a cancel's own position is no use (0, 0 in Chrome)
     };
-    addEventListener('pointermove', move); addEventListener('pointerup', up);
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   });
   el.dock.appendChild(grip);
   applyDockEdge(loadDockEdge());
@@ -168,7 +169,7 @@ export function initDock(entries) {
     }
     paintDock();
   });
-  setInterval(paintDock, 2000);
+  setInterval(() => { if (onScreen()) paintDock(); }, 2000);
   menuHooks.init();
 
 }

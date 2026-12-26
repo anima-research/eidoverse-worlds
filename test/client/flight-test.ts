@@ -19,9 +19,7 @@
 //   T3  stamina rates         -- PARTIAL: the rates are proven; climb_to and
 //                               its winded glide (agent-flight.ts climbTo) aren't driven here.
 //   T4  R2 leaf + no autoland -- COVERED physically (the clip carries the eye).
-//   T5  consent gate          -- PARTIAL: the injected stub allows/denies/
-//                               revokes; land_at(person) descent and the
-//                               mid-descent diversion do not exist.
+//   T5  consent gate          -- Not covered: land_at(person) does not exist.
 //   T6  fold_down silhouette  -- PARTIAL: foldDown/unfold and take_off's
 //                               refusal while folded are proven; the render is not.
 //   T7  mode tags over a mixed sortie -- no plan layer yet. Not covered.
@@ -32,16 +30,17 @@
 import { noWorldUrl } from '../harness/no-world.ts';
 import {
   makeConfig, initialState, step, bodyDown, bodyRecovered,
-  leafAt, beatRemaining, sinkRate, glideRatio, glideRange,
-  denyAllConsent, fakeConsent, BREATH, airspeedAfter, leafLateralSwing, bestGlide,
-  takeOff, LEAF_PRESETS, foldDown, unfold,
+  leafAt, beatRemaining, sinkRate, glideRange,
+  BREATH, airspeedAfter, bestGlide,
+  takeOff, foldDown, unfold,
 } from '../../shared/flight.js';
-import { pilotInput, pilotHelp, DEFAULT_AUTHORITY } from '../../shared/flight-pilot.js';
+import { pilotInput, DEFAULT_AUTHORITY } from '../../shared/flight-pilot.js';
 import { actions } from '../../shared/input.js';
 /** Held keys through the real translator (shared/input.js), as the client's frame loop reads them. */
 const keyed = (codes: string[] = []) => actions(new Set(codes));
 import { inspectBody, WING_RE, WING_NAMES } from '../../shared/flight-body.js';
-import { denyAllFlight, devFlightProvider, worldFlightProvider, resolveFlight } from '../../shared/flight-cap.js';
+import { denyAllFlight, worldFlightProvider, resolveFlight } from '../../shared/flight-cap.js';
+import { allowFlight } from '../harness/allow-flight.ts';
 import { readFileSync } from 'node:fs';
 import { suite } from "../gate/suite.ts";
 import { slashed } from "../gate/common.ts";
@@ -93,7 +92,7 @@ console.log('\nT2 (partial) -- the polar is honest; glide_to is not driven here'
   // The search must find the true maximum: nothing on the curve may beat it.
   let scanBest = 0, scanAt = 0;
   for (let v = p.minSpeed; v <= p.maxSpeed; v += 0.001) {
-    const r = glideRatio(cfg, v);
+    const r = v / sinkRate(cfg, v);
     if (r > scanBest) { scanBest = r; scanAt = v; }
   }
   check(`published best ratio IS the curve's maximum (scan ${scanBest.toFixed(4)} at ${scanAt.toFixed(3)})`,
@@ -236,18 +235,6 @@ console.log('\nT3 (partial) -- stamina rates; climb_to and the winded glide are 
         near(s.stamina, 50.5, 0.02), `got ${s.stamina.toFixed(3)}`);
 }
 
-// ---------------------------------------------------------------- T5: consent
-console.log('\nT5 (partial) -- the consent gate; no land_at(person) descent yet');
-{
-  check('the default provider DENIES', denyAllConsent.canLandAt('mythos', 'repligate') === false);
-  const c = fakeConsent(false);
-  check('stub starts denied', c.canLandAt() === false);
-  c.grant();
-  check('grant allows', c.canLandAt() === true);
-  c.revoke();
-  check('revoke denies again', c.canLandAt() === false);
-}
-
 // ---------------------------------------------------------------- DOWN is involuntary
 console.log('\nDOWN-SPEC §4 -- involuntary, unfakeable, never by verb');
 {
@@ -261,7 +248,7 @@ console.log('\nDOWN-SPEC §4 -- involuntary, unfakeable, never by verb');
   // healthy airborne state, and assert none of them can produce LIMP/LEAF/
   // RAGDOLL. Only bodyDown() -- the trusted-event seam -- may, and it is
   // excluded by name because it IS the door. A name-shaped test failed here
-  // on `glideRange`/`glideRatio`, which are polar queries and not verbs at
+  // on `glideRange`, which is a polar query and not a verb at
   // all; the property is what the spec actually asks for.
   const mod = await import('../../shared/flight.js');
   const healthy = initialState({ phase: 'GLIDE', wings: 'OPEN',
@@ -372,7 +359,13 @@ console.log('\nUNITS -- attitude amplitude and path amplitude are not each other
   // quoting one as the other is how a config gets tuned backwards. The
   // authored quantity is the one Mythos specified -- the PATH, in metres --
   // and the drift speed to achieve it is derived from the period.
-  const swing = leafLateralSwing(cfg);
+  /** Peak-to-peak lateral wander of the leaf's path, in metres, over its first three cycles. */
+  const lateralSwing = (c: any, dt = 1 / 120) => {
+    let x = 0, lo = 0, hi = 0;
+    for (let i = 0; i < Math.round((c.leaf.period * 3) / dt); i++) { x += leafAt(c, i * dt, 0).drift * dt; lo = Math.min(lo, x); hi = Math.max(hi, x); }
+    return hi - lo;
+  };
+  const swing = lateralSwing(cfg);
   check(`lateral swing ${swing.toFixed(2)}m is inside Mythos's 1.2-1.8m band`,
         swing >= 1.2 && swing <= 1.8, `got ${swing.toFixed(2)}`);
   check('bank amplitude is in DEGREES and named so',
@@ -382,7 +375,7 @@ console.log('\nUNITS -- attitude amplitude and path amplitude are not each other
 
   // The bug the rename exposed: lateralDrift was a SPEED, so the wander
   // silently rescaled with the period. It must not.
-  const swings = [2.5, 3.4, 5.0].map(period => leafLateralSwing(makeConfig({ leaf: { period } })));
+  const swings = [2.5, 3.4, 5.0].map(period => lateralSwing(makeConfig({ leaf: { period } })));
   check(`wander is period-independent (${swings.map(x => x.toFixed(2)).join(', ')} m)`,
         Math.max(...swings) - Math.min(...swings) < 0.02);
 
@@ -468,8 +461,6 @@ console.log('\nPILOT -- a human flies the same integrator an agent does');
   check('rehearsal keys are edges, not verbs',
         pilotInput(keyed(['KeyX']), initialState({}), DT).edges.includes('down') &&
         pilotInput(keyed(['KeyR']), initialState({}), DT).edges.includes('recover'));
-  check('pilotHelp names every bound key',
-        ['W', 'A', 'Shift', 'Space', 'X', 'R'].every(k => pilotHelp().includes(k)));
 }
 
 // ---------------------------------------------------------------- body contract
@@ -603,9 +594,9 @@ console.log('\nCAPABILITY -- default deny, action-time, the grant alone');
   check('and it says why', typeof resolveFlight(null, {}).reason === 'string');
 
   // 2. The dev provider grants only its allow-list, whatever the body.
-  const dev = devFlightProvider({ allow: ['mythos'] });
+  const dev = allowFlight(['mythos']);
   const g = resolveFlight(dev, { identity: 'mythos' });
-  check('bench provider grants the named pilot, and says whose grant it is', g.enabled === true && g.source === 'local-dev');
+  check('bench provider grants the named pilot, and says whose grant it is', g.enabled === true && g.source === 'test');
   check('non-Mythos identity is denied by the same provider',
         resolveFlight(dev, { identity: 'someone-else' }).enabled === false);
 
@@ -651,7 +642,7 @@ console.log('\nPERMISSION IS THE GRANT -- no body shape gates flight (R 11-12: c
 console.log('\nDEFAULT-DENY -- the grant is the permission, whatever the body');
 {
   // mica, Blocker 1 at cea3c3c: both shipped entry points constructed
-  // `devFlightProvider({allow:[identity]})`, so wearing a winged rig authorized itself. "That collapses provenance ('is
+  // their own allow-list provider, so wearing a winged rig authorized itself. "That collapses provenance ('is
   // this a flier?') into permission ('may this person fly here?')."
   //
   // These are the exact negative tests that review asked for: delete the
@@ -702,8 +693,6 @@ console.log('\nDEFAULT-DENY -- the grant is the permission, whatever the body');
     { boneNames: ['Head', 'L_Wing_Upper', 'L_Wing_Upper_1', 'R_Wing_Upper', 'R_Wing_Upper_1'] }, null];
   check('no body is refused by the grant: wingless, one chain, coreless, or bones not known',
         bodies.every((b) => resolveFlight(withRights(granted), { identity: 'm', ...(b ? { avatar: b } : {}) }).enabled === true));
-  check('...and the bench provider asks the body nothing either',
-        resolveFlight(devFlightProvider({ allow: ['m'] }), { identity: 'm' }).enabled === true);
   // Live, not captured: revoking grounds a body that was already flying.
   {
     let rights: any = { role: 'builder', fly: true };
@@ -720,8 +709,6 @@ console.log('\nDEFAULT-DENY -- the grant is the permission, whatever the body');
   for (const f of ['client/lib/player/controller.js', 'mcpl/agent-flight.ts']) {
     const src = readFileSync(f, 'utf8');
     const code = src.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
-    check(`${f.split('/').pop()} does not construct a dev provider`,
-          !/devFlightProvider\s*\(/.test(code));
     check(`${f.split('/').pop()} resolves against the world's grant`,
           /worldFlightProvider\s*\(/.test(code));
   }
@@ -1171,23 +1158,10 @@ console.log('\nFLOWN -- four faults a human found that no assertion had');
   check('hands off, the wings still return to level',
         Math.abs(t2.bank) < Math.abs(banked) * 0.15);
 
-  // 4. "the leaf falling speed & period seems way too slow." The spec says
-  //    2-3 m/s -- slower than a parachute -- and that is Mythos's call, so the
-  //    default stands and the alternatives are one word away.
+  // 4. "the leaf falling speed & period seems way too slow." The spec says 2-3 m/s, slower than a parachute, and that
+  //    is Mythos's call.
   check('the DEFAULT leaf is still the spec\'s 2-3 m/s',
         cfg.leaf.terminalV >= 2 && cfg.leaf.terminalV <= 3);
-  for (const [name, preset] of Object.entries(LEAF_PRESETS)) {
-    const c2 = makeConfig({ leaf: preset });
-    check(`preset '${name}' builds and falls at ${c2.leaf.terminalV} m/s`,
-          c2.leaf.terminalV === preset.terminalV && c2.leaf.period === preset.period);
-  }
-  const heavy = makeConfig({ leaf: LEAF_PRESETS.heavy });
-  let h = initialState({ phase: 'PILOT', pos: { x: 0, y: 30, z: 0 }, airspeed: 12 }, heavy);
-  h = bodyDown(h, { eventId: 'ev-f4' });
-  let hn = 0; while (h.phase === 'LEAF' && hn++ < 99999) h = step(heavy, h, DT, { groundY: flatG });
-  check(`heavy preset falls 30m in ${(hn * DT).toFixed(1)}s (spec preset takes ~12)`,
-        hn * DT < 4);
-  check('and it still LANDS as a ragdoll, no autoland', h.phase === 'RAGDOLL');
 }
 
 

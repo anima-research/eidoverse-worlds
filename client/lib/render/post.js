@@ -350,7 +350,7 @@ export function postPass(renderer, scene, camera) {
 
 /** What the pipeline draws the world into and with, for programs made ahead of a draw (shader-prewarm.js compileAsDrawn); null while the plain renderer draws. */
 export const sceneDrawnWith = (renderer) => (built && !renderer.xr?.isPresenting
-  ? { main: true, target: built.scenePass.renderTarget, mrt: built.scenePass.getMRT(), shading: built.ao ? aoContext(renderer) : renderer.contextNode } : null);
+  ? { target: built.scenePass.renderTarget, mrt: built.scenePass.getMRT(), shading: built.ao ? aoContext(renderer) : renderer.contextNode } : null);
 
 /** Debug readout (EW.post): is the pipeline drawing, why not, the world's glow, the viewer's share, the world's auto exposure
  *  and this view's adaptation (k: the last frame's share of the way; frames, forced: frames adapted and set at once).

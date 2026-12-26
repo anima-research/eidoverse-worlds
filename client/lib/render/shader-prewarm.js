@@ -66,13 +66,14 @@ async function compileInto(into, start, mine) {
   } finally { for (const f of undo) f(); }
 }
 /** compileAsync as the world's own pass draws, when a post effect draws it (`drawnWith()`: post.js sceneDrawnWith). Compiled as the plain renderer
- *  would draw it, a model, a body or the ground was thrown away, and made again inside the frame that first showed it. */
+ *  would draw it, a model, a body or the ground was thrown away, and made again inside the frame that first showed it. (No render target
+ *  also means: not already inside compileInto, which points the renderer elsewhere.) */
 export function compileAsDrawn(compile, drawnWith) {
   return (o, cam, target = null, ...rest) => {
     const start = () => compile(o, cam, target, ...rest), into = cam === camera && (target ?? o) === scene && !scene.overrideMaterial && renderer.getRenderTarget() === null && drawnWith();
     if (!into) return start();
-    into.context = renderer._renderContexts.get(into.target, into.mrt);
-    return compileInto(into, start, (_, sc) => sc === scene && !renderer._currentRenderContext);   // not a draw in between: a mirror's has this context too
+    const way = { ...into, main: true, context: renderer._renderContexts.get(into.target, into.mrt) };
+    return compileInto(way, start, (_, sc) => sc === scene && !renderer._currentRenderContext);   // not a draw in between: a mirror's has this context too
   };
 }
 /** Compile what is in the scene as it would draw with `environmentNode` or `fogNode` in place of its own, or `light` added and `without` gone

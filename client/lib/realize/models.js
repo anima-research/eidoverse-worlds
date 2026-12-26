@@ -173,7 +173,7 @@ function scheduleLoad(id, ent, gen, tier = null) {
   t0.phase = 'queued';
   t0.loading = true;
   schedule({
-    key: `entity:${id}`, owner: `entity:${id}`, lane: 'net',
+    key: `entity:${id}`, owner: `entity:${id}`,
     priority: () => bandForDistance(camWorld().distanceTo(foldWorldPos(state.st.entities[id], _v))),
     run: async (signal) => {
       if (signal.aborted || tracked.get(id)?.gen !== gen) return;
@@ -182,7 +182,7 @@ function scheduleLoad(id, ent, gen, tier = null) {
       await negotiationReady;
       if (signal.aborted) return;
       const want = tier ?? tierFor(ent, null);
-      const obj = await loadGLB(ent.model, { tier: want, wear: (o) => bus.emit('glb-loaded', { id, obj: o }) });
+      const obj = await loadGLB(ent.model, { tier: want, beforeCompile: (o) => bus.emit('before-compile', { id, obj: o }) });
       const cur = state.st.entities[id];
       const t = tracked.get(id);
       if (t?.gen === gen) t.loading = false;

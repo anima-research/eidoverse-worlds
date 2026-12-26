@@ -65,6 +65,18 @@ console.log("\nthe sample where a body goes limp or gets up:");
   check("a body that stays up is still drawn between its samples, across a clip change", near(d.y, 0.25) && near(d.yaw, 0.5), `root y ${d.y}, yaw ${d.yaw}; want 0.25, 0.5`);
 }
 
+console.log("\na held pose:");
+{
+  const r = await remotesMod.ensureRemote("sits", null); let sets: unknown[] = [];
+  r.avatar = { root: new stubs.THREE.Object3D(), update() {}, setLimp() {}, setClip() {}, setPose(p: unknown) { sets.push(p); }, clearPose() {} };
+  heldStill(() => {
+    const at = remotesMod.serverNow() - 110;
+    for (const t of [-900, -800]) remotesMod.pushPose("sits", { p: [0, 0, 0], yaw: 0, clip: "idle", pose: structuredClone(KNEEL) }, at + t);
+    r.late = null; for (let i = 0; i < 5; i++) remotesMod.updateRemotes(0.016);
+  });
+  check("a pose held past its last sample is set once, not every frame", sets.length === 1 && JSON.stringify(sets[0]) === JSON.stringify(KNEEL), `${sets.length} sets`);
+}
+
 console.log("\na bone named __proto__, blended between two samples (#297: validation and the wire keep it as a key):");
 {
   const d = await drawnBetween("protobone", { p: [0, 0, 0], yaw: 0, clip: "idle", pose: JSON.parse('{"__proto__": [0, 0, 0, 1]}') },
