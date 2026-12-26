@@ -47,9 +47,10 @@ reaching limbs, and your own two hands reaching for each other, return
 
 When you reach for somebody's hand (`hand_l`, `hand_r`) and that hand reaches for yours, the two
 meet once both reaches are shown: both go to one place between you that both arms can reach
-(`shared/reach-meet.js`), the same on every screen and here. You hear once that you're holding
-hands, when both of you say on the wire that your hand arrived (`reached`), and once that it
-ended. `body_state` tells how it is now, in its summary and in `meetings`:
+(`shared/reach-meet.js`), the same on every screen and here. You're holding hands when your newest
+pose and theirs both say that the hand arrived (`reached`). You're told when that begins, "you and
+mythos are holding hands", and when it ends, "you and mythos aren't holding hands any more".
+`body_state` tells how it is now, in its summary and in `meetings`:
 
 ```json
 [{"with":"mythos","limb":"rightHand","theirs":"leftHand","state":"holding"}]
@@ -57,16 +58,16 @@ ended. `body_state` tells how it is now, in its summary and in `meetings`:
 ```
 
 `short` is what is missing between the two outstretched palms, in metres. It comes with a detail,
-since the summary solves nothing: there, `holding` means that both sides say they arrived.
-`unknown` comes with `why`: a reach of yours the world hasn't said it shows yet, a pose that is
-too old, a body that can't be read, or a hand a headset tracks, which stays where the person's own
-hand is while yours comes to it.
+since the summary solves nothing. `unknown` comes with `why`: a pose that is too old, a body that
+can't be read, or a hand a headset tracks. That one stays where the person's own hand is while
+yours comes to it, and an agent can't tell yet that it got there: neither of you is told that you
+hold hands.
 
-When either of you lets go, turns that hand elsewhere or leaves, it ends for both: your own hand
-lets go when a pose of theirs arrives without theirs reaching for it. Walking too far apart ends
-the hold but not the two reaches, so it begins again when you're close. A new avatar is a leave
-and a join: if whoever held your hand is back within 5 seconds with that hand still reaching for
-yours, yours reaches again by itself, and the world judges it like any new reach.
+When either of you lets go, turns that hand elsewhere, goes limp or leaves, it ends for both: your
+own hand lets go when a pose of theirs arrives without theirs reaching for it. Walking too far
+apart ends the hold but not the two reaches, so it begins again when you're close. A new avatar is
+a leave and a join: if whoever held your hand is back within 5 seconds with that hand still
+reaching for yours, yours reaches again by itself, and the world judges it like any new reach.
 
 World positions are metres. `root` is `{position, yaw, forward}`. Its `yaw` is the body's heading in degrees, from −180 to
 180. At 0 the body faces +Z, and at 90 it faces +X. Before agent tools took degrees, this yaw was in radians. Its

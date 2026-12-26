@@ -131,6 +131,15 @@ export function normalizeReachBag(bag) {
   return count ? out : null;
 }
 
+/** A pose older than this doesn't say what its body holds now. */
+export const POSE_OLD_MS = 5000;
+/** What a body reaches for, by its newest pose: nothing while it's limp, and by an `old` one no hand has arrived. */
+export function reachOf(pose, old = false) {
+  const bag = (pose?.clip === 'ragdoll' ? null : normalizeReachBag(pose?.reach)) ?? {};
+  if (old) for (const e of Object.values(bag)) delete e.reached;
+  return bag;
+}
+
 /** Does this entry's target name a particular body? (A landmark on them, or a
  *  point in their root frame — both are reaches TOWARD that person.) */
 export function reachTargetsWho(entry, id) {

@@ -131,9 +131,10 @@ function makeGhostMarker() {
 }
 
 let waiting = [];
-/** Finish the frames that waited, once every body has moved. A tracked arm is drawn first: the other hand comes to it. */
+/** Finish the frames that waited, once every body has moved. A tracked arm is drawn first: the other hand comes to it. Then
+ *  the limbs that meet, then those that reach for somebody whose own arm may be one of them. */
 export function settleMeetings() {
-  const all = waiting.sort((a, b) => !!b.av.trackedArms - !!a.av.trackedArms); waiting = [];
+  const all = waiting.sort((a, b) => a.turn - b.turn); waiting = [];
   for (const { av, dt, now } of all) {
     if (!av._disposed) try { av.settle(dt, now); } catch (e) { report('reach', e); }   // one body's trouble doesn't hold up the others'
   }
@@ -1442,11 +1443,13 @@ export class Avatar {
     if (this._seatHold && !this._limp) this._applySeatHold(dt);
     if (this._holdPose && !this._limp) this._applyHoldPose(dt);
 
-    if (this.meeting()) { this._noteFreeLimbs(); waiting.push({ av: this, dt, now }); } else this.settle(dt, now);
+    const meets = this.meeting(), waits = meets || (!this._limp && [...this._reach?.values() ?? []].some((r) => r.relation?.who && r.relation.who !== this._reachOwner));
+    if (meets) this._noteFreeLimbs();
+    if (waits) waiting.push({ av: this, dt, now, turn: this.trackedArms ? 0 : meets ? 1 : 2 }); else this.settle(dt, now);
   }
 
-  /** The rest of the frame, from the reach on. A body whose limb meets another's waits for it until every body has its
-   *  pose (settleMeetings). */
+  /** The rest of the frame, from the reach on. A body that reaches for another waits for it until every body has its pose
+   *  (settleMeetings). */
   settle(dt, now) {
     const BC = globalThis.__ewBC ?? (() => {});
     BC('av:reach');

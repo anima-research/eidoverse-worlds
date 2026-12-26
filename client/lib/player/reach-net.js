@@ -1,13 +1,14 @@
 import { bus } from '../base.js';
 import { CONTACT_POINTS, canonicalPoint } from '../../../shared/contact.js';
 import { limbEnd, meetingLimb } from '../../../shared/reach-order.js';
-import { HeldHands, apartWords, holdingWords, limbWord, meetAt } from '../../../shared/reach-meet.js';
+import { HeldHands, apartWords, asSentences, limbWord, meetAt } from '../../../shared/reach-meet.js';
+import { serverNow } from '../server-clock.js';
 import { deriveLandmarks, landmarkWorld } from '../avatar/landmarks.js';
 import {
   REACH_LIMBS, defaultReachLimb,
-  isReachLimbName, TOUCH_GAP, normalizeReachBag, normalizeReachTarget, sameReach,
+  isReachLimbName, TOUCH_GAP, normalizeReachBag, normalizeReachTarget, reachOf, sameReach,
   reachTargetsWho, diffReach, classifyIncomingReach,
-  answersTry, arrives,
+  answersTry, arrives, POSE_OLD_MS,
 } from '../../../shared/reach-wire.js';
 
 export const limbLabel = limbWord;
@@ -92,17 +93,16 @@ export function applyRemoteReach(r, sample) {
 /** Reach/touch/release events off the raw sample stream, apart from applyRemoteReach (which waits for the avatar)
  *  so a touch during a VRM load is still heard. Edge-triggered; a body first seen mid-reach seeds silently. */
 export function noteReachEvents(r, pose) {
-  const bag = normalizeReachBag(pose?.reach);
+  const bag = reachOf(pose);
   const prev = r.lastReachEvt;
   r.lastReachEvt = bag;
-  hands.look();
-  if (bag === null && prev == null) return;
   const myId = hooks.myId();
   if (prev !== undefined && myId) {
     for (const ev of diffReach(prev, bag, myId)) {
-      if (!hands.told(r.id, ev)) bus.emit(ev.type, { who: r.id, limb: ev.limb, point: ev.entry?.t?.point, entry: ev.entry });
+      if (!hands.covers(r.id, ev)) bus.emit(ev.type, { who: r.id, limb: ev.limb, point: ev.entry?.t?.point, entry: ev.entry });
     }
   }
+  hands.look();
 }
 
 
@@ -111,10 +111,11 @@ let tryCount = 0;
 /** My limbs' tries, by limb: `n` as the wire carries it, `shown` once the relay has said so, `report` what to do when it does. */
 const myTries = new Map();
 
-/** I came in anew: the world answers each hand again. Before the poses it brings (net.js onSnapshot). */
-bus.on('participant-sessions', () => { for (const mine of myTries.values()) mine.shown = false; hands.anew(); });
-/** Another body reaches for what the last one did. */
-bus.on('avatar-worn', () => { if (hooks.me()) for (const [limb, e] of Object.entries(myBag ?? {})) if (setMyReach(limb, e.t, e)) clearMyReach(limb); });
+/** I came in anew: the world answers each hand again, and one it hasn't shown hasn't `reached`. */
+function anew() { for (const mine of myTries.values()) mine.shown = false; for (const e of Object.values(myBag ?? {})) delete e.reached; hands.anew(); }
+bus.on('participant-sessions', anew);   // before the poses it brings (net.js onSnapshot)
+/** Another body reaches for what the last one did, and comes in anew. */
+bus.on('avatar-worn', () => { if (!hooks.me() || !myBag) return; for (const [limb, e] of Object.entries(myBag)) if (setMyReach(limb, e.t, e)) clearMyReach(limb); anew(); });
 
 /** Somebody left (remotes.js). */
 export function noteLeft(who) { hands.left(who); }
@@ -126,9 +127,8 @@ export function reachAnswered(m) {
   const mine = myTries.get(m.limb), had = mine?.shown;
   if (!mine || !answersTry(m, { n: mine.n, t: myBag?.[m.limb]?.t ?? {} }, hooks.actorOf)) return null;
   if (m.type === 'reach-shown') { const { report } = mine; mine.shown = true; mine.report = null; hands.look(); report?.(); return { had, over: '' }; }
-  const over = hands.drop(m.limb).map((p) => ` You're no longer ${holdingWords(p)}.`).join('');
-  clearMyReach(m.limb);
-  return { had, over };
+  lower(m.limb);
+  return { had, over: asSentences(hands.end(m.limb)) };
 }
 
 /** How far apart two palms are drawn, or null when one isn't. */
@@ -138,13 +138,14 @@ function palmsApart({ limb, with: who, theirs }) {
 }
 const hands = new HeldHands({
   me: () => hooks.myId(),
-  mine: () => Object.fromEntries(Object.entries(myBag ?? {}).map(([limb, e]) => [limb, { ...e, shown: !!myTries.get(limb)?.shown }])),
-  bagOf: (who) => { const last = hooks.remoteOf(who)?.lastReachEvt; return last === undefined ? null : last ?? {}; },
+  bagOf: (who) => {
+    const last = hooks.remoteOf(who)?.buf.at(-1);
+    return who === hooks.myId() ? myBag : last ? reachOf(last, serverNow() - last.t > POSE_OLD_MS) : null;
+  },
   limbAt,
-  say: (who, text) => bus.emit('reach-meeting', { who, text }),
-  letGo: (limb) => clearMyReach(limb),
+  say: (text) => bus.emit('reach-meeting', { text }),
+  letGo: lower,
   again: (limb, e) => setMyReach(limb, e.t, e),
-  short: palmsApart,
 });
 
 /** Active reach chains advertised by my current body (from bodyTags.chains, falling back to REACH_LIMBS on untagged/capsule VRMs). */
@@ -191,8 +192,8 @@ export function reachToward(limb, who, point, logChatFn = null, opts = null) {
   logChatFn?.('*', `you reach for ${whose} ${point} (${lw})…`);
   const sched = opts?.schedule ?? setTimeout;
   const report = () => {
-    const pair = hands.pair(limb);
-    if (pair) { if (!pair.holding) logChatFn?.('*', apartWords(pair, palmsApart(pair))); return; }
+    const pair = hands.look().find((p) => p.limb === limb);
+    if (pair) { if (!pair.holding) logChatFn?.('*', apartWords(pair, { short: palmsApart(pair), why: 'one of the two bodies isn\'t drawn here yet' })); return; }
     const s = hooks.me()?.reachStatus?.()?.[limb];
     if (!s || !Number.isFinite(s.gap)) return;
     if (s.gap <= TOUCH_GAP) {
@@ -232,15 +233,16 @@ export function releaseReachAt(who, logChatFn = null) {
 export function setMyReach(limb, spec, opts = {}) {
   const me = hooks.me();
   if (!me) return 'no body yet';
+  if (me._limp) return 'your body is limp, so its arms can\'t reach: get up first';
   let t = spec;
   if (typeof spec === 'string') t = { who: hooks.myId(), point: spec };
   else if (Array.isArray(spec) && spec.length === 2 && typeof spec[1] === 'string') t = { who: spec[0], point: spec[1] };
   else if (Array.isArray(spec) && spec.length === 3) t = { p: spec };
   const target = normalizeReachTarget(t);
+  if (target?.point) target.point = canonicalPoint(target.point, contactSpecsOf(target.who)) ?? target.point;   // the relay's name for it
   if (!target) return 'unusable target — a contact point name, [who, point], [x,y,z], or {p, space}';
   const entry = { t: target, ...(opts.palm === false ? { palm: false } : {}), n: ++tryCount };
   const again = !!myBag?.[limb] && sameReach(myBag[limb], entry);   // the hand they see hasn't moved
-  if (!again) hands.end(limb);
   me._reachOwner = hooks.myId();
   if (!me.setReach(limb, resolveEntryFn(hooks.myId(), limb, entry), { ...opts, relation: target, meets: meetsFn(hooks.myId(), limb, target) })) return `no reachable chain "${limb}"`;
   myTries.set(limb, { n: entry.n, shown: again && !!myTries.get(limb)?.shown, report: null });
@@ -248,17 +250,21 @@ export function setMyReach(limb, spec, opts = {}) {
   return null;
 }
 
-/** Let go with one limb, or all. Returns whether it held somebody's, which is then said. */
-export function clearMyReach(limb = null) {
+function lower(limb) {
   hooks.me()?.clearReach(limb);
-  const held = hands.end(limb);
-  if (limb == null) { myBag = null; myTries.clear(); return held; }
+  if (limb == null) { myBag = null; myTries.clear(); return; }
   myTries.delete(limb);
   if (myBag && myBag[limb]) {
     const { [limb]: _, ...rest } = myBag;
     myBag = Object.keys(rest).length ? rest : null;
   }
-  return held;
+}
+/** Let go with one limb, or all. Returns whether it held somebody's, which is then said. */
+export function clearMyReach(limb = null) {
+  lower(limb);
+  const over = hands.end(limb);
+  for (const text of over) bus.emit('reach-meeting', { text });
+  return over.length > 0;
 }
 
 /** Active incoming reaches currently aimed at `myId` across `remotes`, distinguishing contact vs out-of-range vs tracking. */
@@ -282,16 +288,17 @@ export function incomingReaches(myId, remoteMap) {
 }
 
 /** What sendPose carries this packet: the bag, with `reached` set from my solver's last frame; undefined when I
- *  reach for nothing, so the field leaves the wire. A hand that holds somebody's keeps its `reached` while nothing shows where
- *  that is (a body loading). */
+ *  reach for nothing, so the field leaves the wire. A hand hasn't `reached` before the world has shown it. A body that goes
+ *  limp lets go. */
 export function myReachBag() {
+  if (myBag && hooks.me()?._limp) clearMyReach();
   if (!myBag) return undefined;
   const status = hooks.me()?.reachStatus?.() ?? {};
   let changed = false;
   const out = {};
   for (const [limb, entry] of Object.entries(myBag)) {
     const s = status[limb], known = s?.weight > 0.5 && Number.isFinite(s.gap) && !s.bound?.includes('no-target');
-    const there = known ? arrives(s.gap, entry.reached) : !!hands.pair(limb)?.holding;
+    const there = known && myTries.get(limb)?.shown && !hands.waits(limb) && arrives(s.gap, entry.reached);
     if (there !== !!entry.reached) {
       out[limb] = there ? { ...entry, reached: true } : (({ reached: _, ...e }) => e)(entry);
       changed = true;

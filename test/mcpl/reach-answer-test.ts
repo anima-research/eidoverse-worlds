@@ -92,9 +92,8 @@ await scene(async ({ ann, reach, told, ag }) => {
 });
 await scene(async ({ ann, reach, told, net, ag }) => {
   net.lag = 500; consent(ann, { touch: true });
-  const open = await reach(), waiting = String(ag.reaching.unanswered()), late = await told(/is shown now/);
+  const open = await reach(), late = await told(/is shown now/);
   check("a yes that comes late: not confirmed first, then said", open.ok && /^not confirmed yet: /.test(open.text) && late === "your right hand toward Ann's shoulder_l is shown now", JSON.stringify([open, late]));
-  check("...and until then the hand isn't called one that holds anybody's", waiting === "rightHand" && !ag.reaching.unanswered().length, waiting);
 });
 await scene(async ({ ann, reach, told, net, ag, leg }) => {
   net.lag = 500; const shut = await reach(), late = await told(/not shown/);
@@ -133,11 +132,26 @@ await scene(async ({ ann, reach, ag }) => {
 });
 await scene(async ({ ann, reach, ag }) => {
   consent(ann, { touch: true }); const said: string[] = []; ag.ping = (e: any) => said.push(e.text);
-  ag.people.get("Ann").pose.reach = { leftHand: { t: { who: "me", point: "hand_r" }, reached: true } };
+  ag.people.get("Ann").observedAt = Date.now(); ag.people.get("Ann").pose.reach = { leftHand: { t: { who: "me", point: "hand_r" }, reached: true } };
   let sees: any = { state: "ok", reached: true, gap: 0, bound: [] }; ag.reaching.solveReachEntry = () => sees;
   const r = await reach({ who: "Ann", point: "hand_l" });
   sees = { state: "err", err: "a clip that can't be read" }; ag.reaching.reachTick(); await tryUntil("the reading is over", () => !ag.reaching.reachReadingBusy, { ms: 3000, step: 5 });
-  check("the reply says we hold hands, once, and a reading that can't tell ends nothing", /^you're holding hands with Ann \(your right hand, their left hand\)/.test(r.text) && !said.length && ag.reaches.get("rightHand")?.reached === true, JSON.stringify([r.text, said]));
+  const kept = ag.reaches.get("rightHand")?.reached === true && !said.length;
+  ag.reaching.tryOf(ag.reaches.get("rightHand")).readAt -= 6000; ag.reaching.reachTick(); await tryUntil("the next is over", () => !ag.reaching.reachReadingBusy, { ms: 3000, step: 5 });
+  check("the reply says we hold hands, once; a reading that can't tell ends nothing, until the last that could is old", /^you're holding hands with Ann\./.test(r.text) && kept && String(said) === "you and Ann aren't holding hands any more", JSON.stringify([r.text, kept, said]));
+  const read = async () => { ag.reaching.reachTick(); await tryUntil("the reading is over", () => !ag.reaching.reachReadingBusy, { ms: 3000, step: 5 }); return !!ag.reaches.get("rightHand")?.reached; };
+  sees = { state: "ok", reached: true, gap: 0, bound: [] }; const again = await read();
+  ag.reaching.linkLost(); ag.reaching.tryOf(ag.reaches.get("rightHand")).shown = true; const stale = await read();
+  delete ag.people.get("Ann").pose.reach.leftHand.reached; ag.reaching.hands.look(); const fresh = await read();
+  check("come in anew, I hold a hand that was there before only once it's given anew", again && !stale && fresh, JSON.stringify([again, stale, fresh]));
+});
+await scene(async ({ ann, reach, ag }) => {
+  consent(ann, { touch: true }); ag.people.get("Ann").observedAt = Date.now(); ag.people.get("Ann").pose.reach = { leftHand: { t: { who: "me", point: "hand_r" }, reached: true } };
+  ag.reaching.refreshReachReading = async () => { ag.reaching.reachReading = { meetings: [{ limb: "rightHand", state: "unknown", why: "a headset has it" }] }; };
+  const r = await reach({ who: "Ann", point: "hand_l" });
+  check("when nobody can tell how far apart the two hands are, the reply says so and why, and promises nothing", r.ok && /can't be told: a headset has it\. reach \{release: true\} lets go\.$/.test(r.text) && !/hear/.test(r.text), r.text);
+  ag.clip = "ragdoll"; ag.reaching.reachTick(); const down = !ag.reaches.size, limp = await reach();
+  check("a limp body lets go, and can't reach", down && !limp.ok && /limp/.test(limp.text) && !ag.reaches.size, limp.text);
 });
 fs.rmSync(root, { recursive: true, force: true });
 console.log(tally.failed ? `${tally.failed} failed` : "all passed");

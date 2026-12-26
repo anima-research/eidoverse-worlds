@@ -1,4 +1,5 @@
 import { CONTACT_POINTS, canonicalPoint } from './contact.js';
+import { REACH_LIMBS } from './reach-wire.js';
 
 /** A point's spec, by any name for it a reach may carry ("left hand"). */
 const specOf = (point, specs) => { const at = canonicalPoint(point, specs); return specs instanceof Map ? specs.get(at) : specs?.[at]; };
@@ -16,10 +17,11 @@ export function contactEffector(point, specs = CONTACT_POINTS, chains = null) {
   return null;
 }
 /** The limb a point is the hand or foot of, or null: a forearm or a wrist moves with its limb, but holding it isn't holding
- *  that hand, and a chain that only aims (an antenna) can't be brought to a place. */
+ *  that hand, and a chain that only aims (an antenna), or that doesn't float, can't be brought to a place (floatingLimb). */
 export function limbEnd(point, specs = CONTACT_POINTS, chains = null) {
   const limb = /Lower(Arm|Leg)$/.test(specOf(point, specs)?.bone ?? '') ? null : contactEffector(point, specs, chains);
-  return chains?.[limb]?.mode === 'aim' ? null : limb;
+  const c = chains?.[limb];
+  return c && (c.mode === 'aim' || (c.stretch !== 'free' && !REACH_LIMBS.includes(limb))) ? null : limb;
 }
 export const reachKey = (who, limb) => JSON.stringify([who, limb]);
 
@@ -34,8 +36,7 @@ export function meetingLimb(owner, limb, target, targetOf, limbAt) {
 
 /** Producers precede consumers, independent of insertion order. Two limbs of two bodies that reach for each other are a
  * pair in `meets`, and wait for nothing (shared/reach-meet.js places them). Longer cycles, a body's own two limbs, and
- * their dependants stay blocked rather than borrowing arbitrary old poses. An `alone` entry is one that nobody else is
- * shown yet: its pair is in `meets` too, but no other body's limb goes to it or waits for it. */
+ * their dependants stay blocked rather than borrowing arbitrary old poses. */
 export function planReaches(entries, specsOf = () => CONTACT_POINTS, chainsOf = () => null) {
   const nodes = new Map(entries.map(e => [reachKey(e.owner, e.limb), e]));
   const at = (of) => (who, point) => of(point, specsOf(who) ?? CONTACT_POINTS, chainsOf(who)), limbAt = at(contactEffector), endAt = at(limbEnd);
@@ -44,13 +45,12 @@ export function planReaches(entries, specsOf = () => CONTACT_POINTS, chainsOf = 
   for (const [key, e] of nodes) {
     const partner = meetingLimb(e.owner, e.limb, e.target, targetOf, endAt);
     if (partner) {
-      const other = nodes.get(reachKey(e.target.who, partner));
-      if (key < reachKey(other.owner, other.limb)) meets.push([e, other]);
-      if (!e.alone && !other.alone) { remaining.set(key, new Set()); continue; }
+      const other = reachKey(e.target.who, partner);
+      if (key < other) meets.push([e, nodes.get(other)]);
     }
-    const limb = e.target?.who && limbAt(e.target.who, e.target.point);
-    const dep = limb && reachKey(e.target.who, limb), on = nodes.get(dep);
-    remaining.set(key, new Set(on && dep !== key && !(on.alone && on.owner !== e.owner) ? [dep] : []));
+    const limb = !partner && e.target?.who && limbAt(e.target.who, e.target.point);
+    const dep = limb && reachKey(e.target.who, limb);
+    remaining.set(key, new Set(dep && dep !== key && nodes.has(dep) ? [dep] : []));
   }
   const order = [];
   while (remaining.size) {

@@ -984,7 +984,7 @@ export class WorldAgent {
   private bodyObservation(who: string): BodyObservation | null {
     if (who === this.name) {
       const bones = this.heldPose && (this.heldPoseAuthored || this.clip === "ragdoll") ? this.heldPose : null;
-      return this.withBodyFrame({ who, avatar: this.avatar, generation: this.selfBodyGeneration, self: true, unanswered: this.reaching.unanswered(),
+      return this.withBodyFrame({ who, avatar: this.avatar, generation: this.selfBodyGeneration, self: true,
         connected: this.joined && !this.closed, receivedAt: this.joined ? Date.now() : this.selfObservedAt,
         source: bones ? this.heldPoseAuthored ? "authored" : "physics" : "unknown",
         pose: this.selfObservedAt != null || this.joined ? structuredClone({
@@ -2493,6 +2493,7 @@ export class WorldAgent {
     if (what === "hide" && on) {
       this.pings = this.pings.filter((p) => p.who !== name);
       const p = this.people.get(name); if (p?.pose) p.pose = plainPose(p.pose);
+      this.reaching.hands.look();   // a hidden body reaches for nobody, so my hand lets go of theirs
       if (this.draggedBy === name) { this.ws?.send(JSON.stringify({ type: "bodydrag", target: name, end: true })); this.dragAt = 0; }   // the next tick settles me where I am
       this.letGoOfPoses(this.hidden.isHidden, "you blocked them");
     }
@@ -2688,6 +2689,7 @@ export class WorldAgent {
     this.bodyReader?.forget(this.name);
     this.endFloat();
     this.bodyH = null;
+    void bodyHalfWidthFor(this.httpBase, path);   // read now: which of its limbs a point is on (cachedReachProfile)
     if (this.water) void this.measureStature(); else { this.statureFor = null; ++this.statureGen; }
     if (this.joined && this.ws?.readyState === 1) {
       this.ws.send(JSON.stringify(this.joinMsg()));
