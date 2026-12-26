@@ -131,7 +131,7 @@ export function paintGround(body) {
     body.appendChild(lines.el);
     const cap = document.createElement('div');
     cap.style.cssText = 'font-size:10px;color:var(--dim);padding:0 2px 2px';
-    cap.textContent = 'Below: what 🌱 Grow plants';
+    cap.textContent = '🌱 Grow settings';
     body.appendChild(cap);
 
     const plant = selectRow('Plant', Object.keys(pal.plantings), st.plant, (v) => {
@@ -198,7 +198,7 @@ export function paintGround(body) {
       i.style.cssText = 'width:4.5em;font-size:11px';
       return i;
     };
-    const lo = num('height (m) that black maps to'), hi = num('height (m) that white maps to');
+    const lo = num('Height (m) for black pixels'), hi = num('Height (m) for white pixels');
     const range = document.createElement('div');
     range.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:11px;color:var(--dim)';   // wraps at a phone's width (panels-tour-probe)
     range.append('Black', lo, 'm  White', hi, 'm');
@@ -220,7 +220,7 @@ export function paintGround(body) {
         const up = await r.json();
         const min = up.meta?.min ?? Number(lo.value), max = up.meta?.max ?? Number(hi.value);
         if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
-          flashHint('set the black/white heights first — this image does not say its range');
+          flashHint('Set the black/white heights first — this image has no range metadata.');
           return;
         }
         lo.value = (+min).toFixed(1); hi.value = (+max).toFixed(1);

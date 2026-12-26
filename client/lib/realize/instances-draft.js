@@ -83,7 +83,7 @@ export function initInstances() {
   });
   bus.on('entity', ({ id, kind }) => {
     if (kind === 'remove' || kind === 'demote') drop(id);
-    else if (kind === 'spawn' || (kind === 'place' && !drawn.has(id))) { if (drawnBagOf(id)?.[INSTANCES] != null) requestAnimationFrame(() => build(id)); }
+    else if (kind === 'spawn' || (kind === 'place' && !drawn.has(id))) { if (drawnBagOf(id)?.[INSTANCES] != null) requestAnimationFrame(() => { if (drawn.get(id)?.obj !== entities.get(id)) build(id); }); }   // its component may have come first: made twice, every copy's shader was built twice
   });
   bus.on('world-reset', () => { for (const id of [...drawn.keys()]) drop(id); });
   bus.on('ground-changed', () => { for (const d of drawn.values()) if (d.spec.ground) place(d); });

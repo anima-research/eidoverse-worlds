@@ -91,6 +91,7 @@ export function setMe(av) {
   me = av;
   applyMyBodyPrefs(av);
   if (me) {
+    me.hydrateClips?.();
     releaseBodyGate('body on screen');
     if (!seenFirstBody) { seenFirstBody = true; tee(`[body] on screen +${(performance.now() / 1000).toFixed(1)}s`); }
     else tee(`[body] changed → ${getMyAvatarName()}`);

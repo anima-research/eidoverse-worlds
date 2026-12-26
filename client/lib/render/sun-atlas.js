@@ -131,9 +131,9 @@ export class CascadedSunShadowNode extends ShadowNode {
     out.set(0.5 * sx, 0, 0, 0.5 * sx + ox, 0, 0.5 * sy, 0, 0.5 * sy + oy, 0, 0, zz ? 1 : 0.5, zz ? 0 : 0.5, 0, 0, 0, 1);
     out.multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
   }
-  /** What a program reads of cascade i each render. Made here and not in the shader's own function: what is made there keeps that
-   *  function's builder, 10 to 20 MB, for as long as the program is kept (12-24: all of a small world's, and with them everything they had read). */
-  terms(i) {
+  /** The uniforms a program reads of cascade i. A method, not inline in setupShadow's Fn: a closure written there shares that function's
+   *  scope, which holds the builder (10 to 20 MB), for as long as the program lives. */
+  cascadeUniforms(i) {
     const read = (type, f) => uniform(type).setGroup(renderGroup).onRenderUpdate(f);
     return [read('mat4', () => this.matrices[i]), read('vec4', () => this.data[i]), read('float', () => this.bias[i])];
   }
@@ -157,7 +157,7 @@ export class CascadedSunShadowNode extends ShadowNode {
       // to one view and read by others too (a mirror, the desktop view of a headset): a point that is not in a cascade's own tile
       // goes to the next that has it (reading the neighbour's tile, a mirror showed no shadows 9 to 18 m behind you)
       for (let i = 0; i < this.cascades; i++) {
-        const [M, D, B] = this.terms(i);
+        const [M, D, B] = this.cascadeUniforms(i);
         If(left.greaterThan(0).and(depth.lessThan(D.y)), () => {
           const p = M.mul(vec4(world.add(nrm.mul(D.w)), 1));
           const q = p.xyz.div(p.w).toVar();
