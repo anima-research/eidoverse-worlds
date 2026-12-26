@@ -135,12 +135,13 @@ let ok = 0, bad = 0;
 const t = (n, cond, d = '') => { cond ? ok++ : bad++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${n}${cond ? '' : `  — ${d}`}`); };
 const glyph = () => document.querySelector('#micbtn')?.innerHTML || '';
 const gold = () => glyph().includes('drop-shadow');
-const slashed = () => glyph().includes('x1="7" y1="4"');
+const slashed = () => glyph().includes('x1="7" y1="4"');   // off
+const crossed = () => glyph().includes('data-muted') && !slashed();   // on, but muted: its own shape
 const lvl = document.querySelector('#sec-audio [data-lvl]');
 const GOLD = /255, 214, 107|#ffd66b/i;
 const barGold = () => GOLD.test(lvl.style.background);
 const waves = () => glyph().includes('data-synth');
-const state = () => `glyph gold=${gold()} slash=${slashed()} waves=${waves()} bar=${lvl.style.background} title="${document.querySelector('#micbtn')?.title}"`;
+const state = () => `glyph gold=${gold()} slash=${slashed()} cross=${crossed()} waves=${waves()} bar=${lvl.style.background} title="${document.querySelector('#micbtn')?.title}"`;
 // the in-VR indicator: what it last drew, and whether that is what the HUD's glyph would draw now
 const xrLast = () => xrDrawn.at(-1) || '';   // what the headset was last DRAWN, not only asked for
 const xrShows = () => xrLast() === mt.micIndicatorSvg(84);
@@ -222,27 +223,27 @@ t('the gold is named for what it means: "going out to the room" (glyph and bar),
 
 // ── 2. muted: the icon says so (Winifred's third point), and a moderator's mute is a mute ──────────────────────────
 ms.toggleMute(true);
-await tryUntil('the glyph repaints for the mute', () => !gold() && slashed());
-t('muted: the glyph is not the ordinary on icon (it carries the slash), and not gold',
-  !gold() && slashed() && glyph() !== mt.micGlyphFor(true, false), state());
+await tryUntil('the glyph repaints for the mute', () => !gold() && crossed());
+t('muted: the glyph is neither the ordinary on icon nor the off one (it carries the cross, no slash), and not gold',
+  !gold() && crossed() && glyph() !== mt.micGlyphFor(true, false), state());
 t('muted: its tooltip says none of your voice goes out', /muted — none of your voice goes out/.test(document.querySelector('#micbtn').title), state());
 t('muted carries no synth waves (only a synth voice that is going out does, mic on or off)', !waves(), state());
 ms.toggleMute(false);
-await tryUntil('unmuted, gold again', () => gold() && !slashed());
+await tryUntil('unmuted, gold again', () => gold() && !slashed() && !crossed());
 bus.emit('your-rights', { role: 'basic', muted: { channels: ['voice'], until: null } });
 await pause(`a moderator's voice mute (the SFU drops us at ingress): ${POLLS}`, 400);
 t("moderator voice mute: not gold, though the lane is open (the server drops it)", !gold() && !barGold(), state());
 t('...the glyph shows the mute and the tooltip names the moderator',
-  slashed() && /moderator/.test(document.querySelector('#micbtn').title), state());
+  crossed() && /moderator/.test(document.querySelector('#micbtn').title), state());
 bus.emit('your-rights', { role: 'basic' });
 t('the moderator lifts it: gold again', !!(await tryUntil('gold after the lift', () => gold() && barGold())), state());
 ms.setPttHeld(false);
 await tryUntil('key up: the gold goes out', () => !gold());
 t('in VR, mic on and silent: the indicator draws the plain on glyph', mt.micIndicatorState() === 'on'
-  && !!(await tryUntil('the indicator repaints on', () => xrShows() && !xrLast().includes('x1="7" y1="4"'))), xrState());
-ms.toggleMute(true);   // a mute landing while silent: gold never changes, only the slash does
-t('in VR, muted while silent: the indicator repaints with the slash (key "muted")', !!(await tryUntil('the indicator repaints muted',
-  () => mt.micIndicatorState() === 'muted' && xrShows() && xrLast().includes('x1="7" y1="4"'))), xrState());
+  && !!(await tryUntil('the indicator repaints on', () => xrShows() && !/x1="7" y1="4"|data-muted/.test(xrLast()))), xrState());
+ms.toggleMute(true);   // a mute landing while silent: gold never changes, only the cross does
+t('in VR, muted while silent: the indicator repaints with the cross (key "muted")', !!(await tryUntil('the indicator repaints muted',
+  () => mt.micIndicatorState() === 'muted' && xrShows() && xrLast().includes('data-muted'))), xrState());
 const tip = () => document.querySelector('#micbtn').title;
 t('muted, speech-to-text off: the tooltip says none of your voice goes out', /none of your voice goes out/.test(tip()) && !/caption/.test(tip()), tip());
 sttAv = true; vc.setSttConsent(true);
@@ -292,17 +293,17 @@ const clickedOff = !!(await tryUntil('a second click turns it off', () => slashe
 t('a click on the HUD mic turns it on (the slash goes), and a second click turns it off (the slash is back)', clickedOn && clickedOff, state());
 ms.toggleMute(true);
 await sfu.sfuMic(true); negotiated(pc);
-await tryUntil('the mic back on, muted', () => mt.micLive() && slashed());
+await tryUntil('the mic back on, muted', () => mt.micLive() && crossed());
 vc.setSttConsent(false); sttAv = false;
 ms.toggleMute(false);
-t('...and unmuted, the slash goes from the indicator', !!(await tryUntil('the indicator repaints unmuted',
-  () => mt.micIndicatorState() === 'on' && xrShows() && !xrLast().includes('x1="7" y1="4"'))), xrState());
+t('...and unmuted, the cross goes from the indicator', !!(await tryUntil('the indicator repaints unmuted',
+  () => mt.micIndicatorState() === 'on' && xrShows() && !/x1="7" y1="4"|data-muted/.test(xrLast()))), xrState());
 bus.emit('your-rights', { role: 'basic', muted: { channels: ['voice'], until: null } });
 t("in VR, a moderator's mute while silent: the indicator shows it", !!(await tryUntil('the indicator repaints for the moderator',
-  () => mt.micIndicatorState() === 'muted' && xrShows() && xrLast().includes('x1="7" y1="4"'))), xrState());
+  () => mt.micIndicatorState() === 'muted' && xrShows() && xrLast().includes('data-muted'))), xrState());
 bus.emit('your-rights', { role: 'basic' });
-t('...and lifted, the stale slash goes', !!(await tryUntil('the indicator repaints after the lift',
-  () => mt.micIndicatorState() === 'on' && xrShows() && !xrLast().includes('x1="7" y1="4"'))), xrState());
+t('...and lifted, the stale cross goes', !!(await tryUntil('the indicator repaints after the lift',
+  () => mt.micIndicatorState() === 'on' && xrShows() && !/x1="7" y1="4"|data-muted/.test(xrLast()))), xrState());
 vc.setPttMode(false);
 
 // ── 3. a synth voice published with the mic off (finding 2), heard on a stalled analyser (finding 1) ───────────────
@@ -629,8 +630,8 @@ t('mic off under a moderator mute: the tooltip names the moderator, not "V to ta
     && !/V to talk|arm push-to-talk/.test(document.querySelector('#micbtn').title))), state());
 // the menus' mic icon: the same glyph as the HUD (slash for a mute, gold while going out)
 await sfu.sfuMic(true); negotiated(pc);
-await tryUntil('mic on, moderator-muted', () => mt.micLive() && slashed());
-t('the menu mic icon shows the moderator mute (slashed), as the HUD does', /x1="7" y1="4"/.test(mt.micGlyph(16)), mt.micGlyph(16));
+await tryUntil('mic on, moderator-muted', () => mt.micLive() && crossed());
+t('the menu mic icon shows the moderator mute (crossed, not the off slash), as the HUD does', /data-muted/.test(mt.micGlyph(16)) && !/x1="7" y1="4"/.test(mt.micGlyph(16)), mt.micGlyph(16));
 bus.emit('your-rights', { role: 'basic' });
 vc.setPttMode(true); ms.setPttHeld(true);
 await tryUntil('gold again', () => gold());

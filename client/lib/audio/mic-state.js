@@ -250,7 +250,7 @@ export async function toggleMic() {
   const fn = typeof window !== 'undefined' ? window.__sfuMic : null;
   if (!fn || (typeof window !== 'undefined' && window.__voiceRelayAbsent && !micOn())) {
     flashHint(window.__voiceRelayAbsent
-      ? 'this world has no voice relay — the mic can\'t go live here'
+      ? 'voice is off on this server, so your mic can\'t go live here'
       : 'voice is still connecting — try again in a moment');
     return micOn();
   }

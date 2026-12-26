@@ -5,6 +5,7 @@ import { heightAt } from '../terrain.js';
 import { registerDraft } from '../../../shared/drafts.js';
 import { INSTANCES, readInstances } from '../../../shared/instances.js';
 import { meshes } from './material-draft.js';
+import { drawWhenMade, drawnLayers } from '../render/shader-prewarm.js';
 
 registerDraft(INSTANCES, { title: 'Instances', summary: 'draw it many times: copies placed by hand, or scattered by a seed (a draft this client reads)', category: 'Look',
   blank: { scatter: { count: 12, shape: 'ring', radius: 4 } }, applies: (ent) => ent?.model != null || (ent?.mesh && typeof ent.mesh === 'object') });
@@ -13,11 +14,14 @@ const drawn_ = (m) => globalThis.__syncGate?.drawable?.(m) ?? m;
 const drawn = new Map();
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _t = new THREE.Matrix4();
 
-function drop(id) {
-  const d = drawn.get(id); if (!d) return;
-  for (const { inst } of d.parts) { scene.remove(inst); inst.dispose(); }
+const clear = (copies) => { for (const inst of copies) { scene.remove(inst); inst.dispose(); } };
+/** Take a thing's copies out; `keep`: hand back the ones being drawn instead, to stay until the next are ready. */
+function drop(id, keep = false) {
+  const d = drawn.get(id); if (!d) return [];
+  const own = d.parts.map((p) => p.inst), shown = d.ready ? own : d.before;
+  if (!d.ready) clear(own); if (!keep) clear(shown);
   for (const m of d.hid) m.visible = true;
-  drawn.delete(id);
+  drawn.delete(id); return keep ? shown : [];
 }
 function place(d) {
   const { spec, obj } = d; const c = spec.copies;
@@ -34,23 +38,21 @@ function place(d) {
   }
 }
 function build(id) {
-  drop(id);
-  const obj = entities.get(id); const value = drawnBagOf(id)?.[INSTANCES];
-  if (!obj || obj.userData?.placeholder || value == null) return;
-  const spec = readInstances(value, id); if (!spec) return;
-  const srcs = sources(obj);
-  if (!srcs.length) return;
+  const before = drop(id, true), obj = entities.get(id), value = drawnBagOf(id)?.[INSTANCES];
+  const spec = obj && !obj.userData?.placeholder && value != null ? readInstances(value, id) : null, srcs = spec ? sources(obj) : [];
+  if (!srcs.length) { clear(before); return; }
   obj.updateWorldMatrix(true, true); _inv.copy(obj.matrixWorld).invert();
-  const d = { obj, spec, value, sig: sigOf(srcs), parts: [], hid: [], at: new THREE.Matrix4(), groundAt: 0 };
+  const d = { obj, spec, value, sig: sigOf(srcs), parts: [], hid: [], before, ready: false, at: new THREE.Matrix4(), groundAt: 0 };
   for (const src of srcs) {
     const inst = new THREE.InstancedMesh(src.geometry, drawn_(src.material), spec.count);
-    inst.name = 'instances'; inst.matrixAutoUpdate = false; inst.castShadow = src.castShadow; inst.receiveShadow = src.receiveShadow; inst.layers.mask = src.layers.mask;
+    inst.name = 'instances'; inst.matrixAutoUpdate = false; inst.castShadow = src.castShadow; inst.receiveShadow = src.receiveShadow; inst.layers.mask = drawnLayers(src);
     Object.assign(inst.userData, { instancesOf: id, noWet: true, noCloudShadow: true, collision: false, noMaterialOverride: true });
     d.parts.push({ inst, src, rel: new THREE.Matrix4().multiplyMatrices(_inv, src.matrixWorld) });
     scene.add(inst);
     if (!spec.original) { src.visible = false; d.hid.push(src); }
   }
   drawn.set(id, d); place(d); follow(d);
+  let left = d.parts.length; for (const { inst } of d.parts) drawWhenMade(inst, () => { if (--left || drawn.get(id) !== d) return; d.ready = true; clear(d.before); d.before = []; });
 }
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const hiddenHere = (id, m) => drawn.get(id)?.hid.includes(m);

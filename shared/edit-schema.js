@@ -1276,7 +1276,7 @@ export function editOps(ent, id, edits, live = {}) {
       || ((group === 'picture' || group === 'decal' || group === 'sound' || group === 'video') && !['upload'].includes(k)) || (group === 'light' && isObj(c.light) && !!fieldOf('Light', k));
     if (key === 'flags.guard') { errors.push('flags.guard: the guard flag no longer exists: when an old world is translated, each guard is merged into `lock`. To protect a thing now, set flags.lock (PROTOCOL §7 Locks)'); return; }
     if (!known) { errors.push(`${key}: no such field on ${id}`); return; }
-    if (f?.disabled) { errors.push(`${key}: ${f.hint ?? 'read-only'}`); return; }
+    if (f?.disabled) { errors.push(`${key} on ${typeof c.label === 'string' && c.label ? c.label : id}: ${f.hint ?? 'read-only'}`); return; }
     if (f?.client) { errors.push(`${key}: a viewport gesture, not a value — set the fields it would have set`); return; }
     switch (group) {
       case 'pos': {

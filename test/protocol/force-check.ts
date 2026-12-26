@@ -30,7 +30,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["linear falloff", "blast.js", "mag: power * (1 - d / radius)", "mag: power", ["F5"]],
   ["the bounds", "blast.js", "Math.min(b.max, Math.max(b.min, n))", "n", ["F4"]],
   ["one person refused ten times is enough", "protocol/authority/body-consent.js", "|| one >= 10)", "|| false)", ["F10"]],
-  ["a streamed reach counts too", "protocol/authority/body-consent.js", "if (noted) { noteRefusal(w, from, to, cls, now); logTry(", "if (noted) { logTry(", ["F10"]],
+  ["a streamed reach counts too", "protocol/authority/body-consent.js", "`${from}>${to}:${cls}`, now)) { noteRefusal(w, from, to, cls, now); logTry(", "`${from}>${to}:${cls}`, now)) { logTry(", ["F10"]],
   ["…and the relay's own refusals", "protocol/authority/body-consent.js", "  noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; return true; }", "  logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; return true; }", ["F10"]],
   ["a cooled actor is told what anyone is", "protocol/authority/body-consent.js", "return { ok: false, ...answer(to, cls) }; }", "return { ok: false, ...(P.flagged?.[`${coolKey(w, from)}:${cls}`] > now ? { code: \"cool-down\", class: cls, reason: `${from} is on a cool-down` } : answer(to, cls)) }; }", ["F10", "F14"]],
   ["guests count as one", "protocol/authority/body-consent.js", "(w.kindOf?.(from) === \"anon\" ? \"guests\" : from)", "(from)", ["F18"]],
@@ -188,12 +188,14 @@ const cases: Case[] = [
       s.call("gus", "move", { to: [-0.5, 0, 5.5] }); const plain = s.call("gus", "body", { to: "fay", kind: "shove" });
       return { ...t, cooled: cooled(s), off: show(off), yes: show(yes), no: JSON.stringify(no.refused), plain: JSON.stringify(plain.refused) }; },
     good: (o) => o.ok && o.cooled === 1 && o.off === "ok" && o.yes === "ok" && /"code":"consent"/.test(o.no) && o.no === o.plain },
-  { id: "F15", what: "a guest who leaves takes their consent table and every list entry naming them (review full-260 L8: an anon id never returns); an account's stays", run(s) { cast(s, { physics: false });
+  { id: "F15", what: "a guest who leaves takes their consent table and every list entry naming them (review full-260 L8: an anon id never returns); an account's stays; and what was done to a body before it left doesn't reach it when it comes back", run(s) { cast(s, { physics: false });
       for (const who of ["guest1", "ann", "vic"]) s.call(who, "move", { to: [0, 0, 0] });
+      const shove = s.call("vic", "body", { to: "ann", kind: "shove" });
       s.call("guest1", "consent", { move: false }); s.call("ann", "consent", { move: false }); s.call("vic", "consent", { block: "guest1" }); s.call("vic", "consent", { allow: "ann" });
       s.call("guest1", "leave"); s.call("ann", "leave"); const P = s.w().presence;
-      return { g: !!P.consent?.guest1, ann: P.consent?.ann?.move, vicBlock: Object.keys(P.consent?.vic?.block ?? {}), vicAllow: Object.keys(P.consent?.vic?.allow ?? {}) }; },
-    good: (o) => !o.g && o.ann === false && o.vicBlock.length === 0 && o.vicAllow.join() === "ann" },
+      s.call("ann", "move", { to: [0, 0, 0] });
+      return { shove: show(shove), late: shovesIn(s, "ann").length, g: !!P.consent?.guest1, ann: P.consent?.ann?.move, vicBlock: Object.keys(P.consent?.vic?.block ?? {}), vicAllow: Object.keys(P.consent?.vic?.allow ?? {}) }; },
+    good: (o) => o.shove === "ok" && o.late === 0 && !o.g && o.ann === false && o.vicBlock.length === 0 && o.vicAllow.join() === "ann" },
   { id: "F18", what: "guests count as one toward the cool-down and in the target's record: a guest who reconnects (a new id) doesn't start afresh, nor push others' rows out", run(s) { cast(s, { physics: false });
       s.call("ida", "move", { to: [1, 0, 0] }); s.call("ida", "consent", { move: false });
       for (const g of ["guest1", "guest2"]) { s.call(g, "move", { to: [0.5, 0, 0] }); for (let k = 0; k < 5; k++) s.call(g, "body", { to: "ida", kind: "shove" }, 50000); s.call(g, "leave"); }

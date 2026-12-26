@@ -34,7 +34,7 @@ const { World } = await import("../../server/world.ts");
 const { MESSAGES } = await import("../../server/messages.ts");
 const { reachHitsOf } = await import("../../server/reach-gate.ts");
 const { bodyProfileForAvatarPath } = await import("../../server/vrm-height.ts");
-const { REACH_NOTE_MS, refusalWords, refusalFix, setConsent } = await import("../../shared/protocol/consent.js");
+const { refusalWords, refusalFix, setConsent } = await import("../../shared/protocol/consent.js");
 const relayNo = (to, cls) => `${refusalWords(to, cls)}. ${refusalFix(cls)}`;
 const { ok, done } = suite("reachgate-check", { cap: 500 });
 
@@ -94,15 +94,51 @@ const head0 = w.log.seq;
   const out3 = reachTo(tom, { who: "Vic", point: "hand_r" });
   ok(out3 && !out3.reach, "RG4 …and only for Sly: Tom's hand is still stripped", out3);
   // RG25 (review of #260): a touch the table allowed (no body-revoked: nothing was granted) leaves Sly's
-  // standing pose the moment Vic's table closes, and the server's re-hold isn't told to Sly as an attempt of his
+  // standing pose the moment Vic's table closes. Sly is told once, and it isn't recorded as an attempt of his
   reachTo(sly, { who: "Vic", point: "hand_r" });
-  const ks = sly.got.length;
-  req(vic, "consent", { block: sly.actorId });
+  const ks = sly.got.length, triesOf = () => JSON.stringify(req(vic, "consent", {}).attempts), tried = triesOf();
+  req(vic, "consent", { block: sly.actorId }); w.regateReaches();
   ok(!sly.lastPose?.reach && w.dirty.has(sly.id) && !w.dirty.get(sly.id)?.reach, "RG25 a table-allowed touch leaves the standing pose and the next frame when Vic blocks Sly", { last: sly.lastPose?.reach, dirty: w.dirty.get(sly.id)?.reach });
-  ok(refusals(sly, ks).length === 0, "RG25 …without a refusal said to Sly for a packet he didn't send", sly.got.slice(ks));
+  const ended = refusals(sly, ks); req(vic, "consent", { unlist: sly.actorId });   // read with Sly off the list again: a blocked asker's row is listed apart
+  ok(ended.length === 1 && ended[0].why === refusalWords(vic.actorId, "touch") && triesOf() === tried, "RG25 …and Sly is told so once, in the words of any consent no, with no attempt recorded", { said: sly.got.slice(ks), tried, now: triesOf() });
+  req(vic, "consent", { block: sly.actorId });
   req(vic, "consent", { touch: true }); const out4 = reachTo(sly, { who: "Vic", point: "hand_r" });
   ok(out4 && !out4.reach, "RG4b a block beats Vic's touch gate on: Sly's hand is still stripped", out4);
   req(vic, "consent", { touch: false }); req(vic, "consent", { unlist: sly.actorId }); }
+
+// RG1b: a door can't read an answer out of silence, so every new try is answered, a yes included, and a repeat isn't
+{ const ilse = person("Ilse", "il", [0, 0, 15]), max = person("Mox", "mo", [0.6, 0, 15]), hand = { who: "Ilse", point: "hand_l" };
+  const send = (n) => reachTo(max, {}, { reach: { rightHand: { t: hand, n } } });
+  const heard = (k) => max.got.slice(k).filter((m) => m.type === "body-inbox").flatMap((m) => m.messages).map((m) => `${m.type} ${m.n}`).join();
+  const k = max.got.length; for (let i = 0; i < 4; i++) send(1); send(2);
+  const n = (req(ilse, "consent", {})?.attempts ?? []).find((t) => t.from === max.actorId)?.n;
+  ok(heard(k) === "reach-refused 1,reach-refused 2" && n === 1, "RG1b a reach sent over and over is refused aloud once, a new try is refused aloud again, and the record still counts one", { heard: heard(k), n });
+  req(ilse, "consent", { touch: true }); const k2 = max.got.length, out = send(2); send(2); send(3);
+  ok(heard(k2) === "reach-shown 2,reach-shown 3" && out?.reach && !("n" in out.reach.rightHand), "RG1b …once Ilse opens up a yes is said the same way, and the number stays between the two of them", { heard: heard(k2), out }); }
+{ // a tracked hand sends a new point every packet, under one number: one try, so one answer (RED if a try is told by its coordinates)
+  const k = sly.got.length;
+  for (let i = 0; i < 5; i++) reachTo(sly, {}, { reach: { rightHand: { t: { p: [30 + i / 100, 1, 30] }, n: 900 } } });
+  const said = sly.got.slice(k).flatMap((m) => m.type === "body-inbox" ? m.messages : []).filter((m) => m.type?.startsWith("reach-"));
+  ok(said.length === 1 && said[0].type === "reach-shown" && said[0].n === 900, "RG1c a hand that keeps moving under one number is answered once, not every packet", said); }
+
+{ // bare points are answered 4 times in 15 s and then held back, a yes like a no (RED if either kind of answer skips the count)
+  const real = Date.now; let at = real(); Date.now = () => at;
+  try {
+    const dotty = person("Dotty", "7d", [0, 0, -15]), dabs = person("Dabs", "7b", [0.6, 0, -15]); let n = 0;
+    const said = (pts) => { const k = dabs.got.length; for (const p of pts) reachTo(dabs, {}, { reach: { rightHand: { t: { p }, n: ++n } } });
+      return dabs.got.slice(k).flatMap((m) => m.type === "body-inbox" ? m.messages : []).map((m) => `${m.type} ${m.n}`).join(); };
+    const inside = [0, 1.2, -15], open = [0.6, 1, -11], first = said([open, inside, open, inside]), more = said([open]) + said([inside]);
+    at += 15_001; const k = dabs.got.length; pose(dabs, { p: dabs.lastPose.p, yaw: 0, reach: { rightHand: { t: { p: inside }, n } } });
+    const late = dabs.got.slice(k).flatMap((m) => m.messages ?? []).map((m) => `${m.type} ${m.n}`).join();
+    ok(first === "reach-shown 1,reach-refused 2,reach-shown 3,reach-refused 4" && more === "" && late === "reach-refused 6",
+      "RG1d a fifth bare point in 15 s waits for its answer, whether it would be a yes or a no, and gets it from a later packet", { first, more, late });
+  } finally { Date.now = real; } }
+{ // a client from before numbered tries reads every reach-refused as a consent no
+  const k = sly.got.length; reachTo(sly, { who: "Nobody", point: "hand_l" }); const old = refusals(sly, k).length;
+  reachTo(sly, {}, { reach: { rightHand: { t: { who: "Nobody", point: "hand_l" }, n: 901 } } });
+  ok(old === 0 && refusals(sly, k)[0]?.code === "not-here", "RG1e a reach without a number hears no refusal but a consent one", refusals(sly, k));
+  sly.reachPoints = []; const k2 = sly.got.length, at = vic.lastPose.p; for (let i = 0; i < 6; i++) reachTo(sly, { p: [30 + i, 1, 30] }); reachTo(sly, { p: [at[0], 1.2, at[2]] });
+  ok(refusals(sly, k2).length === 1, "RG1e …and six yeses it can't read don't hold back the no", sly.got.slice(k2)); }
 
 // RT (R 2026-12-13, replacing the once-a-minute notice to the target): a refused act on my body pushes ME nothing; I read
 // the tries when I choose (bare consent), one row per asker and kind, and those of people I block apart
@@ -210,11 +246,11 @@ ok(w.log.seq === head0, "RG10 nothing about a reach is appended to the log", w.l
   // next frame, without Tom sending another packet
   ok(!tom.lastPose?.reach && w.dirty.has(tom.id) && !w.dirty.get(tom.id)?.reach, "RG24 …and the hand Tom already holds there leaves his standing pose and the next frame at once", { last: tom.lastPose?.reach, dirty: w.dirty.get(tom.id)?.reach });
   const heard = tom.got.slice(k).filter((m) => m.type === "body-inbox").flatMap((m) => m.messages);
-  ok(heard.filter((m) => m.type === "body-revoked").length === 1 && heard.filter((m) => m.type === "reach-refused").length === 0, "RG24 …and Tom hears the revocation once, and no refusal for a packet he didn't send", heard);
+  ok(heard.map((m) => m.type).join() === "body-revoked,reach-refused", "RG24 …and Tom hears once that the touch he asked for ended, and once that his hand is no longer shown", heard);
   const out2 = reachTo(tom, { who: "Vic", point: "upper_back" });
   ok(out2 && !out2.reach, "RG9 …and Vic closing touch ends it at the relay too", out2); }
 
-const live = w.log.live, wall = live.now; let skew = 0; live.now = () => wall() + skew;   // restored after RG14
+const live = w.log.live;
 const rf = (r) => (r?.ok === false ? r.refused ?? r : r);
 const shoulder = (c, who) => reachTo(c, { who, point: "shoulder_l" });
 const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
@@ -226,7 +262,7 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
   for (const point of Object.keys(CONTACT_POINTS)) {
     const v = rf(req(fay, "reach", { who: gil.actorId, point }));
     const verbCls = v?.code === "consent" ? v.class : `not refused for consent: ${v?.code}: ${v?.reason}`;
-    skew += REACH_NOTE_MS + 1; const k = fay.got.length;   // past the once-per-class note, so the relay says this point's class
+    const k = fay.got.length;
     reachTo(fay, { who: "Gil", point }); idle(fay);
     const relayCls = refusals(fay, k)[0]?.class ?? "relayed";
     if (verbCls !== relayCls) bad.push({ point, verb: verbCls, relay: relayCls }); }
@@ -246,10 +282,10 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
   const vWing = rf(req(reacher, "reach", { who: crow.actorId, point: "wing_l" }));
   const vBeak = rf(req(reacher, "reach", { who: crow.actorId, point: "beak" }));
   const vHand = rf(req(reacher, "reach", { who: crow.actorId, point: "hand_l" }));
-  skew += REACH_NOTE_MS + 1; const k1 = reacher.got.length;
+  const k1 = reacher.got.length;
   reachTo(reacher, { who: "Crow", point: "wing_l" }); idle(reacher);
   const rWingCls = refusals(reacher, k1)[0]?.class ?? "relayed";
-  skew += REACH_NOTE_MS + 1; const k2 = reacher.got.length;
+  const k2 = reacher.got.length;
   reachTo(reacher, { who: "Crow", point: "beak" }); idle(reacher);
   const rBeakCls = refusals(reacher, k2)[0]?.class ?? "relayed";
   req(crow, "consent", { touch: true });
@@ -369,13 +405,12 @@ const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
   ok(vLie?.code === "consent",
     "RG15c #14 R4 N3 authority reach {at} honors lying plain-humanoid pose rotation via bodyProfileOf",
     vLie); }
-live.now = wall;
 
 // ---- consent refusals don't say WHY to the asker (10-13 consent research; coordinator 10-15) ----
 const lu = person("Lu", "l", [0, 0, -10]), mo = person("Mo", "m", [0.6, 0, -10]);
 const ned = person("Ned", "n", [-0.6, 0, -10]), kit = person("Kit", "k", [0.3, 0, -9.5]);
 const said = () => { const v = rf(req(lu, "reach", { who: mo.actorId, point: "chest_front" }));   // whole objects: a field added for one cause is a leak
-  live.presence.reachNotes = {}; const k0 = lu.got.length; const g = w.log.reachAdmits(lu.actorId, mo.actorId, "intimate", { point: "chest_front" }), inbox = refusals(lu, k0).map(({ n, ...m }) => m);   // n: Lu's own inbox counter
+  idle(lu); const k0 = lu.got.length; const g = w.log.reachAdmits(lu.actorId, mo.actorId, "intimate"); reachTo(lu, { who: "Mo", point: "chest_front" }); const inbox = refusals(lu, k0);
   const k = lu.got.length; MESSAGES["puppet"]({ c: lu, ws: lu.ws, now: Date.now(), expel: () => {} }, { type: "puppet", target: "Mo", pose: { head: [0, 0, 0, 1] } });
   const puppet = lu.got.slice(k).find((m) => m.type === "error");   // the relay's own puppet path (server/messages.ts bodyRefusal), not the authority's body verb
   return { verb: v, relay: g, inbox, pose: rf(req(lu, "body", { to: mo.actorId, kind: "pose" })), puppet }; };
@@ -539,23 +574,24 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
   const nail = (from, tgt) => { const k = tgt.got.length, kf = from.got.length;
     MESSAGES["bodydrag"]({ c: from, ws: from.ws, now: Date.now(), expel: () => {} }, { type: "bodydrag", target: tgt.id, pinAt: { joint: "hips", at: [40, 1, 40] } });
     return { got: tgt.got.slice(k).filter((x) => x.type === "bodydrag").length, err: from.got.slice(kf).find((x) => x.type === "error")?.error ?? null }; };
-  const hand = (from, tgt) => { const k = from.got.length, out = reachTo(from, { who: tgt.id, point: "shoulder_l" });
+  let tries = 0;
+  const farBoth = (a, b) => a.length === 1 && /get closer$/.test(a[0]) && a[0] === b[0];   // said once to each, in the same words
+  const hand = (from, tgt) => { const k = from.got.length, out = reachTo(from, {}, { reach: { rightHand: { t: { who: tgt.id, point: "shoulder_l" }, n: ++tries } } });
     return { relayed: !!out?.reach, notes: refusals(from, k).map((r) => r.why) }; };
   const verb = (from, tgt) => { const r = req(from, "body", { to: tgt.actorId, kind: "pose" }), x = rf(r); return { ok: r?.ok === true, code: x?.code ?? null, reason: x?.reason ?? null }; };
-  const fresh = () => { live.presence.reachNotes = {}; };   // the once-per-cooldown note forgotten, so a consent answer would be said (live.now's skew ended at RG14)
   const arms = (f) => { const on = gates(true) ? f() : "setup: gates didn't open"; const off = gates(false) ? f() : "setup: gates didn't shut"; return { on, off }; };
   { const { on, off } = arms(() => nail(far, una));
     ok(on.got === 0 && off.got === 0 && /get closer/.test(on.err ?? "") && on.err === off.err, "RR6 a non-grab bodydrag nail from 30 m forwards nothing and says the range, the same whatever her move gate", { on, off }); }
-  { fresh(); const { on, off } = arms(() => hand(far, una));
-    ok(!on.relayed && !off.relayed && on.notes.length === 0 && off.notes.length === 0, "RR7 a reach descriptor on Una's shoulder from 30 m is stripped and says nothing, the same whatever her touch gate", { on, off }); }
+  { const { on, off } = arms(() => hand(far, una));
+    ok(!on.relayed && !off.relayed && farBoth(on.notes, off.notes), "RR7 a reach descriptor on Una's shoulder from 30 m is stripped and says the range, the same whatever her touch gate", { on, off }); }
   // the authority keeps its own bodies, inside this world's bounds (x, z ±20): the same 30 m pair there
   const placed = [[una, [-15, 0, 15]], [far, [15, 0, 15]]].every(([c, p]) => req(c, "move", { to: p })?.ok === true);
   { const { on, off } = placed ? arms(() => verb(far, una)) : { on: "setup: bodies not placed", off: null };
     ok(!on.ok && !off.ok && on.code === "out-of-reach" && off.code === "out-of-reach" && on.reason === off.reason, "RR8 the authority's body {kind: pose} from 30 m is refused out-of-reach, the same whatever her touch gate", { on, off }); }
   { const nia = person("Nia", "ni", [43, 0, 40]);   // 3 m from Una, inside range 5, at the relay and the authority
     ok(req(nia, "move", { to: [-12, 0, 15] })?.ok === true, "(RR9 setup) Nia's authority body stands 3 m from Una's");
-    fresh(); gates(true); const on = { nail: nail(nia, una), hand: hand(nia, una), verb: verb(nia, una) };
-    fresh(); gates(false); const off = { nail: nail(nia, una), hand: hand(nia, una), verb: verb(nia, una) };
+    gates(true); const on = { nail: nail(nia, una), hand: hand(nia, una), verb: verb(nia, una) };
+    gates(false); const off = { nail: nail(nia, una), hand: hand(nia, una), verb: verb(nia, una) };
     ok(on.nail.got === 1 && !on.nail.err && on.hand.relayed && on.verb.ok, "RR9 within range, with her gates open, the nail, the hand and the body verb all go through", on);
     ok(off.nail.got === 0 && off.nail.err === relayNo("Una", "displace") && !off.hand.relayed && off.hand.notes.length === 1 && !/get closer|away/.test(off.hand.notes[0])
       && off.verb.code === "consent", "RR9 …with them shut, all three get the consent words, so the shut arm of RR6–RR8 was really shut", off); }
@@ -634,7 +670,6 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
     const spoofer = person("Spoof", "sp", [46, 0, 40]);   // 6 m from Una (outside range 5)
     // RR15: sub-tick invisible lunge (6 m → 4.5 m → act → 6 m before any stage-frames tick relays the pose)
     const subTickProbe = () => {
-      fresh();
       pose(spoofer, { p: [44.5, 0, 40], yaw: 0 }, baseT + 10);   // NO commitFrames: sub-tick spoof
       const kp = una.got.length, ksp = spoofer.got.length;
       MESSAGES["puppet"]({ c: spoofer, ws: spoofer.ws, now: baseT + 10, expel: () => {} }, { type: "puppet", target: "Una", ragdoll: true });
@@ -648,13 +683,12 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
     const r15 = arms(subTickProbe);
     ok(r15.on.pup.got === 0 && r15.off.pup.got === 0 && /get closer/.test(r15.on.pup.err ?? "") && r15.on.pup.err === r15.off.pup.err
       && r15.on.dn.got === 0 && r15.off.dn.got === 0 && /get closer/.test(r15.on.dn.err ?? "") && r15.on.dn.err === r15.off.dn.err
-      && !r15.on.rh.relayed && !r15.off.rh.relayed && r15.on.rh.notes.length === 0 && r15.off.rh.notes.length === 0,
+      && !r15.on.rh.relayed && !r15.off.rh.relayed && farBoth(r15.on.rh.notes, r15.off.rh.notes),
       "RR15 (#344) sub-tick invisible lunge (6 m → 4.5 m → act → 6 m before tick): puppet, drag nail, and reach all refused out-of-range identically regardless of gates", r15);
 
     // RR16: instant 30 m teleport spoof (even waiting for a frame tick!) — speed-bounded rangeTrack never snaps 26 m in 1 packet
     const jumpProbe = (tag, key) => {
       const jumper = person(tag, key, [70, 0, 40]);   // fresh 30 m attacker per arm so both arms start from identical tokens
-      fresh();
       pose(jumper, { p: [44, 0, 40], yaw: 0 }, baseT + 100);
       commitFrames(jumper);
       const kp = una.got.length, kj = jumper.got.length;
@@ -670,7 +704,7 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
     const r16Refused = (e: string | null) => /get closer|can't tell where/.test(e ?? "");
     ok(r16.on.pup.got === 0 && r16.off.pup.got === 0 && r16Refused(r16.on.pup.err) && r16.on.pup.err === r16.off.pup.err
       && r16.on.dn.got === 0 && r16.off.dn.got === 0 && r16Refused(r16.on.dn.err) && r16.on.dn.err === r16.off.dn.err
-      && !r16.on.rh.relayed && !r16.off.rh.relayed && r16.on.rh.notes.length === 0 && r16.off.rh.notes.length === 0,
+      && !r16.on.rh.relayed && !r16.off.rh.relayed && farBoth(r16.on.rh.notes, r16.off.rh.notes),
       "RR16 (#344) instant 30 m pose spoof across a tick: speed-bounded rangeTrack refuses puppet, drag nail, and reach identically regardless of gates", r16);
 
     // RR17: honest controls — (a) smooth walking + frame tick lands in range; (b) authority-approved teleport + pose + frame tick lands in range
@@ -713,14 +747,13 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
     {
       const prb = person("NearPrb", "6", [70, 0, 70]);   // empty air, >30 m from Una and Fen
       req(una, "consent", { touch: false, space: 0.50 });
-      fresh();
       const kPrb = prb.got.length;
       const tP = Date.now() + 50;
       const pSelf = pose(prb, { p: [40.1, 0, 40], yaw: 0, reach: { rightHand: { t: { p: [0.3, 1.0, 0], space: "self" } } } }, tP);
-      const pWorld = pose(prb, { p: [40.1, 0, 40], yaw: 0, reach: { rightHand: { t: { p: [40.3, 1.0, 40] } } } }, tP + 10);
-      const pTarget = pose(prb, { p: [40.1, 0, 40], yaw: 0, reach: { rightHand: { t: { p: [0.3, 1.0, 0], space: "Una" } } } }, tP + 20);
+      const pWorld = pose(prb, { p: [40.1, 0, 40], yaw: 0, reach: { rightHand: { t: { p: [40.3, 1.0, 40] }, n: 2 } } }, tP + 10);
+      const pTarget = pose(prb, { p: [40.1, 0, 40], yaw: 0, reach: { rightHand: { t: { p: [0.3, 1.0, 0], space: "Una" }, n: 3 } } }, tP + 20);
       const prbNotes = refusals(prb, kPrb);
-      ok(!!pSelf?.reach && !pWorld?.reach && !pTarget?.reach && prbNotes.length === 0,
+      ok(!!pSelf?.reach && !pWorld?.reach && !pTarget?.reach && prbNotes.length === 2 && prbNotes.every((m) => m.code === "out-of-range"),
         "RR19 (#344) 30 m personal-space (near) probes: self-space resolves at real position (misses Una), while world-point and target-space are stripped before reachAdmits",
         { pSelf: pSelf?.reach, pWorld: pWorld?.reach, pTarget: pTarget?.reach, prbNotes });
     }
@@ -834,7 +867,6 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
         if (phantom.rangeTrack?.shown?.[0] === 100) farFrames++;
       }
       const probe22 = () => {
-        fresh();
         const kp = una.got.length, kj = phantom.got.length;
         MESSAGES["puppet"]({ c: phantom, ws: phantom.ws, now: t22, expel: () => {} }, { type: "puppet", target: "Una", ragdoll: true });
         const pup = { got: una.got.slice(kp).filter((x) => x.type === "puppet").length, err: phantom.got.slice(kj).find((x) => x.type === "error")?.error ?? null };
@@ -846,7 +878,7 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
       ok(farFrames === 150
         && r22.on.pup.got === 0 && r22.off.pup.got === 0 && /60\.0 m away/.test(r22.on.pup.err ?? "") && r22.on.pup.err === r22.off.pup.err
         && r22.on.dn.got === 0 && r22.off.dn.got === 0 && /60\.0 m away/.test(r22.on.dn.err ?? "") && r22.on.dn.err === r22.off.dn.err
-        && !r22.on.rh.relayed && !r22.off.rh.relayed && r22.on.rh.notes.length === 0 && r22.off.rh.notes.length === 0,
+        && !r22.on.rh.relayed && !r22.off.rh.relayed && farBoth(r22.on.rh.notes, r22.off.rh.notes),
         "RR22 (#344 Caller's probe) 2-pose-per-frame near-track / far-shown spoof (150/150 frames shown 60 m away) gets true 60.0 m refusal on puppet, drag, and reach",
         { farFrames, r22 });
     }
@@ -933,7 +965,7 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
 
       ok(spfPup.got === 0 && /2\.4 m away/.test(spfPup.err ?? "") && /0\.8 m/.test(spfPup.err ?? "")
         && spfDrag.got === 0 && /2\.4 m away/.test(spfDrag.err ?? "")
-        && !spfReach.relayed && spfReach.notes.length === 0
+        && !spfReach.relayed && /get closer$/.test(String(spfReach.notes))
         && honOk
         && !selfReach?.reach?.rightHand,
         "RR24 (#344 small-range 0.8 m + drawn-hand agreement) 2.4 m shown spoof fails with '2.4 m away' in 0.8 m world, honest 0.5 m passes, and self-space reach from shown hits and strips against Una",
@@ -1004,7 +1036,7 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
   req(vic, "move", { to: [0, 0, 0] });
   req(sly, "move", { to: [1.0, 0, 0] });
   // 1) Default space=0.35 m: 0.50 m from Vic is refused as `near` ("that's too close to <who>") on both relay & authority; 0.80 m passes!
-  const kNear1 = sly.got.length;
+  const kNear1 = sly.got.length; sly.reachPoints = [];   // the rows above spent her answers about bare points
   const nearRelayRef = reachTo(sly, { p: [0.50, 1.0, 0] });
   const nearRelayMsgs = refusals(sly, kNear1);
   const nearAuthRef = req(sly, "reach", { at: [0.50, 1.0, 0] });
@@ -1255,9 +1287,9 @@ let skipped = null; const SKIP = Symbol("skip");
     // the delivery barrier: the refusal in r1 came from the relay, which had the pose by then; a reply to Vic's own request lands
     // after anything the relay sent her directly. Frames go out on the stage-frames tick, so one still due after it isn't covered
     const barrier = await vreq("whois", { id: hepId() }); ok(barrier && !barrier.timeout, "(AG1 barrier) Vic's own request is answered after the relay handled the reach", barrier);
-    // and a stage-frames tick after it: the agent streams its body every tick, so a frame of it reaching Vic now came
-    // from a tick run after the barrier, when any queued chest_front pose had gone out
-    { const kb = msgs.length; ok(await tryUntil("a frame of the agent after the barrier", () => msgs.slice(kb).some((m) => m.type === "frame" && m.poses?.Hep), { ms: 5000, step: 25 }),
+    // and a stage-frames tick after it: a frame of the agent's next pose reaching Vic came from a tick run after the barrier,
+    // when any queued chest_front pose had gone out
+    { const kb = msgs.length; ag.sendPoseNow({ force: true }); ok(await tryUntil("a frame of the agent after the barrier", () => msgs.slice(kb).some((m) => m.type === "frame" && m.poses?.Hep), { ms: 5000, step: 25 }),
       "(AG1 barrier) a stage-frames tick has run since"); }
     ok(!seenReach(k, "chest_front"), "AG1 Vic receives no frame carrying the agent's hand on her chest_front", msgs.slice(k).filter((m) => m.type === "frame" && m.poses?.Hep).map((m) => m.poses.Hep.reach).slice(-3));
     ok(/not shown/.test(T(r1)) && /intimate/.test(T(r1)) && !ag.reaches.has("rightHand"), "AG1 the reach reply says the hand was not shown and why, and the agent stops streaming it", { text: T(r1), reaches: [...ag.reaches.keys()] });

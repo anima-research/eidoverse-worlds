@@ -152,7 +152,7 @@ const before = asked.length;
   return { img: r.result?.content?.[0]?.type === "image", note, got: asked.length > before ? asked.at(-1) : undefined };
 }
 let t = await viaTool({});
-check("tool, no framing → no frame on the wire", t.img && same(t.got, { view: "first" }), JSON.stringify(t.got));
+check("tool, no framing → no frame on the wire, and the reply points at selfie (a third-person one doesn't, below)", t.img && same(t.got, { view: "first" }) && /selfie/.test(t.note ?? ""), JSON.stringify(t));
 t = await viaTool({ view: "first", pitch: -40 });
 check("tool, pitch → forwarded, nested as frame", t.img && same(t.got, { view: "first", frame: { pitch: -40 } }), JSON.stringify(t.got));
 t = await viaTool({ view: "selfie", dist: 1.2, height: 0.8 });

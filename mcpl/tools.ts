@@ -484,6 +484,7 @@ async function screenshotOnce(ag: ToolAgent, view: string, at: string | undefine
       ...(sizeNote ? [{ type: "text", text: sizeNote }] : []),
       ...(note ? [{ type: "text", text: note }] : []),
       ...(drawn ? [{ type: "text", text: drawn }] : []),
+      ...(at || posed ? [] : [{ type: "text", text: "You aren't in this one; view 'selfie' shows you." }]),
     ] } };
   } catch (e) {
     if ((e as Error)?.name === "TimeoutError") return { kind: "no-answer", waitedMs: Date.now() - t0 };
@@ -1044,7 +1045,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         L.push(ag.flightStatus());
         return text(L.join("\n"));
       }
-      let receipt = { refusal: null as string | null };
+      let receipt: { refusal: string | null; replaced?: string } = { refusal: null };
       const attempt = async () => {
         receipt = { refusal: ctx.stopWaiting?.() ? "superseded by the stop you sent after it" : null };
         if (receipt.refusal) return false;
@@ -1065,6 +1066,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         arrived = await attempt();
       }
       if (!arrived && receipt.refusal && !superseded()) receipt.refusal = firstRefusal;
+      if (!arrived && receipt.replaced) return fail(receipt.replaced + what);
       const planned = receipt.refusal;
       if (!arrived && planned) return { content: [{ type: "text", text: `move refused before a step: ${planned}\nyou stand at (${ag.pos.x.toFixed(3)}, ${ag.pos.z.toFixed(3)})${what}` }], isError: true };
       const note = ag.lastWalkNote ? ` (${ag.lastWalkNote})` : "";

@@ -31,7 +31,7 @@ const renderer = {
 const bus = { on() { return () => {}; }, emit() {} };
 mock.module(lib('core.js'), () => ({ THREE, TSL, scene, renderer, camera: new THREE.PerspectiveCamera() }));
 mock.module(lib('base.js'), () => ({ bus, tee() {}, teeNow() {}, report() {}, CONFIG: { params: new URLSearchParams('') } }));
-mock.module(lib('render/warm-queue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
+mock.module(lib('render/warm-queue.js'), () => ({ warm: async (_n, fn) => fn(), asIf: (_o, _as, f) => f(), P_AMBIENT: 0 }));
 mock.module(lib('render/frame-budget.js'), () => ({ ask: () => true, spent() {}, turn() {}, busy: () => false }));
 
 const SB = await import(lib('sky/sky-baked.js'));

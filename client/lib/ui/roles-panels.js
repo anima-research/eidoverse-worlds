@@ -359,17 +359,17 @@ function paintPlaces(body) {
   const spawnDirty = () => posDirty() || radDirty();
   body.querySelector('[data-save]')?.addEventListener('click', () => {
     const pos = read('spawn'), radius = radInput().value.trim(), min = read('min'), max = read('max');
-    if (pos === 'partial') return toast('Spawn: fill in x, y and z (or leave all three empty)', 'warn');
-    if (min === 'partial' || max === 'partial' || (min === null) !== (max === null)) return toast('Bounds: fill in all six numbers (or leave them all empty for no bounds)', 'warn');
-    if (pos === null && radius !== '' && (sp || spawnDirty())) return toast('Spawn: a radius needs a place (x, y, z)', 'warn');
+    // what's in Manage world is never deleted from here: emptied boxes are a slip (component-spec.js, above `bounds`)
+    if (pos === 'partial' || (pos === null && sp)) return toast(sp ? 'Spawn: a world keeps its spawn point, so fill in x, y and z' : 'Spawn: fill in x, y and z (or leave all three empty)', 'warn');
+    if (min === 'partial' || max === 'partial' || (min === null) !== (max === null) || (min === null && bd)) return toast(bd ? 'Bounds: a world keeps its bounds, so fill in all six numbers' : 'Bounds: fill in all six numbers (or leave them all empty for no bounds)', 'warn');
+    if (pos === null && radius !== '' && spawnDirty()) return toast('Spawn: a radius needs a place (x, y, z)', 'warn');
     const ops = [];
     if (pos && spawnDirty()) {
       const val = { pos };
       if (radDirty() || !sp || sp.radius !== undefined) val.radius = radius !== '' ? Number(radius) : null;
       ops.push({ verb: 'set', args: { id: '@world', component: 'spawn', value: val, merge: true } });
-    } else if (pos === null && sp) ops.push({ verb: 'delete', args: { id: '@world', component: 'spawn' } });
+    }
     if (min) ops.push({ verb: 'set', args: { id: '@world', component: 'bounds', value: { min, max } } });
-    else if (bd) ops.push({ verb: 'delete', args: { id: '@world', component: 'bounds' } });
     if (!ops.length) return toast('Places: nothing to save', 'info');
     act('batch', { requests: ops, label: 'places' }, 'places', () => paintPlaces(body));
   });

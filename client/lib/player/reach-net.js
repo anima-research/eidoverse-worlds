@@ -1,11 +1,11 @@
 import { bus } from '../base.js';
 import { CONTACT_POINTS, canonicalPoint } from '../../../shared/contact.js';
-import { REACH_NOTE_MS } from '../../../shared/protocol/consent.js';
 import { deriveLandmarks, landmarkWorld } from '../avatar/landmarks.js';
 import {
   REACH_LIMBS, defaultReachLimb,
   isReachLimbName, TOUCH_GAP, normalizeReachBag, normalizeReachTarget, sameReach,
   reachTargetsWho, diffReach, classifyIncomingReach,
+  answersTry,
 } from '../../../shared/reach-wire.js';
 
 const LIMB_WORD = { leftHand: 'left hand', rightHand: 'right hand', leftFoot: 'left foot', rightFoot: 'right foot' };
@@ -15,6 +15,7 @@ let hooks = {
   me: () => null,
   myId: () => null,
   avatarOf: () => null,
+  actorOf: () => null,
 };
 export function initReachNet(h) { hooks = { ...hooks, ...h }; }
 
@@ -86,21 +87,22 @@ export function noteReachEvents(r, pose) {
 
 
 let myBag = null;
-const refusedTouch = new Map();
+let tryCount = 0;
+/** My limbs' tries, by limb: `n` as the wire carries it, `shown` once the relay has said so, `report` what to do when it does. */
+const myTries = new Map();
 
-/** Record a server-pushed refusal/revocation for `who` (client-local observation only; never leaks gate vs block). */
-export function noteReachRefused(who, cls = 'touch', at = Date.now()) {
-  if (who) refusedTouch.set(who, { cls, at });
+/** Another connection answers each hand again: what the last one said no longer stands. */
+bus.on('snapshot-adopted', () => { for (const mine of myTries.values()) mine.shown = false; });
+
+/** The relay's answer about one limb of mine (server/reach-gate.ts: reach-shown, reach-refused, reach-revoked). A no ends the
+ *  reach here too. Returns whether the hand had been shown until now, or null when it's about a try I've replaced or let go. */
+export function reachAnswered(m) {
+  const mine = myTries.get(m.limb), had = mine?.shown;
+  if (!mine || !answersTry(m, { n: mine.n, t: myBag?.[m.limb]?.t ?? {} }, hooks.actorOf)) return null;
+  if (m.type === 'reach-shown') { const { report } = mine; mine.shown = true; mine.report = null; report?.(); }
+  else clearMyReach(m.limb);
+  return { had };
 }
-export function clearReachRefused(who = null) {
-  if (who) refusedTouch.delete(who);
-  else refusedTouch.clear();
-}
-export function reachRefusedFor(who) {
-  return who ? (refusedTouch.get(who) ?? null) : null;
-}
-bus.on('participant-teardown', (id) => clearReachRefused(id));
-bus.on('world-reset', () => clearReachRefused(null));
 
 /** Active reach chains advertised by my current body (from bodyTags.chains, falling back to REACH_LIMBS on untagged/capsule VRMs). */
 export function myReachLimbs() {
@@ -134,27 +136,18 @@ export function myReachesAt(targetId) {
   return out;
 }
 
-const REFUSE_CLEAR_AFTER_MS = REACH_NOTE_MS + 1000;
-
-/** Shared execution path for `/touch` and the right-click person menu: starts reaching and reports gap feedback. */
+/** Shared execution path for `/touch` and the right-click person menu: starts reaching, and once the relay shows
+ *  the hand says how far it gets (a no is local-body.js's to say). */
 export function reachToward(limb, who, point, logChatFn = null, opts = null) {
   const err = setMyReach(limb, { who, point });
   if (err) { logChatFn?.('*', err); return err; }
-  const entry = myBag?.[limb];
+  const mine = myTries.get(limb);
   const myId = hooks.myId();
   const whose = who === myId ? 'your own' : `${who}'s`;
   const lw = limbLabel(limb);
   logChatFn?.('*', `you reach for ${whose} ${point} (${lw})…`);
-  const nowFn = opts?.now ?? Date.now;
   const sched = opts?.schedule ?? setTimeout;
-  const check = () => {
-    if (!entry || myBag?.[limb] !== entry) return;
-    const prevRef = refusedTouch.get(who);
-    if (prevRef) {
-      const wait = REFUSE_CLEAR_AFTER_MS - (nowFn() - prevRef.at);
-      if (wait > 0) { sched(check, wait + 50); return; }
-      clearReachRefused(who);
-    }
+  const report = () => {
     const s = hooks.me()?.reachStatus?.()?.[limb];
     if (!s || !Number.isFinite(s.gap)) return;
     if (s.gap <= TOUCH_GAP) {
@@ -163,13 +156,19 @@ export function reachToward(limb, who, point, logChatFn = null, opts = null) {
       logChatFn?.('*', `…${s.gap.toFixed(2)}m short${s.bound?.length ? ` (${s.bound.join(', ')})` : ''} — your ${lw} stays reaching; step closer and it will land`);
     }
   };
-  sched(check, 600);
+  sched(() => {
+    if (myTries.get(limb) !== mine) return;
+    if (mine.shown) return report();
+    mine.report = report;
+    logChatFn?.('*', `…the world hasn't said yet whether your ${lw} is shown`);
+  }, 600);
   return null;
 }
 
 /** Release path for the right-click person menu. */
 export function releaseReachAt(who, logChatFn = null) {
-  const dropped = clearMyReachesAt(who);
+  const dropped = myReachesAt(who).map((r) => r.limb);
+  for (const limb of dropped) clearMyReach(limb);
   if (!dropped.length) return [];
   if (dropped.length === 1) logChatFn?.('*', `you lower your ${limbLabel(dropped[0])}`);
   else logChatFn?.('*', `you let go of ${who}`);
@@ -194,34 +193,22 @@ export function setMyReach(limb, spec, opts = {}) {
   else if (Array.isArray(spec) && spec.length === 3) t = { p: spec };
   const target = normalizeReachTarget(t);
   if (!target) return 'unusable target — a contact point name, [who, point], [x,y,z], or {p, space}';
-  const entry = { t: target, ...(opts.palm === false ? { palm: false } : {}) };
+  const entry = { t: target, ...(opts.palm === false ? { palm: false } : {}), n: ++tryCount };
   me._reachOwner = hooks.myId();
   if (!me.setReach(limb, resolveEntryFn(hooks.myId(), entry), { ...opts, relation: target })) return `no reachable chain "${limb}"`;
   myBag = { ...(myBag ?? {}), [limb]: entry };
+  myTries.set(limb, { n: entry.n, shown: false, report: null });
   return null;
 }
 
 export function clearMyReach(limb = null) {
   hooks.me()?.clearReach(limb);
-  if (limb == null) { myBag = null; return; }
+  if (limb == null) { myBag = null; myTries.clear(); return; }
+  myTries.delete(limb);
   if (myBag && myBag[limb]) {
     const { [limb]: _, ...rest } = myBag;
     myBag = Object.keys(rest).length ? rest : null;
   }
-}
-
-/** Drop my own outgoing reach(es) aimed at `targetId` (optionally only `limb`), leaving other reaches intact.
- *  Returns the list of dropped limb keys. */
-export function clearMyReachesAt(targetId, limb = null) {
-  if (!myBag) return [];
-  const dropped = [];
-  for (const [l, entry] of Object.entries(myBag)) {
-    if (limb && l !== limb) continue;
-    const hit = targetId ? reachTargetsWho(entry, targetId) : true;
-    const bare = !entry?.t?.who && !entry?.t?.space;
-    if (hit || (limb && bare)) { clearMyReach(l); dropped.push(l); }
-  }
-  return dropped;
 }
 
 /** Active incoming reaches currently aimed at `myId` across `remotes`, distinguishing contact vs out-of-range vs tracking. */

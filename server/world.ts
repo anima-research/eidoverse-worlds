@@ -4,7 +4,7 @@ import { FRAME_SKIP_BUFFERED, WORLDS_DIR } from "./config.ts";
 import type { FrameRecorder } from "./frames.ts";
 import { WorldLog, isWorldSaved, resetWorld } from "./world-log.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
-import { gateReach, reachHitsOf } from "./reach-gate.ts";
+import { gateReach, reachHitsOf, type ReachTold } from "./reach-gate.ts";
 import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
 import { admitMessage, newBucket, type MsgBucket } from "./msg-rate.ts";
 import { accessTrace, lookup } from "./world-index.ts";
@@ -78,6 +78,9 @@ export type Client = {
   contacts?: Record<string, any>;
   bounds?: BodyBounds | null;
   reachLimbs?: Set<string> | null;
+  /** What this leg was last told about each limb it reaches with (reach-gate.ts). */
+  reachTold?: Map<string, ReachTold>;
+  reachPoints?: number[];   // when it was last answered about a bare point (reach-gate.ts)
   /** Server-derived connection liveness (#530): wall-clock ms of last inbound WS frame, probe timestamp, and stalled state. */
   lastHeardAt?: number;
   stallProbedAt?: number;

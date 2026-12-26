@@ -33,7 +33,6 @@ export function occupyCorrectionFor() { return null; }
 export function applyRemoteReach() {}
 export function noteReachEvents() {}
 export function clearMyReach() {}
-export function clearMyReachesAt() { return false; }
 export function noteReachRefused() {}
 export function incomingReaches() { return []; }
 export const myReachBag = null;

@@ -28,7 +28,7 @@ import { shown } from "../shared/shown.js";
 import { makeHidden } from "../shared/hidden.js";
 import { toolList, handleTool, cutSpeech, INSTRUCTIONS, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
-import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, missedReadNotice } from "./event-wire.ts";
+import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, cutsMeOff, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
 import { StreamRelay, quoteHeard } from "./stream-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
@@ -750,8 +750,7 @@ class Session {
       const md = declares ? { metadata: { declares } } : {};
       if (ev.kind === "say") {
         const isAddressed = !!(ev.mention || ev.addressed);
-        const isDirected = !!(ev.mention || ev.addressedBy === "talk-at");
-        if (isDirected) {
+        if (cutsMeOff(ev, declares)) {
           if (this.mediaSock) {
             try { this.mediaSock.send(JSON.stringify({ type: "hush" })); } catch { }
           }
@@ -769,7 +768,7 @@ class Session {
           : md;
         // Talk-at and wake-on-say use the same `mentioned: true` transition shim as ping-wire.ts so pre-tag hosts
         // wake without needing `@`, while tag-aware hosts read `chat:addressed` (without `chat:mention`) +
-        // `metadata.addressedBy`. Only directed speech (mention or talk-at) interrupts active streaming/voice.
+        // `metadata.addressedBy`.
         this.deliver(ev.text!, authorOf(ev.who), isAddressed
           ? { tags: eventTags("say", { declares, mention: !!ev.mention, addressed: true }), mentioned: true, ...sayMeta }
           : { tags: eventTags("say", { declares }), ...md });

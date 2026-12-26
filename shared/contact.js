@@ -137,7 +137,9 @@ export function normalizeContactSpec(raw, { defaultNode = null, defaultNodeIndex
 }
 
 /** @typedef {{name: string, pts: number[][], radius: number, cls: 'touch'|'intimate'}} ContactReceiver */
-/** @typedef {{humanoid: boolean, receivers: ContactReceiver[], meshBox?: {min: number[], max: number[]} | null}} BodyBounds */
+/** @typedef {{humanoid: boolean, receivers: ContactReceiver[], meshBox?: {min: number[], max: number[]} | null, height?: number, top?: number}} BodyBounds
+ *  `height`: a humanoid's height by its bones; `top`: the top of what is drawn (hair, ears, a hat), never below it, and at most twice
+ *  it: a packed or centimetre file's raw numbers can say far more. */
 
 const clampNum = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -446,7 +448,9 @@ export function bodyProfileFromGltf(gltf, anchorCtx, { strict = anchorCtx?.stric
   const meshBox = !humanoid && scene.meshBounds
     ? { min: scene.meshBounds.min.slice(), max: scene.meshBounds.max.slice() }
     : null;
-  const bounds = (humanoid && receivers.length === 0) ? null : { humanoid, receivers, ...(meshBox ? { meshBox } : {}) };
+  const height = (humanoid && anchorCtx.stature?.()) || null;
+  const bounds = (humanoid && receivers.length === 0 && !height) ? null
+    : { humanoid, receivers, ...(meshBox ? { meshBox } : {}), ...(height ? { height, top: Math.min(Math.max(height, scene.meshBounds?.max[1] ?? 0), 2 * height) } : {}) };
   return { contacts, bounds };
 }
 
