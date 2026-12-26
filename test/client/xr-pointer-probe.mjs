@@ -472,13 +472,13 @@ try {
     const cv = m.material.map.image, px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
     let solid = 0, bright = 0; for (let i = 0; i < px.length; i += 4) { if (px[i + 3] > 200) solid++; if (px[i + 3] > 200 && Math.max(px[i], px[i + 1], px[i + 2]) > 150) bright++; }
     const hand = __h.xr.xrHands().right, ray0 = new T.Vector3().setFromMatrixPosition(hand.ray.matrixWorld);
-    const mb = card.querySelector('[data-act=mention]');
+    const more = card.querySelector('[data-act=more]');
     return { rastered, inScene: m.parent === EW.scene, visible: m.visible, node: !!m.material.isNodeMaterial && !!m.material.outputNode,
       depthCard: +mp.clone().sub(eye).dot(f).toFixed(3), depthPlate: +P.clone().sub(eye).dot(f).toFixed(3),
       along: +off.dot(r).toFixed(3), want: +(hw + (10 + w / 2) * s).toFixed(3), up: +off.y.toFixed(3), rightOfPill: +(off.dot(r) - meshW / 2 - hw).toFixed(3),
       facing: +nz.dot(toEye).toFixed(4), upright: +Math.abs(new T.Vector3(1, 0, 0).applyQuaternion(m.getWorldQuaternion(new T.Quaternion())).y).toFixed(4),
       radPerPx: +(meshW / w / dist).toFixed(5), raster: +(cv.width / w).toFixed(2), solid: +(solid / (cv.width * cv.height)).toFixed(3), bright,
-      xr: card.dataset.xr !== undefined, mention: mb ? getComputedStyle(mb).display : 'absent', text: card.textContent.replace(/\s+/g, ' ').trim(), offDesk: card.getBoundingClientRect().right < 0,
+      xr: card.dataset.xr !== undefined, buttons: [...card.querySelectorAll('button')].map((b) => b.dataset.act), more: !!more && more.getClientRects().length > 0, text: card.textContent.replace(/\s+/g, ' ').trim(), offDesk: card.getBoundingClientRect().right < 0,
       laser: { vis: hand.laser.visible, len: +hand.laser.scale.z.toFixed(3), op: hand.laser.userData.opacity.value, want: +ray0.distanceTo(P).toFixed(3) } };
   });
   console.log(`  · ${at()} card`, J(geo));
@@ -490,8 +490,8 @@ try {
   check('C6 …at the panels\' angular size (0.002 rad per CSS px), rasterised at 2.5 px per CSS px', Math.abs(geo.radPerPx - 0.002) < 0.0001 && Math.abs(geo.raster - 2.5) < 0.05, J({ radPerPx: geo.radPerPx, raster: geo.raster }));
   check('C7 …drawn: its raster landed, an opaque card with ink on it (not an empty or faded raster)', geo.rastered === true && geo.solid > 0.8 && geo.bright > 200, J({ rastered: geo.rastered, solid: geo.solid, bright: geo.bright }));
   check('C8 rows: name, mic off, headphones off, not in VR', /vrpeer/.test(geo.text) && /mic off/.test(geo.text) && /headphones off/.test(geo.text) && /not in VR/.test(geo.text), geo.text);
-  // the buttons row shows in VR (d48157cc2: the person menu's "⋯"); "mention" types into the desktop chat box, so it is there and hidden
-  check('C9 …its "mention" button is on the card and hidden in VR; the DOM card is off the desktop mirror', geo.xr && geo.mention === 'none' && geo.offDesk, J({ xr: geo.xr, mention: geo.mention, offDesk: geo.offDesk }));
+  // VR has no right-click, so ⋯ is the only way from the card to the person menu
+  check('C9 …⋯ is its one button and shows in VR; the DOM card is off the desktop mirror', geo.xr && geo.buttons.join() === 'more' && geo.more && geo.offDesk, J({ xr: geo.xr, buttons: geo.buttons, more: geo.more, offDesk: geo.offDesk }));
   await ev(pg, () => __h.down('right'));
   const c1 = await watch((s) => !s.open);
   const m1 = await ev(pg, () => __h.pc.plateCardMesh()?.visible ?? null);
