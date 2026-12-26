@@ -699,6 +699,15 @@ try {
     finally { r.compileAsync = compile; }`);
   check("TW12 a change asked for while a called-off one is still being compiled leaves the scene that one is read from alone, and is then made with its own fog", tw12.began > 0 && tw12.during && tw12.first && tw12.then, JSON.stringify(tw12));
 
+  // TW13: a new thing whose shaders aren't made yet is out of the picture and not out of reach: a box just put down can be pressed (build-probe SD, on a slow Mac)
+  const tw13 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, P = await import('/lib/render/shader-prewarm.js'), { scene } = await import('/lib/core.js'), compile = r.compileAsync, wait = (ms) => new Promise((q) => setTimeout(q, ms)); let go = null;
+    const box = new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshStandardNodeMaterial()); box.position.set(0, 500, 0); scene.add(box); box.updateMatrixWorld(true);
+    const ray = new T.Raycaster(new T.Vector3(0, 500, 5), new T.Vector3(0, 0, -1)), hits = () => ray.intersectObjects([box], true).length > 0 && ray.intersectObject(box).length > 0;
+    r.compileAsync = (o, ...a) => (o === box ? new Promise((q) => { go = q; }) : compile.call(r, o, ...a));
+    const gate = globalThis.__syncGate; try { globalThis.__syncGate = null; P.drawWhenMade(box); globalThis.__syncGate = gate; for (let i = 0; i < 200 && !go; i++) await wait(20); const kept = { turn: !!go, seen: box.layers.mask !== 0, hit: hits(), after: box.layers.mask !== 0 }; go?.(); for (let i = 0; i < 200 && box.layers.mask === 0; i++) await wait(20); return { kept, then: box.layers.mask !== 0 && hits() }; }
+    finally { r.compileAsync = compile; scene.remove(box); }`);
+  check("TW13 a new thing whose shaders aren't made is kept out of the picture and can still be pressed", tw13.kept.turn && !tw13.kept.seen && tw13.kept.hit && !tw13.kept.after && tw13.then, JSON.stringify(tw13));
+
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));
 } catch (e) { check("the run threw", false, String((e as any)?.stack ?? e)); }

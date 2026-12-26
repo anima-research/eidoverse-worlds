@@ -146,8 +146,11 @@ export async function warmMeshes(meshes, live) {
 }
 
 const ALONE = { visible: true, frustumCulled: false, children: [] };   // seen, and by itself: what hangs from it has a turn of its own
-const MAKE_MS = 10000;   // no thing is kept back longer than this for its own shaders: past it a frame makes them, as it would have
+const MAKE_MS = 10000;   // once it is a thing's turn, it is kept back no longer than this for its own shaders: past it a frame makes them, as it would have
 const unmade = new Map();   // mesh → the layers it is drawn on, and what waits for it
+// out of the picture, not out of reach: a ray (a press, an aim) meets what is kept back as if it were drawn
+for (const k of ['intersectObject', 'intersectObjects']) { const cast = THREE.Raycaster.prototype[k];
+  THREE.Raycaster.prototype[k] = function (...a) { for (const [o, u] of unmade) o.layers.mask = u.layers; try { return cast.apply(this, a); } finally { for (const o of unmade.keys()) o.layers.mask = 0; } }; }
 /** How many new things are still kept back (main.js: the splash waits for them). */
 export const stillUnmade = () => unmade.size;
 /** The layers a thing is drawn on, kept back or not. */
