@@ -542,11 +542,12 @@ try {
     await pause("two readings, in which nothing more may be said", 700);
     const freed = await invoke(target, "reach", { release: true });
     await tryUntil("the other hears that it ended", () => heard(reacher).length > 1, { ms: 6000 });
-    check("...and once that it ended: in the reply for the one who lets go, as an event for the other",
+    check("...and once that it ended, for both: in the reply for the one who lets go, as an event for the other, whose hand lets go too",
       freed.content[0].text === `let go — all reaches released; you're no longer holding hands with ${reacher.name}` && heard(target).length === 1
-      && eq(heard(reacher).slice(1), [`${target.name} and you are no longer holding hands: their left hand no longer reaches for yours`]), JSON.stringify([freed.content?.[0]?.text, heard(target), heard(reacher)]));
+      && eq(heard(reacher).slice(1), [`${target.name} and you are no longer holding hands: their left hand no longer reaches for yours, so yours let go too`]) && !reacher.reaches.size, JSON.stringify([freed.content?.[0]?.text, heard(target), heard(reacher)]));
     // a yes that turns into a no ends the hold for both; and while they're shut, reaching for a hand of theirs that reaches
     // for mine is no hold, though both hands are aimed
+    await invoke(reacher, "reach", { limb: "rightHand", who: target.name, point: "hand_l" });
     await invoke(target, "reach", { limb: "leftHand", who: reacher.name, point: "hand_r" });
     await tryUntil("they hold hands again", () => heard(reacher).length > 2 && target.reaching.holds.size, { ms: 6000 });
     const acts = (a: any) => a.inbox.filter((m: any) => m.kind === "act" && /your right hand toward/.test(m.text ?? "")).map((m: any) => m.text);
@@ -560,7 +561,7 @@ try {
       acts(reacher).length === 1 && acts(reacher)[0].endsWith(`It is withdrawn. You're no longer holding hands with ${target.name}.`)
       && refused.isError && /not shown to anyone/.test(refused.content[0].text) && !/holding/.test(refused.content[0].text)
       && heard(reacher).length === before[0] && !shutState.meetings
-      && eq(heard(target).slice(before[1]), [`${reacher.name} and you are no longer holding hands: their right hand no longer reaches for yours`]),
+      && eq(heard(target).slice(before[1]), [`${reacher.name} and you are no longer holding hands: their right hand no longer reaches for yours, so yours let go too`]) && !target.reaches.size,
       JSON.stringify([acts(reacher), refused.content?.[0]?.text, heard(reacher), heard(target), shutState.meetings]));
     await invoke(target, "act", { verb: "consent", args: { touch: true } }); await invoke(target, "reach", { release: true });
     await invoke(reacher, "reach", { limb: "rightHand", who: target.name, point: "hand_l" });

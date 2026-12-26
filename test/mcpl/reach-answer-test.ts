@@ -129,6 +129,12 @@ await scene(async ({ ann, reach, ag }) => {
   ag.reaching.linkLost();
   check("a lost connection takes back what the relay said of a hand, and keeps the reach", yes(held) && was === true && ag.reaching.tryOf(e).shown === false && ag.reaches.has("rightHand"));
 });
+await scene(async ({ ann, reach, ag }) => {
+  consent(ann, { touch: true });
+  ag.reaching.refreshReachReading = async () => { consent(ann, { touch: false }); await tryUntil("her no arrives", () => !ag.reaches.size, { ms: 3000, step: 5 }); };
+  const r = await reach();
+  check("a no that comes while the reach is being measured: the reply is the no", no(r) && /isn't taking touch/.test(r.text), JSON.stringify(r));
+});
 fs.rmSync(root, { recursive: true, force: true });
 console.log(tally.failed ? `${tally.failed} failed` : "all passed");
 process.exit(tally.failed ? 1 : 0);

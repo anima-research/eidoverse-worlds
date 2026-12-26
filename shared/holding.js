@@ -13,6 +13,8 @@ export const holdingWords = (m, who = true) => `${bothHands(m) ? 'holding hands'
 export const shortWords = (s) => `${s.sideways.toFixed(2)}m apart sideways and ${s.height.toFixed(2)}m in height`;
 export const apartWords = (m) => `your ${limbWord(m.limb)} and ${m.with}'s ${limbWord(m.theirs)} reach for each other but don't meet yet: ${m.short ? `${shortWords(m.short)}; ` : ''}they meet once you're both close enough, and you'll hear it.`;
 const began = (m) => ({ who: m.with, text: `and you are ${holdingWords(m, false)} (your ${limbWord(m.limb)}, their ${limbWord(m.theirs)})` });
+/** Why a hold ended that the other one ended: they let go, or (`here` false) they left. Holding is both or neither, so mine lets go too. */
+export const letGoWords = (m, here) => (here ? `their ${limbWord(m.theirs)} no longer reaches for yours, so yours let go too` : `they aren't here any more, so your ${limbWord(m.limb)} let go`);
 export const ended = (m, why) => ({ who: m.with, text: `and you are no longer ${holdingWords(m, false)}: ${why}` });
 
 /** Readings in a row (about two a second) before two hands are said to have parted, or to be back together after that. */
@@ -24,7 +26,7 @@ export class Holds {
   #pairs = new Map();   // `limb>who>theirs` → { m, held, n: readings in a row against `held`, lost, parted: has it ended before }
   get size() { return this.#pairs.size; }
 
-  /** What to say now, as [{who, text}]. `gone(m)`: why a pair that no longer reaches for each other ended, saying only what is
+  /** What to say now, as [{who, text}]. `gone(m)`: called once for a held pair that no longer reaches for each other; it lets my limb go and says why, only what is
    *  known. `asked`: the limb a call is about, whose reply says that it holds. */
   note(meetings, gone, asked = null) {
     const now = new Map(meetings.map((m) => [`${m.limb}>${m.with}>${m.theirs}`, m])), say = [];

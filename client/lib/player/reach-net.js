@@ -1,7 +1,7 @@
 import { bus } from '../base.js';
 import { CONTACT_POINTS, canonicalPoint } from '../../../shared/contact.js';
 import { limbEnd, meetingLimb } from '../../../shared/reach-order.js';
-import { Holds, apartWords, ended, limbWord } from '../../../shared/holding.js';
+import { Holds, apartWords, ended, letGoWords, limbWord } from '../../../shared/holding.js';
 import { deriveLandmarks, landmarkWorld } from '../avatar/landmarks.js';
 import { meetTarget } from '../avatar/meeting.js';
 import {
@@ -100,7 +100,7 @@ let tryCount = 0;
 const myTries = new Map();
 
 /** Another connection answers each hand again: what the last one said no longer stands. */
-bus.on('snapshot-adopted', () => { for (const mine of myTries.values()) mine.shown = false; });
+bus.on('snapshot-adopted', () => { for (const mine of myTries.values()) mine.shown = false; holds.drop(); });
 
 /** The relay's answer about one limb of mine (server/reach-gate.ts: reach-shown, reach-refused, reach-revoked). A no ends the
  *  reach here too. Returns whether the hand had been shown until now, or null when it's about a try I've replaced or let go. */
@@ -139,7 +139,11 @@ let holdsAt = -Infinity;
 export function noteHolds(now) {
   if ((!myBag && !holds.size) || now - holdsAt < HOLDS_EVERY_MS) return;
   holdsAt = now;
-  const gone = (m) => (!hooks.avatarOf(m.with) ? "they aren't here any more" : myBag?.[m.limb] ? `their ${limbLabel(m.theirs)} no longer reaches for yours` : `your ${limbLabel(m.limb)} let go`);
+  const gone = (m) => {
+    if (myBag?.[m.limb]?.t.who !== m.with) return `your ${limbLabel(m.limb)} let go`;
+    clearMyReach(m.limb);
+    return letGoWords(m, !!hooks.avatarOf(m.with));
+  };
   for (const said of holds.note(myMeetings(), gone)) bus.emit('holding', said);
 }
 
@@ -235,10 +239,11 @@ export function setMyReach(limb, spec, opts = {}) {
   const target = normalizeReachTarget(t);
   if (!target) return 'unusable target — a contact point name, [who, point], [x,y,z], or {p, space}';
   const entry = { t: target, ...(opts.palm === false ? { palm: false } : {}), n: ++tryCount };
+  const again = !!myBag?.[limb] && sameReach(myBag[limb], entry) && !!myTries.get(limb)?.shown;   // the hand they see hasn't moved
   me._reachOwner = hooks.myId();
   if (!me.setReach(limb, resolveEntryFn(hooks.myId(), limb, entry), { ...opts, relation: target, meets: meetsFn(hooks.myId(), limb, target) })) return `no reachable chain "${limb}"`;
   myBag = { ...(myBag ?? {}), [limb]: entry };
-  myTries.set(limb, { n: entry.n, shown: false, report: null });
+  myTries.set(limb, { n: entry.n, shown: again, report: null });
   return null;
 }
 

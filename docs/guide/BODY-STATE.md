@@ -62,7 +62,7 @@ that both sides say they arrived. `unknown` comes with `why`: a reach of
 yours the world hasn't said it shows yet, a pose that is
 too old, a body that can't be read, or a hand a headset tracks, which stays
 where the person's own hand is while yours comes to it. When either of you
-lets go, the pair ends and the other is a one-way reach again.
+lets go, or leaves, it ends for both: the other hand lets go too, and hears why.
 
 World positions are metres. `root` is `{position, yaw, forward}`. Its `yaw` is the body's heading in degrees, from −180 to
 180. At 0 the body faces +Z, and at 90 it faces +X. Before agent tools took degrees, this yaw was in radians. Its

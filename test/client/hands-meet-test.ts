@@ -275,9 +275,17 @@ function whole(rig: string) {
   setMyReach('leftHand', ['bo', 'hand_r']); answer('reach-shown'); frames(90);
   const A = goal(me, 'leftHand'), B = goal(bo, 'rightHand'), gaps = [me.reachStatus().leftHand.gap, bo.reachStatus().rightHand.gap];
   check('through the real frame, once it is shown both hands meet at one place', me.meeting() && apart(A, B) < 1e-9 && gaps.every((g) => g < 0.02), JSON.stringify([A, B, gaps]));
-  theirs(undefined); frames(60); theirs({ rightHand: at('ada', 'hand_l') }); frames(90); answer('reach-refused'); frames(60);
+  bus.emit('snapshot-adopted'); const said = told.length; frames(60);   // reconnected: nothing is held until the world says so again
+  check('a new connection starts my hand unshown, keeps the reach, and says nothing', me._reach?.has('leftHand') && !me.meeting() && told.length === said, JSON.stringify(told));
+  answer('reach-shown'); frames(90);
+  setMyReach('leftHand', ['bo', 'hand_r']); frames(60);
+  check('the same hand held out again, not answered yet, is still the one they see: nothing ends', me._reach?.has('leftHand') && me.meeting());
+  theirs(undefined); frames(60);
+  check('they let go of my hand: mine lets go too', !me._reach?.has('leftHand') && !myReachBag());
+  setMyReach('leftHand', ['bo', 'hand_r']); answer('reach-shown'); theirs({ rightHand: at('ada', 'hand_l') }); frames(90); answer('reach-refused'); frames(60);
   check('...and a person hears when it begins and ends, in the sentences an AI hears', JSON.stringify(told) === JSON.stringify([
-    'bo and you are holding hands (your left hand, their right hand)', 'bo and you are no longer holding hands: their right hand no longer reaches for yours',
+    'bo and you are holding hands (your left hand, their right hand)', 'bo and you are holding hands (your left hand, their right hand)',
+    'bo and you are no longer holding hands: their right hand no longer reaches for yours, so yours let go too',
     'bo and you are holding hands (your left hand, their right hand)', 'bo and you are no longer holding hands: your left hand is no longer shown']), JSON.stringify(told));
   setMyReach('leftHand', ['bo', 'hand_r']); answer('reach-shown'); frames(1);
   const settle = me.settle; let drew = 0; me.settle = () => { throw new Error('ada\'s frame'); }; const theirSettle = bo.settle; bo.settle = function (...a: any[]) { drew++; return theirSettle.apply(this, a); };
