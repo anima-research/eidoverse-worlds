@@ -12,7 +12,7 @@ const net: any = { you: "u-nnnnnnnnnnnnnnnnnnnn", myRights: { role: "moderator",
 mock.module(L + "net.js", () => ({ net, replica, identities: new Map([["Mo2", "u-mmmmmmmmmmmmmmmmmmmm"], ["Gus", "u-gggggggggggggggggggg"]]), guests: new Set(["Gus"]), sendRequest: async () => ({ ok: true }), personName: (id: string) => id, requestHistory() {} }));
 mock.module(L + "base.js", () => ({ bus: { on() {}, emit() {} }, report() {}, CONFIG: { name: "Mo1", world: "t", params: new URLSearchParams("world=t") } }));
 mock.module(L + "ui/chat.js", () => ({ moderatorHeader: (w: string) => w }));
-const { menuAt, initPeople, act } = await import(L + "ui/people.js");
+const { menuAt, initPeople, act, statusOf } = await import(L + "ui/people.js");
 
 // bot 3 (#448 df26e33): a moderator's menu for an equal rank shows the rank line dimmed and disabled, whatever its wording
 {
@@ -90,5 +90,14 @@ const { menuAt, initPeople, act } = await import(L + "ui/people.js");
   const got = { banGuest: words("ban", "Gus"), muteGuest: words("mute", "Gus"), banMember: words("ban", "Mo2") };
   S.check("PM4 banning or muting a guest says it lasts a day at most and reaches other guests from there; an account's ban doesn't",
     /a day at most.*other guests/.test(got.banGuest) && /a day at most.*other guests/.test(got.muteGuest) && !!got.banMember && !/guest/.test(got.banMember), JSON.stringify(got));
+}
+
+// the card says what you've set for somebody, once; blocking them covers the rest
+{
+  const { setHidden } = await import(L + "hidden.js"), { setListed } = await import(L + "player/consent.js"), id = "u-mmmmmmmmmmmmmmmmmmmm", say = () => statusOf("Mo2").join("|"), got = [say()];
+  setListed(id, "allow", "Mo2"); got.push(say()); setListed(id, "block", "Mo2"); got.push(say()); setListed(id, null, "Mo2");
+  net.modMuted = { [id]: true }; got.push(say()); setHidden(id, "mute", true, "Mo2"); got.push(say()); setHidden(id, "hide", true, "Mo2"); got.push(say());
+  S.check("PM5 statusOf: nothing as usual, then the lists, a moderator's mute, your own mute, and only 'blocked by you' once blocked",
+    JSON.stringify(got) === JSON.stringify(["", "may always touch and move you", "may never touch or move you", "muted by a moderator", "muted by you|muted by a moderator", "blocked by you"]), JSON.stringify(got));
 }
 S.done();

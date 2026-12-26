@@ -31,13 +31,13 @@ const mk = (id: string, x: number, z: number, more: object = {}) => { const root
 const remotes = new Map<string, any>();
 remotes.set("nearmute", mk("nearmute", 0, -4, { mic: false, hear: false }));
 remotes.set("nearhear", mk("nearhear", 2.5, -4, { mic: true, hear: true, presence: "busy" }));
-const said: string[] = [];
+let status: string[] = []; const menus: unknown[][] = [];
 let vrNow = false;
 // the game's Escape fallback (controller.js) is a window listener registered at import, before any init: it acts only if
 // the press arrives undeclined (#481). Stand-in: what a window listener registered first sees.
 let seenAtWindow: boolean | null = null;
 window.addEventListener("keydown", (e) => { if (e.key === "Escape") seenAtWindow = e.defaultPrevented; });
-PC.initPlates({ camera, canvas, scene, remotes, myPos: () => new THREE.Vector3(0, 0, 0), presenting: () => vrNow, mentionPerson: (n: string) => said.push(n), colorFor: () => "#abc", personMenu: () => {} });
+PC.initPlates({ camera, canvas, scene, remotes, myPos: () => new THREE.Vector3(0, 0, 0), presenting: () => vrNow, colorFor: () => "#abc", personStatus: () => status, personMenu: (...a: unknown[]) => menus.push(a) });
 const card = document.getElementById("platecard")!;
 Object.defineProperty(card, "offsetWidth", { get: () => 180 }); Object.defineProperty(card, "offsetHeight", { get: () => 120 });
 // where a plate is on screen: the test's own projection (the module's is under test)
@@ -96,8 +96,13 @@ PC.updatePlates(4000); PC.updatePlates(4400);
 check("…it does not reopen while the pointer still rests there (dismissed)", !st().open, st());
 move(1200, 650); PC.updatePlates(4500); PC.updatePlates(4800); move(p.x, p.y); PC.updatePlates(4900); PC.updatePlates(5300);
 check("…but does after leaving and coming back", st().open && st().for === "nearhear", st());
-(card.querySelector("button[data-act=mention]") as HTMLElement).click();
-check("mention hands the name on and closes the card", said.join() === "nearhear" && !st().open, said);
+const statusRows = () => [...card.querySelectorAll("[data-k=status]")].map((r) => r.textContent).join("|"), plain = statusRows();
+status = ["muted by you", "may always touch and move you"]; PC.updatePlates(5310); const told = statusRows(); status = []; PC.updatePlates(5320);
+check("what you've set for them shows while it is set, and nothing when it is all as usual", plain === "" && told === "muted by you|may always touch and move you" && statusRows() === "", [plain, told, statusRows()]);
+check("a mouse gets no buttons: it right-clicks the person", !card.querySelector("button"), card.innerHTML);
+check("a right-click finds the person by their name tag, and nobody beside it", PC.plateAt(p.x, p.y)?.id === "nearhear" && PC.plateAt(1200, 650) === null, [PC.plateAt(p.x, p.y), PC.plateAt(1200, 650)]);
+card.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 7, clientY: 9 }));
+check("a right-click on the card opens their menu there and closes the card", menus.join() === "nearhear,7,9" && !st().open, [menus, st()]);
 
 // ---- placement near the right edge: left of the plate; a plate too wide for either side: below it
 const placeAt = (id: string, x: number, z: number, t: number) => { const r = remotes.get(id); r.avatar.root.position.set(x, 0, z); scene.updateMatrixWorld(true);
@@ -122,7 +127,7 @@ check("…and leaving VR flips it back", st().vr === false, st());
 // ---- touch: a tap opens, a tap elsewhere closes, a long press is not a tap
 const pt = (type: string, x: number, y: number, t: number) => { const e = new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerType: "touch" }); Object.defineProperty(e, "timeStamp", { value: t }); canvas.dispatchEvent(e); };
 p = at("nearmute"); pt("pointerdown", p.x, p.y, 100); pt("pointerup", p.x, p.y, 200);
-check("phone: a tap on a plate opens its card", st().open && st().for === "nearmute" && st().by === "tap", st());
+check("phone: a tap on a plate opens its card, with the one button that opens the menu", st().open && st().for === "nearmute" && st().by === "tap" && [...card.querySelectorAll("button")].map((b: any) => b.dataset.act).join() === "more", [st(), card.innerHTML]);
 pt("pointerdown", 1200, 650, 1000);
 check("phone: a tap elsewhere closes it", !st().open, st());
 pt("pointerdown", p.x, p.y, 2000); pt("pointerup", p.x, p.y, 2000 + 650);

@@ -1609,10 +1609,8 @@ html:not(.lite) body.photo > :not(canvas):not(video):not(audio):not(script):not(
 #platecard .pc-btns { display: flex; gap: 6px; margin-top: 4px; }
 #platecard .pc-btns button { padding: 4px 10px; font-size: var(--fs-xs); }
 /* VR: the same card rasterised onto a quad beside the plate (plate-card.js). The quad has no world behind it to blur or
-   see through, so it is opaque like the VR panels; no fade-in (a raster taken mid-fade would keep it); the "message"
-   button opens a desktop tab, so it is not drawn there. */
+   see through, so it is opaque like the VR panels; no fade-in (a raster taken mid-fade would keep it). */
 #platecard[data-xr] { animation: none; backdrop-filter: none; -webkit-backdrop-filter: none; background: rgb(var(--panel-rgb)); }
-#platecard[data-xr] .pc-btns { display: none; }
 
 #touch { position: fixed; inset: 0; z-index: 3; display: none; pointer-events: none; }
 body.touch #touch { display: block; }
@@ -2757,8 +2755,6 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
 #person-sheet .pm-close { align-self: stretch; min-height: 44px; }
 #platecard .pc-more { padding: 4px 10px; font-weight: 700; letter-spacing: .1em; }
 #platecard .pm-strip { margin: 4px 0 0; }
-#platecard[data-xr] .pc-btns { display: flex; }
-#platecard[data-xr] .pc-btns button[data-act="mention"] { display: none; }
 .rp-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--edge); }
 .sec-card > .rp-row:first-child, .rp-list > .rp-row:first-child { padding-top: 0; }
 .sec-card > .rp-row:last-child, .rp-list > .rp-row:last-child { border-bottom: none; padding-bottom: 0; }

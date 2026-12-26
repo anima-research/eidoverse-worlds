@@ -82,7 +82,7 @@ import { initInstances, tickInstances } from './lib/realize/instances-draft.js';
 import { initWorldEdge } from './lib/edge.js';
 import { initEditGrid } from './lib/edit/edit-grid.js';
 import { initXR, updateXR, bindXRSelf, isPresenting, withHeadShown } from './lib/xr/xr.js';
-import { initPeople, personOf, isPhone, menuAt as personMenuAt, sheetFor as personSheet, stripFor as personStrip, badgeHtml as personBadge } from './lib/ui/people.js';
+import { initPeople, personOf, isPhone, menuAt as personMenuAt, sheetFor as personSheet, stripFor as personStrip, statusOf as personStatus, badgeHtml as personBadge } from './lib/ui/people.js';
 import { initRolesPanels, openModeration, mayDebug } from './lib/ui/roles-panels.js';
 import { tickXRMirror } from './lib/xr/xr-mirror.js';
 import { ensureXRBodyHook, bindXRBodySelf, xrAvatarYaw, xrLookPitch, xrWire, xrSimActive } from './lib/xr/xr-body.js';
@@ -101,7 +101,7 @@ import { initDebug, updateDebug, toggleDebug } from './lib/debug/debug.js';
 versionReady.then((v) => console.log(v ? `[eidoverse] server build ${v.sha}${v.dirty === true ? ' (DIRTY TREE)' : v.dirty === false ? '' : ' (dirty: unknown)'} (code from ${v.commitTime}), up since ${v.startedAt}` : '[eidoverse] server build unknown (/version unavailable)'));
 import { dragSim, updateBodyDrag, dragState } from './lib/ragdoll/body-drag.js';
 import { initChat, logChat, chatXRPanel, mentionPerson } from './lib/ui/chat.js';
-import { initPlates, updatePlates } from './lib/avatar/plate-card.js';
+import { initPlates, updatePlates, plateAt, close as closePlate } from './lib/avatar/plate-card.js';
 import { bodyEngine, setBodyEngine, listBodyEngines } from './lib/ragdoll/body-sim.js';
 import { initHandActions, physicsApi, simShown, requestWithBody as handActionsRequest, moveTracked, trackedPlace } from './lib/hand-actions.js';
 import { initMods, tickMods, modsApi } from './lib/mods.js';
@@ -397,14 +397,14 @@ function personAt(clientX, clientY) {
     const h = _personRay.intersectObject(target, true).find((x) => x.distance > 0.15 && visibleUpTo(x.object, av.root));
     if (h && (!best || h.distance < best.distance)) best = { id, distance: h.distance };
   }
-  return best;
+  return best ?? (lock ? null : plateAt(clientX, clientY));
 }
 initClickUse({
   editing: () => isWorkspaceOpen(),
   busy: () => photoMode || isDowned(),
   myPos: () => myState.pos,
   personAt,
-  openPersonMenu: (who, x, y) => personMenuAt(who, x, y),
+  openPersonMenu: (who, x, y) => { closePlate(); personMenuAt(who, x, y); },
   canLook: () => maySee(),
   canLookAt: (id) => canInspectThing(id),
   pickLook: (x, y) => pickVisibleAt(x, y),
@@ -574,7 +574,7 @@ registerSystem('remotes', (dt, t, now) => {
 registerSystem('splashes', (dt) => updateSplashes(dt));   // after every body has moved: wakes, rings, thrown water
 registerSystem('gaze', (dt, t, now) => updateGaze(myState.pos, getMe(), CONFIG.name, now));
 initPlates({ camera, canvas, scene, remotes, myPos: () => (getMe() ? myState.pos : null), presenting: () => isPresenting(),
-  mentionPerson, colorFor, personMenu: (n, x, y) => (isPhone() ? personSheet(n) : personMenuAt(n, x, y)), personStrip });
+  colorFor, personStatus, personMenu: (n, x, y) => (isPhone() ? personSheet(n) : personMenuAt(n, x, y)), personStrip });
 registerSystem('plates', (dt, t, now) => updatePlates(now));
 registerSystem('build', () => updateBuild());
 registerSystem('promote-tail', () => drainPromoteTail());
