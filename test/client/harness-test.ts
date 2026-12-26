@@ -454,5 +454,20 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
   check("gpu-noise: asking a page that never loaded core.js whether its GPU is gone loads nothing (no _r, no canvas) and says not gone",
     got?.gone === false && got?.r === false && got?.canvases === 0, JSON.stringify(got));
 }
+{ // Windows' random local ports lose about 1 connection in 16,000 (chrome.ts WIN_FEATURES): with them off, each new connection
+  // takes the next port up. Red if a Chromium renames the feature, which nothing else here would notice
+  const name = 'chromeArgs: on Windows a page\'s new connections take one local port after another';
+  if (process.platform !== 'win32') na(name, 'only Windows has the feature');
+  else {
+    const { launchCdp } = await import('../harness/cdp-pw.mjs');
+    const ports: number[] = [], srv = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (r, sv) => { if (new URL(r.url).pathname === '/n') ports.push(sv.requestIP(r)!.port);
+      return new Response('<link rel="icon" href="data:,">', { headers: { 'content-type': 'text/html', connection: 'close' } }); } });
+    const b = await launchCdp(); let threw = '';
+    try { const pg = await b.page(); await pg.goto(`http://127.0.0.1:${srv.port}/`); await pg.evaluate(async () => { for (let i = 0; i < 40; i++) await (await fetch('/n', { cache: 'no-store' })).text(); }); }
+    catch (e) { threw = String(e); } finally { await b.close(); srv.stop(true); }
+    const near = ports.filter((p, i) => i && p > ports[i - 1] && p - ports[i - 1] <= 64).length;
+    check(name, ports.length === 40 && near >= 35, JSON.stringify({ threw, near, ports: ports.slice(0, 12) }));
+  }
+}
 console.log(`${tally.passed} passed, ${tally.failed} failed${tally.nas ? `, ${tally.nas} not applicable` : ''}`);
 process.exit(tally.failed ? 1 : 0);
