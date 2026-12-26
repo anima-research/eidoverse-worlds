@@ -808,18 +808,21 @@ surface. Presence-plane, never logged. The touched party HEARS it — a
 "reaches toward your …" event when your hand sets out (tagged
 `eidoverse:reach`, addressed) and a "touches your …" event when your own
 solver attests arrival (`eidoverse:touch`); you get the same when someone
-reaches for you. **Read the tool reply** — it is your only feedback: it
-says whether the hand arrived, what limited it (joints, your own torso,
+reaches for you. **Read the tool reply**: it
+says whether your hand is shown, whether it arrived, what limited it (joints, your own torso,
 distance), and how far to walk if it fell short — the reach keeps
-tracking, so closing the distance lands it with no second call. Being
+tracking, so closing the distance lands it with no second call. If the world hasn't
+answered yet, the reply says "not confirmed yet", and you hear the answer when it comes. If
+a hand that was shown stops being shown (their consent closed, they let go of it, they are out of
+this world's range, or they left), it is withdrawn and you hear that too, once. Being
 knocked over clears the falling body's own outgoing reaches; `reach
 {release: true}` releases your own limbs. Your own `release` never clears a
 reach somebody else aims at you, but your consent does. A hand on
 another body relays only while their consent admits it (touch, or intimate for
 chest_front, waist and hips).
 Turning their touch gate off, or `consent {block}` naming you, strips it at the relay
-from the next frame (reachgate). A stripped reach is shown to no one, and you are told
-it was refused ("<them> isn't taking touch right now") and the general rule ("Touch is
+from the next frame (reachgate). A reach their consent refuses is shown to no one, and you are told
+so each time ("<them> isn't taking touch right now") and the general rule ("Touch is
 opt-in here. Opt in with `consent {touch: true}`."), never why: their reason goes only to
 their own record of tries. Nothing asks, and trying again doesn't either: a body that
 hasn't opened to you is left be. If you'd like contact, ask in words.

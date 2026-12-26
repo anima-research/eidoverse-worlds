@@ -263,7 +263,7 @@ export class WorldAgent {
     for (const m of Array.isArray(messages) ? messages : []) {
       if (!m || typeof m !== "object") continue;
       const ts = Date.now(); let text: string | null = null;
-      const actor = m.from ?? m.by, subj = typeof actor === "string" ? this.nameOfActor(actor) ?? actor : "world";
+      const reach = m.type === "reach-shown" || m.type === "reach-refused" || m.type === "reach-revoked", actor = reach ? null : m.from ?? m.by, subj = typeof actor === "string" ? this.nameOfActor(actor) ?? actor : "world";
       if (m.type === "body" && m.kind === "shove") {
         const lean = Array.isArray(m.spec?.lean) && m.spec.lean.length === 3 && m.spec.lean.every(Number.isFinite) ? m.spec.lean : null;
         const by = this.nameOfActor(String(m.from ?? "")) ?? String(m.from ?? "someone"); this.knockDown(by, lean, "knocks you over"); }
@@ -272,21 +272,8 @@ export class WorldAgent {
         if (vacatedFromMine(m, this.myOccupancy)) { const on = this.socketName(m.socket); this.setOccupant(null, vacatedAt(m), true);
           text = `moved ${on}, the seat you were on, so you are standing where it was${typeof m.why === "string" ? ` (${m.why})` : ""}`; } }
       else if (m.type === "body-revoked") {
-        const cls = String(m.class ?? "");
-        const dropped = (cls === "touch" || cls === "intimate") && typeof m.by === "string" ? this.reaching.dropReachesAt(m.by) : [];
-        text = `withdrew consent for ${m.class}: what you were doing to their body has ended${dropped.length ? ` (withdrawn: ${dropped.join(", ")})` : ""}`; }
-      else if (m.type === "reach-revoked") {
-        const by = typeof m.by === "string" ? m.by : "";
-        const limb = typeof m.limb === "string" ? m.limb : undefined;
-        const dropped = by ? this.reaching.dropReachesAt(by, limb) : (limb ? (this.reaches.delete(limb) ? [limb] : []) : []);
-        const which = dropped.length ? dropped.join(", ") : (limb ?? "reach");
-        text = `cleared your incoming ${which}${m.point ? ` (${m.point})` : ""}: released`; }
-      else if (m.type === "reach-refused") {
-        const to = String(m.to ?? ""), who = this.nameOfActor(to) ?? to, why = String(m.why ?? "their consent refused it");
-        this.reachRefusals.push({ to, cls: String(m.class ?? "touch"), why, ...(m.fix ? { fix: String(m.fix) } : {}), ...(typeof m.limb === "string" ? { limb: m.limb } : {}), ...(typeof m.point === "string" ? { point: m.point } : {}), ts, seq: ++this.reachRefusalSeq });
-        if (this.reachRefusals.length > 20) this.reachRefusals.shift();
-        const dropped = this.reaching.dropReachesAt(to, typeof m.limb === "string" ? m.limb : undefined);
-        text = `your hand toward ${who}${m.point ? `'s ${m.point}` : ""} was not shown to anyone (consent class ${m.class}): ${to ? why.split(to).join(who) : why}.${m.fix ? ` ${String(m.fix).replace(/\.?$/, ".")}` : ""}${dropped.length ? ` Withdrawn: ${dropped.join(", ")}` : ""}`; }
+        text = `withdrew consent for ${m.class}: what you were doing to their body has ended`; }
+      else if (reach) text = this.reaching.answered(m);
       if (text) { const who = subj; this.inbox.push({ ts, kind: "act", who, text }); this.onEvent?.({ ts, kind: "act", who, text }); }
     }
   }
@@ -390,7 +377,7 @@ export class WorldAgent {
     this.ws.send(JSON.stringify({ type: "attest", seq, digest, gen: this.surfaceGen }));
     return true;
   }
-  reaches = new Map<string, { t: any; palm?: false; reached?: true }>();
+  reaches = new Map<string, { t: any; palm?: false; reached?: true; n?: number }>();
   private clipClockName = "";
   private clipClockStarted = 0;
   private bodyClip() {
@@ -537,7 +524,7 @@ export class WorldAgent {
     forgetAllSourceStates(this.videoStates);
     for (const id of this.ground.heldIds()) this.ground.dropSupport(id);
     this.joined = false;
-    this.poseGate.reset();
+    this.poseGate.reset(); this.reaching.linkLost();
     if (this.ws?.readyState === 1) {
       try { this.ws.close(opts?.code ?? 1000, opts?.reason ?? "left"); } catch { }
     } else {
@@ -604,9 +591,7 @@ export class WorldAgent {
       ws.onopen = () => ws.send(JSON.stringify(this.joinMsg()));
       ws.onclose = (ev) => {
         this.joined = false;
-        this.poseGate.reset();
-        for (const done of this.clockFences.values()) done();
-        this.clockFences.clear();
+        this.poseGate.reset(); this.reaching.linkLost();
         if (this.flight) this.endFlight("link");
         this.briefing = null;
         forgetAllSourceStates(this.videoStates);
@@ -766,7 +751,7 @@ export class WorldAgent {
             void this.ground.supportReady(10_000).then(() => { if (this.settleGen === sGen) this.feetSettling = false; });
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
             this.joined = true; this.redial.reset();
-            this.poseGate.reset();
+            this.poseGate.reset(); this.reaching.linkLost();
             this.speechState = null;
             if (this.hidden.list().length) this.sendUnheard();
             if (this.maxHearingRadius != null && this.ws?.readyState === 1) {
@@ -919,7 +904,7 @@ export class WorldAgent {
             break;
           case "left":
             this.joined = false;
-            this.poseGate.reset();
+            this.poseGate.reset(); this.reaching.linkLost();
             if (this.pendingLeft) { const fn = this.pendingLeft; this.pendingLeft = null; fn(); }
             break;
           case "avatar-updated":
@@ -937,10 +922,6 @@ export class WorldAgent {
             break;
           case "clock":
             this.noteServerTime((msg as { t?: unknown }).t);
-            if (typeof msg.t0 === "number") {
-              const done = this.clockFences.get(msg.t0);
-              if (done) { this.clockFences.delete(msg.t0); done(); }
-            }
             break;
           case "ping":
             if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: "pong" }));
@@ -1522,8 +1503,6 @@ export class WorldAgent {
     this.sendPoseNow();
   }
 
-  private clockFences = new Map<number, () => void>();
-  private clockFenceSeq = 0;
   private poseGate = createPoseIdleGate();
   private poseSeq = 0;
 
@@ -1545,27 +1524,6 @@ export class WorldAgent {
     // the clock is read off arriving frames, so t is early by their delay and never late (spec/PHYSICS.md §5.1)
     this.ws.send(JSON.stringify({ type: "pose", pose: { ...pose, ...(this.clock ? { t: Math.floor(this.serverNow()) } : {}), seq: ++this.poseSeq } }));
     this.pendingAnim = null;
-  }
-
-  /** Flush current pose (with reaches) and await a TCP-ordered clock echo on the same socket so any synchronous
-   *  reach-refused inbox delivery from server gateReach has arrived before we inspect reachRefusals. */
-  syncPoseFence(timeoutMs = 800): Promise<void> {
-    this.sendPoseNow({ force: true });
-    if (!this.ws || !this.joined || this.closed) return Promise.resolve();
-    const t0 = ++this.clockFenceSeq;
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        this.clockFences.delete(t0);
-        resolve();
-      };
-      const timer = setTimeout(finish, timeoutMs);
-      this.clockFences.set(t0, finish);
-      try { this.ws!.send(JSON.stringify({ type: "clock", t0 })); } catch { finish(); }
-    });
   }
 
   private bodyNotice(who: string, text: string) {
@@ -2549,8 +2507,6 @@ export class WorldAgent {
   /** Tell the server who I hid and muted: my voice pipe (services/agent-audio) isn't sent them, and my body refuses the hidden. */
   private sendUnheard() { if (this.joined && this.ws?.readyState === 1) this.ws.send(JSON.stringify(this.hidden.unheard())); }
   actorIds = new Map<string, string>();
-  reachRefusalSeq = 0;
-  reachRefusals: { to: string; cls: string; why: string; fix?: string; limb?: string; point?: string; ts: number; seq?: number }[] = [];
   nameOfActor(actor: string): string | null { for (const [n, a] of this.actorIds) if (a === actor) return n; return null; }
   /** A gesture's ops (shared/requests.js) as ONE request, sent after the previous one was answered or timed out (8 s;
    *  it may still land). Ops planned
@@ -2668,7 +2624,6 @@ export class WorldAgent {
   }
 
   readonly reaching = new AgentReach(this);
-  static reachClass(...a: Parameters<typeof AgentReach.reachClass>) { return AgentReach.reachClass(...a); }
   reach(...a: Parameters<AgentReach["reach"]>) { return this.reaching.reach(...a); }
   releaseReach(limbRaw?: string | null) { return this.reaching.releaseReach(limbRaw); }
 

@@ -176,6 +176,8 @@ const run = async (reply: (n: number) => any, want = T({ move: false })) => {
   const old = reachRefusedWords?.({ type: 'reach-refused', to: 'u-wren', class: 'touch', code: 'cool-down', why: 'u-me is on a cool-down for touch', fix: 'this lifts by itself' }, () => null, 'Ctrl K');
   check('my refused reach is said to me: by name, then the rule with my own key (never their state, never a raw id or a cool-down)',
     said === "your hand toward Wren wasn't shown to anyone: Wren isn't taking touch right now. Touch is opt-in here. Opt in with Settings ▸ Body, or search 'touch' (Ctrl K)." && old === said.replace(/Wren/g, 'someone'), `${said} | ${old}`);
+  const other = [[{ type: 'reach-revoked', by: 'u-wren' }, true], [{ type: 'reach-refused', to: 'u-wren', code: 'out-of-range', why: 'Wren is 9.0 m away' }, false]].map(([m, had]: any) => reachRefusedWords(m, () => 'Wren', 'Ctrl K', had));
+  check('…and any other no says its own cause, never consent', JSON.stringify(other) === JSON.stringify(["your hand toward Wren isn't shown any more: Wren let go of it", "your hand toward Wren wasn't shown to anyone: Wren is 9.0 m away"]), other.join(' | '));
   const q = [0, 0, 0.38, 0.92];
   const pose = bodyActAsPuppet({ type: 'body', from: 'u-wren', kind: 'pose', cls: 'pose', consent: 'allowed', spec: { head: q } });
   check('a delivered pose (spec: bones) is a replacing puppet pose', JSON.stringify(pose) === JSON.stringify({ pose: { head: q }, merge: false }), JSON.stringify(pose));

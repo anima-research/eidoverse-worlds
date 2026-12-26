@@ -734,13 +734,26 @@ copy that was updated and is published again keeps its parts' keys.
   coordinate reach into your own body still counts against a neighbor's
   bubble). Otherwise
   the limb is stripped from the packet and from the pose kept for late
-  joiners, and the reacher is told only that it was refused, in one
+  joiners. The relay tells the reacher what became of each limb whenever
+  that changes, a yes as well as a no: `reach-shown`, `reach-refused`
+  (`code`: `consent`, `out-of-range` for the world's range, `not-here`,
+  `shape`) or `reach-revoked` (the target let go of it, `consent {clear}`),
+  each `{limb, n}`, in a `body-inbox` to the connection that reached. A
+  limb's entry may carry the reacher's own number for the try (`n`, an
+  integer); the answer repeats it and peers never see it. A new `n` or a
+  new target is a new try and is always answered; the same try sent again
+  is not, until its answer changes: so a gate that closes on a held hand,
+  or a body that leaves, is said without the reacher asking. Answers about
+  a bare point come at most 4 in 15 s, a yes held back like a no, and the
+  rest once there is room, as things stand then. An entry without `n` is
+  told no refusal but a consent one. No answer
+  yet means no answer, never a yes or a no. A consent refusal says one
   sentence whatever the cause (`<them> isn't taking <class> right now`,
   or `that's too close to <them>` for `near`: a closed touch gate and a
   block read the same, and `look`, wire replies, and refusals never
   print another body's `space`, gates, or lists; known limits: closer-and-closer
-  coordinate probing can trace a bubble's edge — recording `tried` entries
-  and triggering cooldown — and bystanders see whether a relayed reach
+  coordinate probing can still, slowly, trace a bubble's edge — and quick probing shows in
+  the wearer's own list as one try per 15 s — and bystanders see whether a relayed reach
   landed or was stripped, the same exposure as the `touch` gate),
   and the general rule (`refusalFix`: touch is opt-in, and how a person
   opens their own), never the target's state. The cause goes only to the
@@ -890,9 +903,10 @@ copy that was updated and is published again keeps its parts' keys.
   pooled as one asker, `from: "guests"`), at most 32 rows per body; past
   that, a blocked asker's oldest row goes first, so blocked askers never push
   out the others. Only refusals are recorded.
-  What a refusal says and records is rate-limited, never the decision: the
-  relay records a refused reach, puppet, grab or drag once per pair and
-  class per 15 s. Repeated refusals (5 of a class from 3 or more people in 5
+  What is recorded of a refusal is rate-limited, never the decision or its
+  answer: the relay records a refused reach, puppet, grab or drag once per pair and
+  class per 15 s. The one who reaches is told at every new try
+  (above). Repeated refusals (5 of a class from 3 or more people in 5
   min, or 10 at one person in 10 min) write one `auto-cooldown` row for
   moderators per 10 min; guests count as one asker (a guest's identity is per
   connection). Nothing else changes: the asker is told the same consent
@@ -904,7 +918,7 @@ copy that was updated and is published again keeps its parts' keys.
   descriptor, the `body` and `reach` verbs, each body a `force` blast
   reaches, a script's body act) is refused out of range before consent is
   asked, with the same answer whatever that body's gates and lists. A reach
-  descriptor's limb is dropped without a note; a blast counts such a body as
+  descriptor's limb is dropped, and its reacher told how far; a blast counts such a body as
   refused and says so in a note; a script's act is measured from the scripted
   thing, and one with no place (a script on `@world`) is out of range. A drag
   must start within the range; once under way it follows out to 1.5 × the

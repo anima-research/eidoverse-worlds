@@ -30,7 +30,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["linear falloff", "blast.js", "mag: power * (1 - d / radius)", "mag: power", ["F5"]],
   ["the bounds", "blast.js", "Math.min(b.max, Math.max(b.min, n))", "n", ["F4"]],
   ["one person refused ten times is enough", "protocol/authority/body-consent.js", "|| one >= 10)", "|| false)", ["F10"]],
-  ["a streamed reach counts too", "protocol/authority/body-consent.js", "if (noted) { noteRefusal(w, from, to, cls, now); logTry(", "if (noted) { logTry(", ["F10"]],
+  ["a streamed reach counts too", "protocol/authority/body-consent.js", "`${from}>${to}:${cls}`, now)) { noteRefusal(w, from, to, cls, now); logTry(", "`${from}>${to}:${cls}`, now)) { logTry(", ["F10"]],
   ["…and the relay's own refusals", "protocol/authority/body-consent.js", "  noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; return true; }", "  logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; return true; }", ["F10"]],
   ["a cooled actor is told what anyone is", "protocol/authority/body-consent.js", "return { ok: false, ...answer(to, cls) }; }", "return { ok: false, ...(P.flagged?.[`${coolKey(w, from)}:${cls}`] > now ? { code: \"cool-down\", class: cls, reason: `${from} is on a cool-down` } : answer(to, cls)) }; }", ["F10", "F14"]],
   ["guests count as one", "protocol/authority/body-consent.js", "(w.kindOf?.(from) === \"anon\" ? \"guests\" : from)", "(from)", ["F18"]],

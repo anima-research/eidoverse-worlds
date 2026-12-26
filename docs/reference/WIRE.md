@@ -303,8 +303,9 @@ attached to a live embodied primary of the same account) may signal on the SFU
 and `attest` alongside embodied primaries (`sfu-pos` remains primary-only since
 `SpeechGate` reads the primary body's authoritative pose); see `services/agent-audio/README.md`.
 Reach travels inside presence pose bags (`pose.reach`; the server drops a limb
-whose target isn't here or hasn't consented, `server/reach-gate.ts` gateReach, and
-relays the rest unchanged — see the amended spec/PROTOCOL.md §5).
+whose target isn't here, is out of the world's range or hasn't consented, tells the
+reacher what became of each limb, `server/reach-gate.ts` gateReach, and
+relays the rest — see the amended spec/PROTOCOL.md §5).
 
 Wire additions since the v0 freeze (each flagged in its commit):
 physics (spec/PHYSICS.md): `snapshot.physics` (the sim layer's snapshot: what flies,

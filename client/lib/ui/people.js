@@ -173,13 +173,6 @@ function reachItems(display) {
     out.push({ id: 'reach-none', label: 'This body has nothing to reach with', dim: true });
     return out;
   }
-  const refused = R0.refusedFor?.(display);
-  if (refused) {
-    const what = refused.cls === 'intimate' ? 'intimate touch' : 'touch';
-    out.push({ id: 'reach-refused-line', label: `${display} isn't taking ${what} right now`, dim: true });
-    out.push({ id: 'reach', label: 'Try reaching again ▸' });
-    return out;
-  }
   out.push({ id: 'reach', label: 'Touch / Reach ▸' });
   return out;
 }

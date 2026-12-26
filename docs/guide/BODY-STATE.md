@@ -114,7 +114,7 @@ revoke somebody else's incoming tracking relation; moving out of reach can
 make contact fail while the relation remains. The target ends an incoming
 reach by closing their consent to it: `consent {block: <who>}` for that
 person, or `consent {touch: false}` for everyone they haven't allowed by
-name. The reach ends then, and its reacher hears `body-revoked`.
+name. The reach ends then, and its reacher is told it is no longer shown.
 A pose or animation they put on you ends with the same no; the bones you set yourself stay.
 
 Examples (`reach` arguments):
