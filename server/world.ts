@@ -80,6 +80,7 @@ export type Client = {
   reachLimbs?: Set<string> | null;
   /** What this leg was last told about each limb it reaches with (reach-gate.ts). */
   reachTold?: Map<string, ReachTold>;
+  reachPoints?: number[];   // when it was last answered about a bare point (reach-gate.ts)
   /** Server-derived connection liveness (#530): wall-clock ms of last inbound WS frame, probe timestamp, and stalled state. */
   lastHeardAt?: number;
   stallProbedAt?: number;

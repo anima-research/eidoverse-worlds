@@ -121,6 +121,23 @@ const head0 = w.log.seq;
   const said = sly.got.slice(k).flatMap((m) => m.type === "body-inbox" ? m.messages : []).filter((m) => m.type?.startsWith("reach-"));
   ok(said.length === 1 && said[0].type === "reach-shown" && said[0].n === 900, "RG1c a hand that keeps moving under one number is answered once, not every packet", said); }
 
+{ // bare points are answered 4 times in 15 s and then held back, a yes like a no (RED if either kind of answer skips the count)
+  const real = Date.now; let at = real(); Date.now = () => at;
+  try {
+    const dotty = person("Dotty", "7d", [0, 0, -15]), dabs = person("Dabs", "7b", [0.6, 0, -15]); let n = 0;
+    const said = (pts) => { const k = dabs.got.length; for (const p of pts) reachTo(dabs, {}, { reach: { rightHand: { t: { p }, n: ++n } } });
+      return dabs.got.slice(k).flatMap((m) => m.type === "body-inbox" ? m.messages : []).map((m) => `${m.type} ${m.n}`).join(); };
+    const inside = [0, 1.2, -15], open = [0.6, 1, -11], first = said([open, inside, open, inside]), more = said([open]) + said([inside]);
+    at += 15_001; const k = dabs.got.length; pose(dabs, { p: dabs.lastPose.p, yaw: 0, reach: { rightHand: { t: { p: inside }, n } } });
+    const late = dabs.got.slice(k).flatMap((m) => m.messages ?? []).map((m) => `${m.type} ${m.n}`).join();
+    ok(first === "reach-shown 1,reach-refused 2,reach-shown 3,reach-refused 4" && more === "" && late === "reach-refused 6",
+      "RG1d a fifth bare point in 15 s waits for its answer, whether it would be a yes or a no, and gets it from a later packet", { first, more, late });
+  } finally { Date.now = real; } }
+{ // a client from before numbered tries reads every reach-refused as a consent no
+  const k = sly.got.length; reachTo(sly, { who: "Nobody", point: "hand_l" }); const old = refusals(sly, k).length;
+  reachTo(sly, {}, { reach: { rightHand: { t: { who: "Nobody", point: "hand_l" }, n: 901 } } });
+  ok(old === 0 && refusals(sly, k)[0]?.code === "not-here", "RG1e a reach without a number hears no refusal but a consent one", refusals(sly, k)); }
+
 // RT (R 2026-12-13, replacing the once-a-minute notice to the target): a refused act on my body pushes ME nothing; I read
 // the tries when I choose (bare consent), one row per asker and kind, and those of people I block apart
 { const rav = person("Rav", "rv", [0, 0, 20]), ike = person("Ike", "ik", [0.6, 0, 20]);
@@ -731,8 +748,8 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
       const kPrb = prb.got.length;
       const tP = Date.now() + 50;
       const pSelf = pose(prb, { p: [40.1, 0, 40], yaw: 0, reach: { rightHand: { t: { p: [0.3, 1.0, 0], space: "self" } } } }, tP);
-      const pWorld = pose(prb, { p: [40.1, 0, 40], yaw: 0, reach: { rightHand: { t: { p: [40.3, 1.0, 40] } } } }, tP + 10);
-      const pTarget = pose(prb, { p: [40.1, 0, 40], yaw: 0, reach: { rightHand: { t: { p: [0.3, 1.0, 0], space: "Una" } } } }, tP + 20);
+      const pWorld = pose(prb, { p: [40.1, 0, 40], yaw: 0, reach: { rightHand: { t: { p: [40.3, 1.0, 40] }, n: 2 } } }, tP + 10);
+      const pTarget = pose(prb, { p: [40.1, 0, 40], yaw: 0, reach: { rightHand: { t: { p: [0.3, 1.0, 0], space: "Una" }, n: 3 } } }, tP + 20);
       const prbNotes = refusals(prb, kPrb);
       ok(!!pSelf?.reach && !pWorld?.reach && !pTarget?.reach && prbNotes.length === 2 && prbNotes.every((m) => m.code === "out-of-range"),
         "RR19 (#344) 30 m personal-space (near) probes: self-space resolves at real position (misses Una), while world-point and target-space are stripped before reachAdmits",
@@ -1017,7 +1034,7 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
   req(vic, "move", { to: [0, 0, 0] });
   req(sly, "move", { to: [1.0, 0, 0] });
   // 1) Default space=0.35 m: 0.50 m from Vic is refused as `near` ("that's too close to <who>") on both relay & authority; 0.80 m passes!
-  const kNear1 = sly.got.length;
+  const kNear1 = sly.got.length; sly.reachPoints = [];   // the rows above spent her answers about bare points
   const nearRelayRef = reachTo(sly, { p: [0.50, 1.0, 0] });
   const nearRelayMsgs = refusals(sly, kNear1);
   const nearAuthRef = req(sly, "reach", { at: [0.50, 1.0, 0] });

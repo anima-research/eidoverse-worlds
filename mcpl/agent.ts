@@ -523,7 +523,7 @@ export class WorldAgent {
     forgetAllSourceStates(this.videoStates);
     for (const id of this.ground.heldIds()) this.ground.dropSupport(id);
     this.joined = false;
-    this.poseGate.reset();
+    this.poseGate.reset(); this.reaching.linkLost();
     if (this.ws?.readyState === 1) {
       try { this.ws.close(opts?.code ?? 1000, opts?.reason ?? "left"); } catch { }
     } else {
@@ -590,7 +590,7 @@ export class WorldAgent {
       ws.onopen = () => ws.send(JSON.stringify(this.joinMsg()));
       ws.onclose = (ev) => {
         this.joined = false;
-        this.poseGate.reset();
+        this.poseGate.reset(); this.reaching.linkLost();
         if (this.flight) this.endFlight("link");
         this.briefing = null;
         forgetAllSourceStates(this.videoStates);
@@ -750,7 +750,7 @@ export class WorldAgent {
             void this.ground.supportReady(10_000).then(() => { if (this.settleGen === sGen) this.feetSettling = false; });
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
             this.joined = true; this.redial.reset();
-            this.poseGate.reset();
+            this.poseGate.reset(); this.reaching.linkLost();
             this.speechState = null;
             if (this.hidden.list().length) this.sendUnheard();
             if (this.maxHearingRadius != null && this.ws?.readyState === 1) {
@@ -903,7 +903,7 @@ export class WorldAgent {
             break;
           case "left":
             this.joined = false;
-            this.poseGate.reset();
+            this.poseGate.reset(); this.reaching.linkLost();
             if (this.pendingLeft) { const fn = this.pendingLeft; this.pendingLeft = null; fn(); }
             break;
           case "avatar-updated":
