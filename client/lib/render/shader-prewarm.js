@@ -1,10 +1,10 @@
 // twin-warm — a change every lit material's program depends on (another environment node, one more light) made ready before it is
 // made. three builds those programs at the next draw, all in one frame: a furnished room froze for 4.4 s on an RTX 4080. So each
-// is compiled first against a twin of the scene that has the change already, one a frame. three finds programs by what is in
+// is compiled first against a twin of the scene that has the change already, a few a frame. three finds programs by what is in
 // a scene, not by which scene it is, so when the change is made they are there. A caller makes its change whether or not this
 // worked: without it the change is only slower.
 import { THREE, scene, camera, renderer } from '../core.js';
-import { warm, P_AMBIENT, P_GATE } from './warm-queue.js';
+import { warm, within, asIf, P_AMBIENT, P_GATE } from './warm-queue.js';
 import { nextFrame } from './load-work.js';
 
 /** Put `how(next, args)` round `on[name]`; returns what takes it off again. Several may be on at once and come off in any order: if each
@@ -101,9 +101,13 @@ export function meshKey(o) {
   const morphs = Object.entries(g.morphAttributes ?? {}).map(([k, targets]) => [k, targets.map((t) => t.id)]);
   return JSON.stringify([laid, morphs, !!g.index, o.skeleton?.uuid, o.isInstancedMesh || o.isBatchedMesh || o.count > 1 ? o.uuid : 0, !!o.receiveShadow]);
 }
+// one twin for the page: three keeps what it made for each scene it has seen, 245 records more at every pour and drain
+const twin = new THREE.Scene(); twin.userData.worldTwin = true;
+// at once. The Awning's 98 for its first water (RTX 4080): 35 s one by one, 12 s by eight; by sixteen 11 s, and a frame of 1 s
+const AT_ONCE = 8;
 async function makeAhead({ environmentNode = scene.environmentNode, fogNode = null, light = null, without = null, features = null, stands = [] }, live) {
   const gone = new Set([].concat(without ?? [])), come = [].concat(light ?? []);
-  const twin = new THREE.Scene(); twin.userData.worldTwin = true; twin.userData.lightFeatures = features;   // lit as the world is (cluster-lights.js)
+  twin.userData.lightFeatures = features;   // lit as the world is (cluster-lights.js)
   for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
   if (fogNode) twin.fogNode = fogNode;
   twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (!gone.has(o)) f(o); }); for (const l of come) f(l); };
@@ -116,13 +120,11 @@ async function makeAhead({ environmentNode = scene.environmentNode, fogNode = nu
       if ((fogNode || m.some((x) => x.lights !== false)) && !seen.has(k)) { seen.add(k); kinds.push(o); } };   // the fog is in an unlit thing's program too
     if (!pass) stands.forEach(look); scene.traverseVisible(look); const hidden = unseenNow(); hidden.forEach(look);
     if (!kinds.length) break;
-    for (const o of kinds) for (const into of ways) await warm('light change', async () => {
-      if (!live() || !(hidden.includes(o) ? unseenNow().includes(o) : o.parent || stands.includes(o))) return;
-      const start = () => {
-        const { visible, frustumCulled: culled, children: kids } = o; o.visible = true; o.frustumCulled = false; o.children = [];   // this mesh alone: what hangs from it has a turn of its own
-        try { return renderer.compileAsync(o, camera, twin); } finally { o.visible = visible; o.frustumCulled = culled; o.children = kids; }
-      };
-      await (into ? compileInto(into, start, (_, sc) => sc === twin) : start());
+    // one way of drawing at a time, and the renderer pointed once for all that are made together: a mirror's way can have the frame's own context
+    for (const into of ways) for (let i = 0; i < kinds.length && live(); i += AT_ONCE) await warm('light change', async () => {
+      const now = live() ? kinds.slice(i, i + AT_ONCE).filter((o) => (hidden.includes(o) ? unseenNow().includes(o) : o.parent || stands.includes(o))) : [];
+      const start = () => Promise.allSettled(now.map((o) => asIf(o, ALONE, () => renderer.compileAsync(o, camera, twin))));
+      if (now.length) await (into ? compileInto(into, start, (_, sc) => sc === twin) : start());
     }, { p: P_AMBIENT });
   }
   return seen.size;
@@ -138,6 +140,8 @@ export async function warmMeshes(meshes, live) {
   }, { p: P_AMBIENT });
 }
 
+const ALONE = { visible: true, frustumCulled: false, children: [] };   // seen, and by itself: what hangs from it has a turn of its own
+const MAKE_MS = 10000;   // no thing is kept back longer than this for its own shaders: past it a frame makes them, as it would have
 const unmade = new Map();   // mesh → the layers it is drawn on, and what waits for it
 /** How many new things are still kept back (main.js: the splash waits for them). */
 export const stillUnmade = () => unmade.size;
@@ -152,12 +156,10 @@ export function drawWhenMade(o, then = () => {}) {
 }
 /** Everything there is belongs in a still (capture.js): what is kept back is shown now, and its shaders made as the still is drawn. */
 export function showUnmade() { for (const [o, { layers, then }] of unmade) { unmade.delete(o); o.layers.mask = layers; then(); } }
-async function makeNew() {
+async function makeNew(alive) {
   for (const [o, { layers, then }] of unmade) {
-    const t0 = performance.now(), { visible, frustumCulled: culled, children: kids } = o; let made = null;
-    if (o.parent) { o.layers.mask = layers; o.visible = true; o.frustumCulled = false; o.children = [];
-      try { made = renderer.compileAsync(o, camera, scene); } finally { o.layers.mask = 0; o.visible = visible; o.frustumCulled = culled; o.children = kids; } }
-    try { await made; } catch { /* a frame will make it, as before */ }
+    const t0 = performance.now(); alive();
+    try { if (o.parent) await within(MAKE_MS, asIf(o, ALONE, () => { o.layers.mask = layers; try { return renderer.compileAsync(o, camera, scene); } finally { o.layers.mask = 0; } })).end; } catch { /* a frame will make it, as before */ }
     if (unmade.delete(o)) { o.layers.mask = layers; then(); }
     if (performance.now() - t0 > 8) await nextFrame();
   }

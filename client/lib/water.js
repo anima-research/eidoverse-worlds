@@ -6,7 +6,7 @@ import { onWorldChange } from './state.js';
 import { dryAt } from './realize/water-volumes.js';
 import { waterParams } from '../../shared/terrain-shape.js';
 import { analyzeWater, waterGridSeg } from '../../shared/water-kind.js';
-import { warm, P_AMBIENT } from './render/warm-queue.js';
+import { warm, asIf, P_AMBIENT } from './render/warm-queue.js';
 import { alsoReady } from './render/shader-prewarm.js';
 import { rippleField, tickRipples, clearRipples } from './realize/ripples.js';
 
@@ -183,10 +183,7 @@ function dressUnderside(c) {
   warm('water underside', async () => {
     await new Promise((r) => requestAnimationFrame(r));
     if (current?.under !== under || under.material !== m) return;
-    const { visible, frustumCulled } = under; let compiled;
-    try { under.visible = true; under.frustumCulled = false; compiled = renderer.compileAsync(under, camera, scene); }
-    finally { under.visible = visible; under.frustumCulled = frustumCulled; }
-    await compiled.catch(() => {});
+    await asIf(under, { visible: true, frustumCulled: false }, () => renderer.compileAsync(under, camera, scene)).catch(() => {});
   }, { p: P_AMBIENT });
 }
 

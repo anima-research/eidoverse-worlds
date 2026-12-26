@@ -666,16 +666,28 @@ try {
 
   // TW10: a new thing whose shaders nobody has made is kept out of the picture until they are, and then drawn with them. Drawn at once, a world's walls and copies
   // were written inside its first frames (the Awning's crowd: 11 of them, 2.5 s, 12-24). On WebGPU: the page's own WebGL gate is set aside for the row
-  const tw10 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, { scene, camera } = await import('/lib/core.js'), P = await import('/lib/render/shader-prewarm.js'), gate = globalThis.__syncGate; globalThis.__syncGate = null;
+  const tw10 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, { scene, camera } = await import('/lib/core.js'), P = await import('/lib/render/shader-prewarm.js'), K = await import('/lib/render/capture.js'), gate = globalThis.__syncGate; globalThis.__syncGate = null;
     const thing = () => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), p.mat()); m.material.colorNode = p.TSL.vec3(Math.random(), 0, 0); m.frustumCulled = false; scene.add(m); return m; }, seen = new Map();
     const make = r._nodes._createNodeBuilder, get = r._objects.get; let inFrame = 0, called = 0; r._nodes._createNodeBuilder = function (o, m) { if (seen.has(o.object) && r._currentRenderContext) inFrame++; return make.call(this, o, m); };
     r._objects.get = function (...x) { if (seen.has(x[0]) && r._currentRenderContext) seen.set(x[0], seen.get(x[0]) + 1); return get.apply(this, x); };
     const draw = async (n) => { for (let i = 0; i < n; i++) { p.post.postPass(r, scene, camera)?.(); await new Promise((q) => requestAnimationFrame(q)); } };
     try { await draw(3); const c = thing(), d = thing(); seen.set(c, 0); seen.set(d, 0); for (const m of [c, d]) P.drawWhenMade(m, () => { called++; }); const held = P.stillUnmade();
       for (let i = 0; i < 2000 && P.stillUnmade(); i++) await draw(1); await draw(3); const made = { held, inFrame, drawn: seen.get(c) > 0 && seen.get(d) > 0, called, layers: c.layers.mask };
-      const e = thing(); seen.set(e, 0); P.drawWhenMade(e, () => { called++; }); P.showUnmade(); made.still = e.layers.mask === 1 && called === 3 && P.stillUnmade() === 0; await draw(2); await new Promise((q) => setTimeout(q, 300)); made.once = called === 3; scene.remove(c, d, e); return made; }
+      const e = thing(); seen.set(e, 0); P.drawWhenMade(e, () => { called++; }); K.captureFrame(); made.still = e.layers.mask === 1 && called === 3 && P.stillUnmade() === 0; await draw(2); await new Promise((q) => setTimeout(q, 300)); made.once = called === 3; scene.remove(c, d, e); return made; }
     finally { globalThis.__syncGate = gate; r._nodes._createNodeBuilder = make; r._objects.get = get; }`);
-  check("TW10 a new thing is kept out of the picture until its shaders are made, none of them in a frame; a still shows it at once", tw10.held === 2 && tw10.inFrame === 0 && tw10.drawn && tw10.called === 2 && tw10.layers === 1 && tw10.still && tw10.once, JSON.stringify(tw10));
+  check("TW10 a new thing is kept out of the picture until its shaders are made, none of them in a frame; a still (capture.js) shows it at once", tw10.held === 2 && tw10.inFrame === 0 && tw10.drawn && tw10.called === 2 && tw10.layers === 1 && tw10.still && tw10.once, JSON.stringify(tw10));
+
+  // TW11: shaders that never come (a pipeline the GPU process lost) hold nobody up. One did: every wall after it stayed out of the picture for good, and the
+  // splash stood its whole 45 s (12-26). The waits, 10 s for a thing and 20 for a job, go by at fifty times the pace here
+  const tw11 = await js(`const p = globalThis.__tp, T = p.THREE, r = p.renderer, { scene } = await import('/lib/core.js'), P = await import('/lib/render/shader-prewarm.js'), Q = await import('/lib/render/warm-queue.js'), gate = globalThis.__syncGate, later = globalThis.setTimeout, compile = r.compileAsync;
+    const thing = () => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), p.mat()); scene.add(m); return m; }, wait = (ms) => new Promise((q) => later(q, ms)), never = new Promise(() => {}), before = Q.warmStats().stuck; let next = false, whole = false;
+    const lost = thing(), after = thing(); globalThis.__syncGate = null; globalThis.setTimeout = (f, ms, ...a) => later(f, ms >= 1e4 ? ms / 50 : ms, ...a); r.compileAsync = (o, ...a) => (o === lost ? never : compile.call(r, o, ...a));
+    try { P.drawWhenMade(lost); P.drawWhenMade(after); await wait(60); const held = P.stillUnmade(); for (let i = 0; i < 200 && P.stillUnmade(); i++) await wait(50);
+      const things = { held, left: P.stillUnmade(), layers: [lost.layers.mask, after.layers.mask] };
+      const long = Q.warm('a long job', async (alive) => { for (let i = 0; i < 7; i++) { await wait(120); alive(); } whole = true; }); await long; const long1 = { whole, stuck: Q.warmStats().stuck - before };
+      void Q.warm('a lost job', () => never); void Q.warm('the next', async () => { next = true; }); for (let i = 0; i < 100 && !next; i++) await wait(50); scene.remove(lost, after); return { ...things, long1, next, stuck: Q.warmStats().stuck - before }; }
+    finally { globalThis.__syncGate = gate; globalThis.setTimeout = later; r.compileAsync = compile; }`);
+  check("TW11 shaders that never come hold up neither the next thing nor the next job, and a long job that is still going isn't taken for one", tw11.held === 2 && tw11.left === 0 && tw11.layers.join() === "1,1" && tw11.long1.whole && tw11.long1.stuck === 0 && tw11.next && tw11.stuck === 1, JSON.stringify(tw11));
 
   const real = errors.filter((e) => !/popErrorScope|sky finish/.test(e));
   check("TP-errors no page errors", real.length === 0, JSON.stringify(real.slice(0, 4)));

@@ -462,7 +462,7 @@ export async function loadGLB(libPath, { tier = 'full', beforeCompile = null } =
   }
   if (!libCompiles.has(glbKey)) {
     loadTrack(`compile:${glbKey}`, `⚙ ${short}`);
-    const p = warm(`compile ${short}`, async () => {
+    const p = warm(`compile ${short}`, async (alive) => {
       const meshes = [];
       obj.traverse((o) => { if (o.isMesh) meshes.push(o); });
       for (const mesh of meshes) {
@@ -470,7 +470,7 @@ export async function loadGLB(libPath, { tier = 'full', beforeCompile = null } =
         mesh.frustumCulled = false;
         try { await renderer.compileAsync(mesh, camera, scene).catch(() => {}); }
         finally { mesh.frustumCulled = culled; }
-        await nextFrame();
+        await nextFrame(); alive();
       }
     })
       .then(() => compiledLibs.add(glbKey))

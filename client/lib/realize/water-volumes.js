@@ -239,15 +239,15 @@ export function updateWaterView() {
 // Another fog node is another program for everything the fog reaches. So it is worn for the life of the water, never swapped at the surface
 // (#306); a world that has water has it in its first picture, by what the world says and not once its sheet is made (12-24, the Wake: every
 // wall made twice, 6 s in one frame); and when the first water is poured into a dry world, or the last taken out, the programs are made ahead.
-let wantsWater = false, arriving = true, waterFog = null;
+let wantsWater = false, arriving = true, waterFog = null, change = 0;
 onWorldChange((ev) => { if (ev.type === 'hydrated' || ev.type === 'reset') arriving = true; });
 function fogFor(water) {
   if (water !== wantsWater) {
-    wantsWater = water;
+    wantsWater = water; const mine = ++change;   // by number: water poured, drained and poured again woke the first pour's job, its skipped shaders unmade
     const node = water ? (waterFog ??= fogFn(airFogNode(scene.fog), cameraPosition, positionWorld)) : airFogNode(scene.fog);
     const wrap = water ? (air) => fogFn(air, cameraPosition, positionWorld) : null;
-    const wear = () => { if (wantsWater !== water || installed === water) return; scene.fogNode = node; installed = water; groundUnderFog(wrap); };
-    if (arriving) wear(); else if (installed !== water) { const live = () => wantsWater === water, stands = groundUnderFog.stands?.(wrap) ?? [];
+    const wear = () => { if (mine !== change || installed === water) return; scene.fogNode = node; installed = water; groundUnderFog(wrap); };
+    if (arriving) wear(); else if (installed !== water) { const live = () => mine === change, stands = groundUnderFog.stands?.(wrap) ?? [];
       void warmTwin({ fogNode: node, stands }, live).catch(() => {}).then(wear).then(() => requestAnimationFrame(() => requestAnimationFrame(() => stands.forEach((m) => m.material.dispose())))); }
   }
   if (state.hydrated) arriving = false;

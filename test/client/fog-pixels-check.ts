@@ -78,6 +78,14 @@ try {
 
   const z = await js(`await __env({}); return await __read([0, 1.5, 0], [0, 2.5, -10], { mid: [1.5, 1.5, -9.5], high: [3.4, 6, -9.2] });`);
   check("FL7 with the layer taken away nothing is fogged by it", z.mid < 0.005 && z.high < 0.005, JSON.stringify(z));
+  // poured, drained and poured again while the first pour's shaders are still being made: that job is over, though water is wanted once more. Taken up
+  // again it put the fog on with what it had skipped unmade, 18 programs in one frame of 2.5 s (12-26)
+  const twice = await js(`const { renderer, scene } = await import('/lib/core.js'), W = await import('/lib/water.js'), VV = await import('/lib/realize/water-volumes.js'), compile = renderer.compileAsync, dry = scene.fogNode, jobs = [];
+    const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r)); }, pour = (on) => { W.applyWater(on ? { size: 8, water: { level: 0.4 } } : null, () => -3); VV.updateWater(); }, till = async (f) => { for (let i = 0; i < 600 && !f(); i++) await frames(1); return f(); };
+    renderer.compileAsync = (o, c, t, ...r) => { if (!t?.userData?.worldTwin) return compile.call(renderer, o, c, t, ...r); let go; const p = new Promise((q) => { go = q; }).then(() => compile.call(renderer, o, c, t, ...r)); jobs.push(go); return p; };
+    try { pour(true); const first = await till(() => jobs.length > 0), one = jobs.length; pour(false); pour(true); for (const go of jobs.splice(0)) go(); const second = await till(() => jobs.length > 0); await frames(5); const early = scene.fogNode !== dry;
+      renderer.compileAsync = compile; for (const go of jobs.splice(0)) go(); const worn = await __fogIs(true); W.applyWater(null); await __fogIs(false); return { first, one, second, early, worn }; } finally { renderer.compileAsync = compile; }`);
+  check("FL10 water poured, drained and poured again: the fog waits for the last pour's shaders, not the first's", twice.first && twice.second && !twice.early && twice.worn, JSON.stringify(twice));
   // a world that has water is fogged by it from its first picture, by what the world says: its sheet is made later, and every program was then made again
   const born = await js(`const S = await import('/lib/state.js'), VV = await import('/lib/realize/water-volumes.js'), was = structuredClone(S.state.st); S.hydrate({ ...was, terrain: { size: 40, amp: 1, seed: 3 }, water: { level: -20 } }); VV.updateWater();
     const wet = VV.waterDebug().enabled; S.hydrate(was); VV.updateWater(); return { wet, dry: !VV.waterDebug().enabled };`);

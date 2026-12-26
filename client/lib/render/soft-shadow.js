@@ -86,11 +86,9 @@ export function softLamp(builder, { ray, size, texel, project, compare, inverse 
 
 /** Does the program being built hold the sun's soft filter? */
 export const softSunIn = (builder) => softly(builder, 'sun');
-/** One cascade of the sun's atlas (sun-atlas.js): `node` the cascades, `i` which. */
-export const softSun = (node, i, sharp) => Fn(({ depthTexture, shadowCoord, shadow, depthLayer }, builder) => {
-  const plain = () => sharp({ depthTexture, shadowCoord, shadow, depthLayer });
-  if (!softly(builder, 'sun')) return plain();
-  const sh = node.shadow, U = (t, f) => uniform(t).setGroup(renderGroup).onRenderUpdate(f);
+/** One cascade of the sun's atlas, in a program that holds the filter (sun-atlas.js): `node` the cascades, `i` which. */
+export const softSun = (node, i, sharp) => Fn(({ depthTexture, shadowCoord, shadow, depthLayer }) => {
+  const plain = () => sharp({ depthTexture, shadowCoord, shadow, depthLayer }), sh = node.shadow, U = (t, f) => uniform(t).setGroup(renderGroup).onRenderUpdate(f);
   return either(ref('softSize', 'float', sh), plain, (size) => {
     // the tile in the atlas's uv (x0, y0, x1, y1, y down); the cascade's width and depth span, m; the light's axes
     const box = U('vec4', () => node.softBox[i]), span = U('vec2', () => node.softSpan[i]);
