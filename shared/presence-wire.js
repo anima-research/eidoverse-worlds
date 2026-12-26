@@ -46,8 +46,12 @@ export function applyVoiceWire(target, sample) {
   let did = false;
   if (typeof sample.mic === 'boolean') { target.mic = sample.mic; did = true; }
   if (typeof sample.hear === 'boolean') { target.hear = sample.hear; did = true; }
+  if (VIA.includes(sample.via)) target.via = sample.via;
   return did;
 }
+
+/** What somebody is here with, as their own client says it (pose `via`). Not what they can do: that's `mic` and `hear`. */
+export const VIA = Object.freeze(['desktop', 'phone', 'vr', 'mcp']);
 
 export const BODY_SCALE_MIN = 0.5, BODY_SCALE_MAX = 2;
 export const PLATE_Y_MIN = -0.3, PLATE_Y_MAX = 0.8;

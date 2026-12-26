@@ -489,7 +489,7 @@ try {
   check('C5 …facing the eye, upright (no roll)', geo.facing > 0.995 && geo.upright < 0.01, J({ facing: geo.facing, upright: geo.upright }));
   check('C6 …at the panels\' angular size (0.002 rad per CSS px), rasterised at 2.5 px per CSS px', Math.abs(geo.radPerPx - 0.002) < 0.0001 && Math.abs(geo.raster - 2.5) < 0.05, J({ radPerPx: geo.radPerPx, raster: geo.raster }));
   check('C7 …drawn: its raster landed, an opaque card with ink on it (not an empty or faded raster)', geo.rastered === true && geo.solid > 0.8 && geo.bright > 200, J({ rastered: geo.rastered, solid: geo.solid, bright: geo.bright }));
-  check('C8 rows: name, mic off, headphones off, not in VR', /vrpeer/.test(geo.text) && /mic off/.test(geo.text) && /headphones off/.test(geo.text) && /not in VR/.test(geo.text), geo.text);
+  check('C8 rows: name, mic off, headphones off', /vrpeer/.test(geo.text) && /mic off/.test(geo.text) && /headphones off/.test(geo.text), geo.text);
   // VR has no right-click, so ⋯ is the only way from the card to the person menu
   check('C9 …⋯ is its one button and shows in VR; the DOM card is off the desktop mirror', geo.xr && geo.buttons.join() === 'more' && geo.more && geo.offDesk, J({ xr: geo.xr, buttons: geo.buttons, more: geo.more, offDesk: geo.offDesk }));
   await ev(pg, () => __h.down('right'));

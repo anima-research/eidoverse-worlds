@@ -12,6 +12,7 @@ import { presenceMark, presenceLabel } from '../../../shared/presence-wire.js';
 export const HOVER_MS = DWELL_MS;
 const LEAVE_MS = 250;
 const HEAD_R = 0.14;
+const VIA = { desktop: [fsvg('monitor', 14), 'desktop'], phone: [svg('smartphone', 14), 'phone'], vr: [fsvg('virtual-reality', 14), 'VR'], mcp: [svg('plug', 14), 'MCP'] };
 const XR_RAD_PER_PX = 0.002, XR_RASTER = 2.5, XR_GAP_PX = 10;
 
 let d = null;
@@ -264,31 +265,26 @@ function paint() {
   const dist = me && r.avatar?.root ? r.avatar.root.position.distanceTo(me) : null;
   const mark = presenceMark(r);
   const label = presenceLabel(r);
-  const known = typeof r.mic === 'boolean' || typeof r.hear === 'boolean';
+  const via = r.xrOn ? 'vr' : r.via === 'vr' ? null : r.via;   // a headset's flat browser sends no word, so an old 'vr' would stay
   const near = inEarshot(r.id);
   const status = d.personStatus?.(r.id) ?? [];
-  const s = [mark, label, near, ...status, r.mic, r.hear, dist == null ? '' : Math.round(dist), !!r.xrOn, r.declares ?? ''].join('|');
+  const s = [mark, label, near, ...status, r.mic, r.hear, dist == null ? '' : Math.round(dist), via, r.declares ?? ''].join('|');
   if (s === sig || sig === 'strip') return;
   sig = s;
   const rows = [];
+  // what they're here with and how it's set, as their own client says it; what it doesn't say is left out
+  if (VIA[via]) rows.push(`<div class="pc-row" data-k="via">${VIA[via][0]}<span>${VIA[via][1]}</span></div>`);
+  if (typeof r.mic === 'boolean') rows.push(`<div class="pc-row" data-k="mic" data-on="${r.mic}">${svg(r.mic ? 'mic' : 'micOff', 14)}<span>mic ${r.mic ? 'on' : 'off'}</span></div>`);
+  if (typeof r.hear === 'boolean') rows.push(`<div class="pc-row" data-k="hear" data-on="${r.hear}">${svg(r.hear ? 'headphones' : 'headphonesOff', 14)}<span>headphones ${r.hear ? 'on' : 'off'}</span></div>`);
   if (near != null) rows.push(`<div class="pc-row" data-k="earshot" data-on="${near}">${svg('ear', 14)}<span>${near ? 'in earshot' : 'out of earshot'}</span></div>`);
-  if (known) {
-    rows.push(`<div class="pc-row" data-k="mic" data-on="${r.mic === true}">${svg(r.mic === true ? 'mic' : 'micOff', 14)}<span>${
-      r.mic === true ? 'mic on' : r.mic === false ? 'mic off' : 'mic: not shared'}</span></div>`);
-    rows.push(`<div class="pc-row" data-k="hear" data-on="${r.hear === true}">${svg(r.hear === false ? 'headphonesOff' : 'headphones', 14)}<span>${
-      r.hear === true ? 'headphones on' : r.hear === false ? 'headphones off' : 'headphones: not shared'}</span></div>`);
-  } else {
-    rows.push(`<div class="pc-row" data-k="voice"><span>voice state not shared</span></div>`);
-  }
   for (const text of status) rows.push(`<div class="pc-row" data-k="status"><span>${esc(text)}</span></div>`);
-  rows.push(`<div class="pc-row" data-k="xr" data-on="${!!r.xrOn}">${fsvg('virtual-reality', 14)}<span>${r.xrOn ? 'in VR' : 'not in VR'}</span></div>`);
   const where = [typeof r.declares === 'string' && r.declares ? r.declares : null,
     dist == null ? null : `${dist < 10 ? dist.toFixed(1) : Math.round(dist)} m`].filter(Boolean).join(' · ');
   card.innerHTML = `<div class="pc-head"><span class="pc-dot" style="background:${esc(d.colorFor?.(r.id) ?? 'var(--brand)')}"></span>`
     + `<b class="pc-name">${esc(r.id)}</b>`
     + (label !== 'present' ? `<span class="pc-pres" data-presence="${esc(mark)}">${esc(label)}</span>` : '')
     + (where ? `<span class="pc-where">${esc(where)}</span>` : '') + `</div>`
-    + rows.join('')
+    + (rows.length ? `<div class="pc-rows">${rows.join('')}</div>` : '')
     // a mouse right-clicks the person for the same menu
     + (d.personMenu && (vr || openedBy === 'tap') ? '<div class="pc-btns"><button type="button" class="pc-more" data-act="more" aria-haspopup="menu" title="more">⋯</button></div>' : '');
   card.setAttribute('aria-label', `About ${r.id}`);

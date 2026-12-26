@@ -1588,21 +1588,22 @@ html:not(.lite) body.photo > :not(canvas):not(video):not(audio):not(script):not(
    on a touch screen. The status-chip popover's recipe in the neutral edge instead of amber: nothing here is a caveat.
    z 9: a thing in the world, so every panel (windows.js Z_LO 10 … 25) and all chrome sit over it as it follows. */
 #platecard {
-  position: fixed; z-index: 9; min-width: 150px; max-width: min(220px, calc(100vw - 16px)); box-sizing: border-box;
-  padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); line-height: 1.35;
+  position: fixed; z-index: 9; width: max-content; max-width: min(290px, calc(100vw - 16px)); box-sizing: border-box;
+  padding: 6px 9px; display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-sm); line-height: 1.35;
   border-radius: 8px; border: 1px solid var(--edge-hi); background: rgb(var(--panel-rgb) / .94);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); pointer-events: auto;
   animation: platecard-in .12s ease-out;
 }
 @keyframes platecard-in { from { opacity: 0; } }
 #platecard[hidden] { display: none; }
-#platecard .pc-head { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; min-width: 0; }
+#platecard .pc-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#platecard .pc-rows { display: flex; flex-wrap: wrap; gap: 2px 10px; }
 #platecard .pc-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 #platecard .pc-name { font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 #platecard .pc-pres { font-size: var(--fs-xs); color: var(--dim); flex: none; }
 #platecard .pc-pres[data-presence="away"] { color: var(--attn); }
 #platecard .pc-pres[data-presence="busy"] { color: var(--err); }
-#platecard .pc-row { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+#platecard .pc-row { display: flex; align-items: center; gap: 4px; color: var(--dim); white-space: nowrap; }
 #platecard .pc-row svg { flex: none; opacity: .8; }
 #platecard .pc-row[data-on="true"] { color: var(--fg); }
 #platecard .pc-row[data-on="true"] svg { color: var(--ok); opacity: 1; }

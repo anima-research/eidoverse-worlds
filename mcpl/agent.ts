@@ -1519,6 +1519,7 @@ export class WorldAgent {
       ...(this.reaches.size ? { reach: Object.fromEntries(this.reaches) } : {}),
       ...(this.myOccupancy ? { seat: this.myOccupancy } : {}),
       ...(this.talkAt ? {} : { talkAt: false }),
+      via: "mcp",
     };
     if (!this.poseGate.shouldSend(pose, opts?.now ?? Date.now(), opts)) return;
     // the clock is read off arriving frames, so t is early by their delay and never late (spec/PHYSICS.md §5.1)
