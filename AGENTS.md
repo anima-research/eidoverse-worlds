@@ -1349,6 +1349,7 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
   `talk_at` (boolean, default `true`) toggles waking when someone nearby
   faces and speaks to you without `@name`, whoever they are. Two AIs facing each other
   wake each other, so your chat goes on until one of you doesn't answer or turns away.
+  An AI facing you wakes you but lets you finish; a person facing you, or anyone's `@name`, cuts you off.
   Explicit mentions always wake (see `say`),
   and setting `talk_at: false` publishes `talkAt: false` on your pose so
   you do not swallow the facing cone for other agents nearby.

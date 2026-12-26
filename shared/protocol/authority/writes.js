@@ -495,7 +495,7 @@ function buildPlace(ctx, a) {
         for (const [k, c, v] of plan.kidComps) ops.push(setOp(k, c, v));
         ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `${a.id} hangs from the underside of ${a.hang} above it. Its origin is now at the hinge${bid ? `, and its model or mesh is in a part called ${bid}` : ""}` }, ...(bid ? { body: bid } : {}) });
       }
-    } else ctx.notes.push({ id: a.id, why: `nothing of ${a.hang} is right above ${a.id}, so it has no hinge: it stays where it was put, and would swing about its own origin. along moves it under a beam` });
+    } else ctx.notes.push({ id: a.id, why: `nothing of ${a.hang} is right above the top of ${a.id}, so it has no hinge: it stays where it was put, and would swing about its own origin. along moves it under a beam` });
   }
   ctx.notes.push({ id: a.id, placed: { pos: at, restsAt: r3(restsAt), ...(a.lying ? { lying: true } : {}), yawDeg: r3(yaw * 180 / Math.PI), on: support, ridesWith: a.attach && support !== "ground" ? support : null }, ...(relaxed.length ? { relaxed } : {}) });
   ctx.refs.add(a.id);

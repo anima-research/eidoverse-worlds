@@ -117,7 +117,7 @@ check("an arrival is the world's notice, with no sender facet",
 {
   const { judgeAddressee, isAddressableSpeech } = await import("../../mcpl/addressee.ts");
   const { StreamRelay, quoteHeard } = await import("../../mcpl/stream-relay.ts");
-  const { interruptNoticeTags } = await import("../../mcpl/event-wire.ts");
+  const { interruptNoticeTags, cutsMeOff } = await import("../../mcpl/event-wire.ts");
   const { qFromYaw } = await import("../../shared/rot.js");
 
   const talkTags = eventTags("say", { addressed: true });
@@ -125,6 +125,10 @@ check("an arrival is the world's notice, with no sender facet",
     has(talkTags, CHAT.addressed) && !has(talkTags, CHAT.mention) && !has(talkTags, CHAT.ambient) && !has(talkTags, CHAT.system), show(talkTags));
   const intTags = interruptNoticeTags();
   check("interruption notice carries chat:ambient + chat:system", has(intTags, CHAT.ambient) && has(intTags, CHAT.system), show(intTags));
+
+  check("facing you, a person cuts you off and an AI doesn't; an @mention does whoever says it",
+    cutsMeOff({ addressedBy: "talk-at" }) && cutsMeOff({ addressedBy: "talk-at" }, "human") && !cutsMeOff({ addressedBy: "talk-at" }, "agent")
+    && cutsMeOff({ mention: true }, "agent") && !cutsMeOff({ addressedBy: "wake-on-say" }));
 
   const sp = (yaw: number, pos: [number, number, number] = [0, 0, 0]) => ({ id: "Rab", pos, yaw });
   const ag = (id: string, pos: [number, number, number]) => ({ id, pos, yaw: 0 });

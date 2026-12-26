@@ -1066,9 +1066,9 @@ export const HANDLERS: Record<string, ToolHandler> = {
         arrived = await attempt();
       }
       if (!arrived && receipt.refusal && !superseded()) receipt.refusal = firstRefusal;
+      if (!arrived && receipt.replaced) return fail(receipt.replaced + what);
       const planned = receipt.refusal;
       if (!arrived && planned) return { content: [{ type: "text", text: `move refused before a step: ${planned}\nyou stand at (${ag.pos.x.toFixed(3)}, ${ag.pos.z.toFixed(3)})${what}` }], isError: true };
-      if (!arrived && receipt.replaced) return fail(receipt.replaced + what);
       const note = ag.lastWalkNote ? ` (${ag.lastWalkNote})` : "";
       const no = ag.lastWalkRefusal;
       if (!arrived && no) return { content: [{ type: "text", text: `${refusalText("move", { refused: no })}\nyou stopped at (${ag.pos.x.toFixed(3)}, ${ag.pos.z.toFixed(3)}), ${Math.hypot(ag.pos.x - x, ag.pos.z - z).toFixed(3)}m short${note}${what}` }], isError: true };

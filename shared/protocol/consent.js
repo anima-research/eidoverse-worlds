@@ -11,7 +11,8 @@ export const DEFAULT_SPACE_M = 0.35;
 export const MAX_SPACE_M = 1.5;
 export const CORE_RADIUS_M = 0.30;
 /** The upright body the coarse volume is drawn for, metres: its top, and the private band between hips and chest. A body
- *  whose own height is known (`extent.height`) gets all three scaled to it. */
+ *  whose own height is known (`extent.height`) gets the band scaled to it, and a volume up to the top of what is drawn
+ *  (`extent.top`): hair and ears are part of a head. */
 const CORE = Object.freeze({ height: 1.85, privateFrom: 0.8, privateTo: 1.5 });
 export const KIND_CLASS = { pose: "pose", anim: "pose", shove: "shove", drag: "displace", occupy: "displace", carry: "displace", touch: "touch" };
 const LEGACY_TIER = Object.freeze({ strangers: "everyone" });
@@ -73,7 +74,7 @@ const inBodyClamp = (dx, dy, dz, margin = 0) =>
 
 /** Single signed-distance + direct-class evaluator over everything that answers touch on a body: declared contact
  *  receivers (capsules/spheres) plus its coarse body volume (clamped `meshBox` for meshed non-humanoids, else the
- *  core standing cylinder of radius CORE_RADIUS_M, from -0.05 to the body's height). Both `pointClass` and `reachHitClass` share
+ *  core standing cylinder of radius CORE_RADIUS_M, from -0.05 to the top of the body). Both `pointClass` and `reachHitClass` share
  *  this geometry, so wings, tails, ears, and non-humanoid meshes all grow the wearer's personal-space bubble by
  *  construction. Callers convert world coordinates into body-local via `worldToBodyLocal` first. */
 function bodyHit(bodyAt, p, extent = null) {
@@ -104,7 +105,7 @@ function bodyHit(bodyAt, p, extent = null) {
   } else {
     const h = Math.hypot(dx, dz);
     const dh = Math.max(0, h - CORE_RADIUS_M);
-    const top = extent?.height > 0 ? extent.height : CORE.height, k = top / CORE.height;
+    const k = (extent?.height > 0 ? extent.height : CORE.height) / CORE.height, top = extent?.top > 0 ? extent.top : CORE.height * k;
     const dv = dy < -0.05 ? -0.05 - dy : dy > top ? dy - top : 0;
     const d = Math.hypot(dh, dv);
     if (d < minDist) minDist = d;
