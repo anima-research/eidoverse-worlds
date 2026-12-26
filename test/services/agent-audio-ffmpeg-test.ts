@@ -7,7 +7,7 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RtpPacket } from "werift";
+import { RtpHeader, RtpPacket } from "werift";
 import { suite } from "../gate/suite.ts";
 import { pause, tryUntil } from "../gate/wait.ts";
 import { FfmpegOpusDecoder, FfmpegOpusEncoder, OpusPacketizer, resolveFfmpegBin } from "../../services/agent-audio/codec.ts";
@@ -252,15 +252,15 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
 }
 
 // 9. Portless Ogg-over-stdin decoder: synchronous opening burst at t=0 decodes without dropping first words,
-// duplicate and late/out-of-order RTP packets are dropped, packet gaps advance cleanly, and an SSRC change recovers.
+// duplicates/late strays are dropped, swapped pairs reorder cleanly, and same-SSRC backward seq jumps + SSRC changes resync.
 {
   const pkts: RtpPacket[] = [];
   const enc = new FfmpegOpusEncoder((rtp) => pkts.push(rtp), { ffmpegBin: resolvedFfmpeg, inRate: 48000, inChannels: 1 });
-  const tone = new Uint8Array(48000 * 2 * 0.5);
+  const tone = new Uint8Array(48000 * 2 * 0.6);
   const dv = new DataView(tone.buffer);
-  for (let i = 0; i < 48000 * 0.5; i++) dv.setInt16(i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / 48000) * 14000), true);
+  for (let i = 0; i < 48000 * 0.6; i++) dv.setInt16(i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / 48000) * 14000), true);
   try {
-    await enc.encodeAndDrain(tone, 24, 4000);
+    await enc.encodeAndDrain(tone, 28, 4000);
   } finally {
     enc.close();
   }
@@ -274,19 +274,29 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
   });
   try {
     // Feed opening burst synchronously at t=0 (pipe buffers while ffmpeg starts):
-    // include a duplicate, an out-of-order late packet, a 2-packet loss gap, and an SSRC change mid-stream.
-    const uniqueSent = 18;
-    for (let i = 0; i < 8; i++) dec.feedRtp(pkts[i]!);
+    // 0..5, swapped (7, 6), dup (7), late stray (4), 2-pkt gap (skip 8,9), 10..15,
+    // same-SSRC backward seq jump (6 frames), then new SSRC (4 frames) = 24 unique frames.
+    const uniqueSent = 24;
+    for (let i = 0; i < 6; i++) dec.feedRtp(pkts[i]!);
+    dec.feedRtp(pkts[7]!); // swapped pair (7 before 6 -> reordered, neither dropped)
+    dec.feedRtp(pkts[6]!);
     dec.feedRtp(pkts[7]!); // duplicate (dropped)
-    dec.feedRtp(pkts[5]!); // late/out-of-order (dropped)
+    dec.feedRtp(pkts[4]!); // late stray (dropped)
     for (let i = 10; i < 16; i++) dec.feedRtp(pkts[i]!); // 2-packet gap (8, 9 skipped)
-    const rePktz = new OpusPacketizer((pkts[0]!.header.ssrc ^ 0x5555) >>> 0);
-    for (let i = 16; i < 20; i++) dec.feedRtp(rePktz.wrap(pkts[i]!.payload)); // new SSRC mid-stream
-    const decoded = await tryUntil("portless Ogg-over-stdin decoder decodes opening burst cleanly",
-      () => pcmBytes >= 8000, { ms: 4000 });
-    // Duplicate + late packets must NOT inflate PCM beyond what the 18 unique 20 ms frames (18 * 640 = 11520 B) produce.
+    const sameSsrc = pkts[0]!.header.ssrc;
+    const backSeq = (pkts[15]!.header.sequenceNumber - 20000) & 0xffff;
+    for (let i = 0; i < 6; i++) {
+      dec.feedRtp(new RtpPacket(new RtpHeader({
+        payloadType: 111, sequenceNumber: (backSeq + i) & 0xffff, timestamp: (900000 + i * 960) >>> 0, ssrc: sameSsrc, marker: false,
+      }), Buffer.from(pkts[16 + i]!.payload)));
+    }
+    const rePktz = new OpusPacketizer((sameSsrc ^ 0x5555) >>> 0);
+    for (let i = 22; i < 26; i++) dec.feedRtp(rePktz.wrap(pkts[i]!.payload)); // new SSRC mid-stream
+    // Wait for all 24 unique frames (24 * 640 = 15360 B; allow small Opus decoder tail buffering).
+    const decoded = await tryUntil("portless Ogg-over-stdin decoder decodes opening burst, swapped pair, and same-SSRC seq jump",
+      () => pcmBytes >= (uniqueSent - 2) * 640, { ms: 4000 });
     const notInflated = pcmBytes <= (uniqueSent + 1) * 640;
-    check("FfmpegOpusDecoder decodes opening burst over stdin Ogg without UDP bind races, dropping duplicates/late packets and surviving gaps + SSRC change",
+    check("FfmpegOpusDecoder decodes opening burst over stdin Ogg, reorders swapped pairs, drops duplicates/strays, and resyncs same-SSRC backward seq jumps",
       decoded && notInflated && !exited && errors.length === 0,
       JSON.stringify({ pcmBytes, uniqueSent, notInflated, exited, errors }));
   } finally {

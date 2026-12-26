@@ -284,6 +284,10 @@ export class FfmpegOpusDecoder {
   private lastSsrc: number | null = null;
   private lastSeq: number | null = null;
   private lastTs: number | null = null;
+  private badSeq: number | null = null;
+  private badPkt: { seq: number; ts: number; payload: Uint8Array } | null = null;
+  private reorder = new Map<number, { seq: number; ts: number; payload: Uint8Array }>();
+  private reorderTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly bin: string;
 
   constructor(
@@ -305,6 +309,38 @@ export class FfmpegOpusDecoder {
       const f = p.stdin.flush();
       if (f instanceof Promise) f.catch(() => {});
     } catch {}
+  }
+
+  private emitFrame(seq: number, ts: number, payload: Uint8Array): void {
+    const tsDelta = this.lastTs === null ? OPUS_FRAME_SAMPLES : ((ts - this.lastTs) >>> 0);
+    const step = tsDelta > 0 && tsDelta <= 480000 ? tsDelta : OPUS_FRAME_SAMPLES;
+    this.lastSeq = seq;
+    this.lastTs = ts;
+    this.granule += BigInt(step);
+    this.writeOgg(payload, this.granule, 0);
+  }
+
+  private drainConsecutive(): void {
+    while (this.lastSeq !== null) {
+      const next = (this.lastSeq + 1) & 0xffff;
+      const hit = this.reorder.get(next);
+      if (!hit) break;
+      this.reorder.delete(next);
+      this.emitFrame(hit.seq, hit.ts, hit.payload);
+    }
+    if (this.reorder.size === 0 && this.reorderTimer) {
+      clearTimeout(this.reorderTimer);
+      this.reorderTimer = null;
+    }
+  }
+
+  private flushReorder(): void {
+    if (this.reorderTimer) { clearTimeout(this.reorderTimer); this.reorderTimer = null; }
+    if (this.closed || this.reorder.size === 0) { this.reorder.clear(); return; }
+    const base = this.lastSeq ?? 0;
+    const items = [...this.reorder.values()].sort((a, b) => ((a.seq - base) & 0xffff) - ((b.seq - base) & 0xffff));
+    this.reorder.clear();
+    for (const it of items) this.emitFrame(it.seq, it.ts, it.payload);
   }
 
   private start(onError: (msg: string) => void, onExit?: () => void): void {
@@ -339,6 +375,8 @@ export class FfmpegOpusDecoder {
       if (errText && !this.closed) onError(errText);
       if (!this.closed) {
         this.closed = true;
+        if (this.reorderTimer) { clearTimeout(this.reorderTimer); this.reorderTimer = null; }
+        this.reorder.clear();
         onExit?.();
       }
     }).catch(() => {});
@@ -350,20 +388,61 @@ export class FfmpegOpusDecoder {
     if (!payload.byteLength || payload.byteLength > 65025) return;
     const { ssrc, sequenceNumber: seq, timestamp: ts } = rtp.header;
     if (this.lastSsrc !== null && ssrc !== this.lastSsrc) {
+      this.flushReorder();
       this.lastSeq = null;
       this.lastTs = null;
+      this.badSeq = null;
+      this.badPkt = null;
     }
     this.lastSsrc = ssrc;
-    if (this.lastSeq !== null) {
-      const seqDelta = (seq - this.lastSeq) & 0xffff;
-      if (seqDelta === 0 || seqDelta >= 0x8000) return; // drop duplicate or late/out-of-order RTP
+
+    if (this.lastSeq === null) {
+      this.emitFrame(seq, ts, payload);
+      return;
     }
-    const tsDelta = this.lastTs === null ? OPUS_FRAME_SAMPLES : ((ts - this.lastTs) >>> 0);
-    const step = tsDelta > 0 && tsDelta <= 480000 ? tsDelta : OPUS_FRAME_SAMPLES;
-    this.lastSeq = seq;
-    this.lastTs = ts;
-    this.granule += BigInt(step);
-    this.writeOgg(payload, this.granule, 0);
+
+    const seqDelta = (seq - this.lastSeq) & 0xffff;
+    if (seqDelta === 0) return; // exact duplicate
+
+    // Outside normal forward window (late packet or sender sequence restart under the same SSRC):
+    // RFC 3550 two-consecutive-packet resync prevents permanent deafness after an encoder restart.
+    if (seqDelta > 3000) {
+      if (this.badSeq !== null && seq === ((this.badSeq + 1) & 0xffff)) {
+        const first = this.badPkt;
+        this.badSeq = null;
+        this.badPkt = null;
+        this.flushReorder();
+        this.lastSeq = null;
+        this.lastTs = null;
+        if (first) this.emitFrame(first.seq, first.ts, first.payload);
+        this.emitFrame(seq, ts, payload);
+        return;
+      }
+      this.badSeq = seq;
+      this.badPkt = { seq, ts, payload };
+      return;
+    }
+
+    this.badSeq = null;
+    this.badPkt = null;
+
+    if (seqDelta === 1) {
+      this.emitFrame(seq, ts, payload);
+      this.drainConsecutive();
+      return;
+    }
+
+    // Small forward gap (2..8): hold briefly (25 ms) so a swapped neighbor can arrive in order.
+    if (seqDelta <= 8 && this.reorder.size < 8) {
+      if (!this.reorder.has(seq)) this.reorder.set(seq, { seq, ts, payload });
+      if (!this.reorderTimer) {
+        this.reorderTimer = setTimeout(() => { this.reorderTimer = null; this.flushReorder(); }, 25);
+      }
+      return;
+    }
+
+    this.flushReorder();
+    this.emitFrame(seq, ts, payload);
   }
 
   isAlive(): boolean {
@@ -372,6 +451,8 @@ export class FfmpegOpusDecoder {
 
   close(): void {
     this.closed = true;
+    if (this.reorderTimer) { clearTimeout(this.reorderTimer); this.reorderTimer = null; }
+    this.reorder.clear();
     if (this.proc) {
       try { this.proc.stdin.end(); } catch {}
       try { this.proc.kill("SIGKILL"); } catch {}
