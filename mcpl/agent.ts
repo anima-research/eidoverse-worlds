@@ -708,7 +708,7 @@ export class WorldAgent {
             // every attest must echo it or the receipt is refused.
             if (typeof msg.gen === "number") this.surfaceGen = msg.gen;
             if (msg.yourRights) this.flying.acceptEffectiveRights(msg.yourRights, "world");
-            this.entities.clear(); this.people.clear(); this.mounts.clear(); this.bodySeats.clear();
+            this.entities.clear(); this.people.clear(); this.reaching.holds.drop(); this.mounts.clear(); this.bodySeats.clear();
             forgetAllSourceStates(this.videoStates);
             { const h = (msg as any).holds; this.holdsNow = h && typeof h === "object" ? h : {}; }
             this.bodyReader?.forget();
@@ -983,7 +983,7 @@ export class WorldAgent {
   private bodyObservation(who: string): BodyObservation | null {
     if (who === this.name) {
       const bones = this.heldPose && (this.heldPoseAuthored || this.clip === "ragdoll") ? this.heldPose : null;
-      return this.withBodyFrame({ who, avatar: this.avatar, generation: this.selfBodyGeneration, self: true,
+      return this.withBodyFrame({ who, avatar: this.avatar, generation: this.selfBodyGeneration, self: true, unanswered: this.reaching.unanswered(),
         connected: this.joined && !this.closed, receivedAt: this.joined ? Date.now() : this.selfObservedAt,
         source: bones ? this.heldPoseAuthored ? "authored" : "physics" : "unknown",
         pose: this.selfObservedAt != null || this.joined ? structuredClone({
@@ -1496,7 +1496,7 @@ export class WorldAgent {
     if (this.landWaits.length && (!this.aloft() || this.held())) { if (this.held()) this.abandonWalk(FALL_TAKEN); else this.landed(); }
     if (this.flight && !this.simTicker) this.flying.flightTick(dt);
     if (!this.myOccupancy && !this.draggedBy && !this.respawning && belowWorld(this.replica?.st, [this.pos.x, this.killzY(), this.pos.z])) void this.respawnFell();
-    if ((this.reaches.size || this.reaching.held.size) && ++this.reaching.reachTicks % 5 === 0) this.reaching.reachTick();
+    if ((this.reaches.size || this.reaching.holds.size) && ++this.reaching.reachTicks % 5 === 0) this.reaching.reachTick();
     this.selfObservedAt = Date.now();
     this.noteClipClock();
     this.sendPoseNow();

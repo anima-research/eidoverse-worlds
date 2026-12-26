@@ -12,10 +12,16 @@ export function contactEffector(point, specs = CONTACT_POINTS, chains = null) {
   if (/LowerLeg|Foot|Toes/.test(bone)) return side + 'Foot';
   return null;
 }
+/** The limb a point is the hand or foot of, or null: a forearm or a wrist moves with its limb, but holding it isn't holding
+ *  that hand. */
+export function limbEnd(point, specs = CONTACT_POINTS, chains = null) {
+  const spec = specs instanceof Map ? specs.get(point) : specs?.[point];
+  return /Lower(Arm|Leg)$/.test(spec?.bone ?? '') ? null : contactEffector(point, specs, chains);
+}
 export const reachKey = (who, limb) => JSON.stringify([who, limb]);
 
 /** The limb of another body that `owner`'s `limb` is aimed at and that is aimed back at it, or null.
- *  `targetOf(who, limb)`: what that limb reaches for. `limbAt(who, point)`: which of their limbs a point is on. */
+ *  `targetOf(who, limb)`: what that limb reaches for. `limbAt(who, point)`: which of their limbs a point is the end of (limbEnd). */
 export function meetingLimb(owner, limb, target, targetOf, limbAt) {
   const who = target?.who;
   if (!who || who === owner) return null;
@@ -28,11 +34,11 @@ export function meetingLimb(owner, limb, target, targetOf, limbAt) {
  * their dependants stay blocked rather than borrowing arbitrary old poses. */
 export function planReaches(entries, specsOf = () => CONTACT_POINTS, chainsOf = () => null) {
   const nodes = new Map(entries.map(e => [reachKey(e.owner, e.limb), e]));
-  const limbAt = (who, point) => contactEffector(point, specsOf(who) ?? CONTACT_POINTS, chainsOf(who));
+  const at = (of) => (who, point) => of(point, specsOf(who) ?? CONTACT_POINTS, chainsOf(who)), limbAt = at(contactEffector), endAt = at(limbEnd);
   const targetOf = (who, limb) => nodes.get(reachKey(who, limb))?.target;
   const remaining = new Map(), meets = [];
   for (const [key, e] of nodes) {
-    const partner = meetingLimb(e.owner, e.limb, e.target, targetOf, limbAt);
+    const partner = meetingLimb(e.owner, e.limb, e.target, targetOf, endAt);
     if (partner) {
       const other = reachKey(e.target.who, partner);
       remaining.set(key, new Set());

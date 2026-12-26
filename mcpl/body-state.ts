@@ -8,9 +8,9 @@ import { ReachBody } from "./physics.ts";
 import { PoseClips } from "./pose-clips.ts";
 import { CLIP_SLOTS } from "../shared/clip-defs.js";
 import { swimTargets, swimPose, usesSwimPose, SWIM_CLIPS } from "../shared/swim-pose.js";
-import { planReaches, reachKey, contactEffector, meetingLimb } from "../shared/reach-order.js";
+import { planReaches, reachKey, limbEnd, meetingLimb } from "../shared/reach-order.js";
+import { holdingWords, limbWord, shortWords } from "../shared/holding.js";
 import { meetAt } from "../shared/reach-meet.js";
-import { inspectBody } from "../shared/flight-body.js";
 import { clampBodyScale } from "../shared/presence-wire.js";
 import { R2D, wrapDeg } from "../shared/euler.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
@@ -37,6 +37,8 @@ export type Meeting = {
 };
 export type BodyObservation = {
   who: string; avatar: string; generation: number; self: boolean;
+  /** Limbs whose reach the relay hasn't said it shows (mcpl/agent-reach.ts): only for this body's own. */
+  unanswered?: string[];
   connected: boolean; receivedAt: number | null; pose: PublicPose | null;
   source: "authored" | "physics" | "unknown";
   frame?: any; error?: string;
@@ -48,12 +50,6 @@ const whose = (o: BodyObservation) => o.self ? "your" : `${o.who}'s`;
 const CLIENT_DATA = "it's in what its client publishes, so calling again changes nothing until that client publishes a usable one";
 const DETAILS = ["summary", "bones", "contacts", "all"];
 const detailRefused = (detail: unknown) => ({ ok: false, error: `detail must be summary, bones, contacts or all, so nothing was read; you sent ${shown(detail)}` });
-const LIMB_WORD: Record<string, string> = { leftHand: "left hand", rightHand: "right hand", leftFoot: "left foot", rightFoot: "right foot" };
-export const limbWord = (limb: string) => LIMB_WORD[limb] ?? limb;
-const bothHands = (m: Meeting) => /Hand$/.test(m.limb) && /Hand$/.test(m.theirs);
-/** "holding hands with X", or for other limbs what is joined. */
-export const holdingWords = (m: Meeting) => bothHands(m) ? `holding hands with ${m.with}` : `joined with ${m.with}, ${limbWord(m.limb)} to ${limbWord(m.theirs)}`;
-export const shortWords = (s: { sideways: number; height: number }) => `${s.sideways.toFixed(2)}m apart sideways and ${s.height.toFixed(2)}m in height`;
 export function meetingWords(m: Meeting): string {
   if (m.state === "holding") return holdingWords(m);
   if (m.state === "apart") return `reaching for ${m.with}'s ${limbWord(m.theirs)} as it reaches back${m.short ? `, ${shortWords(m.short)}` : ", not touching yet"}`;
@@ -63,6 +59,7 @@ export function meetingWords(m: Meeting): string {
 const tracked = (o: BodyObservation | null | undefined, limb: string) =>
   (limb === "leftHand" && Array.isArray(o?.pose?.xr?.l)) || (limb === "rightHand" && Array.isArray(o?.pose?.xr?.r));
 const trackedWhy = (o: BodyObservation, limb: string) => `${whose(o)} ${limbWord(limb)} is tracked by a headset, and body_state can't place a tracked hand`;
+const unansweredWhy = (o: BodyObservation, limb: string) => `the world hasn't said yet whether ${whose(o)} ${limbWord(limb)} is shown`;
 type Rig = { P: Record<string, any>; parent: Record<string, string | null>; gltf: any };
 
 class RigRefusal extends Error {}
@@ -168,29 +165,18 @@ function selfPoint(p: number[], pose: PublicPose) {
 
 export class BodyStateReader {
   private rigs = new Map<string, { key: string; load: Promise<Rig> }>();
-  private winged = new Map<string, boolean>();
   private clips: PoseClips;
   private solveHistory = new Map<string, { generation: number; entry: any; history: any; at: number }>();
   constructor(private httpBase: string) { this.clips = new PoseClips(httpBase); }
   forget(who?: string) {
-    if (who == null) { this.rigs.clear(); this.winged.clear(); this.solveHistory.clear(); }
-    else { this.rigs.delete(who); this.winged.delete(who); for (const key of this.solveHistory.keys()) if (JSON.parse(key)[0] === who) this.solveHistory.delete(key); }
-  }
-
-  /** Folded or open, or null for a body without wings, one whose model hasn't been read yet, or a sample that doesn't say. */
-  private wingsOf(o: BodyObservation): boolean | null {
-    const folded = foldedIn(o.pose);
-    if (folded !== false) return folded;
-    const winged = this.winged.get(o.who);
-    if (winged === undefined && o.avatar) void this.rig(o).catch(() => {});
-    return winged ? false : null;
+    if (who == null) { this.rigs.clear(); this.solveHistory.clear(); }
+    else { this.rigs.delete(who); for (const key of this.solveHistory.keys()) if (JSON.parse(key)[0] === who) this.solveHistory.delete(key); }
   }
 
   private rig(o: BodyObservation): Promise<Rig> {
     const key = JSON.stringify([o.avatar, o.generation]);
     const old = this.rigs.get(o.who);
     if (old?.key === key) return old.load;
-    this.winged.delete(o.who);
     const entry = { key, load: (async () => {
       if (!o.avatar) throw new Error("the world hasn't said which avatar this body wears");
       const bytes = await (async () => {
@@ -203,11 +189,7 @@ export class BodyStateReader {
         }
         throw new RigRefusal(`the avatar's model file couldn't be read as a model (${shown(o.avatar)}), so calling again won't change that`);
       })();
-      try {
-        const rig = parseRig(bytes);
-        if (this.rigs.get(o.who) === entry) this.winged.set(o.who, inspectBody((rig.gltf?.nodes ?? []).map((n: any) => n?.name ?? "")).canAnimateWings);
-        return rig;
-      } catch (e) {
+      try { return parseRig(bytes); } catch (e) {
         if (e instanceof RigRefusal) throw e;
         throw new Error(`the avatar's model file couldn't be read as a model (${e instanceof Error ? e.message : String(e)}), so calling again won't change that`);
       }
@@ -312,7 +294,7 @@ export class BodyStateReader {
       };
       const limbAt = (id: string, point: string) => {
         const body = solved?.bodies.get(id)?.body;
-        return contactEffector(point, body?.contactSpecs, body?.bodyTags?.ok ? body.bodyTags.chains : null);
+        return limbEnd(point, body?.contactSpecs, body?.bodyTags?.ok ? body.bodyTags.chains : null);
       };
       const out: Meeting[] = [];
       for (const [limb, e] of Object.entries(bagOf(o.who)) as [string, any][]) {
@@ -321,6 +303,7 @@ export class BodyStateReader {
         const them = observe(e.t.who)!, m = { with: e.t.who, limb, theirs };
         const a = solved?.evaluations.get(reachKey(o.who, limb)), b = solved?.evaluations.get(reachKey(them.who, theirs));
         const why = freshness(them).status !== "current" ? validate(them) ?? `${them.who}'s last pose is too old to go by`
+          : o.unanswered?.includes(limb) ? unansweredWhy(o, limb) : them.unanswered?.includes(theirs) ? unansweredWhy(them, theirs)
           : tracked(o, limb) ? trackedWhy(o, limb) : tracked(them, theirs) ? trackedWhy(them, theirs)
           : solved && !(a?.ok && b?.ok) ? solved.unread(them.who) ?? a?.why ?? b?.why ?? `${them.who}'s body can't be read here` : null;
         if (why) { out.push({ ...m, state: "unknown", why }); continue; }
@@ -343,7 +326,7 @@ export class BodyStateReader {
       const count = valid ? Object.keys(bones).length : null;
       const unreadable = valid ? Object.entries(bones).filter(([, v]) => !poseChannels(v)).map(([n]) => n) : [];
       const meetings = valid ? meetingRows ?? meetingsOf(o) : [];
-      const fold = this.wingsOf(o); const wing = fold === true ? ", wings folded" : fold === false ? ", wings open" : "";
+      const fold = foldedIn(p); const wing = fold === true ? ", wings folded" : fold === false ? ", wings open" : "";
       const incoming = o.self ? (incomingRows ?? collectIncoming(who).map((r) => incomingSummaryRow(r))) : undefined;
       return {
         ok: f.status === "current", who, avatar: o.avatar || null, self: o.self,
@@ -353,7 +336,7 @@ export class BodyStateReader {
         root: valid ? { position: [...p!.p], yaw: wrapDeg(p!.yaw * R2D), forward: new THREE.Vector3(0, 0, 1).applyQuaternion(rootQ(p!)).toArray() } : null,
         scale: clampBodyScale(p?.scale),
         bodyMode: readBodyMode(p), clip: p?.clip ?? null, posture: p?.clip ?? null,
-        ...(fold === null ? {} : { wingsFolded: fold }), poses: Array.isArray(p?.poses) ? p.poses : null,
+        wingsFolded: foldedIn(p), poses: Array.isArray(p?.poses) ? p.poses : null,
         overrides: { state: valid ? count ? "held" : "none" : "unknown", count, source: o.source,
           sourceBasis: o.self ? "owner state" : o.source === "physics" ? "ragdoll clip; original author unknown" : "producer does not publish provenance" },
         unreadableBones: valid ? unreadable : null,

@@ -92,10 +92,11 @@ await scene(async ({ ann, reach, told, ag }) => {
       && no(far) && /Ann is \d\.\d m away/.test(far.text) && !/consent/.test(far.text), JSON.stringify([near, left, far]));
   } finally { range(null); }
 });
-await scene(async ({ ann, reach, told, net, leg }) => {
+await scene(async ({ ann, reach, told, net, ag }) => {
   net.lag = 500; consent(ann, { touch: true });
-  const open = await reach(), late = await told(/is shown now/);
+  const open = await reach(), waiting = String(ag.reaching.unanswered()), late = await told(/is shown now/);
   check("a yes that comes late: not confirmed first, then said", open.ok && /^not confirmed yet: /.test(open.text) && late === "your right hand toward Ann's shoulder_l is shown now", JSON.stringify([open, late]));
+  check("...and until then the hand isn't called one that holds anybody's", waiting === "rightHand" && !ag.reaching.unanswered().length, waiting);
 });
 await scene(async ({ ann, reach, told, net, ag, leg }) => {
   net.lag = 500; const shut = await reach(), late = await told(/not shown/);

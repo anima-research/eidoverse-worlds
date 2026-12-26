@@ -144,7 +144,7 @@ import { initCommandBar } from './lib/ui/command-bar.js';
 import { deriveLandmarks, debugMarkers, landmarkWorld } from './lib/avatar/landmarks.js';
 import { measureChain, solveChain } from './lib/avatar/reach-bone.js';
 import { canonicalPoint } from '../shared/contact.js';
-import { initReachNet, setMyReach, clearMyReach } from './lib/player/reach-net.js';
+import { initReachNet, setMyReach, clearMyReach, noteHolds } from './lib/player/reach-net.js';
 import { DEFAULT_BODY } from '../shared/avatar-defs.js';
 import { holdHeightUntilSolid } from './lib/arrival-hold.js';
 import { restoreMyBody } from './lib/player/restore.js';
@@ -570,6 +570,7 @@ registerSystem('remotes', (dt, t, now) => {
   }
   updateRemotes(dt, now, viewer);
 });
+registerSystem('holds', (dt, t, now) => noteHolds(now));
 registerSystem('splashes', (dt) => updateSplashes(dt));   // after every body has moved: wakes, rings, thrown water
 registerSystem('gaze', (dt, t, now) => updateGaze(myState.pos, getMe(), CONFIG.name, now));
 initPlates({ camera, canvas, scene, remotes, myPos: () => (getMe() ? myState.pos : null), presenting: () => isPresenting(),

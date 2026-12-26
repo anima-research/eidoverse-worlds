@@ -1,5 +1,6 @@
 // Two limbs that reach for each other, as the browser draws them. The place is shared/reach-meet.js's; here is what a
 // frame needs around it: both bodies posed before either arm is solved, and an easy way in and out.
+import { report } from '../base.js';
 import { meetAt } from '../../../shared/reach-meet.js';
 
 let waiting = [];
@@ -12,7 +13,10 @@ export function settleMeetings() {
   if (!waiting.length) return;
   const all = waiting; waiting = [];
   for (const tracked of [true, false]) {
-    for (const { av, dt, now } of all) if (!!av.trackedArms === tracked && !av._disposed) av.settle(dt, now);
+    for (const { av, dt, now } of all) {
+      if (!!av.trackedArms !== tracked || av._disposed) continue;
+      try { av.settle(dt, now); } catch (e) { report('reach', e); }   // one body's trouble doesn't hold up the others'
+    }
   }
 }
 

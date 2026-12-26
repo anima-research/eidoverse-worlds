@@ -5,9 +5,13 @@
  */
 import { readFileSync } from 'node:fs';
 import { THREE, frameBody, rigNamed } from '../fixtures/reach-frame-fixture.ts';
-import { fixture, glbOf, postureFixture } from '../fixtures/body-fixture.ts';
+import { glbOf, postureFixture } from '../fixtures/body-fixture.ts';
 import { mkCheck } from '../harness/harness.ts';
-const { initReachNet, applyRemoteReach } = await import('../../client/lib/player/reach-net.js');
+const { initReachNet, applyRemoteReach, setMyReach, clearMyReach, myReachBag, reachAnswered, noteHolds } = await import('../../client/lib/player/reach-net.js');
+const { settleMeetings } = await import('../../client/lib/avatar/meeting.js');
+const { Avatar } = await import('../../client/lib/avatar/avatar.js');
+const { bus } = await import('../../client/lib/base.js');
+const { Holds } = await import('../../shared/holding.js');
 const { BodyStateReader } = await import('../../mcpl/body-state.ts');
 const { fixtureRig } = await import('../../tools/assets/rig-load.mjs');
 const { check, tally } = mkCheck();
@@ -19,7 +23,6 @@ const http = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
   const path = new URL(req.url).pathname;
   if (path === '/animations') return Response.json([{ name: 'idle', path: 'idle.vrma' }]);
   if (path.endsWith('.vrma')) return new Response(postureFixture('idle'));
-  if (path.endsWith('/winged')) { const g = JSON.parse(fixture().subarray(20).toString()); g.nodes.push({ name: 'L_Wing_Upper' }); return new Response(glbOf(g)); }
   const rig = FILES[path.split('/').at(-1)!];
   return new Response(rig ? glbOf(JSON.parse(readFileSync(new URL(`../fixtures/${rig}-rig.json`, import.meta.url), 'utf8'))) : cloud);
 } });
@@ -27,7 +30,7 @@ const http = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
 // ---- a body: a rig, where it stands, how its arms hang, and what it reaches for
 const roll = (deg: number) => [0, 0, Math.sin(deg * Math.PI / 360), Math.cos(deg * Math.PI / 360)];
 const HANG = { leftUpperArm: roll(-78), rightUpperArm: roll(78), leftLowerArm: roll(-6), rightLowerArm: roll(6) };
-type Body = { who: string; rig: string; p: number[]; yaw?: number; q?: number[]; pose?: Record<string, number[]>; reach?: any; xr?: any; age?: number };
+type Body = { who: string; rig: string; p: number[]; yaw?: number; q?: number[]; pose?: Record<string, number[]>; reach?: any; xr?: any; age?: number; unanswered?: string[] };
 const at = (who: string, point: string, more = {}) => ({ t: { who, point }, ...more });
 const LIE = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
 
@@ -62,7 +65,7 @@ function browser(bodies: Body[], frames = 90, order = bodies.map((_, i) => i), b
 const sent = (b: Body) => ({ p: b.p, yaw: b.yaw ?? 0, speed: 0, clip: 'ragdoll', pose: b.pose ?? HANG, ...(b.q ? { q: b.q } : {}), ...(b.reach ? { reach: b.reach } : {}), ...(b.xr ? { xr: b.xr } : {}) });
 /** The agent's side: body_state of the first body, with the others around it. */
 async function agent(bodies: Body[], detail = 'all', reader = new BodyStateReader(`http://127.0.0.1:${http.port}`)): Promise<any> {
-  const seen = new Map(bodies.map((b, i) => [b.who, { who: b.who, avatar: b.rig, generation: 1, self: i === 0, connected: true, receivedAt: Date.now() - (b.age ?? 0), source: 'unknown', pose: sent(b) }]));
+  const seen = new Map(bodies.map((b, i) => [b.who, { who: b.who, avatar: b.rig, generation: 1, self: i === 0, connected: true, unanswered: b.unanswered, receivedAt: Date.now() - (b.age ?? 0), source: 'unknown', pose: sent(b) }]));
   return reader.read(bodies[0].who, detail, undefined, ((id: string) => seen.get(id) ?? null) as any, () => [...seen.values()] as any);
 }
 const goal = (av: any, limb: string): number[] => { const t = av._reach.get(limb).target(); return Array.isArray(t) ? t : t.pos; };
@@ -213,6 +216,79 @@ const turn = (q: number[], deg: number) => new THREE.Quaternion(Math.sin(deg * M
   check('...nor in the summary with a tracked hand', brief.meetings?.[0]?.state === 'unknown', JSON.stringify(brief.meetings));
 }
 {
+  // a hand is a hand: holding a wrist isn't holding hands, though a wrist moves with its hand
+  for (const point of ['wrist_r', 'forearm_r']) {
+    const [a, b] = beside('suit', 'suit', 0.8); a.reach = { leftHand: at('bo', point) };
+    const seen = await agent([a, b]);
+    check(`a ${point} is no hand to hold`, !seen.meetings && !/holding/.test(seen.summary), seen.summary);
+  }
+}
+{
+  // a reach the world hasn't answered may be a refused one
+  const [a, b] = beside('suit', 'suit', 0.8), mine = await agent([{ ...a, unanswered: ['leftHand'] }, b]);
+  check('while the world has not said my hand is shown, nobody is told we hold hands', mine.meetings?.[0]?.state === 'unknown' && /hasn't said yet/.test(mine.meetings[0].why), JSON.stringify(mine.meetings));
+}
+{
+  // what is said, and when: H holding, A apart, U can't be told, - they no longer reach for me
+  const line = (seq: string) => {
+    const holds = new Holds(), out: string[] = [];
+    [...seq].forEach((s, i) => {
+      const m: any = { with: 'bo', limb: 'leftHand', theirs: 'rightHand', state: { H: 'holding', A: 'apart', U: 'unknown' }[s], short: { sideways: 1, height: 0 }, why: 'x' };
+      for (const { text } of holds.note(s === '-' ? [] : [m], () => 'gone')) out.push(`${i}${/no longer/.test(text) ? '-' : '+'}${text.split(': ')[1] ?? ''}`);
+    });
+    return out.join();
+  };
+  const far = "you're 1.00m apart sideways and 0.00m in height", U = 'U'.repeat(20);
+  const cases: [string, string, string][] = [
+    ['begins at once and ends at once when they let go', 'AAH-', '2+,3-gone'],
+    ['a wobble is not an end', 'HAAHAAH', '0+'],
+    ['at the edge of reach it is said once, until they hold steadily again', 'HAAAHAAAHAAAHHH', `0+,3-${far},14+`],
+    ['letting go and taking the hand again is said at once', 'HAAA-H', `0+,3-${far},5+`],
+    ['a partner who stops arriving is said, late', `H${U}`, '0+,20-as far as can be told, since x'],
+  ];
+  const got = cases.map(([, seq]) => line(seq));
+  check('each beginning and end is said once', cases.every(([, , want], i) => got[i] === want), cases.map(([n], i) => got[i] === cases[i][2] ? '' : `${n}: ${got[i]}`).filter(Boolean).join(' | '));
+}
+/** A body for the browser's own frame: Avatar's real update() and settle(), with the parts that don't touch an arm left out. */
+function whole(rig: string) {
+  const av = drawn(rig), still = { update() {} };
+  for (const n of ['update', 'settle', '_stepXfade', '_vrmUpdate', '_springsLimp']) av[n] = (Avatar.prototype as any)[n];
+  Object.assign(av, { mixer: still, wings: still, plate: still, face: still, _lampMats: [], vrm: { ...av.vrm, update() {} } });
+  for (const [name, n] of Object.entries(av.nodes) as any) n.quaternion.fromArray((HANG as any)[name] ?? [0, 0, 0, 1]);
+  return av;
+}
+{
+  // I am ada, in a browser: bo's hand comes to mine only once the world has shown mine, and I'm told as an AI is
+  const me = whole('suit'), bo = whole('suit'), av: Record<string, any> = { ada: me, bo }, told: string[] = [];
+  bo.root.position.set(0.8, 0, 0);
+  initReachNet({ me: () => me, myId: () => 'ada', avatarOf: (id: string) => av[id] ?? null });
+  bus.on('holding', ({ who, text }: any) => told.push(`${who} ${text}`));
+  const net = { id: 'bo', avatar: bo }, theirs = (reach: any) => applyRemoteReach(net as any, { reach });
+  let t = 0;
+  const frames = (n: number) => { for (let i = 0; i < n; i++, t += 1000 / 60) { me.update(1 / 60, t); bo.update(1 / 60, t); settleMeetings(); noteHolds(t); } };
+  const answer = (type: string, more = {}) => reachAnswered({ type, limb: 'leftHand', n: myReachBag()?.leftHand?.n, ...more });
+  theirs({ rightHand: at('ada', 'hand_l') });
+  setMyReach('leftHand', ['bo', 'hand_r']); frames(60);
+  const unanswered = [me.meeting(), bo.meeting(), told.length];
+  answer('reach-refused'); frames(60);
+  check('a reach of mine the world has not shown moves nobody\'s hand on my screen, and one it refuses is no hold', String(unanswered) === 'false,false,0' && !told.length && !me._reach?.has('leftHand'), JSON.stringify([unanswered, told]));
+  setMyReach('leftHand', ['bo', 'hand_r']); answer('reach-shown'); frames(90);
+  const A = goal(me, 'leftHand'), B = goal(bo, 'rightHand'), gaps = [me.reachStatus().leftHand.gap, bo.reachStatus().rightHand.gap];
+  check('through the real frame, once it is shown both hands meet at one place', me.meeting() && apart(A, B) < 1e-9 && gaps.every((g) => g < 0.02), JSON.stringify([A, B, gaps]));
+  theirs(undefined); frames(60); theirs({ rightHand: at('ada', 'hand_l') }); frames(90); answer('reach-refused'); frames(60);
+  check('...and a person hears when it begins and ends, in the sentences an AI hears', JSON.stringify(told) === JSON.stringify([
+    'bo and you are holding hands (your left hand, their right hand)', 'bo and you are no longer holding hands: their right hand no longer reaches for yours',
+    'bo and you are holding hands (your left hand, their right hand)', 'bo and you are no longer holding hands: your left hand is no longer shown']), JSON.stringify(told));
+  setMyReach('leftHand', ['bo', 'hand_r']); answer('reach-shown'); frames(1);
+  const settle = me.settle; let drew = 0; me.settle = () => { throw new Error('ada\'s frame'); }; const theirSettle = bo.settle; bo.settle = function (...a: any[]) { drew++; return theirSettle.apply(this, a); };
+  frames(1); me.settle = settle; bo.settle = theirSettle;
+  check('a fault in one body\'s frame leaves the other drawn', drew === 1);
+  setMyReach('leftHand', ['bo', 'hand_r'], { palm: false }); answer('reach-shown'); frames(90);
+  const palm = me.palmNow('leftHand').pos;
+  check('with palm: false the palm still comes to the place, not the wrist', me.meeting() && apart(palm, goal(me, 'leftHand')) < 0.02, mm(apart(palm, goal(me, 'leftHand'))));
+  clearMyReach(); initReachNet({ me: () => null, myId: () => null });
+}
+{
   // in the summary, nothing is solved: the two arrivals say it
   const [a, b] = beside('suit', 'suit', 0.8);
   a.reach.leftHand.reached = true;
@@ -241,16 +317,6 @@ const turn = (q: number[], deg: number) => new THREE.Quaternion(Math.sin(deg * M
   const want = ONE_WAY();
   check('a one-way reach solves to the numbers it did before, in the browser and in body_state', out.length === want.length
     && out.every((r, i) => r.every((v, j) => Math.abs(v - want[i][j]) < 2e-9)), JSON.stringify(out));
-}
-{
-  // wingsFolded belongs to bodies with wings
-  const reader = new BodyStateReader(`http://127.0.0.1:${http.port}`);
-  const with_ = (rig: string) => { const o = { who: 'w', avatar: rig, generation: 1, self: true, connected: true, receivedAt: Date.now(), source: 'authored', pose: { ...sent({ who: 'w', rig, p: [0, 0, 0] }), poses: [] } };
-    return reader.read('w', 'all', undefined, (() => o) as any).then((all: any) => reader.read('w', 'summary', undefined, (() => o) as any).then((s: any) => [all, s])); };
-  const plain = await with_('cloud');
-  check('a body without wings has no wingsFolded, in either detail', plain.every((r: any) => r.ok && !('wingsFolded' in r) && !/wings/.test(r.summary)), plain[1].summary);
-  const winged = await with_('winged');
-  check('...and a body with wings has it, folded or not', winged[1].wingsFolded === false && /wings open/.test(winged[1].summary), winged[1].summary);
 }
 http.stop(true);
 process.exit(tally.failed ? 1 : 0);

@@ -14,8 +14,7 @@ not move, pose or touch anyone. Omit `who` (or use `"self"`) for yourself.
 
 The default is a short summary: position, facing direction, body-mode and
 the clip it plays, wing state, held bone overrides, active reaches and
-observation age. `wingsFolded` is there only for a body known to have wings.
-In the structured reply these are `bodyMode` (`stand`,
+observation age. In the structured reply these are `bodyMode` (`stand`,
 `sit`, `lie`, `swim`, `fly`, `fall`) and `clip` (the clip itself, such as
 `sitchair`); they replace the earlier `posture` field, which held the clip,
 so a reader of `posture` now reads `clip`. `bones`
@@ -46,8 +45,8 @@ reaching limbs, and your own two hands reaching for each other, return
 
 ## Holding hands
 
-When you reach for somebody's hand and that hand reaches for yours, the two
-meet: both go to one place between you that both arms can reach
+When you reach for somebody's hand (`hand_l`, `hand_r`) and that hand reaches for yours, the two
+meet once both reaches are shown: both go to one place between you that both arms can reach
 (`shared/reach-meet.js`), the same on every screen and here. You hear once
 that you're holding hands and once that it ended. While it lasts,
 `body_state` says so in its summary and in `meetings`:
@@ -59,7 +58,8 @@ that you're holding hands and once that it ended. While it lasts,
 
 `short` is what is missing between the two outstretched palms, in metres. It
 comes with a detail, since the summary solves nothing: there, `holding` means
-that both sides say they arrived. `unknown` comes with `why`: a pose that is
+that both sides say they arrived. `unknown` comes with `why`: a reach of
+yours the world hasn't said it shows yet, a pose that is
 too old, a body that can't be read, or a hand a headset tracks, which stays
 where the person's own hand is while yours comes to it. When either of you
 lets go, the pair ends and the other is a one-way reach again.
