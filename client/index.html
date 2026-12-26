@@ -3001,8 +3001,8 @@ html.lite .frame.panel { max-width: 100%; }
       el.textContent = msg;
       el.style.color = '#ff9d8a';
     };
-    addEventListener('error', (e) => { if (e.target === window || e.target.tagName === 'SCRIPT') fail(
-      `the engine failed to load — ${e.message || e.target.src || 'see the console'}`); }, true);   // a script that didn't come tells only itself, so listen on the way down
+    addEventListener('error', (e) => fail(
+      `the engine failed to load — ${e.message || (e.target && e.target.src) || 'see the console'}`));
     addEventListener('unhandledrejection', (e) => fail(
       `the engine failed to start — ${(e.reason && e.reason.message) || e.reason || 'see the console'}`));
     // An XR boot (?xr=1) asks for an XR-compatible GL context inside renderer.init(), and that call
