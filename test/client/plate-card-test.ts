@@ -8,7 +8,7 @@ import { plugin } from "bun";
 import { stubModule } from "../harness/stub.ts";
 import { suite } from "../gate/suite.ts";
 plugin({ name: "platecard-stub", setup(b) {
-  stubModule(b, /^(\.\.?\/)+base\.js$/, "const h=new Map(); export const bus={on(t,f){(h.get(t)??h.set(t,[]).get(t)).push(f);},emit(t,p){for(const f of h.get(t)??[])f(p);}}, CONFIG={name:'tester',world:'w',token:'',params:new URLSearchParams()}, tee=()=>{}, report=()=>{};");
+  stubModule(b, /^(\.\.?\/)+base\.js$/, "const h=new Map(); export const bus={on(t,f){(h.get(t)??h.set(t,[]).get(t)).push(f);},emit(t,p){for(const f of h.get(t)??[])f(p);}}, CONFIG={name:'tester',world:'w',token:'',params:new URLSearchParams()}, tee=()=>{}, report=()=>{}; globalThis.__bus=bus;");
   stubModule(b, /^(\.\.?\/)+xr\/dom-quad\.js$/, "export const prepareQuadMaterial = () => {};");
 } });
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -31,13 +31,13 @@ const mk = (id: string, x: number, z: number, more: object = {}) => { const root
 const remotes = new Map<string, any>();
 remotes.set("nearmute", mk("nearmute", 0, -4, { mic: false, hear: false }));
 remotes.set("nearhear", mk("nearhear", 2.5, -4, { mic: true, hear: true, presence: "busy" }));
-const said: string[] = [];
+let status: string[] = []; const menus: unknown[][] = [];
 let vrNow = false;
 // the game's Escape fallback (controller.js) is a window listener registered at import, before any init: it acts only if
 // the press arrives undeclined (#481). Stand-in: what a window listener registered first sees.
 let seenAtWindow: boolean | null = null;
 window.addEventListener("keydown", (e) => { if (e.key === "Escape") seenAtWindow = e.defaultPrevented; });
-PC.initPlates({ camera, canvas, scene, remotes, myPos: () => new THREE.Vector3(0, 0, 0), presenting: () => vrNow, mentionPerson: (n: string) => said.push(n), colorFor: () => "#abc", personMenu: () => {} });
+PC.initPlates({ camera, canvas, scene, remotes, myPos: () => new THREE.Vector3(0, 0, 0), presenting: () => vrNow, colorFor: () => "#abc", personStatus: () => status, personMenu: (...a: unknown[]) => menus.push(a) });
 const card = document.getElementById("platecard")!;
 Object.defineProperty(card, "offsetWidth", { get: () => 180 }); Object.defineProperty(card, "offsetHeight", { get: () => 120 });
 // where a plate is on screen: the test's own projection (the module's is under test)
@@ -56,6 +56,10 @@ const glyph = (k: string) => card.querySelector(`[data-k=${k}] svg`)?.outerHTML 
 const offGlyph = glyph("hear");
 check("…headphones off wears the crossed-out headphones glyph (data-on false)", card.querySelector("[data-k=hear]")?.getAttribute("data-on") === "false" && offGlyph.length > 0, card.querySelector("[data-k=hear]")?.outerHTML);
 check("…beside the plate, right of it", card.dataset.side === "right" && parseFloat(card.style.left) > p.x, [card.dataset.side, card.style.left, p]);
+{ const bus = (globalThis as any).__bus; let t = 1300;
+  const says = (m: object | null) => { bus.emit("speech-state", m); PC.updatePlates(++t); return card.querySelector("[data-k=earshot]")?.textContent ?? ""; };
+  const far = { proximity: true, zone: null, inRange: ["nearhear"] }, seen = [says(null), says(far), says({ ...far, inRange: ["nearmute"] }), says({ proximity: false, zone: { id: "booth" }, inRange: [] }), says({ proximity: false, zone: null, inRange: [] })];
+  check("…whether they're in earshot, only where the world or a room limits it", seen.join("|") === "|out of earshot|in earshot|out of earshot|", seen); }
 remotes.get("nearmute").xrOn = true; PC.updatePlates(1400);
 check("…the VR row turns to 'in VR' live", /in VR/.test(card.querySelector("[data-k=xr]")!.textContent!) && !/not in VR/.test(card.textContent!), card.textContent);
 const x0 = parseFloat(card.style.left); remotes.get("nearmute").avatar.root.position.x = -1; scene.updateMatrixWorld(true); const p2 = at("nearmute"); move(p2.x, p2.y); PC.updatePlates(1500);
@@ -92,8 +96,13 @@ PC.updatePlates(4000); PC.updatePlates(4400);
 check("…it does not reopen while the pointer still rests there (dismissed)", !st().open, st());
 move(1200, 650); PC.updatePlates(4500); PC.updatePlates(4800); move(p.x, p.y); PC.updatePlates(4900); PC.updatePlates(5300);
 check("…but does after leaving and coming back", st().open && st().for === "nearhear", st());
-(card.querySelector("button[data-act=mention]") as HTMLElement).click();
-check("mention hands the name on and closes the card", said.join() === "nearhear" && !st().open, said);
+const statusRows = () => [...card.querySelectorAll("[data-k=status]")].map((r) => r.textContent).join("|"), plain = statusRows();
+status = ["muted by you", "may always touch and move you"]; PC.updatePlates(5310); const told = statusRows(); status = []; PC.updatePlates(5320);
+check("what you've set for them shows while it is set, and nothing when it is all as usual", plain === "" && told === "muted by you|may always touch and move you" && statusRows() === "", [plain, told, statusRows()]);
+check("a mouse gets no buttons: it right-clicks the person", !card.querySelector("button"), card.innerHTML);
+check("a right-click finds the person by their name tag, and nobody beside it", PC.plateAt(p.x, p.y)?.id === "nearhear" && PC.plateAt(1200, 650) === null, [PC.plateAt(p.x, p.y), PC.plateAt(1200, 650)]);
+card.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 7, clientY: 9 }));
+check("a right-click on the card opens their menu there and closes the card", menus.join() === "nearhear,7,9" && !st().open, [menus, st()]);
 
 // ---- placement near the right edge: left of the plate; a plate too wide for either side: below it
 const placeAt = (id: string, x: number, z: number, t: number) => { const r = remotes.get(id); r.avatar.root.position.set(x, 0, z); scene.updateMatrixWorld(true);
@@ -118,7 +127,7 @@ check("…and leaving VR flips it back", st().vr === false, st());
 // ---- touch: a tap opens, a tap elsewhere closes, a long press is not a tap
 const pt = (type: string, x: number, y: number, t: number) => { const e = new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerType: "touch" }); Object.defineProperty(e, "timeStamp", { value: t }); canvas.dispatchEvent(e); };
 p = at("nearmute"); pt("pointerdown", p.x, p.y, 100); pt("pointerup", p.x, p.y, 200);
-check("phone: a tap on a plate opens its card", st().open && st().for === "nearmute" && st().by === "tap", st());
+check("phone: a tap on a plate opens its card, with the one button that opens the menu", st().open && st().for === "nearmute" && st().by === "tap" && [...card.querySelectorAll("button")].map((b: any) => b.dataset.act).join() === "more", [st(), card.innerHTML]);
 pt("pointerdown", 1200, 650, 1000);
 check("phone: a tap elsewhere closes it", !st().open, st());
 pt("pointerdown", p.x, p.y, 2000); pt("pointerup", p.x, p.y, 2000 + 650);

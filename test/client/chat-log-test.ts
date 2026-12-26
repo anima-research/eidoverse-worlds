@@ -583,4 +583,11 @@ console.log('MODERATOR NOTICE — a warning says where it came from, and its tex
   check('…and an ordinary system line still links (the flag, not the kind, decides)', sysRows().at(-1)!.querySelector('a.lnk') !== null); }
 }
 
+{ // the people pane: hovering says who is in earshot, as soon as it changes, and nothing about me
+  const { bus } = await import("../stubs/chat-core-stub.mjs");
+  roster = [{ id: "me", me: true }, { id: "keir" }, { id: "mica" }]; bus.emit("roster");
+  const says = (m: object | null) => { bus.emit("speech-state", m); return [...document.querySelectorAll<HTMLElement>(".who-row[title]")].map((r) => `${r.dataset.name} ${r.title}`).join(); };
+  const seen = [says({ proximity: true, inRange: ["keir"] }), says({ proximity: false, zone: null, inRange: [] }), says(null)];
+  check("the people pane says who is in earshot, only where the world limits it", seen.join("|") === "keir in earshot,mica out of earshot||", JSON.stringify(seen)); }
+
 S.done();

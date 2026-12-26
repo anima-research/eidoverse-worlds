@@ -32,6 +32,15 @@ function menuFor(display) {
   if (hiddenByMe) return [...items, { id: 'hidden-line', dim: true, label: `${display} can't touch or move you while blocked` }];
   return [...items, ...reachItems(display), { id: 'consent-head', dim: true, label: `Let ${display} touch and move you:` }, ...consentItems(them.id)];
 }
+/** What you have set for this person, and a moderator's mute, in words; [] when it is all as usual. Never what they have set
+ *  for you: a card that showed it would tell people who has blocked them. */
+export function statusOf(display) {
+  const them = personOf(display); if (!them.id || them.me) return [];
+  if (isHidden(them.id)) return ['blocked by you'];
+  const list = listOf(them.id);
+  return [isMuted(them.id) && 'muted by you', them.muted && 'muted by a moderator',
+    list === 'allow' && 'may always touch and move you', list === 'block' && 'may never touch or move you'].filter(Boolean);
+}
 export const badgeHtml = (display, esc) => { const b = R.badgeOf(personOf(display));
   return b ? `<span class="who-badge" data-tone="${b.tone}">${esc(b.text)}</span>` : ''; };
 export const isPhone = () => (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches) || innerWidth <= 600;
