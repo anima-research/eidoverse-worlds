@@ -7,7 +7,6 @@ import { contributeThumbnail } from '../avatar/avatar-thumbnail.js';
 import { setMyAvatarPath, wireAvatarSwitch } from '../edit/catalog.js';
 import { toast } from '../ui/ui.js';
 import { net } from '../net.js';
-import { cameAnew } from './reach-net.js';
 import { loadBodyPrefs, saveBodyPrefs } from '../../../shared/body-scale.js';
 
 const want = CONFIG.params.get('avatar') || localStorage.getItem('ew-avatar-name') || 'claude';
@@ -112,7 +111,7 @@ wireAvatarSwitch(async (path, name) => {
   toast(`changing into ${name}…`, 'info', 3000);
   try {
     const next = await makeAvatar(CONFIG.name, path, { urgent: true });
-    if (net.joined) cameAnew();   // the join below; said while I still have the limb that held
+    if (net.joined) bus.emit('body-changing');   // the join below, for a hold: said while I still have the limb that held
     me?.dispose();
     myAvatarPath = path;
     myAvatarName = name;

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { THREE, frameBody } from '../fixtures/reach-frame-fixture.ts';
 import { glbOf, postureFixture } from '../fixtures/body-fixture.ts';
 import { mkCheck } from '../harness/harness.ts';
-const { initReachNet, applyRemoteReach, noteReachEvents, reachToward, incomingReaches, setMyReach, clearMyReach, myReachBag, reachAnswered, cameAnew } = await import('../../client/lib/player/reach-net.js');
+const { initReachNet, applyRemoteReach, noteReachEvents, reachToward, incomingReaches, setMyReach, clearMyReach, myReachBag, reachAnswered } = await import('../../client/lib/player/reach-net.js');
 const { Avatar, settleMeetings } = await import('../../client/lib/avatar/avatar.js');
 const { bus } = await import('../../client/lib/base.js');
 const { setHidden, useIdentities } = await import('../../client/lib/hidden.js');
@@ -300,7 +300,7 @@ function whole(rig: string) {
   hold(); const paw = whole('suit'); paw.setReach = () => false; me.is = paw; bus.emit('avatar-worn', 'cloud');
   check('a body without that limb drops the reach, and says nothing of it', !myReachBag() && told1() === ''); me.is = whole('suit'); theirs(); hold();
   // changing into another body is coming in anew, and is said while I still have the limb that held
-  cameAnew(); me.is = paw; bus.emit('avatar-worn', 'cloud'); bus.emit('participant-sessions', []); const changed = told1(); me.is = whole('suit'); theirs(); frames(60); told1();
+  bus.emit('body-changing'); me.is = paw; bus.emit('avatar-worn', 'cloud'); bus.emit('participant-sessions', []); const changed = told1(); me.is = whole('suit'); theirs(); frames(60); told1();
   check('changing into a body without that limb says once that the hold is over', changed === 'bo and you no longer reach for each other (your left, their right)', changed); hold();
   const cy = whole('suit'); av.cy = cy; applyRemoteReach({ id: 'cy', avatar: cy }, { reach: { rightHand: at('bo', 'hand_r') } });
   const settles: string[] = []; for (const [n, a] of [['ada', me.is], ['bo', bo], ['cy', cy]] as [string, any][]) { const real = a.settle; a.settle = function (...x: any[]) { settles.push(n); return real.apply(this, x); }; }

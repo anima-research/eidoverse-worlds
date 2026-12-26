@@ -94,7 +94,7 @@ export class AgentReach {
    *  held it, and a limb the new body lacks lets go once its file says so. */
   bodyChanges(to: string) {
     this.linkLost();
-    void bodyTagsFor(this.a.httpBase, to).then((bt) => {
+    if (this.a.reaches.size) void bodyTagsFor(this.a.httpBase, to).then((bt) => {
       if (!bt?.ok || this.a.avatar !== to) return;
       const has = advertisedReachNames(bt);
       for (const limb of this.a.reaches.keys()) if (!canonicalLimb(limb, has)) this.a.reaches.delete(limb);

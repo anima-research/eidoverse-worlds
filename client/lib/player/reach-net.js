@@ -135,12 +135,13 @@ bus.on('participant-teardown', (who) => {
   theirHands(who, hooks.remoteOf(who)?.lastReachEvt, {});
 });
 /** I came in anew, which for the others is that I left. The world answers each hand that still reaches again. */
-export function cameAnew() {
+function cameAnew() {
   for (const p of myMeetings()) end({ ...p, anew: true });
   for (const mine of myTries.values()) mine.shown = false;
   for (const e of Object.values(myBag ?? {})) delete e.reached;
 }
 bus.on('participant-sessions', cameAnew);   // before the poses it brings (net.js onSnapshot)
+bus.on('body-changing', cameAnew);
 /** Another body reaches for what the last one did, with the limbs it has. */
 bus.on('avatar-worn', () => { if (hooks.me()) for (const [limb, e] of Object.entries(myBag ?? {})) if (setMyReach(limb, e.t, e)) clearMyReach(limb); });
 
