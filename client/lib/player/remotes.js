@@ -5,7 +5,7 @@ import { onceAnimOf } from '../../../shared/once-anim.js';
 import { avatarMounts, setBodySeat } from '../world.js';
 import { driveOccupied, releaseOccupied } from '../avatar/occupy-body.js';
 import { declareOccupyState, clearOccupyState } from './occupants.js';
-import { applyRemoteReach, noteReachEvents } from './reach-net.js';
+import { applyRemoteReach, noteLeft, noteReachEvents } from './reach-net.js';
 import { syncClipPhase } from '../avatar/pose-clips.js';
 import { applyWingFoldPresence } from '../../../shared/wing-presence.js';
 import { poseChannels, setOwn } from '../../../shared/humanoid.js';
@@ -137,6 +137,7 @@ export function dropRemote(id, expected) {
   if (!r) return null;
   if (expected && r !== expected) return null;
   remotes.delete(id);
+  noteLeft(id);
   r.avatar?.dispose();
   setBodySeat(id, null);
   return r;
@@ -221,7 +222,7 @@ function blendXR(xa, xb, k) {
 function applyXRPresence(r, a, b, k) {
   const xb = b?.xr;
   if (!xb) {
-    if (r.xrOn) { r.xrOn = false; r.xrSample = null; if (r.xrHookAv) { r.xrHookAv.onBeforeVrmUpdate = null; resetFingers(r.xrHookAv.vrm); } r.xrHookAv = null; }
+    if (r.xrOn) { r.xrOn = false; r.xrSample = null; if (r.xrHookAv) { r.xrHookAv.onBeforeVrmUpdate = null; r.xrHookAv.trackedArms = null; resetFingers(r.xrHookAv.vrm); } r.xrHookAv = null; }
     return;
   }
   r.xrOn = true;
@@ -346,7 +347,7 @@ export function updateRemotes(dt, now = performance.now(), viewer = null) {
         r.avatar.setLimp(false);
         r.lastClip = seated.clip;
         const d = r.avatar.root.position.distanceTo(eye);
-        const every = Math.round((d < LOD_NEAR ? 1 : d < LOD_MID ? 2 : 4) * lodBias);
+        const every = r.avatar.meeting?.() ? 1 : Math.round((d < LOD_NEAR ? 1 : d < LOD_MID ? 2 : 4) * lodBias);
         r.lodAcc += dt;
         r.lodTick = (r.lodTick + 1) % Math.max(1, every);
         if (r.lodTick === 0) { r.avatar.update(r.lodAcc, now); r.lodAcc = 0; }
@@ -392,7 +393,7 @@ export function updateRemotes(dt, now = performance.now(), viewer = null) {
     }
 
     const d = r.avatar.root.position.distanceTo(eye);
-    const every = Math.round((d < LOD_NEAR ? 1 : d < LOD_MID ? 2 : 4) * lodBias);
+    const every = r.avatar.meeting?.() ? 1 : Math.round((d < LOD_NEAR ? 1 : d < LOD_MID ? 2 : 4) * lodBias);
     r.lodAcc += dt;
     r.lodTick = (r.lodTick + 1) % Math.max(1, every);
     if (r.lodTick === 0) { r.avatar.update(r.lodAcc, now); r.lodAcc = 0; }

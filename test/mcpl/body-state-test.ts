@@ -174,7 +174,7 @@ try {
   peer.clip = "sit"; peer.tick();
   await waitUntil("the peer's sample", () => owner.people.get(peer.name)?.pose?.clip === "sit");
   // A hand on a body whose touch gate is shut (off by default) is stripped by the relay and withdrawn by
-  // the owner (agent.ts reach-refused) whenever a tick lands, racing these reads: the peer opens its gate.
+  // the owner (agent-reach.ts answered) whenever a tick lands, racing these reads: the peer opens its gate.
   check("(setup) the peer opens its touch gate", (await peer.request("consent", { touch: true }))?.ok === true);
   const relayed = (t: any) => eq(peer.people.get(owner.name)?.pose?.reach?.rightHand?.t, t) && eq(owner.reaches.get("rightHand")?.t, t);
   owner.reaches.set("rightHand", { t: { who: peer.name, point: "knee_r" } }); owner.tick();
@@ -476,13 +476,7 @@ try {
         solo.mounts = new Map([[solo.name, { to: "seat" }], ["tilted", { to: "seat" }]]);
         solo.selfObservedAt = Date.now();
         const own = solo.bodyObservation(solo.name), peer = solo.bodyObservation("tilted");
-        solo.eff = () => ({ ok: true, pos: [2, 1, 0], yaw: 0, quat: [sq, 0, 0, sq] });
-        solo.people.set("near", { id: "near", avatar: AVATAR, pose: { p: [2, 1, 0], yaw: 0, speed: 0, clip: "idle" } });
-        const holders = solo.reaching.reachHolders({ p: [0, 0, -1.3], space: "self" }).map((h: any) => h.name);
-        solo.people.delete("near");
         solo.eff = eff; solo.socketRec = socketRec; solo.mounts = mounts;
-        check("#440 r3 8: seated on a mount turned 90° about +X, a point in the agent's own frame is checked turned by the seat (it lands in near's chest)",
-          holders.includes("near"), show(holders));
         check("a body on a tilted mount is observed with the seat's orientation q, its own and a peer's (whose published q is replaced)",
           close(own?.pose?.q, seatQ) && close(peer?.pose?.q, seatQ) && close(own?.pose?.p, [2, 1, 0]), show({ own: own?.pose?.q, peer: peer?.pose?.q })); }
       const fp = solo.reaching.reachTargetPoint({ p: [.3, 1.2, .2], space: "tilted" });
@@ -526,15 +520,63 @@ try {
     check("#183 after target walks away, contact ends while incoming truthfully reports out_of_range",
       farT.ok && farT.incoming?.length === 1 && farT.incoming[0].contact === false && farT.incoming[0].state === "out_of_range",
       JSON.stringify(farT.incoming));
-    // cyclic reach: reacher's rightHand aims at target's leftHand while target's leftHand aims back at reacher's rightHand
+    // a pair: reacher's rightHand aims at target's leftHand while target's leftHand aims back at reacher's rightHand (target is 3 m off)
     await invoke(reacher, "reach", { limb: "rightHand", who: target.name, point: "hand_l" });
     await invoke(target, "reach", { limb: "leftHand", who: reacher.name, point: "hand_r" });
-    await waitUntil("cyclic reach relayed", () => target.people.get(reacher.name)?.pose?.reach?.rightHand?.t?.point === "hand_l" && !!witness.people.get(target.name)?.pose?.reach?.leftHand);
+    await waitUntil("both reaches relayed", () => target.people.get(reacher.name)?.pose?.reach?.rightHand?.t?.point === "hand_l" && !!witness.people.get(target.name)?.pose?.reach?.leftHand);
     const cycT = await read(target, { detail: "all" });
-    check("#183 cyclic incoming reach reports tracking with cyclic-reach reason rather than false contact",
-      cycT.incoming?.length === 1 && cycT.incoming[0].contact === false && cycT.incoming[0].state === "tracking" && cycT.incoming[0].why === "cyclic-reach",
-      JSON.stringify(cycT.incoming));
-    await invoke(target, "reach", { release: true });
+    check("#183 two hands that reach for each other from too far report out_of_range rather than false contact, and how far apart they are",
+      cycT.ok && cycT.incoming?.length === 1 && cycT.incoming[0].contact === false && cycT.incoming[0].state === "out_of_range"
+      && cycT.meetings?.[0]?.state === "apart" && cycT.meetings[0].short.sideways > 1,
+      JSON.stringify([cycT.incoming, cycT.meetings]));
+    // ...and close by they meet: each hears it once, and once that it ended
+    const heard = (a: any) => a.pings.filter((p: any) => /holding hands/.test(p.text ?? "")).map((p: any) => `${p.who} ${p.text}`);
+    await invoke(target, "move", { to: [0.3, 0, 0.45] });
+    await tryUntil("both hear that they hold hands", () => heard(target).length && heard(reacher).length, { ms: 6000 });
+    const held = await read(target, { detail: "all" });
+    check("two agents holding hands: body_state says so, and each hears it once", held.meetings?.[0]?.state === "holding"
+      && held.summary.includes(`holding hands with ${reacher.name}`)
+      && eq(heard(target), [`${reacher.name} and you are holding hands (your left hand, their right hand)`])
+      && eq(heard(reacher), [`${target.name} and you are holding hands (your right hand, their left hand)`]), JSON.stringify([held.meetings, target.pings, reacher.pings]));
+    await pause("two readings, in which nothing more may be said", 700);
+    const freed = await invoke(target, "reach", { release: true });
+    const over = (who: string, why: string) => `${who} and you are no longer holding hands: ${why}`;
+    await tryUntil("the other hears that it ended", () => heard(reacher).length > 1, { ms: 6000 });
+    check("...and once that it ended, for both: in the reply for the one who lets go, as an event for the other, whose hand lets go too",
+      freed.content[0].text === `let go — all reaches released. You're no longer holding hands with ${reacher.name}.` && heard(target).length === 1
+      && eq(heard(reacher).slice(1), [over(target.name, "their left hand let go, and yours with it")]) && !reacher.reaches.size, JSON.stringify([freed.content?.[0]?.text, heard(target), heard(reacher)]));
+    const holding = (a: any, limb: string) => !!a.reaching.hands.pair(limb)?.holding, bothHold = () => holding(reacher, "rightHand") && holding(target, "leftHand");
+    const holdAgain = async () => {
+      await invoke(reacher, "reach", { limb: "rightHand", who: target.name, point: "hand_l" });
+      await invoke(target, "reach", { limb: "leftHand", who: reacher.name, point: "hand_r" });
+      await tryUntil("they hold hands again", bothHold, { ms: 6000 });
+    };
+    const since = (a: any) => { const n = heard(a).length; return () => heard(a).slice(n); };
+    // a new avatar is a leave and a join: the hold ends, and the one who stayed gives their hand again by themselves
+    await holdAgain();
+    const news = [since(target), since(reacher)]; reacher.setAvatar(reacher.avatar);
+    await tryUntil("both hear that it ended", () => news.every((n) => n().length), { ms: 6000 }); await tryUntil("and hold hands again", bothHold, { ms: 6000 });
+    const begun = (who: string, mine: string, theirs: string) => `${who} and you are holding hands (your ${mine}, their ${theirs})`;
+    check("a new avatar: each hears once that it ended and once that they hold hands again", eq(news[0](), [over(reacher.name, "they left, and your left hand let go"), begun(reacher.name, "left hand", "right hand")])
+      && eq(news[1](), [over(target.name, "you left, or came in anew; your right hand still reaches for theirs"), begun(target.name, "right hand", "left hand")]), JSON.stringify(news.map((n) => n())));
+    // a yes that turns into a no ends the hold for both; and while they're shut, reaching for a hand of theirs that reaches
+    // for mine is no hold, though both hands are aimed
+    const acts = (a: any) => a.inbox.filter((m: any) => m.kind === "act" && /your right hand toward/.test(m.text ?? "")).map((m: any) => m.text);
+    const shut = [since(target), since(reacher)], actsBefore = acts(reacher).length;
+    await invoke(target, "act", { verb: "consent", args: { touch: false } });
+    await tryUntil("each hears that it ended", () => acts(reacher).length > actsBefore && shut[0]().length, { ms: 6000 });
+    const handsDown = !reacher.reaches.size && !target.reaches.size;
+    await invoke(target, "reach", { limb: "leftHand", who: reacher.name, point: "hand_r" });
+    const refused = await invoke(reacher, "reach", { limb: "rightHand", who: target.name, point: "hand_l" });
+    await pause("three readings, in which nothing may be said to hold", 1700);
+    const shutState = await read(reacher, { detail: "all" });
+    check("a hand their consent refuses never holds theirs: told once that it ended, then the plain no, and nothing about holding",
+      handsDown && acts(reacher).length === actsBefore + 1 && acts(reacher).at(-1).endsWith(`It is withdrawn. You're no longer holding hands with ${target.name}.`)
+      && refused.isError && /not shown to anyone/.test(refused.content[0].text) && !/holding/.test(refused.content[0].text) && !shutState.meetings
+      && !shut[1]().length && eq(shut[0](), [over(reacher.name, "their right hand let go, and yours with it")]),
+      JSON.stringify([acts(reacher), refused.content?.[0]?.text, shut.map((n) => n()), shutState.meetings]));
+    await invoke(target, "act", { verb: "consent", args: { touch: true } }); await invoke(target, "reach", { release: true });
+    await invoke(reacher, "reach", { limb: "rightHand", who: target.name, point: "hand_l" });
     // target clears incoming reach without closing touch gate
     const clrRes = await invoke(target, "act", { verb: "consent", args: { clear: reacher.name, limb: "rightHand" } });
     await waitUntil("cleared incoming reach absent everywhere", () => !reacher.reaches.has("rightHand") && !target.people.get(reacher.name)?.pose?.reach?.rightHand && !witness.people.get(reacher.name)?.pose?.reach?.rightHand);

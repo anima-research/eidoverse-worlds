@@ -5,7 +5,7 @@
 // (shared/reach.js), so independent solvers agree.
 //
 // It rides the presence plane (spec/PROTOCOL.md §5): per-frame, lossy, never persisted. The server relays the bag
-// unchanged except server/reach-gate.ts (a refused or malformed limb is removed). Every reader normalizes: a malformed
+// through server/reach-gate.ts (a refused or malformed limb is removed, and its reacher told). Every reader normalizes: a malformed
 // descriptor folds to nothing, never to a throw in a frame loop.
 //
 // Two target shapes:
@@ -16,7 +16,8 @@
 //
 // A limb entry wraps a target with its flags: { t: <target>, palm?: false, reached?: true }. `palm: false` opts out of
 // turning the palm to the surface. `reached` is set by the REACHER's own solve when the hand arrives; its rising edge
-// fires a touch event. It is an attestation, trusted exactly as the pose stream that carries it is.
+// fires a touch event. It is an attestation, trusted exactly as the pose stream that carries it is. To the relay an entry
+// may also carry `n`, the reacher's own number for this try: the relay's answer repeats it, and nobody else is sent it.
 
 import { canonicalPoint, normalizeContactName } from './contact.js';
 
@@ -34,6 +35,8 @@ export function isReachLimbName(name) {
 /** A hand "has arrived" when its solve leaves this gap or less (slack for breathing, interpolation and the retreat
  *  search). One constant for every attester, so browser and agent agree on what a touch is. */
 export const TOUCH_GAP = 0.05;
+/** Has a hand arrived, by its solve? One that had (`was`) stays so a little farther out, so a hand at the edge isn't many touches. */
+export const arrives = (gap, was = false) => Number.isFinite(gap) && gap <= (was ? 0.07 : TOUCH_GAP);
 
 const LIMB_BY_KEY = new Map(Object.entries({
   left: 'leftHand', right: 'rightHand',
@@ -136,6 +139,13 @@ export function reachTargetsWho(entry, id) {
   return t.who === id || t.space === id;
 }
 
+/** Is the relay's answer `m` about this try of mine? By its number; from a relay that repeats none, by the person it names, when
+ *  that is known. `actorOf(who)`: the identity behind a name. */
+export function answersTry(m, { n, t }, actorOf) {
+  if (m.n !== undefined) return m.n === n;
+  const to = m.to ?? m.by, mine = t.who && actorOf(t.who);
+  return !to || !mine || to === mine || to === t.who;
+}
 /** Same reach, ignoring the `reached` flag (the identity edge detection cares about). Both sides normalized. */
 export function sameReach(a, b) {
   if (!a || !b) return false;

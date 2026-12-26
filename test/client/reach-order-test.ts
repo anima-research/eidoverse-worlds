@@ -1,6 +1,6 @@
 import {THREE,frameBody,rigNamed,frame} from '../fixtures/reach-frame-fixture.ts';
 import {tryUntil} from '../gate/wait.ts';
-const {initReachNet,setMyReach,clearMyReach,myReachBag,applyRemoteReach,reachToward,noteReachRefused,reachRefusedFor,clearReachRefused}=await import('../../client/lib/player/reach-net.js');
+const {initReachNet,setMyReach,clearMyReach,myReachBag,applyRemoteReach,reachToward,reachAnswered}=await import('../../client/lib/player/reach-net.js');
 let current:any=null;const messages:string[]=[];
 const dispatch=await(await import('../fixtures/reach-command-fixture.ts')).commandsFor(()=>current,messages);
 let fail=0;function check(n:string,v:boolean){console.log(v?'PASS':'FAIL',n);if(!v)fail++;}
@@ -29,6 +29,7 @@ for(const order of ['follower-first','producer-first']){
 }
 check('same final relations give insertion-order independent hand position',Math.hypot(...results[0].map((v:number,i:number)=>v-results[1][i]))<1e-5);
 const receiptBody=body();setMyReach('leftHand',{p:[.02,1.12,.24],space:'self'},{palm:false});dispatch('touch','self hand_l right');for(let f=0;f<100;f++)frame(receiptBody,f);
+reachAnswered({type:'reach-shown',limb:'rightHand',n:myReachBag()?.rightHand?.n});
 await tryUntil('the human receipt is reported',()=>messages.some(m=>m.includes('endpoint gap')),{ms:3000,step:20});
 check('human receipt reports endpoint distance rather than rest',messages.some(m=>m.includes('endpoint gap'))&&!messages.some(m=>m.includes('rests on')));
 for(const order of ['left-first','right-first'])for(const warmed of [false,true]){
@@ -150,35 +151,21 @@ for(const order of ['left-first','right-first'])for(const warmed of [false,true]
  check('non-humanoid body with only locomotion clips says it has no gesture animations on /anim',
   messages.slice(m4).some(m=>/no gesture animations/i.test(m)));
 
- // Deferred refusal clear (#555): refused at t=0, allowed & retried 5s later (inside 16s throttle window) keeps refusal until window ends, then clears + logs if still held; fresh refusal/drop keeps refusal intact.
+ // What the person who reaches is told follows the relay's answer: how far the hand gets only once it is shown, now or late,
+ // and nothing of the kind for a try that was refused, or by an answer to an older one.
  const cloud2=makeNonHumanoid({mitten_r:{mode:'ik',nodes:['E','F']}});
  cloud2.reachStatus=()=>({mitten_r:{gap:0.005,weight:1,bound:[]}});
- const chatLog:string[]=[];
- let fakeNow=1000;
- const pending:{at:number;fn:()=>void}[]=[];
- const fakeSched=(fn:()=>void,ms:number)=>{pending.push({at:fakeNow+ms,fn});};
- const advanceTo=(t:number)=>{fakeNow=t;for(let i=0;i<pending.length;){if(pending[i].at<=fakeNow){const job=pending.splice(i,1)[0];job.fn();}else i++;}};
- clearReachRefused();
- noteReachRefused('sunny','touch',fakeNow);
- fakeNow+=5000;
- reachToward('mitten_r','sunny','cloud_top',(_s:string,m:string)=>chatLog.push(m),{now:()=>fakeNow,schedule:fakeSched});
- advanceTo(fakeNow+600);
- const heldDuringWindow=!!reachRefusedFor('sunny')&&!chatLog.some(m=>m.includes('reaches sunny'))&&pending.length===1;
- advanceTo(1000+16050);
- const clearedAfterWindow=!reachRefusedFor('sunny')&&chatLog.some(m=>m.includes("your mitten_r reaches sunny's cloud_top"));
- // Control: if the reach is dropped by a fresh refusal before the window ends, refusal stays and no false success is logged.
- const cBefore=chatLog.length;
- noteReachRefused('sunny','touch',fakeNow);
- fakeNow+=5000;
- reachToward('mitten_r','sunny','cloud_top',(_s:string,m:string)=>chatLog.push(m),{now:()=>fakeNow,schedule:fakeSched});
- advanceTo(fakeNow+600);
- clearMyReach('mitten_r');
- noteReachRefused('sunny','touch',fakeNow);
- advanceTo(fakeNow+20000);
- const stayedRefused=!!reachRefusedFor('sunny')&&!chatLog.slice(cBefore).some(m=>m.includes('reaches sunny'));
- clearReachRefused();
- check('reachToward retries refusal-clear after 16s throttle window when still held (refused -> allowed 5s later), and stays refused if dropped',
-  heldDuringWindow&&clearedAfterWindow&&stayedRefused);
+ const said=(answer:(n:number)=>void,late=(_n:number)=>{})=>{
+  clearMyReach('mitten_r');const chat:string[]=[];let check=()=>{};   // each a new hand: the same one held out again is still shown
+  reachToward('mitten_r','sunny','cloud_top',(_s:string,m:string)=>chat.push(m),{schedule:(fn:()=>void)=>{check=fn;}});
+  const n=myReachBag()!.mitten_r.n;answer(n);check();late(n);
+  return chat.slice(1).map(m=>/reaches sunny's cloud_top/.test(m)?'reaches':/hasn't said yet/.test(m)?'no answer yet':m).join();
+ };
+ const says=(type:string)=>(n:number)=>{reachAnswered({type,limb:'mitten_r',n});},quiet=()=>{};
+ const got=[said(says('reach-shown')),said(quiet,says('reach-shown')),said(says('reach-refused')),said(quiet,(n)=>says('reach-refused')(n-1))];
+ const kept=!!myReachBag()?.mitten_r;said(quiet,says('reach-refused'));
+ check('a person who reaches hears how far the hand gets once the relay shows it, never by the clock',
+  JSON.stringify(got)===JSON.stringify(['reaches','no answer yet,reaches','','no answer yet'])&&kept&&!myReachBag()?.mitten_r);
 
  // Incoming reach/touch/release bus narration (#555): real initCommands() subscriptions format both humanoid and non-humanoid limb labels to chat.
  const m5=messages.length;

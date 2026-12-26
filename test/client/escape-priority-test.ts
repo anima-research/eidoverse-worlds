@@ -67,7 +67,7 @@ const overrides: Record<string, Record<string, unknown>> = {
   'player/consent.js': { posable: () => true, pushable: () => true, bodyTable: () => ({}), onConsentChange() {}, noteHeld() {}, forget() {}, landed() {}, useWorld() {}, takeNotice: () => null },
   'player/consent-sync.js': { makeConsentSync: () => ({}) },
   'player/body-act.js': { bodyActAsPuppet() {}, refusedNotice() {} },
-  'player/reach-net.js': { clearMyReach() {}, clearMyReachesAt() { return false; }, noteReachRefused() {} },
+  'player/reach-net.js': { clearMyReach() {}, reachAnswered() { return null; } },
   'player/remotes.js': { serverNow: () => 0 },
   'ragdoll/body-sim.js': { makeRagdoll: () => ({ step: () => null, dispose() {}, setPin() {}, impulse() {}, done: false }) },
   'ragdoll/ragdoll.js': { jointPositions: () => new Map() },

@@ -214,6 +214,7 @@ export class AgentSenses {
 
   noteLeave(id: string, reason?: string) {
     this.a.people.delete(id);
+    this.a.reaching.hands.left(id);
     if (this.a.bodySeats.delete(id)) this.a.mounts.delete(id);
     this.a.bodyReader?.forget(id);
     this.lastNear.delete(id);

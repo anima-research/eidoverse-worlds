@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { glbJson, humanBones, worldPositions, worldRotations, isVrm0 } from "./rig.ts";
-import { headerAndJson, ModelRefusal } from "./rig-bones.ts";
+import { cachedReachProfile, headerAndJson, ModelRefusal } from "./rig-bones.ts";
 import { CONTACT_POINTS, canonicalPoint, contactsFromGltf, contactsMatchingTags, normalizeContactTags } from "../shared/contact.js";
 import { bodyTagsFromGltf } from "../shared/body-tags.js";
 import { normalizeReachBag, reachTargetsWho, classifyIncomingReach, TOUCH_GAP, sameReach } from "../shared/reach-wire.js";
@@ -9,6 +9,7 @@ import { PoseClips } from "./pose-clips.ts";
 import { CLIP_SLOTS } from "../shared/clip-defs.js";
 import { swimTargets, swimPose, usesSwimPose, SWIM_CLIPS } from "../shared/swim-pose.js";
 import { planReaches, reachKey } from "../shared/reach-order.js";
+import { holdingWords, limbWord, meetAt, shortWords } from "../shared/reach-meet.js";
 import { clampBodyScale } from "../shared/presence-wire.js";
 import { R2D, wrapDeg } from "../shared/euler.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
@@ -25,9 +26,18 @@ export type PublicPose = {
   /** The wearer's chosen body size (shared/presence-wire.js bodyWire): sent only
    *  when not 1, so absent = 1; untrusted, read through clampBodyScale. */
   scale?: number;
+  /** A headset's head and tracked grips, by side (client/lib/xr/xr-body.js xrWire). */
+  xr?: { l?: unknown; r?: unknown };
+};
+/** Two limbs that reach for each other: `limb` of the body read and `theirs` of `with`. */
+export type Meeting = {
+  with: string; limb: string; theirs: string; state: "holding" | "apart" | "unknown";
+  short?: { sideways: number; height: number }; why?: string;
 };
 export type BodyObservation = {
   who: string; avatar: string; generation: number; self: boolean;
+  /** Limbs whose reach the relay hasn't said it shows (mcpl/agent-reach.ts), so nobody else's meets them: only for this body's own. */
+  unanswered?: string[];
   connected: boolean; receivedAt: number | null; pose: PublicPose | null;
   source: "authored" | "physics" | "unknown";
   frame?: any; error?: string;
@@ -39,6 +49,24 @@ const whose = (o: BodyObservation) => o.self ? "your" : `${o.who}'s`;
 const CLIENT_DATA = "it's in what its client publishes, so calling again changes nothing until that client publishes a usable one";
 const DETAILS = ["summary", "bones", "contacts", "all"];
 const detailRefused = (detail: unknown) => ({ ok: false, error: `detail must be summary, bones, contacts or all, so nothing was read; you sent ${shown(detail)}` });
+export function meetingWords(m: Meeting): string {
+  if (m.state === "holding") return holdingWords(m);
+  if (m.state === "apart") return `reaching for ${m.with}'s ${limbWord(m.theirs)} as it reaches back${m.short ? `, ${shortWords(m.short)}` : ", not touching yet"}`;
+  return `can't be told whether it's ${holdingWords(m)} (${m.why})`;
+}
+/** Is this hand where a headset tracks it, so that nothing but the person moves it? */
+const tracked = (o: BodyObservation | null | undefined, limb: string) =>
+  (limb === "leftHand" && Array.isArray(o?.pose?.xr?.l)) || (limb === "rightHand" && Array.isArray(o?.pose?.xr?.r));
+/** What these bodies reach for, for planReaches. */
+const reachesOf = (bodies: Iterable<BodyObservation>) => [...bodies].flatMap((o) => Object.entries(normalizeReachBag(o.pose?.reach) ?? {}).map(([limb, e]: [string, any]) =>
+  ({ o, owner: o.who, limb, target: e.t, entry: e, alone: !!o.unanswered?.includes(limb) })));
+type Reach = ReturnType<typeof reachesOf>[number];
+const trackedWhy = (o: BodyObservation, limb: string) => `${whose(o)} ${limbWord(limb)} is tracked by a headset, and body_state can't place a tracked hand`;
+/** Why nobody can tell whether a pair holds, or null. */
+const untold = (pair: Reach[]) => {
+  const waits = pair.find((e) => e.alone), byHeadset = pair.find((e) => tracked(e.o, e.limb));
+  return waits ? `the world hasn't said yet whether ${whose(waits.o)} ${limbWord(waits.limb)} is shown` : byHeadset ? trackedWhy(byHeadset.o, byHeadset.limb) : null;
+};
 type Rig = { P: Record<string, any>; parent: Record<string, string | null>; gltf: any };
 
 class RigRefusal extends Error {}
@@ -264,6 +292,24 @@ export class BodyStateReader {
       }
       return rows;
     };
+    /** Those of `pairs` (planReaches `meets`) that a limb of `o` is in. Without a solve ("summary") the two arrivals say how it is. */
+    const meetingsOf = (o: BodyObservation, pairs: [Reach, Reach][], solved?: (e: Reach) => any): Meeting[] => pairs.flatMap((pair) => {
+      const mine = pair.find((e) => e.owner === o.who), their = pair.find((e) => e !== mine)!;
+      if (!mine) return [];
+      const m = { with: their.owner, limb: mine.limb, theirs: their.limb }, a = solved?.(mine), b = solved?.(their);
+      const why = freshness(their.o).status !== "current" ? validate(their.o) ?? `${their.owner}'s last pose is too old to go by`
+        : untold(pair) ?? (solved && !(a?.ok && b?.ok) ? a?.why ?? b?.why ?? `${their.owner}'s body can't be read here` : null);
+      if (why) return [{ ...m, state: "unknown", why }];
+      const holding = solved ? a.reached && b.reached : mine.entry.reached === true && their.entry.reached === true;
+      return [{ ...m, state: holding ? "holding" : "apart", ...(!holding && a?.tip && b?.tip ? { short: {
+        sideways: round(Math.hypot(a.tip[0] - b.tip[0], a.tip[2] - b.tip[2])), height: round(Math.abs(a.tip[1] - b.tip[1])) } } : {}) }];
+    });
+    /** The same from the wire alone. */
+    const wireMeetings = (o: BodyObservation) => {
+      const reaches = reachesOf([o]), others = [...new Set(reaches.map((e) => e.target.who))].flatMap((id) => (id && id !== o.who && observe(id)) || []);
+      const profile = (id: string) => cachedReachProfile(this.httpBase, (id === o.who ? o : others.find((x) => x.who === id))?.avatar ?? "");
+      return meetingsOf(o, planReaches([...reaches, ...reachesOf(others)], (id: string) => profile(id).specs, (id: string) => profile(id).chains).meets);
+    };
     const incomingSummaryRow = ({ obs, limb, entry }: { obs: BodyObservation; limb: string; entry: any }, solved?: any, whyUnsolved?: string) => ({
       from: obs.who, target: who, limb, point: entry.t?.point ?? null, descriptor: entry,
       freshness: freshness(obs), ...classifyIncomingReach(solved, entry, whyUnsolved),
@@ -271,18 +317,19 @@ export class BodyStateReader {
     const incomingTail = (rows: any[] | undefined) => (rows?.length
       ? `, ${rows.length} incoming reach${rows.length === 1 ? "" : "es"} (${rows.map((r) => `${r.from} ${r.limb}${r.point ? `→${r.point}` : ""}: ${r.state}`).join("; ")})`
       : "");
-    const base = (o: BodyObservation, incomingRows?: any[]): any => {
+    const base = (o: BodyObservation, incomingRows?: any[], meetingRows?: Meeting[]): any => {
       const f = freshness(o), p = o.pose, valid = !validate(o);
       const bones = p?.pose ?? {}, reaches = normalizeReachBag(p?.reach);
       const count = valid ? Object.keys(bones).length : null;
       const unreadable = valid ? Object.entries(bones).filter(([, v]) => !poseChannels(v)).map(([n]) => n) : [];
+      const meetings = valid ? meetingRows ?? wireMeetings(o) : [];
       const fold = foldedIn(p); const wing = fold === true ? ", wings folded" : fold === false ? ", wings open" : "";
       const incoming = o.self ? (incomingRows ?? collectIncoming(who).map((r) => incomingSummaryRow(r))) : undefined;
       return {
         ok: f.status === "current", who, avatar: o.avatar || null, self: o.self,
         bodyGeneration: { scope: "this observer", value: o.generation }, freshness: f,
         frame: o.frame ?? { source: "presence" },
-        summary: `${who}: ${f.status}; ${valid ? `${readBodyMode(p) ?? "body-mode unknown"}${p!.clip ? ` (playing ${p!.clip})` : ""}${wing}${clampBodyScale(p!.scale) !== 1 ? `, ${clampBodyScale(p!.scale)}× size` : ""} at (${p!.p.map(round).join(", ")}), ${count} published bone override(s)${unreadable.length ? ` (${unreadable.length} unreadable: ${unreadable.join(", ")})` : ""}, ${Object.keys(reaches ?? {}).length} held reach(es)${incomingTail(incoming)}` : "pose unknown"}.`,
+        summary: `${who}: ${f.status}; ${valid ? `${readBodyMode(p) ?? "body-mode unknown"}${p!.clip ? ` (playing ${p!.clip})` : ""}${wing}${clampBodyScale(p!.scale) !== 1 ? `, ${clampBodyScale(p!.scale)}× size` : ""} at (${p!.p.map(round).join(", ")}), ${count} published bone override(s)${unreadable.length ? ` (${unreadable.length} unreadable: ${unreadable.join(", ")})` : ""}, ${Object.keys(reaches ?? {}).length} held reach(es)${meetings.map((m) => `, ${meetingWords(m)}`).join("")}${incomingTail(incoming)}` : "pose unknown"}.`,
         root: valid ? { position: [...p!.p], yaw: wrapDeg(p!.yaw * R2D), forward: new THREE.Vector3(0, 0, 1).applyQuaternion(rootQ(p!)).toArray() } : null,
         scale: clampBodyScale(p?.scale),
         bodyMode: readBodyMode(p), clip: p?.clip ?? null, posture: p?.clip ?? null,
@@ -291,6 +338,7 @@ export class BodyStateReader {
           sourceBasis: o.self ? "owner state" : o.source === "physics" ? "ragdoll clip; original author unknown" : "producer does not publish provenance" },
         unreadableBones: valid ? unreadable : null,
         reaches: reaches ?? {},
+        ...(meetings.length ? { meetings } : {}),
         ...(incoming !== undefined ? { incoming } : {}),
         stability: { status: "unmeasured", reason: "single observation; use window_ms to measure reconstructed joint motion" },
         ...(f.status !== "current" ? { error: validate(o) ?? "body observation is stale; wait for a fresh presence sample" } : {}),
@@ -397,22 +445,32 @@ export class BodyStateReader {
           time: hasClipPhase(pose) ? pose.clipTime : 0, phase: hasClipPhase(pose) ? "published" : "initial_frame_estimate" };
       out.unmappedBones = Object.keys(pose.pose ?? {}).filter(n => !Object.hasOwn(own.body.av.nodes, n));
       out.reachEvaluation = {};
-      const entries: any[] = [];
-      for (const [owner, item] of loaded) for (const [limb, e] of Object.entries(normalizeReachBag(item.observation.pose?.reach) ?? {}) as [string, any][]) {
-        entries.push({ owner, limb, target: e.t, entry: e });
-      }
-      const plan = planReaches(entries, (id: string) => loaded.get(id)?.body?.contactSpecs), evaluations = new Map<string, any>();
+      const entries = reachesOf([...deps.keys()].flatMap((id) => loaded.get(id)?.observation ?? observe(id) ?? []));
+      const plan = planReaches(entries, (id: string) => loaded.get(id)?.body?.contactSpecs, (id: string) => {
+        const tags = loaded.get(id)?.body?.bodyTags;
+        return tags?.ok ? tags.chains : null;
+      }), evaluations = new Map<string, any>();
       for (const key of this.solveHistory.keys()) {
         const [owner, limb] = JSON.parse(key);
         if (loaded.has(owner) && !entries.some(e => e.owner === owner && e.limb === limb)) this.solveHistory.delete(key);
       }
       for (const e of plan.blocked) evaluations.set(reachKey(e.owner, e.limb), { ok: false, why: "cyclic-reach", reached: false });
+      const places = new Map<string, { pos: number[]; normal: number[]; meet: true } | { why: string }>();
+      for (const pair of plan.meets as [Reach, Reach][]) {
+        if (pair.some((e) => e.alone)) continue;
+        const [a, b] = pair.map((e) => loaded.get(e.owner)?.body.limb(e.limb)), why = untold(pair);
+        const place = !why && a && b ? meetAt(a, b) : null;
+        pair.forEach((e, i) => { if (why || place) places.set(reachKey(e.owner, e.limb), place ? { pos: place.pos, normal: place.normals[i], meet: true } : { why: why! }); });
+      }
       for (const task of plan.order) {
         const { owner, limb, entry: e } = task;
-        const actor = loaded.get(owner)!;
+        const actor = loaded.get(owner);
+        if (!actor) continue;
         const actorPose = actor.observation.pose!;
         let target: any = null, why = "";
-        if (e.t.who) {
+        const place = places.get(reachKey(owner, limb));
+        if (place) { if ("why" in place) why = place.why; else target = place; }
+        else if (e.t.who) {
           const body = loaded.get(e.t.who)?.body;
           target = body?.contact(e.t.point, e.t.standoff ?? 0.02);
           if (!target) why = body
@@ -434,9 +492,13 @@ export class BodyStateReader {
           dt: history ? Math.min(.1, Math.max(0, (at - history.at) / 1000)) : undefined }) : { ok: false, why };
         if (r.ok) this.solveHistory.set(key, { generation: actor.observation.generation, entry: e, history: r.history, at });
         const { history: _privateHistory, ...receipt } = r;
-        evaluations.set(key, { ...receipt, target: Array.isArray(target) ? target : target?.pos, held: true, tracking: "requested", reached: r.ok && r.gap <= TOUCH_GAP });
+        evaluations.set(key, { ...receipt, target: Array.isArray(target) ? target : target?.pos, held: true, tracking: "requested", reached: r.ok && r.gap <= TOUCH_GAP,
+          ...(place && r.ok ? { tip: receipt.tip ?? actor.body.limb(limb).tip } : {}) });
       }
       for (const limb of Object.keys(normalizeReachBag(pose.reach) ?? {})) out.reachEvaluation[limb] = evaluations.get(reachKey(who, limb)) ?? { ok: false, why: "unresolved reach", reached: false };
+      const meetings = meetingsOf(own.observation, plan.meets, (e) => evaluations.get(reachKey(e.owner, e.limb)));
+      if (meetings.length) out.meetings = meetings; else delete out.meetings;
+      if (!latest.self) out.summary = base(latest, undefined, meetings).summary;
       if (latest.self) {
         const solvedIncoming = collectIncoming(who).map((r) => {
           const solved = evaluations.get(reachKey(r.obs.who, r.limb));
@@ -444,7 +506,7 @@ export class BodyStateReader {
           return incomingSummaryRow(r, solved, why);
         });
         out.incoming = solvedIncoming;
-        out.summary = base(latest, solvedIncoming).summary;
+        out.summary = base(latest, solvedIncoming, meetings).summary;
       }
       Object.defineProperty(out, "body", { value: own.body, enumerable: false });
       own.body.av.root.updateMatrixWorld(true);
@@ -456,7 +518,7 @@ export class BodyStateReader {
       out.geometry = { status: incomplete ? "incomplete" : "derived", frame: "world", units: "metres", method: "humanoid skeleton + published pose + limb IK",
         inputs: [...loaded.values()].map(({ observation: o }) => ({ who: o.who, observedAt: o.receivedAt, bodyGeneration: o.generation })),
         limitations: ["Base VRMA posture, pitch, the published pose (rotation, translation and scale) and reach relations are evaluated; clip blending, gestures, gaze, wing/springbone motion and renderer interpolation are not reproduced.",
-          "Contact surfaces are bone-bound anatomical estimates, not mesh measurements. Reach producers are evaluated before dependants; cyclic dependencies are reported as incomplete."] };
+          "Contact surfaces are bone-bound anatomical estimates, not mesh measurements. Reach producers are evaluated before dependants; two limbs that reach for each other meet at one place; longer cyclic dependencies are reported as incomplete."] };
       if (detail === "bones" || detail === "all") {
         out.joints = Object.fromEntries(Object.entries(own.body.av.nodes).map(([name, raw]) => {
           const n = raw as any, position = n.getWorldPosition(new THREE.Vector3()).toArray();

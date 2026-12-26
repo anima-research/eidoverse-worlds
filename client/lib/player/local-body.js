@@ -31,7 +31,7 @@ import { pushable, bodyTable, onConsentChange, noteHeld, forget, landed, useWorl
 import { makeConsentSync } from './consent-sync.js';
 import { bodyActAsPuppet, reachRefusedWords } from './body-act.js';
 import { CHORD } from '../ui/command-bar.js';
-import { clearMyReach, clearMyReachesAt, noteReachRefused } from './reach-net.js';
+import { clearMyReach, reachAnswered } from './reach-net.js';
 import { getMe, myBodyPrefs } from './my-body.js';
 import { floorUnderLyingBody, standingYWithoutAvatar } from '../get-up.js';
 
@@ -460,8 +460,6 @@ function applyShove(lean, by) {
   if (by) flashHint(`${by} knocked you over`);
 }
 
-/** my reach was refused at the relay: say so (the rule, with my key) and let go of that limb, as an agent's door does */
-function reachRefused(m, nameOf) { toast(reachRefusedWords(m, nameOf, CHORD), 'info', 8000); clearMyReach(typeof m.limb === 'string' ? m.limb : null); }
 export function initLocalBody({ logChat: logChatFn }) {
   logChat = logChatFn;
 
@@ -482,27 +480,11 @@ export function initLocalBody({ logChat: logChatFn }) {
     }
     const nameOf = (a) => (typeof a === 'string' ? ([...identities].find(([, id]) => id === a)?.[0] ?? a) : null);
     for (const m of Array.isArray(msg?.messages) ? msg.messages : []) {
-      if (m?.type === 'reach-refused') {
-        const toName = [...identities].find(([, id]) => id === m.to)?.[0] ?? null;
-        if (toName) {
-          clearMyReachesAt(toName, typeof m.limb === 'string' ? m.limb : null);
-          if (m.class === 'touch' || m.class === 'intimate') noteReachRefused(toName, m.class);
-        }
-        reachRefused(m, () => toName);
-        continue;
-      }   // never a raw id
-      if (m?.type === 'reach-revoked') {
-        const byName = [...identities].find(([, id]) => id === m.by)?.[0] ?? null;
-        const dropped = byName ? clearMyReachesAt(byName, typeof m.limb === 'string' ? m.limb : null) : [];
-        if (dropped.length) toast(`${byName ?? 'someone'} cleared your incoming reach`, 'info', 4000);
-        continue;
-      }
-      if (m?.type === 'body-revoked' && (m.class === 'touch' || m.class === 'intimate')) {
-        const byName = [...identities].find(([, id]) => id === m.by)?.[0] ?? null;
-        if (byName) {
-          clearMyReachesAt(byName);
-          noteReachRefused(byName, m.class);
-        }
+      if (m?.type === 'reach-shown' || m?.type === 'reach-refused' || m?.type === 'reach-revoked') {
+        const mine = reachAnswered(m);
+        if (!mine || m.type === 'reach-shown') continue;
+        const words = reachRefusedWords(m, (a) => [...identities].find(([, id]) => id === a)?.[0], CHORD, mine.had);
+        toast(mine.over ? `${words.replace(/\.?$/, '.')}${mine.over}` : words, 'info', 8000);
         continue;
       }
       const p = bodyActAsPuppet(m); if (!p) continue;

@@ -20,7 +20,7 @@ function logTry(w, from, to, cls, now, why) { const P = w.presence, who = coolKe
   const r = old && now - old.last < TRIED_AGE_MS ? old : { from: who, cls, n: 0, first: now };   // an aged-out row starts over
   r.why = why; r.n++; r.last = now; L.push(r);
   if (L.length > TRIED_MAX) { const i = L.findIndex((x) => C.blocks(P, to, x.from)); L.splice(Math.max(i, 0), 1); } }
-/** at most one note per key per REACH_NOTE_MS: what a refusal says and records is rate-limited, never the decision */
+/** at most one note per key per REACH_NOTE_MS: what is recorded of a refusal is rate-limited, never the decision or its answer */
 function noteOnce(P, key, now) { const n = (P.reachNotes ??= {});
   for (const [k, t] of Object.entries(n)) if (now - t >= C.REACH_NOTE_MS) delete n[k];
   if (n[key] > now - C.REACH_NOTE_MS) return false; n[key] = now; return true; }
@@ -57,7 +57,7 @@ function bodyGate(w, from, to, kind, extra = {}) { syncDefault(w);
     return { ok: false, ...answer(to, cls) }; }
   return { ok: true, consent: "allowed", deliver: () => deliver(w, from, to, kind, cls, extra) };
 }
-export function reachAdmits(w, from, to, cls, { point = null, limb = null, quiet = false } = {}) { syncDefault(w);
+export function reachAdmits(w, from, to, cls, { quiet = false } = {}) { syncDefault(w);
   const P = w.presence, now = w.now();
   if (from === to) return { ok: true, consent: "self" };
   if (cls !== "touch" && cls !== "intimate" && cls !== "near") return { ok: false, code: "shape", class: cls, reason: `a reach is near, touch or intimate, not '${cls}'` };
@@ -65,11 +65,8 @@ export function reachAdmits(w, from, to, cls, { point = null, limb = null, quiet
   if (d.mode === "allow") { if (cls !== "near" && held?.to === to) held.seen = true;
     return { ok: true, consent: "allowed" }; }
   if (cls !== "near" && held?.to === to) delete P.reaches[from];
-  const noted = !quiet && noteOnce(P, `${from}>${to}:${cls}`, now);
-  if (noted) { noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); }
-  const r = answer(to, cls);
-  if (noted) { inboxPush(P, from, { type: "reach-refused", to, class: cls, ...(point ? { point } : {}), ...(typeof limb === "string" ? { limb } : {}), why: r.reason, fix: r.fix, code: r.code }); w.presenceDirty = true; }
-  return { ok: false, ...r, noted };
+  if (!quiet && noteOnce(P, `${from}>${to}:${cls}`, now)) { noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; }
+  return { ok: false, ...answer(to, cls) };
 }
 export function reachLetGo(w, from, aimed) {
   const P = w.presence, g = P.reaches?.[from];
@@ -118,12 +115,8 @@ function clearTargetReaches(w, actor, rawClear, rawLimb) {
   const hostCleared = typeof w.clearIncomingReaches === "function" ? w.clearIncomingReaches(actor, from, limb) : null;
   const cleared = [];
   if (Array.isArray(hostCleared)) {
-    for (const item of hostCleared) {
-      cleared.push(item);
-      inboxPush(P, item.from, { type: "reach-revoked", by: actor, limb: item.limb, ...(item.point ? { point: item.point } : {}) });
-    }
-    if (cleared.length) w.presenceDirty = true;
-    return cleared;
+    if (hostCleared.length) w.presenceDirty = true;
+    return hostCleared;   // each reacher is told by the relay, which judges their standing hand again (server/reach-gate.ts)
   }
   // standalone authority (no World relay host): clear matching authority-side reach records
   for (const [reacher, r] of Object.entries(P.reaches ?? {})) {

@@ -248,6 +248,13 @@ export function solvePositionIK({
   };
 }
 
+/** A floating chain as shared/reach-meet.js takes a limb, from its nodes' world positions (anchor first), or null for a
+ *  chain that can't go to a place: one that aims, or whose nodes aren't all there. */
+export function floatingLimb(chain, points) {
+  if (chain.mode === 'aim' || chain.stretch !== 'free' || !points?.every(Boolean)) return null;
+  return { root: points[0], tip: points[points.length - 1], length: Math.min(MAX_REACH_EXTEND_M, chain.maxExtendM ?? DEFAULT_FREE_EXTEND_M) };
+}
+
 /** Dispatch one tagged chain (`bodyTags.chains[name]`) to either `solveAimChain` or `solvePositionIK`. */
 export function solveTaggedChain(chain, joints, target, { targetNormal = null, tipOffset = null } = {}) {
   if (!chain || !Array.isArray(joints) || !joints.length) {

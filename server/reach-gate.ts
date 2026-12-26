@@ -54,24 +54,37 @@ export function rangeRefusal(c: Client, tc: Client, held = false): string | null
   if (!Number.isFinite(m)) return `${tc.id} is too far away (this world's range is ${r} m) — get closer`;
   return m <= r ? null : `${tc.id} is ${m.toFixed(1)} m away (this world's range is ${r} m) — get closer`;
 }
+/** Why a limb isn't relayed: `code` is for the program, `why` (and a consent no's `fix`) for the person who reached. */
+type No = { code: "consent" | "let-go" | "out-of-range" | "not-here" | "shape"; to?: string; class?: Cls; point?: string; why?: string; fix?: string };
+/** What a leg was last told about one limb, and the try that was about (`n`: the reacher's own number for it). */
+export type ReachTold = { aim: string; n?: number; verdict: string };
+/** Answers about bare points one leg gets per window, a yes and a no alike: a no that came slower than a yes would be told by
+ *  the wait. Answered every packet, a hand moved about would trace the edge of somebody's personal space in seconds. */
+const POINT_ANSWERS = 4, POINT_MS = 15_000;
+function pointAnswer(c: Client): boolean {
+  const now = Date.now(), at = (c.reachPoints ??= []);
+  while (at.length && now - at[0] >= POINT_MS) at.shift();
+  return at.length < POINT_ANSWERS && !!at.push(now);
+}
 const legNamed = (c: Client, name: string) => [...(c.world?.clients ?? [])].find((o) => o.id === name && bodyLeg(o)) ?? null;
 
 export type ReachHit = Hit;
 
-function touched(c: Client, pose: any, t: any): Hit[] | null {
+/** The bodies a target rests on, or why there is no such place. */
+function touched(c: Client, pose: any, t: any): Hit[] | string {
   if (t.who !== undefined) {
     if (t.who === c.id) return [];
-    const tc = legNamed(c, t.who); if (!tc) return null;
+    const tc = legNamed(c, t.who); if (!tc) return `nobody called ${t.who} is here`;
     if (sameBody(c, tc)) return [];
-    const np = namedPointClass(t.point, tc.contacts ?? CONTACT_POINTS); if (!np) return null;
+    const np = namedPointClass(t.point, tc.contacts ?? CONTACT_POINTS); if (!np) return `${tc.id}'s body has no ${t.point}`;
     return [{ tc, cls: np.cls as Cls, point: np.point }];
   }
   if (t.space === undefined) return bodiesAt(c, t.p);
   if (t.space === "self" || t.space === c.id) {
     const at = frameToWorld(rangePairOf(c)?.shown ?? null, pose, t.p);
-    return at ? bodiesAt(c, at) : null;
+    return at ? bodiesAt(c, at) : "the world doesn't know where you are yet";
   }
-  const tc = legNamed(c, t.space); if (!tc) return null;
+  const tc = legNamed(c, t.space); if (!tc) return `nobody called ${t.space} is here`;
   if (sameBody(c, tc)) return [];
   const local = worldToBodyLocal([0, 0, 0], t.p, { scale: tc.lastPose?.scale });
   const at = frameToWorld(rangePairOf(tc)?.shown ?? null, tc.lastPose, t.p);
@@ -91,24 +104,48 @@ export function reachHitsOf(c: Client, pose: Record<string, unknown> | null | un
     if (!isReachLimbName(limb) || !allowed.has(limb) || seen >= MAX_REACH_LIMBS) continue;
     seen++;
     const t = normalizeReachTarget(bag[limb]?.t);
-    const hits = t ? touched(c, pose, t)?.filter((h) => h.cls !== "near") : null;
-    if (hits?.length) out.set(limb, hits);
+    const at = t ? touched(c, pose, t) : "", hits = typeof at === "string" ? [] : at.filter((h) => h.cls !== "near");
+    if (hits.length) out.set(limb, hits);
   }
   return out;
 }
 
-/** Takes out of `pose.reach` (in place) every limb aimed at a body out of range, cleared by a target-side barrier, or
- *  that hasn't consented to it. Then tells the authority which bodies a relayed limb rests on: a touch on record ends
- *  on the first packet without its hand (an absent reach is "nobody is reaching", reach-wire.js).
+/** Why the relay may not show `limb` resting on `h`, or null when it may. Range comes before consent, so an answer out of
+ *  range reads the same whatever that body's gates. */
+function noTo(c: Client, h: Hit, limb: string, quiet: boolean): No | null {
+  const world = c.world, log = world?.log, to = h.tc.actorId, on = { ...(to ? { to } : {}), ...(h.point ? { point: h.point } : {}) };
+  if (!log || !c.actorId || !to) return { code: "not-here", why: "the world can't tell yet whose body that is" };
+  if (world?.reachBlockedByBarrier?.(c, to, limb)) return { code: "let-go", ...on };
+  if (h.cls !== "near") {
+    const far = rangeRefusal(c, h.tc);
+    if (far) return { code: "out-of-range", ...on, why: far };
+  } else if (bodyRangeOf(log.live?.state?.()?.entities?.["@world"]?.c?.["body-default"]) != null) {
+    const from = rangePairOf(c), sc = clampBodyScale(c.lastPose?.scale);
+    const d = from && rangePairOf(h.tc) && h.at ? rangeDistToPoint(from, h.at, HAND_Y * sc) : null;
+    if (d == null || !Number.isFinite(d) || d > (BODY_REACH + 0.5) * sc) return { code: "out-of-range", why: "that point is too far from you" };
+  }
+  const v = log.reachAdmits(c.actorId, to, h.cls, { quiet });
+  return v.ok ? null : { code: "consent", ...on, class: h.cls, why: v.reason, fix: v.fix };
+}
+
+/** Takes out of `pose.reach` (in place) every limb that may not be shown, and tells the reacher what became of each limb
+ *  whenever that changes: `reach-shown`, `reach-refused` (`code` says which kind of no) or `reach-revoked` (they let go of it).
+ *  A new try (another `n`, or for a reach without one another aim) is always answered, so nobody has to read an answer out of
+ *  silence; about a bare point the answer may wait (POINT_ANSWERS). A reach without `n` comes from a client that knows no yes and
+ *  takes every `reach-refused` for a consent no, so it hears nothing else. Then tells the authority which bodies a relayed limb
+ *  rests on: a touch on record ends on the first packet without its hand (an absent reach is "nobody is reaching", reach-
+ *  wire.js).
  *
- *  `quiet`: the server re-holding a standing pose to the tables (after a request), not a packet the reacher sent: a limb that
- *  no longer may rest is taken out without a refusal said or an attempt recorded, no touch record is let go, and no
- *  target-side barrier is lifted here. */
+ *  `quiet`: the server judging a standing pose again (a gate closed, someone moved), not a packet the reacher sent: a limb
+ *  that no longer may rest is taken out and its reacher told, but no attempt is recorded, no touch record is let go, and
+ *  no target-side barrier is lifted here. */
 export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = false } = {}): void {
-  const world = c.world, log = world?.log, aimed = new Set<string>(), rawLimbs = new Set<string>();
+  const world = c.world, log = world?.log, aimed = new Set<string>(), rawLimbs = new Set<string>(), news: Record<string, unknown>[] = [];
+  const before = c.reachTold, told: Map<string, ReachTold> = quiet && before ? before : new Map();
   const finish = () => {
-    if (!quiet) world?.pruneReachBarriers?.(c, rawLimbs);
+    if (!quiet) { c.reachTold = told; world?.pruneReachBarriers?.(c, rawLimbs); }
     if (log && c.actorId && !quiet) log.reachLetGo(c.actorId, aimed);
+    if (news.length) try { c.ws.send(JSON.stringify({ type: "body-inbox", world: world?.name, messages: news })); } catch { /* gone */ }
   };
   const bag = pose.reach as Record<string, any> | null | undefined;
   if (bag == null) return finish();
@@ -116,38 +153,37 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
   const allowed = c.reachLimbs ?? DEFAULT_REACH_LIMBS;
   let seen = 0;
   for (const limb of Object.keys(bag)) {
-    if (!isReachLimbName(limb) || !allowed.has(limb) || seen >= MAX_REACH_LIMBS) { delete bag[limb]; continue; }
-    seen++;
-    rawLimbs.add(limb);
-    const t = normalizeReachTarget(bag[limb]?.t);
-    const hits = t ? touched(c, pose, t) : null;
-    if (!hits) { delete bag[limb]; continue; }
-    let admitted = true;
-    for (const h of hits) {
-      if (h.tc.actorId && world?.reachBlockedByBarrier?.(c, h.tc.actorId, limb)) { delete bag[limb]; admitted = false; break; }
-      if (h.cls !== "near") {
-        if (rangeRefusal(c, h.tc)) { delete bag[limb]; admitted = false; break; }
-      } else {
-        const bd = world?.log?.live?.state?.()?.entities?.["@world"]?.c?.["body-default"];
-        if (bodyRangeOf(bd) != null) {
-          const from = rangePairOf(c), b = rangePairOf(h.tc);
-          if (!from || !b) { delete bag[limb]; admitted = false; break; }
-          const sc = clampBodyScale(c.lastPose?.scale);
-          const d = h.at ? rangeDistToPoint(from, h.at, HAND_Y * sc) : null;
-          if (d == null || !Number.isFinite(d) || d > (BODY_REACH + 0.5) * sc) {
-            delete bag[limb]; admitted = false; break;
-          }
-        }
+    const valid = isReachLimbName(limb), mine = valid && allowed.has(limb);
+    if (!valid || (mine ? seen : told.size) >= MAX_REACH_LIMBS) { delete bag[limb]; continue; }
+    if (mine) { seen++; rawLimbs.add(limb); }
+    const t = normalizeReachTarget(bag[limb]?.t), at = mine && t ? touched(c, pose, t) : null;
+    let no: No | null = null;
+    if (!mine) no = { code: "shape", why: `your body has no limb called ${limb}` };
+    else if (at === null) no = { code: "shape", why: "the reach names nothing to aim at" };
+    else if (typeof at === "string") no = { code: "not-here", why: at };
+    else for (const h of at) if ((no = noTo(c, h, limb, quiet))) break;
+
+    // a standing pose is the relay's own copy, without the sender's `n`: it is still the try that was last answered
+    const last = before?.get(limb), n = Number.isSafeInteger(bag[limb]?.n) ? bag[limb].n as number : undefined;
+    const now: ReachTold = quiet && last ? { ...last } : { aim: n !== undefined ? `#${n}` : JSON.stringify(t), n, verdict: "" };
+    now.verdict = no ? `${no.code} ${no.to ?? ""}` : "shown";
+    told.set(limb, now);
+    if (quiet ? last && last.verdict !== now.verdict : last?.aim !== now.aim || last.verdict !== now.verdict) {
+      const heard = now.n !== undefined || no?.code === "consent" || no?.code === "let-go";
+      if (heard && t && t.who === undefined && !pointAnswer(c)) {   // said by a later packet, as it stands then
+        told.set(limb, last?.aim === now.aim ? last : { ...now, verdict: "" });
+      } else if (heard) {
+        const about = { limb, ...(now.n !== undefined ? { n: now.n } : {}) };
+        news.push(!no ? { type: "reach-shown", ...about }
+          : no.code === "let-go" ? { type: "reach-revoked", by: no.to, ...about, ...(no.point ? { point: no.point } : {}) }
+          : { type: "reach-refused", ...about, ...no });
       }
-      const v = log && c.actorId && h.tc.actorId ? log.reachAdmits(c.actorId, h.tc.actorId, h.cls, { point: h.point, limb, quiet }) : { ok: false };
-      if (!v.ok) { delete bag[limb]; admitted = false; break; }
     }
-    if (admitted) {
-      if (t!.who !== undefined && hits[0]?.point && bag[limb]?.t && typeof bag[limb].t === "object") {
-        bag[limb].t = { ...t, point: hits[0].point };
-      }
-      for (const h of hits) if (h.cls !== "near" && h.tc.actorId) aimed.add(h.tc.actorId);
-    }
+    if (no) { delete bag[limb]; continue; }
+    delete bag[limb].n;   // between the reacher and the relay
+    const hits = at as Hit[];
+    if (t!.who !== undefined && hits[0]?.point) bag[limb].t = { ...t, point: hits[0].point };
+    for (const h of hits) if (h.cls !== "near" && h.tc.actorId) aimed.add(h.tc.actorId);
   }
   if (!Object.keys(bag).length) delete pose.reach;
   finish();

@@ -3,7 +3,8 @@ import { solveTwoBone, solveTwoBoneClear, penetration, chainLocalQuats, orientPa
          qConj, qMulq, qRot } from '../../../shared/reach.js';
 import { bodyFrame, limitsFor, coneAxisBody, toBody, fromBody, REACH_CHAINS,
          torsoRadius, boneRadius, GUARD_SEGMENTS } from '../../../shared/joints.js';
-import { torsoHalfDepth, derivePalmAnchor } from './landmarks.js';
+import { contactSeed } from '../../../shared/contact.js';
+import { PALM_ALONG, torsoHalfDepth, derivePalmAnchor } from './landmarks.js';
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -110,10 +111,14 @@ export function measureChain(avatar, key) {
   }
 
   const side = spec.root.startsWith('left') ? 'left' : 'right';
-  const palmAnchor = spec.end.endsWith('Hand') ? derivePalmAnchor(avatar, side) : null;
+  const isHand = spec.end.endsWith('Hand');
+  const palmAnchor = isHand ? derivePalmAnchor(avatar, side) : null;
+  const palmSeed = isHand ? contactSeed(P, { bone: spec.end, toward: side + 'MiddleProximal', along: PALM_ALONG, extendFrom: spec.mid }, F, 1).at : c;
   const palmScale = nodes.end.getWorldScale(new THREE.Vector3())
     .divide(avatar.root.getWorldScale(new THREE.Vector3()));
   return {
+    isRight: side === 'right',
+    palmSeed: qRot(qConj(restQ.qH), [palmSeed[0] - c[0], palmSeed[1] - c[1], palmSeed[2] - c[2]]),
     palmOffset: palmAnchor?.offset.clone().multiply(palmScale).toArray() ?? null,
     key, spec, nodes, L1: up.l, L2: lo.l, dRestU: up.u, dRestL: lo.u, lim,
     fwd: F.f, up: F.u, right: F.r, rUpper, rLower, guards, restQ, halfDepth,
@@ -124,6 +129,25 @@ export function measureChain(avatar, key) {
   };
 }
 
+/** The chain as shared/reach-meet.js takes it, at this instant's pose. The palm is placed from the skeleton alone, never
+ *  the mesh, so a browser and a headless reader of the same pose give the same limb. */
+export function limbOf(chain) {
+  const carried = qMulq(chain.nodes.upper.parent.getWorldQuaternion(_q2).toArray(), qConj(chain.restQ.qP));
+  return {
+    root: chain.nodes.upper.getWorldPosition(_v).toArray(),
+    tip: palmOf(chain, chain.palmSeed).pos,
+    length: chain.L1 + chain.L2 + Math.hypot(...chain.palmSeed),
+    dir: qRot(carried, chain.dRestU), palm: qRot(carried, chain.palmRest), right: chain.isRight,
+  };
+}
+
+/** Where a chain's palm is drawn now and which way it faces, in the world. */
+export function palmOf(chain, offset = chain.palmOffset ?? chain.palmSeed) {
+  const q = chain.nodes.end.getWorldQuaternion(_q2).toArray(), at = chain.nodes.end.getWorldPosition(_v2);
+  const o = qRot(q, offset);
+  return { pos: [at.x + o[0], at.y + o[1], at.z + o[2]], normal: qRot(q, qRot(qConj(chain.restQ.qH), chain.palmRest)) };
+}
+
 /**
  * Solve one chain for a world-space target, at this instant. The shoulder's limits are read live through the
  * bone's parent, which the locomotion clip rotates every frame; the rest frame is only right in T-pose.
@@ -131,16 +155,19 @@ export function measureChain(avatar, key) {
  * @param {object} avatar needs .root
  * @param {number[]} targetWorld
  * @param {number[]|null} poleHint previous elbow offset, for continuity
+ * @param {object} opts `meet`: the target is a shared place for two palms, so a rig whose palm surface isn't known
+ *        still brings its palm there, not its wrist, and so does a reach that leaves the palm's direction alone
  */
 export function solveChain(chain, avatar, targetWorld, poleHint = null, opts = {}) {
-  if (!opts.palm || !chain.palmOffset) return solveWristChain(chain, avatar, targetWorld, poleHint, opts);
+  const palmOffset = chain.palmOffset ?? (opts.meet ? chain.palmSeed : null);
+  if (!(opts.palm || opts.meet) || !palmOffset) return solveWristChain(chain, avatar, targetWorld, poleHint, opts);
   const target = avatar.root.worldToLocal(new THREE.Vector3(...targetWorld));
   let wrist = target.clone(), best = null;
   for (let i = 0; i < 5; i++) {
     const world = avatar.root.localToWorld(wrist.clone()).toArray();
     const out = solveWristChain(chain, avatar, world, poleHint, opts);
     if (!out.ok) return best ?? out;
-    const offset = new THREE.Vector3(...qRot(out.handFrame, chain.palmOffset));
+    const offset = new THREE.Vector3(...qRot(out.handFrame ?? qMulq(out.lowerFrame, chain.nodes.end.quaternion.toArray()), palmOffset));
     const contact = new THREE.Vector3(...out.res.hand).add(offset);
     const gap = avatar.root.localToWorld(contact.clone()).distanceTo(new THREE.Vector3(...targetWorld));
     out.res = { ...out.res, gap };
@@ -211,7 +238,7 @@ function solveWristChain(chain, avatar, targetWorld, poleHint = null, opts = {})
     palmTwist = op.twist;
   }
   return {
-    ok: true, res, upper: q.upper, lower, hand, handFrame, palmResidual, palmTwist, pick: res.pick ?? null,
+    ok: true, res, upper: q.upper, lower, lowerFrame: q.lowerFrame, hand, handFrame, palmResidual, palmTwist, pick: res.pick ?? null,
     swivelUsed: res.swivel ?? 0,
     swivel: res.swivel ?? 0, penetration: res.penetration ?? 0,
     elbowOffset: [res.elbow[0] - shoulder[0], res.elbow[1] - shoulder[1], res.elbow[2] - shoulder[2]],

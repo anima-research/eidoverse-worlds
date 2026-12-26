@@ -372,16 +372,14 @@ register('touch', (arg) => {
 register('letgo', (arg) => {
   const v = (arg || '').trim();
   if (!v) {
-    clearMyReach(null);
-    return logChat('*', 'you let go');
+    return clearMyReach(null) || logChat('*', 'you let go');
   }
   if (!getMe()) return logChat('*', 'no body yet');
   const advertised = myReachLimbs();
   if (!advertised.length) return logChat('*', 'this body has nothing to reach with');
   const limb = canonicalLimb(v, advertised);
   if (!limb) return logChat('*', `no reach chain called "${v}" — available: ${advertised.join(', ')}`);
-  clearMyReach(limb);
-  logChat('*', `you lower your ${limbLabel(limb)}`);
+  if (!clearMyReach(limb)) logChat('*', `you lower your ${limbLabel(limb)}`);
 });
 register('pushable', (arg) => {
   const v = (arg || '').trim().toLowerCase();
@@ -596,4 +594,5 @@ export function initCommands() {
   bus.on('reach', (e) => narrate('reach', e));
   bus.on('touch', (e) => narrate('touch', e));
   bus.on('release', (e) => narrate('release', e));
+  bus.on('reach-meeting', ({ who, text }) => logChat('*', `${who} ${text}`));
 }

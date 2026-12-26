@@ -482,6 +482,7 @@ function installJoin(c: Client, w: World) {
     }
     c.gen = ++GEN;
     c.legGen = w.legGen();
+    c.reachTold = undefined;   // whoever joins again (another body, a resync) has forgotten the answers, so each hand gets one again
     c.lastHeardAt = Date.now();
     c.stallProbedAt = undefined;
     c.stalled = false;
