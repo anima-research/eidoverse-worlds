@@ -25,7 +25,7 @@ export function skyNeighbours({ THREE, TSL = {}, renderer = {}, mocks = {} }) {
   stand('render/load-work.js', { beginWork: () => ({ end() {} }) });
   stand('render/frame-budget.js', { busy: () => false });
   stand('render/light-rig.js', { setDayness() {}, releaseForeignLights() {} });
-  stand('render/warm-queue.js', { warm: async (_n, fn) => fn(), P_AMBIENT: 0 });
+  stand('render/warm-queue.js', { warm: async (_n, fn) => fn(), asIf: (_o, _as, f) => f(), P_AMBIENT: 0 });
   stand('render/shader-prewarm.js', { alsoReady() {} });   // all water.js uses of it
   stand('terrain.js', { rainSurfaceAt: () => null });   // all sky.js reads of terrain
   stand('render/auto-hooks.js', { claimUnowned: () => [], releaseHook() {}, autoHooks: [], ownHook: (fn) => fn });
