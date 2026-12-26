@@ -1,6 +1,6 @@
 import { CONFIG, bus, colorFor, assignColors } from '../base.js';
 import { mentionRx, mentionPattern } from './mention-rx.js';
-import { typeShortcode } from './shortcodes.js';
+import { shortcodesFor, typeShortcode } from './shortcodes.js';
 import { lastWhy } from '../debug-log.js';
 import { initAttention, mountAttentionControls } from './attention.js';
 import { makeFrame } from './windows.js';
@@ -662,6 +662,9 @@ function updateAC() {
       caret - at[1].length - 1, 'at',
     );
   }
+
+  const emoji = shortcodesFor(upto);
+  if (emoji) return showAC(emoji.hits.map(([name, e]) => ({ value: e, label: `${e} :${name}:` })), emoji.from, 'emoji');
   closeAC();
 }
 
