@@ -10,6 +10,7 @@ import { setInputAvailable } from './lib/player/input.js';
 import { updateHelm, helmHull } from './lib/player/vehicles.js';
 import { chooseClient } from './lib/ui/lite-choice.js';
 import { THREE, scene, camera, renderer, canvas, groundUnderFog } from './lib/core.js';
+import { stillUnmade, drawWhenMade } from './lib/render/shader-prewarm.js';
 import { releaseBodyGate, armBodyGate } from './lib/render/body-gate.js';
 import { CONFIG, bus, report, tee, colorFor, emptyWorldNotice } from './lib/base.js';
 import { versionReady } from './lib/version.js';
@@ -23,7 +24,7 @@ import { presence } from './lib/ui/presence.js';
 import { initWorldQuad } from './lib/xr/world-quad.js';
 import { foldParity } from './lib/debug/parity.js';
 import { tickFarBoxes } from './lib/render/far-boxes.js';
-import { initModelsRealizer, reconcileModels, residencyDebug, setResidencyFocus, drainPromoteTail } from './lib/realize/models.js';
+import { initModelsRealizer, reconcileModels, residencyDebug, setResidencyFocus, drainPromoteTail, setPartGate } from './lib/realize/models.js';
 import { initEnvironmentRealizer } from './lib/realize/environment.js';
 import { initShaderBudget } from './lib/realize/shader-budget.js';
 import { initSocialRealizer } from './lib/realize/social.js';
@@ -487,16 +488,16 @@ bus.on('world-reset', () => { restoredPosition=false;myState.q=undefined;myState
 
 bus.on('hydrated', () => {
   if (entities.size > 0 || builtIn(worldState.st)) return;
-  logChat('*', emptyWorldNotice(CONFIG));
+  logChat('*', emptyWorldNotice(CONFIG), '', { tell: !editSurface() });   // on a phone chat starts closed: its button gets a badge
   const buildKey = keyLabel('panel:edit'), helpKey = keyLabel('key:help-anywhere');
   logChat('*', editSurface() ? `press ${buildKey} to start building, or ${helpKey} for the controls.` : 'open Help from the ∃ menu for the controls.');
-  toast(editSurface() ? `"${CONFIG.world}" is an empty world — press ${buildKey} to build in it` : `"${CONFIG.world}" is an empty world`, 'warn', 14000);
+  if (editSurface()) toast(`"${CONFIG.world}" is an empty world — press ${buildKey} to build in it`, 'warn', 14000);   // on a phone the notice would cover the controls
 });
 bus.on('build-queue', checkReady);
 
 function checkReady() {
   if (bootDone()) return;
-  if (!bodySettled || !hydrated || buildsPending() > 0) return;
+  if (!bodySettled || !hydrated || buildsPending() > 0 || stillUnmade() > 0) return;
   if (pending(P.FAR) > 0) { if (!propsWait) { propsWait = true; onIdle(() => { propsWait = false; checkReady(); }, P.FAR); } return; }
   requestAnimationFrame(() => requestAnimationFrame(() => finishBoot('ready')));
 }
@@ -521,6 +522,7 @@ setWaterObjects(() => entities);
 setClimbObjects(() => entities);
 setSkyHider(hideSkyForWater);
 setGroundFogWearer(groundUnderFog);
+setPartGate(drawWhenMade);
 registerSystem('water', updateWater);
 setRoomObjects(() => entities);
 // in a mirror I am as others see me: whole where first person hides my body, and with the head a headset takes off

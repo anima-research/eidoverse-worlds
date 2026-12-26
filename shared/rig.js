@@ -367,6 +367,7 @@ export function rigMath(THREE) {
         return null;
       },
       rootNode: () => av.root,
+      stature: () => (g ? stature(g) : null),
       localToWorld: (node, off) => {
         node.updateWorldMatrix(true, false);
         return node.localToWorld(tmp.set(off[0], off[1], off[2])).toArray();

@@ -60,7 +60,7 @@ const overrides: Record<string, Record<string, unknown>> = {
     socketsOn: () => [], parentIdOf: () => null, socketWorldPos: () => null,
   },
   'avatar/occupy-body.js': {
-    driveOccupied: () => ({ pos: new THREE.Vector3(), yaw: 0, clip: 'sitchair', q: new THREE.Quaternion(), sw: { socketQ: [0, 0, 0, 1] } }),
+    driveOccupied: () => ({ pos: new THREE.Vector3(), yaw: 0, clip: 'sitchair', q: new THREE.Quaternion(), sw: { socketQ: [0, 0, 0, 1] }, stage: 'seated', eval: { clips: [['sitchair', 1]] } }),
     releaseOccupied() {},
   },
   'player/my-body.js': { getMe: () => me, myBodyPrefs: () => ({ scale: 1 }) },

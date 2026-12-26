@@ -104,6 +104,9 @@ check("mention in a merged sentence counts while away",
 check("merged sentence does not double-count unread rows",
   after && before && after.unread === before.unread,
   JSON.stringify({ before, after }));
+logChat("*", "a notice", ""); const quiet = chat.unreadCounts?.() ?? null; logChat("*", "this world is empty", "", { tell: true });
+check("a system line isn't unread, unless nothing else says it (on a phone, the empty-world note)",
+  quiet?.unread === after?.unread && chat.unreadCounts?.().unread === quiet?.unread + 1, JSON.stringify({ after, quiet, now: chat.unreadCounts?.() }));
 frameStub.visible = true;
 
 // --- t0 reorders only inside the spoken protocol's bounded window
@@ -327,6 +330,13 @@ console.log("\nCHAT — a mod's markup carrying the public classes is never mist
 }
 
 // --- /audio: the shipped report survives missing subsystems and names the real failures (one guarded probe each)
+{ // `:smile:` becomes the emoji as its second colon is typed; clock times, code and an undone one stay as they are
+  const box = document.querySelector("#chatline") as HTMLTextAreaElement;
+  const type = (text: string, inputType = "insertText") => { box.value = text; box.setSelectionRange(text.length, text.length); box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType })); return box.value; };
+  const cases = [["hi :+1:", "hi 👍"], [":tada:", "🎉"], ["at 10:100:", "at 10:100:"], ["`a :x:", "`a :x:"], ["x[:-1:]", "x[:-1:]"], [":nothing:", ":nothing:"]], got = cases.map(([t]) => type(t));
+  check("a shortcode typed in the chat box becomes its emoji, and nothing else does", got.join("|") === cases.map((c) => c[1]).join("|") && type("hi :+1:", "historyUndo") === "hi :+1:", got.join("|"));
+  box.value = "";
+}
 {
   const w = window as any;
   const audio = (install: () => void) => {
@@ -582,5 +592,12 @@ console.log('MODERATOR NOTICE — a warning says where it came from, and its tex
   logChat('*', 'the house says https://eidoverse.example/docs', '', { seq: seq++, ts: Date.now() });
   check('…and an ordinary system line still links (the flag, not the kind, decides)', sysRows().at(-1)!.querySelector('a.lnk') !== null); }
 }
+
+{ // the people pane: hovering says who is in earshot, as soon as it changes, and nothing about me
+  const { bus } = await import("../stubs/chat-core-stub.mjs");
+  roster = [{ id: "me", me: true }, { id: "keir" }, { id: "mica" }]; bus.emit("roster");
+  const says = (m: object | null) => { bus.emit("speech-state", m); return [...document.querySelectorAll<HTMLElement>(".who-row[title]")].map((r) => `${r.dataset.name} ${r.title}`).join(); };
+  const seen = [says({ proximity: true, inRange: ["keir"] }), says({ proximity: false, zone: null, inRange: [] }), says(null)];
+  check("the people pane says who is in earshot, only where the world limits it", seen.join("|") === "keir in earshot,mica out of earshot||", JSON.stringify(seen)); }
 
 S.done();

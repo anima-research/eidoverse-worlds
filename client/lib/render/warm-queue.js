@@ -1,6 +1,7 @@
 // warmqueue — one serialized queue for pipeline warms: GLB compiles (assets.js), terrain (world.js), sky domes
-// (sky.js) and shadow-depth variants (below, driven by lightrig's casterPass). Concurrency is one: the GPU process
-// compiles one thing at a time while frames keep presenting (a 2-wide lane let compiles fight each other).
+// (sky.js) and shadow-depth variants (below, driven by lightrig's casterPass). One job at a time, while frames keep
+// presenting (a 2-wide lane let compiles fight each other). A job that shows no sign of life for STUCK_MS is left to itself and
+// the next one starts: one pipeline that never came kept every later wall, body and light waiting for good (12-26).
 //
 // Between items, one nextFrame (load-work.js): a real requestAnimationFrame yield while the page draws (scheduler.yield
 // starves rAF on Chromium); a hidden tab, or a stopped frame clock's watchdog, resolves it without a frame. Errors are swallowed
@@ -12,15 +13,28 @@ import { turn, spent, reportPending } from './frame-budget.js';
 
 const queue = [];
 let running = false;
-const stats = { queued: 0, done: 0, failed: 0, lastLabel: null };
+const stats = { queued: 0, done: 0, failed: 0, stuck: 0, lastLabel: null };
 
 export const P_GATE = 0;
 export const P_MODEL = 1;
 export const P_AMBIENT = 2;
+const STUCK_MS = 20000;
+
+/** `p`'s end, or `ms` without it. `again()` starts the time over. Rejects as `p` does. */
+export function within(ms, p) {
+  let timer, over; const late = new Promise((r) => { over = r; }), again = () => { clearTimeout(timer); timer = setTimeout(() => over(LATE), ms); };
+  again(); return { again, end: Promise.race([p, late]).finally(() => clearTimeout(timer)) };
+}
+export const LATE = Symbol('late');
+/** Run `f` (a compileAsync, which looks at a thing before its first await) with `o` set as in `as`, and put `o` back. */
+export function asIf(o, as, f) {
+  const was = {}; for (const k in as) was[k] = o[k];
+  try { Object.assign(o, as); return f(); } finally { Object.assign(o, was); }
+}
 
 /** Enqueue an async warm. Runs fn() alone — highest class first, arrival order
  *  within a class — one nextFrame yield between items. Resolves when the item has
- *  RUN; never rejects (errors are swallowed and counted). */
+ *  RUN, or is stuck (STUCK_MS; a long job calls the `alive` it is given at each step); never rejects (errors are swallowed and counted). */
 export function warm(label, fn, { p = P_MODEL } = {}) {
   return new Promise((resolve) => {
     const work = beginWork(label);
@@ -46,10 +60,11 @@ async function pump() {
     item.work.phase('warm');
     try {
       const t0 = performance.now();
-      const p = item.fn();
+      let wait = null; const p = item.fn(() => wait?.again());
       spent('warm', performance.now() - t0, t0, grant);
-      await p;
-      stats.done++;
+      wait = within(STUCK_MS, p);
+      if (await wait.end === LATE) { stats.stuck++; console.warn(`[warm] ${item.label}: nothing for ${STUCK_MS / 1000} s, going on without it`); }
+      else stats.done++;
     } catch (e) {
       stats.failed++;
     } finally {
@@ -132,22 +147,16 @@ function configureFor(m) {
 
 async function compileDepthRound(mesh, material) {
   configureFor(material);
-  const saveVisible = mesh.visible;
-  const saveCulled = mesh.frustumCulled;
   const prevOverride = scene.overrideMaterial;
   const prevTarget = renderer.getRenderTarget();
-  mesh.visible = true;         // compile's projectObject skips invisible and out-of-frustum objects; restored below
-  mesh.frustumCulled = false;
   scene.overrideMaterial = warmMat;
   renderer.setRenderTarget(warmTarget());
   let compiled;
   try {
-    compiled = renderer.compileAsync(mesh, sun.shadow.camera, scene);
+    compiled = asIf(mesh, { visible: true, frustumCulled: false }, () => renderer.compileAsync(mesh, sun.shadow.camera, scene));   // projectObject skips what is invisible or out of the frustum
   } finally {
     renderer.setRenderTarget(prevTarget);
     scene.overrideMaterial = prevOverride;
-    mesh.visible = saveVisible;
-    mesh.frustumCulled = saveCulled;
   }
   await (compiled?.catch(() => {}) ?? Promise.resolve());
 }
@@ -157,20 +166,13 @@ async function compileDepthRound(mesh, material) {
  *  save/mutate/restore shape as compileDepthRound. */
 export function warmLit(label, getMeshes) {
   if (typeof renderer?.compileAsync !== 'function') return Promise.resolve();
-  return warm(label, async () => {
+  return warm(label, async (alive) => {
     for (const mesh of getMeshes() ?? []) {
       if (!(getMeshes() ?? []).includes(mesh)) return;
       if (!mesh?.isMesh) continue;
-      const rs = mesh.receiveShadow, fc = mesh.frustumCulled, vis = mesh.visible;
-      let compiled;
-      try {
-        mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.visible = true;
-        compiled = renderer.compileAsync(mesh, camera, scene);
-      } finally {
-        mesh.receiveShadow = rs; mesh.frustumCulled = fc; mesh.visible = vis;
-      }
+      const compiled = asIf(mesh, { receiveShadow: true, frustumCulled: false, visible: true }, () => renderer.compileAsync(mesh, camera, scene));
       await (compiled?.catch(() => {}) ?? Promise.resolve());
-      await nextFrame();
+      await nextFrame(); alive();
     }
   }, { p: P_AMBIENT });
 }
@@ -181,7 +183,7 @@ export function warmLit(label, getMeshes) {
  *  nothing frees. Resolves when done (or at once when the warm is unsupported). */
 export function warmDepth(label, getMeshes) {
   if (!ensureDepthWarm()) return Promise.resolve();
-  return warm(label, async () => {
+  return warm(label, async (alive) => {
     for (const mesh of getMeshes() ?? []) {
       if (!mesh?.isMesh) continue;
       const mats = Array.isArray(mesh.material)
@@ -190,7 +192,7 @@ export function warmDepth(label, getMeshes) {
       for (const m of mats) {
         if (!(getMeshes() ?? []).includes(mesh)) return;
         await compileDepthRound(mesh, m);
-        await nextFrame();
+        await nextFrame(); alive();
       }
     }
   }, { p: P_AMBIENT });

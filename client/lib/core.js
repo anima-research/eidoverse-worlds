@@ -15,6 +15,7 @@ import { settings, AUTO_TIER } from './settings.js';
 import { classifyDevice, gatherDeviceInputs } from './render/device-class.js';
 import { installOutput } from './render/deband.js';
 import { airFogNode, withFogLayer } from './render/air-fog.js';
+import { noGpuToLite } from './ui/lite-choice.js';
 
 export { THREE, TSL };
 
@@ -133,7 +134,11 @@ if (_forceWebGL && (XR_BOOT || headsetSeenRecently()) && CONFIG.params.get('xrct
   if (gl) renderer.backend.parameters.context = gl;
   globalThis.__xrCtx = { ms: +(performance.now() - t).toFixed(1), xrCompatible: gl?.getContextAttributes()?.xrCompatible ?? null };
 }
-await renderer.init();
+try { await renderer.init(); } catch (e) {
+  console.error('[render] 3D could not start', e);
+  if (noGpuToLite()) await new Promise(() => {});   // the page is leaving: nothing after this runs
+  throw new Error("this browser couldn't start 3D. Put lite=1 in the link to come in with chat only", { cause: e });
+}
 if (AUTO_TIER) settings.foundDevice(classifyDevice(gatherDeviceInputs(renderer)));
 if (globalThis.__xrCtx) { const a = _xrGl?.getContextAttributes(); Object.assign(globalThis.__xrCtx, { used: !!_xrGl && renderer.backend?.gl === _xrGl, antialias: a?.antialias ?? null, threeWanted: renderer.currentSamples > 0 }); }
 globalThis.__xrPassSplit = separateXRPass(renderer);
@@ -204,11 +209,14 @@ const groundHaze = () => {
 // It yields: pushed back in depth, so a floor laid flush on it (same height, another mesh) covers it cleanly. Two
 // coplanar meshes otherwise fight for every pixel.
 const groundMaterial = (more) => { const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, metalness: 0, fog: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8, ...more });
-  m.positionNode = groundFollow(); m.colorNode = groundColor(); m.outputNode = groundHaze(); return m; };
+  m.positionNode = groundFollow(); m.colorNode = groundColor(); m.outputNode = hazeUnder(null); return m; };
 /** While a world has water its optics are a fog node on the scene (realize/water-volumes.js), which a material that
  *  fogs itself never meets. So the water hands its fog here as a wrapper round the air's, and the ground wears it over
  *  its own haze; `null` takes it off. Each change rebuilds the two ground programs, as the water's own install does. */
-export function groundUnderFog(wrap) { for (const m of [ground.material, groundRim.material]) { m.outputNode = wrap ? wrap(groundHaze()) : groundHaze(); m.needsUpdate = true; } }
+export function groundUnderFog(wrap) { for (const m of [ground.material, groundRim.material]) { m.outputNode = hazeUnder(wrap); m.needsUpdate = true; } }
+let haze = null, hazeWet = null;   // one of each for the page: made again they would be other programs
+const hazeUnder = (wrap) => { haze ??= groundHaze(); return wrap ? (hazeWet ??= wrap(haze)) : haze; };
+groundUnderFog.stands = (wrap) => [ground, groundRim].filter((g) => g.visible).map((g) => { const m = new THREE.Mesh(g.geometry, g.material.clone()); m.material.outputNode = hazeUnder(wrap); m.receiveShadow = g.receiveShadow; return m; });
 export const ground = new THREE.Mesh(new THREE.CircleGeometry(GROUND_LOOK.solid, 96).rotateX(-Math.PI / 2), groundMaterial());
 // the thinning rim is its own mesh, so the solid middle stays in the opaque pass (glass and water read that pass)
 const groundRim = new THREE.Mesh(new THREE.RingGeometry(GROUND_LOOK.solid, GROUND_LOOK.end, 96, 1).rotateX(-Math.PI / 2), groundMaterial({ transparent: true, depthWrite: false }));

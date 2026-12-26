@@ -222,6 +222,8 @@ if (runs("H4", "H2", "H4g", "T1c", "H5", "H4p", "H4p2")) { // the founder (local
   const S3 = await start({ TRUST_NAMES: "", VOICE_TRANSPORT: "sfu" });   // voice on: the voice-moderate gate is tested here
   const own = await sock(S3.port); const jo = await own.join("meadow", "Rowan", { agentToken: "tok-rowan" });
   ok(jo.snapshot?.yourRights?.role === "owner", "(H setup) Rowan owns meadow", jo.snapshot?.yourRights);
+  { const q = await sock(S2.port), jq = await q.join("garden", "wisp"); q.close();
+    ok(jo.snapshot?.voice === true && jq.snapshot?.voice === false, "the join says whether this server carries voice", { on: jo.snapshot?.voice, off: jq.snapshot?.voice, errors: jq.errors }); }
   ok((await own.req("set", { id: "@world", component: "default-role", value: { role: "builder" } })).ok, "(H setup) meadow's default role: builder");
   const g = await sock(S3.port); const jg = await g.join("meadow", "drifter");
   ok(jg.snapshot?.yourRights?.role === "basic" && (await g.req("create", { id: "box1", model: "crate" })).refused?.code === "rights", "H4 a guest is never given the default role: the basic role, and refused a build", jg.snapshot?.yourRights);

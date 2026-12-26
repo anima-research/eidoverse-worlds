@@ -48,6 +48,12 @@ export function catchupReplayTags(): string[] {
   return tags(CHAT.mention, EIDO.catchup);
 }
 
+/** Does this say cut off what I'm saying? An @mention does, and so does a person facing me. An AI facing me wakes me and
+ *  lets me finish: their line is whole when it reaches me and mine may still be on its way, so two AIs in a conversation
+ *  would keep cutting each other short. */
+export const cutsMeOff = (ev: { mention?: boolean; addressedBy?: string }, declares?: string | null): boolean =>
+  !!ev.mention || (ev.addressedBy === "talk-at" && declares !== "agent");
+
 /** Door-side voice-floor interruption notice ("you were interrupted after: '…'"): a system notice, never speech. */
 export function interruptNoticeTags(): string[] {
   return tags(CHAT.ambient, CHAT.system);

@@ -117,7 +117,7 @@ check("an arrival is the world's notice, with no sender facet",
 {
   const { judgeAddressee, isAddressableSpeech } = await import("../../mcpl/addressee.ts");
   const { StreamRelay, quoteHeard } = await import("../../mcpl/stream-relay.ts");
-  const { interruptNoticeTags } = await import("../../mcpl/event-wire.ts");
+  const { interruptNoticeTags, cutsMeOff } = await import("../../mcpl/event-wire.ts");
   const { qFromYaw } = await import("../../shared/rot.js");
 
   const talkTags = eventTags("say", { addressed: true });
@@ -126,14 +126,18 @@ check("an arrival is the world's notice, with no sender facet",
   const intTags = interruptNoticeTags();
   check("interruption notice carries chat:ambient + chat:system", has(intTags, CHAT.ambient) && has(intTags, CHAT.system), show(intTags));
 
-  const sp = (yaw: number, pos: [number, number, number] = [0, 0, 0]) => ({ id: "Rab", pos, yaw, isAgent: false });
-  const ag = (id: string, pos: [number, number, number]) => ({ id, pos, yaw: 0, isAgent: true });
+  check("facing you, a person cuts you off and an AI doesn't; an @mention does whoever says it",
+    cutsMeOff({ addressedBy: "talk-at" }) && cutsMeOff({ addressedBy: "talk-at" }, "human") && !cutsMeOff({ addressedBy: "talk-at" }, "agent")
+    && cutsMeOff({ mention: true }, "agent") && !cutsMeOff({ addressedBy: "wake-on-say" }));
+
+  const sp = (yaw: number, pos: [number, number, number] = [0, 0, 0]) => ({ id: "Rab", pos, yaw });
+  const ag = (id: string, pos: [number, number, number]) => ({ id, pos, yaw: 0 });
 
   // 1) Facing + near wakes (yaw and q)
   const dNear = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2.5]), others: [], text: "Hey, can you hear me?" });
   const dQuat = judgeAddressee({
     speakerId: "Rab",
-    speaker: { id: "Rab", pos: [0, 0, 0], q: qFromYaw(Math.PI / 2) as [number, number, number, number], isAgent: false },
+    speaker: { id: "Rab", pos: [0, 0, 0], q: qFromYaw(Math.PI / 2) as [number, number, number, number] },
     self: ag("Tycho", [2.5, 0, 0]),
     others: [],
     text: "Over here!",
@@ -146,24 +150,24 @@ check("an arrival is the world's notice, with no sender facet",
   const dAway = judgeAddressee({ speakerId: "Rab", speaker: sp(Math.PI), self: ag("Tycho", [0, 0, 2.5]), others: [], text: "Hey, can you hear me?" });
   const dFar = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 5.5]), others: [], text: "Hey, can you hear me?" });
   const dFloor = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 3.5, 2.0]), others: [], text: "Upstairs!" });
-  const dNoFace = judgeAddressee({ speakerId: "Rab", speaker: { id: "Rab", pos: [0, 0, 0], isAgent: false }, self: ag("Tycho", [0, 0, 2.0]), others: [], text: "Seated speaker" });
+  const dNoFace = judgeAddressee({ speakerId: "Rab", speaker: { id: "Rab", pos: [0, 0, 0] }, self: ag("Tycho", [0, 0, 2.0]), others: [], text: "Seated speaker" });
   const dNoSelf = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: null, others: [], text: "Unresolved seat" });
   check("talk-at: facing away, beyond 4 m, different floor, seated/lying speaker, or unresolved self never wakes",
     !dAway.addressed && !dFar.addressed && !dFloor.addressed && !dNoFace.addressed && !dNoSelf.addressed,
     JSON.stringify({ dAway, dFar, dFloor, dNoFace, dNoSelf }));
 
-  // 3) Cone competition (other agent AND human ahead beat off-angle agent), no agent-to-agent loop, talkAtEnabled=false
+  // 3) Cone competition (other agent AND human ahead beat off-angle agent), an AI speaker counts like anyone, talkAtEnabled=false
   const tychoPos = ag("Tycho", [0.1, 0, 2.5]);
   const hespPos = ag("Hesperus", [1.0, 0, 2.0]);
   const forTycho = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: tychoPos, others: [hespPos], text: "What do you think?" });
   const forHesp = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: hespPos, others: [tychoPos], text: "What do you think?" });
-  const humanAhead = { id: "Alice", pos: [0, 0, 1.0] as [number, number, number], yaw: Math.PI, isAgent: false };
+  const humanAhead = { id: "Alice", pos: [0, 0, 1.0] as [number, number, number], yaw: Math.PI };
   const vsHuman = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [2.0, 0, 2.8]), others: [humanAhead], text: "Did you see that?" });
   const agentToAgent = judgeAddressee({ speakerId: "Hesperus", speaker: ag("Hesperus", [0, 0, 0]), self: ag("Tycho", [0, 0, 2.0]), others: [], text: "Nice evening for it." });
   const talkAtOff = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2.0]), others: [], text: "Hey there", talkAtEnabled: false });
   const talkAtOffMention = judgeAddressee({ speakerId: "Rab", speaker: sp(0), self: ag("Tycho", [0, 0, 2.0]), others: [], text: "👍", explicitMention: true, talkAtEnabled: false });
-  check("talk-at: closest-angle winner (incl. humans competing in cone), no agent-to-agent loop, and talkAtEnabled=false",
-    forTycho.addressed && !forHesp.addressed && !vsHuman.addressed && !agentToAgent.addressed
+  check("talk-at: closest-angle winner (incl. humans competing in cone), an AI facing an AI addresses them, and talkAtEnabled=false",
+    forTycho.addressed && !forHesp.addressed && !vsHuman.addressed && agentToAgent.addressed && agentToAgent.by === "talk-at"
     && !talkAtOff.addressed && talkAtOffMention.addressed && talkAtOffMention.by === "mention",
     JSON.stringify({ forTycho, forHesp, vsHuman, agentToAgent, talkAtOff, talkAtOffMention }));
 
@@ -227,13 +231,13 @@ check("an arrival is the world's notice, with no sender facet",
 
   // wake_on_say: off by default; when true, wakes on any heard say (facing away, far, talk_at=false, or agent-to-agent)
   // while preserving mention/talk-at precedence and filtering spoken self-echoes.
-  const farAway = { id: "rab", pos: [0, 0, 12] as const, yaw: 0, isAgent: false };
-  const otherAgent = { id: "hesperus", pos: [0, 0, 3] as const, yaw: Math.PI, isAgent: true };
-  const wOff = judgeAddressee({ speakerId: "rab", speaker: farAway, self: { id: "tycho", pos: [0, 0, 0], yaw: 0, isAgent: true }, others: [], text: "hello room", explicitMention: false });
-  const wHuman = judgeAddressee({ speakerId: "rab", speaker: farAway, self: { id: "tycho", pos: [0, 0, 0], yaw: 0, isAgent: true }, others: [], text: "hello room", explicitMention: false, wakeOnSay: true, talkAtEnabled: false });
-  const wAgent = judgeAddressee({ speakerId: "hesperus", speaker: otherAgent, self: { id: "tycho", pos: [0, 0, 0], yaw: 0, isAgent: true }, others: [], text: "hey everyone", explicitMention: false, wakeOnSay: true });
-  const wFacing = judgeAddressee({ speakerId: "rab", speaker: { id: "rab", pos: [0, 0, 2], yaw: Math.PI, isAgent: false }, self: { id: "tycho", pos: [0, 0, 0], yaw: 0, isAgent: true }, others: [], text: "hey you", explicitMention: false, wakeOnSay: true });
-  const wEcho = judgeAddressee({ speakerId: "rab", speaker: farAway, self: { id: "tycho", pos: [0, 0, 0], yaw: 0, isAgent: true }, others: [], text: "hello world from my speaker", explicitMention: false, wakeOnSay: true, spoken: true, recentOwnSays: [{ text: "hello world from my speaker", ts: 10_000 }], now: 12_000 });
+  const farAway = { id: "rab", pos: [0, 0, 12] as const, yaw: 0 };
+  const otherAgent = { id: "hesperus", pos: [0, 0, 3] as const, yaw: 0 };   // facing away
+  const wOff = judgeAddressee({ speakerId: "rab", speaker: farAway, self: { id: "tycho", pos: [0, 0, 0], yaw: 0 }, others: [], text: "hello room", explicitMention: false });
+  const wHuman = judgeAddressee({ speakerId: "rab", speaker: farAway, self: { id: "tycho", pos: [0, 0, 0], yaw: 0 }, others: [], text: "hello room", explicitMention: false, wakeOnSay: true, talkAtEnabled: false });
+  const wAgent = judgeAddressee({ speakerId: "hesperus", speaker: otherAgent, self: { id: "tycho", pos: [0, 0, 0], yaw: 0 }, others: [], text: "hey everyone", explicitMention: false, wakeOnSay: true });
+  const wFacing = judgeAddressee({ speakerId: "rab", speaker: { id: "rab", pos: [0, 0, 2], yaw: Math.PI }, self: { id: "tycho", pos: [0, 0, 0], yaw: 0 }, others: [], text: "hey you", explicitMention: false, wakeOnSay: true });
+  const wEcho = judgeAddressee({ speakerId: "rab", speaker: farAway, self: { id: "tycho", pos: [0, 0, 0], yaw: 0 }, others: [], text: "hello world from my speaker", explicitMention: false, wakeOnSay: true, spoken: true, recentOwnSays: [{ text: "hello world from my speaker", ts: 10_000 }], now: 12_000 });
   check("wake_on_say wakes on overheard human and agent speech when enabled, keeps talk-at precedence, and filters spoken self-echo",
     !wOff.addressed && wOff.by === "none"
     && wHuman.addressed && wHuman.by === "wake-on-say"

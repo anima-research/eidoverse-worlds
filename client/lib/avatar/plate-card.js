@@ -6,6 +6,7 @@ import { prepareQuadMaterial } from '../xr/dom-quad.js';
 import { PLATE_GETON_RAD } from '../xr/xr-pointer.js';
 import { makeDwell, DWELL_MS } from '../ui/dwell.js';
 import { escapeHtml as esc } from '../ui/markup.js';
+import { inEarshot } from '../earshot.js';
 import { presenceMark, presenceLabel } from '../../../shared/presence-wire.js';
 
 export const HOVER_MS = DWELL_MS;
@@ -259,10 +260,12 @@ function paint() {
   const mark = presenceMark(r);
   const label = presenceLabel(r);
   const known = typeof r.mic === 'boolean' || typeof r.hear === 'boolean';
-  const s = [mark, label, r.mic, r.hear, dist == null ? '' : Math.round(dist), !!r.xrOn, r.declares ?? ''].join('|');
+  const near = inEarshot(r.id);
+  const s = [mark, label, near, r.mic, r.hear, dist == null ? '' : Math.round(dist), !!r.xrOn, r.declares ?? ''].join('|');
   if (s === sig || sig === 'strip') return;
   sig = s;
   const rows = [];
+  if (near != null) rows.push(`<div class="pc-row" data-k="earshot" data-on="${near}">${svg('ear', 14)}<span>${near ? 'in earshot' : 'out of earshot'}</span></div>`);
   if (known) {
     rows.push(`<div class="pc-row" data-k="mic" data-on="${r.mic === true}">${svg(r.mic === true ? 'mic' : 'micOff', 14)}<span>${
       r.mic === true ? 'mic on' : r.mic === false ? 'mic off' : 'mic: not shared'}</span></div>`);

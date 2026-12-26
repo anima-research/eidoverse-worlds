@@ -977,7 +977,7 @@ async function onSnapshot(msg) {
   }
   net.myRights = msg.yourRights ?? { role: 'builder', gen: true };
   if (msg.world && lastNoticedZone && msg.world !== lastNoticedZone.world) { lastNoticedZone = null; }
-  net.speechState = null;
+  net.speechState = null; bus.emit('speech-state', null);
   if (msg.avatars) { net.avatars = msg.avatars; bus.emit('avatars', msg.avatars); }
   bus.emit('your-rights', net.myRights);
   markPhase('connect', 1);
@@ -990,6 +990,7 @@ async function onSnapshot(msg) {
   net.status = 'live';
   net.downSince = null;
   net.myId = msg.you;
+  globalThis.__voiceRelayAbsent = msg.voice === false;   // before 'net' below, which asks for a voice connection
   net.mySub = msg.yourSub ?? null;
   net.renameAfter = msg.renameAfter ?? null; net.renameCooldownDays = msg.renameCooldownDays ?? null;
   if (msg.renameRefused) { const d = new Date(msg.renameRefused.until);

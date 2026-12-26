@@ -136,8 +136,9 @@ renderer.setPixelRatio = () => {};
 renderer.getPixelRatio = () => 1;
 // warm-queue.js / load-work.js: never loading — the governor's grace never holds
 export const warmStats = () => ({ pending: 0, running: false });
-export const warm = (label, fn) => Promise.resolve().then(fn);
+export const warm = (label, fn) => Promise.resolve().then(() => fn(() => {}));
 export const warmDepth = () => Promise.resolve();
+export const within = (_ms, p) => ({ end: p }), asIf = (_o, _as, f) => f();
 export const P_GATE = 0, P_MODEL = 1, P_AMBIENT = 2;
 export const laneBusy = () => false;
 // light-rig.js / emitters.js / terrain.js / frame-loop.js / remotes.js: every lever

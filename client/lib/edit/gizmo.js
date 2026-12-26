@@ -37,7 +37,7 @@ const pivotOf = (id) => { const p = componentMapOf(id)?.pivot?.pos; return Array
 function seatProxy() {
   const obj = attachedId && entities.get(attachedId); if (!obj) return;
   obj.updateWorldMatrix(true, false);
-  const about = groupSeat ? MM.turnAbout(seatIds(attachedId), 'world', false) : null;
+  const about = groupSeat ? MM.groupCentre(seatIds(attachedId), false) : null;
   proxy.position.copy(about ?? new THREE.Vector3(...(pivotOf(attachedId) ?? [0, 0, 0])).applyMatrix4(obj.matrixWorld));
   seatFlipped = MM.axesTurn(obj, proxy.quaternion).flipped; proxy.scale.set(1, 1, 1);
   proxy.updateMatrixWorld(true);
@@ -67,12 +67,14 @@ const editable = MM.takes;
 const target = (tool) => { const id = sceneSelected(); return id && MM.leadOf(id, tool); };
 let seatMemo = null, seatFlipped = false;
 function seatIds(id) {
-  const key = `${Sel.mark()} ${id}`;
-  if (seatMemo?.key !== key) seatMemo = { key, ids: [id, ...MM.followersOf(id, (x) => editable(x, 'rotate')).ids] };
+  const mode = MODE[getTool()], key = `${Sel.mark()} ${id} ${mode}`;
+  if (seatMemo?.key !== key) seatMemo = { key, ids: [id, ...MM.followersOf(id, (x) => editable(x, mode)).ids] };
   return seatMemo.ids;
 }
-function groupTurn(id) {
-  if (getSpace('rotate') !== 'world' || getOwnOrigins()) return false;
+/** Do the handles sit at the group's shared centre: a turn in world axes, or a resize. */
+function aboutCentre(id) {
+  const t = getTool();
+  if (!(t === 'scale' || (t === 'rotate' && getSpace('rotate') === 'world')) || getOwnOrigins()) return false;
   const n = seatIds(id).length;
   return n > 1 && n <= MM.MAX_GROUP;
 }
@@ -83,7 +85,7 @@ function sync() {
   const want = isBuilding() && !gripEditing() && id && MODE[getTool()] && editable(id, MODE[getTool()]) ? id : null;
   if (!want) { if (attachedId) { controls?.detach(); attachedId = null; } return; }
   const c = ensure();
-  groupSeat = getTool() === 'rotate' && groupTurn(want);
+  groupSeat = aboutCentre(want);
   attachedId = want; seatProxy();
   if (c.object !== proxy) c.attach(proxy);
   const mode = MODE[getTool()];
@@ -106,7 +108,7 @@ function beginDrag() {
   if (foldRecord(attachedId)) {
     const f = MM.followersOf(attachedId, (id) => editable(id, controls.mode));
     if (1 + f.ids.length > MM.MAX_GROUP) { cancelled = true; flashHint(MM.tooManyHint(1 + f.ids.length), 6000); return; }
-    g = MM.begin([attachedId, ...f.ids], groupSeat && controls.mode === 'rotate' ? proxy.position : null);
+    g = MM.begin([attachedId, ...f.ids], groupSeat ? proxy.position : null);
     if (f.skipped.length) { left = MM.skippedHint(f.skipped.length, controls.mode); flashHint(left, 3500); }
   }
   engage('gizmo', left);
@@ -114,7 +116,7 @@ function beginDrag() {
 /** What the handles have done since the press, as one delta for every thing in the drag (multi-move.js pose). */
 function delta() {
   if (controls.mode === 'translate') return { move: proxy.position.clone().sub(seat.p) };
-  if (controls.mode === 'scale') return { scale: proxy.scale.clone().divide(seat.s) };
+  if (controls.mode === 'scale') return { scale: proxy.scale.clone().divide(seat.s), axes: seat.q };
   return controls.space === 'local'
     ? { turn: MM.localTurn(seat.q.clone().invert().multiply(proxy.quaternion), seat.flipped), local: true }
     : { turn: proxy.quaternion.clone().multiply(seat.q.clone().invert()) };

@@ -47,8 +47,10 @@ function holdFocus(root, home) {
   return () => document.removeEventListener('focusin', back, true);
 }
 
-export function confirmCenter({ title, body = '', ok = 'OK', cancel = 'Cancel' } = {}) {
-  if (inHeadset()) { closeCenter(); return headset.choose({ title, body, choices: [{ v: 'ok', label: ok }, { v: 'cancel', label: cancel }], cancel: 'cancel', focus: 'ok' }).then((v) => v === 'ok'); }
+/** A yes/no in the middle of the screen → true or false. Enter says yes, unless the question is `safe`: then the no has
+ *  the focus, and yes takes a press on it (or Tab to it). For what a stray Enter shouldn't do: log out, close a door, unlock. */
+export function confirmCenter({ title, body = '', ok = 'OK', cancel = 'Cancel', safe = false } = {}) {
+  if (inHeadset()) { closeCenter(); return headset.choose({ title, body, choices: [{ v: 'ok', label: ok }, { v: 'cancel', label: cancel }], cancel: 'cancel', focus: safe ? 'cancel' : 'ok' }).then((v) => v === 'ok'); }
   if (typeof document === 'undefined') return Promise.resolve(false);
   return inTurn(false, (resolve) => {
     const root = document.createElement('div');
@@ -65,7 +67,7 @@ export function confirmCenter({ title, body = '', ok = 'OK', cancel = 'Cancel' }
     const onKey = (e) => {
       if (aimedElsewhere(e, root)) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) settle(false); }
-      else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (!e.repeat && armed(e)) settle(!e.target?.classList?.contains('cc-no')); }
+      else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (!e.repeat && armed(e)) settle(safe ? e.target === okB : !e.target?.classList?.contains('cc-no')); }
       else if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); (e.target === okB ? noB : okB).focus(); }
       else { if (e.key === ' ') spaced(e); e.stopPropagation(); }   // keys: none — typing here is never walking or a hotkey; Space clicks at its keyup
     };
@@ -85,7 +87,8 @@ export function confirmCenter({ title, body = '', ok = 'OK', cancel = 'Cancel' }
     document.body.appendChild(root);
     const { armed, clicked, spaced } = arm(root);
     open = { root, settle, cancel: false };
-    okB.focus(); release = holdFocus(root, okB);
+    const home = safe ? noB : okB;
+    home.focus(); release = holdFocus(root, home);
   });
 }
 

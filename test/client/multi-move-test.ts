@@ -158,9 +158,18 @@ check("rotate, no shared centre (individual origins): each thing turns by the de
   check("rotate, own axes, a shared centre given: each thing still turns in place about its own axes (Godot's local space)",
     near(b.position.toArray(), [5, 0, 0]) && near(c.position.toArray(), [0, 0, 5]) && Math.abs(yaw(b) - Math.PI / 2) < 1e-6, JSON.stringify({ b: b.position, c: c.position }));
   reset();
-  const sg = MM.begin(["a", "b"], C);
-  MM.pose(sg, { scale: new THREE.Vector3(2, 2, 2) });
-  check("scale, a shared centre given: each thing still sizes about its own pivot (a group scale is out of scope)", near(b.position.toArray(), [5, 0, 0]) && near(b.scale.toArray(), [2, 2, 2]) && near(a.scale.toArray(), [2, 2, 2]), JSON.stringify({ p: b.position, s: b.scale }));
+  // resize about the shared centre: each pivot's offset from it is multiplied by the ratio, along the handles' axes
+  const pv3 = thing("pv3", [5, 0, 0]); stub.bags.set("pv3", { pivot: { pos: [1, 0, 0] } });
+  const [o1, o3] = [new THREE.Vector3(1, 0, 1), new THREE.Vector3(3, 0, 0)];
+  const cases: [string, string, THREE.Vector3, any, number[], number[]][] = [
+    ["×2: twice as far from the centre", "b", o1, { scale: new THREE.Vector3(2, 2, 2) }, [9, 0, -1], [2, 2, 2]],
+    ["×2 along the handles' x, turned to world z", "c", o1, { scale: new THREE.Vector3(2, 1, 1), axes: R }, [0, 0, 9], [2, 1, 1]],
+    ["×2 of a thing with a pivot at +1 x: the pivot goes from 6 to 9, its origin to 7", "pv3", o3, { scale: new THREE.Vector3(2, 2, 2) }, [7, 0, 0], [2, 2, 2]],
+  ];
+  const wrong = cases.filter(([, id, at, d, p, sc]) => { reset(); pv3.position.set(5, 0, 0); pv3.scale.set(1, 1, 1); pv3.updateMatrixWorld(true);
+    MM.pose(MM.begin(["a", id], at), d); const o = stub.entities.get(id); return !near(o.position.toArray(), p) || !near(o.scale.toArray(), sc); }).map(([n, id]) => [n, stub.entities.get(id).position.toArray()]);
+  check("scale, a shared centre given: the group grows together about it, so it keeps its shape", !wrong.length, JSON.stringify(wrong));
+  stub.bags.delete("pv3"); gone("pv3");
 }
 
 {

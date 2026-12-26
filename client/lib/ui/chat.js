@@ -1,5 +1,6 @@
 import { CONFIG, bus, colorFor, assignColors } from '../base.js';
 import { mentionRx, mentionPattern } from './mention-rx.js';
+import { typeShortcode } from './shortcodes.js';
 import { lastWhy } from '../debug-log.js';
 import { initAttention, mountAttentionControls } from './attention.js';
 import { makeFrame } from './windows.js';
@@ -9,6 +10,7 @@ import { COMMANDS, resolveCommand } from './commands/registry.js';
 import { register as registerAction } from './actions.js';
 import { escapeHtml as esc } from './markup.js';
 import { versionReady } from '../version.js';
+import { inEarshot } from '../earshot.js';
 import { presenceMark, presenceLabel } from '../../../shared/presence-wire.js';
 import { chatLogStore } from './chat-log-store.js';
 import { isHidden, isMuted, idFor, setHidden, hiddenPeople, blockNamed } from '../hidden.js';
@@ -499,15 +501,16 @@ export function logChat(who, text, kind = '', meta = {}) {
   } else logEl.appendChild(line);
   trimLog();
 
-  account(line, { who, text, merged: false,
+  account(line, { who, text, merged: false, tell: meta.tell === true,
     newlyPinged: line.dataset.kind === 'mention', wasAtBottom });
 }
 
-function account(line, { who, text, merged, newlyPinged, wasAtBottom }) {
+/** `tell`: a system line that counts as unread, since nothing else says it. */
+function account(line, { who, text, merged, newlyPinged, wasAtBottom, tell = false }) {
   const seen = frame.visible && wasAtBottom;
   if (seen) scrollToEnd();
   else {
-    if (!merged && line.dataset.kind !== 'system') unread++;
+    if (!merged && (tell || line.dataset.kind !== 'system')) unread++;
     if (newlyPinged) unreadMentions++;
     paintUnread();
   }
@@ -917,6 +920,7 @@ function initSidePane() {
   });
   bus.on('roster', () => { paintSide(); paintWho(); });
   bus.on('presence:me', () => { paintSide(); paintWho(); });
+  bus.on('speech-state', () => paintSide());
   setInterval(() => { if (frame?.visible && sideSt.open) paintSide(); }, 2000);
   applySide();
 }
@@ -962,8 +966,9 @@ function paintSide(force = false) {
   const others = people.filter((p) => !p.me).length;
   sideEl('head').textContent =
     others === 0 ? 'just you' : `${others} other${others === 1 ? '' : 's'} here`;
+  const earshot = (p) => { const near = p.me ? null : inEarshot(p.id); return near == null ? '' : ` title="${near ? 'in earshot' : 'out of earshot'}"`; };
   const html = people.length
-      ? people.map((p) => `<button type="button" class="who-row ${p.me ? 'self' : ''}" data-name="${esc(p.id)}"${p.me || !personUi ? '' : ' aria-haspopup="menu"'}>
+      ? people.map((p) => `<button type="button" class="who-row ${p.me ? 'self' : ''}" data-name="${esc(p.id)}"${earshot(p)}${p.me || !personUi ? '' : ' aria-haspopup="menu"'}>
           <span class="who-mark" data-presence="${esc(presenceMark(p))}" title="${esc(presenceLabel(p))}"></span>
           <span class="n" style="color:${colorFor(p.id)}">${esc(p.id)}${p.me ? ' (you)' : ''}</span>${personUi ? personUi.badgeHtml(p.id, esc) : ''}${personUi?.muted?.(p.id) ? '<span class="who-muted" title="muted by a moderator" aria-label="muted">⊘</span>' : ''}
           <span class="d">${p.dist == null ? '' : p.dist.toFixed(0) + 'm'}</span></button>${isHidden(p.id) ? '<div class="who-mine">blocked by you</div>' : isMuted(p.id) ? '<div class="who-mine">muted for you</div>' : ''}${stripName === p.id && personUi ? '<div class="pm-strip" data-for="' + esc(p.id) + '"></div>' : ''}`).join('')
@@ -1135,7 +1140,8 @@ export function initChat({ send, typing, people, person }) {
     if (logEl.scrollTop < 60) loadOlder();
   });
 
-  inputEl.addEventListener('input', () => {
+  inputEl.addEventListener('input', (e) => {
+    typeShortcode(inputEl, e);
     sizeInput();
     updateAC();
     const now = performance.now();
