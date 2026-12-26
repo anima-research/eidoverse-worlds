@@ -1,5 +1,5 @@
 import { refusalFix, refusalWords } from '../../../shared/protocol/consent.js';
-import { letGoWords } from '../../../shared/holding.js';
+import { letGoWords } from '../../../shared/reach-meet.js';
 /** My reach the relay doesn't show, or no longer (`had`), as one sentence. A consent no is the uniform words, then the rule
  *  with my own lantern key (`chord`), built here, never from the server's text (no raw ids). Any other says the relay's `why`. */
 export function reachRefusedWords(m, nameOf, chord, had = false) {

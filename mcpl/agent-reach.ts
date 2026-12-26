@@ -6,7 +6,7 @@ import { REACH_LIMBS, canonicalLimb, defaultReachLimb, normalizeReachTarget, nor
 import { advertisedReachNames } from "../shared/body-tags.js";
 import { bodyTagsFor } from "./rig-bones.ts";
 import { limbEnd, meetingLimb } from "../shared/reach-order.js";
-import { Holds, apartWords, holdingWords, letGoWords, limbWord } from "../shared/holding.js";
+import { Meetings, apartWords, holdingWords, letGoWords, limbWord } from "../shared/reach-meet.js";
 import type { Meeting } from "./body-state.ts";
 import { shown } from "../shared/shown.js";
 import { DEFAULT_BODY } from "../shared/avatar-defs.js";
@@ -54,16 +54,16 @@ export class AgentReach {
   }
 
   /** Who I'm holding on to, as I was last told. */
-  readonly holds = new Holds();
+  readonly meetings = new Meetings();
   /** `asked`: the limb a reach call is about, whose reply says that it holds. */
   private noteMeetings(reading: any, asked?: string) {
     if (!reading?.reaches) return;
     const mine = (m: Meeting) => this.a.reaches.get(m.limb)?.t.who === m.with;
-    for (const { who, text } of this.holds.note(reading.meetings ?? [], mine, asked)) this.a.ping({ ts: Date.now(), kind: "touch", who, text });
+    for (const { who, text } of this.meetings.note(reading.meetings ?? [], mine, asked)) this.a.ping({ ts: Date.now(), kind: "touch", who, text });
   }
-  /** Forget the holds of the limbs that no longer reach, and say so in the same sentence. */
-  private endHolds(limb?: string, say = (what: string) => ` You're no longer ${what}.`): string {
-    return this.holds.drop(limb).map((m: Meeting) => say(holdingWords(m))).join("");
+  /** Forget the meetings of the limbs that no longer reach, and say so in the same sentence. */
+  private endMeetings(limb?: string, say = (what: string) => ` You're no longer ${what}.`): string {
+    return this.meetings.drop(limb).map((m: Meeting) => say(holdingWords(m))).join("");
   }
   /** My limbs whose reach the relay hasn't said it shows: body_state doesn't call them holding anyone. */
   unanswered(): string[] { return [...this.a.reaches].filter(([, e]) => !this.tryOf(e).shown).map(([l]) => l); }
@@ -90,7 +90,7 @@ export class AgentReach {
     t.owed = false; t.shown = m.type === "reach-shown";
     let over = "";
     if (!t.shown) {
-      t.no = m; t.over = over = this.endHolds(limb);
+      t.no = m; t.over = over = this.endMeetings(limb);
       this.a.reaches.delete(limb);
       this.a.sendPoseNow({ force: true });   // at once: after they let go of a hand, the relay takes a new one only once a packet came without it
     }
@@ -224,7 +224,7 @@ export class AgentReach {
     const before = this.a.reaches.get(limb), had = !!before && sameReach(before, entry) && this.tryOf(before).shown;
     const mine = this.tryOf(entry), answer = new Promise<void>((res) => { mine.asked = res; });
     this.a.reaches.set(limb, entry);
-    const over = before && !sameReach(before, entry) ? this.endHolds(limb) : "";
+    const over = before && !sameReach(before, entry) ? this.endMeetings(limb) : "";
     const limbW = limbWord(limb);
     const what = describeTarget(t, this.a.name);
     let unsure = "";
@@ -274,7 +274,7 @@ export class AgentReach {
   releaseReach(limbRaw?: string | null): ActResult {
     const letGo = (what: string) => `; you're no longer ${what}`;
     if (limbRaw == null) {
-      const n = this.a.reaches.size, ended = this.endHolds(undefined, letGo);
+      const n = this.a.reaches.size, ended = this.endMeetings(undefined, letGo);
       this.a.reaches.clear();
       return done(n ? `let go — all reaches released${ended}` : "you weren't reaching for anything");
     }
@@ -284,7 +284,7 @@ export class AgentReach {
     if (!limb) return refused(unknownLimb(limbRaw, "released", bt?.ok ? advertised : undefined));
     const limbW = limbWord(limb);
     return done(this.a.reaches.delete(limb)
-      ? `${limbW} released${this.endHolds(limb, letGo)}`
+      ? `${limbW} released${this.endMeetings(limb, letGo)}`
       : `your ${limbW} wasn't reaching for anything`);
   }
 

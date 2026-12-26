@@ -560,7 +560,7 @@ try {
     // for mine is no hold, though both hands are aimed
     await invoke(reacher, "reach", { limb: "rightHand", who: target.name, point: "hand_l" });
     await invoke(target, "reach", { limb: "leftHand", who: reacher.name, point: "hand_r" });
-    await tryUntil("they hold hands again", () => heard(reacher).length > 1 && target.reaching.holds.size, { ms: 6000 });
+    await tryUntil("they hold hands again", () => heard(reacher).length > 1 && target.reaching.meetings.size, { ms: 6000 });
     const before = [heard(reacher).length, heard(target).length], actsBefore = acts(reacher).length;
     await invoke(target, "act", { verb: "consent", args: { touch: false } });
     await tryUntil("each hears that it ended", () => acts(reacher).length > actsBefore && acts(target).length, { ms: 6000 });

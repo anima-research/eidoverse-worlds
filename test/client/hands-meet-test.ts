@@ -7,11 +7,11 @@ import { readFileSync } from 'node:fs';
 import { THREE, frameBody, rigNamed } from '../fixtures/reach-frame-fixture.ts';
 import { glbOf, postureFixture } from '../fixtures/body-fixture.ts';
 import { mkCheck } from '../harness/harness.ts';
-const { initReachNet, applyRemoteReach, setMyReach, clearMyReach, myReachBag, reachAnswered, noteHolds } = await import('../../client/lib/player/reach-net.js');
+const { initReachNet, applyRemoteReach, setMyReach, clearMyReach, myReachBag, reachAnswered, noteMeetings } = await import('../../client/lib/player/reach-net.js');
 const { settleMeetings } = await import('../../client/lib/avatar/meeting.js');
 const { Avatar } = await import('../../client/lib/avatar/avatar.js');
 const { bus } = await import('../../client/lib/base.js');
-const { Holds } = await import('../../shared/holding.js');
+const { Meetings } = await import('../../shared/reach-meet.js');
 const { BodyStateReader } = await import('../../mcpl/body-state.ts');
 const { fixtureRig } = await import('../../tools/assets/rig-load.mjs');
 const { check, tally } = mkCheck();
@@ -231,7 +231,7 @@ const turn = (q: number[], deg: number) => new THREE.Quaternion(Math.sin(deg * M
 {
   // what is said, and when: H holding, A apart, U can't be told, ? they're missing from the reading, - my own hand let go
   const line = (seq: string) => {
-    const holds = new Holds(), out: string[] = [];
+    const holds = new Meetings(), out: string[] = [];
     [...seq].forEach((s, i) => {
       const m: any = { with: 'bo', limb: 'leftHand', theirs: 'rightHand', state: { H: 'holding', A: 'apart', U: 'unknown' }[s], short: { sideways: 1, height: 0 }, why: 'x' };
       for (const { text } of holds.note('-?'.includes(s) ? [] : [m], () => s !== '-')) out.push(`${i}${/no longer/.test(text) ? '-' : '+'}${text.split(': ')[1] ?? ''}`);
@@ -264,10 +264,10 @@ function whole(rig: string) {
   const me = whole('suit'), bo = whole('suit'), av: Record<string, any> = { ada: me, bo }, told: string[] = [];
   bo.root.position.set(0.8, 0, 0);
   initReachNet({ me: () => me, myId: () => 'ada', avatarOf: (id: string) => av[id] ?? null });
-  bus.on('holding', ({ who, text }: any) => told.push(`${who} ${text}`));
+  bus.on('reach-meeting', ({ who, text }: any) => told.push(`${who} ${text}`));
   const net = { id: 'bo', avatar: bo }, theirs = (reach: any) => applyRemoteReach(net as any, { reach });
   let t = 0;
-  const frames = (n: number) => { for (let i = 0; i < n; i++, t += 1000 / 60) { me.update(1 / 60, t); bo.update(1 / 60, t); settleMeetings(); noteHolds(t); } };
+  const frames = (n: number) => { for (let i = 0; i < n; i++, t += 1000 / 60) { me.update(1 / 60, t); bo.update(1 / 60, t); settleMeetings(); noteMeetings(t); } };
   const answer = (type: string, more = {}) => reachAnswered({ type, limb: 'leftHand', n: myReachBag()?.leftHand?.n, ...more });
   theirs({ rightHand: at('ada', 'hand_l') });
   setMyReach('leftHand', ['bo', 'hand_r']); frames(60);

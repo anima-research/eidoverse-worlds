@@ -1,7 +1,7 @@
 import { bus } from '../base.js';
 import { CONTACT_POINTS, canonicalPoint } from '../../../shared/contact.js';
 import { limbEnd, meetingLimb } from '../../../shared/reach-order.js';
-import { Holds, apartWords, ended, limbWord } from '../../../shared/holding.js';
+import { Meetings, apartWords, ended, limbWord } from '../../../shared/reach-meet.js';
 import { deriveLandmarks, landmarkWorld } from '../avatar/landmarks.js';
 import { meetTarget } from '../avatar/meeting.js';
 import {
@@ -85,7 +85,7 @@ export function noteReachEvents(r, pose) {
   const myId = hooks.myId();
   if (prev !== undefined && myId) {
     for (const ev of diffReach(prev, bag, myId)) {
-      if (ev.type === 'touch' && meetsFn(r.id, ev.limb, ev.entry.t)?.()) continue;   // noteHolds says it
+      if (ev.type === 'touch' && meetsFn(r.id, ev.limb, ev.entry.t)?.()) continue;   // noteMeetings says it
       bus.emit(ev.type, { who: r.id, limb: ev.limb, point: ev.entry?.t?.point, entry: ev.entry });
     }
   }
@@ -108,16 +108,16 @@ export function reachAnswered(m) {
   if (!mine || !answersTry(m, { n: mine.n, t: myBag?.[m.limb]?.t ?? {} }, hooks.actorOf)) return null;
   if (m.type === 'reach-shown') { const { report } = mine; mine.shown = true; mine.report = null; report?.(); }
   else {
-    for (const h of holds.drop(m.limb)) bus.emit('holding', ended(h, `your ${limbLabel(m.limb)} is no longer shown`));
+    for (const h of meetings.drop(m.limb)) bus.emit('reach-meeting', ended(h, `your ${limbLabel(m.limb)} is no longer shown`));
     clearMyReach(m.limb);
   }
   return { had };
 }
 
-const holds = new Holds();
+const meetings = new Meetings();
 /** Has a limb arrived, by its reachStatus? */
 const arrived = (s) => !!s && s.weight > 0.5 && Number.isFinite(s.gap) && s.gap <= TOUCH_GAP && !(s.bound ?? []).includes('no-target');
-/** My limbs that reach for somebody's who reach back, as this screen draws them (shared/holding.js). */
+/** My limbs that reach for somebody's who reach back, as this screen draws them (shared/reach-meet.js). */
 function myMeetings() {
   const me = hooks.me(), out = [];
   if (!me) return out;
@@ -133,14 +133,14 @@ function myMeetings() {
   }
   return out;
 }
-const HOLDS_EVERY_MS = 500;
-let holdsAt = -Infinity;
+const MEETINGS_EVERY_MS = 500;
+let meetingsAt = -Infinity;
 /** Once per frame: says when I begin to hold somebody's hand and when it ends, as an agent hears it. */
-export function noteHolds(now) {
-  if ((!myBag && !holds.size) || now - holdsAt < HOLDS_EVERY_MS) return;
-  holdsAt = now;
+export function noteMeetings(now) {
+  if ((!myBag && !meetings.size) || now - meetingsAt < MEETINGS_EVERY_MS) return;
+  meetingsAt = now;
   const mine = (m) => { const t = myBag?.[m.limb]?.t; return t?.who === m.with && t.point === m.point; };
-  for (const said of holds.note(myMeetings(), mine)) bus.emit('holding', said);
+  for (const said of meetings.note(myMeetings(), mine)) bus.emit('reach-meeting', said);
 }
 
 /** Active reach chains advertised by my current body (from bodyTags.chains, falling back to REACH_LIMBS on untagged/capsule VRMs). */
@@ -188,7 +188,7 @@ export function reachToward(limb, who, point, logChatFn = null, opts = null) {
   const sched = opts?.schedule ?? setTimeout;
   const report = () => {
     const met = myMeetings().find((m) => m.limb === limb);
-    if (met?.state === 'holding') return;   // noteHolds says it
+    if (met?.state === 'holding') return;   // noteMeetings says it
     if (met?.state === 'apart') { logChatFn?.('*', apartWords(met)); return; }
     const s = hooks.me()?.reachStatus?.()?.[limb];
     if (!s || !Number.isFinite(s.gap)) return;

@@ -596,5 +596,5 @@ export function initCommands() {
   bus.on('reach', (e) => narrate('reach', e));
   bus.on('touch', (e) => narrate('touch', e));
   bus.on('release', (e) => narrate('release', e));
-  bus.on('holding', ({ who, text }) => logChat('*', `${who} ${text}`));
+  bus.on('reach-meeting', ({ who, text }) => logChat('*', `${who} ${text}`));
 }
