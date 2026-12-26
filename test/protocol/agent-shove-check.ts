@@ -24,6 +24,8 @@
 //   AS13 a child thing with no physics shape: its destination is its world position; a label two things share is refused with both (r6 L2; R 10-17)
 //   AS14 a misjudged crate rescaled in place is judged afresh (pure; review r6 L3)
 //   AS15 a rejoin keeps the gates the agent chose with consent: what it closed stays closed
+//   AS17 a heavy loose lamp (a thin post under a wide cap: the feet fit beside the post, the authority's box is solid): the feet never pass what
+//        the authority allowed, and no walk says it arrived where the world doesn't have the body
 //   AS16 a walk asked while the track's speed allowance is spent waits for it to refill and arrives
 // @ts-nocheck
 import fs from "node:fs";
@@ -42,12 +44,13 @@ const S = suite("agentshove-check", { cap: 700 }), { ok } = S;
 const T = (r) => r?.content?.[0]?.text ?? "";
 const { supportShape } = await import("../../mcpl/physics.ts");
 
-async function writeBoxGlb(file, [sx, sy, sz]) {
+async function writeBoxGlb(file, ...sizes) {   // each [x, y, z] standing at the origin, or [x, y, z, up]
   const { Document, NodeIO } = await import("@gltf-transform/core");
   const doc = new Document(); const buf = doc.createBuffer();
-  const x = sx / 2, z = sz / 2;
-  const P = [[-x, 0, -z], [x, 0, -z], [x, sy, -z], [-x, sy, -z], [-x, 0, z], [x, 0, z], [x, sy, z], [-x, sy, z]];
-  const F = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [3, 7, 6], [3, 6, 2], [0, 4, 7], [0, 7, 3], [1, 2, 6], [1, 6, 5]];
+  const P = [], F = [];
+  for (const [sx, sy, sz, up = 0] of sizes) { const x = sx / 2, z = sz / 2, b = P.length;
+    P.push([-x, up, -z], [x, up, -z], [x, up + sy, -z], [-x, up + sy, -z], [-x, up, z], [x, up, z], [x, up + sy, z], [-x, up + sy, z]);
+    F.push(...[[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [3, 7, 6], [3, 6, 2], [0, 4, 7], [0, 7, 3], [1, 2, 6], [1, 6, 5]].map((f) => f.map((k) => k + b))); }
   const pos = doc.createAccessor().setType("VEC3").setArray(new Float32Array(P.flat())).setBuffer(buf);
   const idx = doc.createAccessor().setType("SCALAR").setArray(new Uint16Array(F.flat())).setBuffer(buf);
   doc.createScene().addChild(doc.createNode("box").setMesh(doc.createMesh().addPrimitive(doc.createPrimitive().setAttribute("POSITION", pos).setIndices(idx))));
@@ -63,6 +66,7 @@ await Promise.all([
   writeBoxGlb(path.join(OPT, "test/post.glb"), [0.3, 1.2, 0.3]),
   writeBoxGlb(path.join(OPT, "test/table.glb"), [2, 0.8, 2]),
   writeBoxGlb(path.join(OPT, "test/cup.glb"), [0.1, 0.12, 0.1]),
+  writeBoxGlb(path.join(OPT, "test/lamp.glb"), [0.12, 2.8, 0.12], [1.4, 0.4, 1.4, 2.6]),
 ]);
 const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, OPT_DIR: OPT, SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
   BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", TRUST_NAMES: "1", EIDO_FLIGHT_REHEARSAL: "", SESSIONS_PATH: path.join(root, "sessions.json"), ...extra });
@@ -151,7 +155,7 @@ try {
   );
 
   // Per-scenario buffers so parallel worlds replay in exact AS1..AS16 order
-  const R = Object.fromEntries(["AS1", "AS2", "AS3", "AS4", "AS5", "AS6", "AS7", "AS8", "AS9", "AS10", "AS16", "AS15", "AS12", "AS13"].map((k) => [k, mkRec()]));
+  const R = Object.fromEntries(["AS1", "AS2", "AS3", "AS4", "AS5", "AS6", "AS7", "AS8", "AS9", "AS10", "AS16", "AS15", "AS12", "AS13", "AS17"].map((k) => [k, mkRec()]));
 
   const outcomes = await Promise.allSettled([
     // ---- yard-1: AS1, AS4, AS16, AS15 ----
@@ -302,6 +306,16 @@ try {
         rec.ok(/^arrived/.test(t), "AS6 a 2000 kg dynamic crate in the path: the walk arrives", t);
         rec.ok(shoves("heavy").length === 0, "AS6 …with no shove", shoves("heavy").map((e) => e.body));
         rec.ok(off > 0.3, "AS6 …routed round it: the body left the straight line", { off }); }
+      // AS17
+      { const rec = R.AS17;
+        const r = await crate("lamp", "test/lamp.glb", [8.5, 0, 3], {}, 2000); rec.ok(r.ok, "(AS17 setup) a 2000 kg loose lamp", r);
+        await shaped(["lamp"]); await fitted(["lamp"]);
+        const m0 = await call("move", { to: [8, 0] }); rec.ok(!m0.isError, "(AS17 setup) the agent stands south of the lamp", T(m0));
+        let past = 0, walking = true;
+        const w = call("move", { to: [8, 3] }).finally(() => { walking = false; });
+        await whileWalking(() => walking, () => { if (ag.trackAt) past = Math.max(past, ag.pos.z - Math.max(ag.trackAt[2], ag.walkGate?.permit?.[2] ?? -Infinity)); });
+        const t = T(await w), apart = Math.hypot(ag.pos.x - ag.trackAt[0], ag.pos.z - ag.trackAt[2]);
+        rec.ok(past < 0.05 && apart < 0.05 && !/^arrived/.test(t), "AS17 walking in beside the post: the feet stay where the world has the body, and the walk doesn't say it arrived", { past, apart, t }); }
       // AS8
       { const rec = R.AS8;
         const r = await crate("late2", "test/tallcrate.glb", [8, 0, 2], {}, 30); rec.ok(r.ok, "(AS8 setup) a light tall crate", r);
@@ -377,7 +391,7 @@ try {
   ]);
 
   // Replay all parallel results in exact original AS1..AS16 order, interleaved with pure AS11 and AS14
-  for (const k of ["AS1", "AS2", "AS3", "AS4", "AS5", "AS6", "AS7", "AS8", "AS9", "AS10", "AS16", "AS15"]) R[k].replay();
+  for (const k of ["AS1", "AS2", "AS3", "AS4", "AS5", "AS6", "AS7", "AS8", "AS9", "AS10", "AS16", "AS15", "AS17"]) R[k].replay();
 
   // AS11 (pure: a body that never joins) — a stall blames only a thing the stride presses INTO
   { const stallAgainst = (at) => {
