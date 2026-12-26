@@ -5,7 +5,7 @@ import { onceAnimOf } from '../../../shared/once-anim.js';
 import { avatarMounts, setBodySeat } from '../world.js';
 import { driveOccupied, releaseOccupied } from '../avatar/occupy-body.js';
 import { declareOccupyState, clearOccupyState } from './occupants.js';
-import { applyRemoteReach, noteLeft, noteReachEvents } from './reach-net.js';
+import { applyRemoteReach, noteReachEvents } from './reach-net.js';
 import { syncClipPhase } from '../avatar/pose-clips.js';
 import { applyWingFoldPresence } from '../../../shared/wing-presence.js';
 import { poseChannels, setOwn } from '../../../shared/humanoid.js';
@@ -137,7 +137,6 @@ export function dropRemote(id, expected) {
   if (!r) return null;
   if (expected && r !== expected) return null;
   remotes.delete(id);
-  noteLeft(id);
   r.avatar?.dispose();
   setBodySeat(id, null);
   return r;

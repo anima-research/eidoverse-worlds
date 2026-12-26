@@ -134,16 +134,16 @@ await scene(async ({ ann, reach, ag }) => {
   consent(ann, { touch: true }); const said: string[] = []; ag.ping = (e: any) => said.push(e.text);
   ag.people.get("Ann").observedAt = Date.now(); ag.people.get("Ann").pose.reach = { leftHand: { t: { who: "me", point: "hand_r" }, reached: true } };
   let sees: any = { state: "ok", reached: true, gap: 0, bound: [] }; ag.reaching.solveReachEntry = () => sees;
-  const r = await reach({ who: "Ann", point: "hand_l" });
-  sees = { state: "err", err: "a clip that can't be read" }; ag.reaching.reachTick(); await tryUntil("the reading is over", () => !ag.reaching.reachReadingBusy, { ms: 3000, step: 5 });
-  const kept = ag.reaches.get("rightHand")?.reached === true && !said.length;
-  ag.reaching.tryOf(ag.reaches.get("rightHand")).readAt -= 6000; ag.reaching.reachTick(); await tryUntil("the next is over", () => !ag.reaching.reachReadingBusy, { ms: 3000, step: 5 });
-  check("the reply says we hold hands, once; a reading that can't tell ends nothing, until the last that could is old", /^you're holding hands with Ann\./.test(r.text) && kept && String(said) === "you and Ann aren't holding hands any more", JSON.stringify([r.text, kept, said]));
-  const read = async () => { ag.reaching.reachTick(); await tryUntil("the reading is over", () => !ag.reaching.reachReadingBusy, { ms: 3000, step: 5 }); return !!ag.reaches.get("rightHand")?.reached; };
-  sees = { state: "ok", reached: true, gap: 0, bound: [] }; const again = await read();
-  ag.reaching.linkLost(); ag.reaching.tryOf(ag.reaches.get("rightHand")).shown = true; const stale = await read();
-  delete ag.people.get("Ann").pose.reach.leftHand.reached; ag.reaching.hands.look(); const fresh = await read();
-  check("come in anew, I hold a hand that was there before only once it's given anew", again && !stale && fresh, JSON.stringify([again, stale, fresh]));
+  const HELD = "and you are holding hands (your right, their left)", read = async () => { ag.reaching.reachTick(); await tryUntil("the reading is over", () => !ag.reaching.reachReadingBusy, { ms: 3000, step: 5 }); return !!ag.reaches.get("rightHand")?.reached; };
+  const r = await reach({ who: "Ann", point: "hand_l" }), first = said.splice(0).join();
+  sees = { state: "err", err: "a clip that can't be read" }; const lost = await read(); sees = { state: "ok", reached: true, gap: 0, bound: [] }; const back = await read();
+  check("the reply says we hold hands, and no event does, nor when a reading can't tell and the next can", r.text === `Ann ${HELD}. reach {release: true} lets go.` && !first && !lost && back && !said.length, JSON.stringify([r.text, first, lost, back, said]));
+  ag.reaching.linkLost();
+  check("a lost connection ends it: my hand is down", !ag.reaches.size && ag.inbox.at(-1)?.text === "and you no longer reach for each other (your right, their left)", JSON.stringify(ag.inbox.at(-1)));
+  sees.reached = false; const apart = await reach({ who: "Ann", point: "hand_l" }); sees.reached = true; await read(); await read();
+  check("...and when my hand is the last to arrive, after the reply, I hear it as an event, once", /reach for each other/.test(apart.text) && String(said) === HELD, JSON.stringify([apart.text, said]));
+  const { n } = ag.reaches.get("rightHand"), limbless = ag.reaching.answered({ type: "reach-refused", code: "shape", why: "your body has no limb called rightHand", limb: "rightHand", n });
+  check("a body I changed into without that limb drops the reach, and I'm not told that I tried", limbless === null && !ag.reaches.size, limbless);
 });
 await scene(async ({ ann, reach, ag }) => {
   consent(ann, { touch: true }); ag.people.get("Ann").observedAt = Date.now(); ag.people.get("Ann").pose.reach = { leftHand: { t: { who: "me", point: "hand_r" }, reached: true } };

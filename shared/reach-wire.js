@@ -155,6 +155,8 @@ export function answersTry(m, { n, t }, actorOf) {
   const to = m.to ?? m.by, mine = t.who && actorOf(t.who);
   return !to || !mine || to === mine || to === t.who;
 }
+/** Does it aim at the same point of the same person, whatever its palm or standoff? */
+export const sameAim = (a, b) => sameReach(a, b) || (a?.t.who !== undefined && a.t.who === b?.t.who && a.t.point === b.t.point);
 /** Same reach, ignoring the `reached` flag (the identity edge detection cares about). Both sides normalized. */
 export function sameReach(a, b) {
   if (!a || !b) return false;

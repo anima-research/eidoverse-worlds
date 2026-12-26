@@ -213,8 +213,8 @@ export class AgentSenses {
   }
 
   noteLeave(id: string, reason?: string) {
+    this.a.reaching.theirHands(id, this.a.people.get(id)?.pose, null);
     this.a.people.delete(id);
-    this.a.reaching.hands.left(id);
     if (this.a.bodySeats.delete(id)) this.a.mounts.delete(id);
     this.a.bodyReader?.forget(id);
     this.lastNear.delete(id);
@@ -450,7 +450,7 @@ export class AgentSenses {
 
   private static readonly PING_RING = 64;
 
-  ping(p: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch" | "hands"; who: string; text?: string }) {
+  ping(p: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }) {
     this.a.pings.push(p);
     if (this.a.pings.length > AgentSenses.PING_RING) this.a.pings.splice(0, this.a.pings.length - AgentSenses.PING_RING);
     this.a.onPing?.(p);

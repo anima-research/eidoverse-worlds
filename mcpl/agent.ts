@@ -56,6 +56,7 @@ import { diffView } from "../shared/view-diff.js";
 import { emptyView, idOut } from "../shared/protocol/view.js";
 import { hear } from "../shared/chat-window.js";
 import { makeHidden, plainPose } from "../shared/hidden.js";
+import { reachTargetsWho } from "../shared/reach-wire.js";
 import * as OP from "../shared/requests.js";
 import { localizePoint, prepareRouteLocal, ROUTE_STEP_METRES } from "../shared/structure.js";
 import { effectiveWorldTransform, type Effective } from "./effective.ts";
@@ -896,6 +897,7 @@ export class WorldAgent {
             break;
           }
           case "arrive":
+            this.reaching.theirHands(msg.id, this.people.get(msg.id)?.pose, null);
             this.rememberBody(msg.id, msg.avatar, null, msg.declares);
             if (this.met(msg)) this.sendUnheard();
             if (!this.hidden.isHidden(msg.id)) this.gate.presence(msg.id, "arrive");
@@ -1498,7 +1500,7 @@ export class WorldAgent {
     if (this.landWaits.length && (!this.aloft() || this.held())) { if (this.held()) this.abandonWalk(FALL_TAKEN); else this.landed(); }
     if (this.flight && !this.simTicker) this.flying.flightTick(dt);
     if (!this.myOccupancy && !this.draggedBy && !this.respawning && belowWorld(this.replica?.st, [this.pos.x, this.killzY(), this.pos.z])) void this.respawnFell();
-    if (this.reaches.size && ++this.reaching.reachTicks % 5 === 0) this.reaching.reachTick();
+    if (this.reaches.size && (this.clip === "ragdoll" || ++this.reaching.reachTicks % 5 === 0)) this.reaching.reachTick();
     this.selfObservedAt = Date.now();
     this.noteClipClock();
     this.sendPoseNow();
@@ -1527,7 +1529,7 @@ export class WorldAgent {
     this.pendingAnim = null;
   }
 
-  private bodyNotice(who: string, text: string) {
+  bodyNotice(who: string, text: string) {
     const ts = Date.now(); this.inbox.push({ ts, kind: "act", who, text }); this.onEvent?.({ ts, kind: "act", who, text });
   }
   knockDown(by: string, lean: number[] | null, notice: string) {
@@ -1541,8 +1543,8 @@ export class WorldAgent {
     this.clip = "ragdoll";
     this.slumpDrop = null;
     this.heldPose ??= DOWNED_POSE;
-    const over = this.reaching.letGo();
-    this.bodyNotice(by, `${notice}${over && `.${over}`}`);
+    this.reaches.clear();
+    this.bodyNotice(by, notice);
     void this.tumble(lean, held);
   }
 
@@ -2500,7 +2502,7 @@ export class WorldAgent {
     if (what === "hide" && on) {
       this.pings = this.pings.filter((p) => p.who !== name);
       const p = this.people.get(name); if (p?.pose) p.pose = plainPose(p.pose);
-      this.reaching.hands.look();   // a hidden body reaches for nobody, so my hand lets go of theirs
+      for (const [limb, e] of this.reaches) if (reachTargetsWho(e, name)) this.reaches.delete(limb);
       if (this.draggedBy === name) { this.ws?.send(JSON.stringify({ type: "bodydrag", target: name, end: true })); this.dragAt = 0; }   // the next tick settles me where I am
       this.letGoOfPoses(this.hidden.isHidden, "you blocked them");
     }

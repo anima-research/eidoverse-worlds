@@ -40,6 +40,7 @@ import { send, clientLevelFor } from '../../edit/writes.js';
 import * as OP from '../../../../shared/requests.js';
 import { canonicalPoint, CONTACT_POINTS } from '../../../../shared/contact.js';
 import { canonicalLimb } from '../../../../shared/reach-wire.js';
+import { endedWords, heldWords } from '../../../../shared/reach-meet.js';
 import { panelAlpha, setPanelAlpha } from '../style-panel.js';
 
 register('help', () => toggleHelp());
@@ -372,14 +373,16 @@ register('touch', (arg) => {
 register('letgo', (arg) => {
   const v = (arg || '').trim();
   if (!v) {
-    return clearMyReach(null) || logChat('*', 'you let go');
+    clearMyReach(null);
+    return logChat('*', 'you let go');
   }
   if (!getMe()) return logChat('*', 'no body yet');
   const advertised = myReachLimbs();
   if (!advertised.length) return logChat('*', 'this body has nothing to reach with');
   const limb = canonicalLimb(v, advertised);
   if (!limb) return logChat('*', `no reach chain called "${v}" — available: ${advertised.join(', ')}`);
-  if (!clearMyReach(limb)) logChat('*', `you lower your ${limbLabel(limb)}`);
+  clearMyReach(limb);
+  logChat('*', `you lower your ${limbLabel(limb)}`);
 });
 register('pushable', (arg) => {
   const v = (arg || '').trim().toLowerCase();
@@ -579,7 +582,8 @@ export function initCommands() {
   bus.on('command', ({ cmd, arg }) => dispatch(cmd, arg));
 
   const recentReach = new Map();
-  const narrate = (type, { who, limb, point }) => {
+  const narrate = (type, { who, limb, point, pair }) => {
+    if (pair) return logChat('*', `${who} ${type === 'touch' ? heldWords(pair) : endedWords(pair)}`);
     const lw = limbLabel(limb);
     if (type !== 'release') {
       const key = `${type}:${who}:${limb}`;
@@ -594,5 +598,4 @@ export function initCommands() {
   bus.on('reach', (e) => narrate('reach', e));
   bus.on('touch', (e) => narrate('touch', e));
   bus.on('release', (e) => narrate('release', e));
-  bus.on('reach-meeting', ({ text }) => logChat('*', text));
 }

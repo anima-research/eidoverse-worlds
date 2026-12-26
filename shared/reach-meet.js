@@ -1,7 +1,7 @@
 import { qRotate } from './rot.js';
 import { qFromUnitVectors } from './reach.js';
 import { meetingLimb } from './reach-order.js';
-import { TOUCH_GAP } from './reach-wire.js';
+import { TOUCH_GAP, diffReach } from './reach-wire.js';
 
 const add = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
 const sub = (a, b) => add(a, b, -1);
@@ -68,12 +68,14 @@ export function meetAt(a, b) {
 const LIMB_WORD = { leftHand: 'left hand', rightHand: 'right hand', leftFoot: 'left foot', rightFoot: 'right foot' };
 export const limbWord = (limb) => (Object.hasOwn(LIMB_WORD, limb) ? LIMB_WORD[limb] : String(limb));
 const bothHands = (p) => /Hand$/.test(p.limb) && /Hand$/.test(p.theirs);
-/** "holding hands with X", or for other limbs what is joined. */
-export const holdingWords = (p) => (bothHands(p) ? `holding hands with ${p.with}` : `joined with ${p.with}, ${limbWord(p.limb)} to ${limbWord(p.theirs)}`);
-/** What the two are told: that they hold, and that they don't any more. Never why: a pose doesn't say. */
-const toldWords = (p, on) => `you and ${p.with} ${on ? 'are' : "aren't"} ${bothHands(p) ? 'holding hands' : 'joined'}${on ? '' : ' any more'}${bothHands(p) ? '' : `, your ${limbWord(p.limb)} and their ${limbWord(p.theirs)}`}`;
-/** The same after another sentence: " You and X aren't holding hands any more." */
-export const asSentences = (said) => said.map((s) => ` Y${s.slice(1)}.`).join('');
+const sides = (p, whose = '') => [`${whose}${limbWord(p.limb)}`, `their ${limbWord(p.theirs)}`].map((w) => (bothHands(p) ? w.replace(' hand', '') : w)).join(', ');
+/** "holding hands with X (left, their right)", or for other limbs what is joined. */
+export const holdingWords = (p) => `${bothHands(p) ? 'holding hands' : 'joined'} with ${p.with} (${sides(p)})`;
+/** What I'm told of a pair, after the other's name: that it holds, and that it ended, which takes my limb down too. `anew`: it ended
+ *  as I came in anew. Never why. */
+export const heldWords = (p) => `and you are ${bothHands(p) ? 'holding hands' : 'joined'} (${sides(p, 'your ')})`;
+export const endedWords = (p) => (p.anew ? `and you no longer reach for each other (${sides(p, 'your ')})`
+  : p.holding ? `lets go of your ${limbWord(p.limb)}, which goes down too` : `withdraws their ${limbWord(p.theirs)}, and your ${limbWord(p.limb)} goes down too`);
 export const gapWords = (s) => (Math.hypot(s.sideways, s.height) > TOUCH_GAP ? `${s.sideways.toFixed(2)}m apart sideways and ${s.height.toFixed(2)}m in height` : `less than ${TOUCH_GAP}m apart`);
 /** A pair that doesn't hold: how far apart, or `why` that can't be told. */
 export const apartWords = (p, { short = null, why = '' }) => `your ${limbWord(p.limb)} and ${p.with}'s ${limbWord(p.theirs)} reach for each other, ${short ? gapWords(short) : `but how far apart they are can't be told: ${why}`}`;
@@ -90,71 +92,11 @@ export const heldLimbs = (id, bagOf, limbAt) => Object.entries(bagOf(id) ?? {}).
   return theirs ? [{ with: e.t.who, limb, theirs, holding: !!e.reached && !!bagOf(e.t.who)[theirs].reached }] : [];
 });
 
-/** For this long after they left, a hand that reached for theirs is given again by itself: a new avatar is a leave and a join.
- *  And for this long after I did, a hand still held out to who I was isn't taken for an answer to mine. */
-const BACK_MS = 5000;
-
-/**
- * What follows from heldLimbs, for me: my hand goes down when theirs does, and I'm told when a hold begins and ends. One for
- * the browser (client/lib/player/reach-net.js) and one for an agent (mcpl/agent-reach.ts), so a person and an AI hear the same.
- *
- * `host`: me() → my name; bagOf(who) and limbAt(who, point) as heldLimbs has them; say(text, pair); letGo(limb): lower it;
- * again(limb, reach): reach as before; now().
- */
-export class HeldHands {
-  /** By my limb, the last of theirs that reached back: { with, theirs, held (as told), until?, reach? (mine, while they're away) }. */
-  #last = new Map();
-  #told = new Map();
-  constructor(host) { this.host = { now: Date.now, ...host }; }
-  #pairs() { return heldLimbs(this.host.me(), this.host.bagOf, this.host.limbAt); }
-
-  /** Call when a pose of theirs came or a reach of mine changed. Returns heldLimbs. */
-  look(say = this.host.say) {
-    const { me, bagOf, limbAt, letGo, again, now } = this.host, id = me(), mine = bagOf(id) ?? {};
-    const aims = (e, who, limb) => e?.t.who === who && limbAt(who, e.t.point) === limb;
-    for (const [limb, m] of this.#last) {
-      const other = bagOf(m.with)?.[m.theirs], back = aims(other, id, limb), early = now() < m.until;
-      if (m.reach) {
-        if (mine[limb] || !early || back) this.#last.delete(limb);
-        if (!mine[limb] && early && back) again(limb, m.reach);
-      } else if (!aims(mine[limb], m.with, m.theirs)) { if (!back || !m.held) this.#last.delete(limb); }   // kept until theirs is down too: covers()
-      else if (!early || (back && !other.reached)) {
-        m.until = 0;
-        if (!back) { this.#last.delete(limb); letGo(limb); }
-      }
-    }
-    const pairs = this.#pairs(), was = this.#told;
-    for (const p of pairs) if (!this.waits(p.limb)) this.#last.set(p.limb, { with: p.with, theirs: p.theirs, held: p.holding });
-    this.#told = new Map(pairs.filter((p) => p.holding).map((p) => [toldWords(p, true), p]));
-    for (const [words, p] of was) if (!this.#told.has(words)) say(toldWords(p, false), p);
-    for (const [words, p] of this.#told) if (!was.has(words)) say(words, p);
-    return pairs;
-  }
-  /** Is this event about a hand of theirs (diffReach) told by the hold it is or was in? Ask before `look`. */
-  covers(who, { type, limb }) {
-    return (type === 'touch' ? this.#pairs() : type === 'release' ? [...this.#last.values()].filter((m) => m.held) : []).some((p) => p.with === who && p.theirs === limb);
-  }
-  /** I came in anew: does this limb still wait for theirs to be given afresh? Then it hasn't `reached`. */
-  waits(limb) { return this.host.now() < this.#last.get(limb)?.until; }
-
-  /** They left: what reached for a limb of theirs that reached back goes down, and up again if they're soon back. */
-  left(who) {
-    for (const [limb, m] of this.#last) {
-      const reach = this.host.bagOf(this.host.me())?.[limb];
-      if (m.with !== who || reach?.t.who !== who) continue;
-      Object.assign(m, { reach, until: this.host.now() + BACK_MS }); this.host.letGo(limb);
-    }
-    this.look();
-  }
-  /** I came in anew, or lost the world: for the others I left. My hands still reach, and the relay answers each again. */
-  anew() {
-    for (const m of this.#last.values()) if (!m.reach) m.until = this.host.now() + BACK_MS;
-    this.look();
-  }
-  /** I let go with one limb, or all, and it's down. Returns what that ended, for my caller to say. */
-  end(limb = null) {
-    for (const [l, m] of this.#last) if (m.reach && (limb === null || l === limb)) this.#last.delete(l);
-    const said = []; this.look((words) => said.push(words));
-    return said;
-  }
+/** What a new pose of `who`'s tells me (diffReach), when a limb of theirs may meet one of mine. `ended`: the pairs it ends, whose
+ *  limb of mine goes down too, each told once. A touch by a limb that meets mine isn't an event yet: they hold once both arrived. */
+export function meetingEvents(id, mine, who, before, after, limbAt) {
+  const pairs = (theirs) => heldLimbs(id, (x) => (x === id ? mine : x === who ? theirs : null), limbAt), was = pairs(before), now = pairs(after);
+  const met = (ps, limb) => ps.some((p) => p.theirs === limb);
+  return { ended: was.filter((p) => !now.some((q) => q.limb === p.limb)),
+    events: diffReach(before, after, id).filter((e) => (e.type === 'release' ? !met(was, e.limb) : !met(now, e.limb) || (e.type === 'reach' && !met(was, e.limb)))) };
 }
