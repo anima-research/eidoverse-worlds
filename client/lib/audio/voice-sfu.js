@@ -60,7 +60,11 @@ export function sfuSilence(id, s, on) {
 
 function attach(id, track) {
   let s = speakers.get(id);
-  if (!s) { s = { audio: new Audio(), wantVolume: null, silent: false }; speakers.set(id, s); }   // null: the bridge hasn't said how loud yet
+  if (!s) {   // silent until the bridge says how loud: that takes a body to measure from, and I may be hushed
+    s = { audio: new Audio(), wantVolume: 0, silent: true };
+    s.audio.volume = 0;
+    speakers.set(id, s);
+  }
   setMuted(id, s);
   s.audio.autoplay = true;
   s.audio.playsInline = true;

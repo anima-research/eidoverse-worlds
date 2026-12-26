@@ -4,7 +4,7 @@
 //   EE2 motion that explains itself is followed exactly: no lag on a slope, in a jump, a fall and its landing, on a cart
 // Red when: the spring starts with the pop's speed (overshoots), SLACK 0.02 → 1 (the bonk back), the `raw` line gone (the lift leaves the eye behind).
 import { suite } from '../gate/suite.ts';
-import { easeEye, makeEyeEase } from '../../client/lib/player/eye-ease.js';
+import { easeEye, makeEyeEase, restEye, makeEyeRest } from '../../client/lib/player/eye-ease.js';
 const S = suite('eyeease');
 type P = [number, number, number]; type Body = (t: number) => { p: P; speed?: number; vy?: number; carried?: boolean };
 function run(body: Body, secs: number, fps: number) {
@@ -46,4 +46,12 @@ for (const [name, body] of [
 { const s = makeEyeEase(), dt = 1 / 60; easeEye(s, [0, 1, 0], dt); easeEye(s, [0, 1.5, 0], dt); const held = easeEye(s, [0, 1.5, 0], 0)[1]; easeEye(s, [0, NaN, 0], dt); const after = easeEye(s, [0, 1.5, 0], dt)[1];
   S.check('EE3 a frame of no time keeps the glide, and a bad number lasts its own frame only', held < 1.1 && after > 1 && after < 1.2, { held, after }); }
 { const s = makeEyeEase(); easeEye(s, [0, 1.5, 0], 1 / 60); S.check('EE2 a teleport takes the view along', easeEye(s, [30, 1.5, 0], 1 / 60)[0] === 30, null); }
+// ---- EE4: the resting eye (sitting, lying, a held pose) ----
+{ const s = makeEyeRest(), dt = 1 / 60, sit = ['sit'], head = (y: number) => () => [0, y, 0]; let at: number[] | null = null;
+  for (let i = 0; i < 90; i++) at = restEye(s, sit, head(1 + 0.05 * Math.sin(i)), dt);
+  const still = restEye(s, sit, head(1.4), dt)![1], along = restEye(s, sit, head(1.4), dt, true)![1];
+  for (let i = 0; i < 90; i++) at = restEye(s, ['lie'], head(0.3), dt);
+  const lying = at![1], bad = restEye(s, ['lie', 2], () => [NaN, 0, 0], dt)?.[1], none = restEye(s, ['headless'], () => null, dt);
+  S.check('EE4 at rest the eye holds still while the head sways, and goes with it while it is really moving', still < 1.06 && along === 1.4, { still, along });
+  S.check('EE4 another pose takes the eye to its head; a bad number keeps the last one; a body without a head has none', Math.abs(lying - 0.3) < 0.01 && bad === lying && none === null, { lying, bad, none }); }
 S.done();

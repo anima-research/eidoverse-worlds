@@ -45,7 +45,8 @@ export function restEye(s, key, live, dt, moving = false) {
   if (moving) s.left = REST_S;
   if (s.left <= 0) return s.at;
   const p = live();
-  if (!p?.every(Number.isFinite)) return s.at;   // no head to look from, or a frame's bad number
+  if (!p) return (s.at = null);   // no head to look from: the caller's standing eye, never the last body's
+  if (!p.every(Number.isFinite)) return s.at;   // a frame's bad number
   const k = moving || !s.at ? 1 : 1 - Math.exp(-REST_RATE * dt);
   s.at = p.map((x, i) => (s.at ? s.at[i] + (x - s.at[i]) * k : x));
   s.left -= dt;

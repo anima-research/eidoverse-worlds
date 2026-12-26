@@ -32,6 +32,7 @@ plugin({
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { suite } from "../gate/suite.ts";
+import { tryUntil } from "../gate/wait.ts";
 GlobalRegistrator.register();
 
 // seeded BEFORE the import: chat.js reads ew-chat-fs at module load, so the boot-moment row below can see it
@@ -583,13 +584,16 @@ console.log('MODERATOR NOTICE — a warning says where it came from, and its tex
   check('…and an ordinary system line still links (the flag, not the kind, decides)', sysRows().at(-1)!.querySelector('a.lnk') !== null); }
 }
 
-{ // who can hear me, by the chat box: said only when it isn't everyone, and the words follow the server's list
+{ // who is near enough to read me, by the chat box: said only when it isn't everyone, and only where the world limits it
   const { bus } = await import("../stubs/chat-core-stub.mjs");
   roster = [{ id: "me", me: true }, { id: "keir" }, { id: "mica" }, { id: "wren" }, { id: "moss" }];
   const el = document.querySelector<HTMLElement>(".chat-earshot"), shown = () => (el && el.style.display !== "none" ? el.textContent : "");
-  const seen = [["keir", "mica", "wren", "moss"], ["keir"], ["mica", "wren"], ["keir", "mica", "wren"], [], null].map((inRange) => { bus.emit("speech-state", inRange && { inRange }); return shown(); });
-  bus.emit("speech-state", { inRange: ["keir"] }); roster = [{ id: "me", me: true }, { id: "keir" }]; bus.emit("roster"); seen.push(shown());
-  check("the chat box says who can hear you when that isn't everyone here, and nothing when it is",
-    seen.join("|") === "|Only keir can hear you from here|Only mica and wren can hear you from here|3 of 4 people can hear you from here|Nobody can hear you from here||", JSON.stringify(seen)); }
+  const say = (inRange: string[] | null, world: object = { proximity: true }) => { bus.emit("speech-state", inRange && { inRange, ...world }); return shown(); };
+  const seen = [["keir", "mica", "wren", "moss"], ["keir"], ["mica", "wren"], ["keir", "mica", "wren"], [], null].map((x) => say(x));
+  say(["keir"]); roster = [{ id: "me", me: true }, { id: "keir" }]; bus.emit("roster");
+  await tryUntil("the line goes with the people who left", () => shown() === "", { ms: 2000, step: 20 }); seen.push(shown());
+  check("the chat box says who is close enough when that isn't everyone here, and nothing when it is",
+    seen.join("|") === "|Only keir is close enough to read this|Only mica and wren are close enough to read this|3 of 4 people are close enough to read this|Nobody else is close enough to read this||", JSON.stringify(seen));
+  check("...in a room that keeps sound in as well, and never because one person narrowed their own hearing", say([], { proximity: false, zone: { id: "booth" } }) !== "" && say([], { proximity: false, zone: null }) === "", shown()); }
 
 S.done();

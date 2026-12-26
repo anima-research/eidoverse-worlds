@@ -19,7 +19,8 @@ const DEAF_AFTER_MS = 5000;   // a reconnect (an avatar change makes one) mends 
 let deafSince = null;
 /** While you want your mic on and voice has no connection, a chip says so: the mic icon alone looks fine, or just off. */
 function paintUnconnected() {
-  const cut = net.joined && sfuMicWanted() && !sfuActive();   // out of the world altogether, the offline chip says it
+  // out of the world altogether, the offline chip says it; where voice is off, the mic's own words do
+  const cut = net.joined && !window.__voiceRelayAbsent && sfuMicWanted() && !sfuActive();
   if (!cut) { if (deafSince != null) clearStatusChip('voice'); deafSince = null; return; }
   const now = performance.now();
   if (deafSince === null) deafSince = now;
@@ -54,6 +55,7 @@ export function initVoiceSfu(name) {
     clearRecovery();
     sfuClose();
     if (!window.__voiceRelayAbsent) sendRelayCredRequest();   // the join says when voice is off here
+    else if (sfuMicWanted()) void sfuMic(false);   // or the mic would go live by itself the day voice is on again
     sendVoiceConsent(receivingVoice());
     const r = maxHearingRadius();
     if (r != null) sendMaxHearingRadius(r);
@@ -142,7 +144,7 @@ export function initVoiceSfu(name) {
   const STEP = 60 / 700;
   setInterval(() => {
     for (const [id, s] of sfuSpeakers()) {
-      if (!s.audio?.srcObject || s.wantVolume == null) continue;
+      if (!s.audio?.srcObject) continue;
       const d = s.wantVolume - s.audio.volume;
       const next = Math.abs(d) <= STEP ? s.wantVolume : s.audio.volume + Math.sign(d) * STEP;
       s.audio.volume = next;

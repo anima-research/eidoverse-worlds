@@ -72,7 +72,7 @@ for (const level of ['warn', 'error']) {
 
 const { bus } = await import('../../client/lib/base.js');
 const { initVoiceSfu } = await import('../../client/lib/audio/voice-sfu-bridge.js');
-const { sfuMic, sfuDiagClient, sfuSpeakerEntries } = await import('../../client/lib/audio/voice-sfu.js');
+const { sfuMic, sfuMicWanted, sfuDiagClient, sfuSpeakerEntries } = await import('../../client/lib/audio/voice-sfu.js');
 const { receivingVoice, setReceiveVoice } = await import('../../client/lib/audio/voice-consent.js');
 
 let ok = 0, bad = 0;
@@ -260,19 +260,23 @@ t('After live-socket rejoin, the bridge builds a fresh connection, keeps the old
   // Replacing pc (sfuConnect / sfuClose) clears old speakerTracks so a stale track from a closed pc is never re-attached.
   // muted for me: playing now, and again when they come back
   const { setHidden, useIdentities } = await import('../../client/lib/hidden.js');
-  const silent = () => sfuSpeakerEntries().find(([id]) => id === 'hesperus')?.[1].audio.muted;
+  const voiceOf = () => sfuSpeakerEntries().find(([id]) => id === 'hesperus')?.[1].audio, silent = () => voiceOf()?.muted;
+  const becomes = async (on) => !!(await tryUntil(`the voice is ${on ? 'silent' : 'heard'}`, () => silent() === on, { ms: 2000, step: 20 }));
+  // I may be hushed, or 60 m away: nothing plays before their body is here to measure from
+  await pause('the volume loops have had several looks at somebody without a body', 700);
+  const early = [silent(), voiceOf().volume];
+  remotes.set('hesperus', { avatar: { root: { position: { x: 0, y: 0, z: 0 } } } });
+  t('Somebody whose body is still loading is silent, and heard once it is here.', early[0] === true && early[1] === 0 && await becomes(false), JSON.stringify(early));
   useIdentities((n) => (n === 'hesperus' ? 'u-hesperus' : null));
   const heard = silent() === false; setHidden('u-hesperus', 'mute', true, 'hesperus'); const nowSilent = silent();
   bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: null });
   bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: 3 });
-  const stillSilent = silent(); setHidden('u-hesperus', 'mute', false, 'hesperus');
+  await pause('the volume loops have looked at the voice that came back', 700); const stillSilent = silent(); setHidden('u-hesperus', 'mute', false, 'hesperus');
   t('Someone muted for me goes silent at once and stays silent when their voice comes back; unmuted, they are heard.',
     heard && nowSilent && stillSilent && silent() === false, JSON.stringify({ heard, nowSilent, stillSilent, after: silent() }));
   // an iPhone ignores an element's volume (it always reads 1): Hush and the voices slider at 0 have to mute it
   const { setHush, setVolume } = await import('../../client/lib/audio/voice-consent.js');
-  remotes.set('hesperus', { avatar: { root: { position: { x: 0, y: 0, z: 0 } } } });
   Object.defineProperty(sfuSpeakerEntries().find(([id]) => id === 'hesperus')[1].audio, 'volume', { configurable: true, get: () => 1, set() {} });
-  const becomes = async (on) => !!(await tryUntil(`the voice is ${on ? 'silent' : 'heard'}`, () => silent() === on, { ms: 2000, step: 20 }));
   const ios = {}; setHush(true); ios.hush = await becomes(true); bus.emit('roster', {}); ios.roster = silent();
   setHush(false); ios.unhush = await becomes(false); setVolume('voices', 0); ios.zero = await becomes(true); setVolume('voices', 1); ios.up = await becomes(false);
   t('On an iPhone, Hush and the voices slider at 0 silence people, a roster change keeps them silent, and undoing either brings them back.',
@@ -285,6 +289,16 @@ t('After live-socket rejoin, the bridge builds a fresh connection, keeps the old
   const noStaleRestore = !sfuDiagClient().speakers.some((s) => s.id === 'hesperus');
   t('When a dropped speaker returns on a reused transceiver (no second ontrack), the page drops playback while gone, re-attaches the live track on return, and clears remembered tracks when pc is replaced.',
     sawFirst && droppedClean && restored && noStaleRestore, JSON.stringify({ sawFirst, droppedClean, restored, noStaleRestore, diag: sfuDiagClient().speakers }));
+}
+
+// ── the server came back with voice switched off: no asking, no chip, and the mic doesn't wait to go live by itself ──────
+{
+  await sfuMic(true); const asks = credAsks, wanted = sfuMicWanted();
+  window.__voiceRelayAbsent = true; bus.emit('rejoin-sent'); net.joinSeq = (net.joinSeq ?? 0) + 1; bus.emit('net', net);
+  await withFakeClock({ perf: (real) => real() + 6000 }, () => pause('the chip has had two looks', 1200));
+  t('Where voice is off, the page asks for no connection, shows no "not connected" chip, and lets go of the mic.',
+    wanted && credAsks === asks && !document.getElementById('stchip-voice') && !sfuMicWanted(), JSON.stringify({ wanted, asked: credAsks - asks, chip: !!document.getElementById('stchip-voice'), mic: sfuMicWanted() }));
+  delete window.__voiceRelayAbsent;
 }
 
 console.log(`\n${ok} ok, ${bad} failed`);
