@@ -5,7 +5,7 @@
 // (shared/reach.js), so independent solvers agree.
 //
 // It rides the presence plane (spec/PROTOCOL.md §5): per-frame, lossy, never persisted. The server relays the bag
-// unchanged except server/reach-gate.ts (a refused or malformed limb is removed). Every reader normalizes: a malformed
+// through server/reach-gate.ts (a refused or malformed limb is removed, and its reacher told). Every reader normalizes: a malformed
 // descriptor folds to nothing, never to a throw in a frame loop.
 //
 // Two target shapes:
@@ -16,7 +16,8 @@
 //
 // A limb entry wraps a target with its flags: { t: <target>, palm?: false, reached?: true }. `palm: false` opts out of
 // turning the palm to the surface. `reached` is set by the REACHER's own solve when the hand arrives; its rising edge
-// fires a touch event. It is an attestation, trusted exactly as the pose stream that carries it is.
+// fires a touch event. It is an attestation, trusted exactly as the pose stream that carries it is. To the relay an entry
+// may also carry `n`, the reacher's own number for this try: the relay's answer repeats it, and nobody else is sent it.
 
 import { canonicalPoint, normalizeContactName } from './contact.js';
 
