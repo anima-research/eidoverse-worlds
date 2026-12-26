@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { THREE, frameBody } from '../fixtures/reach-frame-fixture.ts';
 import { glbOf, postureFixture } from '../fixtures/body-fixture.ts';
 import { mkCheck } from '../harness/harness.ts';
-const { initReachNet, applyRemoteReach, noteReachEvents, reachToward, incomingReaches, setMyReach, clearMyReach, myReachBag, reachAnswered } = await import('../../client/lib/player/reach-net.js');
+const { initReachNet, applyRemoteReach, noteReachEvents, reachToward, incomingReaches, setMyReach, clearMyReach, myReachBag, reachAnswered, cameAnew } = await import('../../client/lib/player/reach-net.js');
 const { Avatar, settleMeetings } = await import('../../client/lib/avatar/avatar.js');
 const { bus } = await import('../../client/lib/base.js');
 const { setHidden, useIdentities } = await import('../../client/lib/hidden.js');
@@ -26,6 +26,7 @@ const http = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
   const path = new URL(req.url).pathname;
   if (path === '/animations') return Response.json([{ name: 'idle', path: 'idle.vrma' }]);
   if (path.endsWith('.vrma')) return new Response(postureFixture('idle'));
+  if (path.endsWith('/gone')) return new Response('', { status: 503 });
   const rig = FILES[path.split('/').at(-1)!];
   return new Response(rig ? glbOf(JSON.parse(readFileSync(new URL(`../fixtures/${rig}-rig.json`, import.meta.url), 'utf8'))) : cloud);
 } });
@@ -69,9 +70,12 @@ function browser(bodies: Body[], frames = 90, before?: Record<string, any>) {
 const hips = (rig: string) => { const [x, , z] = RIG[rig]?.P.hips ?? [0, 0, 0]; return { hips: { t: [x, 0, z] } }; };
 const sent = (b: Body) => ({ p: b.p, yaw: b.yaw ?? 0, speed: 0, clip: b.clip ?? 'idle', pose: { ...hips(b.rig), ...(b.pose ?? HANG) }, ...(b.q ? { q: b.q } : {}), ...(b.reach ? { reach: b.reach } : {}), ...(b.xr ? { xr: b.xr } : {}) });
 /** The agent's side: body_state of the first body, with the others around it. */
-async function agent(bodies: Body[], detail = 'all', reader = new BodyStateReader(`http://127.0.0.1:${http.port}`)): Promise<any> {
-  const seen = new Map(bodies.map((b, i) => [b.who, { who: b.who, avatar: b.rig, generation: 1, self: i === 0, connected: true, receivedAt: Date.now() - (b.age ?? 0), source: 'unknown', pose: sent(b) }]));
-  return reader.read(bodies[0].who, detail, undefined, ((id: string) => seen.get(id) ?? null) as any, () => [...seen.values()] as any);
+async function agent(bodies: Body[], detail = 'all', reader = new BodyStateReader(`http://127.0.0.1:${http.port}`), meanwhile?: () => void): Promise<any> {
+  const see = () => new Map(bodies.map((b, i) => [b.who, { who: b.who, avatar: b.rig, generation: 1, self: i === 0, connected: true, receivedAt: Date.now() - (b.age ?? 0), source: 'unknown', pose: sent(b) }]));
+  let seen = see();
+  const read = reader.read(bodies[0].who, detail, undefined, ((id: string) => seen.get(id) ?? null) as any, () => [...seen.values()] as any);
+  if (meanwhile) { meanwhile(); seen = see(); }
+  return read;
 }
 const goal = (av: any, limb: string): number[] => { const t = av._reach.get(limb).target(); return Array.isArray(t) ? t : t.pos; };
 const apart = (a: number[], b: number[]) => Math.hypot(...a.map((v, i) => v - b[i]));
@@ -209,6 +213,9 @@ const turn = (q: number[], deg: number) => new THREE.Quaternion(Math.sin(deg * M
     if (got !== want || (why && !why.test(seen.meetings[0].why)) || /holding|joined/.test(seen.summary) !== /holding|unknown/.test(want)) bad.push(`${label}, ${detail}: ${JSON.stringify([seen.meetings, seen.summary])}`);
   }
   const twirl = await agent(pair({ a: { clip: 'twirl' } }, false)); if (twirl.meetings?.[0]?.state !== 'unknown' || !/isn't one body_state evaluates/.test(twirl.meetings[0].why)) bad.push(JSON.stringify(twirl.meetings));
+  // my own model can't be read, or my clip changes to one it doesn't evaluate while it is
+  const broken = await agent(pair({ a: { rig: 'gone' } }, false)); if (broken.ok || broken.meetings?.[0]?.state !== 'unknown' || !broken.meetings[0].why || /not touching yet/.test(broken.summary)) bad.push(JSON.stringify([broken.meetings, broken.summary]));
+  const moved = pair({}, false), late = agent(moved, 'all', undefined, () => { moved[0].clip = 'twirl'; }), turned = await late; if (turned.ok || turned.meetings?.[0]?.state !== 'unknown' || !turned.meetings[0].why) bad.push(JSON.stringify([turned.meetings, turned.error]));
   check('body_state calls a pair what the two hands are, and says why when it can\'t tell', !bad.length, bad.join('\n'));
 }
 {
@@ -292,6 +299,9 @@ function whole(rig: string) {
   check('their hand goes before the world has shown mine: mine stays out, as any reach', crossed);
   hold(); const paw = whole('suit'); paw.setReach = () => false; me.is = paw; bus.emit('avatar-worn', 'cloud');
   check('a body without that limb drops the reach, and says nothing of it', !myReachBag() && told1() === ''); me.is = whole('suit'); theirs(); hold();
+  // changing into another body is coming in anew, and is said while I still have the limb that held
+  cameAnew(); me.is = paw; bus.emit('avatar-worn', 'cloud'); bus.emit('participant-sessions', []); const changed = told1(); me.is = whole('suit'); theirs(); frames(60); told1();
+  check('changing into a body without that limb says once that the hold is over', changed === 'bo and you no longer reach for each other (your left, their right)', changed); hold();
   const cy = whole('suit'); av.cy = cy; applyRemoteReach({ id: 'cy', avatar: cy }, { reach: { rightHand: at('bo', 'hand_r') } });
   const settles: string[] = []; for (const [n, a] of [['ada', me.is], ['bo', bo], ['cy', cy]] as [string, any][]) { const real = a.settle; a.settle = function (...x: any[]) { settles.push(n); return real.apply(this, x); }; }
   cy.root.position.set(0.8, 0, x + 0.5); cy.root.updateMatrixWorld(true); cy.update(1 / 60, t); frames(1);

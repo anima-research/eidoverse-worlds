@@ -279,6 +279,9 @@ export class BodyStateReader {
       return rows;
     };
     const profileOf = (o?: BodyObservation | null, body?: ReachBody) => (body ? { specs: body.contactSpecs, chains: body.bodyTags?.ok ? body.bodyTags.chains : null } : cachedReachProfile(this.httpBase, o?.avatar ?? ""));
+    const unread = detail !== "summary" && postureUnavailable(initial);
+    /** Why this body couldn't be solved, or null. */
+    let unsolved = unread ? unevaluated(initial) : null;
     /** The limbs of `o` that reach for one that reaches back (heldLimbs), and how far apart those that don't hold are, once
      *  they're solved. */
     const meetingsOf = (o: BodyObservation, loaded?: Map<string, { observation: BodyObservation; body: ReachBody }>, solved?: Map<string, any>): Meeting[] => {
@@ -290,7 +293,7 @@ export class BodyStateReader {
         if (holding) return { ...m, state: "holding" };
         const old = [o, them].find((x) => freshness(x).status !== "current");
         const why = old ? validate(old) ?? `${whose(old)} last pose is too old to go by`
-          : headset([o, limb], [them, theirs]) ?? (unread ? unevaluated(initial) : solved && !(a?.ok && b?.ok) ? a?.why ?? b?.why ?? `${id}'s body can't be read here` : null);
+          : headset([o, limb], [them, theirs]) ?? (unsolved ?? (solved && !(a?.ok && b?.ok) ? a?.why ?? b?.why ?? `${id}'s body can't be read here` : null));
         if (why) return { ...m, state: "unknown", why };
         return { ...m, state: "apart", ...(a?.tip && b?.tip ? { short: {
           sideways: round(Math.hypot(a.tip[0] - b.tip[0], a.tip[2] - b.tip[2])), height: round(Math.abs(a.tip[1] - b.tip[1])) } } : {}) };
@@ -331,7 +334,6 @@ export class BodyStateReader {
         ...(detail === "summary" ? { more: "detail:'bones' includes rotations and world joint positions; detail:'contacts' includes named points and reach targets; detail:'all' includes both" } : {}),
       };
     };
-    const unread = detail !== "summary" && postureUnavailable(initial);
     if (detail === "summary" || unread || freshness(initial).status !== "current") {
       const bag = Object.values(reachOf(initial.pose)) as any[], read = (o: BodyObservation | null) => o?.avatar && contactsFor(this.httpBase, o.avatar);
       if (bag.length) await Promise.all([read(initial), ...bag.map((e) => e.t.who && read(observe(e.t.who)))]);   // which limb a point is on
@@ -386,11 +388,12 @@ export class BodyStateReader {
       if (!latest || latest.generation !== initial.generation || latest.avatar !== initial.avatar) {
         return { ok: false, who, error: "body changed or left while its skeleton loaded; read again" };
       }
+      if (postureUnavailable(latest)) unsolved = unevaluated(latest);
+      else if (loaded.get(who)?.clip !== latest.pose?.clip) unsolved =
+        `${whose(latest)} joints and contacts weren't read: the clip changed from ${shown(loaded.get(who)?.clip)} to ${shown(latest.pose?.clip)} while the skeleton loaded, so calling again can get them`;
       out = base(latest);
       if (!out.ok) return out;
-      if (postureUnavailable(latest)) return missingPosture(out, latest, unevaluated(latest));
-      if (loaded.get(who)?.clip !== latest.pose?.clip) return missingPosture(out, latest,
-        `${whose(latest)} joints and contacts weren't read: the clip changed from ${shown(loaded.get(who)?.clip)} to ${shown(latest.pose?.clip)} while the skeleton loaded, so calling again can get them`);
+      if (unsolved) return missingPosture(out, latest, unsolved);
       for (const [id, { observation: was, cause }] of failed) {
         const o = observe(id);
         if (!o) skipped.set(id, "it left");
@@ -542,9 +545,9 @@ export class BodyStateReader {
       if (!latest || latest.generation !== initial.generation || latest.avatar !== initial.avatar) {
         return { ok: false, who, error: "body changed or left while its skeleton loaded; read again" };
       }
-      out = base(latest);
       const cause = e instanceof Error ? e.message : String(e);
-      const error = `${whose(latest)} joints and contacts weren't read: ${cause}`;
+      const error = unsolved = `${whose(latest)} joints and contacts weren't read: ${cause}`;
+      out = base(latest);
       if (latest.pose?.clip !== "ragdoll") return { ...missingPosture(out, latest, error), detail: cause };
       out.ok = false;
       out.error = error;

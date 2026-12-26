@@ -2688,7 +2688,7 @@ export class WorldAgent {
    *  with the new path and every client rebuilds this remote. Position, held
    *  pose, and identity all carry over; only the body changes. */
   setAvatar(path: string) {
-    if (path !== this.avatar) this.foldReleaseUnsaid = false;
+    if (path !== this.avatar) { this.foldReleaseUnsaid = false; this.reaching.bodyChanges(path); }
     this.avatar = path;
     this.bodyBoneNames = null;
     this.bodyBonesFor = null;

@@ -18,6 +18,7 @@ const { foundWorld } = await import("../../server/world-log.ts");
 const { World } = await import("../../server/world.ts");
 const { MESSAGES } = await import("../../server/messages.ts");
 const { WorldAgent } = await import("../../mcpl/agent.ts");
+const { bodyTagsFor } = await import("../../mcpl/rig-bones.ts");
 const { check, tally } = mkCheck();
 
 foundWorld(path.join(process.env.WORLDS_DIR, "touch"), "touch", "olive");
@@ -152,6 +153,22 @@ await scene(async ({ ann, reach, ag }) => {
   check("when nobody can tell how far apart the two hands are, the reply says so and why, and promises nothing", r.ok && /can't be told: a headset has it\. reach \{release: true\} lets go\.$/.test(r.text) && !/hear/.test(r.text), r.text);
   ag.clip = "ragdoll"; ag.reaching.reachTick(); const down = !ag.reaches.size, limp = await reach();
   check("a limp body lets go, and can't reach", down && !limp.ok && /limp/.test(limp.text) && !ag.reaches.size, limp.text);
+});
+await scene(async ({ ann, reach, ag }) => {
+  // from claude to a cloud with mittens: the hold is over and said while I still have hands, and no limb I haven't got stays out
+  const cloud = fs.readFileSync(new URL("../fixtures/dumb-cloud.glb", import.meta.url)), http = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (q) => (q.url.endsWith("/cloud.glb") ? new Response(cloud) : new Response("", { status: 404 })) });
+  try {
+    ag.url = `ws://127.0.0.1:${http.port}/ws`; await bodyTagsFor(ag.httpBase, "cloud.glb");
+    consent(ann, { touch: true }); ag.people.get("Ann").observedAt = Date.now(); ag.people.get("Ann").pose.reach = { leftHand: { t: { who: "me", point: "hand_r" }, reached: true } };
+    ag.reaching.solveReachEntry = () => ({ state: "ok", reached: true, gap: 0, bound: [] });
+    await reach({ who: "Ann", point: "hand_l" }); await reach(shoulder, "leftHand"); const held = [...ag.reaches.keys()].sort().join();
+    ag.setAvatar("cloud.glb"); const said = ag.inbox.at(-1)?.text, kept = ag.releaseReach("leftHand");
+    check("changing into a body without hands: the hold's end is said, and the other hand can still be let go", held === "leftHand,rightHand" && said === "and you no longer reach for each other (your right, their left)" && !ag.reaches.size && kept.ok && /left hand released/.test(kept.text), JSON.stringify([held, said, kept, [...ag.reaches.keys()]]));
+    ag.avatar = "other.glb"; ag.reaches.set("leftHand", { t: { p: [0, 1, 0] } }); ag.reaches.set("mitten_l", { t: { p: [0, 1, 0] } }); ag.ws.send = () => {}; ag.setAvatar("cloud.glb");
+    await tryUntil("the hand is gone", () => !ag.reaches.has("leftHand"), { ms: 1500, step: 5 }).catch(() => {});
+    check("...and by itself a limb the new body lacks lets go, and one it has stays out", [...ag.reaches.keys()].join() === "mitten_l", [...ag.reaches.keys()].join());
+    const mitten = ag.releaseReach("mitten_l"); check("...and what is out can be let go by its name before my body has loaded here", mitten.ok && !ag.reaches.size, mitten.text);
+  } finally { http.stop(true); }
 });
 fs.rmSync(root, { recursive: true, force: true });
 console.log(tally.failed ? `${tally.failed} failed` : "all passed");

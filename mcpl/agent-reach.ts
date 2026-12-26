@@ -90,6 +90,16 @@ export class AgentReach {
     for (const p of this.meetings()) this.end({ ...p, anew: true });
     for (const e of this.a.reaches.values()) { this.tryOf(e).shown = false; delete e.reached; }
   }
+  /** I change into another body, which for the others is coming in anew: what met a hand ends while I still have the limb that
+   *  held it, and a limb the new body lacks lets go once its file says so. */
+  bodyChanges(to: string) {
+    this.linkLost();
+    void bodyTagsFor(this.a.httpBase, to).then((bt) => {
+      if (!bt?.ok || this.a.avatar !== to) return;
+      const has = advertisedReachNames(bt);
+      for (const limb of this.a.reaches.keys()) if (!canonicalLimb(limb, has)) this.a.reaches.delete(limb);
+    });
+  }
   /** The relay's answer about one limb (server/reach-gate.ts: reach-shown, reach-refused, reach-revoked). A no ends the reach
    *  here too. Returns what to say as an event: null when a reach call is waiting and its reply says it, when it is no news, or
    *  when it is about a try I have already replaced or let go. */
@@ -293,7 +303,7 @@ export class AgentReach {
     }
     const bt = this.reachBodySync(this.a.avatar)?.bodyTags ?? null;
     const advertised = bt?.ok ? advertisedReachNames(bt) : REACH_LIMBS;
-    const limb = canonicalLimb(limbRaw, advertised);
+    const limb = this.a.reaches.has(limbRaw) ? limbRaw : canonicalLimb(limbRaw, advertised);   // what is out can always let go
     if (!limb) return refused(unknownLimb(limbRaw, "released", bt?.ok ? advertised : undefined));
     const limbW = limbWord(limb);
     return done(this.a.reaches.delete(limb)
