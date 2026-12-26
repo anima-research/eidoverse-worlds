@@ -486,10 +486,10 @@ bus.on('world-reset', () => { restoredPosition=false;myState.q=undefined;myState
 
 bus.on('hydrated', () => {
   if (entities.size > 0 || builtIn(worldState.st)) return;
-  logChat('*', emptyWorldNotice(CONFIG));
+  logChat('*', emptyWorldNotice(CONFIG), '', { tell: !editSurface() });   // on a phone chat starts closed: its button gets a badge
   const buildKey = keyLabel('panel:edit'), helpKey = keyLabel('key:help-anywhere');
   logChat('*', editSurface() ? `press ${buildKey} to start building, or ${helpKey} for the controls.` : 'open Help from the ∃ menu for the controls.');
-  if (editSurface()) toast(`"${CONFIG.world}" is an empty world — press ${buildKey} to build in it`, 'warn', 14000);   // a phone reads it in chat: the notice would cover the controls
+  if (editSurface()) toast(`"${CONFIG.world}" is an empty world — press ${buildKey} to build in it`, 'warn', 14000);   // on a phone the notice would cover the controls
 });
 bus.on('build-queue', checkReady);
 

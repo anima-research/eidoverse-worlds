@@ -2526,7 +2526,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
       if (params.has('lite')) return { lite: params.get('lite') !== '0', why: 'url' };
       // 1b. The full client just tried to start 3D here and couldn't (lite-choice.js noGpuToLite): it was tried,
       //     so it outranks a saved "3D", which would only try it again.
-      if (gpuFailed) return { lite: true, why: 'no-gpu' };
+      if (gpuFailed) return { lite: true, why: 'gpu-failed' };
       // 2. The last full boot armed the tripwire and never came back to clear it.
       //    Whatever killed it — RAM, GPU, an OS that reaped the tab — this device has
       //    DEMONSTRATED it cannot, which beats every guess below. It is also the only
@@ -3019,36 +3019,36 @@ html.lite .frame.panel { max-width: 100%; }
       el.textContent = msg;
       el.style.color = '#ff9d8a';
     };
-    addEventListener('error', (e) => fail(
-      `the engine failed to load — ${e.message || 'see the console'}`));
+    addEventListener('error', (e) => { told = true; fail(
+      `the engine failed to load — ${e.message || 'see the console'}`); });
     // A reload, not a second import: the browser may hand back the failed module from memory. Not before the server
     // answers, or a page that is still offline is swapped for the browser's own error page. Once, then the words.
-    let waiting = false;
+    let told = false;   // the real reason is up: the timers below only guess
     const RETRY = 'ew-load-retried';
     document.addEventListener('load', (e) => { if (e.target.id === 'entry') try { sessionStorage.removeItem(RETRY); } catch { /* storage blocked */ } }, true);
     addEventListener('error', (e) => {
       if (e.target.id !== 'entry') return;
       let again = false;
       try { again = sessionStorage.getItem(RETRY) !== '1'; if (again) sessionStorage.setItem(RETRY, '1'); else sessionStorage.removeItem(RETRY); } catch { /* storage blocked: no way to count, so no retry */ }
-      if (!again) return fail("part of this page didn't arrive. Check your connection, then reload");
-      waiting = true;
+      told = true;
+      if (!again) return fail("part of this page didn't arrive. Reload to try again");
       fail('the connection dropped while this page was loading. It will try again as soon as it can');
       const ask = () => fetch(e.target.src, { cache: 'no-store', signal: AbortSignal.timeout?.(8000) })
         .then((r) => { if (r.status < 500) location.reload(); else throw r; }).catch(() => setTimeout(ask, 2000));
       setTimeout(ask, 1000);
     }, true);
-    addEventListener('unhandledrejection', (e) => fail(
-      `the engine failed to start — ${(e.reason && e.reason.message) || e.reason || 'see the console'}`));
+    addEventListener('unhandledrejection', (e) => { told = true; fail(
+      `the engine failed to start — ${(e.reason && e.reason.message) || e.reason || 'see the console'}`); });
     // An XR boot (?xr=1) asks for an XR-compatible GL context inside renderer.init(), and that call
     // blocks on the OpenXR runtime: SteamVR started after Chrome, or a runtime mid-handshake, hangs the
     // engine before ANY module can report. Name it early.
     const xrBoot = new URLSearchParams(location.search).has('xr');
     if (xrBoot) setTimeout(() => {
-      if (globalThis.__ewEngineUp) return;
+      if (globalThis.__ewEngineUp || told) return;
       fail('VR boot: waiting on the headset runtime for an XR-compatible GPU context (8 s). If SteamVR started after Chrome: chrome://restart, then this link again. To get in without VR, drop xr=1 from the URL.');
     }, 8000);
     setTimeout(() => {
-      if (globalThis.__ewEngineUp || waiting) return;
+      if (globalThis.__ewEngineUp || told) return;
       fail(xrBoot
         ? 'still no XR-compatible context after 20 s — chrome://restart with SteamVR already running, or drop xr=1 from the URL. Open the browser console to see what init is waiting on.'
         : 'still waking after 20 s — try reloading, or open the browser console for details. The client needs WebGPU or WebGL 2 (current Chrome or Firefox).');

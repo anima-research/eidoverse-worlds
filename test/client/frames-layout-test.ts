@@ -252,6 +252,10 @@ console.log("FRAMES — a viewport too small for the default arrangement opens o
   const inWorld = chat.state.hidden;
   (globalThis as any).__ewLite = true; chat.resetLayout();
   check("on a touch screen chat starts closed in the 3D world, and open in the lite client", inWorld === true && chat.state.hidden === false, `3D hidden=${inWorld} lite hidden=${chat.state.hidden}`);
+  // 3D's saved choice doesn't close the lite client's only pane, and lite's doesn't open 3D's
+  const KEY = Object.keys(localStorage).find((k) => /chat$/.test(k)) ?? "ew-frame-chat", kept = JSON.stringify({ ...chat.state, hidden: true });
+  localStorage.setItem(KEY, kept); chat.el.remove(); const lite = measurable(makeFrame("chat", { title: "chat" })); lite.open?.();
+  check("...whatever 3D saved, lite opens with chat up, and saves nothing over it", lite.state.hidden === false && localStorage.getItem(KEY) === kept, JSON.stringify([KEY, lite.state.hidden, localStorage.getItem(KEY)]));
   delete (globalThis as any).__ewLite; (globalThis as any).matchMedia = mm; chat.resetLayout();
 
   // An ORDINARY laptop must NOT be auto-minimized: fitsDefaults needs the tallest open default plus the

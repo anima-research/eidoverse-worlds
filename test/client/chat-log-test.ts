@@ -104,6 +104,9 @@ check("mention in a merged sentence counts while away",
 check("merged sentence does not double-count unread rows",
   after && before && after.unread === before.unread,
   JSON.stringify({ before, after }));
+logChat("*", "a notice", ""); const quiet = chat.unreadCounts?.() ?? null; logChat("*", "this world is empty", "", { tell: true });
+check("a system line isn't unread, unless nothing else says it (on a phone, the empty-world note)",
+  quiet?.unread === after?.unread && chat.unreadCounts?.().unread === quiet?.unread + 1, JSON.stringify({ after, quiet, now: chat.unreadCounts?.() }));
 frameStub.visible = true;
 
 // --- t0 reorders only inside the spoken protocol's bounded window
@@ -330,7 +333,7 @@ console.log("\nCHAT — a mod's markup carrying the public classes is never mist
 { // `:smile:` becomes the emoji as its second colon is typed; clock times, code and an undone one stay as they are
   const box = document.querySelector("#chatline") as HTMLTextAreaElement;
   const type = (text: string, inputType = "insertText") => { box.value = text; box.setSelectionRange(text.length, text.length); box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType })); return box.value; };
-  const cases = [["hi :+1:", "hi 👍"], [":tada:", "🎉"], ["at 10:100:", "at 10:100:"], ["`a :x:", "`a :x:"], [":nothing:", ":nothing:"]], got = cases.map(([t]) => type(t));
+  const cases = [["hi :+1:", "hi 👍"], [":tada:", "🎉"], ["at 10:100:", "at 10:100:"], ["`a :x:", "`a :x:"], ["x[:-1:]", "x[:-1:]"], [":nothing:", ":nothing:"]], got = cases.map(([t]) => type(t));
   check("a shortcode typed in the chat box becomes its emoji, and nothing else does", got.join("|") === cases.map((c) => c[1]).join("|") && type("hi :+1:", "historyUndo") === "hi :+1:", got.join("|"));
   box.value = "";
 }

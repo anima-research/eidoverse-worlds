@@ -1482,7 +1482,7 @@ export function editOps(ent, id, edits, live = {}) {
         if (!['shape', 'layer', 'mask'].includes(k)) { errors.push(`${key}: no such field`); break; }
         const why = k === 'shape' ? compRefusal('collider', { shape: raw }) : null;
         if (why) { errors.push(`collider: ${why}`); break; }
-        const v = k === 'shape' ? raw : (Array.isArray(raw) ? raw : String(raw ?? '').split(/[\s,]+/).filter(Boolean)).map((x) => (/^\d+$/.test(x) ? +x : x));
+        const v = k === 'shape' ? raw : [...new Set((Array.isArray(raw) ? raw : String(raw ?? '').split(',').map((x) => x.trim()).filter(Boolean)).map((x) => (/^\d+$/.test(x) ? +x : x)))];
         const next = { ...(comps.get('collider') ?? (isObj(c.collider) ? c.collider : {})), [k]: v };
         if (k !== 'shape' && !v.length) delete next[k];
         comps.set('collider', next);

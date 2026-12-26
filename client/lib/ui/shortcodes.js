@@ -17,9 +17,9 @@ white_check_mark ✅|heavy_check_mark ✔️|x ❌|warning ⚠️|question ❓|e
 const EMOJI = new Map(LIST.trim().split(/[|\n]/).map((x) => x.split(' ')));
 
 /** The shortcode that ends `before` (the text up to the cursor), just closed by its colon: { from, emoji }, or null. Not
- *  in `code`, nor right after a letter, digit or colon (10:100: is no 💯). */
+ *  in `code`, and only at the start of a word (10:100: is no 💯, x[:-1:] no 👎). */
 export function shortcodeAt(before) {
-  const m = /(?:^|[^\p{L}\p{N}:]):([a-z0-9_+-]+):$/iu.exec(before);
+  const m = /(?:^|[\s("'“‘*_~]|\p{Extended_Pictographic}\uFE0F?):([a-z0-9_+-]+):$/iu.exec(before);
   const emoji = m && EMOJI.get(m[1].toLowerCase());
   return emoji && before.split('`').length % 2 ? { from: before.length - m[1].length - 2, emoji } : null;
 }
