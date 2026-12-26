@@ -4,6 +4,7 @@
 // fails loudly (exit 77) if ffmpeg is missing rather than skipping quietly.
 //
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/services/agent-audio-ffmpeg-test.ts
+import { createSocket, type Socket } from "node:dgram";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -251,11 +252,28 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
   }
 }
 
-// 9. RTP/RTCP port-pair probe & startup bind-race retry:
-// findFreeUdpPair checks both P and P+1; if ffmpeg still hits a transient bind race on attempt 1
-// ("bind failed: Address already in use"), FfmpegOpusDecoder retries with a new pair without dropping pendingRtp or firing onExit.
+// 9. RTP/RTCP port-pair probe & late startup bind-race retry:
+// findFreeUdpPair rejects candidate P when P+1 (RTCP) is held busy; if ffmpeg still hits a transient bind race
+// even after the initial 45 ms settle window (e.g. 200 ms under CPU load), FfmpegOpusDecoder retains pendingRtp
+// until first PCM arrives, retries on a fresh pair, and replays queued packets without firing onExit.
 {
-  const pairPort = await findFreeUdpPair();
+  const bindLoopback = (port: number) => new Promise<Socket>((res, rej) => {
+    const s = createSocket("udp4");
+    const onErr = (e: Error) => { try { s.close(); } catch {} rej(e); };
+    s.once("error", onErr);
+    s.bind(port, "127.0.0.1", () => { s.off("error", onErr); res(s); });
+  });
+  const busyBase = await findFreeUdpPair();
+  const busyNext = await bindLoopback(busyBase + 1);
+  let pickCalls = 0;
+  let pairPort = 0;
+  try {
+    pairPort = await findFreeUdpPair(16, () => pickCalls++ === 0 ? bindLoopback(busyBase) : bindLoopback(0));
+  } finally {
+    await new Promise<void>((r) => busyNext.close(() => r()));
+  }
+  const skippedBusyRtcp = pairPort > 0 && pairPort < 65535 && pairPort !== busyBase && pickCalls >= 2;
+
   const dir = mkdtempSync(join(tmpdir(), "eido-dec-bind-"));
   const marker = join(dir, "once.flag");
   const wrapper = join(dir, "ffmpeg-bind-race.sh");
@@ -263,6 +281,7 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
     "#!/bin/sh",
     `if [ ! -f ${JSON.stringify(marker)} ]; then`,
     `  touch ${JSON.stringify(marker)}`,
+    "  sleep 0.2",
     '  echo "udp://127.0.0.1:0: bind failed: Address already in use" >&2',
     "  exit 183",
     "fi",
@@ -290,13 +309,13 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
     onExit: () => { exited = true; },
   });
   try {
-    // Queue opening packets immediately while attempt 1 is hitting the simulated bind race.
+    // Queue opening packets immediately while attempt 1 sits for 200 ms and then dies with a late bind race.
     for (const pkt of pkts) dec.feedRtp(pkt);
-    const decoded = await tryUntil("decoder recovers from startup bind race and decodes queued packets",
+    const decoded = await tryUntil("decoder recovers from late startup bind race and decodes queued packets",
       () => pcmBytes >= 2400, { ms: 4000 });
-    check("FfmpegOpusDecoder probes (P, P+1) and retries startup bind races without dropping queued packets or firing onExit",
-      pairPort > 0 && pairPort < 65535 && decoded && !exited && errors.length === 0,
-      JSON.stringify({ pairPort, pcmBytes, exited, errors }));
+    check("FfmpegOpusDecoder skips busy P+1 and retries late startup bind races without dropping queued packets or firing onExit",
+      skippedBusyRtcp && decoded && !exited && errors.length === 0,
+      JSON.stringify({ busyBase, pairPort, pickCalls, skippedBusyRtcp, pcmBytes, exited, errors }));
   } finally {
     dec.close();
     rmSync(dir, { recursive: true, force: true });

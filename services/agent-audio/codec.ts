@@ -241,9 +241,12 @@ async function bindUdp(port: number): Promise<Socket> {
 }
 
 /** Probe a free consecutive loopback UDP port pair `(P, P+1)` for RTP + RTCP (ffmpeg's SDP demuxer binds both). */
-export async function findFreeUdpPair(maxAttempts = 16): Promise<number> {
+export async function findFreeUdpPair(
+  maxAttempts = 16,
+  pickFirst: () => Promise<Socket> = () => bindUdp(0),
+): Promise<number> {
   for (let i = 0; i < maxAttempts; i++) {
-    const a = await bindUdp(0);
+    const a = await pickFirst();
     const p = (a.address() as { port: number }).port;
     if (p >= 65535) { await new Promise<void>((r) => a.close(() => r())); continue; }
     try {
@@ -264,7 +267,8 @@ export class FfmpegOpusDecoder {
   private proc: Bun.Subprocess<"pipe", "pipe", "pipe"> | null = null;
   private rtpPort = 0;
   private closed = false;
-  private started = false;
+  private gotPcm = false;
+  private canSend = false;
   private pendingRtp: Buffer[] = [];
   private ready: Promise<void>;
   private readonly bin: string;
@@ -277,23 +281,35 @@ export class FfmpegOpusDecoder {
     this.bin = resolveFfmpegBin(opts.ffmpegBin);
     const onErr = opts.onError ?? ((m) => console.warn("[agent-audio:dec]", m));
     this.ready = this.start(onErr, opts.onExit).catch((e) => {
-      if (!this.closed) onErr(`decoder startup failed: ${(e as Error).message}`);
+      if (!this.closed) {
+        this.closed = true;
+        this.pendingRtp.length = 0;
+        if (this.sender) { try { this.sender.close(); } catch {} this.sender = null; }
+        onErr(`decoder startup failed: ${(e as Error).message}`);
+        opts.onExit?.();
+      }
     });
   }
 
   private async start(onError: (msg: string) => void, onExit?: () => void): Promise<void> {
-    const MAX_BIND_RETRIES = 3;
+    if (this.closed) return;
+    const MAX_BIND_RETRIES = 5;
+    if (!this.sender) {
+      this.sender = createSocket("udp4");
+      this.sender.on("error", () => {});
+    }
     for (let attempt = 0; attempt < MAX_BIND_RETRIES; attempt++) {
       // Probe a free consecutive (P, P+1) UDP pair on loopback: ffmpeg's SDP demuxer binds P (RTP) and P+1 (RTCP).
       this.rtpPort = await findFreeUdpPair();
       if (this.closed) return;
+      const port = this.rtpPort;
       const sdp = [
         "v=0",
         "o=- 0 0 IN IP4 127.0.0.1",
         "s=eido-in",
         "c=IN IP4 127.0.0.1",
         "t=0 0",
-        `m=audio ${this.rtpPort} RTP/AVP 111`,
+        `m=audio ${port} RTP/AVP 111`,
         "a=rtpmap:111 opus/48000/2",
         "",
       ].join("\r\n");
@@ -314,56 +330,55 @@ export class FfmpegOpusDecoder {
         p.stdin.end();
       } catch {}
 
-      // Give ffmpeg a brief moment to bind both UDP ports; if it exits immediately with a bind race, retry with a fresh pair.
-      const exitedEarly = await Promise.race([
-        p.exited.then(() => true).catch(() => true),
-        new Promise<false>((r) => setTimeout(() => r(false), 45)),
-      ]);
-      if (this.closed) return;
-      if (exitedEarly) {
-        if (this.proc === p) this.proc = null;
-        const errText = (await stderrDone).trim().slice(0, 300);
-        if (attempt + 1 < MAX_BIND_RETRIES && /address already in use|bind failed/i.test(errText)) {
-          continue;
-        }
-        if (errText && !this.closed) onError(errText);
-        if (!this.closed) {
-          this.closed = true;
-          this.pendingRtp.length = 0;
-          if (this.sender) { try { this.sender.close(); } catch {} this.sender = null; }
-          onExit?.();
-        }
-        return;
-      }
-
-      // Steady-state: ffmpeg bound both ports and stayed alive.
-      void p.exited.then(() => {
-        if (this.proc === p) this.proc = null;
-        if (!this.closed) {
-          this.closed = true;
-          this.pendingRtp.length = 0;
-          if (this.sender) { try { this.sender.close(); } catch {} this.sender = null; }
-          onExit?.();
-        }
-      }).catch(() => {});
-      void stderrDone.then((t) => {
-        if (t.trim() && !this.closed) onError(t.trim().slice(0, 300));
-      });
-      this.sender = createSocket("udp4");
-      this.sender.on("error", () => {});
-      void (async () => {
+      // First PCM chunk on stdout proves ffmpeg bound both ports and is decoding; until then keep pendingRtp for retry.
+      let attemptGotPcm = false;
+      const stdoutDone = (async () => {
         const reader = p.stdout.getReader();
         try {
           while (!this.closed) {
             const { done, value } = await reader.read();
             if (done) break;
-            if (value && value.byteLength) this.onPcm(value);
+            if (value && value.byteLength) {
+              if (!this.gotPcm) {
+                this.gotPcm = true;
+                this.pendingRtp.length = 0;
+              }
+              attemptGotPcm = true;
+              this.onPcm(value);
+            }
           }
         } catch {}
       })();
-      this.started = true;
-      for (const buf of this.pendingRtp.splice(0)) {
-        try { this.sender?.send(buf, this.rtpPort, "127.0.0.1"); } catch {}
+
+      // Give ffmpeg a brief moment to bind both UDP ports before flushing queued opening packets.
+      const exitedEarly = await Promise.race([
+        p.exited.then(() => true).catch(() => true),
+        new Promise<false>((r) => setTimeout(() => r(false), 45)),
+      ]);
+      if (this.closed) return;
+      if (!exitedEarly) {
+        this.canSend = true;
+        for (const buf of this.pendingRtp) {
+          if (this.closed || this.proc !== p) break;
+          try { this.sender?.send(buf, port, "127.0.0.1"); } catch {}
+        }
+        await p.exited.catch(() => {});
+      }
+      await stdoutDone;
+      if (this.proc === p) this.proc = null;
+      this.canSend = false;
+      if (this.closed) return;
+
+      const errText = (await stderrDone).trim().slice(0, 300);
+      if (!attemptGotPcm && !this.gotPcm && attempt + 1 < MAX_BIND_RETRIES && /address already in use|bind failed/i.test(errText)) {
+        continue;
+      }
+      if (errText && !this.closed) onError(errText);
+      if (!this.closed) {
+        this.closed = true;
+        this.pendingRtp.length = 0;
+        if (this.sender) { try { this.sender.close(); } catch {} this.sender = null; }
+        onExit?.();
       }
       return;
     }
@@ -374,22 +389,23 @@ export class FfmpegOpusDecoder {
     const buf = rtp.serialize();
     // Normalize payload type to 111 to match the local SDP header.
     if (buf.length >= 2) buf[1] = (buf[1] & 0x80) | 111;
-    if (!this.started) {
-      if (this.pendingRtp.length < 50) this.pendingRtp.push(buf);
-      void this.ready;
-      return;
+    if (!this.gotPcm) {
+      if (this.pendingRtp.length >= 50) this.pendingRtp.shift();
+      this.pendingRtp.push(buf);
     }
-    if (this.sender && this.rtpPort) {
+    if (this.canSend && this.sender && this.rtpPort) {
       try { this.sender.send(buf, this.rtpPort, "127.0.0.1"); } catch {}
     }
+    void this.ready;
   }
 
   isAlive(): boolean {
-    return !this.closed && (this.proc === null ? !this.started : this.proc.exitCode === null);
+    return !this.closed;
   }
 
   close(): void {
     this.closed = true;
+    this.canSend = false;
     this.pendingRtp.length = 0;
     if (this.sender) { try { this.sender.close(); } catch {} this.sender = null; }
     if (this.proc) { try { this.proc.kill("SIGKILL"); } catch {} this.proc = null; }
