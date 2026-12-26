@@ -39,8 +39,6 @@ const panel = document.createElement("div");
 panel.style.overflowY = "auto";
 Object.defineProperty(panel, "scrollHeight", { value: 600, configurable: true });
 Object.defineProperty(panel, "clientHeight", { value: 300, configurable: true });
-Object.defineProperty(panel, "offsetWidth", { value: 300, configurable: true });
-Object.defineProperty(panel, "offsetHeight", { value: 300, configurable: true });
 const rectOf = (l: number, t: number, w: number, h: number) => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h, x: l, y: t });
 panel.getBoundingClientRect = () => rectOf(10, 20, 300, 300);
 
@@ -67,7 +65,6 @@ dragItem.setAttribute("data-drag", "card");
 dragItem.getBoundingClientRect = () => rectOf(30, 230, 100, 30);
 
 panel.append(slider, wheel.root, dragItem);
-document.body.append(panel);
 
 // Register panel as an XR frame and enter dom-quad so domQuadsPress/Drag/Release run end-to-end!
 const api = windows.makeFrame("world", { title: "World" });
@@ -187,24 +184,32 @@ const rayAtUv = (u: number, vDown: number) => {
   (bar as any).update({ ...f, value: 3 });
   const afterRemote = sl.value;
 
-  // (b) Detached mid-drag (other hand selects a different thing) must NOT jump to max (64) or commit
+  // (b) Detached mid-drag (other hand selects a different thing) must NOT jump to max (64), scroll on later drag frames, or commit
   const s2 = mount();
   edits.length = 0;
+  panel.scrollTop = 0;
   const pDet = dq.domQuadsPress(rayAtUv(0.3, 255 / 300));
   const beforeDetach = s2.value;
   bar.remove();
   dq.domQuadsDrag(rayAtUv(0.31, 255 / 300), pDet.press);
+  dq.domQuadsDrag(rayAtUv(0.31, 120 / 300), pDet.press);
   dq.domQuadsRelease(pDet.press);
-  const detachedOk = s2.value === beforeDetach && !edits.some(([, o]) => o === "COMMIT");
+  const detachedOk = s2.value === beforeDetach && panel.scrollTop === 0 && !edits.some(([, o]) => o === "COMMIT");
 
-  // (c) Disabled (locked) bar is neither captured nor edited
+  // (c) Disabled mid-drag cancels cleanly on release (even after drag frames), and already-disabled bar is not captured
   panel.append(bar);
-  s2.disabled = true;
-  const lockedVal = s2.value;
+  const s3 = mount();
+  edits.length = 0;
+  const pMidDis = dq.domQuadsPress(rayAtUv(0.3, 255 / 300));
+  dq.domQuadsDrag(rayAtUv(0.5, 255 / 300), pMidDis.press);
+  s3.disabled = true;
+  dq.domQuadsDrag(rayAtUv(0.6, 255 / 300), pMidDis.press);
+  dq.domQuadsRelease(pMidDis.press);
+  const midDisabledOk = s3.value === "16" && edits.at(-1)?.[0] === 16 && edits.at(-1)?.[1]?.end === true;
   edits.length = 0;
   const pDis = dq.domQuadsPress(rayAtUv(0.5, 255 / 300));
   if (pDis?.press) dq.domQuadsRelease(pDis.press);
-  const disabledOk = !pDis?.press?.capture && s2.value === lockedVal && edits.length === 0;
+  const disabledOk = midDisabledOk && !pDis?.press?.capture && s3.value === "16" && edits.length === 0;
 
   check("WIDGETS.range handles VR cancel (restores + accepts updates), mid-drag detach (no jump/commit), and disabled lock",
     afterCancel === "16" && cancelEndedLive && afterRemote === "3" && detachedOk && disabledOk,

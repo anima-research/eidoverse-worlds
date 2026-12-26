@@ -199,7 +199,7 @@ export function domQuadsPick(handRay, click = false) {
 export const TEXT_SEL = 'input:not([type]),input[type=text],input[type=search],input[type=number],input[type=password],input[type=email],input[type=url],'
   + 'textarea,[contenteditable=""],[contenteditable="true"]';
 const CAPTURE_SEL = 'input[type=range],[role=slider],.sp-wheel,[data-drag]';
-const NEEDS_PRESS = TEXT_SEL;
+const isDisabled = (el) => !!(el.disabled || el.getAttribute?.('aria-disabled') === 'true');
 const DRAG_PX = 20;
 function aim(handRay) {
   _m.identity().extractRotation(handRay.matrixWorld);
@@ -226,11 +226,11 @@ export function domQuadsPress(handRay) {
   const data = { x: hit.uv.x, y: 1 - hit.uv.y };
   const el = hit.object.material.map.elementAt?.(data.x, data.y);
   const cap = el?.closest?.(CAPTURE_SEL);
-  if (cap && !cap.disabled && cap.getAttribute?.('aria-disabled') !== 'true') {
+  if (cap && !isDisabled(cap)) {
     hit.object.dispatchEvent({ type: 'pointerdown', data, el: cap });
-    return { dist: hit.distance, press: { mesh: hit.object, el: cap, capture: cap, data, lastY: data.y, travel: 0, dragging: true, t: performance.now() } };
+    return { dist: hit.distance, press: { mesh: hit.object, capture: cap, data, dragging: true } };
   }
-  if (!el || (!cap && el.closest?.(NEEDS_PRESS))) { domQuadsPick(handRay, true); return { dist: hit.distance, press: null }; }
+  if (!el || (!cap && el.closest?.(TEXT_SEL))) { domQuadsPick(handRay, true); return { dist: hit.distance, press: null }; }
   return { dist: hit.distance, press: { mesh: hit.object, el, data, lastY: data.y, travel: 0, dragging: false, t: performance.now() } };
 }
 
@@ -240,9 +240,10 @@ export function domQuadsDrag(handRay, press) {
   const hit = _rc.intersectObject(press.mesh, false)[0];
   if (!hit?.uv) return;
   if (press.capture) {
-    if (!press.capture.isConnected || press.capture.disabled) { press.capture = null; return; }
-    press.data = { x: hit.uv.x, y: 1 - hit.uv.y };
-    press.mesh.dispatchEvent({ type: 'pointermove', data: press.data, el: press.capture });
+    if (press.capture.isConnected && !isDisabled(press.capture)) {
+      press.data = { x: hit.uv.x, y: 1 - hit.uv.y };
+      press.mesh.dispatchEvent({ type: 'pointermove', data: press.data, el: press.capture });
+    }
     return;
   }
   const map = press.mesh.material.map;
@@ -261,7 +262,7 @@ export function domQuadsRelease(press, cancel = false) {
     const cap = press.capture;
     press.capture = null;
     if (!cap.isConnected) return;
-    const cancelled = cancel || cap.disabled || !press.mesh.parent || !press.mesh.visible;
+    const cancelled = cancel || isDisabled(cap) || !press.mesh.parent || !press.mesh.visible;
     press.mesh.dispatchEvent({ type: cancelled ? 'pointercancel' : 'pointerup', data: press.data, el: cap });
     return;
   }
