@@ -1300,6 +1300,11 @@ export class WorldAgent {
     const s = inWorld(this.world, () => freeSpotFor(this.pos, (x, z) => this.heightAt(x, z), at));
     if (s === undefined) return { ok: false, text: "Your body's colliders are still loading. Try again in a moment." };
     if (!s) return { ok: false, text: "Nothing near you is free. Respawn takes you back to the world's arrival place." };
+    if (s.how === "free") {   // by my own feet; the world may still have me inside something
+      const was = { ...this.pos }, t = await this.trackHere();
+      if ("ok" in t && !t.ok) return { ok: false, text: `${this.refusedWords(t)} Respawn takes you back to the world's arrival place.` };
+      if (Math.hypot(this.pos.x - was.x, this.pos.y - was.y, this.pos.z - was.z) > 1e-3) { const text = this.lastWalkNote!; this.lastWalkNote = null; return { ok: true, text: `${text}.` }; }
+    }
     if (s.how === "free") return { ok: true, text: "You're not stuck: nothing holds you here, so you stay put. Respawn takes you back to the world's arrival place." };
     const to = [r3(s.x), r3(s.y), r3(s.z)];
     const r = await this.request("move", { to });
@@ -2113,7 +2118,7 @@ export class WorldAgent {
       if (plan && this.walkDone && Math.hypot(this.pos.x - from.x, this.pos.z - from.z) > 1) {
         const done = this.walkDone; this.walkDone = null; this.abandonWalk(); this.clip = "idle";
         void this.walkNow(plan.x, plan.z, plan.run, plan.timeoutMs, plan.tolerance, plan.y, plan.near, plan.replanned).then((arrived) => {
-          if (!arrived && this.walkRefusal && !this.lastWalkRefusal && !this.walkStopReason) this.walkStopReason = `you arrived at the spawn, and from there: ${this.walkRefusal}`;
+          if (!arrived && this.walkRefusal && !this.lastWalkRefusal && !this.walkStopReason) this.walkStopReason = `you started from (${this.pos.x.toFixed(1)}, ${this.pos.z.toFixed(1)}), and from there: ${this.walkRefusal}`;
           done(arrived); });
         return;
       }
@@ -2316,6 +2321,13 @@ export class WorldAgent {
     if (code === "too-fast" || code === "solid") {
       r = await this.request("move", { to, teleport: true });
       if (r?.ok) { this.lastWalkNote = "where the world last had you was too far to walk from in one step, or behind something solid, so it placed you here directly, and its record shows the jump"; return take(r, to); }
+      // my feet fit where the world says a body doesn't (its shape for a thing is rougher than theirs): the world's place for me holds
+      const back = r?.refused?.code === "solid" ? r.refused.at : null;
+      if (back) {
+        this.pos.x = back[0]; this.pos.y = back[1]; this.pos.z = back[2]; this.returnBody();
+        this.lastWalkNote = `${r.refused.reason}, so you were put back where the world last had you, at (${back.map((n: number) => n.toFixed(1)).join(", ")})`;
+        return take({ at: back }, back);
+      }
     }
     return { ok: false, refused: r?.refused ?? { code: "no-answer", reason: "the authority didn't answer" } };
   }

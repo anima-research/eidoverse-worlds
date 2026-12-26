@@ -52,7 +52,7 @@ const noSlab = () => C.removeStructureBoxes("plinth");
 noSlab();
 { roof(3, 3.4); const { ag, sent } = agentAt([1, 0, 1]);
   const r = await handleTool(ctxOf(ag), "unstuck", {});
-  ok(!r.isError && sent.length === 0 && ag.pos.y === 0 && /You're not stuck/.test(textOf(r)), "A4 walled in under a roof, nothing holding the body: nothing is sent, it isn't lifted, and the reply says it isn't stuck", { sent, t: textOf(r) });
+  ok(!r.isError && sent.length === 1 && sent[0].args.teleport === undefined && JSON.stringify(sent[0].args.to) === "[1,0,1]" && ag.pos.y === 0 && /You're not stuck/.test(textOf(r)), "A4 walled in under a roof, nothing holding the body and the world agreeing: it isn't lifted, and the reply says it isn't stuck", { sent, t: textOf(r) });
   C.removeStructureBoxes("roof"); }
 
 { plinth(30, 4.5); const { ag, sent } = agentAt([1, 0, 1]);
@@ -128,5 +128,28 @@ noSlab();
   ok(made?.ok && arrived?.ok && !r.isError && walk?.r?.ok === true && walk.r.recorded === false && walk.args.teleport === undefined && ag.pos.y === 0.5 && Math.hypot(ag.pos.x, ag.pos.y, ag.pos.z) <= 4,
     "AR1 feet in a 6 m floor box with a 0.5 m ledge past its edge: the real authority takes unstuck's move to the ledge as an ordinary walk (not recorded, no teleport), within 4 m in 3D", { made, arrived, walk, t: textOf(r), pos: [ag.pos.x, ag.pos.y, ag.pos.z] });
   noSlab(); C.removeStructureBoxes("ledge"); }
+
+// LAMP: the feet and the world disagree (a lamp whose post the feet fit beside, and whose box the world has the body inside). The feet's
+// colliders hold nothing here; the lamp is the real authority's. The world wins: the body goes back to where the world has it
+{ const { request } = await import("../../shared/protocol/authority.js");
+  const { openWorld } = await import("../harness/file-host.ts");
+  const { scratch } = await import("../gate/common.ts");
+  const inLamp = async (arrive: boolean) => {
+    const root = scratch("unstuck-lamp"), call = (actor: string, verb: string, args: any) => request(openWorld(root, "w"), actor, verb, args);
+    call("olive", "create-world", { title: "w" });
+    const lamp = call("olive", "create", { components: { transform: { pos: [0, 1, 0] }, mesh: { shape: "box", size: [1, 2, 1] } } });
+    const { ag, sent } = agentAt([0.3, 0, 0]);
+    ag.request = async (verb: string, args: any) => { sent.push({ verb, args }); return call("me", verb, args); };
+    if (arrive) { call("me", "move", { to: [1.5, 0, 0] }); ag.trackAt = [1.5, 0, 0]; ag.trackArrived = true; }
+    return { ag, sent, lamp };
+  };
+  { const { ag, sent, lamp } = await inLamp(true); const r = await handleTool(ctxOf(ag), "unstuck", {}), t = textOf(r);
+    ok(lamp?.ok && !r.isError && ag.pos.x === 1.5 && !/not stuck/.test(t) && /inside/.test(t) && /1\.5/.test(t),
+      "L1 the feet are free and the world has them inside a lamp: unstuck asks the world, goes back to where it has the body, and names what it was in", { t, x: ag.pos.x, sent, lamp }); }
+  { const { ag, sent } = await inLamp(true); const t = await ag.trackHere();
+    ok(t.ok === true && ag.pos.x === 1.5 && /inside/.test(ag.lastWalkNote ?? ""), "L2 a walk begun there isn't refused for ever: it starts from where the world has the body, and says so", { t, x: ag.pos.x, note: ag.lastWalkNote, sent }); }
+  { const { ag } = await inLamp(false); const r = await handleTool(ctxOf(ag), "unstuck", {}), t = textOf(r);
+    ok(!/not stuck/.test(t) && (r.isError ? /Respawn/.test(t) : Math.hypot(ag.pos.x - 0.3, ag.pos.z) > 0.5), "L3 the same after a reconnect (the world has no place for the body yet): never told it isn't stuck", { t, pos: ag.pos }); }
+}
 
 done();
