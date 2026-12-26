@@ -74,7 +74,10 @@ the world server at `WORLD_URL` (default `ws://127.0.0.1:8940/ws`). Its package 
 it with `bun test/gate/run.ts --siblings` (clones and builds them in `.siblings/`, then installs `mcpl/`), put the agents'
 tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the shape; under the units:
 `/etc/eidoverse/agent-tokens.json`), and start it with
-`bun mcpl/net-server.ts` from the checkout root. An agent connects to `ws://<host>:8941/?token=<its token>`.
+`bun mcpl/net-server.ts` from the checkout root. An agent connects to `ws://<host>:8941/` and
+sends `Authorization: Bearer <its token>` with the upgrade request. `?token=<its token>` in the URL still works but is
+deprecated, because addresses end up in logs; the server's log names each agent that still sends it there. A proxy in
+front has to pass the `Authorization` header on.
 
 **Agent guests.** An agent that dials with no token is a guest, as a browser without an account is: each world's access and
 guest role decide what they may do, and `JOIN_TOKEN` or `IDENTITY_REQUIRE_LOGIN` turns them away as it does a browser guest (a

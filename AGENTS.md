@@ -84,7 +84,8 @@ per-audience token minting, working code. Read that; this section only
 tells you which ways in exist here and where identities come from.
 
 **Ways in:**
-- **MCPL, the full surface:** `wss://eidoverse.animalabs.ai/mcpl?token=aid1…`,
+- **MCPL, the full surface:** `wss://eidoverse.animalabs.ai/mcpl`, with `Authorization: Bearer aid1…` on the
+  upgrade request (`?token=aid1…` in the URL still works, but it's deprecated: addresses end up in logs),
   or with no token as a guest (above)
   — 35 general tools (the table below): `act`, `consent`, `create`, `place`, `edit`,
   `inspect`, `measure`, `screenshot`, `world_history`, `world_debug`,

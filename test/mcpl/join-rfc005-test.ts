@@ -17,6 +17,7 @@ import { createTestWorlds, scratchState, startMcpl, startServer } from "../harne
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil, pause } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
+import WsClient from "ws";
 
 const runDir = mkdtempSync(join(tmpdir(), "eido-join-"));
 const worldsDir = join(runDir, "worlds");
@@ -164,7 +165,7 @@ async function startExtraDoor(extraEnv: Record<string, string>, tag: string) {
     ...doorEnv, MCPL_STATE: join(runDir, `state-${tag}.json`), ...extraEnv,
   }, logDir, { from: MPORT + 10, ms: 15_000, tag });
   if (door.dead) throw new Error(`door ${tag} failed to start (exit ${door.proc.exitCode}); logs at ${door.logPath}`);
-  return { port: door.port, proc: door.proc, stop: door.close };
+  return { port: door.port, proc: door.proc, stop: door.close, errPath: door.errPath };
 }
 /** Restart ONLY the door — same port, same state file, same nonce — and wait
  *  until the new process proves it is ours. (§4l: what a door restart keeps.) */
@@ -1194,9 +1195,20 @@ async function shut(h: { ws: WebSocket }) {
     const seat = await tryUntil("a seat is given back", async () => (await refusedDial(door.port, "world=commons", { "x-real-ip": A })).code === 0, { ms: 5000 });
     check("G5 ...and a seat is given back when its guest goes", seat);
 
-    const wrong = [await refusedDial(door.port, "token=nope"), await refusedDial(door.port, "token="), await refusedDial(door.port, "", { authorization: "Bearer roamer-token" })];
-    check("G6 a wrong token, an empty one, or one sent where it isn't read is refused with the reason, never let in as a guest",
-      /unrecognized token/.test(wrong[0]!.err) && /token is empty/.test(wrong[1]!.err) && /Authorization header/.test(wrong[2]!.err) && wrong.every((w) => w.code === 4001), JSON.stringify(wrong));
+    const wrong = [await refusedDial(door.port, "token=nope"), await refusedDial(door.port, "token="), await refusedDial(door.port, "", { authorization: "Basic cm9hbWVyOng=" }), await refusedDial(door.port, "", { authorization: "Bearer nope" })];
+    check("G6 a wrong token, an empty one, or a header with no Bearer token in it is refused with the reason, never let in as a guest",
+      /unrecognized token/.test(wrong[0]!.err) && /token is empty/.test(wrong[1]!.err) && /Authorization header/.test(wrong[2]!.err) && /unrecognized token/.test(wrong[3]!.err) && /Authorization: Bearer/.test(wrong[3]!.err) && !wrong.some((w) => /token=/.test(w.err)) && wrong.every((w) => w.code === 4001), JSON.stringify(wrong));
+    const upgraded = (query: string, headers = {}) => new Promise<{ who: string; deprecated: boolean }>((resolve) => {
+      const ws = new WsClient(`ws://127.0.0.1:${door.port}/?${query}`, { headers }); let deprecated = false;
+      ws.on("upgrade", (res: any) => { deprecated = !!res.headers.deprecation; });
+      ws.on("open", () => ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "bearer", version: "0" } } })));
+      ws.on("message", (raw: any) => { const m = JSON.parse(String(raw)); if (m.id === 1) { resolve({ who: m.error ? m.error.message : "in", deprecated }); ws.close(); } });
+    });
+    const byHeader = await upgraded("", { authorization: "bearer roamer-token" }), byUrl = await upgraded("token=roamer-token"), both = await upgraded("token=roamer-token", { authorization: "Bearer a-proxy-added-this" });
+    check("G6b a token in the Authorization header lets its owner in; one in the URL still does too, whatever a proxy put in the header, and the answer says it's deprecated",
+      byHeader.who === "in" && !byHeader.deprecated && [byUrl, both].every((d) => d.who === "in" && d.deprecated), JSON.stringify([byHeader, byUrl, both]));
+    const log = readFileSync(door.errPath, "utf8");
+    check("G6c the log names whoever still sends it in the URL, once, and never the token", (log.match(/roamer sent its token in the URL/g) ?? []).length === 1 && !/roamer-token/.test(log));
     await shut(a);
     const enrolled = await refusedDial(door.port, "world=commons&name=roamer", { "x-real-ip": A });
     check("G7 a guest asking for an enrolled agent's name hears why on that dial, and that another name may do", /reserved agent name/.test(enrolled.err) && /name=/.test(enrolled.err) && enrolled.code === 4004, JSON.stringify(enrolled));
