@@ -68,7 +68,6 @@ export async function sfuConnect(credential, send) {
   cred = credential;
   releaseMic();
   closePc();
-  pendingIce.length = 0;
   _myAn = null; _myStream = null;
   // the server chooses the ICE config (the credential's iceServers), so an operator can point at
   // their own STUN/TURN; without one a peer on another network stalls in 'checking'
@@ -162,11 +161,6 @@ export async function sfuOnOffer(sdp, send) {
   const myPc = pc;
   await myPc.setRemoteDescription({ type: 'offer', sdp });
   if (myPc !== pc) return;
-  while (pendingIce.length) {
-    if (myPc !== pc) return;
-    const c = pendingIce.shift();
-    try { await myPc.addIceCandidate(c); } catch { }
-  }
   const answer = await myPc.createAnswer();
   if (myPc !== pc) return;
   await myPc.setLocalDescription(answer);
@@ -189,13 +183,6 @@ export async function sfuOnOffer(sdp, send) {
   send({ type: 'sfu-answer', sdp: answer.sdp, gen: cred?.mediaGen ?? cred?.gen, cred: cred && {
     world: cred.world, id: cred.id, primaryGen: cred.primaryGen,
     mediaGen: cred.mediaGen ?? cred.gen, incarnation: cred.incarnation, nonce: cred.nonce } });
-}
-
-const pendingIce = [];
-export async function sfuOnIce(candidate) {
-  if (!pc) return;
-  if (!pc.remoteDescription) { pendingIce.push(candidate); return; }
-  try { await pc.addIceCandidate(candidate); } catch { }
 }
 
 let micPending = null;

@@ -204,6 +204,14 @@ for (const src of SOURCES) {
   const reset = ag.worldInfo.sky.effectiveClock;
   check("look(): a clock change after it moves effectiveClock's seq to that change",
     Number.isInteger(reset?.seq) && reset.seq === ag.senses.skyStamp?.seq && reset.seq > set.seq, JSON.stringify({ set, reset, stamp: ag.senses.skyStamp }));
+
+  const grown = [];
+  for (const value of [{ species: "corn" }, { width: 90, depth: 80, center: [5, 0] }, { strokes: [{ size: 20, center: [30, 0] }, { size: 20, center: [70, 0] }] }]) {
+    const r = await door.act("set", { id: "@world", component: "grass", value }, { at: T0 + 3 * HOUR, live: false });
+    grown.push(r.ok ? /"area":"([^"]*)"/.exec(ag.look())?.[1] : r.refused);
+  }
+  check("look(): a field says the ground it covers, with its numbers left out, given, or only its strokes'",
+    JSON.stringify(grown) === JSON.stringify(["corn, 24×24m around [0,0]", "grass, 90×80m around [5,0]", "grass, 60×20m around [50,0]"]), grown);
 }
 
 S.done();

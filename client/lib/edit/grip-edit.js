@@ -8,6 +8,8 @@ import { sendRequest } from '../net.js';
 import { plain } from '../ui/entity-names.js';
 import { flashHint } from '../ui/ui.js';
 import { checkGrabbable, HANDS, ROLES, GRASPS } from '../../../shared/grab.js';
+import { keyLabel } from '../../../shared/input.js';
+const ESC = keyLabel('cancel');
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 
 const R_PTS = {
@@ -90,20 +92,20 @@ function paint() {
   const grips = gripsOf(st.id); const names = Object.keys(grips);
   if (st.name && !grips[st.name]) st.name = names[0] ?? null;
   const head = el('div', 'gripedit-head'); head.append(el('b', null, 'Grips'), el('span', 'gripedit-of', Edits.compsOf(st.id)?.label ?? st.id));
-  const done = el('button', 'gripedit-done', 'Done'); done.title = 'Close the grip editor (Esc)'; done.onclick = closeGripEditor; head.append(done); p.append(head);
+  const done = el('button', 'gripedit-done', 'Done'); done.title = `Close grip editor (${ESC})`; done.onclick = closeGripEditor; head.append(done); p.append(head);
   const list = el('div', 'gripedit-list');
   for (const n of names) { const g = grips[n]; const row = el('button', 'gripedit-row' + (n === st.name ? ' on' : ''));
     const sw = el('span', 'gripedit-sw'); sw.style.background = '#' + (COLORS[g.hand ?? 'either']).toString(16).padStart(6, '0');
     row.append(sw, el('span', null, n), el('span', 'gripedit-dim', `${g.hand ?? 'either'} · ${g.role ?? 'primary'}`));
     row.onclick = () => { st.name = n; setGhost(); paint(); }; list.append(row); }
-  if (!names.length) list.append(el('div', 'gripedit-dim', 'No grips yet: it is held wherever the hand takes it.'));
+  if (!names.length) list.append(el('div', 'gripedit-dim', 'No grips yet — held wherever the hand grabs it.'));
   p.append(list);
-  const add = el('button', null, '+ grip'); add.title = 'Add a grip for the right hand at the thing\'s centre; then drag the hand into place';
+  const add = el('button', null, '+ grip'); add.title = 'Add a right-hand grip at the centre, then drag it into place';
   add.onclick = () => addGrip();
   const bar = el('div', 'gripedit-bar'); bar.append(add);
   if (st.name) {
     const g = grips[st.name];
-    const mirror = el('button', null, 'mirror'); mirror.title = 'Write the other hand\'s grip: this one reflected across the thing\'s left-right plane';
+    const mirror = el('button', null, 'mirror'); mirror.title = 'Create the opposite hand\'s grip by mirroring across the left-right plane';
     mirror.onclick = () => mirrorGrip();
     const del = el('button', 'danger', 'delete'); del.onclick = async () => { const gs = gripsOf(st.id); delete gs[st.name]; st.name = null; await writeGrips(gs, 'delete a grip'); };
     const tryIt = el('button', null, 'try it'); tryIt.title = 'Pick it up by this grip (walk within reach first)'; tryIt.onclick = () => tryGrip();
@@ -134,7 +136,7 @@ const mirrorQ = (q) => { const R = new THREE.Matrix4().makeRotationFromQuaternio
 async function mirrorGrip() {
   const gs = gripsOf(st.id); const g = gs[st.name]; if (!g) return;
   const other = g.hand === 'left' ? 'right' : g.hand === 'right' ? 'left' : null;
-  if (!other) return flashHint('an "either" grip already serves both hands; set it to left or right to mirror it', 4200, 'attn');
+  if (!other) return flashHint('An "either" grip already works for both hands; set hand to left or right to mirror.', 4200, 'attn');
   const base = st.name.replace(/-(left|right)$/, ''); const name = `${base}-${other}`.slice(0, 32);
   gs[name] = { ...g, pos: [-g.pos[0], g.pos[1], g.pos[2]], q: mirrorQ(g.q ?? [0, 0, 0, 1]), hand: other };
   st.name = name; await writeGrips(gs, 'mirror a grip');

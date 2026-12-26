@@ -104,8 +104,8 @@ const fakeAvatar = () => {
 };
 
 export const makeCapsuleAvatar = (id) => ({ ...fakeAvatar(), id, isCapsule: true, actions: {}, hydrateClips() { return Promise.resolve(); } });   // the floor makeAvatar falls to, and a hidden person's figure
-export const makeAvatar = (id, path) => {
-  avatarCalls.push({ id, path });
+export const makeAvatar = (id, path, { posture } = {}) => {
+  avatarCalls.push({ id, path, posture });
   if (!holdLoads) return Promise.resolve(fakeAvatar());
   return new Promise((resolve) => pendingLoads.push({ id, path, resolve: () => resolve(fakeAvatar()) }));
 };

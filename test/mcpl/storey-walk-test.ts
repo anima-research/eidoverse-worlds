@@ -1157,13 +1157,13 @@ console.log("\nGreptile's review of October 19: a floor walk's lowest ground, th
   // A laid body's floor is found from its feet, RAGDOLL_ROOT_DROP above its
   // root, for a takeoff, a spot it names, and the tick: from the root it was
   // the terrain's.
-  const { devFlightProvider } = await import("../../shared/flight-cap.js");
+  const { allowFlight } = await import("../harness/allow-flight.ts");
   const WINGED = ["Hip", "Spine02", "Head", "L_Wing_Upper", "L_Wing_Upper_1", "R_Wing_Upper", "R_Wing_Upper_1", "L_Wing_Lower", "R_Wing_Lower"];
   const flier = (laid: boolean) => {
     const ag = agentIn(upperY);
     ag.avatar = "winged.vrm";
     ag.bodyBoneNames = WINGED; ag.bodyBonesFor = ag.avatar;
-    ag.flightCap = devFlightProvider({ allow: [ag.name] });
+    ag.flightCap = allowFlight([ag.name]);
     if (laid) { ag.clip = "ragdoll"; ag.heldPose = { hips: [0, 0, 0, 1] }; ag.heldPoseAuthored = false; ag.pos.y = upperY - 0.7; }
     return ag;
   };

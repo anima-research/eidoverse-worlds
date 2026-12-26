@@ -77,7 +77,7 @@ const MUTANTS: Mutant[] = [   // the shared shape (gate/mutants.ts): several edi
   ["the toast says seat", "client/lib/player/local-body.js", "moved what you were occupying, so you stood up", "moved the seat you were on, so you stood up", ["O3"]],
   ["light.noon again", "shared/descriptors.js", "daytime: { k: 'daytime', param: 'burnsAtNoon'", "daytime: { k: 'noon', param: 'burnsAtNoon'", ["S1"]],
   ["sky.clock again", "shared/world-entity.js", "    { t: 'text', k: 'tz', label: 'timezone', value: real ? (s.tz ?? DEFAULT_TZ) : '', suggest: 'timezone', placeholder: 'none: the hour below', ...ro,", "    { t: 'enum', k: 'clock', label: 'clock', value: real ? 'real' : 'authored', def: 'authored', options: [{ v: 'authored', label: 'authored' }, { v: 'real', label: 'real time' }] },\n    { t: 'text', k: 'tz', label: 'timezone', value: real ? (s.tz ?? DEFAULT_TZ) : '', suggest: 'timezone', placeholder: 'none: the hour below', ...ro,", ["S2"]],
-  ["measure teaches set sockets", "mcpl/tools.ts", "a socket is a child entity, made with create {components: {parent: {to: id}", "act {verb: 'set', args: {id, component: 'sockets', value: {seat: {pos: [cx, y, cz], body: {pose: 'sitchair'}}}}} — or create {components: {parent: {to: id}", ["S3"]],
+  ["measure teaches set sockets", "mcpl/tools.ts", "where a seat goes: create {components: {parent: {to: id}", "where a seat goes: act {verb: 'set', args: {id, component: 'sockets', value: {seat: {pos: [cx, y, cz], body: {pose: 'sitchair'}}}}} — or create {components: {parent: {to: id}", ["S3"]],
   ["the history forgets", "spec/history/PRE-RELEASE-RENAMES.md", "the refusal codes `hold-limit`, `beneath`, `not-pushable`", "the refusal codes", ["X1"]],
   ["the registry keeps pose", "shared/protocol/component-spec.js", "hold: \"string\", anim: \"string\", grips:", "hold: \"string\", pose: \"string\", grips:", ["A1"]],
   ["an unknown name is refused", "shared/grab.js", "if (v.anim !== undefined && !(typeof v.anim === 'string' && ANIM_RE.test(v.anim)))", "if (v.anim !== undefined && !HOLD_POSES.includes(v.anim))", ["A3"]],
@@ -89,7 +89,7 @@ const MUTANTS: Mutant[] = [   // the shared shape (gate/mutants.ts): several edi
   ["the wire says wingsFolded", "shared/wing-presence.js", "return { poses: folded === true ? [WINGS_FOLDED] : [] };", "return { wingsFolded: folded === true };", ["A6"]],
   ["the old flag isn't read", "shared/wing-presence.js", "return typeof sample.wingsFolded === 'boolean' ? sample.wingsFolded : null;", "return null;", ["A6"]],
   ["the fence drops poses", "server/pose-check.ts", "if (\"poses\" in p) { const c = cleanPoses(p.poses); if (c) p.poses = c; else delete p.poses; }", "delete p.poses;", ["A6"]],
-  ["anim takes no name", "mcpl/tools.ts", "properties: { name: { type: \"string\", description: \"an anim by name (a pose or a clip)\" }, bodyMode:", "properties: { bodyMode:", ["A7"]],
+  ["anim takes no name", "mcpl/tools.ts", "      name: { type: \"string\", description: \"one of the names, or another your body knows\" },\n", "", ["A7"]],
   ["anim-pose not reserved", "shared/protocol/component-spec.js", "  \"anim-pose\": \"a pose: one frame", "  \"x-anim-pose\": \"a pose: one frame", ["A1"]],
   ["the frame has the old name again", "client/lib/ui/windows.js", "  actions:  { x: 'center'", `  ${EM}s:   { x: 'center'`, ["U1", "E3"]],
   ["the lite row has the old class again", "client/lib/ui/action-bar-lite.js", "row.className = 'lite-actions';", `row.className = 'lite-${EM}s';`, ["U1", "E3"]],
@@ -119,7 +119,6 @@ const MUTANTS: Mutant[] = [   // the shared shape (gate/mutants.ts): several edi
   ["a clip def may be called live", "shared/anim-defs.js", "  if (isReservedAnimName(name)) errs.push(", "  if (false) errs.push(", ["K4"]],
   ["an object may hold live", "shared/grab.js", "  if (isReservedAnimName(v.anim)) return bad(", "  if (false) return bad(", ["K4"]],
   ["a station may play live", "shared/socket-body.js", "  if (isReservedAnimName(v.anim)) return bad(", "  if (false) return bad(", ["K4"]],
-  ["the tool forgets the rest", "mcpl/tools.ts", "and rests in your body-mode's own anim (stand: idle, sit: the sit loop, lie: lie, swim: tread, fly: soar) — never the bind pose; the body-mode is unchanged", "", ["K5"]],
   ["the spec has no rest rule", "docs/reference/POSE-WIRE.md", "CURRENT body-mode's own anim (`stand`: idle; `sit`: its sit loop; `lie`;\n    `swim`: tread; `fly`: its hover), never the bind pose, and its", "CURRENT body-mode's own anim, and its", ["K5"]],
   ["sit asks for no body-mode", "shared/anim-modes.js", "export const ANIM_BODY = { sit: 'sit', sitchair: 'sit', lie: 'lie', stand: 'stand' };", "export const ANIM_BODY = {};", ["B1"]],
   ["an old sample's clip isn't read", "shared/body-mode.js", "return isBodyMode(sample.bodyMode) ? sample.bodyMode : (typeof sample.clip === 'string' ? modeFromClip(sample.clip) : null);", "return isBodyMode(sample.bodyMode) ? sample.bodyMode : null;", ["B2"]],
@@ -282,11 +281,11 @@ const cases: Case[] = [
       s.call("vic", "move", { to: AGAINST }); const n = s.entries().length; const r = s.call("vic", "punt", { id: "crate", v: [0, 0.2, 1.8], contact: true, shove: true });
       return { r: show(r), logged: s.entries().length - n }; },
     good: (o) => /^refused unknown-arg: punt has no argument 'shove'/.test(o.r) && o.logged === 0 },   // naming shove: at base contact was the unknown one (G4-003)
-  { id: "P4", what: "…punt's words carry no feet and no kick: the verbspec row, the act tool's punt line, AGENTS.md", run() {
+  { id: "P4", what: "…punt's words carry no feet and no kick: the verbspec row, AGENTS.md", run() {
       const d = JSON.stringify(VS.VERBSPEC.punt), t = readText("mcpl/tools.ts"), a = readText("AGENTS.md");
-      const punt = (t.match(/punt \{id, power\?\|v\?\} \([^)]*\)/) ?? [""])[0], ag = (a.match(/`punt \{id, power\? \| v\?\}`[^.]*\./) ?? [""])[0];
-      return { d: /kick|feet/i.test(d), punt, ag: ag.slice(0, 160), t: /kick a thing at your feet/.test(t), a: /kicks a thing at your feet/.test(a) }; },
-    good: (o) => !o.d && !!o.punt && !/kick|feet/.test(o.punt) && !!o.ag && !/kick a|feet/.test(o.ag) && !o.t && !o.a },
+      const ag = (a.match(/`punt \{id, power\? \| v\?\}`[^.]*\./) ?? [""])[0];
+      return { d: /kick|feet/i.test(d), ag: ag.slice(0, 160), t: /kick a thing at your feet/.test(t), a: /kicks a thing at your feet/.test(a) }; },
+    good: (o) => !o.d && !!o.ag && !/kick a|feet/.test(o.ag) && !o.t && !o.a },
   { id: "P5", what: "…the browser and the agent send contact (never shove: true)", run() {
       const tp = readText("client/lib/hand-actions.js"), ag = readText("mcpl/agent.ts");
       return { tp: /sendRequest\('punt', \{ id, v, contact: true \}, \{ noTeleport: true \}\)/.test(tp) && !SHOVE_FLAG.test(tp), ag: /request\("punt", \{ id, v, contact: true \}\)/.test(ag) && !SHOVE_FLAG.test(ag) }; },
@@ -407,9 +406,9 @@ const cases: Case[] = [
       return { on: JSON.stringify(WP.wingFoldPresence(true)), off: JSON.stringify(WP.wingFoldPresence(false)), old: [WP.foldedIn?.({ wingsFolded: true }), WP.foldedIn?.({ wingsFolded: false }), WP.foldedIn?.({})],
         keep: JSON.stringify(keep?.poses ?? null), bad: bad ? "poses" in bad : "dropped" }; },
     good: (o) => o.on === '{"poses":["wings-folded"]}' && o.off === '{"poses":[]}' && JSON.stringify(o.old) === "[true,false,null]" && o.keep === '["wings-folded"]' && o.bad === false },
-  { id: "A7", what: "…the agent's ONE anim tool (R 15:31/15:32) takes a name (a pose or a clip) or live joints / tracks, a mode (once | loop | hold) and at; nothing is required", run() {
-      const t = readText("mcpl/tools.ts"); const i = t.indexOf('name: "anim", description: "'); const a = i < 0 ? "" : t.slice(i, t.indexOf("\n", i));
-      return { name: /properties: \{ name: \{ type: "string"/.test(a), mode: /mode: \{ type: "string", enum: \["once", "loop", "hold"\]/.test(a), at: /at: \{ type: "number"/.test(a), joints: /joints: \{ type: "object"/.test(a), tracks: /tracks: \{ type: "object"/.test(a), req: /required:/.test(a) }; },
+  { id: "A7", what: "…the agent's ONE anim tool (R 15:31/15:32) takes a name (a pose or a clip) or live joints / tracks, a mode (once | loop | hold) and at; nothing is required", async run() {
+      const { inputSchema: s } = (await import(TREE + "mcpl/tools.ts")).TOOLS.find((t: any) => t.name === "anim"), p = s.properties;
+      return { name: p.name?.type === "string", mode: p.mode?.enum?.join() === "once,loop,hold", at: p.at?.type === "number", joints: p.joints?.type === "object", tracks: p.tracks?.type === "object", req: !!s.required?.length }; },
     good: (o) => o.name && o.mode && o.at && o.joints && o.tracks && !o.req },
   // ---------------- U: the action bar ----------------
   { id: "U1", what: "(R 15:18, the UI half) the bar of gestures is the action bar: its frame id, the lite client's ids and classes, its titles and strings say action", run() {
@@ -541,15 +540,14 @@ const cases: Case[] = [
         named: named?.isError === true && /reserved/.test(named.content[0].text), def: (AD.validateAnimationDef?.("live", {}) ?? []).length > 0, bar: (side?.({ live: { clip: "dance" } }) ?? []).length > 0, made, g: show(g), st: show(st) }; },
     good: (o) => JSON.stringify(o.layers) === '["sit"]' && JSON.stringify(o.stops) === '["live:stopped","live:stopped"]' && !o.held && o.clip === "sit" && o.mode === "sit" && o.fade && o.named && o.def && o.bar
       && o.made.every((m: string) => m === "ok") && [o.g, o.st].every((r: string) => /^refused \S+: \S*anim "live" is reserved/.test(r)) },
-  { id: "K5", what: "…the words: the anim tool's description and AGENTS.md spell out stop (true: every layer, the body-mode's rest, never the bind pose, body-mode unchanged; a name: that layer; \"live\": the ad-libbed ones, a reserved name); the pose-wire doc (docs/reference/POSE-WIRE.md) gives the rest rule and the relay's anim {stop: true}, and the spec reserves \"live\"", run() {
-      const t = readText("mcpl/tools.ts"); const i = t.indexOf('name: "anim", description: "'); const d = i < 0 ? "" : t.slice(i, t.indexOf("\n", i));
+  { id: "K5", what: "…the words: AGENTS.md spells out stop (true: every layer, the body-mode's rest, never the bind pose, body-mode unchanged; a name: that layer; \"live\": the ad-libbed ones, a reserved name); the pose-wire doc (docs/reference/POSE-WIRE.md) gives the rest rule and the relay's anim {stop: true}, and the spec reserves \"live\"", run() {
       const a = readText("AGENTS.md"), md = readText("spec/PROTOCOL.md");
       const says = (x: string) => /rests in your body-mode's own anim \(stand: idle/.test(x) && /never the bind pose/i.test(x) && /body-mode[^.]{0,40}unchanged/i.test(x) && /stop: \\?"live\\?"/.test(x) && /reserved/.test(x) && /that layer/.test(x);
       const body = md.slice(0, md.indexOf("## Version history"));
-      return { tool: says(d), agents: says(a), spec: (() => { const pw = fs.readFileSync(TREE + "docs/reference/POSE-WIRE.md", "utf8").replace(/\s+/g, " ");
+      return { agents: says(a), spec: (() => { const pw = fs.readFileSync(TREE + "docs/reference/POSE-WIRE.md", "utf8").replace(/\s+/g, " ");
         // (#376 review 25) the rest rule itself, not only its last clause: the current body-mode's own anim, and bodyMode kept
         return /rests in its current body-mode's own anim \(`stand`: idle/i.test(pw) && /`bodyMode` is unchanged by the stop/.test(pw) && /never the bind pose/i.test(pw) && /`\{type: "anim", stop: true\}`/.test(pw) && /`live` is reserved/.test(md); })() }; },   // the rest rule and the relay message are client docs since the house's view (#260 10-20); the reserved name is the spec's
-    good: (o) => o.tool && o.agents && o.spec },
+    good: (o) => o.agents && o.spec },
   // ---------------- E: the old name of a gesture, gone (R 10-17 16:26) ----------------
   { id: "E1", what: "(R 16:26) presence pose.anim: the agent's once anim rides the next packet as anim (never the old key); the browser sends pose.anim; a receiver (browser, agent) reads anim alone (the pre-release key is gone: no build that sent it shipped); the server remembers neither", async run() {
       const { ag, call, sent } = await animAgent(); ag.joined = true; await call("anim", { name: "wave" }); ag.tick(); ag.tick(); ag.joined = false;

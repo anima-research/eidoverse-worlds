@@ -4,7 +4,7 @@ import { fileIncludes } from "./durable.ts";
 import { join } from "node:path";
 import { TRUST_NAMES } from "./config.ts";
 import { checkHello, missingFeatures, versionLine } from "../shared/protocol/hello.js";
-import { featureDecision, KNOWN_FEATURES } from "../shared/protocol/features.js";
+import { worldDecision } from "../shared/protocol/features.js";
 const RENAME_COOLDOWN_MS = envNumber("RENAME_COOLDOWN_DAYS", 7) * 86400000;
 import { PORT, HOST, JOIN_TOKEN, RENDERER_TOKEN, RECORD, ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, MSG_RATE, JOIN_RATE, JOIN_BURST, FRAME_MS, FRAME_SKIP_BUFFERED, PRESENCE_STALL_MS, SCREENSHOT_TIMEOUT_MS, SCREENSHOT_SWEEP_GRACE_MS, SCREENSHOT_SWEEP_EVERY_MS, INFERENCE_ALLOW_SOFTWARE_STREAM, UPLOAD_CAP } from "./config.ts";
 import { isExtrasLayout } from "./extras-layout.ts";
@@ -207,6 +207,7 @@ registerSystem({ name: "seat-store-poll", everyMs: 5000, fn: () => {
 registerSystem({ name: "physics", everyMs: FRAME_MS, fn: () => {
   for (const w of worlds.values()) { try { w.log?.settle(); } catch (err) { console.error(`[world:${w.name}] physics settle`, err); } }
 } });
+registerSystem({ name: "poses", everyMs: FRAME_MS, fn: () => { for (const w of worlds.values()) w.log?.savePoses(); } });
 registerSystem({ name: "behaviors", everyMs: 1000, fn: (now) => {
   for (const w of worlds.values()) {
     try { w.scripts.tick(now); } catch (err) { console.error(`[world:${w.name}] behavior tick`, err); }
@@ -562,7 +563,7 @@ function buildSnapshot(w: World, c: Client) {
         .map(x => ({ surface: x.surface, gen: x.gen })),
       recording: RECORD,
       ...w.log.info(), ...w.sight.snapshotFor(c, w.log.clientSnapshot(actorIdOf(c))),
-      ...versionLine(featureDecision(w.log.live?.entries ?? [], KNOWN_FEATURES).requires),
+      ...versionLine(worldDecision(w.log.live).requires),
       chat: chatWindowFor(w, c),
       throughSeq: w.log.snapSeq,
       avatars: avatarRoster(),
@@ -763,7 +764,7 @@ const server = Bun.serve({
             return;
           }
           if (msg.hello !== undefined) {
-            const r = missingFeatures(featureDecision(w.log?.live?.entries ?? [], KNOWN_FEATURES).requires, msg.hello.features);
+            const r = missingFeatures(worldDecision(w.log?.live).requires, msg.hello.features);
             if (r) { ws.send(JSON.stringify(r)); ws.close(4005, "unsupported-feature"); unmap(ws); return; }
           }
           c.replica = msg.replica === true;
@@ -993,6 +994,7 @@ for (const sig of ["SIGINT", "SIGTERM", ...(process.platform === "win32" ? ["SIG
           w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
         }
       }
+      w.log.savePoses();
       w.log.checkpointSim();
       w.log.saveStateCache();
     }

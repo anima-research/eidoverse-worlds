@@ -59,7 +59,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["whois infers a kind", "server/request-wire.ts", "...(said.has(id) ? { declares: said.get(id) } : {}),", "kind: dir.entry(id)?.subs?.some((x) => /^(agent|aid1):/.test(x)) ? \"agent\" : \"person\",", ["W1"]],
   ["whois drops the declaration", "server/request-wire.ts", "...(said.has(id) ? { declares: said.get(id) } : {}),", "", ["W1"]],
   ["the directory infers a kind", "server/directory.ts", "return add({ name, subs: [sub], kind: \"account\", since: now() }); }", "return add({ name, subs: [sub], kind: (/^(agent|aid1):/.test(sub) ? \"agent\" : \"human\") as any, since: now() }); }", ["W1"]],
-  ["the whois tool says a kind", "mcpl/tools.ts", "the word they declare for themselves if they declared one while here", "what they are (person, agent, guest)", ["W2"]],
+  ["the whois tool says a kind", "mcpl/tools.ts", "what they call themselves, their role", "what they are (person, agent, guest)", ["W2"]],
   ["an old file's kind is kept", "server/directory.ts", "for (const [id, e] of Object.entries(d.ids)) index(id, unkind(e));", "for (const [id, e] of Object.entries(d.ids)) index(id, e);", ["W3"]],
   ["the message is unseated again", "shared/protocol/authority/writes.js", "inboxPush(w.presence, u.who, { type: \"vacated\", socket: u.socket,", "inboxPush(w.presence, u.who, { type: \"unseated\", seat: u.socket,", ["O1"]],
   ["the notes say unseated", "shared/protocol/authority/gate.js", "({ who: u.who, vacated: true, socket: u.socket,", "({ who: u.who, unseated: true, seat: u.socket,", ["O1"]],

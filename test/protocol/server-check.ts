@@ -778,6 +778,10 @@ srv.proc.kill();
   await b.req("move", { to: [0, 0, 0.5] }); const g1 = await b.req("grab", { id: "ball" }); const g2 = await b.req("grab", { id: "torch" });
   ok(g1.ok && g2.ok, "SK Bob holds the ball and the torch", [g1.refused, g2.refused]);
   await b.req("move", { to: [0, 0, 2] });   // presence, not logged (recorded: false): saved before its reply
+  const dee = await client(srvA.port, "crash", "Dee", REPLICA); dee.send({ type: "pose", pose: { p: [0, 0, 1], yaw: 0, speed: 0, clip: "idle" } }); await dee.req("help"); dee.close();
+  const slept = () => { try { return Object.values(JSON.parse(fs.readFileSync(path.join(W4, "crash", "poses.json"), "utf8"))) as any[]; } catch { return []; } };
+  for (let i = 0; i < 50 && !slept().length; i++) await pause("Dee's place is saved", 100);
+  ok(slept().length === 1 && Array.isArray(slept()[0]?.p), "SK0 where somebody stood as they left is on disk by the next tick, with no clean stop", slept());
   srvA.proc.kill(9); await srvA.proc.exited; a.ws.close(); b.ws.close();   // SIGKILL: no leave, no drop, no clean close
   const before = readLog(fs.readFileSync(path.join(W4, "crash", "world.jsonl"))).length;
   const srvB = await startServer(ENGINE, W4, OPT, "sk2");

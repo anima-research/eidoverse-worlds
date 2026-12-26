@@ -3,7 +3,6 @@ import { quoted } from './text.js';
 
 export { hashSeed, QUALITY_TIERS };
 export const PARTICLE_PRESETS = Object.freeze(Object.fromEntries(ESSENTIAL_NAMES.map((k) => [k, { count: ESSENTIALS[k].emitters[0].spawn.amount, reads: ESSENTIALS[k].reads }])));
-export const PARTICLE_MAX_COUNT = 4000;
 
 export { mulberry32 } from './rand.js';
 /** The emitter's seed: the authored one, else derived from the entity id and the effect (so every client and replay agrees). */

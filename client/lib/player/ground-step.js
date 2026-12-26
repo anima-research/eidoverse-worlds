@@ -1,4 +1,5 @@
-export const GRAVITY = 16;
+import { GRAVITY } from '../../../shared/mover.js';
+
 export const SNAP_SLOPE = 1;
 export const SNAP_MAX = 0.3;
 export const SNAP_SLACK = 0.02;

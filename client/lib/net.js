@@ -93,11 +93,11 @@ const excerpt = (t) => { const s = String(t ?? '').replace(/\s+/g, ' ').trim(); 
 function sayRefusalWords(r, text) {
   const x = r?.refused ?? {}; const q = excerpt(text);
   switch (x.code) {
-    case 'rate': return `slow down — you've said a lot in the last few seconds, so ${q} wasn't sent. Try again in a moment.`;
+    case 'rate': return `Slow down — ${q} wasn't sent. Try again in a moment.`;
     case 'banned': return `${q} wasn't sent: you're banned from this world.`;
     case 'too-big': return `${q} is too long to send — ${x.reason ?? 'split it into shorter messages'}.`;
-    case 'timeout': return `the world didn't confirm ${q} — it may still arrive; look before sending it again.`;
-    case 'offline': return x.mayHaveLanded ? `the connection dropped before the world confirmed ${q} — it may have landed; look before sending it again.` : `${q} wasn't sent: not connected to the world.`;
+    case 'timeout': return `No confirmation for ${q} — check chat before resending.`;
+    case 'offline': return x.mayHaveLanded ? `Connection dropped before ${q} was confirmed — check chat before resending.` : `${q} wasn't sent: not connected to the world.`;
     default: return `${q} wasn't sent: ${x.reason ?? x.code ?? 'the world refused it'}${x.fix ? ` (${x.fix})` : ''}.`;
   }
 }
@@ -112,7 +112,7 @@ export function say(text, extra = {}) {
   if (net.joined && net.ws?.readyState === 1) return sendSay(args);
   if (extra.live) return Promise.resolve({ ok: false, refused: { code: 'offline', reason: 'not connected to the world' } });
   if (sayQueue.length >= SAY_QUEUE_MAX || net.status === 'rejected') { const r = { ok: false, refused: { code: 'offline', reason: 'not connected to the world' } }; logChat('*', sayRefusalWords(r, args.text)); return Promise.resolve(r); }
-  logChat('*', `queued ${excerpt(args.text)} — reconnecting… it will be sent when the world is back`);
+  logChat('*', `queued ${excerpt(args.text)} — will send once reconnected`);
   return new Promise((resolve) => sayQueue.push({ args, resolve }));
 }
 function failSays() {
@@ -295,22 +295,22 @@ const pendingRequests = new Map();
  *  Never rejects: a lost socket or a timeout is a refusal like any other, carrying mayHaveLanded: true when the
  *  request did go out. */
 export function sendRequest(verb, args = {}, { timeoutMs = 15000 } = {}) {
-  if (!(net.joined && net.ws?.readyState === 1)) return Promise.resolve({ ok: false, refused: { code: 'offline', reason: 'not connected to the world', fix: 'wait for the connection to come back, then try again' } });
+  if (!(net.joined && net.ws?.readyState === 1)) return Promise.resolve({ ok: false, refused: { code: 'offline', reason: 'not connected to the world', fix: 'wait to reconnect, then try again' } });
   const id = ++requestSeq;
   return new Promise((resolve) => {
-    const timer = setTimeout(() => { pendingRequests.delete(id); resolve({ ok: false, refused: { code: 'timeout', reason: `the authority didn't answer '${verb}' in ${timeoutMs / 1000} s`, fix: 'it may still land: look before trying again', mayHaveLanded: true } }); }, timeoutMs);
+    const timer = setTimeout(() => { pendingRequests.delete(id); resolve({ ok: false, refused: { code: 'timeout', reason: `no response for '${verb}' after ${timeoutMs / 1000} s`, fix: 'it may still apply — check before retrying', mayHaveLanded: true } }); }, timeoutMs);
     pendingRequests.set(id, { resolve, timer, verb, ws: net.ws });
     net.ws.send(JSON.stringify({ type: 'request', id, verb, args }));
   });
 }
 function failPending(ws = null) {
   for (const [id, p] of pendingRequests) { if (ws && p.ws !== ws) continue; pendingRequests.delete(id); clearTimeout(p.timer);
-    p.resolve({ ok: false, refused: { code: 'offline', reason: `the connection dropped before the authority answered '${p.verb}'`, fix: 'it may have landed: look before trying again', mayHaveLanded: true } }); }
+    p.resolve({ ok: false, refused: { code: 'offline', reason: `connection dropped waiting for '${p.verb}'`, fix: 'it may have applied — check before retrying', mayHaveLanded: true } }); }
 }
 function onReply(msg) {
   const p = pendingRequests.get(msg.id); if (!p) return;
   pendingRequests.delete(msg.id); clearTimeout(p.timer);
-  p.resolve(msg.reply ?? { ok: false, refused: { code: 'no-reply', reason: 'the authority sent no reply body' } });
+  p.resolve(msg.reply ?? { ok: false, refused: { code: 'no-reply', reason: 'empty reply from server' } });
 }
 function onLog(msg) {
   if (!replica.active) return;
@@ -510,7 +510,7 @@ function forgetRefusedWorld() {
   if (identityMissing()) return false;
   forgetWorld(CONFIG.world);
   if (!CONFIG.worldRemembered || everJoined) return false;
-  toast(`you can't go back into "${CONFIG.world}" — taking you to ${whereNext()}`, 'warn', 8000);
+  toast(`Can't rejoin "${CONFIG.world}" — switching to ${whereNext()}.`, 'warn', 8000);
   setTimeout(() => location.reload(), 3000);
   return true;
 }
@@ -655,7 +655,7 @@ function onSocketClosed(ev) {
     net.status = 'rejected';
     bus.emit('net', net);
     failSays();
-    toast(`"${CONFIG.name}" is connected in another tab. This one has yielded — reload to take over.`, 'warn', 60000);
+    toast(`"${CONFIG.name}" is open in another tab. Reload to use it here instead.`, 'warn', 60000);
     return;
   }
   if (ev.code === 4006) {
@@ -680,7 +680,7 @@ function onSocketClosed(ev) {
   // 4005 = a refused join (docs/reference/WIRE.md): final, except reason "full", which is transient and retried
   // with backoff. The server's `error` just before the close is shown; without one the close reason picks the words.
   if (ev.code === 4005 && String(ev.reason ?? '') === 'full') {
-    const text = `${joinRefusal ?? `"${CONFIG.world}" is full`} — trying again by itself`;
+    const text = `${joinRefusal ?? `"${CONFIG.world}" is full`} — retrying automatically`;
     if (!waitBoot(text)) toast(text, 'warn', 8000);
     net.status = 'retrying';
     bus.emit('net', net);
@@ -698,7 +698,7 @@ function onSocketClosed(ev) {
       /old-format/i.test(why) ? `"${CONFIG.world}" was saved by an older version of Eidoverse and needs a one-time conversion by whoever runs this server. Nothing is lost.`
       : /world-unavailable/i.test(why) ? `No accessible world named ${CONFIG.world}.`
       : /world name/i.test(why) ? `"${CONFIG.world}" is not a valid world name — check the link that brought you here`
-      : `"${CONFIG.world}" refused this visit${why ? ` (${why})` : ''} — reload to try again`));
+      : `Couldn't join "${CONFIG.world}"${why ? ` (${why})` : ''} — reload to try again.`));
     return;
   }
   if (ev.code === 4003) {
@@ -782,15 +782,6 @@ async function handle(msg, at) {
       bus.emit('roster');
       break;
 
-    case 'pose': {
-      const r = remotes.get(msg.id);
-      if (r) {
-        if (applyPresenceWire(r, msg.pose)) bus.emit('roster');
-        pushPose(msg.id, msg.pose, msg.t);
-      } else noteStalePresence(msg.id);
-      break;
-    }
-
     case 'frame': {
       noteServerTime(msg.t, at);
       let presenceChanged = false;
@@ -819,7 +810,6 @@ async function handle(msg, at) {
     }
 
     case 'sfu-offer': bus.emit('sfu-offer', msg); break;
-    case 'sfu-ice':   bus.emit('sfu-ice', msg);   break;
     case 'sfu-route': bus.emit('sfu-route', msg); break;
     case 'sfu-cap':   bus.emit('sfu-cap', msg);   break;
     case 'video-answer': case 'video-error': case 'video-closed': case 'video-state': bus.emit(msg.type, msg); break;
@@ -981,7 +971,7 @@ async function onSnapshot(msg) {
   if (!msg.state) {
     replica.reset(); report('snapshot', new Error('the server sent no world snapshot (an old server?)'));
     net.joined = false; net.status = 'rejected'; bus.emit('net', net); failSays();
-    sayFinal('this server is older than the page: nothing will load — reload once it is updated');
+    sayFinal('Server version is too old for this client — reload once it is updated.');
     intentionalClose = net.ws ?? true; try { net.ws?.close(4000); } catch { }
     return;
   }
@@ -1003,7 +993,7 @@ async function onSnapshot(msg) {
   net.mySub = msg.yourSub ?? null;
   net.renameAfter = msg.renameAfter ?? null; net.renameCooldownDays = msg.renameCooldownDays ?? null;
   if (msg.renameRefused) { const d = new Date(msg.renameRefused.until);
-    toast(`still “${msg.you}”: names change once every ${msg.renameCooldownDays} days — “${msg.renameRefused.tried}” can be yours from ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}`, 'info', 12000); }
+    toast(`Still “${msg.you}” — names can change once every ${msg.renameCooldownDays} days (“${msg.renameRefused.tried}” available ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}).`, 'info', 12000); }
   const you = nameFromJoinAck(msg.you, { renderer: CONFIG.renderer, spectate: CONFIG.spectate, verified: !!msg.yourSub });
   if (you && you !== CONFIG.name && !msg.renameRefused) {
     CONFIG.name = you;
@@ -1055,7 +1045,6 @@ async function onSnapshot(msg) {
     }
     else snapArrivingSlot++;
     ensureRemote(p.id, p.avatar, { declares: p.declares ?? null, stalled: !!p.stalled, presence: p.pose?.presence, authority: true })
-      .then(() => { if (p.pose) pushPose(p.id, p.pose); })
       .catch((e) => report(`present ${p.id}`, e));
   }
   net.arrivalSpread = { byId: snapById, arrivingSlot: snapArrivingSlot };
@@ -1063,9 +1052,10 @@ async function onSnapshot(msg) {
   if (!replica.adopt(msg)) {
     report('snapshot', new Error(`unknown-version: the world speaks ${msg.dialect} v${msg.v}; this page reads another`));
     net.joined = false; net.status = 'rejected'; bus.emit('net', net); failSays();
-    toast(`${NEWER_ENGINE}\n(it speaks ${msg.dialect} v${msg.v}, which this page doesn't read)`, 'warn', 60000);
+    toast(`${NEWER_ENGINE} (world format: ${msg.dialect} v${msg.v})`, 'warn', 60000);
     return;
   }
+  for (const p of msg.present) if (p.pose) pushPose(p.id, p.pose);   // after the world (a seat is one of its things), before the bodies: each loads the clip it's in
   net.requires = Array.isArray(msg.requires) ? msg.requires : [];   // the features this world declares (shared/protocol/features.js)
   bus.emit('my-acts', msg.mine ?? []); bus.emit('snapshot-adopted'); bus.emit('holds', msg.holds ?? {});
   shadowHydrate(replica.view(msg.chat), typeof msg.throughSeq === 'number' ? msg.throughSeq : -1);

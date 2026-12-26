@@ -15,9 +15,6 @@ export const toRigLocal = (worldY, rigScale) => worldY / (rigScale > 0 ? rigScal
 const DESK_EYE = 1.45;
 export const deskEyeY = (u) => DESK_EYE * clampBodyScale(u);
 
-/** Move speed for a size: stride grows with the legs. */
-export const scaledSpeed = (base, u) => base * clampBodyScale(u);
-
 /** A ledge the body can climb onto (controller.js's mantle): over the mover's step (what it walks onto) up to its
  *  height, in proportion to the size. Jump height and gravity stay absolute — the mantle is a judgement about the
  *  body, the jump is physics. The mover's (shared/mover.js), so the client, the agent and the authority agree. */
