@@ -99,7 +99,7 @@ let tryCount = 0;
 const myTries = new Map();
 
 /** Another connection answers each hand again: what the last one said no longer stands. */
-bus.on('snapshot-adopted', () => { for (const mine of myTries.values()) mine.shown = false; holds.drop(); });
+bus.on('snapshot-adopted', () => { for (const mine of myTries.values()) mine.shown = false; });
 
 /** The relay's answer about one limb of mine (server/reach-gate.ts: reach-shown, reach-refused, reach-revoked). A no ends the
  *  reach here too. Returns whether the hand had been shown until now, or null when it's about a try I've replaced or let go. */

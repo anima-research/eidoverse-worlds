@@ -168,6 +168,10 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
     // a standing pose is the relay's own copy, without the sender's `n`: it is still the try that was last answered
     const last = before?.get(limb), n = Number.isSafeInteger(bag[limb]?.n) ? bag[limb].n as number : undefined;
     const now: ReachTold = quiet && last ? { ...last } : { aim: n !== undefined ? `#${n}` : JSON.stringify(t), n, verdict: "" };
+    // a hand that rested on somebody who is out for a moment stays as it was, unjudged
+    if (no && (no.code === "not-here" || no.code === "consent") && last?.verdict === "shown" && last.aim === now.aim && t!.who !== undefined && world?.mayBeBack?.(t!.who)) {
+      told.set(limb, last); delete bag[limb].n; continue;
+    }
     now.verdict = no ? `${no.code} ${no.to ?? ""}` : "shown";
     told.set(limb, now);
     if (quiet ? last && last.verdict !== now.verdict : last?.aim !== now.aim || last.verdict !== now.verdict) {

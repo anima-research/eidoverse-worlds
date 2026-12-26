@@ -157,6 +157,21 @@ const head0 = w.log.seq;
   const kept = { still: run(wim, "leftHand", "hand_r", "hand_l", () => send(ula, "rightHand", "Wim", "hand_l")), oneWay: run(wim, "leftHand", "shoulder_l", "hand_l", () => send(ula)) };
   ok(kept.still === "rightHand+leftHand > leftHand | " && kept.oneWay === "rightHand+leftHand > leftHand | ", "RG27 …and stays when the other hand stays, or when it was never on that hand", kept); }
 
+{ // a new avatar is a leave and a join: a hand that rested on them waits five seconds for it, and for nothing else
+  const real = Date.now; let at = real(); Date.now = () => at;
+  try {
+    const yul = person("Yul", "7y", [0, 0, -21]), zed = person("Zed", "7z", [0.6, 0, -21]), allow = () => req(yul, "consent", { touch: true });
+    const out = () => { w.clients.delete(yul); w.noteSteppedOut(yul); w.regateReaches(); }, back = (id, ws = yul.ws) => { Object.assign(yul, { actorId: A(id), ws }); w.clients.add(yul); w.regateReaches(); };
+    const holds = () => { yul.actorId = A("7y"); w.clients.add(yul); allow(); reachTo(zed, {}); pose(zed, { p: zed.lastPose.p, yaw: 0 }); reachTo(zed, { who: "Yul", point: "hand_l" }); return hand(); };
+    const hand = () => !!zed.lastPose?.reach, got = {};
+    got.away = [holds(), (out(), hand()), (back("7g"), hand()), (allow(), w.regateReaches(), hand())];
+    got.no = [holds(), (out(), back("7h"), hand()), (req(yul, "consent", { touch: false }), w.regateReaches(), hand())];
+    const ws = yul.ws; got.other = [holds(), (out(), back("7j", { send() {} }), hand())]; yul.ws = ws;
+    got.gone = [holds(), (out(), hand()), (at += 5001, w.regateReaches(), hand())];
+    ok(got.away.every(Boolean) && String(got.no) === "true,true,false" && String(got.other) === "true,false" && String(got.gone) === "true,true,false",
+      "RG28 a hand on somebody changing avatar stays; a no they say, somebody else under their name, or five seconds without them end it", got);
+  } finally { Date.now = real; } }
+
 // RT (R 2026-12-13, replacing the once-a-minute notice to the target): a refused act on my body pushes ME nothing; I read
 // the tries when I choose (bare consent), one row per asker and kind, and those of people I block apart
 { const rav = person("Rav", "rv", [0, 0, 20]), ike = person("Ike", "ik", [0.6, 0, 20]);

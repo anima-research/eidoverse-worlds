@@ -741,7 +741,9 @@ copy that was updated and is published again keeps its parts' keys.
   (`code`: `consent`, `out-of-range` for the world's range, `not-here`,
   `shape`) or `reach-revoked` (the target let go of it, `consent {clear}`; with
   `pair: true`, the two hands reached for each other and the other one
-  went, whatever ended it: a pair lets go together),
+  went, whatever ended it: a pair lets go together; a hand on somebody
+  who left waits 5 s for them to be back, since a new avatar is a leave
+  and a join, and a no they say in that time ends it at once),
   each `{limb, n}`, in a `body-inbox` to the connection that reached. A
   limb's entry may carry the reacher's own number for the try (`n`, an
   integer); the answer repeats it and peers never see it. A new `n` or a

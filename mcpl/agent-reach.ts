@@ -77,7 +77,7 @@ export class AgentReach {
     return t;
   }
   /** The connection is gone: what the relay said of my hands no longer stands. The next one answers each again. */
-  linkLost() { this.holds.drop(); for (const e of this.a.reaches.values()) this.tryOf(e).shown = false; }
+  linkLost() { for (const e of this.a.reaches.values()) this.tryOf(e).shown = false; }
   /** The relay's answer about one limb (server/reach-gate.ts: reach-shown, reach-refused, reach-revoked). A no ends the reach
    *  here too. Returns what to say as an event: null when a reach call is waiting and its reply says it, when it is no news, or
    *  when it is about a try I have already replaced or let go. */

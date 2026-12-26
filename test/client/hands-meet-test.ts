@@ -283,13 +283,12 @@ function whole(rig: string) {
   setMyReach('leftHand', ['bo', 'hand_r']); frames(60);
   check('the same hand held out again, not answered yet, is still the one they see: nothing ends', me._reach?.has('leftHand') && me.meeting());
   av.bo = null; frames(60); av.bo = bo; theirs(undefined); frames(60);
-  check('their body loads again, or their hand is missing here: I keep mine, and nothing is said', me._reach?.has('leftHand') && told.length === said + 1, JSON.stringify(told));
+  check('their body loads again, or their hand is missing here: I keep mine, and nothing is said', me._reach?.has('leftHand') && told.length === said, JSON.stringify(told));
   answer('reach-revoked', { pair: true }); frames(60);
   check('the world says they let go: mine lets go too', !me._reach?.has('leftHand') && !myReachBag());
   setMyReach('leftHand', ['bo', 'hand_r']); answer('reach-shown'); theirs({ rightHand: at('ada', 'hand_l') }); frames(90); answer('reach-refused'); frames(60);
   check('...and a person hears when it begins and ends, in the sentences an AI hears', JSON.stringify(told) === JSON.stringify([
-    'bo and you are holding hands (your left hand, their right hand)', 'bo and you are holding hands (your left hand, their right hand)',
-    'bo and you are no longer holding hands: your left hand is no longer shown',
+    'bo and you are holding hands (your left hand, their right hand)', 'bo and you are no longer holding hands: your left hand is no longer shown',
     'bo and you are holding hands (your left hand, their right hand)', 'bo and you are no longer holding hands: your left hand is no longer shown']), JSON.stringify(told));
   setMyReach('leftHand', ['bo', 'hand_r']); answer('reach-shown'); frames(1);
   const settle = me.settle; let drew = 0; me.settle = () => { throw new Error('ada\'s frame'); }; const theirSettle = bo.settle; bo.settle = function (...a: any[]) { drew++; return theirSettle.apply(this, a); };

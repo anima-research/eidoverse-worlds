@@ -539,6 +539,15 @@ try {
       && eq(heard(target), [`${reacher.name} and you are holding hands (your left hand, their right hand)`])
       && eq(heard(reacher), [`${target.name} and you are holding hands (your right hand, their left hand)`])
       && ![target, reacher].some((a: any) => a.pings.some((p: any) => /touches your hand_/.test(p.text ?? ""))), JSON.stringify([held.meetings, target.pings, reacher.pings]));
+    // a new avatar is a leave and a join: nobody hears that anything ended
+    const said = () => [target, reacher].map((a: any) => a.inbox.filter((m: any) => /your (right|left) hand toward/.test(m.text ?? "")).length + heard(a).length);
+    const saidBefore = said();
+    reacher.setAvatar(reacher.avatar); await pause("the other steps out and back in", 2500);
+    target.setAvatar(target.avatar); await pause("and then I do", 2500);
+    await tryUntil("both still hold", async () => (await read(target, { detail: "all" })).meetings?.[0]?.state === "holding", { ms: 4000 });
+    const dressed = await read(target, { detail: "all" });
+    check("holding hands lasts through a new avatar, on either side", dressed.meetings?.[0]?.state === "holding" && target.reaches.size === 1 && reacher.reaches.size === 1,
+      JSON.stringify([dressed.meetings, saidBefore, said(), target.inbox.slice(-3), reacher.inbox.slice(-3)]));
     await pause("two readings, in which nothing more may be said", 700);
     const freed = await invoke(target, "reach", { release: true });
     const acts = (a: any) => a.inbox.filter((m: any) => m.kind === "act" && /your (right|left) hand toward/.test(m.text ?? "")).map((m: any) => m.text);
