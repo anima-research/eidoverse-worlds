@@ -1301,11 +1301,11 @@ export class WorldAgent {
     if (s === undefined) return { ok: false, text: "Your body's colliders are still loading. Try again in a moment." };
     if (!s) return { ok: false, text: "Nothing near you is free. Respawn takes you back to the world's arrival place." };
     if (s.how === "free") {   // by my own feet; the world may still have me inside something
-      const was = { ...this.pos }, t = await this.trackHere();
-      if ("ok" in t && !t.ok) return { ok: false, text: `${this.refusedWords(t)} Respawn takes you back to the world's arrival place.` };
-      if (Math.hypot(this.pos.x - was.x, this.pos.y - was.y, this.pos.z - was.z) > 1e-3) { const text = this.lastWalkNote!; this.lastWalkNote = null; return { ok: true, text: `${text}.` }; }
+      const t = await this.trackHere();
+      if ("refused" in t) return { ok: false, text: `${this.refusedWords(t)} Respawn takes you back to the world's arrival place.` };
+      if ("moved" in t) { this.placeBody([this.pos.x, this.pos.y, this.pos.z], "unstuck"); return { ok: true, text: `${t.moved}.` }; }
+      return { ok: true, text: "You're not stuck: nothing holds you here, so you stay put. Respawn takes you back to the world's arrival place." };
     }
-    if (s.how === "free") return { ok: true, text: "You're not stuck: nothing holds you here, so you stay put. Respawn takes you back to the world's arrival place." };
     const to = [r3(s.x), r3(s.y), r3(s.z)];
     const r = await this.request("move", { to });
     if (!r?.ok) return { ok: false, text: `${this.refusedWords(r)} Respawn takes you back to the world's arrival place.` };
@@ -1437,7 +1437,9 @@ export class WorldAgent {
       let room = Infinity;
       if (this.feetSettling || g?.mode === "sync") room = 0;
       else if (g?.mode === "tracked") {
-        room = g.permit ? Math.hypot(g.permit[0] - this.pos.x, g.permit[2] - this.pos.z) : 0;
+        // what is left of the permit AHEAD, under a millimetre being the wire's rounding: a plain distance grows again once the feet are past it, and lets them walk on
+        const dx = T.x - this.pos.x, dz = T.z - this.pos.z, left = g.permit ? ((g.permit[0] - this.pos.x) * dx + (g.permit[2] - this.pos.z) * dz) / (Math.hypot(dx, dz) || 1) : 0;
+        room = left > 1e-3 || (left > 0 && this.permitAtTarget(g)) ? left : 0;
         if (!g.busy && !(g.hold! > 0) && room < PERMIT_AHEAD && !this.permitAtTarget(g) && !this.blockerHolds(g)) this.extendPermit(g);
       }
       const capped = this.walkCap && Date.now() < this.walkCap.until ? this.walkCap.v : Infinity;
@@ -2298,9 +2300,10 @@ export class WorldAgent {
     if (asked) this.walkStopReason = `you called stop, so the walk ended where you stood, at (${this.pos.x.toFixed(3)}, ${this.pos.z.toFixed(3)})`;
   }
 
-  private async trackHere(): Promise<{ ok: true } | { ok: false; refused: any } | { open: true }> {
+  private async trackHere(): Promise<{ ok: true; moved?: string } | { ok: false; refused: any } | { open: true }> {
     const to = [r3(this.pos.x), r3(this.pos.y), r3(this.pos.z)];
     const take = (r: any, at: number[]) => { this.trackArrived = true; this.trackAt = Array.isArray(r?.at) ? r.at : at; return { ok: true as const }; };
+    const moved = (at: number[], why: string) => { this.pos.x = at[0]; this.pos.y = at[1]; this.pos.z = at[2]; this.returnBody(); this.lastWalkNote = why; return { ...take(null, at), moved: why }; };
     if (this.trackArrived && this.trackAt && Math.hypot(this.trackAt[0] - to[0], this.trackAt[1] - to[1], this.trackAt[2] - to[2]) < 0.05) return { ok: true };
     let r = await this.request("move", { to });
     if (r?.ok) return take(r, to);
@@ -2313,21 +2316,16 @@ export class WorldAgent {
       const sp = this.replica?.st ? fallBackOf(this.replica.st) : null;
       const at = sp ? pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null }) : null;
       if (at) { r = await this.request("move", { to: at });
-        if (r?.ok) { this.pos.x = at[0]; this.pos.y = at[1]; this.pos.z = at[2];
-          this.yaw = yawTowardNearest(at, this.occupiedPositions({ liveOnly: true }), sp!.yaw); this.returnBody();
-          this.lastWalkNote = `this world's arrivals are at its spawn (${at.map((n: number) => n.toFixed(1)).join(", ")}): you arrived there and walked on from it`;
-          return take(r, at); } }
+        if (r?.ok) {
+          this.yaw = yawTowardNearest(at, this.occupiedPositions({ liveOnly: true }), sp!.yaw);
+          return moved(at, `this world's arrivals are at its spawn (${at.map((n: number) => n.toFixed(1)).join(", ")}), so you arrived there`); } }
     }
     if (code === "too-fast" || code === "solid") {
       r = await this.request("move", { to, teleport: true });
       if (r?.ok) { this.lastWalkNote = "where the world last had you was too far to walk from in one step, or behind something solid, so it placed you here directly, and its record shows the jump"; return take(r, to); }
-      // my feet fit where the world says a body doesn't (its shape for a thing is rougher than theirs): the world's place for me holds
-      const back = r?.refused?.code === "solid" ? r.refused.at : null;
-      if (back) {
-        this.pos.x = back[0]; this.pos.y = back[1]; this.pos.z = back[2]; this.returnBody();
-        this.lastWalkNote = `${r.refused.reason}, so you were put back where the world last had you, at (${back.map((n: number) => n.toFixed(1)).join(", ")})`;
-        return take({ at: back }, back);
-      }
+      // my feet are where the world won't have them (inside its rougher shape for a thing; or no right to teleport): its place for me holds
+      const no = r?.refused;
+      if ((no?.code === "solid" || no?.code === "spawn") && no.at) return moved(no.at, `${no.reason}, so you were put back where the world last had you, at (${no.at.map((n: number) => n.toFixed(1)).join(", ")})`);
     }
     return { ok: false, refused: r?.refused ?? { code: "no-answer", reason: "the authority didn't answer" } };
   }

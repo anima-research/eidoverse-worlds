@@ -149,7 +149,7 @@ noSlab();
   { const { ag, sent } = await inLamp(true); const t = await ag.trackHere();
     ok(t.ok === true && ag.pos.x === 1.5 && /inside/.test(ag.lastWalkNote ?? ""), "L2 a walk begun there isn't refused for ever: it starts from where the world has the body, and says so", { t, x: ag.pos.x, note: ag.lastWalkNote, sent }); }
   { const { ag } = await inLamp(false); const r = await handleTool(ctxOf(ag), "unstuck", {}), t = textOf(r);
-    ok(!/not stuck/.test(t) && (r.isError ? /Respawn/.test(t) : Math.hypot(ag.pos.x - 0.3, ag.pos.z) > 0.5), "L3 the same after a reconnect (the world has no place for the body yet): never told it isn't stuck", { t, pos: ag.pos }); }
+    ok(!/not stuck/.test(t) && r.isError === true && /Respawn/.test(t), "L3 the same after a reconnect (the world has no place for the body yet): never told it isn't stuck", { t, pos: ag.pos }); }
 }
 
 done();
