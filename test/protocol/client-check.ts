@@ -1201,14 +1201,18 @@ try {
       check("RK1 Roles › picking a role from the panel keeps the person's `can` exceptions (merge when the entry exists)", grant && picked === true && moved && after?.can?.pauseScripts === true, { picked, after });
       await page(`const m = await import('/lib/net.js'); return (await m.sendRequest('set', { id: '@world', component: 'roles:${BOB}', value: { role: 'builder' } })).ok;`);   // restore for the rows below
       await waitDisk(() => disk().entities["@world"]?.c[`roles:${BOB}`]?.role === "builder"); }
-    // CB1 World Settings › Places: empty Bounds fields write NO bounds (they read as 0 and saved a zero box that refused every move, audit 10-09)
-    { await page(`const m = await import('/lib/ui/roles-panels.js'); const b = document.createElement('div'); b.id = '__pl'; document.body.append(b); m._test.paintPlaces(b); return true;`);
-      const before = JSON.stringify(disk().entities["@world"]?.c.bounds ?? null);
-      await evalJson(`(() => { const q = (s) => document.querySelectorAll('#__pl ' + s); q('[data-k=min],[data-k=max]').forEach((x) => (x.value = '')); const sp = q('[data-k=spawn]'); [3, 0.5, -2].forEach((v, i) => (sp[i].value = String(v))); q('[data-k=radius]')[0].value = ''; q('[data-save]')[0].click(); return true; })()`);
+    // CB1 World Settings › Places: emptied boxes delete nothing (R 12-23: what's in Manage world can't be deleted by mistake) and never save a zero box (audit 10-09)
+    { const paint = () => page(`const m = await import('/lib/ui/roles-panels.js'); document.getElementById('__pl')?.remove(); const b = document.createElement('div'); b.id = '__pl'; document.body.append(b); m._test.paintPlaces(b); return true;`);
+      await paint(); const before = JSON.stringify(disk().entities["@world"]?.c.bounds ?? null);
+      await evalJson(`(() => { const q = (s) => document.querySelectorAll('#__pl ' + s); const sp = q('[data-k=spawn]'); [3, 0.5, -2].forEach((v, i) => (sp[i].value = String(v))); q('[data-k=radius]')[0].value = ''; q('[data-save]')[0].click(); return true; })()`);
       const spawned = await waitDisk(() => JSON.stringify(disk().entities["@world"]?.c.spawn?.pos) === "[3,0.5,-2]");
-      const after = JSON.stringify(disk().entities["@world"]?.c.bounds ?? null);
+      await waitFor(`import('/lib/net.js').then((m) => m.replica.st?.entities?.['@world']?.c?.spawn?.pos?.[0] === 3)`);
+      for (const keys of ["[data-k=min],[data-k=max]", "[data-k=spawn],[data-k=radius]"]) { await paint();
+        await evalJson(`(() => { const b = document.getElementById('__pl'); b.querySelectorAll('${keys}').forEach((x) => (x.value = '')); b.querySelector('[data-save]').click(); return true; })()`); }
+      await pause("a delete would be on disk by now", 800);
+      const after = JSON.stringify(disk().entities["@world"]?.c.bounds ?? null), kept = JSON.stringify(disk().entities["@world"]?.c.spawn?.pos ?? null);
       await evalJson(`(document.getElementById('__pl')?.remove(), true)`);
-      check("CB1 Places › Save with the Bounds fields cleared saves the spawn and removes the bounds, as the panel says empty means, never a zero box", spawned && before !== "null" && after === "null", { spawned, before, after, toasts: await evalJson(`[...document.querySelectorAll('.toast')].map((t) => t.textContent.slice(0, 100)).slice(-3)`) }); }
+      check("CB1 Places › Save writes a filled-in spawn, and with the bounds' or the spawn's boxes emptied it deletes neither", spawned && before !== "null" && after === before && kept === "[3,0.5,-2]", { spawned, before, after, kept, toasts: await evalJson(`[...document.querySelectorAll('.toast')].map((t) => t.textContent.slice(0, 100)).slice(-3)`) }); }
     // EK (R 10-15 23:09: "esc doesn't take you back out of fullscreen mode (f11). Right now it toggles your menus"): Esc never
     // hides or restores the panel set (Tab does); F11 is the PAGE's full screen, so the browser's own Esc leaves it; Esc still
     // closes the transient things. Out of build mode (build.js claims Esc there), with two panels open.

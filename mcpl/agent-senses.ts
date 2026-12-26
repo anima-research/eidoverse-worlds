@@ -271,7 +271,7 @@ export class AgentSenses {
     }
   }
 
-  private bodyPoseOf(id: string, p: any, isAgent: boolean): BodyPose | null {
+  private bodyPoseOf(id: string, p: any): BodyPose | null {
     const mnt = this.a.mounts.get(id);
     let pos: [number, number, number] | null = null;
     if (mnt) {
@@ -287,7 +287,7 @@ export class AgentSenses {
     const noFace = !!mnt || lying;
     const q = !noFace && Array.isArray(p?.q) && p.q.length === 4 ? (p.q as [number, number, number, number]) : undefined;
     const yaw = !noFace && typeof p?.yaw === "number" && Number.isFinite(p.yaw) ? p.yaw : undefined;
-    return { id, pos, ...(q ? { q } : {}), ...(yaw !== undefined ? { yaw } : {}), isAgent };
+    return { id, pos, ...(q ? { q } : {}), ...(yaw !== undefined ? { yaw } : {}) };
   }
 
   hearSay(entry: any, live: boolean) {
@@ -312,18 +312,17 @@ export class AgentSenses {
       if (!pp || Math.hypot(pp.p[0] - this.a.pos.x, pp.p[2] - this.a.pos.z) <= this.a.activityRadiusM)
         this.act30.says.set(actor, (this.act30.says.get(actor) ?? 0) + 1);
       const explicitMention = this.a.mentionsMe(String(args.text)) || this.a.isMe(args.to);
-      const speaker = this.bodyPoseOf(actor, pp, this.a.declaresOf(actor) === "agent");
+      const speaker = this.bodyPoseOf(actor, pp);
       const mePlace = this.myPlace();
       const selfPose: BodyPose | null = mePlace
-        ? { id: this.a.name, pos: [mePlace.x, mePlace.y, mePlace.z], yaw: this.a.yaw, isAgent: true }
+        ? { id: this.a.name, pos: [mePlace.x, mePlace.y, mePlace.z], yaw: this.a.yaw }
         : null;
       const others: BodyPose[] = [];
       for (const [oid, person] of this.a.people) {
         if (oid === this.a.name || oid === actor) continue;
         if (person.stalled) continue;
-        const isAgent = this.a.declaresOf(oid) === "agent";
-        if (isAgent && (person.pose as { talkAt?: unknown } | null)?.talkAt === false) continue;
-        const bp = this.bodyPoseOf(oid, person.pose, isAgent);
+        if (this.a.declaresOf(oid) === "agent" && (person.pose as { talkAt?: unknown } | null)?.talkAt === false) continue;
+        const bp = this.bodyPoseOf(oid, person.pose);
         if (bp) others.push(bp);
       }
       const spoken = args.spoken === true;

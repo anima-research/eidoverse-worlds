@@ -182,7 +182,8 @@ try {
     const tr = await callReply;
     const trText = String(tr?.result?.content?.[0]?.text ?? "");
     check("#342 MCPL travelGate: token revoked during /access probe → refused cleanly before joinWorld (no /ws dial)",
-      tr?.result?.isError === true && /no longer valid|stopped being valid/i.test(trText) && wsDials === 0,
+      // or its session is closed first: a waiting session checks its token on a timer of its own
+      ((tr?.result?.isError === true && /no longer valid|stopped being valid/i.test(trText)) || tr?.closed === 4001) && wsDials === 0,
       `wsDials=${wsDials} reply=${JSON.stringify(tr).slice(0, 160)}`);
   }
 
