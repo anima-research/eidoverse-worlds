@@ -1,4 +1,4 @@
-// `:smile:` typed in the chat box becomes 😄, by the names GitHub, Slack and Discord share.
+// `:smile:` typed in the chat box becomes 😄, and `:smi` offers a list, by the names GitHub, Slack and Discord share.
 const LIST = `
 smile 😄|smiley 😃|grinning 😀|grin 😁|laughing 😆|satisfied 😆|joy 😂|rofl 🤣|sweat_smile 😅|slight_smile 🙂|slightly_smiling_face 🙂
 upside_down 🙃|upside_down_face 🙃|wink 😉|blush 😊|relaxed ☺️|innocent 😇|heart_eyes 😍|kissing_heart 😘|yum 😋|stuck_out_tongue 😛
@@ -16,12 +16,23 @@ coffee ☕|tea 🍵|beer 🍺|beers 🍻|pizza 🍕|cake 🍰|birthday 🎂|cook
 white_check_mark ✅|heavy_check_mark ✔️|x ❌|warning ⚠️|question ❓|exclamation ❗|lock 🔒|unlock 🔓|key 🔑|wrench 🔧|hammer 🔨|gear ⚙️|bug 🐛|hourglass ⌛|link 🔗|pushpin 📌|memo 📝|books 📚|crown 👑|gem 💎`;
 const EMOJI = new Map(LIST.trim().split(/[|\n]/).map((x) => x.split(' ')));
 
-/** The shortcode that ends `before` (the text up to the cursor), just closed by its colon: { from, emoji }, or null. Not
- *  in `code`, and only at the start of a word (10:100: is no 💯, x[:-1:] no 👎). */
+/** The name being typed after a colon at the end of `before` (the text up to the cursor), or null. Not in `code`, and only
+ *  at the start of a word (10:100: is no 💯, x[:-1:] no 👎). */
+const nameAt = (before) => (before.split('`').length % 2 && /(?:^|[\s("'“‘*_~]|\p{Extended_Pictographic}\uFE0F?):([a-z0-9_+-]+)$/iu.exec(before)?.[1]) || null;
+
+/** The shortcode just closed by its second colon: { from, emoji }, or null. */
 export function shortcodeAt(before) {
-  const m = /(?:^|[\s("'“‘*_~]|\p{Extended_Pictographic}\uFE0F?):([a-z0-9_+-]+):$/iu.exec(before);
-  const emoji = m && EMOJI.get(m[1].toLowerCase());
-  return emoji && before.split('`').length % 2 ? { from: before.length - m[1].length - 2, emoji } : null;
+  const name = before.endsWith(':') ? nameAt(before.slice(0, -1)) : null, emoji = name && EMOJI.get(name.toLowerCase());
+  return emoji ? { from: before.length - name.length - 2, emoji } : null;
+}
+
+/** What `:sun` could become, from its second letter (`:p` and `:D` are faces): { from, hits: [name, emoji][] }, or null.
+ *  Names that begin with it come first, the shortest before the others (`:heart` is ❤️, then 😍), and each emoji once. */
+export function shortcodesFor(before) {
+  const name = nameAt(before), q = name?.toLowerCase();
+  if (!q || q.length < 2) return null;
+  const all = [...EMOJI].filter(([n]) => n.includes(q)).sort(([a], [b]) => b.startsWith(q) - a.startsWith(q) || a.length - b.length);
+  return { from: before.length - name.length - 1, hits: all.filter(([, e], i) => all.findIndex((x) => x[1] === e) === i).slice(0, 8) };
 }
 
 /** On an `input` event of text box `box`: put the emoji where its shortcode was. As typing, so undo gives the words back
