@@ -1,6 +1,5 @@
 import type { WorldAgent } from "./agent.ts";
-import { REACH_NOTE_MS, CORE_RADIUS_M, DEFAULT_SPACE_M, MAX_SPACE_M, namedPointClass, reachHitClass } from "../shared/protocol/consent.js";
-import { canonicalPoint } from "../shared/contact.js";
+import { MAX_SPACE_M, namedPointClass, reachHitClass } from "../shared/protocol/consent.js";
 import { type ActResult, type Pose, done, refused, posePosition } from "./agent-result.ts";
 import { ReachBody } from "./physics.ts";
 import { names } from "../shared/places.js";
@@ -109,42 +108,22 @@ export class AgentReach {
     if (t?.space === name && Array.isArray(t.p)) return reachHitClass([0, 0, 0], t.p.map((v: number) => v / scale), targetBounds ?? null, spaceM / scale);
     return null;
   }
-  private async reachRefusalFor(limb: string, holders: { name: string; actor: string; cls: string; d?: number }[], sinceSeq: number, since: number, point?: string, targetContacts?: Record<string, any> | null) {
+  private async reachRefusalFor(limb: string, holders: { name: string; actor: string }[], sinceSeq: number, since: number) {
     // Fresh refusals (seq > sinceSeq, or ts >= since for synthetic test entries without seq) match on (target actor, limb) with no client-side class check.
-    // Cached cooldown replays match canonical point names on named reaches (never falling back to
-    // class, so a prior refusal on chest_front can't shadow an allowed reach to hip_l), match by class on direct
-    // coordinate body hits, and for `near` only match reaches at or closer than the refused distance.
+    // The relay answers every new try that is refused, so once its answer has had time to come, silence is a yes.
     const isFresh = (x: { ts: number; seq?: number }) => (typeof x.seq === "number" ? x.seq > sinceSeq : x.ts >= since);
     const holderOf = (x: { to: string }) => holders.find((h) => h.actor === x.to);
-    const canon = point ? (canonicalPoint(point, targetContacts ?? undefined) ?? point) : undefined;
-    const cachedHolderOf = (x: { to: string; cls: string; point?: string; d?: number }) =>
-      holders.find((h) => h.actor === x.to && (canon
-        ? (x.point !== undefined && (canonicalPoint(x.point, targetContacts ?? undefined) ?? x.point) === canon)
-        : (x.point === undefined && h.cls === x.cls
-          && (h.cls !== "near" || (typeof h.d === "number" && h.d <= (typeof x.d === "number" ? x.d : CORE_RADIUS_M + DEFAULT_SPACE_M) + 0.05)))));
-    if (this.a.joined && !this.a.closed) {
-      if ((this.a as any).ws) {
-        await this.a.syncPoseFence();
-        const r = this.a.reachRefusals.find((x) => isFresh(x) && (x.limb ?? limb) === limb && holderOf(x));
-        if (r) {
-          const h = holderOf(r)!;
-          if (r.cls === "near" && typeof h.d === "number") (r as any).d = Math.min((r as any).d ?? Infinity, h.d);
-          return { r, by: h.name, fresh: true };
-        }
-      } else {
-        for (let i = 0; i < 16 && this.a.joined && !this.a.closed; i++) {
-          const r = this.a.reachRefusals.find((x) => isFresh(x) && (x.limb ?? limb) === limb && holderOf(x));
-          if (r) {
-            const h = holderOf(r)!;
-            if (r.cls === "near" && typeof h.d === "number") (r as any).d = Math.min((r as any).d ?? Infinity, h.d);
-            return { r, by: h.name, fresh: true };
-          }
-          await new Promise((res) => setTimeout(res, 50));
-        }
-      }
+    const said = () => {
+      const r = this.a.reachRefusals.find((x) => isFresh(x) && (x.limb ?? limb) === limb && holderOf(x));
+      return r ? { r, by: holderOf(r)!.name } : null;
+    };
+    if (!this.a.joined || this.a.closed) return null;
+    if ((this.a as any).ws) { await this.a.syncPoseFence(); return said(); }
+    for (let i = 0; i < 16 && this.a.joined && !this.a.closed; i++) {
+      const r = said(); if (r) return r;
+      await new Promise((res) => setTimeout(res, 50));
     }
-    const r = [...this.a.reachRefusals].reverse().find((x) => cachedHolderOf(x) && x.ts > Date.now() - REACH_NOTE_MS);
-    return r ? { r, by: cachedHolderOf(r)!.name, fresh: false } : null;
+    return null;
   }
 
   private static readonly LIMB_WORD: Record<string, string> = {
@@ -264,18 +243,14 @@ export class AgentReach {
     const what = describeTarget(t, this.a.name);
     const holders = this.reachHolders(t, undefined, MAX_SPACE_M).flatMap((h) => { const actor = this.a.actorIds.get(h.name); return actor ? [{ ...h, actor }] : []; });
     if (holders.length && this.a.joined) {
-      const targetSpecs = t.who !== undefined && t.who !== this.a.name
-        ? this.reachBodySync(this.a.people.get(t.who)?.avatar || DEFAULT_BODY)?.contactSpecs ?? null
-        : null;
-      const refused = await this.reachRefusalFor(limb, holders, sinceSeq, since, t.point, targetSpecs);
+      const refused = await this.reachRefusalFor(limb, holders, sinceSeq, since);
       if (refused) {
         if (this.a.reaches.get(limb) === entry) this.a.reaches.delete(limb);
-        const { r } = refused, ago = Math.round((Date.now() - r.ts) / 1000);
+        this.a.sendPoseNow({ force: true });   // a packet without it, so that the relay takes the next one as a new try
+        const { r } = refused;
         const fix = r.fix ? ` ${String(r.fix).replace(/\.?$/, ".")}` : "";
         // never an invitation to try again (11 refused reaches, 12-13): the rule is in `fix`, and retrying doesn't ask them
-        return { ok: false, text: `${limbW} toward ${what}: ${refused.fresh ? "not shown to anyone — " : ""}${refused.by}'s consent refused it (class ${r.cls}): ${r.to ? String(r.why).split(r.to).join(refused.by) : r.why}.${fix} `
-          + (refused.fresh ? "The reach is withdrawn; nobody saw your hand there."
-            : `That refusal was logged ${ago}s ago (said once per ${REACH_NOTE_MS / 1000}s), so the reach is withdrawn; it may have appeared briefly while checked.`) };
+        return { ok: false, text: `${limbW} toward ${what}: not shown to anyone — ${refused.by}'s consent refused it (class ${r.cls}): ${r.to ? String(r.why).split(r.to).join(refused.by) : r.why}.${fix} The reach is withdrawn; nobody saw your hand there.` };
       }
     }
     if (res.state !== "ok") {

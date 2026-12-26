@@ -57,7 +57,7 @@ function bodyGate(w, from, to, kind, extra = {}) { syncDefault(w);
     return { ok: false, ...answer(to, cls) }; }
   return { ok: true, consent: "allowed", deliver: () => deliver(w, from, to, kind, cls, extra) };
 }
-export function reachAdmits(w, from, to, cls, { point = null, limb = null, quiet = false } = {}) { syncDefault(w);
+export function reachAdmits(w, from, to, cls, { point = null, limb = null, quiet = false, anew = false } = {}) { syncDefault(w);
   const P = w.presence, now = w.now();
   if (from === to) return { ok: true, consent: "self" };
   if (cls !== "touch" && cls !== "intimate" && cls !== "near") return { ok: false, code: "shape", class: cls, reason: `a reach is near, touch or intimate, not '${cls}'` };
@@ -67,9 +67,9 @@ export function reachAdmits(w, from, to, cls, { point = null, limb = null, quiet
   if (cls !== "near" && held?.to === to) delete P.reaches[from];
   const noted = !quiet && noteOnce(P, `${from}>${to}:${cls}`, now);
   if (noted) { noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); }
-  const r = answer(to, cls);
-  if (noted) { inboxPush(P, from, { type: "reach-refused", to, class: cls, ...(point ? { point } : {}), ...(typeof limb === "string" ? { limb } : {}), why: r.reason, fix: r.fix, code: r.code }); w.presenceDirty = true; }
-  return { ok: false, ...r, noted };
+  const r = answer(to, cls), said = noted || (anew && !quiet);   // a new try is always answered; only the record is rate-limited
+  if (said) { inboxPush(P, from, { type: "reach-refused", to, class: cls, ...(point ? { point } : {}), ...(typeof limb === "string" ? { limb } : {}), why: r.reason, fix: r.fix, code: r.code }); w.presenceDirty = true; }
+  return { ok: false, ...r, noted: said };
 }
 export function reachLetGo(w, from, aimed) {
   const P = w.presence, g = P.reaches?.[from];

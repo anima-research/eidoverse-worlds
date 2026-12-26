@@ -78,6 +78,8 @@ export type Client = {
   contacts?: Record<string, any>;
   bounds?: BodyBounds | null;
   reachLimbs?: Set<string> | null;
+  /** What each limb was aimed at in this leg's last pose packet, before the gate (reach-gate.ts): another aim is a new try. */
+  reachTried?: Map<string, string>;
   /** Server-derived connection liveness (#530): wall-clock ms of last inbound WS frame, probe timestamp, and stalled state. */
   lastHeardAt?: number;
   stallProbedAt?: number;

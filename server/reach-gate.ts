@@ -103,10 +103,14 @@ export function reachHitsOf(c: Client, pose: Record<string, unknown> | null | un
  *
  *  `quiet`: the server re-holding a standing pose to the tables (after a request), not a packet the reacher sent: a limb that
  *  no longer may rest is taken out without a refusal said or an attempt recorded, no touch record is let go, and no
- *  target-side barrier is lifted here. */
+ *  target-side barrier is lifted here.
+ *
+ *  Every new try that is refused is answered, however soon after the last (an agent's door reads silence as a yes); a reach
+ *  that is only sent again is answered once per REACH_NOTE_MS. */
 export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = false } = {}): void {
-  const world = c.world, log = world?.log, aimed = new Set<string>(), rawLimbs = new Set<string>();
+  const world = c.world, log = world?.log, aimed = new Set<string>(), rawLimbs = new Set<string>(), tried = new Map<string, string>();
   const finish = () => {
+    if (!quiet) c.reachTried = tried;
     if (!quiet) world?.pruneReachBarriers?.(c, rawLimbs);
     if (log && c.actorId && !quiet) log.reachLetGo(c.actorId, aimed);
   };
@@ -120,6 +124,8 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
     seen++;
     rawLimbs.add(limb);
     const t = normalizeReachTarget(bag[limb]?.t);
+    const aim = JSON.stringify(t), anew = c.reachTried?.get(limb) !== aim;
+    tried.set(limb, aim);
     const hits = t ? touched(c, pose, t) : null;
     if (!hits) { delete bag[limb]; continue; }
     let admitted = true;
@@ -139,7 +145,7 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
           }
         }
       }
-      const v = log && c.actorId && h.tc.actorId ? log.reachAdmits(c.actorId, h.tc.actorId, h.cls, { point: h.point, limb, quiet }) : { ok: false };
+      const v = log && c.actorId && h.tc.actorId ? log.reachAdmits(c.actorId, h.tc.actorId, h.cls, { point: h.point, limb, quiet, anew }) : { ok: false };
       if (!v.ok) { delete bag[limb]; admitted = false; break; }
     }
     if (admitted) {

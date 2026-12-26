@@ -891,7 +891,8 @@ copy that was updated and is published again keeps its parts' keys.
   out the others. Only refusals are recorded.
   What a refusal says and records is rate-limited, never the decision: the
   relay records a refused reach, puppet, grab or drag once per pair and
-  class per 15 s. Repeated refusals (5 of a class from 3 or more people in 5
+  class per 15 s. The one who reaches is told no at every new try, so
+  nobody is held to a no that has since become a yes. Repeated refusals (5 of a class from 3 or more people in 5
   min, or 10 at one person in 10 min) write one `auto-cooldown` row for
   moderators per 10 min; guests count as one asker (a guest's identity is per
   connection). Nothing else changes: the asker is told the same consent

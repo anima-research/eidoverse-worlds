@@ -104,6 +104,15 @@ const head0 = w.log.seq;
   ok(out4 && !out4.reach, "RG4b a block beats Vic's touch gate on: Sly's hand is still stripped", out4);
   req(vic, "consent", { touch: false }); req(vic, "consent", { unlist: sly.actorId }); }
 
+// RG1b: a no a moment ago and a yes now sound alike to an agent's door if the relay keeps quiet, so every new try is answered
+{ const ilse = person("Ilse", "il", [0, 0, 15]), max = person("Mox", "mo", [0.6, 0, 15]), hand = { who: "Ilse", point: "hand_l" };
+  const k = max.got.length; for (let i = 0; i < 4; i++) reachTo(max, hand);
+  const held = refusals(max, k).length; pose(max, { p: [0.6, 0, 15], yaw: 0 }); reachTo(max, hand);
+  const n = (req(ilse, "consent", {})?.attempts ?? []).find((t) => t.from === max.actorId)?.n;
+  ok(held === 1 && refusals(max, k).length === 2 && n === 1, "RG1b a reach sent over and over is refused aloud once, a new try is refused aloud again, and the record still counts one", { held, all: refusals(max, k).length, n });
+  pose(max, { p: [0.6, 0, 15], yaw: 0 }); req(ilse, "consent", { touch: true }); const k2 = max.got.length, out = reachTo(max, hand);
+  ok(!!out?.reach && refusals(max, k2).length === 0, "RG1b …and once Ilse opens up, the next try goes through", out); }
+
 // RT (R 2026-12-13, replacing the once-a-minute notice to the target): a refused act on my body pushes ME nothing; I read
 // the tries when I choose (bare consent), one row per asker and kind, and those of people I block apart
 { const rav = person("Rav", "rv", [0, 0, 20]), ike = person("Ike", "ik", [0.6, 0, 20]);
