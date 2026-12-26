@@ -105,6 +105,7 @@ const rayAtUv = (u: number, vDown: number) => {
 
   // u=0.5 -> px=160 -> on slider (30..230), t=130/200=0.65 -> val=6.5; vDown=32/300 -> py=52 (inside slider 40..64)
   const pr = dq.domQuadsPress(rayAtUv(0.5, 32 / 300));
+  const cap1 = pr?.press?.capture;
   const afterDown = slider.value;
   // Drag right + down (> DRAG_PX vertically so an uncaptured press would scroll!) to u=0.75 -> px=235 -> clamped t=1 -> val=10
   dq.domQuadsDrag(rayAtUv(0.75, 120 / 300), pr.press);
@@ -113,8 +114,8 @@ const rayAtUv = (u: number, vDown: number) => {
   const scheduled = map.scheduleUpdate !== null;
   if (map.scheduleUpdate) { clearTimeout(map.scheduleUpdate); map.scheduleUpdate = null; }
   check("domQuadsPress/Drag/Release scrubs input[type=range] with clamping+step, fires input/change, schedules redraw, and never scrolls",
-    pr?.press?.capture === slider && afterDown === "6.5" && afterMove === "10" && inputs.length === 2 && changes === 1 && scheduled && panel.scrollTop === 0,
-    JSON.stringify({ cap: pr?.press?.capture?.tagName, afterDown, afterMove, inputs, changes, scheduled, scrollTop: panel.scrollTop }));
+    cap1 === slider && afterDown === "6.5" && afterMove === "10" && inputs.length === 2 && changes === 1 && scheduled && panel.scrollTop === 0,
+    JSON.stringify({ cap: cap1?.tagName, afterDown, afterMove, inputs, changes, scheduled, scrollTop: panel.scrollTop }));
 }
 
 // 2. Real domQuadsPress/Drag/Release drives makeColorWheel hue drag to commit, and hiding mid-drag cancels & restores colour
@@ -123,6 +124,7 @@ const rayAtUv = (u: number, vDown: number) => {
   panel.scrollTop = 0;
   // Wheel rect is (30..150, 90..210) inside panel (10..310, 20..320). Top of hue ring: (90, 95) -> uv (80/300, 75/300). Right: (145, 150) -> (135/300, 130/300).
   const pr = dq.domQuadsPress(rayAtUv(80 / 300, 75 / 300));
+  const cap2 = pr?.press?.capture;
   const busyDuring = wheel.busy();
   dq.domQuadsDrag(rayAtUv(135 / 300, 130 / 300), pr.press);
   dq.domQuadsRelease(pr.press);
@@ -139,7 +141,7 @@ const rayAtUv = (u: number, vDown: number) => {
   const cancelled = picks.at(-1);
   dq.domQuadsHideToggle();
   check("domQuadsPress/Drag/Release drives makeColorWheel without scrolling and restores colour on mid-drag hide (pointercancel)",
-    pr?.press?.capture === wheel.root && busyDuring && !busyAfterUp && scrolledDuringWheel === 0
+    cap2 === wheel.root && busyDuring && !busyAfterUp && scrolledDuringWheel === 0
       && committed?.[1] === true && committed[0] !== 0xff0000
       && !wheel.busy() && cancelled?.[1] === null && cancelled[0] === committed[0],
     JSON.stringify({ busyDuring, busyAfterUp, scrolledDuringWheel, committed, cancelled, busyEnd: wheel.busy() }));
@@ -152,6 +154,61 @@ const rayAtUv = (u: number, vDown: number) => {
   check("dom-quad controlAt marks .sp-wheel and [data-drag] as interactive VR controls",
     wheelCtrl === wheel.root && dragCtrl === dragItem,
     JSON.stringify({ wheelCtrl: wheelCtrl?.className, dragCtrl: dragCtrl?.getAttribute?.("data-drag") }));
+}
+
+// 4. Real Inspector WIDGETS.range: normal commit, cancel restores + accepts external updates, detached mid-drag drops cleanly, disabled bar is ignored
+{
+  const W: any = await import("../../client/lib/edit/widgets.js");
+  const edits: Array<[number, any]> = [];
+  const bar = document.createElement("div");
+  panel.append(bar);
+  bar.getBoundingClientRect = () => rectOf(20, 262, 280, 30);
+  const f = { t: "range", k: "light.intensity", label: "b", value: 16, min: 0, max: 64, step: 1 };
+  const elm = (t: string, c?: string) => { const n = document.createElement(t); if (c) n.className = c; return n; };
+  const mount = () => {
+    bar.replaceChildren();
+    W.WIDGETS.range.dom(f, {
+      row: bar, setLabel: () => {}, edit: (_k: any, v: number, _i: any, o: any) => edits.push([v, o ?? "COMMIT"]), el: elm,
+      stepper: () => { const s: any = elm("span"); s.update = () => {}; s.scrubbing = () => false; s.num = elm("input"); return s; },
+    });
+    const sl: any = bar.querySelector(".sp-range");
+    sl.getBoundingClientRect = () => sl.isConnected ? rectOf(30, 265, 200, 20) : rectOf(0, 0, 0, 0);
+    return sl;
+  };
+
+  // (a) Cancel mid-drag restores starting value (16) and unblocks subsequent remote update (3)
+  const sl = mount();
+  edits.length = 0;
+  const pCancel = dq.domQuadsPress(rayAtUv(0.3, 255 / 300));
+  dq.domQuadsDrag(rayAtUv(0.5, 255 / 300), pCancel.press);
+  dq.domQuadsRelease(pCancel.press, true);
+  const afterCancel = sl.value;
+  const cancelEndedLive = edits.at(-1)?.[0] === 16 && edits.at(-1)?.[1]?.end === true;
+  (bar as any).update({ ...f, value: 3 });
+  const afterRemote = sl.value;
+
+  // (b) Detached mid-drag (other hand selects a different thing) must NOT jump to max (64) or commit
+  const s2 = mount();
+  edits.length = 0;
+  const pDet = dq.domQuadsPress(rayAtUv(0.3, 255 / 300));
+  const beforeDetach = s2.value;
+  bar.remove();
+  dq.domQuadsDrag(rayAtUv(0.31, 255 / 300), pDet.press);
+  dq.domQuadsRelease(pDet.press);
+  const detachedOk = s2.value === beforeDetach && !edits.some(([, o]) => o === "COMMIT");
+
+  // (c) Disabled (locked) bar is neither captured nor edited
+  panel.append(bar);
+  s2.disabled = true;
+  const lockedVal = s2.value;
+  edits.length = 0;
+  const pDis = dq.domQuadsPress(rayAtUv(0.5, 255 / 300));
+  if (pDis?.press) dq.domQuadsRelease(pDis.press);
+  const disabledOk = !pDis?.press?.capture && s2.value === lockedVal && edits.length === 0;
+
+  check("WIDGETS.range handles VR cancel (restores + accepts updates), mid-drag detach (no jump/commit), and disabled lock",
+    afterCancel === "16" && cancelEndedLive && afterRemote === "3" && detachedOk && disabledOk,
+    JSON.stringify({ afterCancel, cancelEndedLive, afterRemote, detachedOk, disabledOk }));
 }
 
 dq.domQuadsExit(rig);

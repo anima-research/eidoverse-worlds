@@ -832,10 +832,11 @@ function htmlevent( element, event, x, y, forcedTarget = null, onMutate = null )
 			pointerId: 1, pointerType: 'pen', isPrimary: true, bubbles: true, cancelable: true, view
 		} ) );
 
-		if ( target instanceof HTMLInputElement && target.type === 'range' ) {
+		if ( target instanceof HTMLInputElement && target.type === 'range' && target.isConnected && ! target.disabled ) {
 
 			if ( event === 'pointerdown' || event === 'pointermove' ) {
 				const r = target.getBoundingClientRect();
+				if ( r.width <= 0 ) return;
 				const min = Number.isFinite( parseFloat( target.min ) ) ? parseFloat( target.min ) : 0;
 				const max = Number.isFinite( parseFloat( target.max ) ) ? parseFloat( target.max ) : 100;
 				const step = parseFloat( target.step );
@@ -860,7 +861,7 @@ function htmlevent( element, event, x, y, forcedTarget = null, onMutate = null )
 
 	target.dispatchEvent( new MouseEvent( event, { ...mouseEventInit, bubbles: true, cancelable: true } ) );
 
-	if ( target instanceof HTMLInputElement && target.type === 'range' && ( event === 'mousedown' || event === 'click' ) ) {
+	if ( target instanceof HTMLInputElement && target.type === 'range' && target.isConnected && ! target.disabled && ( event === 'mousedown' || event === 'click' ) ) {
 
 		const r = target.getBoundingClientRect();
 		const [ min, max ] = [ 'min', 'max' ].map( property => parseFloat( target[ property ] ) );
