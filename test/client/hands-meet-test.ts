@@ -284,6 +284,8 @@ function whole(rig: string) {
     ['I block them', () => { useIdentities((n: string) => (n === 'bo' ? 'u-bo' : null)); setHidden('u-bo', 'hide', true, 'bo'); bus.emit('participant-teardown', 'bo'); rec.lastReachEvt = undefined; setHidden('u-bo', 'hide', false, 'bo'); }, '']];
   const got = ends.map(([, end]) => { hold(); end(); const down = !myReachBag(); theirs(); frames(60); return `${told1()} ${down} ${panel()}`; });
   check('whatever ends it, my hand is down at once, I hear it once and never why, and Settings has nothing left', ends.every(([, , want], i) => got[i] === `${want} true `), JSON.stringify(got));
+  hold(); theirs(); const cleared = painted; frames(60); told1();
+  check('...at the event itself, though their arm is still drawn coming down', cleared === '', cleared);
   theirs({}); setMyReach('leftHand', ['bo', 'shoulder_r']); answer('reach-shown'); setHidden('u-bo', 'hide', true, 'bo'); bus.emit('participant-teardown', 'bo'); const oneWay = !myReachBag(); setHidden('u-bo', 'hide', false, 'bo');
   check('whom I block I don\'t reach for either, though they never reached back', oneWay);
   theirs(OUT); setMyReach('leftHand', ['bo', 'hand_r']); frames(5); theirs(); const crossed = !!myReachBag(); clearMyReach(); frames(60); told1();

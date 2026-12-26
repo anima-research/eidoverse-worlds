@@ -192,7 +192,7 @@ try {
   owner.heldPose = bones; owner.heldPoseAuthored = false; owner.clip = "idle";
   check("internal retired physics does not leak into self readback", (await read(owner)).overrides.state === "none");
   owner.clip = "ragdoll"; owner.tick();
-  await waitUntil("the peer's sample", () => peer.people.get(owner.name)?.pose?.clip === "ragdoll");
+  await waitUntil("the peer's sample", () => peer.people.get(owner.name)?.pose?.clip === "ragdoll" && !!target.people.get(reacher.name).pose.reach);
   check("physics is separate from authored holding", (await read(owner)).overrides.source === "physics" && (await read(peer, { who: owner.name })).overrides.source === "physics");
   owner.setPose(null); owner.tick();
 
@@ -579,8 +579,8 @@ try {
     check("#183 after target clears incoming reach, descriptor is absent for target, reacher, and witness",
       !clrRes.isError && goneT.ok && goneT.incoming?.length === 0 && !goneW.reaches?.rightHand && !reacher.reaches.has("rightHand"),
       JSON.stringify({ clr: clrRes.content?.[0]?.text, goneT: goneT.incoming, goneW: goneW.reaches, reacher: [...reacher.reaches.keys()] }));
-    reacher.sendPoseNow = () => {}; reacher.ws.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: "ragdoll", seq: 1e6, reach: { rightHand: { t: { p: [0, 1, .3], space: "self" } } } } }));
-    await waitUntil("a limp body's reach, as an older client sends it, is out", () => target.people.get(reacher.name)?.pose?.clip === "ragdoll");
+    reacher.sendPoseNow = () => {}; reacher.ws.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: "ragdoll", seq: 1e6, reach: { rightHand: { t: { p: [0, 1, -.4], space: "self" } } } } }));
+    await waitUntil("a limp body's reach, as an older client sends it, is out", () => target.people.get(reacher.name)?.pose?.clip === "ragdoll" && !!target.people.get(reacher.name).pose.reach);
     const late = await agent("r183-late"), stood = late.people.get(reacher.name)?.pose;
     check("somebody who comes later sees a body that was limp standing, and reaching for nothing", stood?.clip === "idle" && !stood.reach, JSON.stringify(stood));
     late.close(); reacher.close(); target.close(); witness.close();
