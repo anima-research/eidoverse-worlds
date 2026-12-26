@@ -18,7 +18,7 @@ import { plainPose } from '../../../shared/hidden.js';
 export const remotes = new Map();
 
 const HIDDEN_BODY = 'hidden';
-const loadBody = (id, path) => path === HIDDEN_BODY ? Promise.resolve(makeCapsuleAvatar(id, { hidden: true })) : CONFIG.params.has('capsule') ? Promise.reject(new Error('?capsule=1: body loads refused')) : makeAvatar(id, path);
+const loadBody = (r, path) => path === HIDDEN_BODY ? Promise.resolve(makeCapsuleAvatar(r.id, { hidden: true })) : CONFIG.params.has('capsule') ? Promise.reject(new Error('?capsule=1: body loads refused')) : makeAvatar(r.id, path, { posture: () => r.buf.at(-1)?.clip });
 import { noteLateness, interpDelay, sendWait } from './interp-delay.js';
 const BUF_MAX = 12;
 
@@ -42,7 +42,7 @@ function retryBody(r) {
   retryTimer(async () => {
     if (remotes.get(id) !== r) return;
     try {
-      const av = await loadBody(id, path);
+      const av = await loadBody(r, path);
       if (remotes.get(id) !== r) { av.dispose(); return; }
       r.avatar?.dispose();
       r.avatar = av;
@@ -89,7 +89,7 @@ export async function ensureRemote(id, wears, meta = {}) {
         if (!fresh.avatar) {
           fresh.loading = true;
           try {
-            const av = await loadBody(id, fresh.avatarPath || DEFAULT_BODY).catch((e) => { report(`avatar ${id}`, e); fresh.capsuleFor = fresh.avatarPath || DEFAULT_BODY; return makeCapsuleAvatar(id); });
+            const av = await loadBody(fresh, fresh.avatarPath || DEFAULT_BODY).catch((e) => { report(`avatar ${id}`, e); fresh.capsuleFor = fresh.avatarPath || DEFAULT_BODY; return makeCapsuleAvatar(id); });
             if (remotes.get(id) !== fresh) { av.dispose(); return fresh; }
             fresh.avatar = av;
             if (fresh.buf.length) applyImmediate(fresh);
@@ -117,7 +117,7 @@ export async function ensureRemote(id, wears, meta = {}) {
   gens.set(id, r.gen);
   remotes.set(id, r);
   try {
-    r.avatar = await loadBody(id, avatarPath || DEFAULT_BODY).catch((e) => { report(`avatar ${id}`, e); r.capsuleFor = avatarPath || DEFAULT_BODY; return makeCapsuleAvatar(id); });
+    r.avatar = await loadBody(r, avatarPath || DEFAULT_BODY).catch((e) => { report(`avatar ${id}`, e); r.capsuleFor = avatarPath || DEFAULT_BODY; return makeCapsuleAvatar(id); });
     if (remotes.get(id) !== r) { r.avatar.dispose(); return r; }
     if (r.buf.length) applyImmediate(r);
   } catch (e) { report(`avatar ${id}`, e); }

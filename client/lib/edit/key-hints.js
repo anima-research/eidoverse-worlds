@@ -1,22 +1,32 @@
 import { markup, html } from '../ui/markup.js';
 import { bus } from '../base.js';
+import { keyLabel } from '../../../shared/input.js';
+
+export const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || navigator.userAgent || '');
+export const MOD = isMac ? '⌘' : 'Ctrl';
+export const ALT = isMac ? '⌥' : 'Alt';
+export const SHIFT = 'Shift';
+const ESC = keyLabel('cancel');
+export const modKey = (k) => (isMac ? `${MOD}${k}` : `${MOD}+${k}`);
+export const altKey = (k) => (isMac ? `${ALT}${k}` : `${ALT}+${k}`);
+
 export const KEYHINTS = {
-  scrub:         { before: 'drag to change · Shift finer · Ctrl whole numbers · ↑/↓ step (Shift ×10) · click to type', during: '<kbd>Shift</kbd> finer · <kbd>Ctrl</kbd> whole numbers · <kbd>Esc</kbd> puts it back' },
-  gizmo:         { before: 'drag a handle · hold Ctrl to snap (10 cm · 5° · 0.1×) · Esc cancels', during: 'hold <kbd>Ctrl</kbd> to snap (10 cm · 5° · 0.1×) · <kbd>Esc</kbd> cancels' },
-  meshMove:      { before: 'drag the thing itself · Shift+drag raises and lowers · Esc cancels', during: '<kbd>Shift</kbd> at the grab raises and lowers · <kbd>Esc</kbd> cancels' },
-  treeFold:      { before: 'Shift- or Alt-click an arrow opens or closes the whole branch', during: null },
-  selectExtend:  { before: 'Ctrl- or Shift-click adds to the selection, and the last one clicked is the active one · Shift-drag on empty space draws a box', during: null },
-  treeSelect:    { before: 'Ctrl-click adds or drops one · Shift-click selects every row from the last one clicked to this one (Ctrl+Shift adds them)', during: null },
-  undo:          { before: 'Ctrl+Z undo · Ctrl+Shift+Z or Ctrl+Y redo', during: null },
-  jsonCommit:    { before: 'Ctrl+Enter commits · Esc reverts', during: null },
-  toggleEnabled: { before: 'Alt+Shift+A switches the selection on or off, for everyone (Unity\'s toggle active)', during: null },
-  duplicate:     { before: 'Ctrl+D (or Alt+D) duplicates the selection: an independent copy · Save as blueprint for copies a newer version can be offered to (update)', during: null },
-  editCamera:    { before: 'camera: drag bare space or Alt+drag to orbit · middle-drag pans · Alt+right-drag or the wheel dollies · F frames the selection', during: null },
-  resetTransform: { before: 'Alt+G resets translate · Alt+E rotate · Alt+R scale · Ctrl+G all three (or right-click a channel)', during: null },
-  fullscreen:    { before: 'full screen: F11 or this button toggles it; Esc leaves it', during: null },
-  toolKeys:      { before: 'Q select · G move · E rotate · R scale · P pivot · G or E again switches world/object axes (scale is always the thing\'s own)', during: null },
-  seatTurn:      { before: 'Q / E turn the seat (Shift: a little)', during: '<kbd>Q</kbd> / <kbd>E</kbd> turn · <kbd>Shift</kbd> a little · <kbd>Esc</kbd> done' },
-  ghostKeys:     { before: 'while placing: Q / E turn it 15° · , / . size it (Shift: a little) · click places · Esc cancels', during: 'click places · <kbd>Q</kbd> / <kbd>E</kbd> turn · <kbd>,</kbd> / <kbd>.</kbd> size · <kbd>Shift</kbd> a little · <kbd>Esc</kbd> cancels' },
+  scrub:          { before: `drag to change · ${SHIFT} finer · ${MOD} whole numbers · ↑/↓ step (${SHIFT} ×10) · click to type`, during: `<kbd>${SHIFT}</kbd> finer · <kbd>${MOD}</kbd> whole numbers · <kbd>${ESC}</kbd> reverts` },
+  gizmo:          { before: `drag a handle · hold ${MOD} to snap (10 cm · 5° · 0.1×) · ${ESC} cancels`, during: `<kbd>${MOD}</kbd> snaps (10 cm · 5° · 0.1×) · <kbd>${ESC}</kbd> cancels` },
+  meshMove:       { before: `drag the thing · ${SHIFT}+drag raises/lowers · ${ESC} cancels`, during: `<kbd>${SHIFT}</kbd>+drag raises/lowers · <kbd>${ESC}</kbd> cancels` },
+  treeFold:       { before: `${SHIFT}- or ${ALT}-click an arrow to expand or collapse the branch`, during: null },
+  selectExtend:   { before: `${MOD}- or ${SHIFT}-click adds to selection (last clicked is active) · ${SHIFT}-drag empty space for box select`, during: null },
+  treeSelect:     { before: `${MOD}-click toggles a row · ${SHIFT}-click selects a range (${MOD}+${SHIFT} adds)`, during: null },
+  undo:           { before: `${modKey('Z')} undo · ${isMac ? '⌘⇧Z' : 'Ctrl+Shift+Z'} or ${modKey('Y')} redo`, during: null },
+  jsonCommit:     { before: `${modKey('Enter')} commits · ${ESC} reverts`, during: null },
+  toggleEnabled:  { before: `${ALT}+${SHIFT}+A toggles selection on or off for everyone`, during: null },
+  duplicate:      { before: `${modKey('D')} (or ${altKey('D')}) makes an independent copy · use Save as blueprint for updatable copies`, during: null },
+  editCamera:     { before: `Camera: drag empty space or ${ALT}+drag to orbit · middle-drag pans · wheel or ${ALT}+right-drag zooms · F frames selection`, during: null },
+  resetTransform: { before: `${altKey('G')} resets position · ${altKey('E')} rotation · ${altKey('R')} scale · ${modKey('G')} all three`, during: null },
+  fullscreen:     { before: `Toggle fullscreen (F11); ${ESC} exits`, during: null },
+  toolKeys:       { before: `Q select · G move · E rotate · R scale · P pivot · G/E again switches world/object axes`, during: null },
+  seatTurn:       { before: `Q / E turn the seat (${SHIFT}: fine)`, during: `<kbd>Q</kbd> / <kbd>E</kbd> turn · <kbd>${SHIFT}</kbd> fine · <kbd>${ESC}</kbd> done` },
+  ghostKeys:      { before: `While placing: Q / E turn 15° · , / . resize (${SHIFT}: fine) · click places · ${ESC} cancels`, during: `click places · <kbd>Q</kbd> / <kbd>E</kbd> turn · <kbd>,</kbd> / <kbd>.</kbd> resize · <kbd>${SHIFT}</kbd> fine · <kbd>${ESC}</kbd> cancels` },
 };
 /** Put a gesture's keys on the status line while you're doing it. `note` (text), if given, leads them and stays said for
  *  the whole gesture. */
