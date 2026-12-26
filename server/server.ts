@@ -141,7 +141,6 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
   keepMapped = false,
   sameIdTakeover = false,
 }: { keepMapped?: boolean; sameIdTakeover?: boolean } = {}) {
-  w.endReaches(c);
   const wasIn = w.clients.delete(c); w.sight.forget(c);
   screenshots.retire(c);
   void retireVideo(c).catch(() => {});
@@ -311,7 +310,6 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     c.contacts = prof.contacts;
     c.bounds = prof.bounds;
     c.reachLimbs = prof.reachLimbs;
-    c.reachChains = prof.chains;
   }
     {
       const rawSurface = msg.surface == null ? "world" : String(msg.surface);

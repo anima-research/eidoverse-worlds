@@ -721,6 +721,9 @@ copy that was updated and is published again keeps its parts' keys.
   the same closed-form IK. Two limbs of two bodies that reach for each
   other both go to one place, worked out from both bodies' poses without
   the reach (shared/reach-meet.js), so every client draws them together.
+  They let go together too, and each client sees to its own: when a pose
+  of the other person arrives without that limb reaching back, or they
+  leave, it ends its own reach. A pose that hasn't come says nothing.
   The server relays the bag after one check: a
   limb aimed at another body (a named point on them, a point in their
   frame, or a world point inside their body volume or wearer-owned
@@ -739,9 +742,7 @@ copy that was updated and is published again keeps its parts' keys.
   joiners. The relay tells the reacher what became of each limb whenever
   that changes, a yes as well as a no: `reach-shown`, `reach-refused`
   (`code`: `consent`, `out-of-range` for the world's range, `not-here`,
-  `shape`) or `reach-revoked` (the target let go of it, `consent {clear}`; with
-  `pair: true`, the two hands reached for each other and the other one
-  went, whatever ended it: a pair lets go together),
+  `shape`) or `reach-revoked` (the target let go of it, `consent {clear}`),
   each `{limb, n}`, in a `body-inbox` to the connection that reached. A
   limb's entry may carry the reacher's own number for the try (`n`, an
   integer); the answer repeats it and peers never see it. A new `n` or a

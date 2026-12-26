@@ -6,7 +6,7 @@ import { bodyTagsFromGltf, advertisedReachNames, taggedBodyMeshHeight } from "..
 import { resolveLibFile } from "./lib-file.ts";
 
 const { stature, contactAnchorCtxForGltf } = rigMath(THREE);
-type VrmInfo = { v: string; h: number | null; meshHeight: number | null; contacts: Record<string, ContactPoint>; bounds: BodyBounds | null; reachLimbs: Set<string>; chains: Record<string, unknown> | null };
+type VrmInfo = { v: string; h: number | null; meshHeight: number | null; contacts: Record<string, ContactPoint>; bounds: BodyBounds | null; reachLimbs: Set<string> };
 const memo = new Map<string, VrmInfo>();
 
 function headerAndJson(file: string): Uint8Array {
@@ -31,7 +31,6 @@ function infoFor(file: string, v: string): VrmInfo {
   let contacts: Record<string, ContactPoint> = Object.create(null);
   let bounds: BodyBounds | null = FAIL_CLOSED_BODY_BOUNDS;
   let reachLimbs: Set<string> = new Set();
-  let chains: Record<string, unknown> | null = null;
   let transient = false;
   try {
     const g = glbJson(headerAndJson(file));
@@ -41,13 +40,13 @@ function infoFor(file: string, v: string): VrmInfo {
     let bt: ReturnType<typeof bodyTagsFromGltf> | null = null;
     try {
       bt = bodyTagsFromGltf(g);
-      if (bt.ok) { reachLimbs = new Set(advertisedReachNames(bt)); chains = bt.chains ?? null; }
+      if (bt.ok) reachLimbs = new Set(advertisedReachNames(bt));
     } catch { reachLimbs = new Set(); }
     meshHeight = taggedBodyMeshHeight(bt, bounds?.meshBox);
   } catch (e) {
     transient = typeof (e as { code?: unknown }).code === "string";
   }
-  const entry: VrmInfo = { v, h, meshHeight, contacts, bounds, reachLimbs, chains };
+  const entry: VrmInfo = { v, h, meshHeight, contacts, bounds, reachLimbs };
   if (!transient) memo.set(file, entry);
   return entry;
 }
@@ -71,7 +70,7 @@ export function avatarProfileFor(file: string, v: string): { contacts: Record<st
 /** Resolve an avatar library path to its body's authoritative contacts and local extent.
  *  - When no library file exists on disk at all (e.g., minimal test harness without `EIDOVERSE_DIR`), falls back to the 27 humanoid defaults.
  *  - When the file exists in the library but is corrupt or unreadable just now, fails closed to an empty contact map (never resurrecting hidden defaults). */
-export function bodyProfileForAvatarPath(avatarPath: string | null | undefined, versionHint?: string): { contacts: Record<string, ContactPoint>; bounds: BodyBounds | null; reachLimbs: Set<string> | null; chains?: Record<string, unknown> | null } {
+export function bodyProfileForAvatarPath(avatarPath: string | null | undefined, versionHint?: string): { contacts: Record<string, ContactPoint>; bounds: BodyBounds | null; reachLimbs: Set<string> | null } {
   if (!avatarPath) return { contacts: CONTACT_POINTS, bounds: null, reachLimbs: null };
   const file = resolveLibFile(avatarPath);
   if (!file) return { contacts: CONTACT_POINTS, bounds: null, reachLimbs: null };
@@ -79,7 +78,7 @@ export function bodyProfileForAvatarPath(avatarPath: string | null | undefined, 
     const st = statSync(file);
     const ver = versionHint ? `${st.mtimeMs}:${st.size}:${versionHint}` : `${st.mtimeMs}:${st.size}`;
     const info = infoFor(file, ver);
-    return { contacts: info.contacts, bounds: info.bounds, reachLimbs: info.reachLimbs, chains: info.chains };
+    return { contacts: info.contacts, bounds: info.bounds, reachLimbs: info.reachLimbs };
   } catch {
     return { contacts: Object.create(null), bounds: FAIL_CLOSED_BODY_BOUNDS, reachLimbs: new Set() };
   }

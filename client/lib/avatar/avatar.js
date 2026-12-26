@@ -6,7 +6,6 @@ import { swimPose, usesSwimPose } from '../../../shared/swim-pose.js';
 import { defsRegistry } from '../defs.js';
 import { bodyRuntimeFor, bodyDefFor, capEmissive } from './body-runtime.js';
 import { measureChain, solveChain, limbOf, palmOf } from './reach-bone.js';
-import { settleLater } from './meeting.js';
 import { solveTaggedChain, solveAimChain, floatingLimb } from '../../../shared/body-reach.js';
 import { REACH_CHAINS } from '../../../shared/joints.js';
 import { attachLamps, releaseOwner, updateRequest, glowScale, registerCaster, releaseCaster, casterCasting, shadowsOn, lampCasts, sunOrSpotReaches } from '../render/light-rig.js';
@@ -129,6 +128,15 @@ function makeGhostMarker() {
   m.userData.isBody = true;
   m.raycast = () => {};
   return m;
+}
+
+let waiting = [];
+/** Finish the frames that waited, once every body has moved. A tracked arm is drawn first: the other hand comes to it. */
+export function settleMeetings() {
+  const all = waiting.sort((a, b) => !!b.av.trackedArms - !!a.av.trackedArms); waiting = [];
+  for (const { av, dt, now } of all) {
+    if (!av._disposed) try { av.settle(dt, now); } catch (e) { report('reach', e); }   // one body's trouble doesn't hold up the others'
+  }
 }
 
 export class Avatar {
@@ -658,11 +666,17 @@ export class Avatar {
   /** What each live reach achieved last frame (a hand may not have got there). */
   reachStatus() {
     const out = {};
-    for (const [k, r] of this._reach ?? []) out[k] = { weight: r.weight, gap: r.gap ?? null, bound: r.bound, penetration: r.penetration ?? null, palmResidual: r.palmResidual ?? null };
+    for (const [k, r] of this._reach ?? []) out[k] = { weight: r.weight, gap: (this.trackedArms?.[k] ? this._trackedGap(k, r) : r.gap) ?? null, bound: r.bound, penetration: r.penetration ?? null, palmResidual: r.palmResidual ?? null };
     return out;
   }
 
-  /** Is one of my limbs meeting somebody else's (meeting.js)? */
+  /** An arm a headset tracks isn't where its reach was solved: how far its palm is from what it reaches for. */
+  _trackedGap(key, r) {
+    const to = typeof r.target === 'function' ? r.target() : r.target, at = this.palmNow(key)?.pos;
+    return to && at ? Math.hypot(...(to.pos ?? to).map((v, i) => v - at[i])) : null;
+  }
+
+  /** Does one of my limbs meet somebody else's (reach-net.js)? */
   meeting() {
     if (!this._limp) for (const r of this._reach?.values() ?? []) if (r.meets?.()) return true;
     return false;
@@ -672,15 +686,19 @@ export class Avatar {
   _noteFreeLimbs() {
     restoreReachNodes(this);
     this.root.updateMatrixWorld(true);
-    for (const [key, r] of this._reach) r.free = r.meets?.() ? this._freeLimb(key) : null;
+    for (const [key, r] of this._reach) r.free = r.meets?.() ? this._limbNow(key) : null;
   }
-  _freeLimb(key) {
-    const tag = this.bodyTags?.ok && !this.bodyTags.fromVrm ? this.bodyTags.chains?.[key] : null;
-    if (!tag) { const ch = this._measureChain(key); return ch ? limbOf(ch) : null; }
-    return floatingLimb(tag, tag.nodes.map((nm, i) => this._nodeByName(nm, tag.nodeIndices?.[i])?.getWorldPosition(new THREE.Vector3()).toArray()));
+  /** A limb at this instant's pose, as shared/reach-meet.js takes it, or null for one that can't go to a given place. */
+  _limbNow(key) {
+    const ch = this._measureChain(key), tag = !ch && this.bodyTags?.ok ? this.bodyTags.chains?.[key] : null;
+    if (ch) return limbOf(ch);
+    return tag ? floatingLimb(tag, tag.nodes.map((nm, i) => this._nodeByName(nm, tag.nodeIndices?.[i])?.getWorldPosition(new THREE.Vector3()).toArray())) : null;
   }
-  /** My palm as drawn: {pos, normal}, or null for a limb without one. */
-  palmNow(key) { const ch = this._chains?.get(key); return ch ? palmOf(ch) : null; }
+  /** My palm as drawn, {pos, normal}, or a floating limb's tip, {pos}; null for a limb without one. */
+  palmNow(key) {
+    const ch = this._measureChain(key), tip = ch ? null : this._limbNow(key)?.tip;
+    return ch ? palmOf(ch) : tip ? { pos: tip } : null;
+  }
 
   _applyReach(dt, now) {
     if (!this._reach?.size) return;
@@ -1424,11 +1442,11 @@ export class Avatar {
     if (this._seatHold && !this._limp) this._applySeatHold(dt);
     if (this._holdPose && !this._limp) this._applyHoldPose(dt);
 
-    // A body whose limb meets another's waits here until every body has its pose for this frame (meeting.js).
-    if (this.meeting()) { this._noteFreeLimbs(); settleLater(this, dt, now); } else this.settle(dt, now);
+    if (this.meeting()) { this._noteFreeLimbs(); waiting.push({ av: this, dt, now }); } else this.settle(dt, now);
   }
 
-  /** The rest of the frame, from the reach on. */
+  /** The rest of the frame, from the reach on. A body whose limb meets another's waits for it until every body has its
+   *  pose (settleMeetings). */
   settle(dt, now) {
     const BC = globalThis.__ewBC ?? (() => {});
     BC('av:reach');

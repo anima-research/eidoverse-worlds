@@ -482,7 +482,9 @@ export function initLocalBody({ logChat: logChatFn }) {
     for (const m of Array.isArray(msg?.messages) ? msg.messages : []) {
       if (m?.type === 'reach-shown' || m?.type === 'reach-refused' || m?.type === 'reach-revoked') {
         const mine = reachAnswered(m);
-        if (mine && m.type !== 'reach-shown') toast(reachRefusedWords(m, (a) => [...identities].find(([, id]) => id === a)?.[0], CHORD, mine.had), 'info', 8000);
+        if (!mine || m.type === 'reach-shown') continue;
+        const words = reachRefusedWords(m, (a) => [...identities].find(([, id]) => id === a)?.[0], CHORD, mine.had);
+        toast(mine.over ? `${words.replace(/\.?$/, '.')}${mine.over}` : words, 'info', 8000);
         continue;
       }
       const p = bodyActAsPuppet(m); if (!p) continue;

@@ -55,7 +55,7 @@ export function rangeRefusal(c: Client, tc: Client, held = false): string | null
   return m <= r ? null : `${tc.id} is ${m.toFixed(1)} m away (this world's range is ${r} m) — get closer`;
 }
 /** Why a limb isn't relayed: `code` is for the program, `why` (and a consent no's `fix`) for the person who reached. */
-type No = { code: "consent" | "let-go" | "out-of-range" | "not-here" | "shape"; to?: string; class?: Cls; point?: string; why?: string; fix?: string; pair?: true };
+type No = { code: "consent" | "let-go" | "out-of-range" | "not-here" | "shape"; to?: string; class?: Cls; point?: string; why?: string; fix?: string };
 /** What a leg was last told about one limb, and the try that was about (`n`: the reacher's own number for it). */
 export type ReachTold = { aim: string; n?: number; verdict: string };
 /** Answers about bare points one leg gets per window, a yes and a no alike: a no that came slower than a yes would be told by
@@ -115,8 +115,7 @@ export function reachHitsOf(c: Client, pose: Record<string, unknown> | null | un
 function noTo(c: Client, h: Hit, limb: string, quiet: boolean): No | null {
   const world = c.world, log = world?.log, to = h.tc.actorId, on = { ...(to ? { to } : {}), ...(h.point ? { point: h.point } : {}) };
   if (!log || !c.actorId || !to) return { code: "not-here", why: "the world can't tell yet whose body that is" };
-  const barrier = world?.reachBlockedByBarrier?.(c, to, limb);
-  if (barrier) return { code: "let-go", ...on, ...(barrier.pair ? { pair: true } : {}) };
+  if (world?.reachBlockedByBarrier?.(c, to, limb)) return { code: "let-go", ...on };
   if (h.cls !== "near") {
     const far = rangeRefusal(c, h.tc);
     if (far) return { code: "out-of-range", ...on, why: far };
@@ -130,8 +129,7 @@ function noTo(c: Client, h: Hit, limb: string, quiet: boolean): No | null {
 }
 
 /** Takes out of `pose.reach` (in place) every limb that may not be shown, and tells the reacher what became of each limb
- *  whenever that changes: `reach-shown`, `reach-refused` (`code` says which kind of no) or `reach-revoked` (they let go of it; `pair`: the two
- *  hands reached for each other, and theirs went).
+ *  whenever that changes: `reach-shown`, `reach-refused` (`code` says which kind of no) or `reach-revoked` (they let go of it).
  *  A new try (another `n`, or for a reach without one another aim) is always answered, so nobody has to read an answer out of
  *  silence; about a bare point the answer may wait (POINT_ANSWERS). A reach without `n` comes from a client that knows no yes and
  *  takes every `reach-refused` for a consent no, so it hears nothing else. Then tells the authority which bodies a relayed limb
@@ -177,7 +175,7 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
       } else if (heard) {
         const about = { limb, ...(now.n !== undefined ? { n: now.n } : {}) };
         news.push(!no ? { type: "reach-shown", ...about }
-          : no.code === "let-go" ? { type: "reach-revoked", by: no.to, ...about, ...(no.point ? { point: no.point } : {}), ...(no.pair ? { pair: true } : {}) }
+          : no.code === "let-go" ? { type: "reach-revoked", by: no.to, ...about, ...(no.point ? { point: no.point } : {}) }
           : { type: "reach-refused", ...about, ...no });
       }
     }

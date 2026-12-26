@@ -1,5 +1,5 @@
 import { glbJson, humanBones, stature, GLB_MAX_JSON } from "./rig.ts";
-import { contactsFromGltf, gltfMeshBox, bodyHalfWidthFromGltf, type ContactPoint } from "../shared/contact.js";
+import { CONTACT_POINTS, contactsFromGltf, gltfMeshBox, bodyHalfWidthFromGltf, type ContactPoint } from "../shared/contact.js";
 import { bodyTagsFromGltf, taggedBodyMeshHeight } from "../shared/body-tags.js";
 import { nameFromAvatarPath } from "../shared/seat-core.js";
 import { setOwn } from "../shared/humanoid.js";
@@ -28,7 +28,7 @@ const NOTHING: Reading = { rig: null, height: null, halfWidth: null, gltf: null,
 /** Maximum cached header readings per process (LRU): bounds memory across re-exports and reconnects (#330). */
 export const READINGS_CAP = 64;
 const readings = new Map<string, Promise<Reading>>();
-const halfWidths = new Map<string, number | null>();
+const settledNow = new Map<string, Reading>();
 
 /** Stable refusal for a malformed or truncated model: kept for this version instead of re-fetched on every call. */
 export class ModelRefusal extends Error {}
@@ -54,7 +54,7 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
     return { rig: or(() => rigFromGltf(g)), height, halfWidth, gltf: g, contacts: or(() => contactsFromGltf(g)), bodyTags };
   });
   const settled: Promise<Reading> = read.then((r) => {
-    if (readings.get(key) === settled) halfWidths.set(key, r.halfWidth);
+    if (readings.get(key) === settled) settledNow.set(key, r);
     return r;
   }, (e) => {
     if (!(e instanceof ModelRefusal) && readings.get(key) === settled) readings.delete(key);
@@ -64,7 +64,7 @@ function readingOf(httpBase: string, avatarPath: string): Promise<Reading> {
     const oldest = readings.keys().next().value;
     if (oldest === undefined) break;
     readings.delete(oldest);
-    halfWidths.delete(oldest);
+    settledNow.delete(oldest);
   }
   readings.set(key, p = settled);
   return p;
@@ -79,7 +79,7 @@ export function forgetReadings(httpBase: string, name: string, avatarPath?: stri
     const rel = key.slice(prefix.length).split("?")[0];
     if ((bare && rel === bare) || (name && nameFromAvatarPath(key) === name)) {
       readings.delete(key);
-      halfWidths.delete(key);
+      settledNow.delete(key);
     }
   }
 }
@@ -87,7 +87,14 @@ export function forgetReadings(httpBase: string, name: string, avatarPath?: stri
 /** Synchronous peek of a cached avatar's unscaled horizontal half-width (null if not yet fetched). */
 export function cachedBodyHalfWidth(httpBase: string, avatarPath: string): number | null {
   if (!avatarPath || !httpBase) return null;
-  return halfWidths.get(`${httpBase}/library/${avatarPath}`) ?? null;
+  return settledNow.get(`${httpBase}/library/${avatarPath}`)?.halfWidth ?? null;
+}
+
+/** Synchronous peek of what shared/reach-order.js needs to know of a cached avatar: its contact points and its reach chains (the
+ *  humanoid points while it isn't fetched). */
+export function cachedReachProfile(httpBase: string, avatarPath: string) {
+  const r = settledNow.get(`${httpBase}/library/${avatarPath}`);
+  return { specs: r?.contacts ?? CONTACT_POINTS, chains: r?.bodyTags?.ok ? r.bodyTags.chains : null };
 }
 
 export function bodyHalfWidthFor(httpBase: string, avatarPath: string): Promise<number | null> {

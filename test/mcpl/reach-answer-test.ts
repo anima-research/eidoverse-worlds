@@ -131,14 +131,6 @@ await scene(async ({ ann, reach, ag }) => {
   const r = await reach();
   check("a no that comes while the reach is being measured: the reply is the no", no(r) && /isn't taking touch/.test(r.text), JSON.stringify(r));
 });
-await scene(async ({ ann, reach, ag }) => {
-  delete ag.reaching.refreshReachReading; consent(ann, { touch: true });   // the real one: a reading waits for bodies to load
-  const reading = { ok: true, reaches: { rightHand: { t: shoulder } }, meetings: [{ with: "Ann", limb: "rightHand", theirs: "leftHand", state: "holding" }] }, said: string[] = [];
-  let slow = false, land = () => {}; ag.bodyState = async () => { if (slow) await new Promise<void>((r) => { land = r; }); return reading; };
-  ag.ping = (e: any) => said.push(e.text); await reach(); slow = true;
-  const late = ag.reaching.refreshReachReading(); consent(ann, { touch: false }); await tryUntil("her no arrives", () => !ag.reaches.size, { ms: 3000, step: 5 }); land(); await late;
-  check("a reading that began before her no and lands after it doesn't say we hold hands", !said.some((t) => /are holding/.test(t)) && !ag.reaching.meetings.size, JSON.stringify(said));
-});
 fs.rmSync(root, { recursive: true, force: true });
 console.log(tally.failed ? `${tally.failed} failed` : "all passed");
 process.exit(tally.failed ? 1 : 0);

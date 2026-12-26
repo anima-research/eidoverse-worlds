@@ -13,7 +13,7 @@ import { THREE, scene, camera, renderer, canvas, groundUnderFog } from './lib/co
 import { releaseBodyGate, armBodyGate } from './lib/render/body-gate.js';
 import { CONFIG, bus, report, tee, colorFor, emptyWorldNotice } from './lib/base.js';
 import { versionReady } from './lib/version.js';
-import { makeAvatar, makeCapsuleAvatar, ANIM_ORDER } from './lib/avatar/avatar.js';
+import { makeAvatar, makeCapsuleAvatar, settleMeetings, ANIM_ORDER } from './lib/avatar/avatar.js';
 import { commandIs, gestureOf, keyLabel } from '../shared/input.js';
 import * as Win from './lib/ui/windows.js';
 import { contributeThumbnail } from './lib/avatar/avatar-thumbnail.js';
@@ -144,7 +144,7 @@ import { initCommandBar } from './lib/ui/command-bar.js';
 import { deriveLandmarks, debugMarkers, landmarkWorld } from './lib/avatar/landmarks.js';
 import { measureChain, solveChain } from './lib/avatar/reach-bone.js';
 import { canonicalPoint } from '../shared/contact.js';
-import { initReachNet, setMyReach, clearMyReach, noteMeetings } from './lib/player/reach-net.js';
+import { initReachNet, setMyReach, clearMyReach } from './lib/player/reach-net.js';
 import { DEFAULT_BODY } from '../shared/avatar-defs.js';
 import { holdHeightUntilSolid } from './lib/arrival-hold.js';
 import { restoreMyBody } from './lib/player/restore.js';
@@ -414,6 +414,7 @@ initReachNet({
   myId: () => CONFIG.name,
   avatarOf: (id) => (id === CONFIG.name ? getMe() : remotes.get(id)?.avatar ?? null),
   actorOf: (id) => identities.get(id) ?? null,
+  remoteOf: (id) => remotes.get(id) ?? null,
 });
 initMods();
 initLocalBody({ logChat });
@@ -570,8 +571,8 @@ registerSystem('remotes', (dt, t, now) => {
     };
   }
   updateRemotes(dt, now, viewer);
+  settleMeetings();
 });
-registerSystem('reach-meetings', (dt, t, now) => noteMeetings(now));
 registerSystem('splashes', (dt) => updateSplashes(dt));   // after every body has moved: wakes, rings, thrown water
 registerSystem('gaze', (dt, t, now) => updateGaze(myState.pos, getMe(), CONFIG.name, now));
 initPlates({ camera, canvas, scene, remotes, myPos: () => (getMe() ? myState.pos : null), presenting: () => isPresenting(),

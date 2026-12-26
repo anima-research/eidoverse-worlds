@@ -140,24 +140,6 @@ const head0 = w.log.seq;
   sly.reachPoints = []; const k2 = sly.got.length, at = vic.lastPose.p; for (let i = 0; i < 6; i++) reachTo(sly, { p: [30 + i, 1, 30] }); reachTo(sly, { p: [at[0], 1.2, at[2]] });
   ok(refusals(sly, k2).length === 1, "RG1e …and six yeses it can't read don't hold back the no", sly.got.slice(k2)); }
 
-{ // two hands that reach for each other let go together, whatever ends the one; nobody else's hand does
-  const ula = person("Ula", "7u", [0, 0, -18]), wim = person("Wim", "7w", [0.6, 0, -18]), xan = person("Xan", "7x", [0.3, 0, -17.6]);
-  for (const c of [ula, wim, xan]) req(c, "consent", { touch: true });
-  Object.assign(xan, { contacts: { mitten: { node: "F", class: "touch" } }, reachLimbs: new Set(["mitten_r"]), reachChains: { mitten_r: { nodes: ["E", "F"] } } });
-  const send = (c, limb, who, point) => pose(c, { p: c.lastPose.p, yaw: 0, ...(limb ? { reach: { [limb]: { t: { who, point }, n: 1 } } } : {}) });
-  const has = (c) => Object.keys(c.lastPose?.reach ?? {}).join(), said = (c, k) => c.got.slice(k).flatMap((m) => m.type === "body-inbox" ? m.messages : []).filter((m) => m.type === "reach-revoked").map((m) => `${m.limb} ${m.by === ula.actorId ? "Ula" : m.by} ${m.pair}`).join();
-  const run = (partner, limb, mine, theirs, end) => { for (const c of [ula, wim, xan]) send(c); send(ula, "rightHand", partner.id, theirs); send(partner, limb, "Ula", mine);
-    const both = has(ula) + "+" + has(partner), k = partner.got.length; end(); return `${both} > ${has(partner)} | ${said(partner, k)}`; };
-  const gone = {
-    lets: run(wim, "leftHand", "hand_r", "hand_l", () => send(ula)),
-    reaims: run(wim, "leftHand", "hand_r", "hand_l", () => send(ula, "rightHand", "Wim", "shoulder_l")),
-    shut: run(wim, "leftHand", "hand_r", "hand_l", () => { req(wim, "consent", { touch: false }); w.regateReaches(); req(wim, "consent", { touch: true }); }),
-    leaves: run(wim, "leftHand", "hand_r", "hand_l", () => w.endReaches(ula)),
-    mitten: run(xan, "mitten_r", "hand_r", "mitten", () => send(ula)) };
-  ok(Object.entries(gone).every(([k, v]) => v === (k === "mitten" ? "rightHand+mitten_r >  | mitten_r Ula true" : "rightHand+leftHand >  | leftHand Ula true")), "RG27 a hand that held another's is let go of when that one lets go, turns elsewhere, may no longer rest or leaves, by any limb a body declares", gone);
-  const kept = { still: run(wim, "leftHand", "hand_r", "hand_l", () => send(ula, "rightHand", "Wim", "hand_l")), oneWay: run(wim, "leftHand", "shoulder_l", "hand_l", () => send(ula)) };
-  ok(kept.still === "rightHand+leftHand > leftHand | " && kept.oneWay === "rightHand+leftHand > leftHand | ", "RG27 …and stays when the other hand stays, or when it was never on that hand", kept); }
-
 // RT (R 2026-12-13, replacing the once-a-minute notice to the target): a refused act on my body pushes ME nothing; I read
 // the tries when I choose (bare consent), one row per asker and kind, and those of people I block apart
 { const rav = person("Rav", "rv", [0, 0, 20]), ike = person("Ike", "ik", [0.6, 0, 20]);

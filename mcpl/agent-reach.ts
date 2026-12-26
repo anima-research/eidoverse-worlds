@@ -2,11 +2,11 @@ import type { WorldAgent } from "./agent.ts";
 import { type ActResult, type Pose, done, refused, posePosition } from "./agent-result.ts";
 import { ReachBody } from "./physics.ts";
 import { names } from "../shared/places.js";
-import { REACH_LIMBS, canonicalLimb, defaultReachLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, sameReach, answersTry } from "../shared/reach-wire.js";
+import { REACH_LIMBS, canonicalLimb, defaultReachLimb, normalizeReachTarget, normalizeReachBag, describeTarget, diffReach, TOUCH_GAP, arrives, sameReach, answersTry } from "../shared/reach-wire.js";
 import { advertisedReachNames } from "../shared/body-tags.js";
-import { bodyTagsFor } from "./rig-bones.ts";
-import { Meetings, ANEW, apartWords, ended, holdingWords, letGoWords, limbWord } from "../shared/reach-meet.js";
-import type { Meeting } from "./body-state.ts";
+import { bodyTagsFor, cachedReachProfile } from "./rig-bones.ts";
+import { limbEnd } from "../shared/reach-order.js";
+import { HeldHands, apartWords, holdingWords, limbWord } from "../shared/reach-meet.js";
 import { shown } from "../shared/shown.js";
 import { DEFAULT_BODY } from "../shared/avatar-defs.js";
 
@@ -43,29 +43,33 @@ export class AgentReach {
   reachTicks = 0;
   private reachReading: any = null;
   private reachReadingEpoch = 0;
-  private reachReadings = 0;   // under way
-  private async refreshReachReading(asked?: string) {
+  private reachReadingAt = 0;
+  private reachReadingBusy = false;
+  private async refreshReachReading() {
     const epoch = ++this.reachReadingEpoch;
-    this.reachReadings++;
-    let reading: any;
-    try { reading = await this.a.bodyState(this.a.name, "all"); } finally { this.reachReadings--; }
-    if (epoch === this.reachReadingEpoch) { this.reachReading = reading; this.noteMeetings(reading, asked); }
+    const reading = await this.a.bodyState(this.a.name, "all");
+    if (epoch > this.reachReadingAt) { this.reachReadingAt = epoch; this.reachReading = reading; }
   }
 
-  /** Who I'm holding on to, as I was last told. */
-  readonly meetings = new Meetings();
-  /** `asked`: the limb a reach call is about, whose reply says that it holds. */
-  private noteMeetings(reading: any, asked?: string) {
-    if (!reading?.reaches) return;
-    const mine = (m: Meeting) => this.a.reaches.get(m.limb)?.t.who === m.with;
-    for (const { who, text } of this.meetings.note(reading.meetings ?? [], mine, asked)) this.a.ping({ ts: Date.now(), kind: "touch", who, text });
+  readonly hands = new HeldHands({
+    me: () => this.a.name,
+    mine: () => Object.fromEntries([...this.a.reaches].map(([limb, e]) => [limb, { ...e, shown: this.tryOf(e).shown, asked: !!this.tryOf(e).asked }])),
+    bagOf: (who: string) => { const p = this.a.people.get(who)?.pose; return p ? normalizeReachBag((p as { reach?: unknown }).reach) ?? {} : null; },
+    limbAt: (who: string, point: string) => {
+      const { specs, chains } = cachedReachProfile(this.a.httpBase, who === this.a.name ? this.a.avatar : this.a.people.get(who)?.avatar || DEFAULT_BODY);
+      return limbEnd(point, specs, chains);
+    },
+    say: (who: string, text: string) => this.a.ping({ ts: Date.now(), kind: "touch", who, text }),
+    letGo: (limb: string) => this.a.reaches.delete(limb),
+    again: (limb: string, { t, palm }: Entry) => { this.a.reaches.set(limb, { t, ...(palm === false ? { palm } : {}), n: ++this.tryCount }); this.a.sendPoseNow({ force: true }); },
+    short: (pair: { limb: string }) => this.reachReading?.meetings?.find((m: { limb: string }) => m.limb === pair.limb)?.short ?? null,
+  });
+  /** Let go with one limb, or all. Returns what that ended, in words. */
+  letGo(limb?: string): string {
+    if (limb === undefined) this.a.reaches.clear(); else this.a.reaches.delete(limb);
+    return this.hands.drop(limb).map((p) => ` You're no longer ${holdingWords(p)}.`).join("");
   }
-  /** Forget the meetings of the limbs that no longer reach, and say so in the same reply. A reading under way still has them. */
-  private endMeetings(limb?: string): string {
-    this.reachReadingEpoch++;
-    return this.meetings.drop(limb).map((m: Meeting) => ` You're no longer ${holdingWords(m)}.`).join("");
-  }
-  /** My limbs whose reach the relay hasn't said it shows: body_state doesn't call them holding anyone. */
+  /** My limbs whose reach the relay hasn't said it shows. */
   unanswered(): string[] { return [...this.a.reaches].filter(([, e]) => !this.tryOf(e).shown).map(([l]) => l); }
 
   lastReachPing = new Map<string, number>();
@@ -76,13 +80,8 @@ export class AgentReach {
     if (!t) this.tries.set(entry, t = { shown: false });
     return t;
   }
-  /** The connection is gone, or I come in anew: what the relay said of my hands no longer stands, and it answers each again.
-   *  A hand that held somebody's lets go, as theirs did when I went. */
-  linkLost() {
-    for (const e of this.a.reaches.values()) this.tryOf(e).shown = false;
-    this.reachReadingEpoch++;
-    for (const m of this.meetings.drop()) { this.a.reaches.delete(m.limb); this.a.ping({ ts: Date.now(), kind: "touch", ...ended(m, ANEW) }); }
-  }
+  /** The connection is gone, or I came in anew: what the relay said of my hands no longer stands, and it answers each again. */
+  linkLost() { for (const e of this.a.reaches.values()) this.tryOf(e).shown = false; this.hands.anew(); }
   /** The relay's answer about one limb (server/reach-gate.ts: reach-shown, reach-refused, reach-revoked). A no ends the reach
    *  here too. Returns what to say as an event: null when a reach call is waiting and its reply says it, when it is no news, or
    *  when it is about a try I have already replaced or let go. */
@@ -93,20 +92,19 @@ export class AgentReach {
     if (!entry || !answersTry(m, entry, (who: string) => this.a.actorIds.get(who))) return null;
     const t = this.tryOf(entry), asked = t.asked, owed = t.owed, had = t.shown, what = `your ${limbWord(limb)} toward ${describeTarget(entry.t, this.a.name)}`;
     t.owed = false; t.shown = m.type === "reach-shown";
-    let over = "";
-    if (!t.shown) {
-      t.no = m; t.over = over = this.endMeetings(limb);
-      this.a.reaches.delete(limb);
+    if (t.shown) this.hands.look();
+    else {
+      t.no = m; t.over = this.letGo(limb);
       this.a.sendPoseNow({ force: true });   // at once: after they let go of a hand, the relay takes a new one only once a packet came without it
     }
     if (asked) { asked(); return null; }
     if (t.shown) return owed ? `${what} is shown now` : null;
-    return `${what} ${had ? "is no longer shown" : "was not shown to anyone"}${m.code === "consent" ? ` (consent class ${m.class})` : ""}: ${this.noWords(m)} It is withdrawn.${over}`;
+    return `${what} ${had ? "is no longer shown" : "was not shown to anyone"}${m.code === "consent" ? ` (consent class ${m.class})` : ""}: ${this.noWords(m)} It is withdrawn.${t.over}`;
   }
   /** Why, by name, with the rule after a consent no. Never an invitation to try again (11 refused reaches, 12-13). */
   private noWords(m: any): string {
     const id = String(m.to ?? m.by ?? ""), who = this.a.nameOfActor(id) ?? id;
-    const why = m.type === "reach-revoked" ? letGoWords(m, who) : String(m.why ?? "it can't be shown");
+    const why = m.type === "reach-revoked" ? `${who} let go of it` : String(m.why ?? "it can't be shown");
     return [id ? why.split(id).join(who) : why, m.fix].filter(Boolean).map((x) => String(x).replace(/\.?$/, ".")).join(" ");
   }
   private static poseToWorld(pose: any, local: number[]): number[] | null {
@@ -180,7 +178,7 @@ export class AgentReach {
         ? "it depends on a loop of reaches (limbs reaching for limbs that reach back), so it can't be solved until a limb in the loop lets go"
         : solved?.why ?? reading.error ?? "body pose could not be evaluated" };
       const dist = solved.target && solved.shoulder ? Math.hypot(...solved.target.map((v: number, i: number) => v - solved.shoulder[i])) : null;
-      return { state: "ok", reached: solved.reached, gap: solved.gap, bound: solved.bound,
+      return { state: "ok", reached: arrives(solved.gap, entry.reached), gap: solved.gap, bound: solved.bound,
         dist, arm: reading.body?.armLength(limb) ?? null, palmResidual: solved.palmResidual };
     }
     const tp = this.reachTargetPoint(entry.t);
@@ -226,59 +224,53 @@ export class AgentReach {
       if (!this.a.joined) await this.reachBodyFor(person.avatar || DEFAULT_BODY);
     }
     const entry: Entry = { t, ...(opts.palm === false ? { palm: false as const } : {}), n: ++this.tryCount };
-    const before = this.a.reaches.get(limb), had = !!before && sameReach(before, entry) && this.tryOf(before).shown;
+    const before = this.a.reaches.get(limb), same = !!before && sameReach(before, entry), had = same && this.tryOf(before).shown;
     const mine = this.tryOf(entry), answer = new Promise<void>((res) => { mine.asked = res; });
+    if (!same) this.hands.end(limb);
+    else if (before.reached) entry.reached = true;
     this.a.reaches.set(limb, entry);
-    const over = before && !sameReach(before, entry) ? this.endMeetings(limb) : "";
-    const say = (ok: boolean, text: string): ActResult => ({ ok, text: `${over}${over && " "}${text}`.trimStart() });
     const limbW = limbWord(limb);
     const what = describeTarget(t, this.a.name);
     let unsure = "";
     if (this.a.joined) {
       this.a.sendPoseNow({ force: true });
       await Promise.race([answer, new Promise((res) => setTimeout(res, ANSWER_MS))]);
+      if (!mine.no) await this.refreshReachReading();
       mine.asked = null;
-      const gone = (): ActResult | null => {
-        if (mine.no) {
-          const { no } = mine;
-          return say(false, `${limbW} toward ${what}: ${had ? "no longer shown" : "not shown to anyone"} — ${no.code === "consent" ? `${this.a.nameOfActor(no.to) ?? no.to}'s consent refused it (class ${no.class}): ` : ""}${this.noWords(no)} The reach is withdrawn${had ? "" : "; nobody saw your hand there"}.${mine.over ?? ""}`);
-        }
-        if (this.a.reaches.get(limb) !== entry) return say(false, `${limbW} toward ${what}: this reach ended before the world answered it`);
-        return null;
-      };
-      const no = gone(); if (no) return no;
+      if (mine.no) {
+        const { no } = mine;
+        return { ok: false, text: `${limbW} toward ${what}: ${had ? "no longer shown" : "not shown to anyone"} — ${no.code === "consent" ? `${this.a.nameOfActor(no.to) ?? no.to}'s consent refused it (class ${no.class}): ` : ""}${this.noWords(no)} The reach is withdrawn${had ? "" : "; nobody saw your hand there"}.${mine.over}` };
+      }
+      if (this.a.reaches.get(limb) !== entry) return { ok: false, text: `${limbW} toward ${what}: this reach ended before the world answered it` };
       if (!mine.shown) { mine.owed = true; unsure = "not confirmed yet: the world hasn't said whether your hand is shown, and you'll hear when it does. "; }
-      await this.refreshReachReading(limb);
-      const since = gone(); if (since) return since;   // a no that came during the reading
     }
     const res = this.solveReachEntry(limb, entry);
     if (res.state === "ok" && res.reached) entry.reached = true;
+    this.hands.look(limb);
+    const pair = this.hands.pair(limb);
+    if (pair) return { ok: true, text: pair.holding
+      ? `you're ${holdingWords(pair)} (your ${limbW}, their ${limbWord(pair.theirs)}). It lasts until one of you lets go; reach {release: true} does.`
+      : apartWords(pair, this.hands.host.short(pair)) };
     if (res.state !== "ok") {
       const why = res.state === "err" ? res.err : "skeletons still loading; the verdict follows on the next check";
-      return say(true, `${unsure}${limbW} reaching toward ${what} — streamed, but unverified: ${why}`);
+      return { ok: true, text: `${unsure}${limbW} reaching toward ${what} — streamed, but unverified: ${why}` };
     }
-    const met = this.a.joined ? (this.reachReading?.meetings as Meeting[] | undefined)?.find((m) => m.limb === limb) : undefined;
-    if (met?.state === "holding") {
-      return say(true, `you're ${holdingWords(met)} (your ${limbW}, their ${limbWord(met.theirs)}). It lasts until one of you lets go; reach {release: true} does.`);
-    }
-    if (met?.state === "apart") return say(true, apartWords(met));
     if (res.reached) {
-      return say(true, `${unsure}${limbW} reaching ${what} (endpoint gap ${Math.round(res.gap * 1000)}mm). The target stays tracked until reach {release: true} or knockdown; this is an endpoint measurement, not a stability measurement.`);
+      return { ok: true, text: `${unsure}${limbW} reaching ${what} (endpoint gap ${Math.round(res.gap * 1000)}mm). The target stays tracked until reach {release: true} or knockdown; this is an endpoint measurement, not a stability measurement.` };
     }
     const short = Number.isFinite(res.gap) ? `${res.gap.toFixed(2)}m short` : "not arriving";
     const why = res.bound.length ? ` (limited by: ${res.bound.join(", ")})` : "";
     const advice = res.bound.includes("reach") && res.dist != null && res.arm != null
       ? ` — the target is ${res.dist.toFixed(1)}m from your shoulder and your arm is ${res.arm.toFixed(2)}m long; get closer${res.bound.length > 1 ? ` (${res.bound.filter((b: string) => b !== "reach").join(", ")} may still hold it short)` : " and it will land"}`
       : "";
-    return say(true, `${unsure}${limbW} reaching toward ${what}: ${short}${why}${advice}. The arm extends that way and keeps tracking; it touches if the distance closes.`);
+    return { ok: true, text: `${unsure}${limbW} reaching toward ${what}: ${short}${why}${advice}. The arm extends that way and keeps tracking; it touches if the distance closes.` };
   }
 
   /** Let go with one limb, or all of them. Propagates as absence: the next
    *  presence packet simply stops carrying the descriptor. */
   releaseReach(limbRaw?: string | null): ActResult {
     if (limbRaw == null) {
-      const n = this.a.reaches.size, over = this.endMeetings();
-      this.a.reaches.clear();
+      const n = this.a.reaches.size, over = this.letGo();
       return done(n ? `let go — all reaches released${over && `.${over}`}` : "you weren't reaching for anything");
     }
     const bt = this.reachBodySync(this.a.avatar)?.bodyTags ?? null;
@@ -286,21 +278,26 @@ export class AgentReach {
     const limb = canonicalLimb(limbRaw, advertised);
     if (!limb) return refused(unknownLimb(limbRaw, "released", bt?.ok ? advertised : undefined));
     const limbW = limbWord(limb);
-    const over = this.endMeetings(limb);
-    return done(this.a.reaches.delete(limb)
+    const had = this.a.reaches.has(limb), over = this.letGo(limb);
+    return done(had
       ? `${limbW} released${over && `.${over}`}`
       : `your ${limbW} wasn't reaching for anything`);
   }
 
   reachTick() {
     if (this.a.joined) {
-      if (this.reachReadings) return;
+      if (this.reachReadingBusy) return;
+      this.reachReadingBusy = true;
+      // a hand that holds somebody's keeps its word while nothing can be read
+      const unread = (limb: string, entry: Entry) => { if (!this.hands.pair(limb)?.holding) delete entry.reached; };
       void this.refreshReachReading().then(() => {
         for (const [limb, entry] of this.a.reaches) {
           const res = this.solveReachEntry(limb, entry);
-          if (res.state === "ok" && res.reached) entry.reached = true; else delete entry.reached;
+          if (res.state !== "ok") unread(limb, entry); else if (res.reached) entry.reached = true; else delete entry.reached;
         }
-      }).catch(() => { for (const entry of this.a.reaches.values()) delete entry.reached; });
+        this.hands.look();
+      }).catch(() => { for (const [limb, entry] of this.a.reaches) unread(limb, entry); })
+        .finally(() => { this.reachReadingBusy = false; });
       return;
     }
     for (const [limb, entry] of this.a.reaches) {
@@ -319,10 +316,14 @@ export class AgentReach {
   noteReachEvents(id: string, prev: Pose | null, pose: Pose) {
     const bag = normalizeReachBag((pose as { reach?: unknown }).reach);
     const prevBag = prev ? normalizeReachBag((prev as { reach?: unknown }).reach) : null;
+    const held: Record<string, string[]> = { release: this.hands.limbsOf(id) };
+    this.hands.look();
+    held.touch = this.hands.limbsOf(id);
     if (!bag && !prevBag) return;
     if (!prev) return;
     const REACH_REFRACT_MS = 15_000;
     for (const ev of diffReach(prevBag, bag, this.a.name)) {
+      if (held[ev.type]?.includes(ev.limb)) continue;   // said of the pair
       const limbW = limbWord(ev.limb);
       if (ev.type === "release") {
         this.a.gate.act(id, `reach-release:${ev.limb}`, `withdraws their ${limbW}`);

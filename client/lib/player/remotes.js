@@ -5,8 +5,7 @@ import { onceAnimOf } from '../../../shared/once-anim.js';
 import { avatarMounts, setBodySeat } from '../world.js';
 import { driveOccupied, releaseOccupied } from '../avatar/occupy-body.js';
 import { declareOccupyState, clearOccupyState } from './occupants.js';
-import { applyRemoteReach, noteReachEvents } from './reach-net.js';
-import { settleMeetings } from '../avatar/meeting.js';
+import { applyRemoteReach, noteLeft, noteReachEvents } from './reach-net.js';
 import { syncClipPhase } from '../avatar/pose-clips.js';
 import { applyWingFoldPresence } from '../../../shared/wing-presence.js';
 import { poseChannels, setOwn } from '../../../shared/humanoid.js';
@@ -138,6 +137,7 @@ export function dropRemote(id, expected) {
   if (!r) return null;
   if (expected && r !== expected) return null;
   remotes.delete(id);
+  noteLeft(id);
   r.avatar?.dispose();
   setBodySeat(id, null);
   return r;
@@ -310,9 +310,7 @@ function applyDistanceGuard(r, viewer) {
   });
   setHidden(hidden);
 }
-let frame = 0;
 export function updateRemotes(dt, now = performance.now(), viewer = null) {
-  frame++;
   const now0 = serverNow();
   const eye = camera.getWorldPosition(_eye);
 
@@ -349,9 +347,9 @@ export function updateRemotes(dt, now = performance.now(), viewer = null) {
         r.avatar.setLimp(false);
         r.lastClip = seated.clip;
         const d = r.avatar.root.position.distanceTo(eye);
-        const every = Math.round((d < LOD_NEAR ? 1 : d < LOD_MID ? 2 : 4) * lodBias);
+        const every = r.avatar.meeting?.() ? 1 : Math.round((d < LOD_NEAR ? 1 : d < LOD_MID ? 2 : 4) * lodBias);
         r.lodAcc += dt;
-        r.lodTick = (r.avatar.meeting?.() ? frame : r.lodTick + 1) % Math.max(1, every);   // two who meet are drawn on the same frames
+        r.lodTick = (r.lodTick + 1) % Math.max(1, every);
         if (r.lodTick === 0) { r.avatar.update(r.lodAcc, now); r.lodAcc = 0; }
         applyDistanceGuard(r, viewer);
         continue;
@@ -395,13 +393,12 @@ export function updateRemotes(dt, now = performance.now(), viewer = null) {
     }
 
     const d = r.avatar.root.position.distanceTo(eye);
-    const every = Math.round((d < LOD_NEAR ? 1 : d < LOD_MID ? 2 : 4) * lodBias);
+    const every = r.avatar.meeting?.() ? 1 : Math.round((d < LOD_NEAR ? 1 : d < LOD_MID ? 2 : 4) * lodBias);
     r.lodAcc += dt;
-    r.lodTick = (r.avatar.meeting?.() ? frame : r.lodTick + 1) % Math.max(1, every);   // two who meet are drawn on the same frames
+    r.lodTick = (r.lodTick + 1) % Math.max(1, every);
     if (r.lodTick === 0) { r.avatar.update(r.lodAcc, now); r.lodAcc = 0; }
     applyDistanceGuard(r, viewer);
   }
-  settleMeetings();
 }
 
 /** Mark someone as currently speaking, so other bodies turn to look at them. */

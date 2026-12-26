@@ -35,6 +35,8 @@ export function isReachLimbName(name) {
 /** A hand "has arrived" when its solve leaves this gap or less (slack for breathing, interpolation and the retreat
  *  search). One constant for every attester, so browser and agent agree on what a touch is. */
 export const TOUCH_GAP = 0.05;
+/** Has a hand arrived, by its solve? One that had (`was`) stays so a little farther out, so a hand at the edge isn't many touches. */
+export const arrives = (gap, was = false) => Number.isFinite(gap) && gap <= (was ? 0.07 : TOUCH_GAP);
 
 const LIMB_BY_KEY = new Map(Object.entries({
   left: 'leftHand', right: 'rightHand',
