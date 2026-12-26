@@ -180,7 +180,8 @@ try {
 
   // only someone who may build holds a thing (build.js holdGhost), and this bench spectates: it wears a builder's rights here
   await js(`(await import('/lib/net.js')).net.myRights = { role: 'builder', permissions: ['build', 'inspect'] }; (await import('/lib/edit/build.js')).setBuildMode(true, { quiet: true }); return true;`);
-  const ghost = await js(`const g = globalThis, B = await import('/lib/edit/build.js'); await g.__settle(); const a = g.__count();
+  const ghost = await js(`const g = globalThis, B = await import('/lib/edit/build.js');
+    await B.holdGhost(${JSON.stringify(MODEL)}, 'pair'); B.cancelGhost(); await g.__settle(); const a = g.__count();   // after one hold: what building makes once is made
     let held = 0; for (let i = 0; i < ${N}; i++) { await B.holdGhost(${JSON.stringify(MODEL)}, 'pair'); if (B.hasGhost()) held++; B.cancelGhost(); }
     for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r)); const b = g.__count();
     return { held, listeners: b.listeners - a.listeners, uniformBuffers: b.uniformBuffers - a.uniformBuffers, programs: b.programs - a.programs };`).catch((e: any) => ({ error: String(e).slice(0, 300) }));
