@@ -563,7 +563,7 @@ try {
   const insp = `document.querySelector('[data-frame="inspector"]')`;
   await waitFor(`${insp}.querySelector('.sp-row.sp-title input')?.value === 'Name box'`);
   const lockBtn = `[...${insp}.querySelectorAll('.sp-iconbtn button')].find((b) => /Lock it|Locked/.test(b.title))`;
-  const before = await evalJson(`(() => { const line = ${insp}.querySelector('.sp-row.sp-title'), lb = ${lockBtn}, eb = [...${insp}.querySelectorAll('.sp-iconbtn button')].find((b) => /YOUR view/.test(b.title));
+  const before = await evalJson(`(() => { const line = ${insp}.querySelector('.sp-row.sp-title'), lb = ${lockBtn}, eb = [...${insp}.querySelectorAll('.sp-iconbtn button')].find((b) => /your view/i.test(b.title));
     return { title: line?.querySelector('input')?.value ?? null, sameLine: !!line && !!lb && !!eb && Math.abs(line.getBoundingClientRect().top - lb.getBoundingClientRect().top) < 8 && Math.abs(eb.getBoundingClientRect().top - lb.getBoundingClientRect().top) < 4, svg: lb?.querySelector('svg')?.innerHTML ?? null }; })()`);
   await evalJson(`(${lockBtn}?.click(), true)`);
   const locked = await waitFor(`import('/lib/world.js').then((m) => !!m.componentMapOf('nlbox')?.lock)`);
@@ -863,7 +863,7 @@ try {
   await needModel(`import('/lib/world.js').then((m) => !!m.entities.get('atbox'))`, 'atbox'); await sleep(600);
   const r = await page(`(await import('/lib/edit/build.js')).setBuildMode(true); await new Promise((z) => setTimeout(z, 500)); (await import('/lib/scene-graph.js')).sceneSelect('atbox'); await __drawnFor(900);   // the panels repaint on frames
     const insp = document.querySelector('[data-frame="inspector"]'); const labels = [...insp.querySelectorAll('.sp-label')].map((l) => l.textContent.trim());
-    const eye = [...insp.querySelectorAll('.sp-bar button')].find((b) => /YOUR view/.test(b.title)); const hasEyeIcon = !!eye?.querySelector('svg');
+    const eye = [...insp.querySelectorAll('.sp-bar button')].find((b) => /your view/i.test(b.title)); const hasEyeIcon = !!eye?.querySelector('svg');
     const spinX = [...insp.querySelectorAll('.sp-row.sp-f-group')].find((g) => /^▾?[ ]*Spin/.test(g.textContent.trim()))?.querySelector('.sp-gact');
     (await import('/lib/base.js')).bus.emit('edit-righttab', 'attributes'); await __drawnFor(600);
     const at = document.querySelector('[data-frame="attributes"]'); const al = [...at.querySelectorAll('.sp-label')].map((l) => l.textContent.trim());
@@ -967,14 +967,14 @@ try {
     return { set: set.ok ?? set.refused, ownNode: !!own.isNodeMaterial };`);
   check("(setup) the shader was written", r?.set === true, r);
   check("SH2a the thing with the shader wears a copy drawn by it", await waitFor(worn(SA), 15000));
-  const a = await page(`const c = ${mat(SA)}, b = ${mat(SB)}; window.__shFirst = c; return { node: !!c.isNodeMaterial, colorNode: !!c.colorNode, emissiveNode: !!c.emissiveNode, positionNode: !!c.positionNode, tint: c.__uniforms.get('tint').node.value.toArray(), speed: c.__uniforms.get('speed').node.value, otherIsOwn: b === window.__shOwn, mapKept: c.map === window.__shOwn.map };`);
+  const a = await page(`const c = ${mat(SA)}, b = ${mat(SB)}; window.__shFirst = c; return { node: !!c.isNodeMaterial, colorNode: !!c.colorNode, emissiveNode: !!c.emissiveNode, positionNode: !!c.positionNode, tint: c.__numbers.tint.toArray(), speed: c.__numbers.speed, otherIsOwn: b === window.__shOwn, mapKept: c.map === window.__shOwn.map };`);
   check("SH2 its copy is a node material carrying the outputs the code assigns (colour, glow; not position), its texture kept; the same model beside it is untouched; a uniform reads the component's params, else 0",
     a?.node && a.colorNode && a.emissiveNode && !a.positionNode && a.mapKept && a.otherIsOwn && JSON.stringify(a.tint) === "[1,0.5,0.25]" && a.speed === 0, a);
   // a uniform the component doesn't name reads the thing's own params (what a script's world.param writes); a value change recompiles nothing
   await page(`const n = await import('/lib/net.js'); await n.sendRequest('set', { id: '${SA}', component: 'params', value: { speed: 3 } }); return true;`);
-  const p1 = await waitFor(`Promise.resolve(${mat(SA)}.__uniforms?.get('speed')?.node.value === 3)`, 15000);
+  const p1 = await waitFor(`Promise.resolve(${mat(SA)}.__numbers?.speed === 3)`, 15000);
   await page(`const n = await import('/lib/net.js'); await n.sendRequest('set', { id: '${SA}', component: 'antra/shader', value: { code: 'uniform float speed; uniform vec3 tint; color = tint * (0.5 + 0.5 * sin(time * speed)); emissive = tint * 0.2;', params: { tint: [0, 1, 0], speed: 7 } } }); return true;`);
-  const p2 = await waitFor(`Promise.resolve(${mat(SA)}.__uniforms?.get('speed')?.node.value === 7 && ${mat(SA)}.__uniforms.get('tint').node.value.y === 1)`, 15000);
+  const p2 = await waitFor(`Promise.resolve(${mat(SA)}.__numbers?.speed === 7 && ${mat(SA)}.__numbers.tint.y === 1)`, 15000);
   const same = await evalJson(`${mat(SA)} === window.__shFirst`);
   check("SH3 the thing's own params feed a uniform the shader's params don't name; the shader's own win; changing a value is a uniform write on the SAME material (nothing recompiles)", p1 && p2 && same === true, { p1, p2, same });
   // new code is a new copy; code that doesn't compile is absent (the thing's own material), and nothing throws

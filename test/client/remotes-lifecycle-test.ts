@@ -213,6 +213,19 @@ console.log("\n━━ reconnect roster seed: the snapshot prunes through the fun
   await _dispatch({ type: "leave", id: "stays" });
 }
 
+// Somebody who was lying down when I came sends nothing new, so the body must learn it from the snapshot as it loads, or
+// it appears standing. Mutation (must go red): push the snapshot's poses only once each body has loaded.
+{
+  stubs.resetAvatarLog(); stubs.setHoldLoads(true);
+  await _dispatch({ type: "snapshot", you: "tester", yourRights: { role: "basic" },
+    present: [{ id: "lounger", avatar: "vrms/lounger.vrm", pose: pose({ clip: "lie" }) }], state: {}, dialect: DIALECT, v: VERSION, entries: [], throughSeq: 0 });
+  await settle();
+  const load = stubs.avatarCalls.find((c: any) => c.id === "lounger");
+  check("a body still loading knows the clip its person is in", load?.posture?.() === "lie", String(load?.posture?.()));
+  stubs.setHoldLoads(false); for (const l of stubs.pendingLoads) l.resolve();
+  await settle(); teardownParticipant("lounger");
+}
+
 console.log("\n━━ hidden by me: a grey figure stays, and nothing they send gets past net.js ━━");
 {
   const H = await import("../../client/lib/hidden.js") as any;
