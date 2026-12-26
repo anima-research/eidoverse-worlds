@@ -390,7 +390,8 @@ try {
     check("V1 a basic-role participant's move of a locked thing: the refusal, in a person's words (the agents' beside them), and no dialog", refusedV && !dialogV && /^Couldn't move/.test(await evalJson(`__refused.at(-1).text`)) && (await evalJson(`__refused.at(-1).agentText`))?.startsWith(`move ${crate} refused by the authority (locked)`), { dialogV, last: await evalJson(`__refused.at(-1)`) });
     if (dialogV) await dlgClick("Cancel");
     await page(`const n = await import('/lib/net.js'); n.net.myRights = { ...globalThis.__wasRights, role: 'basic', rank: 0, permissions: [] }; (await import('/lib/base.js')).bus.emit('your-rights', n.net.myRights); return true;`);
-    check("V2 …demotion closes builder mode and leaves no clickable Hierarchy lock icon", await waitFor(`import('/lib/edit/build.js').then((b) => !b.isBuilding() && (!(${lockBtn(crate)}) || (${lockBtn(crate)}).disabled === true))`), await evalJson(`import('/lib/edit/build.js').then((b) => ({ building: b.isBuilding(), lock: ${lockBtn(crate)}?.outerHTML ?? null }))`));
+    // the panel closes with builder mode, and a closed panel isn't painted: its last row may still hold the lock, where nobody can click it
+    check("V2 …demotion closes builder mode and leaves no clickable Hierarchy lock icon", await waitFor(`import('/lib/edit/build.js').then((b) => !b.isBuilding() && (!(${lockBtn(crate)}) || (${lockBtn(crate)}).disabled === true || !(${lockBtn(crate)}).getClientRects().length))`), await evalJson(`import('/lib/edit/build.js').then((b) => ({ building: b.isBuilding(), lock: ${lockBtn(crate)}?.outerHTML ?? null }))`));
     await page(`(await import('/lib/edit/build.js')).toggleBuildMode(); return true;`);
     const v2b = await evalJson(`(() => {
       const painted = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
