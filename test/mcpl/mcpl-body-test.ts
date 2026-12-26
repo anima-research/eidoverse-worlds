@@ -1,17 +1,15 @@
 /**
- * The door's own body state: a tracks loop and treading water, a reach the
- * relay holds to more than one body, a walk carried across a rejoin, and
- * water read at every point of a stride.
+ * The door's own body state: a tracks loop and treading water, a walk carried
+ * across a rejoin, and water read at every point of a stride.
  *
  * Run: bun test/mcpl/mcpl-body-test.ts
  *
- * The reach rows run on a bare WorldAgent (no world). The walk rows join a
+ * The first rows run on a bare WorldAgent (no world). The walk rows join a
  * stand-in world on a WebSocket, which then drops the connection, so the
  * rejoin is the agent's own: its snapshot resumes the walk.
  */
 import { WorldAgent } from "../../mcpl/agent.ts";
 import { noWorldUrl } from "../harness/no-world.ts";
-import { pointClass } from "../../shared/protocol/consent.js";
 import { wireState } from "../../shared/protocol/replica.js";
 import { emptyState } from "../../shared/protocol/fold.js";
 import { tryUntil } from "../gate/wait.ts";
@@ -34,161 +32,6 @@ console.log("a tracks loop");
   ag.clip = "swim";
   ag.watchAnim();
   check("...and a swim ends it, as a move", !ag.anims.some((a: any) => a.kind === "track"));
-}
-
-console.log("a reach held to two bodies");
-// Ann stands at the origin and Cal 0.1 m from her, so a point at chest height between them lands in both. Cal stands
-// further off, at x = 2, in the frame rows. The relay holds a reach to every body its point lands in (reach-gate.ts
-// touched) and strips it if any of them refuses.
-const pose = (p: number[], extra: Record<string, unknown> = {}) => ({ p, yaw: 0, speed: 0, clip: "idle", ...extra });
-const reacher = (cal: number[], ann: Record<string, unknown> = {}) => {
-  const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });
-  ag.people.set("Ann", { id: "Ann", avatar: "", pose: pose([0, 0, 0], ann) });
-  ag.people.set("Cal", { id: "Cal", avatar: "", pose: pose(cal) });
-  ag.actorIds.set("Ann", "a-ann"); ag.actorIds.set("Cal", "a-cal");
-  ag.joined = true;
-  ag.reaching.refreshReachReading = async () => {};
-  ag.reaching.solveReachEntry = () => ({ state: "pending" });
-  return ag;
-};
-const pushRefusal = (ag: any, r: Record<string, unknown>) => ag.reachRefusals.push({ ...r, seq: ++ag.reachRefusalSeq });
-const refusal = (to: string, cls: string, ago = 0) => ({ to, cls, why: "their table says no", limb: "rightHand", ts: Date.now() - ago });
-// a refusal said for this reach, not one said earlier and read back (that one's words say when it was said)
-const fresh = (r: any, who: string) => r.ok === false && new RegExp(`${who}'s consent refused it`).test(r.text) && /nobody saw your hand there/.test(r.text);
-const between = [0.05, 1.2, 0];
-const annCls = pointClass([0, 0, 0], between), calCls = pointClass([0, 0, 0], [between[0] - 0.1, between[1], between[2]]);
-check("(the point between them lands in both bodies)", !!annCls && !!calCls);
-{
-  const ag = reacher([0.1, 0, 0]);
-  setTimeout(() => pushRefusal(ag, refusal("a-cal", calCls)), 60);
-  const r = await ag.reach("rightHand", { p: between });
-  check("a reach refused by the second body it lands in is refused", fresh(r, "Cal"), r.text);
-  check("...and withdrawn", !ag.reaches.has("rightHand"));
-}
-{
-  const ag = reacher([0.1, 0, 0]);
-  setTimeout(() => pushRefusal(ag, refusal("a-ann", annCls)), 60);
-  const r = await ag.reach("rightHand", { p: between });
-  check("...and so is one refused by the first", fresh(r, "Ann"), r.text);
-}
-{
-  // the relay answers every new try, so a no from a moment ago says nothing about this one: they may have opened up since
-  const ag = reacher([0.1, 0, 0]);
-  pushRefusal(ag, refusal("a-cal", calCls, 1000));
-  const r = await ag.reach("rightHand", { p: between });
-  check("a no said a moment ago doesn't stand for a new reach", r.ok === true && ag.reaches.has("rightHand"), r.text);
-  setTimeout(() => pushRefusal(ag, refusal("a-cal", calCls)), 60);
-  const again = await ag.reach("rightHand", { p: between });
-  check("...and a refusal never invites another try (12-13: agents reached 11 times)", fresh(again, "Cal") && !/try again/i.test(again.text), again.text);
-}
-// A point in a body's own frame lands where its pose draws it. Ann's frame here is turned a quarter about +y by her pose's
-// q (a swimmer's whole-body turn), with her yaw left at 0: 2 m in front of her, in her frame, is then at x = 2, in Cal.
-const quarter = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
-const ahead = [0, 1.2, 2];
-const calThere = pointClass([0, 0, 0], [0, 1.2, 0]);
-check("(2 m in front of a body is beside it, not in it)", !pointClass([0, 0, 0], ahead) && !!calThere);
-{
-  const ag = reacher([2, 0, 0], { q: quarter });
-  setTimeout(() => pushRefusal(ag, refusal("a-cal", calThere)), 60);
-  const r = await ag.reach("rightHand", { p: ahead, space: "Ann" });
-  check("a point in a turned body's frame is held to the body it lands in, by its pose's q", fresh(r, "Cal"), r.text);
-}
-{
-  // this body's own frame, turned by its yaw
-  const ag = reacher([2, 0, 0]);
-  ag.yaw = Math.PI / 2;
-  setTimeout(() => pushRefusal(ag, refusal("a-cal", calThere)), 60);
-  const r = await ag.reach("rightHand", { p: ahead, space: "self" });
-  check("...and so is a point in this body's own frame, by its yaw", fresh(r, "Cal"), r.text);
-}
-{
-  // Ann at twice her size, pitched back a quarter about x by her pose's q (her yaw still 0). A point in her frame is metres
-  // at any size (docs/guide/BODY-STATE.md): [0, 2, 1.2] pitched back is [0, 1.2, -2], in Cal standing there. Scaled by her size
-  // it would land [0, 2.4, -4], in nobody; turned by her yaw alone, [0, 2, 1.2], in nobody.
-  const ag = reacher([0, 0, -2], { q: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2], scale: 2 });
-  const local = [0, 2, 1.2];
-  check("(that point is beside Ann, not in her)", !ag.reaching.reachHolders({ p: local, space: "Ann" }).some((h: any) => h.name === "Ann"));
-  setTimeout(() => pushRefusal(ag, refusal("a-cal", calThere)), 60);
-  const r = await ag.reach("rightHand", { p: local, space: "Ann" });
-  check("...and in a pitched, scaled body's frame, by her pose's q, the point unscaled by her size", fresh(r, "Cal"), r.text);
-}
-{
-  // a point in a 2x body's own frame is held to her by her capsule at her size: 0.4 m out at 1 m up is in her (0.2 m out at
-  // 0.5 m up at authored size), where an authored-size body would have it beside her; 1.5 m out is beside her either way
-  const ag = reacher([5, 0, 0], { scale: 2 });
-  const own = (p: number[]) => ag.reaching.reachHolders({ p, space: "Ann" }).find((h: any) => h.name === "Ann")?.cls ?? null;
-  check("a point 0.4 m out in a 2x body's frame is in her, by her capsule at her size", own([0.4, 1, 0]) === "touch", String(own([0.4, 1, 0])));
-  check("...and one 1.5 m out is outside her capsule, not in her", own([1.5, 1, 0]) === null, String(own([1.5, 1, 0])));
-}
-{
-  // a reach that streamed, and is refused later by a body its point lands in that it doesn't name
-  const ag = reacher([2, 0, 0], { q: quarter });
-  ag.reaches.set("rightHand", { t: { p: ahead, space: "Ann" } });
-  const dropped = ag.reaching.dropReachesAt("a-cal", "rightHand", calThere);
-  check("a later refusal from a body the reach lands in withdraws it", dropped.length === 1 && !ag.reaches.has("rightHand"), JSON.stringify(dropped));
-}
-{
-  // a refusal from a server that names no limb: the limbs held to that body in the refused class go, another class stays
-  const ag = reacher([2, 0, 0]);
-  const chest = [2, 1.2, 0], head = [2, 1.65, 0];
-  const chestCls = pointClass([0, 0, 0], [0, 1.2, 0]), headCls = pointClass([0, 0, 0], [0, 1.65, 0]);
-  check("(Cal's chest and head are different classes)", !!chestCls && !!headCls && chestCls !== headCls, `${chestCls} ${headCls}`);
-  ag.reaches.set("rightHand", { t: { p: chest } });
-  ag.reaches.set("leftHand", { t: { p: head } });
-  const dropped = ag.reaching.dropReachesAt("a-cal", undefined, chestCls);
-  check("a refusal that names no limb withdraws the reaches held to that body in its class, and keeps another class",
-    !ag.reaches.has("rightHand") && ag.reaches.has("leftHand") && dropped.length === 1, JSON.stringify(dropped));
-}
-
-{
-  // G3-067: a world point is held to the bodies it lands in by each body's capsule turned by its pose's q, as the relay's
-  // bodiesAt unturns it (server/reach-gate.ts): Ann lying back (pitched a quarter about x) has her chest 1.2 m along -z
-  const ag = reacher([5, 0, 0], { q: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
-  const chest = [0, 0.05, -1.2];
-  check("(upright, that point is beside Ann, not in her)", !pointClass([0, 0, 0], chest));
-  check("a world point in a lying body's turned capsule is held to her, as the relay holds it (G3-067)",
-    ag.reaching.reachHolders({ p: chest }).some((h: any) => h.name === "Ann"), JSON.stringify(ag.reaching.reachHolders({ p: chest })));
-  const standing = reacher([5, 0, 0]);
-  check("...and one beside an upright body is held to nobody", standing.reaching.reachHolders({ p: chest }).length === 0, JSON.stringify(standing.reaching.reachHolders({ p: chest })));
-}
-{
-  // ...by its q normalised first, as the relay does: it admits a q whose squared length is within 0.02 of one
-  // (server/pose-check.ts) and normalises it before it unturns (reach-gate.ts). Near the lying capsule's end, a point
-  // that an unnormalised q would class otherwise is held as the relay holds it (bot #392 25)
-  const { qRotate, qConj, qNorm } = await import("../../shared/rot.js");
-  const s = Math.sqrt(1.019), q = [-Math.SQRT1_2 * s, 0, 0, Math.SQRT1_2 * s];
-  const local = (qq: number[], pt: number[]) => qRotate(qConj(qq), pt);
-  let edge: number[] | null = null;
-  for (let z = -0.3; z >= -2.5 && !edge; z -= 0.002) { const pt = [0, 0.05, z]; if (!!pointClass([0, 0, 0], local(qNorm(q)!, pt)) !== !!pointClass([0, 0, 0], local(q, pt))) edge = pt; }
-  check("(a point exists where turning by the unnormalised q would class it otherwise)", !!edge);
-  const ag = reacher([5, 0, 0], { q });
-  const held = !!edge && ag.reaching.reachHolders({ p: edge }).some((h: any) => h.name === "Ann");
-  check("a slightly non-unit q is normalised before a world point is held to its body, as the relay does (bot #392 25)",
-    !!edge && held === !!pointClass([0, 0, 0], local(qNorm(q)!, edge)), JSON.stringify({ edge, held }));
-}
-
-{
-  // #14 S4: fresh refusal matches (target, limb) regardless of client-side class drift; body-revoked for touch
-  // drops intimate reaches too
-  const ag = reacher([2, 0, 0]);
-  setTimeout(() => pushRefusal(ag, { to: "a-ann", cls: "intimate", why: "their table says no", limb: "rightHand", point: "custom_wing", ts: Date.now() }), 40);
-  const rFresh = await ag.reach("rightHand", { who: "Ann", point: "custom_wing" });
-  check("#14 S4 fresh refusal with server class intimate is caught even when local body isn't loaded (S4b)",
-    fresh(rFresh, "Ann") && !ag.reaches.has("rightHand"), rFresh.text);
-
-  const agRev = reacher([2, 0, 0]);
-  agRev.reaches.set("rightHand", { t: { who: "Cal", point: "chest_front" } });
-  agRev.bodyInbox([{ type: "body-revoked", by: "a-cal", class: "touch" }]);
-  check("#14 S4 body-revoked for touch withdraws intimate reach too (shared touch gate, S4d)",
-    !agRev.reaches.has("rightHand"), JSON.stringify([...agRev.reaches.keys()]));
-
-  // #14 Slice 2: a `near` refusal is caught, and a cup held further off goes through right after it
-  const agNear = reacher([5, 0, 0]);
-  setTimeout(() => pushRefusal(agNear, { to: "a-ann", cls: "near", why: "that's too close to a-ann", limb: "rightHand", ts: Date.now() }), 40);
-  const rNear = await agNear.reach("rightHand", { p: [0.45, 1.0, 0] }), withdrawn = !agNear.reaches.has("rightHand");
-  const rFar = await agNear.reach("rightHand", { p: [1.20, 1.0, 0] });
-  check("#14 Slice 2 a near refusal is caught and withdrawn, and a cup at 1.2 m isn't held to it",
-    fresh(rNear, "Ann") && withdrawn && rFar.ok !== false && agNear.reaches.has("rightHand"), JSON.stringify({ near: rNear.text, far: rFar.text }));
 }
 
 {

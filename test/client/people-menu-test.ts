@@ -27,7 +27,6 @@ const { menuAt, initPeople, act } = await import(L + "ui/people.js");
   let limbs = ["antenna", "mitten_l", "mitten_r"];
   let defLimb: string | null = "mitten_r";
   let active: { limb: string; point: string | null }[] = [];
-  let refused: { cls: string } | null = null;
   const started: [string, string, string][] = [];
   const released: string[] = [];
   const cloudSpecs: Record<string, any> = {
@@ -41,7 +40,6 @@ const { menuAt, initPeople, act } = await import(L + "ui/people.js");
       limbLabel: (l: string) => l.replace(/_/g, " "),
       specsOf: (who: string) => (who === "Cloudy" ? cloudSpecs : null),
       activeAt: () => active,
-      refusedFor: () => refused,
       start: (l: string, w: string, pt: string) => started.push([l, w, pt]),
       release: (w: string) => released.push(w),
     },
@@ -65,23 +63,19 @@ const { menuAt, initPeople, act } = await import(L + "ui/people.js");
     JSON.stringify({ limbLabels, ptLabels, started }));
 
   active = [{ limb: "mitten_r", point: "cloud_top" }];
-  refused = { cls: "touch" };
   const mRef = menuAt("Cloudy", 25, 35);
   const refBtns = [...(mRef?.querySelectorAll(".sp-ctx-item") ?? [])] as any[];
   const relBtn = refBtns.find((b) => b.textContent === "Let go (mitten r from cloud top)");
-  const refLine = refBtns.find((b) => b.textContent === "Cloudy isn't taking touch right now");
-  const retryBtn = refBtns.find((b) => b.textContent === "Try reaching again ▸");
   relBtn?.click();
 
-  active = []; refused = null; limbs = []; defLimb = null;
+  active = []; limbs = []; defLimb = null;
   const mEmpty = menuAt("Cloudy", 25, 35);
   const emptyBtns = [...(mEmpty?.querySelectorAll(".sp-ctx-item") ?? [])] as any[];
   const noneLine = emptyBtns.find((b) => b.textContent === "This body has nothing to reach with");
-  S.check("PM3 active reach offers release, observed refusal shows dimmed status + retry, and empty chains show dimmed notice",
+  S.check("PM3 active reach offers release, and empty chains show dimmed notice",
     !!relBtn && JSON.stringify(released) === JSON.stringify(["Cloudy"])
-    && !!refLine && refLine.disabled === true && !!retryBtn
     && !!noneLine && noneLine.disabled === true,
-    JSON.stringify({ released, refDisabled: refLine?.disabled, retry: !!retryBtn, noneDisabled: noneLine?.disabled }));
+    JSON.stringify({ released, noneDisabled: noneLine?.disabled }));
 }
 
 // a guest's ban or mute goes by address, so it reaches other guests from the same home: the form says so before you press it

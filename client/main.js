@@ -59,7 +59,7 @@ import { holdLook, lookInfo } from './lib/render/screenshot-quality.js';
 import { setWaveClock, surfaceHeightAt } from './lib/water.js';
 import { updateSplashes, throwWater, splashDebug } from './lib/realize/splashes.js';
 import { addRipple } from './lib/realize/ripples.js';
-import { myReachBag, myReachLimbs, myDefaultReachLimb, limbLabel, contactSpecsOf, myReachesAt, reachRefusedFor, reachToward, releaseReachAt } from './lib/player/reach-net.js';
+import { myReachBag, myReachLimbs, myDefaultReachLimb, limbLabel, contactSpecsOf, myReachesAt, reachToward, releaseReachAt } from './lib/player/reach-net.js';
 import {
   replica, net, connect, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
   setPoseOverride, sendPuppet, sendAnim, builtIn,
@@ -193,7 +193,6 @@ initPeople({
     limbLabel,
     specsOf: contactSpecsOf,
     activeAt: myReachesAt,
-    refusedFor: reachRefusedFor,
     start: (limb, who, point) => reachToward(limb, who, point, logChat),
     release: (who) => releaseReachAt(who, logChat),
   },
