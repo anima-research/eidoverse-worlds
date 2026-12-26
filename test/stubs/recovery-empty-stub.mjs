@@ -32,6 +32,7 @@ export function occupyCorrectionFor() { return null; }
 // reach-net.js
 export function applyRemoteReach() {}
 export function noteReachEvents() {}
+export function noteLeft() {}
 export function clearMyReach() {}
 export function noteReachRefused() {}
 export function incomingReaches() { return []; }
