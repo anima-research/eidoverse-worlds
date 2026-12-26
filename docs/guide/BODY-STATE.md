@@ -63,7 +63,7 @@ yours the world hasn't said it shows yet, a pose that is
 too old, a body that can't be read, or a hand a headset tracks, which stays
 where the person's own hand is while yours comes to it. When either of you
 lets go, turns that hand elsewhere or leaves, it ends for both: the world lets go of the
-other hand too and tells its person. A new avatar doesn't end it.
+other hand too and tells its person. A new avatar ends it too, so reach again.
 
 World positions are metres. `root` is `{position, yaw, forward}`. Its `yaw` is the body's heading in degrees, from −180 to
 180. At 0 the body faces +Z, and at 90 it faces +X. Before agent tools took degrees, this yaw was in radians. Its

@@ -10,8 +10,6 @@ const unit = (a, otherwise) => { const l = len(a); return l > 1e-6 ? [a[0] / l, 
 
 /** How much of its length an arm is asked for while the two can meet closer than that. */
 const EASY = 0.92;
-/** A hand's thickness, as a part of its arm's length. */
-const THICK = 0.07;
 
 /** The point nearest `p` that is within `ra` of `a` and within `rb` of `b` (the two spheres overlap). */
 function nearestInBoth(p, a, ra, b, rb) {
@@ -35,17 +33,17 @@ function nearestInBoth(p, a, ra, b, rb) {
  * the live shoulder) and whether it is a right limb.
  *
  * The place starts between the two palms, nearer the shorter arm's, and moves only as far as both arms need. When they
- * can't meet, it lies between the two outstretched palms. Where one palm lies on the other it is a hand higher, since the
- * two hands hung, or rested on the ground, with nothing under them. `normals` are the surface each palm meets, a's then b's: opposite.
+ * can't meet, it lies between the two outstretched palms.
+ * `normals` are the surface each palm meets, a's then b's: opposite.
  * @returns {{pos: number[], normals: [number[], number[]]}}
  */
 export function meetAt(a, b) {
   const both = a.length + b.length, share = a.length / both;
   const between = sub(b.root, a.root), D = len(between), toB = unit(between, [1, 0, 0]);
   const start = add(a.tip, sub(b.tip, a.tip), share);
-  const pos = [...(D < EASY * both
+  const pos = D < EASY * both
     ? nearestInBoth(start, a.root, a.length * EASY, b.root, b.length * EASY)
-    : add(a.root, between, share))];
+    : add(a.root, between, share);
 
   // The way a's palm faces (b's faces the other way): as near as it can be to how each palm hangs on an arm held out to
   // the place, with the thumbs turned up on a right hand and, half as strongly, on a left, so a left and a right that would
@@ -61,7 +59,6 @@ export function meetAt(a, b) {
   face = unit(add(face, toB, Math.max(0, -dot(face, toB))), toB);
   const slant = (1 - face[1] ** 4) / 2;
   face = unit(add(add(face, armA, -dot(face, armA) * slant), armB, -dot(face, armB) * slant), toB);
-  pos[1] += THICK * Math.min(a.length, b.length) * Math.abs(face[1]) * Math.min(1, Math.max(0, (1 - D / both) / (1 - EASY)));
   return { pos, normals: [[-face[0], -face[1], -face[2]], face] };
 }
 
@@ -84,13 +81,13 @@ const began = (m) => ({ who: m.with, text: `and you are ${holdingWords(m, false)
 export const letGoWords = (m, who) => (m.pair ? `${who} no longer reaches for it` : `${who} let go of it`);
 export const ended = (m, why) => ({ who: m.with, text: `and you are no longer ${holdingWords(m, false)}: ${why}` });
 
+/** Why my own hand let go when I left, or came in anew: a new avatar is a leave and a join. */
+export const ANEW = 'you left, or came in anew';
 /** Readings in a row (about two a second) before two hands are said to have parted, or to be back together after that. */
 const STEADY = 3;
-/** ...and before a hold that can't be told any more is said to be over. */
-const LOST = 20;
 
 export class Meetings {
-  #pairs = new Map();   // `limb>who>theirs` → { m, held, n: readings in a row against `held`, lost, parted: has it ended before }
+  #pairs = new Map();   // `limb>who>theirs` → { m, held, n: readings in a row against `held`, parted: has it ended before }
   get size() { return this.#pairs.size; }
 
   /** What to say now, as [{who, text}]. `mine(m)`: does my limb still reach for that hand of theirs? If it does and the pair is
@@ -105,13 +102,12 @@ export class Meetings {
       if (p.held) say.push(ended(p.m, `your ${limbWord(p.m.limb)} let go`));
     }
     for (const [key, m] of now) {
-      const p = this.#pairs.get(key) ?? { held: false, n: 0, lost: 0, parted: false };
+      const p = this.#pairs.get(key) ?? { held: false, n: 0, parted: false };
       this.#pairs.set(key, p); p.m = m;
       p.n = m.state === (p.held ? 'apart' : 'holding') ? p.n + 1 : 0;
-      p.lost = m.state === 'unknown' ? p.lost + 1 : 0;
       const inReply = asked === m.limb;
-      if (p.held && (p.n >= STEADY || p.lost >= LOST)) {
-        say.push(ended(m, p.n ? `you're ${m.short ? shortWords(m.short) : 'too far apart'}` : `as far as can be told, since ${m.why}`));
+      if (p.held && p.n >= STEADY) {
+        say.push(ended(m, `you're ${m.short ? shortWords(m.short) : 'too far apart'}`));
         Object.assign(p, { held: false, n: 0, parted: true });
       } else if (!p.held && p.n && (inReply || !p.parted || p.n >= STEADY)) {
         if (!inReply) say.push(began(m));

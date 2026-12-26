@@ -4,9 +4,8 @@ import { solveTwoBone, solveTwoBoneClear, penetration, chainLocalQuats, orientPa
 import { bodyFrame, limitsFor, coneAxisBody, toBody, fromBody, REACH_CHAINS,
          torsoRadius, boneRadius, GUARD_SEGMENTS } from '../../../shared/joints.js';
 import { contactSeed } from '../../../shared/contact.js';
-import { torsoHalfDepth, derivePalmAnchor } from './landmarks.js';
+import { PALM_ALONG, torsoHalfDepth, derivePalmAnchor } from './landmarks.js';
 
-const PALM_ALONG = 0.55;   // of the way from the wrist to the middle knuckle, as derivePalmAnchor looks for it
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _q = new THREE.Quaternion();

@@ -152,29 +152,11 @@ const head0 = w.log.seq;
     lets: run(wim, "leftHand", "hand_r", "hand_l", () => send(ula)),
     reaims: run(wim, "leftHand", "hand_r", "hand_l", () => send(ula, "rightHand", "Wim", "shoulder_l")),
     shut: run(wim, "leftHand", "hand_r", "hand_l", () => { req(wim, "consent", { touch: false }); w.regateReaches(); req(wim, "consent", { touch: true }); }),
+    leaves: run(wim, "leftHand", "hand_r", "hand_l", () => w.endReaches(ula)),
     mitten: run(xan, "mitten_r", "hand_r", "mitten", () => send(ula)) };
-  ok(Object.entries(gone).every(([k, v]) => v === (k === "mitten" ? "rightHand+mitten_r >  | mitten_r Ula true" : "rightHand+leftHand >  | leftHand Ula true")), "RG27 a hand that held another's is let go of when that one lets go, turns elsewhere or may no longer rest, by any limb a body declares", gone);
+  ok(Object.entries(gone).every(([k, v]) => v === (k === "mitten" ? "rightHand+mitten_r >  | mitten_r Ula true" : "rightHand+leftHand >  | leftHand Ula true")), "RG27 a hand that held another's is let go of when that one lets go, turns elsewhere, may no longer rest or leaves, by any limb a body declares", gone);
   const kept = { still: run(wim, "leftHand", "hand_r", "hand_l", () => send(ula, "rightHand", "Wim", "hand_l")), oneWay: run(wim, "leftHand", "shoulder_l", "hand_l", () => send(ula)) };
   ok(kept.still === "rightHand+leftHand > leftHand | " && kept.oneWay === "rightHand+leftHand > leftHand | ", "RG27 …and stays when the other hand stays, or when it was never on that hand", kept); }
-
-{ // a new avatar is a leave and a join: a hand that rested on them waits five seconds for it, and for nothing else
-  const real = Date.now; let at = real(); Date.now = () => at;
-  try {
-    const yul = person("Yul", "7y", [0, 0, -21]), zed = person("Zed", "7z", [0.6, 0, -21]), allow = () => req(yul, "consent", { touch: true });
-    const out = () => { w.clients.delete(yul); w.noteSteppedOut(yul); w.regateReaches(); }, back = (id, ws = yul.ws, judged = true) => { Object.assign(yul, { actorId: A(id), ws, gen: (yul.gen ?? 0) + 1 }); w.clients.add(yul); if (judged) w.regateReaches(); };
-    const holds = () => { yul.actorId = A("7y"); w.clients.add(yul); allow(); reachTo(zed, {}); pose(zed, { p: zed.lastPose.p, yaw: 0 }); reachTo(zed, { who: "Yul", point: "hand_l" }); return hand(); };
-    const hand = () => !!zed.lastPose?.reach, got = {};
-    got.away = [holds(), (out(), hand()), (back("7g"), hand()), (allow(), w.regateReaches(), hand())];
-    got.no = [holds(), (out(), back("7h"), hand()), (req(yul, "consent", { touch: false }), w.regateReaches(), hand())];
-    const ws = yul.ws; got.other = [holds(), (out(), back("7j", { send() {} }), hand())]; yul.ws = ws;
-    const only = (op) => { req(yul, "consent", { [op]: zed.actorId }); w.regateReaches(); return hand(); };   // Zed by name, and no gate of Yul's own
-    const byName = (id) => { yul.actorId = A(id); w.clients.add(yul); pose(zed, { p: zed.lastPose.p, yaw: 0 }); only("allow"); reachTo(zed, { who: "Yul", point: "hand_l" }); return hand(); };
-    got.account = [byName("7k"), (out(), hand()), (back("7k", yul.ws, false), only("unlist"))];   // the no is the first thing judged since they're back
-    got.guest = [byName("7m"), (out(), back("7n"), hand()), only("allow"), only("unlist")];
-    got.gone = [holds(), (out(), hand()), (at += 5001, w.regateReaches(), hand())];
-    ok(got.away.every(Boolean) && String(got.no) === "true,true,false" && String(got.other) === "true,false" && String(got.gone) === "true,true,false" && String(got.account) === "true,true,false" && String(got.guest) === "true,true,true,false",
-      "RG28 a hand on somebody changing avatar stays; a no they say, a yes they take back, somebody else under their name, or five seconds without them end it", got);
-  } finally { Date.now = real; } }
 
 // RT (R 2026-12-13, replacing the once-a-minute notice to the target): a refused act on my body pushes ME nothing; I read
 // the tries when I choose (bare consent), one row per asker and kind, and those of people I block apart

@@ -56,9 +56,8 @@ export function rangeRefusal(c: Client, tc: Client, held = false): string | null
 }
 /** Why a limb isn't relayed: `code` is for the program, `why` (and a consent no's `fix`) for the person who reached. */
 type No = { code: "consent" | "let-go" | "out-of-range" | "not-here" | "shape"; to?: string; class?: Cls; point?: string; why?: string; fix?: string; pair?: true };
-/** What a leg was last told about one limb, and the try that was about (`n`: the reacher's own number for it). `yesFrom`: the
- *  join of the body it rests on, when it was last allowed. */
-export type ReachTold = { aim: string; n?: number; verdict: string; yesFrom?: number };
+/** What a leg was last told about one limb, and the try that was about (`n`: the reacher's own number for it). */
+export type ReachTold = { aim: string; n?: number; verdict: string };
 /** Answers about bare points one leg gets per window, a yes and a no alike: a no that came slower than a yes would be told by
  *  the wait. Answered every packet, a hand moved about would trace the edge of somebody's personal space in seconds. */
 const POINT_ANSWERS = 4, POINT_MS = 15_000;
@@ -169,12 +168,7 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
     // a standing pose is the relay's own copy, without the sender's `n`: it is still the try that was last answered
     const last = before?.get(limb), n = Number.isSafeInteger(bag[limb]?.n) ? bag[limb].n as number : undefined;
     const now: ReachTold = quiet && last ? { ...last } : { aim: n !== undefined ? `#${n}` : JSON.stringify(t), n, verdict: "" };
-    // a hand that rested on somebody who is out for a moment stays as it was, unjudged
-    if (no && (no.code === "not-here" || no.code === "consent") && last?.verdict === "shown" && last.aim === now.aim && t!.who !== undefined && world?.mayBeBack?.(t!.who, last.yesFrom)) {
-      told.set(limb, last); delete bag[limb].n; continue;
-    }
     now.verdict = no ? `${no.code} ${no.to ?? ""}` : "shown";
-    now.yesFrom = no ? undefined : (at as Hit[])[0]?.tc.gen;
     told.set(limb, now);
     if (quiet ? last && last.verdict !== now.verdict : last?.aim !== now.aim || last.verdict !== now.verdict) {
       const heard = now.n !== undefined || no?.code === "consent" || no?.code === "let-go";

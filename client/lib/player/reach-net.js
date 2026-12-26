@@ -1,7 +1,7 @@
 import { bus } from '../base.js';
 import { CONTACT_POINTS, canonicalPoint } from '../../../shared/contact.js';
 import { limbEnd, meetingLimb } from '../../../shared/reach-order.js';
-import { Meetings, apartWords, ended, limbWord } from '../../../shared/reach-meet.js';
+import { ANEW, Meetings, apartWords, ended, limbWord } from '../../../shared/reach-meet.js';
 import { deriveLandmarks, landmarkWorld } from '../avatar/landmarks.js';
 import { meetTarget } from '../avatar/meeting.js';
 import {
@@ -85,7 +85,6 @@ export function noteReachEvents(r, pose) {
   const myId = hooks.myId();
   if (prev !== undefined && myId) {
     for (const ev of diffReach(prev, bag, myId)) {
-      if (ev.type === 'touch' && meetsFn(r.id, ev.limb, ev.entry.t)?.()) continue;   // noteMeetings says it
       bus.emit(ev.type, { who: r.id, limb: ev.limb, point: ev.entry?.t?.point, entry: ev.entry });
     }
   }
@@ -98,8 +97,11 @@ let tryCount = 0;
 /** My limbs' tries, by limb: `n` as the wire carries it, `shown` once the relay has said so, `report` what to do when it does. */
 const myTries = new Map();
 
-/** Another connection answers each hand again: what the last one said no longer stands. */
-bus.on('snapshot-adopted', () => { for (const mine of myTries.values()) mine.shown = false; });
+/** I came in anew: the world answers each hand again, and one that held somebody's lets go, as theirs did when I went. */
+bus.on('snapshot-adopted', () => {
+  for (const mine of myTries.values()) mine.shown = false;
+  for (const h of meetings.drop()) { clearMyReach(h.limb); bus.emit('reach-meeting', ended(h, ANEW)); }
+});
 
 /** The relay's answer about one limb of mine (server/reach-gate.ts: reach-shown, reach-refused, reach-revoked). A no ends the
  *  reach here too. Returns whether the hand had been shown until now, or null when it's about a try I've replaced or let go. */

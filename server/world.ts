@@ -6,7 +6,6 @@ import { WorldLog, isWorldSaved, resetWorld } from "./world-log.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
 import { gateReach, reachHitsOf, type ReachTold } from "./reach-gate.ts";
 import { limbEnd, meetingLimb } from "../shared/reach-order.js";
-import { tableOf } from "../shared/protocol/consent.js";
 import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
 import { admitMessage, newBucket, type MsgBucket } from "./msg-rate.ts";
 import { accessTrace, lookup } from "./world-index.ts";
@@ -99,7 +98,6 @@ export type Client = {
 export function debugFor(w: Pick<World, "debug"> & { sight?: Sight }, c: Client, kind: string, detail: Record<string, unknown>): void {
   w.debug(kind, { who: c.id, actor: c.actorId ?? null, inspects: w.sight ? w.sight.inspects(c) : true, ...detail });
 }
-const BACK_MS = 5000;   // a new avatar takes a second or two
 export class World {
   name: string;
   debugLog: Record<string, unknown>[] = [];
@@ -201,25 +199,6 @@ export class World {
     }
     return cleared;
   }
-  /** Who stepped out just now, by name: a new avatar or a resync is a leave and a join, and a hand on them waits for it. */
-  private steppedOut = new Map<string, { actorId?: string | null; ws: unknown; at: number }>();
-  noteSteppedOut(c: Client): void {
-    const now = Date.now();
-    for (const [id, s] of this.steppedOut) if (now - s.at > BACK_MS) this.steppedOut.delete(id);
-    this.steppedOut.set(c.id, { actorId: c.actorId, ws: c.ws, at: now });
-  }
-  /** Is `name` out for a moment, or back from it as the same person without having said yet what they allow? `yesFrom`: the join
-   *  (`gen`) of theirs that last allowed this hand; a no after a yes is a no. */
-  mayBeBack(name: string, yesFrom?: number): boolean {
-    const s = this.steppedOut.get(name);
-    if (!s || Date.now() - s.at > BACK_MS) return false;
-    const c = [...this.clients].find((x) => x.id === name && !x.spectator && (x.surface ?? "world") === "world");
-    if (!c) return true;
-    // an account's lists outlast its leaving, so they already answer; a guest comes back on the same socket under a new identity
-    if (!c.actorId || !this.log.live || c.ws !== s.ws || c.actorId === s.actorId || c.gen === yesFrom) return false;
-    const t = tableOf(this.log.live.presence, c.actorId);
-    return t.touch == null && !t.block.length;
-  }
   regateReaches(): void {
     this.gcBarriers();
     for (const c of this.clients) {
@@ -244,6 +223,12 @@ export class World {
       if (theirs && this.clearIncomingReaches(c.actorId, o.actorId, theirs, true).length) ended = true;
     }
     if (ended) this.regateReaches();
+  }
+  /** They're leaving, perhaps to come straight back in with another avatar: their hands go now, and so does each that held one.
+   *  By the next look round they may be here again. */
+  endReaches(c: Client): void {
+    const { reach, ...pose } = (c.lastPose ?? {}) as any;
+    if (reach) { c.lastPose = pose; this.endPairs(c, reach); }
   }
   /** Commit speed-bounded range positions for every client whose pose just went out on stage-frames (#344). */
   commitRelayedPoses(ids: Iterable<string>): void {

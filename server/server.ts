@@ -141,6 +141,7 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
   keepMapped = false,
   sameIdTakeover = false,
 }: { keepMapped?: boolean; sameIdTakeover?: boolean } = {}) {
+  w.endReaches(c);
   const wasIn = w.clients.delete(c); w.sight.forget(c);
   screenshots.retire(c);
   void retireVideo(c).catch(() => {});
@@ -161,7 +162,6 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
       catch (err) { console.error(`[world:${w.name}] rememberPose for ${c.id} on ${reason}`, err); }
       if (c.actorId && c.rangeTrack) w.saveDepartedRange(c.actorId, c.rangeTrack);
       w.dirty.delete(c.id);
-      if (reason !== "kicked") w.noteSteppedOut(c);
       w.broadcast({ type: "leave", id: c.id, reason });
       w.scripts.onPresence("leave", c.id, c.actorId);
       w.speechGate.syncStates(Date.now());
