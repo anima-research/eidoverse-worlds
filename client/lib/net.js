@@ -990,6 +990,7 @@ async function onSnapshot(msg) {
   net.status = 'live';
   net.downSince = null;
   net.myId = msg.you;
+  globalThis.__voiceRelayAbsent = msg.voice === false;   // before 'net' below, which asks for a voice connection
   net.mySub = msg.yourSub ?? null;
   net.renameAfter = msg.renameAfter ?? null; net.renameCooldownDays = msg.renameCooldownDays ?? null;
   if (msg.renameRefused) { const d = new Date(msg.renameRefused.until);

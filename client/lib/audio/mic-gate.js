@@ -305,6 +305,8 @@ export function makeLevelMeter(getMeasured) {
 /** The gate's hang-time: it holds open this long after the last tick over the line. Long enough for the quiet gaps
  *  inside a word; pauses between phrases close it. */
 export const HANG_MS = 300;
+/** How long after its last loud moment a word may still be trailing off over the lower line. */
+const TRAIL_MS = 1000;
 /** The gate opens (and its hang starts again) only on this many ticks over the line in a row: a key click is over it for
  *  one 10 ms reading, a spoken sound for longer. */
 const OPEN_TICKS = 2;
@@ -316,7 +318,8 @@ export const SYNTH_HANG_MS = 700;
  *  SYNTH_HANG_MS, and tts.js's pacer records when the generator last took a frame over this (audibleAt). */
 export const SYNTH_AUDIBLE = 1e-5;
 
-/** The speech-onset gate: a block-minima noise floor, a fixed threshold with ~3 dB hysteresis and a HANG_MS hang-time.
+/** The speech-onset gate: a block-minima noise floor, a fixed threshold with ~3 dB hysteresis and a HANG_MS hang-time,
+ *  counted from the last sound over the lower line.
  *  It sends no 🎙 (voice-mouths.js, the cue's one writer, is told as mic-state.js roomHears changes). `drive(open)` is the
  *  transport's gain hand (it applies its own lane/mute authority first); `level()` returning 0 means muted: close,
  *  drop the speaking latch, learn nothing.
@@ -328,7 +331,7 @@ export const SYNTH_AUDIBLE = 1e-5;
  *  - `speaking` reports threshold plus hang-time, or the bar flickers through pauses;
  *  - 20 ms tick: a word opens the gate OPEN_TICKS after it starts, and LOOKAHEAD has held its start back until then. */
 export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
-  let _timer = null, _above = false, _openUntil = -Infinity, _hits = 0;
+  let _timer = null, _above = false, _openUntil = -Infinity, _hits = 0, _low = 0, _word = -Infinity;
   let _noise = 0.01, _settle = 0;
   let _blocks = new Array(6).fill(Infinity), _blockIdx = 0, _blocksFilled = 0,
       _blockMin = Infinity, _blockStart = 0;
@@ -340,7 +343,7 @@ export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
   // an unreadable level is silence to the gate, and is told to the console (base.js warnRarely)
   const read = () => { try { return level(); } catch (e) { warnRarely('mic-level', '[mic] the level could not be read; the gate treats it as silence', e); return 0; } };
 
-  const drop = () => { _above = false; _openUntil = -Infinity; _hits = 0; };
+  const drop = () => { _above = false; _openUntil = -Infinity; _hits = _low = 0; };
   function tick() {
     const lv = read();
     if (lv <= 0) {
@@ -368,10 +371,13 @@ export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
     const off = on * 0.7;
     const now = nowT;
     _hits = lv >= on ? _hits + 1 : 0;
+    _low = lv >= off ? _low + 1 : 0;
     if (_hits >= OPEN_TICKS) {
       _openUntil = now + HANG_MS;
-      _above = true;
-    } else if (_above && lv < off && now > _openUntil) _above = false;
+      _above = true; _word = now;
+    // a word trailing off keeps its hang, for as long as a word trails: a fan just under the line would hold it for good
+    } else if (_above && _low >= OPEN_TICKS && now - _word < TRAIL_MS) _openUntil = now + HANG_MS;   // a click is one tick
+    else if (_above && now > _openUntil) _above = false;
     apply();
   }
 

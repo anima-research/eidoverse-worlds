@@ -38,7 +38,7 @@ import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, autoWalkStep, BODY_SI
 import { yawTowardNearest } from '../../../shared/facing.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
 import { groundStep } from './ground-step.js';
-import { easeEye, makeEyeEase, resetEye } from './eye-ease.js';
+import { easeEye, makeEyeEase, resetEye, makeEyeRest, restEye } from './eye-ease.js';
 
 let flight = null, flightCfg = null, flightProv = null;
 let lastFlightEnd = null;
@@ -789,17 +789,26 @@ export function updateMe(dt, me) {
 
 const STANDING_CLIPS = new Set(['idle', 'walk', 'run', 'jump', 'climb']);
 const _headWp = new THREE.Vector3(), eyeEase = makeEyeEase();
+const _rootQ = new THREE.Quaternion();
+let eyeRest = makeEyeRest();
+/** The point first person looks from while I sit, lie or hold a pose (world), or null: a tilted seat turns the view about it. */
+export const restingHead = () => (eyeRest.at ? _headWp : null);
 
-/** `carried`: what moves the body isn't its own feet (local-body.js: a ride, a limp body). */
-export function updateFollowCamera(dt, me, carried = false) {
-  if (xrPresenting()) { resetEye(eyeEase); return; }
+/** `carried`: what moves the body isn't its own feet (local-body.js: a ride, a limp body). `moving`: its head is on its way
+ *  somewhere (getting on a seat or off it, falling limp). `pose`: which of its poses a seat holds me in. */
+export function updateFollowCamera(dt, me, carried = false, { moving = false, pose = '' } = {}) {
+  if (xrPresenting()) { resetEye(eyeEase); eyeRest = makeEyeRest(); return; }
   const headY = deskEyeY(me?.userScale);
   const focus = _eye.set(myState.pos.x, myState.pos.y + headY, myState.pos.z);
   const free = isFreeCam();
   if (firstPerson && me && (myState.pose || !(STANDING_CLIPS.has(myState.clip) || standingLoop(myState.clip)))) {   // a dance doesn't shake my view
-    const hp = me.headWorldPosition(_headWp);
-    if (hp) focus.set(hp.x, hp.y + FP_EYE_LIFT, hp.z);
-  }
+    // the clip counts as another once it has loaded: until then a stand-in holds the body
+    const key = [me, me.userScale, myState.clip, !!me.actions?.[myState.clip], myState.pose ?? null, pose];
+    _rootQ.copy(me.root.quaternion);
+    const at = restEye(eyeRest, key, () => me.headWorldPosition(_headWp)?.sub(me.root.position).applyQuaternion(_rootQ.clone().invert()).toArray(), dt,
+      moving || (eyeRest.left > 0 && !!me.onceAnim));   // an anim still playing holds off the sit: its head isn't the seated one
+    if (at) { _headWp.fromArray(at).applyQuaternion(_rootQ).add(me.root.position); focus.set(_headWp.x, _headWp.y + FP_EYE_LIFT, _headWp.z); }
+  } else eyeRest = makeEyeRest();
   focus.fromArray(easeEye(eyeEase, focus.toArray(), dt, { speed: myState.speed, vy, carried: carried || !!flight || !!mantle }));
   if (free) focus.copy(freeCam.focus); else
   if (buildingNow() && !firstPerson) focus.add(editPan);

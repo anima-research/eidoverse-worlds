@@ -15,7 +15,7 @@ import { mergePose } from '../../../shared/humanoid.js';
 import { makePosedBy, mayNotPose } from '../../../shared/posed-by.js';
 import { isHidden } from '../hidden.js';
 import {
-  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe,
+  myState, updateFollowCamera, restingHead, setPosture, setOccupyHook, setMountedHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe,
 } from './controller.js';
 import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, componentMapOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
@@ -172,7 +172,7 @@ function stepLeaving(dt) {
     me.locomotion = null;
     me.root.quaternion.slerp(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), leaving.yaw), Math.min(1, 10 * dt));
     me.setSeatBlend([[leaving.clip, 1]], u);
-    updateFollowCamera(dt, me);
+    updateFollowCamera(dt, me, false, { moving: true });
   }
   if (u >= 1) {
     me?.setSeatBlend(null); me?.root.rotation.set(0, leaving.yaw, 0);
@@ -220,11 +220,11 @@ export function updateMountedMe(dt) {
   me.root.position.copy(r.pos);
   me.root.quaternion.copy(r.q);
   if (body.input.look === 'locked') setCamYaw(r.yaw + Math.PI);
-  updateFollowCamera(dt, me, seatedFor > SETTLE_S);
+  updateFollowCamera(dt, me, seatedFor > SETTLE_S, { moving: r.stage !== 'seated', pose: `${r.pose} ${r.eval.clips.every(([n]) => me.actions?.[n])}` });
   if (body.look.up === 'socket') {
     _camQ.fromArray(r.sw.socketQ); const f = new THREE.Vector3(0, 0, 1).applyQuaternion(_camQ);
     const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(f.x, f.z)).invert().premultiply(_camQ);
-    const pivot = me.headWorldPosition(new THREE.Vector3()) ?? r.pos;
+    const pivot = restingHead() ?? me.headWorldPosition(new THREE.Vector3()) ?? r.pos;
     camera.getWorldDirection(_camD);
     _camO.copy(camera.position).sub(pivot).applyQuaternion(tilt);
     camera.position.copy(pivot).add(_camO);
@@ -344,7 +344,7 @@ export function stepRagdoll(dt) {
       myState.floor = { y: floorUnderLyingBody(me), root: me.root.position.toArray() };
     }
   }
-  if (me) updateFollowCamera(dt, me, true);
+  if (me) updateFollowCamera(dt, me, true, { moving: !!(ragdoll || dragSnap) });
 }
 
 function beginDraggedMode(by) {
