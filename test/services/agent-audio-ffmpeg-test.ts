@@ -10,7 +10,7 @@ import { join } from "node:path";
 import type { RtpPacket } from "werift";
 import { suite } from "../gate/suite.ts";
 import { pause, tryUntil } from "../gate/wait.ts";
-import { FfmpegOpusEncoder, resolveFfmpegBin } from "../../services/agent-audio/codec.ts";
+import { FfmpegOpusDecoder, FfmpegOpusEncoder, findFreeUdpPair, resolveFfmpegBin } from "../../services/agent-audio/codec.ts";
 import { runCodecPreflight } from "../../services/agent-audio/preflight.ts";
 import { AgentAudioPipe } from "../../services/agent-audio/pipe.ts";
 
@@ -247,6 +247,58 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
   } finally {
     try { ws.close(); } catch {}
     pipe.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// 9. RTP/RTCP port-pair probe & startup bind-race retry:
+// findFreeUdpPair checks both P and P+1; if ffmpeg still hits a transient bind race on attempt 1
+// ("bind failed: Address already in use"), FfmpegOpusDecoder retries with a new pair without dropping pendingRtp or firing onExit.
+{
+  const pairPort = await findFreeUdpPair();
+  const dir = mkdtempSync(join(tmpdir(), "eido-dec-bind-"));
+  const marker = join(dir, "once.flag");
+  const wrapper = join(dir, "ffmpeg-bind-race.sh");
+  writeFileSync(wrapper, [
+    "#!/bin/sh",
+    `if [ ! -f ${JSON.stringify(marker)} ]; then`,
+    `  touch ${JSON.stringify(marker)}`,
+    '  echo "udp://127.0.0.1:0: bind failed: Address already in use" >&2',
+    "  exit 183",
+    "fi",
+    `exec ${JSON.stringify(resolvedFfmpeg)} "$@"`,
+    "",
+  ].join("\n"));
+  chmodSync(wrapper, 0o755);
+
+  const pkts: RtpPacket[] = [];
+  const enc = new FfmpegOpusEncoder((rtp) => pkts.push(rtp), { ffmpegBin: resolvedFfmpeg, inRate: 48000, inChannels: 1 });
+  const tone = new Uint8Array(48000 * 2 * 0.4);
+  const dv = new DataView(tone.buffer);
+  for (let i = 0; i < 48000 * 0.4; i++) dv.setInt16(i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / 48000) * 14000), true);
+  try {
+    await enc.encodeAndDrain(tone, 18, 4000);
+  } finally {
+    enc.close();
+  }
+
+  let pcmBytes = 0, exited = false;
+  const errors: string[] = [];
+  const dec = new FfmpegOpusDecoder(16000, (pcm) => { pcmBytes += pcm.byteLength; }, {
+    ffmpegBin: wrapper,
+    onError: (m) => errors.push(m),
+    onExit: () => { exited = true; },
+  });
+  try {
+    // Queue opening packets immediately while attempt 1 is hitting the simulated bind race.
+    for (const pkt of pkts) dec.feedRtp(pkt);
+    const decoded = await tryUntil("decoder recovers from startup bind race and decodes queued packets",
+      () => pcmBytes >= 2400, { ms: 4000 });
+    check("FfmpegOpusDecoder probes (P, P+1) and retries startup bind races without dropping queued packets or firing onExit",
+      pairPort > 0 && pairPort < 65535 && decoded && !exited && errors.length === 0,
+      JSON.stringify({ pairPort, pcmBytes, exited, errors }));
+  } finally {
+    dec.close();
     rmSync(dir, { recursive: true, force: true });
   }
 }
