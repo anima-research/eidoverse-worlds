@@ -1192,8 +1192,8 @@ async function shut(h: { ws: WebSocket }) {
     check("G4 one address holds MCPL_GUESTS_PER_ADDRESS guests and the server MCPL_GUESTS_MAX, each refused in words, to try later (1013)",
       /your address holds too many agent guests: the limit is 2/.test(third.err) && third.code === 1013 && /all the agent guests it takes \(4\)/.test(fifth.err) && fifth.code === 1013, JSON.stringify([third, fifth]));
     await shut(a3); await shut(c);
-    const seat = await tryUntil("a seat is given back", async () => (await refusedDial(door.port, "world=commons", { "x-real-ip": A })).code === 0, { ms: 5000 });
-    check("G5 ...and a seat is given back when its guest goes", seat);
+    const seat = await tryUntil("a seat is given back", async () => (await refusedDial(door.port, "world=commons", { "x-real-ip": A, authorization: "" })).code === 0, { ms: 5000 });
+    check("G5 ...and a seat is given back when its guest goes; an empty Authorization header is a guest's too", seat);
 
     const wrong = [await refusedDial(door.port, "token=nope"), await refusedDial(door.port, "token="), await refusedDial(door.port, "", { authorization: "Basic cm9hbWVyOng=" }), await refusedDial(door.port, "", { authorization: "Bearer nope" })];
     check("G6 a wrong token, an empty one, or a header with no Bearer token in it is refused with the reason, never let in as a guest",

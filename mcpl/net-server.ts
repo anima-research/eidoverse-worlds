@@ -1654,7 +1654,7 @@ wss.on("connection", (ws, req) => {
   let guestAuth: Auth | undefined;
   if (!token) {
     if (query.has("token")) { refuseWithGuidance(ws, "the token is empty"); return; }
-    if (header !== undefined) { refuseWithGuidance(ws, "the Authorization header has no Bearer token in it"); return; }
+    if (header) { refuseWithGuidance(ws, "the Authorization header has no Bearer token in it"); return; }
     const address = clientAddress({ headers: { get: (h) => String(req.headers[h] ?? "") } }, req.socket.remoteAddress);
     const full = takeGuestSeat(ws, address);
     if (full) { refuseTransient(ws, full); return; }
