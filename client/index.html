@@ -1597,17 +1597,16 @@ html:not(.lite) body.photo > :not(canvas):not(video):not(audio):not(script):not(
 @keyframes platecard-in { from { opacity: 0; } }
 #platecard[hidden] { display: none; }
 #platecard .pc-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-#platecard .pc-rows { display: flex; flex-wrap: wrap; gap: 2px 10px; }
 #platecard .pc-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 #platecard .pc-name { font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 #platecard .pc-pres { font-size: var(--fs-xs); color: var(--dim); flex: none; }
 #platecard .pc-pres[data-presence="away"] { color: var(--attn); }
 #platecard .pc-pres[data-presence="busy"] { color: var(--err); }
-#platecard .pc-row { display: flex; align-items: center; gap: 4px; color: var(--dim); white-space: nowrap; }
-#platecard .pc-row svg { flex: none; opacity: .8; }
-#platecard .pc-row[data-on="true"] { color: var(--fg); }
-#platecard .pc-row[data-on="true"] svg { color: var(--ok); opacity: 1; }
-#platecard .pc-where { margin-left: auto; padding-left: 8px; font-size: var(--fs-xs); color: var(--dim); flex: none; }
+#platecard .pc-icons { display: flex; gap: 7px; margin-left: auto; padding-left: 14px; flex: none; }
+#platecard .pc-icon { display: flex; color: var(--dim); }
+#platecard .pc-icon[data-on="true"] { color: var(--ok); }
+#platecard .pc-line { color: var(--dim); }
+#platecard .pc-line [data-on="true"] { color: var(--fg); }
 #platecard .pc-btns { display: flex; gap: 6px; margin-top: 4px; }
 #platecard .pc-btns button { padding: 4px 10px; font-size: var(--fs-xs); }
 /* VR: the same card rasterised onto a quad beside the plate (plate-card.js). The quad has no world behind it to blur or

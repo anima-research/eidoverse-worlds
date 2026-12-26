@@ -271,20 +271,22 @@ function paint() {
   const s = [mark, label, near, ...status, r.mic, r.hear, dist == null ? '' : Math.round(dist), via, r.declares ?? ''].join('|');
   if (s === sig || sig === 'strip') return;
   sig = s;
-  const rows = [];
-  // what they're here with and how it's set, as their own client says it; what it doesn't say is left out
-  if (VIA[via]) rows.push(`<div class="pc-row" data-k="via">${VIA[via][0]}<span>${VIA[via][1]}</span></div>`);
-  if (typeof r.mic === 'boolean') rows.push(`<div class="pc-row" data-k="mic" data-on="${r.mic}">${svg(r.mic ? 'mic' : 'micOff', 14)}<span>mic ${r.mic ? 'on' : 'off'}</span></div>`);
-  if (typeof r.hear === 'boolean') rows.push(`<div class="pc-row" data-k="hear" data-on="${r.hear}">${svg(r.hear ? 'headphones' : 'headphonesOff', 14)}<span>headphones ${r.hear ? 'on' : 'off'}</span></div>`);
-  if (near != null) rows.push(`<div class="pc-row" data-k="earshot" data-on="${near}">${svg('ear', 14)}<span>${near ? 'in earshot' : 'out of earshot'}</span></div>`);
-  for (const text of status) rows.push(`<div class="pc-row" data-k="status"><span>${esc(text)}</span></div>`);
-  const where = [typeof r.declares === 'string' && r.declares ? r.declares : null,
+  // what they're here with and how it's set, as their own client says it; what it doesn't say is left out. Off has a slash through it: colour alone tells nobody
+  const icon = (k, on, glyph, says) => `<span class="pc-icon" data-k="${k}" data-on="${on}" role="img" aria-label="${says}" title="${says}">${glyph}</span>`;
+  const heard = near ? 'in earshot' : 'out of earshot';
+  const icons = (VIA[via] ? icon('via', true, ...VIA[via]) : '')
+    + (typeof r.mic === 'boolean' ? icon('mic', r.mic, svg(r.mic ? 'mic' : 'micOff', 14), `mic ${r.mic ? 'on' : 'off'}`) : '')
+    + (typeof r.hear === 'boolean' ? icon('hear', r.hear, svg(r.hear ? 'headphones' : 'headphonesOff', 14), `headphones ${r.hear ? 'on' : 'off'}`) : '')
+    + (near != null ? icon('ear', near, svg(near ? 'ear' : 'earOff', 14), heard) : '');
+  const where = [typeof r.declares === 'string' && r.declares ? esc(r.declares) : null,
+    near == null ? null : `<span data-k="earshot" data-on="${near}">${heard}</span>`,
     dist == null ? null : `${dist < 10 ? dist.toFixed(1) : Math.round(dist)} m`].filter(Boolean).join(' · ');
   card.innerHTML = `<div class="pc-head"><span class="pc-dot" style="background:${esc(d.colorFor?.(r.id) ?? 'var(--brand)')}"></span>`
     + `<b class="pc-name">${esc(r.id)}</b>`
     + (label !== 'present' ? `<span class="pc-pres" data-presence="${esc(mark)}">${esc(label)}</span>` : '')
-    + (where ? `<span class="pc-where">${esc(where)}</span>` : '') + `</div>`
-    + (rows.length ? `<div class="pc-rows">${rows.join('')}</div>` : '')
+    + (icons ? `<span class="pc-icons">${icons}</span>` : '') + `</div>`
+    + (where ? `<div class="pc-line">${where}</div>` : '')
+    + (status.length ? `<div class="pc-line" data-k="status">${esc(status.join(' · '))}</div>` : '')
     // a mouse right-clicks the person for the same menu
     + (d.personMenu && (vr || openedBy === 'tap') ? '<div class="pc-btns"><button type="button" class="pc-more" data-act="more" aria-haspopup="menu" title="more">⋯</button></div>' : '');
   card.setAttribute('aria-label', `About ${r.id}`);

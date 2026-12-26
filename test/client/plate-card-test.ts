@@ -45,28 +45,37 @@ const at = (id: string) => { const v = new THREE.Vector3(); remotes.get(id).avat
 const move = (x: number, y: number, target: EventTarget = canvas) => target.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x, clientY: y, pointerType: "mouse" }));
 const st = () => PC.plateCardState();
 
+// an icon says what it means to a screen reader and as a tooltip
+const said = (k: string) => { const i = card.querySelector(`[data-k=${k}][role=img]`); return i && i.getAttribute("aria-label") === i.getAttribute("title") ? i.getAttribute("title")! : ""; };
+const icons = () => [...card.querySelectorAll("[role=img]")].map((i) => said(i.getAttribute("data-k")!)).join("|");
 // ---- hover: the delay, the content, the side, a live flip, follow, the leave grace
 let p = at("nearmute"); move(p.x, p.y);
 PC.updatePlates(1000); PC.updatePlates(1000 + PC.HOVER_MS - 1);
 check("not open before the hover delay", !st().open, st());
 PC.updatePlates(1000 + PC.HOVER_MS);
 check("open after the delay, for the person under the pointer, by hover", st().open && st().for === "nearmute" && st().by === "hover", st());
-check("…names them: mic off, headphones off, a distance, and nothing about what it wasn't told", /nearmute/.test(card.textContent!) && /mic off/.test(card.textContent!) && /headphones off/.test(card.textContent!) && !card.querySelector("[data-k=via]") && /4\.0 m/.test(card.textContent!), card.textContent);
+check("…names them: mic off, headphones off, a distance, and nothing about what it wasn't told", /nearmute/.test(card.textContent!) && icons() === "mic off|headphones off" && /4\.0 m/.test(card.textContent!), card.textContent);
 const glyph = (k: string) => card.querySelector(`[data-k=${k}] svg`)?.outerHTML ?? "";
 const offGlyph = glyph("hear");
 check("…headphones off wears the crossed-out headphones glyph (data-on false)", card.querySelector("[data-k=hear]")?.getAttribute("data-on") === "false" && offGlyph.length > 0, card.querySelector("[data-k=hear]")?.outerHTML);
 check("…beside the plate, right of it", card.dataset.side === "right" && parseFloat(card.style.left) > p.x, [card.dataset.side, card.style.left, p]);
 { const bus = (globalThis as any).__bus; let t = 1300;
-  const says = (m: object | null) => { bus.emit("speech-state", m); PC.updatePlates(++t); return card.querySelector("[data-k=earshot]")?.textContent ?? ""; };
+  const says = (m: object | null) => { bus.emit("speech-state", m); PC.updatePlates(++t); return `${card.querySelector("[data-k=earshot]")?.textContent ?? ""},${said("ear")}`; };
   const far = { proximity: true, zone: null, inRange: ["nearhear"] }, seen = [says(null), says(far), says({ ...far, inRange: ["nearmute"] }), says({ proximity: false, zone: { id: "booth" }, inRange: [] }), says({ proximity: false, zone: null, inRange: [] })];
-  check("…whether they're in earshot, only where the world or a room limits it", seen.join("|") === "|out of earshot|in earshot|out of earshot|", seen); }
+  check("…whether they're in earshot, only where the world or a room limits it", seen.join("|") === ",|out of earshot,out of earshot|in earshot,in earshot|out of earshot,out of earshot|,", seen); }
 { const r = remotes.get("nearmute"), { mic, hear } = r; let t = 1390;
-  const says = (m: object) => { Object.assign(r, m); PC.updatePlates(++t); return card.querySelector("[data-k=via]")?.textContent ?? ""; };
+  const says = (m: object) => { Object.assign(r, m); PC.updatePlates(++t); return said("via"); };
   const seen = [says({ via: "desktop" }), says({ via: "phone" }), says({ via: "mcp" }), says({ xrOn: true }), says({ xrOn: false, via: "vr" }), says({ via: "toaster" })];
   check("…what they're here with, VR only while they're in it, and nothing for a word it doesn't know", seen.join("|") === "desktop|phone|MCP|VR||", seen);
   says({ mic: undefined, hear: undefined });
   check("…and no word about a mic or headphones their client never mentioned", !card.querySelector("[data-k=mic],[data-k=hear]") && !/shared/.test(card.textContent!), card.textContent);
   says({ mic, hear, via: undefined }); }
+{ const r = remotes.get("nearmute"), { mic, hear, declares } = r, bus = (globalThis as any).__bus; let t = 1440;
+  const drawn = (on: boolean) => { Object.assign(r, { mic: on, hear: on, declares: "fox" }); bus.emit("speech-state", { proximity: true, zone: null, inRange: on ? ["nearmute"] : [] }); PC.updatePlates(++t); return ["mic", "hear", "ear"].map((k) => [glyph(k), card.querySelector(`[data-k=${k}]`)?.getAttribute("data-on")]); };
+  const on = drawn(true), off = drawn(false), line = card.querySelector(".pc-line")?.textContent;
+  check("…off is another drawing than on, not only another colour", on.every(([g, o], i) => g && off[i]![0] && g !== off[i]![0] && o === "true" && off[i]![1] === "false"), [on, off]);
+  check("…its line says what they declared, in their own word, then earshot, then how far", /^fox · out of earshot · \d+\.\d m$/.test(line ?? ""), line);
+  Object.assign(r, { mic, hear, declares }); bus.emit("speech-state", null); PC.updatePlates(++t); }
 const x0 = parseFloat(card.style.left); remotes.get("nearmute").avatar.root.position.x = -1; scene.updateMatrixWorld(true); const p2 = at("nearmute"); move(p2.x, p2.y); PC.updatePlates(1500);
 check("follows the plate while the pointer rests on it", Math.abs((parseFloat(card.style.left) - x0) - (p2.x - p.x)) < 2, [x0, card.style.left, p, p2]);
 move(1200, 650); PC.updatePlates(1600); PC.updatePlates(1600 + 249);
@@ -78,7 +87,7 @@ check("leaving plate and card closes it", !st().open, st());
 remotes.get("nearhear").avatar.label.userData.occluded = true; p = at("nearhear"); move(p.x, p.y); PC.updatePlates(3000); PC.updatePlates(3400);
 check("an occluded plate opens no card", !st().open, st());
 remotes.get("nearhear").avatar.label.userData.occluded = false; PC.updatePlates(3500); PC.updatePlates(3900);
-check("a hearing, busy peer's card: mic on, headphones on, busy", st().for === "nearhear" && /mic on/.test(card.textContent!) && /headphones on/.test(card.textContent!) && /busy/.test(card.textContent!), card.textContent);
+check("a hearing, busy peer's card: mic on, headphones on, busy", st().for === "nearhear" && icons() === "mic on|headphones on" && /busy/.test(card.textContent!), card.textContent);
 remotes.get("nearhear").stalled = true; PC.updatePlates(3920);
 {
   const pill = card.querySelector(".pc-pres");
@@ -103,7 +112,7 @@ move(1200, 650); PC.updatePlates(4500); PC.updatePlates(4800); move(p.x, p.y); P
 check("…but does after leaving and coming back", st().open && st().for === "nearhear", st());
 const statusRows = () => [...card.querySelectorAll("[data-k=status]")].map((r) => r.textContent).join("|"), plain = statusRows();
 status = ["muted by you", "may always touch and move you"]; PC.updatePlates(5310); const told = statusRows(); status = []; PC.updatePlates(5320);
-check("what you've set for them shows while it is set, and nothing when it is all as usual", plain === "" && told === "muted by you|may always touch and move you" && statusRows() === "", [plain, told, statusRows()]);
+check("what you've set for them shows while it is set, and nothing when it is all as usual", plain === "" && told === "muted by you · may always touch and move you" && statusRows() === "", [plain, told, statusRows()]);
 check("a mouse gets no buttons: it right-clicks the person", !card.querySelector("button"), card.innerHTML);
 check("a right-click finds the person by their name tag, and nobody beside it", PC.plateAt(p.x, p.y)?.id === "nearhear" && PC.plateAt(1200, 650) === null, [PC.plateAt(p.x, p.y), PC.plateAt(1200, 650)]);
 card.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 7, clientY: 9 }));
