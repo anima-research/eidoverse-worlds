@@ -122,7 +122,7 @@ function noTo(c: Client, h: Hit, limb: string, quiet: boolean): No | null {
 
 /** Takes out of `pose.reach` (in place) every limb that may not be shown, and tells the reacher what became of each limb
  *  whenever that changes: `reach-shown`, `reach-refused` (`code` says which kind of no) or `reach-revoked` (they let go of it).
- *  A new try (another aim, or another `n`) is always answered, so nobody has to read an answer out of silence. Then tells the
+ *  A new try (another `n`, or for a reach without one another aim) is always answered, so nobody has to read an answer out of silence. Then tells the
  *  authority which bodies a relayed limb rests on: a touch on record ends on the first packet without its hand (an absent
  *  reach is "nobody is reaching", reach-wire.js).
  *
@@ -155,7 +155,7 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
 
     // a standing pose is the relay's own copy, without the sender's `n`: it is still the try that was last answered
     const last = before?.get(limb), n = Number.isSafeInteger(bag[limb]?.n) ? bag[limb].n as number : undefined;
-    const now: ReachTold = quiet && last ? { ...last } : { aim: JSON.stringify([n, t]), n, verdict: "" };
+    const now: ReachTold = quiet && last ? { ...last } : { aim: n !== undefined ? `#${n}` : JSON.stringify(t), n, verdict: "" };
     now.verdict = no ? `${no.code} ${no.to ?? ""}` : "shown";
     told.set(limb, now);
     if (quiet ? last && last.verdict !== now.verdict : last?.aim !== now.aim || last.verdict !== now.verdict) {

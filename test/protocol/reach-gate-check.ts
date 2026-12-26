@@ -115,6 +115,11 @@ const head0 = w.log.seq;
   ok(heard(k) === "reach-refused 1,reach-refused 2" && n === 1, "RG1b a reach sent over and over is refused aloud once, a new try is refused aloud again, and the record still counts one", { heard: heard(k), n });
   req(ilse, "consent", { touch: true }); const k2 = max.got.length, out = send(2); send(2); send(3);
   ok(heard(k2) === "reach-shown 2,reach-shown 3" && out?.reach && !("n" in out.reach.rightHand), "RG1b …once Ilse opens up a yes is said the same way, and the number stays between the two of them", { heard: heard(k2), out }); }
+{ // a tracked hand sends a new point every packet, under one number: one try, so one answer (RED if a try is told by its coordinates)
+  const k = sly.got.length;
+  for (let i = 0; i < 5; i++) reachTo(sly, {}, { reach: { rightHand: { t: { p: [30 + i / 100, 1, 30] }, n: 900 } } });
+  const said = sly.got.slice(k).flatMap((m) => m.type === "body-inbox" ? m.messages : []).filter((m) => m.type?.startsWith("reach-"));
+  ok(said.length === 1 && said[0].type === "reach-shown" && said[0].n === 900, "RG1c a hand that keeps moving under one number is answered once, not every packet", said); }
 
 // RT (R 2026-12-13, replacing the once-a-minute notice to the target): a refused act on my body pushes ME nothing; I read
 // the tries when I choose (bare consent), one row per asker and kind, and those of people I block apart
