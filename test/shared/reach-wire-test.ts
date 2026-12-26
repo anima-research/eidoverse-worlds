@@ -237,7 +237,7 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
   check("a body's touch volume and private band follow its own height", !offH.length, JSON.stringify(offH.map(([what, head, y]) => [what, pointClass([0, 0, 0], [0, y, 0], tall(head))])));
   // hair, ears and big heads rise far above the head joint: somebody's hand up there is on their head
   const chibi = tall(0.55, 1.2);
-  check('the touch volume reaches the top of what is drawn (at most twice the bones' height), and the private band still follows the bones',
+  check('the touch volume reaches the top of what is drawn (at most twice the height by the bones), and the private band still follows the bones',
     pointClass([0, 0, 0], [0, 1.15, 0], chibi) === 'touch' && pointClass([0, 0, 0], [0, 1.25, 0], chibi) === null
     && tall(0.87, 3.5).top === 2 && pointClass([0, 0, 0], [0, 0.4, 0], chibi) === 'intimate' && pointClass([0, 0, 0], [0, 0.9, 0], chibi) === 'touch', JSON.stringify(chibi));
   check('#14 receiver capsules cover wings without claiming empty air in front of them',
