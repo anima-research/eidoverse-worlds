@@ -1,6 +1,5 @@
 import { THREE, camera } from '../core.js';
 import { bus, CONFIG } from '../base.js';
-import { inEarshot } from '../earshot.js';
 import { stroke as strokeIcon } from '../ui/icons.js';
 import { plateSize, plateClear, ownClearance, reachAbove, plateBox, CLEAR_MIN, PLATE_W } from './plate-size.js';
 import { revealLevel } from './name-reveal.js';
@@ -66,7 +65,6 @@ const makeLabel = (name) => {
   s.onBeforeRender = noteOccluded;
   return s;
 };
-const OUT_OF_EARSHOT = 0.5;
 function noteOccluded(r) { this.userData.occluded = r.isOccluded(this); }
 
 const BUBBLE_LIFT = 0.35, TYPING_LIFT = 0.17, TYPING_OVER_BUBBLE = 0.77;
@@ -202,7 +200,7 @@ export class Nameplate {
     this._placePlate(dt);
     if (this._ownClear == null) this._ownClear = this._measureOwnClear();
     this.label.userData.plateClear = plateClear(this._ownClear, d, rk);
-    this.label.material.opacity = inEarshot(this.a.id) === false ? vis * OUT_OF_EARSHOT : vis;
+    this.label.material.opacity = vis;
     const ownHidden = this.a.ownPlateHidden;
     this.label.visible = vis > 0.02 && !ownHidden;
     this.label.scale.set(lw, lw * (this.label.userData.aspect ?? 64 / 512), 1);

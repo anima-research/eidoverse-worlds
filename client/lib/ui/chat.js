@@ -964,9 +964,9 @@ function paintSide(force = false) {
   const others = people.filter((p) => !p.me).length;
   sideEl('head').textContent =
     others === 0 ? 'just you' : `${others} other${others === 1 ? '' : 's'} here`;
-  const far = (p) => !p.me && inEarshot(p.id) === false;
+  const earshot = (p) => { const near = p.me ? null : inEarshot(p.id); return near == null ? '' : ` title="${near ? 'in earshot' : 'out of earshot'}"`; };
   const html = people.length
-      ? people.map((p) => `<button type="button" class="who-row ${p.me ? 'self' : far(p) ? 'far' : ''}" data-name="${esc(p.id)}"${far(p) ? ' title="out of earshot"' : ''}${p.me || !personUi ? '' : ' aria-haspopup="menu"'}>
+      ? people.map((p) => `<button type="button" class="who-row ${p.me ? 'self' : ''}" data-name="${esc(p.id)}"${earshot(p)}${p.me || !personUi ? '' : ' aria-haspopup="menu"'}>
           <span class="who-mark" data-presence="${esc(presenceMark(p))}" title="${esc(presenceLabel(p))}"></span>
           <span class="n" style="color:${colorFor(p.id)}">${esc(p.id)}${p.me ? ' (you)' : ''}</span>${personUi ? personUi.badgeHtml(p.id, esc) : ''}${personUi?.muted?.(p.id) ? '<span class="who-muted" title="muted by a moderator" aria-label="muted">⊘</span>' : ''}
           <span class="d">${p.dist == null ? '' : p.dist.toFixed(0) + 'm'}</span></button>${isHidden(p.id) ? '<div class="who-mine">blocked by you</div>' : isMuted(p.id) ? '<div class="who-mine">muted for you</div>' : ''}${stripName === p.id && personUi ? '<div class="pm-strip" data-for="' + esc(p.id) + '"></div>' : ''}`).join('')
