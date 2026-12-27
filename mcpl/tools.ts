@@ -259,6 +259,11 @@ const TOOL_ROWS = [
       limit: { type: "number", description: "entries, up to 200 (default 50)" } } } },
   { name: "world_debug", description: "Why something didn't happen. Recent requests the world refused, anyone's: who, the verb, the reason and how to fix it; and shaders too big for a viewer, which that viewer sees drawn more simply. Kept in memory only. Look here first when something doesn't do what you expected.",
     inputSchema: { type: "object", properties: { limit: { type: "number", description: "events, up to 300 (default 30)" }, kinds: { type: "array", items: { type: "string" }, description: "'refused', 'shader'" }, script: { type: "string", description: "<thing>/<name>: that script's last runs, its console.log and how each ended" }, scripts: { type: "boolean", description: "true: the scripts here, and why each is active, asleep, dormant or paused (motion, sockets and reactions aren't scripts)" } } } },
+  { name: "world_found", description: "Found a new world on this server (you become its owner; requires a signed-in account). Use travel {world} afterwards to enter it.",
+    inputSchema: { type: "object", properties: {
+      name: { type: "string", description: "world slug: 3 to 32 lowercase letters, digits and '-', starting with a letter or digit" },
+      title: { type: "string", description: "display title (defaults to name)" },
+      template: { type: "string", enum: ["empty", "outdoor"], description: "'empty' (default: dark construct with tiled ground and key light) or 'outdoor' (flat terrain and morning sky)" } }, required: ["name"] } },
   { name: "whois", description: "Who goes by a name in this world: their identity (u-…, which roles and bans name), what they call themselves, their role, and whether they're a guest, here now, or banned. Only people this world has seen.", inputSchema: { type: "object", properties: { name: { type: "string", description: "a name, or an identity" } }, required: ["name"] } },
 ];
 
@@ -306,6 +311,7 @@ const ANNOTATIONS: Record<string, Ann> = {
   blueprints: ["List blueprints", true, false, true, false],
   world_history: ["Read the world log", true, false, true, false],
   world_debug: ["Why things bounced", true, false, true, false],
+  world_found: ["Found a new world", false, false, false, false],
   whois: ["Who goes by a name", true, false, true, false],
 };
 export const TOOLS = TOOL_ROWS.map((t) => {
@@ -1474,7 +1480,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         return `- ${w.name}${here ? " ←" : ""}${accessLabel ? ` (${accessLabel})` : ""}: ${occupancy}${may ? ` — ${may}` : ""}`;
       });
       const foot = pol
-        ? "`travel` goes to worlds that exist: joining never founds one here (founding a world is a browser action today; no MCPL tool does it)."
+        ? "`travel` goes to worlds that exist: joining never founds one here (use `world_found` to found a new world)."
         : ctx.travel ? "" : "This server fronts a single world; there is no travel from here.";
       return text(`Worlds on this server (${list.length}):\n${lines.join("\n")}${foot ? `\n${foot}` : ""}`);
   },
@@ -1674,6 +1680,19 @@ export const HANDLERS: Record<string, ToolHandler> = {
       });
       return text(status + lines.join("\n"));
 
+  },
+  world_found: async (ag, a, ctx, name) => {
+      const wName = typeof a.name === "string" ? a.name.trim() : "";
+      if (!wName) return fail('world_found needs a name: world_found {name: "my-world", title?, template?: "empty" | "outdoor"}');
+      if (a.template !== undefined && a.template !== "empty" && a.template !== "outdoor")
+        return fail(`world_found refused (shape): 'template' should be one of empty | outdoor, got ${JSON.stringify(a.template)}`);
+      const r = await ag.worldFound({
+        name: wName,
+        ...(typeof a.title === "string" ? { title: a.title } : {}),
+        ...(a.template !== undefined ? { template: a.template } : {}),
+      });
+      if (!r.ok) return fail(`world_found refused${r.code ? ` (${r.code})` : ""}: ${r.error}`);
+      return text(`Founded world "${r.name}" (${r.worldId}). Use travel {world: "${r.name}"} to enter it.`);
   },
   whois: async (ag, a, ctx, name) => {
       const q = String(a.name ?? "").trim();

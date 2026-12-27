@@ -430,6 +430,7 @@ export class WorldAgent {
   }
   private pendingRequests = new Map<string, (m: any) => void>();
   private pendingDebug = new Map<string, (m: any) => void>();
+  private pendingFound: Array<(m: any) => void> = [];
   private histId = 0;
 
   isMe(who: unknown): boolean { return typeof who === "string" && !!who && (who === this.name || who === this.actorIds.get(this.name)); }
@@ -507,6 +508,7 @@ export class WorldAgent {
   close(opts?: { code?: number; reason?: string }) {
     this.closed = true;
     if (this.pendingLeft) { const fn = this.pendingLeft; this.pendingLeft = null; fn(); }
+    while (this.pendingFound.length) this.pendingFound.shift()!({ ok: false, error: "disconnected before the server answered" });
     ++this.bodyEpoch;
     if (this.flight) this.endFlight("closed");
     this.briefing = null;
@@ -637,6 +639,10 @@ export class WorldAgent {
         if (this.hidden.drops(msg)) return;
         switch (msg.type) {
           case "error":
+            if (msg.about === "world-found" && this.pendingFound.length) {
+              this.pendingFound.shift()!({ ok: false, error: String(msg.error ?? "refused"), ...(typeof msg.code === "string" ? { code: msg.code } : {}) });
+              break;
+            }
             if (typeof msg.until === "number") this.removedUntil = msg.until;
             if (!this.joined) {
               const said = String(msg.error ?? "").trim().replace(/\.+$/, "");
@@ -890,6 +896,12 @@ export class WorldAgent {
             if (p) { this.pendingDebug.delete(msg.reqId); p(msg); }
             break;
           }
+          case "world-founded": {
+            if (this.pendingFound.length) {
+              this.pendingFound.shift()!({ ok: true, name: String(msg.name ?? ""), worldId: String(msg.worldId ?? "") });
+            }
+            break;
+          }
           case "body-inbox": {
             this.bodyInbox(msg.messages);
             break;
@@ -906,6 +918,7 @@ export class WorldAgent {
             this.joined = false;
             this.poseGate.reset(); this.reaching.linkLost();
             if (this.pendingLeft) { const fn = this.pendingLeft; this.pendingLeft = null; fn(); }
+    while (this.pendingFound.length) this.pendingFound.shift()!({ ok: false, error: "disconnected before the server answered" });
             break;
           case "avatar-updated":
             this.invalidateBodyAsset(msg.name, msg.path, msg.v);
@@ -2764,6 +2777,27 @@ export class WorldAgent {
         resolve({ events: m.events ?? [], ...(m.status ? { status: m.status } : {}) });
       });
       this.ws!.send(JSON.stringify({ type: "debug", reqId, ...opts }));
+    });
+  }
+
+  /** Found a new world on this server (owned by this signed-in account). */
+  worldFound(opts: { name: string; title?: string; template?: unknown }):
+      Promise<{ ok: true; name: string; worldId: string } | { ok: false; error: string; code?: string }> {
+    if (!this.joined || this.ws?.readyState !== 1) return Promise.resolve({ ok: false, error: "not joined to a world" });
+    return new Promise((resolve) => {
+      const fn = (m: any) => { clearTimeout(t); resolve(m); };
+      const t = setTimeout(() => {
+        const i = this.pendingFound.indexOf(fn);
+        if (i >= 0) this.pendingFound.splice(i, 1);
+        resolve({ ok: false, error: "the world server didn't answer within 8 s" });
+      }, 8000);
+      this.pendingFound.push(fn);
+      this.ws!.send(JSON.stringify({
+        type: "world-found",
+        name: opts.name,
+        ...(opts.title !== undefined ? { title: opts.title } : {}),
+        ...(opts.template !== undefined ? { template: opts.template } : {}),
+      }));
     });
   }
 
