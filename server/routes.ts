@@ -23,7 +23,7 @@ import { normalizeShotFrame, normalizeShotQuality } from "../shared/shot-frame.j
 import { isRoute, markOldRoute } from "../shared/shims.js";
 import { LOD_RECIPE, lodVariantPath, lodVerdictKind, lodVerdictFinal } from "./store-variants.ts";
 import { identitySessions, usedSessionJtis, sessionFromCookie, sessionIdOf, worldCaller, crossSiteUpgrade, saveSessions, SESSION_TTL_MS, IDENTITY_ISSUER_KEY, IDENTITY_ISSUER, IDENTITY_AUDIENCE, IDENTITY_LOGIN_URL, IDENTITY_REQUIRE_LOGIN, ownOrigin } from "./auth.ts";
-import { samePrincipal } from "./caller.ts";
+import { principalStillHolds, samePrincipal } from "./caller.ts";
 import { verifyToken } from "./aid1.ts";
 import { gitAt } from "./provenance.ts";
 import { createNativeLogin } from "./native-login.ts";
@@ -854,8 +854,9 @@ const ROUTES: Route[] = [
     match: (u, req) => u.pathname === "/thumb" && req.method === "POST",
     handler: async ({ req, url }) => {
       if (url.searchParams.has("token")) return new Response("key belongs in the Authorization header", { status: 400 });
-      if (JOIN_TOKEN && !worldCaller({ req }, { allowJoinToken: true }).key)
-        return new Response("token required", { status: 401 });
+      // whoever may come in wearing a body may send its picture and its numbers, as at /rebuild and /upload
+      const sender = () => worldCaller({ req }, { allowSession: true, sessionScopes: ["worlds:join"], allowAgentToken: true, allowAid1: true, aid1Kind: "any", allowJoinToken: true }), first = sender();
+      if (JOIN_TOKEN && first.kind === "anonymous") return new Response("sign in or send the join key as a Bearer header", { status: 401 });
       const safe = (url.searchParams.get("name") ?? "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48);
       if (!safe) return new Response("name required", { status: 400 });
       const dir = join(OPT_DIR, "thumbs");
@@ -887,6 +888,7 @@ const ROUTES: Route[] = [
         { headers: { "content-type": "application/json" } });
       const body = await readCappedBytes(req, 400_000);
       if (body === null) return new Response("thumb too large", { status: 413 });
+      if (JOIN_TOKEN && !principalStillHolds(first, sender())) return new Response("not kept: your sign-in ended while the picture was on its way", { status: 401 });
       if (body.length === 0 && perf) return new Response(JSON.stringify({ ok: true, meta: true, perf: true }), { headers: { "content-type": "application/json" } });
       if (body.length < 8 || body[0] !== 0x89 || body[1] !== 0x50) return new Response("not a PNG", { status: 415 });
       { const no = newNameRefused(); if (no) return no; }
