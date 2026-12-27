@@ -156,9 +156,9 @@ type WalkReceipt = { refusal: string | null; replaced?: string };
 export class WorldAgent {
   url: string; name: string; displayName: string; world: string; avatar: string; agentToken = "";
   private dropMentionQualifiers: boolean;
-  /** The status this body declares at join (PROTOCOL §6a): "agent" unless told otherwise (AGENT_DECLARES; "" declares
+  /** The status this body declares at join (PROTOCOL §6a): "ai" unless told otherwise (AGENT_DECLARES; "" declares
    *  nothing). The harness chooses it; the server relays it and never sets it from the credential. */
-  declares: string | null = "agent";
+  declares: string | null = "ai";
   ws: WebSocket | null = null;
   joined = false;
   pos = { x: 0, y: 0, z: 0 };
@@ -455,7 +455,7 @@ export class WorldAgent {
     this.world = opts.world ?? process.env.WORLD_NAME ?? "commons";
     this.avatar = opts.avatar ?? process.env.AGENT_AVATAR ?? DEFAULT_BODY;
     this.agentToken = opts.agentToken ?? process.env.AGENT_TOKEN ?? "";
-    { const d = opts.declares !== undefined ? opts.declares : process.env.AGENT_DECLARES ?? "agent"; this.declares = d || null; }
+    { const d = opts.declares !== undefined ? opts.declares : process.env.AGENT_DECLARES?.toLowerCase() ?? "ai"; this.declares = d || null; }
   }
 
   /** A guest the MCPL server carries: the address they dialled from, and the join key they brought. Bans and limits on guests go
@@ -1028,7 +1028,7 @@ export class WorldAgent {
   }
 
   /** What this participant DECLARED at its door (PROTOCOL §6a rule 3), exactly as relayed in the join snapshot
-   *  (`present[].declares`) and `arrive`, or null (undeclared). Passed on as data; no kind is read from it. */
+   *  (`present[].declares`) and `arrive`, or null (undeclared). Passed on as said. */
   declaresOf(who: string): string | null {
     return this.people.get(who)?.declares ?? null;
   }

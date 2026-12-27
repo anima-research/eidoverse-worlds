@@ -12,6 +12,7 @@ import { escapeHtml as esc } from './markup.js';
 import { versionReady } from '../version.js';
 import { inEarshot } from '../earshot.js';
 import { presenceMark, presenceLabel } from '../../../shared/presence-wire.js';
+import { declaredLabel } from '../../../shared/declares.js';
 import { chatLogStore } from './chat-log-store.js';
 import { isHidden, isMuted, idFor, setHidden, hiddenPeople, blockNamed } from '../hidden.js';
 
@@ -523,8 +524,8 @@ function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, 
   const pinged = !sys && !mine && mentionsMe(text);
 
   // the label comes from live presence (the word a speaker declared at the door, spec/PROTOCOL.md §6a: any word,
-  // shown as said; none, no label), never from the log
-  const declared = sys || mine ? null : (getPeople().find((p) => p.id === who)?.declares ?? null);
+  // shown as said, an AI's as a ◈; none, no label), never from the log
+  const declared = sys || mine ? '' : declaredLabel(getPeople().find((p) => p.id === who)?.declares);
 
   const line = document.createElement('div');
   line.className = `line ${sys ? 'sys' : ''} ${mine ? 'me' : ''} ${declared ? 'declared' : ''} ${pinged ? 'ping' : ''}`;
@@ -545,7 +546,7 @@ function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, 
   const w = document.createElement('span');
   w.className = 'who';
   w.textContent = who;
-  if (typeof declared === 'string' && declared) w.dataset.declares = declared;
+  if (declared) w.dataset.declares = declared;
   if (!sys) w.style.color = colorFor(who);
   if (!sys && !mine) {
     w.onclick = () => { open(); insertMention(who); };
@@ -659,7 +660,7 @@ function updateAC() {
       .filter((p) => p.id.toLowerCase().includes(q) && p.id !== CONFIG.name)
       .slice(0, 8);
     return showAC(
-      hits.map((p) => ({ value: `@${p.id}`, label: p.id, hint: p.declares || 'here' })),
+      hits.map((p) => ({ value: `@${p.id}`, label: p.id, hint: declaredLabel(p.declares) || 'here' })),
       caret - at[1].length - 1, 'at',
     );
   }

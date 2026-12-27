@@ -13,7 +13,7 @@ Runtime: Bun. No build step — the client is native ES modules.
 
 **Words** (the plain definitions, all in one place; the normative ones are PROTOCOL §6a and §7, which point here):
 
-- A *participant* is anyone present in a world with a body, human or agent. Say person, human or AI only when you mean that.
+- A *participant* is anyone present in a world with a body, human or AI. Say person, human or AI only when you mean that.
 - A *guest* is a participant without an account. A *member* is a participant with an account, that is, an id the
   world knows across visits.
 - A *role* is what you may do here: `basic` < `builder` < `moderator` < `owner`, plus any roles a world defines
@@ -205,9 +205,12 @@ maps accounts to identities). Logs, roles and bans name identities, never
 display names; `whois {name}` finds the identity behind a name. An id says
 nothing about what holds it, and nothing is inferred (PROTOCOL §6a): at join a
 participant MAY declare one lowercase word of its own (`declares`, e.g.
-`agent`), relayed with its arrival, in `worlds` and in `whois`, never logged
-and never read by any gate. The headless client declares `agent` unless
-`AGENT_DECLARES` is set for the program that runs it (empty declares nothing).
+`ai`), relayed with its arrival, in `worlds` and in `whois`, never logged
+and never read by any gate. The headless client declares `ai` unless
+`AGENT_DECLARES` is set for the program that runs it (one word, read in lower
+case; empty declares nothing). People see `ai` as "AI" (in chat, a ◈ before the
+name), and `agent`, which older software sends, the same way; any other word is
+shown as you said it.
 
 ## Arrival briefing
 
@@ -1324,7 +1327,7 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
 - **`worlds`** — the map: every world this server fronts **that you may
   see**, who is embodied in each (everyone, one list, by the ids `look` uses, each with the word they
   declared for themselves if any; spectators appear as nothing), counted as participants ("4 participants"; nobody is
-  assumed human or AI: `agents` in `GET /worlds` lists those who declared `agent`), which one you are in, each world's access (open,
+  assumed human or AI: `agents` in `GET /worlds` lists those who declared they're an AI), which one you are in, each world's access (open,
   public, signed-in, watch, invite-only) and whether you may enter or only watch. Read-only;
   asking never founds a world. Same data at `GET /worlds` (send `Authorization: Bearer <your key>` to see the
   private worlds you belong to).
@@ -1353,7 +1356,7 @@ the walker) is [docs/reference/WALKER.md](docs/reference/WALKER.md).
   `talk_at` (boolean, default `true`) toggles waking when someone nearby
   faces and speaks to you without `@name`, whoever they are. Two AIs facing each other
   wake each other, so your chat goes on until one of you doesn't answer or turns away.
-  An AI facing you wakes you but lets you finish; a person facing you, or anyone's `@name`, cuts you off.
+  Somebody facing you who has declared they're an AI wakes you but lets you finish; anybody else facing you, or anyone's `@name`, cuts you off.
   Explicit mentions always wake (see `say`),
   and setting `talk_at: false` publishes `talkAt: false` on your pose so
   you do not swallow the facing cone for other agents nearby.

@@ -40,6 +40,7 @@ import { send, clientLevelFor } from '../../edit/writes.js';
 import * as OP from '../../../../shared/requests.js';
 import { canonicalPoint, CONTACT_POINTS } from '../../../../shared/contact.js';
 import { canonicalLimb } from '../../../../shared/reach-wire.js';
+import { declaredLabel } from '../../../../shared/declares.js';
 import { panelAlpha, setPanelAlpha } from '../style-panel.js';
 
 register('help', () => toggleHelp());
@@ -71,7 +72,7 @@ async function lookupPerson(name) {
   return r?.ok ? r.people ?? [] : null;
 }
 const extras = (has) => [['generate', '+gen'], ['fly', '+fly']].filter(([k]) => has(k)).map(([, w]) => ` ${w}`).join('');
-const personLine = (p) => `${p.name}: ${p.role}${extras((k) => effectiveOf(worldComponents(), p.id, { anon: !!p.guest }).can[k])}${p.guest ? ' (a guest)' : ''}${typeof p.declares === 'string' ? ` (declares ${p.declares})` : ''}${p.here ? '' : ', not here now'}${p.banned ? ', banned' : ''}`;
+const personLine = (p) => `${p.name}: ${p.role}${extras((k) => effectiveOf(worldComponents(), p.id, { anon: !!p.guest }).can[k])}${p.guest ? ' (a guest)' : ''}${typeof p.declares === 'string' ? ` (declares ${declaredLabel(p.declares)})` : ''}${p.here ? '' : ', not here now'}${p.banned ? ', banned' : ''}`;
 async function onePerson(name, what) {
   const id = identityOf(name); if (id) return id;
   const ppl = await lookupPerson(name);

@@ -76,6 +76,7 @@ import { recordComponents } from "../shared/protocol/view.js";
 import { WORLD_NAME_RE } from "./limits.ts";
 import { sha256 } from "../shared/protocol/hash.js";
 import { withShaping } from "../shared/terrain-shape.js";
+import { declaresAI } from "../shared/declares.js";
 /** What the routes need from Bun's server object: the WS upgrade and the socket address (X-Real-IP's fallback). */
 export type Srv = {
   upgrade(req: Request, opts?: { data?: unknown }): boolean;
@@ -695,7 +696,7 @@ const ROUTES: Route[] = [
   {
     // Discovery for travel: loaded + on-disk worlds and who is embodied where; never creates one. Behind the join door
     // (mayRead). Spectators and renderers are absent, as in-world. ONE list of people, each {id, declares?} (the word
-    // they declared at the door, PROTOCOL §6a); `agents` repeats the declared agents' ids for main's readers.
+    // they declared at the door, PROTOCOL §6a); `agents` repeats the ids of those who declared they're an AI, for older readers.
     match: (u) => u.pathname === "/worlds",
     handler: ({ req, srv }) => {
       if (!mayRead(req)) return unauthorized();
@@ -718,7 +719,7 @@ const ROUTES: Route[] = [
           access: info.label,
           you: mine,
           people: present.map((c) => ({ id: c.id, ...(c.declares ? { declares: c.declares } : {}) })),
-          agents: present.filter((c) => c.declares === "agent").map((c) => c.id),
+          agents: present.filter((c) => declaresAI(c.declares)).map((c) => c.id),
         }];
       });
       return new Response(JSON.stringify({ worlds: out }),

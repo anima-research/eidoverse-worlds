@@ -327,6 +327,7 @@ import { BODY_MODES, isBodyMode } from "../shared/body-mode.js";
 import { bodyRangeWords } from "../shared/protocol/phys-const.js";
 import { durationMs } from "../shared/protocol/access.js";
 import { isReservedAnimName } from "../shared/anim-defs.js";
+import { declaredLabel } from "../shared/declares.js";
 const MODELS_DIR = process.env.EIDOVERSE_DIR
   ? `${process.env.EIDOVERSE_DIR}/eidoverse/assets/models`
   : null;
@@ -1463,7 +1464,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const pol = ctx.worldPolicy;
       const lines = list.map((w) => {
         const here = isAttached && w.name === ag.world;
-        const who = (w.people ?? []).map((p) => (typeof p === "string" ? p : p.declares ? `${p.id} (${p.declares})` : p.id));
+        const who = (w.people ?? []).map((p) => (typeof p === "string" ? p : p.declares ? `${p.id} (${declaredLabel(p.declares)})` : p.id));
         // one count of participants: who declared nothing is undeclared, never assumed human (PROTOCOL §6a)
         const occupancy = who.length ? `${who.length} participant${who.length === 1 ? "" : "s"}: ${who.join(", ")}` : (w.loaded ? "empty" : "empty, not loaded");
         const accessLabel = w.access === "invite-only" ? "invite-only" : w.access === "watch" ? "watch only" : w.access === "signed-in" ? "signed-in only" : w.access === "open" ? "open to guests" : "";
@@ -1681,7 +1682,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const w: any = await ag.request("whois", { name: q });
       if (!w?.ok) return refusedBy(w, "whois");
       if (!w.people?.length) return text(w.note ?? `nobody called "${q}" here`);
-      return text(w.people.map((p: any) => `${p.name} — ${p.id}: ${typeof p.declares === "string" ? `declares ${p.declares}, ` : ""}${p.guest ? "a guest, " : p.imported ? "an imported name, " : ""}${p.role} here${p.here ? ", here now" : ", not here"}${p.banned ? ", BANNED" : ""}`).join("\n"));
+      return text(w.people.map((p: any) => `${p.name} — ${p.id}: ${typeof p.declares === "string" ? `declares ${declaredLabel(p.declares)}, ` : ""}${p.guest ? "a guest, " : p.imported ? "an imported name, " : ""}${p.role} here${p.here ? ", here now" : ", not here"}${p.banned ? ", BANNED" : ""}`).join("\n"));
   },
 };
 

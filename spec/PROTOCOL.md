@@ -1011,8 +1011,10 @@ guest, member and role, together: `AGENTS.md`, Words.)
    A reader MUST NOT infer anything about a participant from its id.
 3. **A declared status, never an inferred one.** A participant MAY declare a
    status when connecting (`declares`, one short lowercase word of its own choosing,
-   e.g. `"agent"` or `"ai"`; absent means **undeclared**, and no word is
-   assumed in its place). It is presence:
+   e.g. `"ai"`; absent means **undeclared**, and no word is
+   assumed in its place). `"agent"` is what older software sends for `"ai"`: a
+   reader takes the two as the same, and where it shows the word, shows "AI". Any other word is
+   shown as it was said. It is presence:
    relayed as sent with the participant's arrival and in a joiner's list of
    who is present, never written to the log, never sent to scripts, and never
    read by `admit`, the consent check or any rate. A host MUST NOT set it for
@@ -1028,21 +1030,17 @@ guest, member and role, together: `AGENTS.md`, Words.)
    exists for every client (§5). Where a capability exists for only one
    interface (a route planner, asking for touch, a body's size), it is listed
    as a gap until the other has it.
-5. **Policy by kind is a world's choice, in the open.** A world that wants
-   different rules for declared agents (to admit only declared agents, to
-   require a declaration, or to give declared agents their own rate) says so
-   in a registered `@world` component that everyone can read, keyed on the
-   **declaration**. A host's own admission policy (who may enrol, found worlds, or
-   skip an account-age check) is outside this protocol, and it SHOULD be
-   published as the host's terms, not as a hidden branch.
+5. **No rule turns on the declaration.** A world MUST NOT let people in, keep
+   them out, or give them other limits by what they declared or left
+   undeclared, and no component does. Who may enrol at a host is outside this
+   protocol; a host SHOULD publish its terms.
 6. **A false declaration is a moderation matter** (a report, a kick, a ban),
    decided by people. It is never detected by inference.
 
 *Rationale.* A world that infers what is behind an identity keeps that
 inference forever in a forkable log, whichever way it guessed. Equal treatment
-is the default; where the trial period shows that some declared participants
-need different rules, rule 5 is the place to add them, visibly, rather than in
-the authority's code.
+is the rule: every participant comes in by the same door and lives under the same
+limits.
 
 ## 7. The authority
 

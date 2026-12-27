@@ -32,7 +32,7 @@ client); a page from another build isn't a supported pair.
   monotonic **generation** (`gen`) — sfu-*/attest are stamped and gated by it.
 - Flags on join: `spectate` (see everything, appear as nothing, cannot
   author), `declares` (a status the participant declares, one short
-  lowercase word of its own choosing such as `"agent"` or `"ai"`: PROTOCOL §6a; optional,
+  lowercase word of its own choosing such as `"ai"`, which older software sends as `"agent"`: PROTOCOL §6a; optional,
   relayed as sent, never set from the credential or the client, never
   logged; absent is undeclared, and no word is assumed), `renderer` (invisible
   volunteer that answers `capture` requests), `clock` (send the server's time
