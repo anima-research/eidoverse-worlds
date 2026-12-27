@@ -258,6 +258,7 @@ export function close() {
 }
 
 
+const chip = (k, glyph, s) => `<span class="pc-chip" data-k="${k}" data-s="${s}">${svg(s === 'off' || s === 'never' ? `${glyph}Off` : glyph, 13)}<span>${k} <b>${s}</b></span></span>`;
 function paint() {
   const r = d.remotes.get(cardFor);
   if (!r) return;
@@ -267,8 +268,8 @@ function paint() {
   const label = presenceLabel(r);
   const via = r.xrOn ? 'vr' : r.via === 'vr' ? null : r.via;   // a headset's flat browser sends no word, so an old 'vr' would stay
   const near = inEarshot(r.id);
-  const status = d.personStatus?.(r.id) ?? [];
-  const s = [mark, label, near, ...status, r.mic, r.hear, dist == null ? '' : Math.round(dist), via, r.declares ?? ''].join('|');
+  const { said = [], lets = null } = d.personStatus?.(r.id) ?? {};
+  const s = [mark, label, near, ...said, lets?.touch, lets?.move, r.mic, r.hear, dist == null ? '' : Math.round(dist), via, r.declares ?? ''].join('|');
   if (s === sig || sig === 'strip') return;
   sig = s;
   // what they're here with and how it's set, as their own client says it; what it doesn't say is left out. Off has a slash through it: colour alone tells nobody
@@ -286,7 +287,8 @@ function paint() {
     + (label !== 'present' ? `<span class="pc-pres" data-presence="${esc(mark)}">${esc(label)}</span>` : '')
     + (icons ? `<span class="pc-icons">${icons}</span>` : '') + `</div>`
     + (where ? `<div class="pc-line">${where}</div>` : '')
-    + (status.length ? `<div class="pc-line" data-k="status">${esc(status.join(' · '))}</div>` : '')
+    + (said.length ? `<div class="pc-line pc-said" data-k="status">${esc(said.join(' · '))}</div>` : '')
+    + (lets ? `<div class="pc-lets" role="group" aria-label="you let them"><span class="pc-line">you let them</span>${chip('touch', 'hand', lets.touch)}${chip('move', 'move', lets.move)}</div>` : '')
     // a mouse right-clicks the person for the same menu
     + (d.personMenu && (vr || openedBy === 'tap') ? '<div class="pc-btns"><button type="button" class="pc-more" data-act="more" aria-haspopup="menu" title="more">⋯</button></div>' : '');
   card.setAttribute('aria-label', `About ${r.id}`);

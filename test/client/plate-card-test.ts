@@ -31,7 +31,7 @@ const mk = (id: string, x: number, z: number, more: object = {}) => { const root
 const remotes = new Map<string, any>();
 remotes.set("nearmute", mk("nearmute", 0, -4, { mic: false, hear: false }));
 remotes.set("nearhear", mk("nearhear", 2.5, -4, { mic: true, hear: true, presence: "busy" }));
-let status: string[] = []; const menus: unknown[][] = [];
+let status: { said: string[], lets: { touch: string, move: string } | null } = { said: [], lets: null }; const menus: unknown[][] = [];
 let vrNow = false;
 // the game's Escape fallback (controller.js) is a window listener registered at import, before any init: it acts only if
 // the press arrives undeclined (#481). Stand-in: what a window listener registered first sees.
@@ -110,9 +110,11 @@ PC.updatePlates(4000); PC.updatePlates(4400);
 check("…it does not reopen while the pointer still rests there (dismissed)", !st().open, st());
 move(1200, 650); PC.updatePlates(4500); PC.updatePlates(4800); move(p.x, p.y); PC.updatePlates(4900); PC.updatePlates(5300);
 check("…but does after leaving and coming back", st().open && st().for === "nearhear", st());
-const statusRows = () => [...card.querySelectorAll("[data-k=status]")].map((r) => r.textContent).join("|"), plain = statusRows();
-status = ["muted by you", "may always touch and move you"]; PC.updatePlates(5310); const told = statusRows(); status = []; PC.updatePlates(5320);
-check("what you've set for them shows while it is set, and nothing when it is all as usual", plain === "" && told === "muted by you · may always touch and move you" && statusRows() === "", [plain, told, statusRows()]);
+const statusRows = () => [...card.querySelectorAll("[data-k=status], .pc-chip")].map((r) => r.textContent).join("|"), plain = statusRows(), slashed = () => [...card.querySelectorAll(".pc-chip")].map((c) => /2l20 20|3l18 18/.test(c.innerHTML)).join();
+status = { said: ["muted by you"], lets: { touch: "off", move: "on" } }; PC.updatePlates(5310); const told = [statusRows(), slashed()];
+status = { said: [], lets: { touch: "always", move: "never" } }; PC.updatePlates(5315); told.push(statusRows(), slashed()); status = { said: [], lets: null }; PC.updatePlates(5320);
+check("who may touch and move you shows as two chips that follow a change, what's off or never has a slash, and somebody blocked has none", plain === "" && statusRows() === ""
+  && JSON.stringify(told) === JSON.stringify(["muted by you|touch off|move on", "true,false", "touch always|move never", "false,true"]), [plain, told, statusRows()]);
 check("a mouse gets no buttons: it right-clicks the person", !card.querySelector("button"), card.innerHTML);
 check("a right-click finds the person by their name tag, and nobody beside it", PC.plateAt(p.x, p.y)?.id === "nearhear" && PC.plateAt(1200, 650) === null, [PC.plateAt(p.x, p.y), PC.plateAt(1200, 650)]);
 card.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 7, clientY: 9 }));

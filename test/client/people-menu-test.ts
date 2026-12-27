@@ -88,10 +88,11 @@ const { menuAt, initPeople, act, statusOf } = await import(L + "ui/people.js");
 
 // the card says what you've set for somebody, once; blocking them covers the rest
 {
-  const { setHidden } = await import(L + "hidden.js"), { setListed } = await import(L + "player/consent.js"), id = "u-mmmmmmmmmmmmmmmmmmmm", say = () => statusOf("Mo2").join("|"), got = [say()];
+  const { setHidden } = await import(L + "hidden.js"), { setListed } = await import(L + "player/consent.js"), id = "u-mmmmmmmmmmmmmmmmmmmm", { setGate } = await import(L + "player/consent.js"), say = () => { const s = statusOf("Mo2"); return [...s.said, s.lets ? `${s.lets.touch}/${s.lets.move}` : "-"].join("|"); }, got = [say()];
   setListed(id, "allow", "Mo2"); got.push(say()); setListed(id, "block", "Mo2"); got.push(say()); setListed(id, null, "Mo2");
+  setGate("touch", true); setGate("move", false); got.push(say()); setGate("touch", false); setGate("move", true);
   net.modMuted = { [id]: true }; got.push(say()); setHidden(id, "mute", true, "Mo2"); got.push(say()); setHidden(id, "hide", true, "Mo2"); got.push(say());
-  S.check("PM5 statusOf: nothing as usual, then the lists, a moderator's mute, your own mute, and only 'blocked by you' once blocked",
-    JSON.stringify(got) === JSON.stringify(["", "may always touch and move you", "may never touch or move you", "muted by a moderator", "muted by you|muted by a moderator", "blocked by you"]), JSON.stringify(got));
+  S.check("PM5 statusOf: your own two switches, always and never from the lists, each switch by itself, a moderator's mute, your own mute, and only 'blocked by you' once blocked",
+    JSON.stringify(got) === JSON.stringify(["off/on", "always/always", "never/never", "on/off", "muted by a moderator|off/on", "muted by you|muted by a moderator|off/on", "blocked by you|-"]), JSON.stringify(got));
 }
 S.done();
