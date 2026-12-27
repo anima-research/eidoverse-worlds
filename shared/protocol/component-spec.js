@@ -610,6 +610,28 @@ export const COMPONENTS = {
                absentMeans: { repeat: "false: one-shot timer", auto: "false: starts stopped until a rule starts it", keep: "'live': cleared on restart ('world' persists)", clock: "stopped clock state in play overlay at <id>/timer:<slug>.clock" },
                docs: { seconds: "timer duration in seconds (0.1..86400; at least 0.5 when repeat is true)", repeat: "true restarts automatically on each period with 0 ms cumulative drift", auto: "true starts automatically when the world wakes or timer is created", keep: "persistence: live (in memory) | world (persisted on disk)", clock: "live timer clock state (play overlay only: <id>/timer:<slug>.clock)" },
                help: "keyed timer:<slug> (draft, unpinned): One-Clock-backed timer firing done {key: '<slug>'} at 0. {seconds: 0.1..86400 (>= 0.5 if repeat), repeat?, auto?, keep?: live|world}" },
+  "state-machine": { unpinned: true, keyed: true, key: "instance", maxKeys: 16, perceived: true, play: ["state"],
+               fields: { start: "string", states: "object", inputs: "object", keep: "string", state: "any" },
+               required: ["start", "states"],
+               enums: { keep: ["live", "world"] },
+               absentMeans: { inputs: "no named input bindings", keep: "'live': cleared on restart ('world' persists without re-firing enter)", state: "live active state {state, since} in play overlay at <id>/state-machine:<slug>.state" },
+               docs: { start: "initial state slug (must exist in states)", states: "2–32 named states ({go?, after?, enter?, leave?})", inputs: "optional map of up to 8 named input expressions or refs", keep: "persistence: live (in memory) | world (persisted on disk without re-firing enter)", state: "live active state {state, since} (play overlay only: <id>/state-machine:<slug>.state)" },
+               help: "keyed state-machine:<slug> (draft, unpinned): single active state machine ({start, states, inputs?, keep?: live|world})" },
+  bind:      { unpinned: true, keyed: true, key: "instance", maxKeys: 32, perceived: true,
+               fields: { field: "string", inputs: "object", value: "string" },
+               required: ["field", "value"],
+               absentMeans: { inputs: "no named input bindings" },
+               docs: { field: "target looks field path '<comp[:slot]>.<looksPath>' (split at first '.')", inputs: "optional map of up to 16 named inputs ({of: ref|'@world'|'@viewer', field})", value: "pure viewer expression (no random()) driving the target looks field" },
+               help: "keyed bind:<slug> (draft, unpinned): client-evaluated looks binding ({field, inputs?, value})" },
+  timeline:  { unpinned: true, keyed: true, key: "instance", maxKeys: 16, perceived: true, play: ["clock"],
+               fields: { duration: "number", fps: "number", loop: "string", auto: "bool", keep: "string", tracks: "any", trackRefs: "refs", clock: "any" },
+               required: ["duration", "tracks"],
+               enums: { loop: ["once", "loop", "pingpong", "hold"], keep: ["live", "world"] },
+               ranges: { duration: { min: 0.1, max: 86400 }, fps: { min: 1, max: 240 } },
+               units: { duration: "s", fps: "fps" },
+               absentMeans: { fps: "24: editor snap hint only (stored times are seconds)", loop: "'once': plays once and stops at duration", auto: "false: starts stopped until played", keep: "'live': cleared on restart ('world' persists without re-firing past cues)", trackRefs: "no external target refs mirrored for CAS tracks", clock: "live timeline clock state in play overlay at <id>/timeline:<slug>.clock" },
+               docs: { duration: "timeline duration in seconds (0.1..86400)", fps: "editor snap hint in frames per second (1..240, default 24; stored times are seconds)", loop: "playback loop mode: once | loop | pingpong | hold", auto: "true starts automatically on world wake", keep: "persistence: live (in memory) | world (persisted on disk)", tracks: "1–64 value/emit/play tracks or 'sha256:...' CAS ref", trackRefs: "mirrored external target entity refs when tracks overflow to CAS", clock: "live timeline clock state (play overlay only: <id>/timeline:<slug>.clock)" },
+               help: "keyed timeline:<slug> (draft, unpinned): One-Clock-backed keyframe & cue timeline ({duration, fps?, loop?, auto?, keep?, tracks, trackRefs?})" },
 };
 
 for (const [name, what] of Object.entries({
@@ -748,6 +770,74 @@ export function refsOf(comp, v) {
     }
     return out;
   }
+  if (name === "state-machine" && v && typeof v === "object" && !Array.isArray(v)) {
+    const walkDo = (list, basePath) => {
+      if (!Array.isArray(list)) return;
+      list.forEach((act, i) => {
+        if (!act || typeof act !== "object") return;
+        for (const f of ["target", "id", "to", "from", "at"]) {
+          if (f === "to" && (act.do === "set" || act.do === "draw")) continue;
+          if (f === "from" && act.do === "draw") continue;
+          const x = act[f];
+          if (typeof x !== "string" || x === "self") continue;
+          const p = parseThingRef(x, "target");
+          if (p) out.push({ path: `${basePath}[${i}].${f}`, id: p.id });
+        }
+        if (Array.isArray(act.ids)) {
+          act.ids.forEach((x, j) => {
+            if (typeof x !== "string" || x === "self") return;
+            const p = parseThingRef(x, "bare");
+            if (p) out.push({ path: `${basePath}[${i}].ids[${j}]`, id: p.id });
+          });
+        }
+      });
+    };
+    if (v.states && typeof v.states === "object" && !Array.isArray(v.states)) {
+      for (const [sName, sDef] of Object.entries(v.states)) {
+        if (!sDef || typeof sDef !== "object") continue;
+        if (Array.isArray(sDef.go)) {
+          sDef.go.forEach((g, gi) => {
+            const clauses = Array.isArray(g?.when) ? g.when : (g?.when && typeof g.when === "object" ? [g.when] : []);
+            clauses.forEach((cl, ci) => {
+              if (!cl || typeof cl !== "object" || cl.from === "self") return;
+              const p = parseThingRef(cl.from, "bare");
+              if (p) out.push({ path: `${name}.states.${sName}.go[${gi}].when[${ci}].from`, id: p.id });
+            });
+          });
+        }
+        walkDo(sDef.enter, `${name}.states.${sName}.enter`);
+        walkDo(sDef.leave, `${name}.states.${sName}.leave`);
+      }
+    }
+    return out;
+  }
+  if (name === "bind" && v && typeof v === "object" && !Array.isArray(v)) {
+    if (v.inputs && typeof v.inputs === "object" && !Array.isArray(v.inputs)) {
+      for (const [ik, iv] of Object.entries(v.inputs)) {
+        if (!iv || typeof iv !== "object" || iv.of === "self") continue;
+        const p = parseThingRef(iv.of, "bare");
+        if (p) out.push({ path: `${name}.inputs.${ik}.of`, id: p.id });
+      }
+    }
+    return out;
+  }
+  if (name === "timeline" && v && typeof v === "object" && !Array.isArray(v)) {
+    if (Array.isArray(v.tracks)) {
+      v.tracks.forEach((tr, i) => {
+        if (!tr || typeof tr !== "object" || tr.id === "self") return;
+        const p = parseThingRef(tr.id, "bare");
+        if (p) out.push({ path: `${name}.tracks[${i}].id`, id: p.id });
+      });
+    }
+    if (Array.isArray(v.trackRefs)) {
+      v.trackRefs.forEach((x, i) => {
+        if (typeof x !== "string" || x === "self") return;
+        const p = parseThingRef(x, "bare");
+        if (p) out.push({ path: `${name}.trackRefs[${i}]`, id: p.id });
+      });
+    }
+    return out;
+  }
   for (const { path, type } of concrete(comp, v)) { const x = getAt(v, path); const at = `${name}.${path.join(".")}`;
     const mode = type === "prefixed" ? "prefixed" : type === "target" ? "target" : "bare";
     if (type === "ref" || type === "target" || type === "prefixed") { const p = parseThingRef(x, mode); if (p) out.push({ path: at, id: p.id }); }
@@ -817,6 +907,102 @@ export function mapRefs(comp, v, f) {
           act.ids = kept;
         }
       });
+    }
+    return { value: out, dropped };
+  }
+  if (name === "state-machine") {
+    const mapDo = (list, basePath) => {
+      if (!Array.isArray(list)) return;
+      list.forEach((act, i) => {
+        if (!act || typeof act !== "object") return;
+        for (const field of ["target", "id", "to", "from", "at"]) {
+          if (field === "to" && (act.do === "set" || act.do === "draw")) continue;
+          if (field === "from" && act.do === "draw") continue;
+          const x = act[field];
+          if (typeof x !== "string" || x === "self") continue;
+          const p = parseThingRef(x, "target");
+          if (!p) continue;
+          const at = `${basePath}[${i}].${field}`;
+          const y = f(p.id, at);
+          if (y === null) { delete act[field]; dropped.push(at); }
+          else act[field] = p.wrap(y);
+        }
+        if (Array.isArray(act.ids)) {
+          const kept = [];
+          act.ids.forEach((x, j) => {
+            if (typeof x !== "string" || x === "self") { kept.push(x); return; }
+            const p = parseThingRef(x, "bare");
+            if (!p) { kept.push(x); return; }
+            const at = `${basePath}[${i}].ids[${j}]`;
+            const z = f(p.id, at);
+            if (z === null) dropped.push(at);
+            else kept.push(p.wrap(z));
+          });
+          act.ids = kept;
+        }
+      });
+    };
+    if (out.states && typeof out.states === "object" && !Array.isArray(out.states)) {
+      for (const [sName, sDef] of Object.entries(out.states)) {
+        if (!sDef || typeof sDef !== "object") continue;
+        if (Array.isArray(sDef.go)) {
+          sDef.go.forEach((g, gi) => {
+            const clauses = Array.isArray(g?.when) ? g.when : (g?.when && typeof g.when === "object" ? [g.when] : []);
+            clauses.forEach((cl, ci) => {
+              if (!cl || typeof cl !== "object" || cl.from === "self") return;
+              const p = parseThingRef(cl.from, "bare");
+              if (!p) return;
+              const at = `${name}.states.${sName}.go[${gi}].when[${ci}].from`;
+              const y = f(p.id, at);
+              if (y === null) { delete cl.from; dropped.push(at); }
+              else cl.from = p.wrap(y);
+            });
+          });
+        }
+        mapDo(sDef.enter, `${name}.states.${sName}.enter`);
+        mapDo(sDef.leave, `${name}.states.${sName}.leave`);
+      }
+    }
+    return { value: out, dropped };
+  }
+  if (name === "bind") {
+    if (out.inputs && typeof out.inputs === "object" && !Array.isArray(out.inputs)) {
+      for (const [ik, iv] of Object.entries(out.inputs)) {
+        if (!iv || typeof iv !== "object" || iv.of === "self") continue;
+        const p = parseThingRef(iv.of, "bare");
+        if (!p) continue;
+        const at = `${name}.inputs.${ik}.of`;
+        const y = f(p.id, at);
+        if (y === null) { delete iv.of; dropped.push(at); }
+        else iv.of = p.wrap(y);
+      }
+    }
+    return { value: out, dropped };
+  }
+  if (name === "timeline") {
+    if (Array.isArray(out.tracks)) {
+      out.tracks.forEach((tr, i) => {
+        if (!tr || typeof tr !== "object" || tr.id === "self") return;
+        const p = parseThingRef(tr.id, "bare");
+        if (!p) return;
+        const at = `${name}.tracks[${i}].id`;
+        const y = f(p.id, at);
+        if (y === null) { delete tr.id; dropped.push(at); }
+        else tr.id = p.wrap(y);
+      });
+    }
+    if (Array.isArray(out.trackRefs)) {
+      const kept = [];
+      out.trackRefs.forEach((x, i) => {
+        if (typeof x !== "string" || x === "self") { kept.push(x); return; }
+        const p = parseThingRef(x, "bare");
+        if (!p) { kept.push(x); return; }
+        const at = `${name}.trackRefs[${i}]`;
+        const z = f(p.id, at);
+        if (z === null) dropped.push(at);
+        else kept.push(p.wrap(z));
+      });
+      out.trackRefs = kept;
     }
     return { value: out, dropped };
   }

@@ -17,6 +17,8 @@ import { commitRelayedPose, type RangeTrack } from "./range-track.ts";
 import { TriggerEngine } from "./triggers.ts";
 import { RuleEngine } from "./rules.ts";
 import { TimerEngine } from "./timers.ts";
+import { StateMachineEngine } from "./state-machines.ts";
+import { TimelineEngine } from "./timelines.ts";
 export { worldDirConflict } from "./live-host.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
@@ -126,11 +128,17 @@ export class World {
   speechGate!: SpeechGate;
   triggers!: TriggerEngine;
   timers!: TimerEngine;
+  timelines!: TimelineEngine;
+  stateMachines!: StateMachineEngine;
   rules!: RuleEngine;
   private wirePlayEngines(): void {
     this.timers = new TimerEngine(this.log.live);
+    this.timelines = new TimelineEngine(this.log.live);
+    this.stateMachines = new StateMachineEngine(this.log.live);
     this.rules = new RuleEngine(this.log.live, {
       timers: this.timers,
+      timelines: this.timelines,
+      stateMachines: this.stateMachines,
       onTell: (actorId: string, msg: unknown) => {
         const d = JSON.stringify(msg);
         for (const c of this.clients) {
@@ -140,19 +148,25 @@ export class World {
         }
       },
     });
+    this.stateMachines.rules = this.rules;
     this.log.live.onEvent = (ev: any) => {
+      this.stateMachines.onEvent(ev);
       this.rules.onEvent(ev);
       this.broadcastPlay();
     };
     this.triggers = new TriggerEngine(this.log.live);
     this.timers.syncAuto();
+    this.stateMachines.syncStart();
+    this.timelines.syncAuto();
     this.triggers.emitWake();
     this.broadcastPlay();
   }
-  /** Advance One-Clock timers & delayed emits and broadcast play deltas. */
+  /** Advance One-Clock timers, state-machine after timers, timelines & delayed emits and broadcast play deltas. */
   stepTimers(now = Date.now()): void {
     if (!this.timers || !this.rules || !this.log?.live) return;
     this.timers.step(now);
+    this.stateMachines?.step(now);
+    this.timelines?.step(now);
     this.rules.stepDelayed(now);
     this.broadcastPlay();
   }

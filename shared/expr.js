@@ -13,6 +13,7 @@ export const MAX_JOIN_BYTES = 1024;
 
 const FORBIDDEN_PROPS = new Set(["__proto__", "constructor", "prototype"]);
 const TIMER_PROPS = new Set(["left", "elapsed", "running", "progress"]);
+const FSM_PROPS = new Set(["state", "since"]);
 
 export class ExprError extends Error {
   constructor(code, reason, pos = 0) {
@@ -439,8 +440,8 @@ export function collectExprRefs(ast) {
           worldVars.add(identToSlug(n.prop));
           return;
         }
-        if (n.object?.type === "ident" && TIMER_PROPS.has(n.prop)) {
-          // Could be timer slug or bare var; don't force bareVar if it's a timer, still walk? No harm recording.
+        if (n.object?.type === "ident" && (TIMER_PROPS.has(n.prop) || FSM_PROPS.has(n.prop))) {
+          // Could be timer/fsm slug or bare var
           return;
         }
         walk(n.object);
@@ -756,6 +757,7 @@ export function evalExpr(srcOrAst, ctx = {}) {
           case "@data": return ctx.data ?? {};
           case "@self": return ctx.selfId ?? null;
           case "@world": return "@world";
+          case "@viewer": return ctx.viewer ?? null;
           default: return null;
         }
       }
@@ -769,11 +771,26 @@ export function evalExpr(srcOrAst, ctx = {}) {
         if (FORBIDDEN_PROPS.has(n.prop)) return null;
         if (n.object.type === "at" && n.object.name === "@world") {
           const slug = identToSlug(n.prop);
-          return typeof ctx.readVar === "function" ? ctx.readVar("@world", slug) : null;
+          const v = typeof ctx.readVar === "function" ? ctx.readVar("@world", slug) : null;
+          if (v !== null && v !== undefined) return v;
+          if (typeof ctx.readWorldComp === "function") return ctx.readWorldComp(n.prop);
+          return null;
+        }
+        if (n.object.type === "at" && n.object.name === "@self") {
+          if (n.prop === "pos") return ctx.selfPos ?? resolvePos("@self");
+          if (n.prop === "speed") return ctx.selfSpeed ?? 0;
+          if (ctx.selfObj && typeof ctx.selfObj === "object" && Object.hasOwn(ctx.selfObj, n.prop)) {
+            return ctx.selfObj[n.prop];
+          }
+          return null;
         }
         if (n.object.type === "ident" && TIMER_PROPS.has(n.prop) && typeof ctx.readTimer === "function") {
           const t = ctx.readTimer(identToSlug(n.object.name));
           if (t && typeof t === "object" && Object.hasOwn(t, n.prop)) return t[n.prop];
+        }
+        if (n.object.type === "ident" && FSM_PROPS.has(n.prop) && typeof ctx.readFsm === "function") {
+          const f = ctx.readFsm(identToSlug(n.object.name));
+          if (f && typeof f === "object" && Object.hasOwn(f, n.prop)) return f[n.prop];
         }
         const obj = ev(n.object);
         if (obj === null || obj === undefined || typeof obj !== "object") return null;

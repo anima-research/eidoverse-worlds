@@ -23,6 +23,21 @@ import { describeCaptions } from "../shared/captions.js";
 import { judgeAddressee, type BodyPose, type RecentOwnSay } from "./addressee.ts";
 import { describeStructure, describeHere, localizePoint } from "../shared/structure.js";
 import { INSTANCES, describeInstances } from "../shared/instances.js";
+import { evalBindingsFor, applyBindingsToComponents } from "../shared/bindings.js";
+
+/** Evaluate `bind:<k>` components on `entityId` for a screenless reading participant (`@viewer`)
+ *  and overlay them onto `baseComps` so `look` and `inspect` read live bound `text.text` and visual state. */
+export function evaluateBoundComponents(
+  st: any,
+  playValues: any,
+  entityId: string,
+  baseComps: Record<string, any>,
+  viewerContext: Record<string, any> = {},
+): Record<string, any> {
+  if (!st?.entities?.[entityId]?.c) return baseComps;
+  const bound = evalBindingsFor(st, playValues, entityId, viewerContext);
+  return applyBindingsToComponents(baseComps, bound);
+}
 import { type Effective } from "./effective.ts";
 import { recordComponents } from "../shared/protocol/view.js";
 import { perceivedComp } from "../shared/protocol/perceive.js";
@@ -749,7 +764,14 @@ export class AgentSenses {
         + (typeof e?.label === "string" && e.label ? ` "${e.label}"` : "");
       // without inspect, the thing as I perceive it (perceive.js): my fold is already what the wire sent me, and what the
       // wire carries only for my body's simulation (its collider, a volume) is found by walking into it, not by looking
-      const c = ins ? recordComponents(e) : Object.fromEntries(Object.entries(recordComponents(e)).filter(([k]) => perceivedComp(e.id, k)));
+      const rawC = ins ? recordComponents(e) : Object.fromEntries(Object.entries(recordComponents(e)).filter(([k]) => perceivedComp(e.id, k)));
+      const c = evaluateBoundComponents(
+        this.a.replica?.st,
+        (addr: string, actor: string | null) => this.a.getPlayValue(addr, actor),
+        e.id,
+        rawC,
+        { id: this.a.actorId ?? this.a.name, pos: [me.x, me.y, me.z], nowMs },
+      );
       const aff: string[] = [];
       if (typeof c.description === "string" && c.description.trim()) aff.push(quoted(c.description, 200));
       if (c.openable && typeof c.openable === "object") { const ax = readOut({ openable: c.openable, reactions: c.reactions });

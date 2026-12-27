@@ -207,6 +207,22 @@ export class WorldAgent {
   /** off for the session when this server doesn't know shove (an older deployment answers unknown-arg) */
   private shoveOff = false;
   private holdsNow: Record<string, any> = {};
+  playValues = new Map<string, any>();
+  getPlayValue(addr: string, actor: string | null = null): any {
+    const k = `${addr}\0${actor ?? ""}`;
+    if (this.playValues.has(k)) return this.playValues.get(k);
+    return undefined;
+  }
+  applyPlayMessage(msg: any): void {
+    if (!msg || !Array.isArray(msg.values)) return;
+    if (msg.full === true) this.playValues.clear();
+    for (const item of msg.values) {
+      if (!item || typeof item.addr !== "string") continue;
+      const k = `${item.addr}\0${item.actor ?? ""}`;
+      if (item.deleted === true) this.playValues.delete(k);
+      else this.playValues.set(k, item.value);
+    }
+  }
   private walkCap: { v: number; until: number } | null = null;
   entities = new Map<string, Entity>();
   requires: string[] = [];
@@ -687,6 +703,9 @@ export class WorldAgent {
             break;
           case "holds":
             this.holdsNow = (msg as any).holds && typeof (msg as any).holds === "object" ? (msg as any).holds : {};
+            break;
+          case "play":
+            this.applyPlayMessage(msg);
             break;
           case "your-rights":
             if (msg.rights) this.flying.acceptEffectiveRights(msg.rights, "world");

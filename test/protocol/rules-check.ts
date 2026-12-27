@@ -10,9 +10,13 @@ import { startServer, createTestWorlds, requester, ROOT } from "../harness/harne
 import { helloOf } from "../../shared/protocol/hello.js";
 import { request, worldOf } from "../../shared/protocol/authority.js";
 import { ENGINES } from "../../shared/protocol/sim-layer.js";
-import { perceivedRecord, rulesSeen } from "../../shared/protocol/perceive.js";
+import { perceivedRecord, rulesSeen, fsmSeen } from "../../shared/protocol/perceive.js";
 import { createClock, startClock, advanceClock } from "../../shared/play-clock.js";
 import { RuleEngine, TimerEngine, getWorldDebug } from "../../shared/rules.js";
+import { StateMachineEngine } from "../../shared/state-machine.js";
+import { TimelineEngine, evalTimelineValues } from "../../shared/timeline.js";
+import { evalBindingsFor } from "../../shared/bindings.js";
+import { PlayValues } from "../../server/play-values.ts";
 
 const { check, done } = suite("rules-check");
 
@@ -42,18 +46,26 @@ function makeRuleWorld() {
     knownActor: () => true,
   });
   const timers = new TimerEngine(w);
+  const timelines = new TimelineEngine(w);
+  const stateMachines = new StateMachineEngine(w);
   const rules = new RuleEngine(w, {
     timers,
+    timelines,
+    stateMachines,
     onTell: (to: string, msg: any) => tells.push({ to, msg }),
     onPush: (id: string, vel: any) => pushes.push({ id, vel }),
     random: () => 0.25,
   });
-  w.onEvent = (ev: any) => rules.onEvent(ev);
+  stateMachines.rules = rules;
+  w.onEvent = (ev: any) => {
+    stateMachines.onEvent(ev);
+    rules.onEvent(ev);
+  };
   const r0 = request(w, FOUNDER, "create-world", { title: "C5 Test" });
   if (!r0.ok) throw new Error(`create-world failed: ${JSON.stringify(r0)}`);
   const engineKey = Object.keys(ENGINES)[0];
   request(w, FOUNDER, "set", { id: "@world", component: "physics-engine", value: { engine: engineKey } });
-  return { w, timers, rules, tells, pushes, setNow: (ms: number) => { clock = ms; } };
+  return { w, timers, timelines, stateMachines, rules, tells, pushes, setNow: (ms: number) => { clock = ms; } };
 }
 
 // ── R1: Repeating timer + budgeted `push` drain + `world_debug` + 0-budget pure w.play actions ──
@@ -570,6 +582,294 @@ function makeRuleWorld() {
     if (srv) await srv.close();
     try { rmSync(SCRATCH, { recursive: true, force: true }); } catch { }
   }
+}
+
+// ── C6-1: state-machine:<k> early exit cancels after, fsmSeen strips guards/actions, <fsm>.state reads in expr/bind, keep:'world' restart skips enter ──
+{
+  const SCRATCH_FSM = mkdtempSync(join(tmpdir(), "eido-c6-fsm-"));
+  try {
+    const { w, stateMachines, rules, setNow } = makeRuleWorld();
+    const pv = new PlayValues(SCRATCH_FSM);
+    w.play = pv.store;
+    w.playValues = pv;
+
+    const gateR = request(w, FOUNDER, "create", {
+      at: [0, 1, 0],
+      components: {
+        label: "Airlock",
+        "var:enter-count": { type: "int", keep: "world", start: 0 },
+        "var:leave-count": { type: "int", keep: "world", start: 0 },
+        text: { text: "" },
+        "state-machine:airlock": {
+          start: "closed",
+          keep: "world",
+          states: {
+            closed: {
+              go: [{ when: { on: "use", action: "open" }, if: "true", to: "opening" }],
+            },
+            opening: {
+              after: { seconds: 5, to: "open" },
+              go: [{ when: { on: "use", action: "abort" }, to: "closed" }],
+              enter: [{ do: "add", var: "enter-count", by: 1 }],
+              leave: [{ do: "add", var: "leave-count", by: 1 }],
+            },
+            open: {
+              enter: [{ do: "add", var: "enter-count", by: 10 }],
+            },
+          },
+        },
+        "bind:status": {
+          field: "text.text",
+          value: "airlock.state",
+        },
+      },
+    });
+    const gateId = gateR.refs?.[0]?.id;
+    stateMachines.syncStart(1000);
+
+    // 1. Perceive projection via fsmSeen strips go/if/after/enter/leave while keeping start + state names
+    const seen = perceivedRecord(w.state(), gateId);
+    const fsmProj = seen?.["state-machine:airlock"];
+    const fsmSeenOk =
+      fsmProj?.start === "closed" &&
+      Object.keys(fsmProj?.states ?? {}).sort().join(",") === "closed,open,opening" &&
+      Object.keys(fsmProj?.states?.opening ?? {}).length === 0 &&
+      fsmSeen(w.state().entities[gateId].c["state-machine:airlock"])?.start === "closed";
+
+    // 2. Open -> enter opening (enter-count = 1), then early abort at t=2s cancels 5s `after` timer!
+    w.emitEvent({ event: "use", from: gateId, thing: gateId, by: PLAYER1, data: { action: "open" }, ts: 1000 });
+    const afterOpen = w.play.getValue(`${gateId}/state-machine:airlock.state`, null);
+    setNow(2000);
+    w.emitEvent({ event: "use", from: gateId, thing: gateId, by: PLAYER1, data: { action: "abort" }, ts: 2000 });
+    // Advance well past original 5s `after` deadline (t=10s): must stay "closed"!
+    setNow(10000);
+    stateMachines.step(10000);
+    const afterAbortAndWait = w.play.getValue(`${gateId}/state-machine:airlock.state`, null);
+
+    // 3. Re-open and let `after` fire cleanly -> state becomes "open" (enter-count = 1 + 1 + 10 = 12)
+    w.emitEvent({ event: "use", from: gateId, thing: gateId, by: PLAYER1, data: { action: "open" }, ts: 10000 });
+    setNow(15000);
+    stateMachines.step(15000);
+    const inOpen = w.play.getValue(`${gateId}/state-machine:airlock.state`, null);
+    const boundInOpen = evalBindingsFor(w.state(), w.play, gateId, { id: PLAYER1 });
+    const enterBeforeRestart = w.play.getValue(`${gateId}/var:enter-count`, null);
+
+    // 4. Flush keep:'world' to disk and simulate server restart: restores "open" WITHOUT re-firing `enter`!
+    pv.flush(w.state());
+    const pv2 = new PlayValues(SCRATCH_FSM);
+    pv2.loadWorld(w.state());
+    const w2: any = { ...w, play: pv2.store, playValues: pv2, state: () => w.state(), now: () => 20000, emitEvent: () => {} };
+    const sm2 = new StateMachineEngine(w2, { rules });
+    sm2.syncStart(20000);
+    const restoredState = pv2.store.getValue(`${gateId}/state-machine:airlock.state`, null);
+    const enterAfterRestart = pv2.store.getValue(`${gateId}/var:enter-count`, null);
+
+    check(
+      "C6-1 state-machine:<k> early exit cancels after, fsmSeen strips guards/actions, <fsm>.state reads in bind, keep:'world' restart skips enter",
+      gateR.ok &&
+        fsmSeenOk &&
+        afterOpen?.state === "opening" &&
+        afterAbortAndWait?.state === "closed" &&
+        inOpen?.state === "open" &&
+        boundInOpen["text.text"] === "open" &&
+        enterBeforeRestart === 12 &&
+        restoredState?.state === "open" &&
+        enterAfterRestart === 12,
+      { gateOk: gateR.ok, fsmSeenOk, afterOpen, afterAbortAndWait, inOpen, boundInOpen, enterBeforeRestart, restoredState, enterAfterRestart },
+    );
+  } finally {
+    try { rmSync(SCRATCH_FSM, { recursive: true, force: true }); } catch { }
+  }
+}
+
+// ── C6-2: 1,200 s timeline:<k> fires emit once live, 0 on scrub/late-join, applies outgoing ease + object Key, rewrites tracks[].id / trackRefs on duplicate ──
+{
+  const { w, timelines, setNow } = makeRuleWorld();
+  const emitted: any[] = [];
+  const origOnEvent = w.onEvent;
+  w.onEvent = (ev: any) => {
+    if (ev.event === "chime") emitted.push(ev);
+    origOnEvent(ev);
+  };
+
+  const lampR = request(w, FOUNDER, "create", {
+    at: [0, 1, 0],
+    components: { label: "StageLamp", light: { kind: "point", intensity: 1, range: 5 } },
+  });
+  const lampId = lampR.refs?.[0]?.id;
+
+  const showR = request(w, FOUNDER, "create", {
+    at: [1, 1, 0],
+    components: {
+      label: "StageShow",
+      parent: { to: lampId },
+      "timeline:show": {
+        duration: 1200,
+        loop: "once",
+        tracks: [
+          {
+            kind: "value",
+            id: lampId,
+            field: "light.intensity",
+            keys: [
+              [0, 0, "step"],
+              { t: 300, val: 10, ease: "linear" },
+              { t: 900, val: 70, ease: "auto" },
+              [1200, 100],
+            ],
+          },
+          {
+            kind: "emit",
+            id: "@world",
+            cues: [
+              { at: 100, event: "chime", data: { step: 1 } },
+              { at: 600, event: "chime", data: { step: 2 } },
+            ],
+          },
+        ],
+        trackRefs: [lampId, "@world"],
+      },
+    },
+  });
+  const showId = showR.refs?.[0]?.id;
+
+  // Start at t=1000ms and advance to +150s -> cue at 100s fires ONCE!
+  setNow(1000);
+  timelines.control(showId, "show", "play", {}, 1000);
+  setNow(151_000);
+  timelines.step(151_000);
+  const after150 = emitted.length;
+
+  // Step again at +151s -> still 1 (never double-fires)
+  setNow(152_000);
+  timelines.step(152_000);
+  const after151 = emitted.length;
+
+  // Scrub (seek) past 600s to 700s -> ZERO past emit cues fire!
+  timelines.control(showId, "show", "seek", { at: 700 }, 152_000);
+  setNow(153_000);
+  timelines.step(153_000);
+  const afterScrub = emitted.length;
+
+  // Late-join engine sees existing clock at 701s -> ZERO past emit cues fire!
+  const lateEngine = new TimelineEngine(w);
+  lateEngine.step(153_000);
+  const afterLateJoin = emitted.length;
+
+  // Value track evaluation: t=150s is in [0,300] with outgoing ease "step" -> 0; t=600s is midpoint of [300,900] linear 10..70 -> 40
+  const tlDef = w.state().entities[showId].c["timeline:show"];
+  const valStep = evalTimelineValues(tlDef, { running: false, elapsedMs: 150_000, durationMs: 1_200_000 }, 0, showId)[0]?.value;
+  const valLin = evalTimelineValues(tlDef, { running: false, elapsedMs: 600_000, durationMs: 1_200_000 }, 0, showId)[0]?.value;
+
+  // Duplicate lampId (with child showId) -> tracks[0].id and trackRefs[0] rewrite to new lamp copy while "@world" stays "@world"!
+  const dupR = request(w, FOUNDER, "create", { from: lampId, at: { pos: [10, 1, 0] } });
+  const copiedIds = (dupR.refs ?? []).map((r: any) => r.id);
+  const newLampId = copiedIds.find((cid: string) => w.state().entities[cid]?.c?.label === "StageLamp");
+  const newShowId = copiedIds.find((cid: string) => w.state().entities[cid]?.c?.label === "StageShow");
+  const dupTl = newShowId ? w.state().entities[newShowId]?.c?.["timeline:show"] : null;
+  const dupRewroteOk =
+    !!newLampId &&
+    newLampId !== lampId &&
+    dupTl?.tracks?.[0]?.id === newLampId &&
+    dupTl?.tracks?.[1]?.id === "@world" &&
+    dupTl?.trackRefs?.[0] === newLampId &&
+    dupTl?.trackRefs?.[1] === "@world";
+
+  check(
+    "C6-2 1,200 s timeline:<k> fires emit once live, 0 on scrub/late-join, outgoing ease + object Key, duplicate rewrites tracks[].id & trackRefs",
+    lampR.ok &&
+      showR.ok &&
+      after150 === 1 &&
+      after151 === 1 &&
+      afterScrub === 1 &&
+      afterLateJoin === 1 &&
+      valStep === 0 &&
+      Math.abs((valLin as number) - 40) < 1e-6 &&
+      dupR.ok &&
+      dupRewroteOk,
+    { after150, after151, afterScrub, afterLateJoin, valStep, valLin, dupOk: dupR.ok, dupRewroteOk, dupTl },
+  );
+}
+
+// ── C6-3: solid-field (water.level & solid render.offset), duplicate-bind, and seenBy:'nobody' bind conflict refusals ──
+{
+  const { w } = makeRuleWorld();
+
+  // 1. water.level bind refusal -> solid-field
+  const waterBindRef = request(w, FOUNDER, "set", {
+    id: "@world",
+    component: "bind:bad-water",
+    value: { field: "water.level", value: "2.5" },
+  });
+
+  // 2. Solid entity render.offset refusal -> solid-field; non-solid (collider.enabled: false) -> ok!
+  const solidBox = request(w, FOUNDER, "create", {
+    at: [0, 1, 0],
+    components: {
+      label: "SolidCrate",
+      mesh: { shape: "box", size: [1, 1, 1] },
+      collider: { shape: "box", enabled: true },
+    },
+  });
+  const solidId = solidBox.refs?.[0]?.id;
+  const solidOffsetRef = request(w, FOUNDER, "set", {
+    id: solidId,
+    component: "bind:bad-offset",
+    value: { field: "render.offset.y", value: "0.5" },
+  });
+
+  const ghostBox = request(w, FOUNDER, "create", {
+    at: [2, 1, 0],
+    components: {
+      label: "GhostHolo",
+      mesh: { shape: "box", size: [1, 1, 1] },
+      collider: { shape: "box", enabled: false },
+      "var:secret": { type: "int", seenBy: "nobody" },
+      text: { text: "" },
+    },
+  });
+  const ghostId = ghostBox.refs?.[0]?.id;
+  const ghostOffsetOk = request(w, FOUNDER, "set", {
+    id: ghostId,
+    component: "bind:ok-offset",
+    value: { field: "render.offset.y", value: "0.5" },
+  });
+
+  // 3. duplicate-bind refusal (two binds targeting text.text on same entity)
+  const bind1 = request(w, FOUNDER, "set", {
+    id: ghostId,
+    component: "bind:t1",
+    value: { field: "text.text", value: "'A'" },
+  });
+  const dupBindRef = request(w, FOUNDER, "set", {
+    id: ghostId,
+    component: "bind:t2",
+    value: { field: "text.text", value: "'B'" },
+  });
+
+  // 4. seenBy:'nobody' bind refusal -> conflict
+  const nobodyBindRef = request(w, FOUNDER, "set", {
+    id: ghostId,
+    component: "bind:secret-leak",
+    value: { field: "render.visible", value: "secret > 0" },
+  });
+
+  check(
+    "C6-3 solid-field (water.level & solid render.offset), duplicate-bind, and seenBy:'nobody' conflict refusals fire cleanly",
+    !waterBindRef.ok && waterBindRef.refused?.code === "solid-field" &&
+      !solidOffsetRef.ok && solidOffsetRef.refused?.code === "solid-field" &&
+      ghostOffsetOk.ok &&
+      bind1.ok &&
+      !dupBindRef.ok && dupBindRef.refused?.code === "duplicate-bind" &&
+      !nobodyBindRef.ok && nobodyBindRef.refused?.code === "conflict",
+    {
+      waterCode: waterBindRef.refused?.code,
+      solidCode: solidOffsetRef.refused?.code,
+      ghostOffsetOk: ghostOffsetOk.ok,
+      dupCode: dupBindRef.refused?.code,
+      nobodyCode: nobodyBindRef.refused?.code,
+    },
+  );
 }
 
 done();

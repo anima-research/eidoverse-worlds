@@ -806,6 +806,8 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "trigger.detect": "other", "trigger.who": "other", "trigger.tags": "other", "trigger.follow": "other",
     "events.on": "other", "events.emit": "other", "events.who": "other",
     "rule.when": "other", "rule.inputs": "other", "rule.do": "other", "timer.clock": "other",
+    "state-machine.states": "other", "state-machine.inputs": "other", "state-machine.state": "other",
+    "bind.inputs": "other", "timeline.tracks": "other", "timeline.clock": "other",
   };
   const NO_FIELDS_ALLOWED = new Set([
     "places", "params", "reactions", "surface", "physics-joint", "joint", "imported", "imported-roles", "imported-bans",

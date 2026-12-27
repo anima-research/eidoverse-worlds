@@ -26,6 +26,8 @@ import { SAMPLE_BYTES } from '../../shared/live-edit.js';
 import { CHORD } from './ui/command-bar.js';
 import { isHidden, hiddenPeople, drops, unheard, metPerson, useIdentities } from './hidden.js';
 import { applyPlayMessage, resetPlayValues } from './play-values.js';
+import { evaluateAllBindings, resetBindingsCache } from './realize/bindings.js';
+import { evaluateAllTimelines } from './realize/timelines.js';
 export const replica = makeReplica({ freeze: CONFIG.dev });
 /** Is this client in a world (it has adopted the authority's cut)? */
 export const replicaActive = () => replica.active;
@@ -909,7 +911,16 @@ async function handle(msg, at) {
       break;
     case 'speech-state': onSpeechState(msg); break;
     case 'log': onLog(msg); break;
-    case 'play': applyPlayMessage(msg); bus.emit('play', msg); break;
+    case 'play':
+      applyPlayMessage(msg);
+      bus.emit('play', msg);
+      if (net.replica?.st) {
+        const bound = evaluateAllBindings(net.replica.st, { id: net.actorId ?? net.myId ?? null });
+        if (bound.size) bus.emit('bindings', bound);
+        const tl = evaluateAllTimelines(net.replica.st, Date.now());
+        if (tl.size) bus.emit('timelines', tl);
+      }
+      break;
     case 'view': onView(msg); break;
     case 'reply': onReply(msg); break;
 

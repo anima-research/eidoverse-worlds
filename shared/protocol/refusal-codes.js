@@ -119,6 +119,8 @@ export const REFUSAL_CODES = Object.freeze({
   "no-sound":       { meaning: "it has no sound to play", when: "a play handler on a thing with no sound" },
   "action-taken":   { meaning: "that action name is taken", when: "a socket's station action that a reaction on the host already uses" },
   "read-only-var":  { meaning: "you may not change this variable", when: "a var write when changedBy ('rules' or a role) does not admit the caller" },
+  "solid-field":    { meaning: "that field affects physics or interaction and can't be driven by a viewer bind or timeline", when: "a bind:<k> or timeline value track targeting a non-looks field (such as water.level) or render.offset.* on a solid or interactive thing" },
+  "duplicate-bind": { meaning: "two bindings can't drive the same target field", when: "a bind:<k> targeting a field already bound by another bind:<k> on the same entity" },
   "name-taken":     { meaning: "that socket name is taken", when: "two sockets of one host with one name" },
   "outside-link":   { meaning: "a link points outside what you publish", when: "publish of a set whose refs name things outside it" },
 });

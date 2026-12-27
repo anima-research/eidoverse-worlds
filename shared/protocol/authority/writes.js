@@ -29,6 +29,7 @@ import { applyResettle, clearRefsTo, lastTouch, opsSaid, planResettle, resettleE
 import { AXES, POSITIVE_AXES } from "../../axes.js";
 import { ratedHoursAt } from "../../forecast.js";
 import { onVarDefChange } from "../../vars.js";
+import { normalizeBindField } from "../../bindings.js";
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
 
@@ -201,6 +202,21 @@ function resolve(ctx, id, comp, value, prev) {
     const m = materialize(comp, value), v = filled(m.value, m.filled), was = ctx.st.entities[id]?.c?.light;
     const cone = spotConeRefusal(v, was); if (cone) refuse("bounds", `${id}.light: ${cone}`, "set light with inner below angle (both radians: a spot's cone half-angle and where its edge starts to soften)");
     return v;
+  }
+  if (comp.startsWith("bind:") && value && typeof value === "object" && !Array.isArray(value) && typeof value.field === "string") {
+    const norm = normalizeBindField(value.field);
+    if (norm !== value.field) value = { ...value, field: norm };
+  }
+  if (comp.startsWith("timeline:") && value && typeof value === "object" && !Array.isArray(value) && Array.isArray(value.tracks)) {
+    let changed = false;
+    const tracks = value.tracks.map((tr) => {
+      if (tr && typeof tr === "object" && !Array.isArray(tr) && typeof tr.field === "string") {
+        const norm = normalizeBindField(tr.field);
+        if (norm !== tr.field) { changed = true; return { ...tr, field: norm }; }
+      }
+      return tr;
+    });
+    if (changed) value = { ...value, tracks };
   }
   if (def && value && typeof value === "object" && !Array.isArray(value)) { const m = materialize(comp, value); return filled(m.value, m.filled); }
   return value;

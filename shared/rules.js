@@ -36,7 +36,7 @@ const ALLOWED_RULE_KEYS = new Set(["order", "when", "inputs", "if", "do", "enabl
 const ALLOWED_TIMER_KEYS = new Set(["seconds", "repeat", "auto", "keep"]);
 const ALLOWED_DO_OPS = new Set([
   "set", "add", "toggle", "shuffle", "list", "draw", "emit",
-  "timer", "start", "stop", "pause", "restart",
+  "timer", "start", "stop", "pause", "restart", "play", "seek",
   "tag", "untag", "clear-tags",
   "tell", "move", "push", "reset",
 ]);
@@ -52,6 +52,7 @@ const EXPR_PAIR_FIELDS = [
   ["for", "forExpr"],
   ["fromFor", "fromForExpr"],
   ["tag", "tagExpr"],
+  ["at", "atExpr"],
 ];
 
 // ── world_debug ring buffer (<= 64 entries) ──────────────────────────────────
@@ -230,40 +231,12 @@ export function checkRuleDef(st, id, comp, v, { carry = false } = {}) {
   }
 
   // when: WhenClause | WhenClause[] (1..8)
-  const clauses = Array.isArray(v.when) ? v.when : (v.when && typeof v.when === "object" ? [v.when] : null);
-  if (!clauses || clauses.length < 1 || clauses.length > MAX_WHEN_CLAUSES) {
-    return { code: "shape", reason: `${at}.when must be a clause or array of 1–${MAX_WHEN_CLAUSES} clauses`, fix: "e.g. {on: 'use'}" };
-  }
-  for (let i = 0; i < clauses.length; i++) {
-    const cl = clauses[i];
-    if (!cl || typeof cl !== "object" || Array.isArray(cl) || typeof cl.on !== "string" || !cl.on) {
-      return { code: "shape", reason: `${at}.when[${i}] must be an object with non-empty 'on'`, fix: "e.g. {on: 'enter'}" };
-    }
-    if (cl.from !== undefined && (typeof cl.from !== "string" || !cl.from)) {
-      return { code: "shape", reason: `${at}.when[${i}].from must be a non-empty string`, fix: "e.g. '@self', '@world', or an entity id" };
-    }
-    if (cl.hint !== undefined && typeof cl.hint !== "boolean") {
-      return { code: "shape", reason: `${at}.when[${i}].hint must be a boolean`, fix: "set hint to true or false" };
-    }
-  }
+  const badWhen = checkWhenClauses(`${at}.when`, v.when);
+  if (badWhen) return badWhen;
 
   // inputs?: 0..8 entries
-  if (v.inputs !== undefined) {
-    if (!v.inputs || typeof v.inputs !== "object" || Array.isArray(v.inputs)) {
-      return { code: "shape", reason: `${at}.inputs must be an object`, fix: "e.g. {a: 'lever-a'}" };
-    }
-    const keys = Object.keys(v.inputs);
-    if (keys.length > MAX_INPUTS) {
-      return { code: "bounds", reason: `${at}.inputs holds ${keys.length} entries (max ${MAX_INPUTS})`, fix: `keep inputs to at most ${MAX_INPUTS}` };
-    }
-    for (const ik of keys) {
-      const iv = v.inputs[ik];
-      if (iv && typeof iv === "object" && !Array.isArray(iv) && typeof iv.expr === "string") {
-        const res = validateExpr(iv.expr, { mode: "rule" });
-        if (!res.ok) return { code: res.code, reason: `${at}.inputs.${ik}: ${res.reason}`, fix: res.fix };
-      }
-    }
-  }
+  const badInputs = checkRuleInputs(`${at}.inputs`, v.inputs);
+  if (badInputs) return badInputs;
 
   // if?: expression
   if (v.if !== undefined) {
@@ -275,48 +248,92 @@ export function checkRuleDef(st, id, comp, v, { carry = false } = {}) {
   }
 
   // do: 1..16 actions
-  if (!Array.isArray(v.do) || v.do.length < 1 || v.do.length > MAX_DO_ACTIONS) {
-    return { code: "shape", reason: `${at}.do must be an array of 1–${MAX_DO_ACTIONS} actions`, fix: "add at least one action to do" };
+  const badDo = checkDoActions(`${at}.do`, v.do, { required: true });
+  if (badDo) return badDo;
+  return null;
+}
+
+export function checkWhenClauses(at, when) {
+  const clauses = Array.isArray(when) ? when : (when && typeof when === "object" ? [when] : null);
+  if (!clauses || clauses.length < 1 || clauses.length > MAX_WHEN_CLAUSES) {
+    return { code: "shape", reason: `${at} must be a clause or array of 1–${MAX_WHEN_CLAUSES} clauses`, fix: "e.g. {on: 'use'}" };
   }
-  for (let i = 0; i < v.do.length; i++) {
-    const act = v.do[i];
-    if (!act || typeof act !== "object" || Array.isArray(act) || typeof act.do !== "string") {
-      return { code: "shape", reason: `${at}.do[${i}] must be an object with 'do'`, fix: "e.g. {do: 'set', var: 'score', to: 1}" };
+  for (let i = 0; i < clauses.length; i++) {
+    const cl = clauses[i];
+    if (!cl || typeof cl !== "object" || Array.isArray(cl) || typeof cl.on !== "string" || !cl.on) {
+      return { code: "shape", reason: `${at}[${i}] must be an object with non-empty 'on'`, fix: "e.g. {on: 'enter'}" };
     }
-    if (!ALLOWED_DO_OPS.has(act.do)) {
-      return { code: "shape", reason: `${at}.do[${i}]: unsupported action '${act.do}'`, fix: `supported actions: ${[...ALLOWED_DO_OPS].join(", ")}` };
+    if (cl.from !== undefined && (typeof cl.from !== "string" || !cl.from)) {
+      return { code: "shape", reason: `${at}[${i}].from must be a non-empty string`, fix: "e.g. '@self', '@world', or an entity id" };
     }
-    for (const [litKey, exprKey] of EXPR_PAIR_FIELDS) {
-      if (act[litKey] !== undefined && act[exprKey] !== undefined) {
-        return { code: "conflict", reason: `${at}.do[${i}]: cannot set both '${litKey}' and '${exprKey}'`, fix: `use either '${litKey}' (literal) or '${exprKey}' (expression)` };
-      }
-      if (act[exprKey] !== undefined) {
-        if (typeof act[exprKey] !== "string") {
-          return { code: "shape", reason: `${at}.do[${i}].${exprKey} must be an expression string`, fix: "pass an expression string" };
-        }
-        const res = validateExpr(act[exprKey], { mode: "rule" });
-        if (!res.ok) return { code: res.code, reason: `${at}.do[${i}].${exprKey}: ${res.reason}`, fix: res.fix };
-      }
-    }
-    if (act.do === "tell" && typeof act.text === "string" && utf8Len(act.text) > MAX_TEXT_BYTES) {
-      return { code: "bounds", reason: `${at}.do[${i}].text exceeds ${MAX_TEXT_BYTES} bytes`, fix: "shorten the message" };
-    }
-    if (act.do === "tag" && typeof act.tag === "string" && act.op !== "remove" && !isValidTag(act.tag)) {
-      return { code: "shape", reason: `${at}.do[${i}].tag '${act.tag}' is not a valid tag`, fix: "e.g. 'it' or 'team:red'" };
-    }
-    if ((act.do === "untag" || (act.do === "tag" && act.op === "remove")) && typeof act.tag === "string" && !isValidTagPattern(act.tag)) {
-      return { code: "shape", reason: `${at}.do[${i}].tag '${act.tag}' is not a valid tag pattern`, fix: "e.g. 'it' or 'team:*'" };
+    if (cl.hint !== undefined && typeof cl.hint !== "boolean") {
+      return { code: "shape", reason: `${at}[${i}].hint must be a boolean`, fix: "set hint to true or false" };
     }
   }
   return null;
 }
 
-/** Static write-time authorization check for `rule:<k>` reads and writes.
- *  Uses the exact same `canRuleReadVar` / `canRuleWriteTarget` helpers as runtime. */
-export function checkRuleRights(w, st, id, comp, v, author) {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
-  const at = `${id}.${comp}`;
+export function checkRuleInputs(at, inputs) {
+  if (inputs === undefined) return null;
+  if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) {
+    return { code: "shape", reason: `${at} must be an object`, fix: "e.g. {a: 'lever-a'}" };
+  }
+  const keys = Object.keys(inputs);
+  if (keys.length > MAX_INPUTS) {
+    return { code: "bounds", reason: `${at} holds ${keys.length} entries (max ${MAX_INPUTS})`, fix: `keep inputs to at most ${MAX_INPUTS}` };
+  }
+  for (const ik of keys) {
+    const iv = inputs[ik];
+    if (iv && typeof iv === "object" && !Array.isArray(iv) && typeof iv.expr === "string") {
+      const res = validateExpr(iv.expr, { mode: "rule" });
+      if (!res.ok) return { code: res.code, reason: `${at}.${ik}: ${res.reason}`, fix: res.fix };
+    }
+  }
+  return null;
+}
 
+export function checkDoActions(at, list, { required = false } = {}) {
+  if (list === undefined) {
+    return required ? { code: "shape", reason: `${at} must be an array of 1–${MAX_DO_ACTIONS} actions`, fix: "add at least one action to do" } : null;
+  }
+  if (!Array.isArray(list) || (required && list.length < 1) || list.length > MAX_DO_ACTIONS) {
+    return { code: "shape", reason: `${at} must be an array of ${required ? "1" : "0"}–${MAX_DO_ACTIONS} actions`, fix: "check action count" };
+  }
+  for (let i = 0; i < list.length; i++) {
+    const act = list[i];
+    if (!act || typeof act !== "object" || Array.isArray(act) || typeof act.do !== "string") {
+      return { code: "shape", reason: `${at}[${i}] must be an object with 'do'`, fix: "e.g. {do: 'set', var: 'score', to: 1}" };
+    }
+    if (!ALLOWED_DO_OPS.has(act.do)) {
+      return { code: "shape", reason: `${at}[${i}]: unsupported action '${act.do}'`, fix: `supported actions: ${[...ALLOWED_DO_OPS].join(", ")}` };
+    }
+    for (const [litKey, exprKey] of EXPR_PAIR_FIELDS) {
+      if (act[litKey] !== undefined && act[exprKey] !== undefined) {
+        return { code: "conflict", reason: `${at}[${i}]: cannot set both '${litKey}' and '${exprKey}'`, fix: `use either '${litKey}' (literal) or '${exprKey}' (expression)` };
+      }
+      if (act[exprKey] !== undefined) {
+        if (typeof act[exprKey] !== "string") {
+          return { code: "shape", reason: `${at}[${i}].${exprKey} must be an expression string`, fix: "pass an expression string" };
+        }
+        const res = validateExpr(act[exprKey], { mode: "rule" });
+        if (!res.ok) return { code: res.code, reason: `${at}[${i}].${exprKey}: ${res.reason}`, fix: res.fix };
+      }
+    }
+    if (act.do === "tell" && typeof act.text === "string" && utf8Len(act.text) > MAX_TEXT_BYTES) {
+      return { code: "bounds", reason: `${at}[${i}].text exceeds ${MAX_TEXT_BYTES} bytes`, fix: "shorten the message" };
+    }
+    if (act.do === "tag" && typeof act.tag === "string" && act.op !== "remove" && !isValidTag(act.tag)) {
+      return { code: "shape", reason: `${at}[${i}].tag '${act.tag}' is not a valid tag`, fix: "e.g. 'it' or 'team:red'" };
+    }
+    if ((act.do === "untag" || (act.do === "tag" && act.op === "remove")) && typeof act.tag === "string" && !isValidTagPattern(act.tag)) {
+      return { code: "shape", reason: `${at}[${i}].tag '${act.tag}' is not a valid tag pattern`, fix: "e.g. 'it' or 'team:*'" };
+    }
+  }
+  return null;
+}
+
+/** Shared static rights check for expressions, inputs, and action arrays (used by rule:<k> and state-machine:<k>). */
+export function checkExprAndActionsRights(w, st, id, at, author, { exprs = [], inputs = null, actions = [] } = {}) {
   const checkExprStatic = (src) => {
     if (typeof src !== "string") return null;
     const res = validateExpr(src, { mode: "rule" });
@@ -336,21 +353,19 @@ export function checkRuleRights(w, st, id, comp, v, author) {
     }
     return null;
   };
-
-  if (typeof v.if === "string") {
-    const bad = checkExprStatic(v.if);
+  for (const src of exprs) {
+    const bad = checkExprStatic(src);
     if (bad) return bad;
   }
-  if (v.inputs && typeof v.inputs === "object") {
-    for (const iv of Object.values(v.inputs)) {
+  if (inputs && typeof inputs === "object") {
+    for (const iv of Object.values(inputs)) {
       if (iv && typeof iv === "object" && typeof iv.expr === "string") {
         const bad = checkExprStatic(iv.expr);
         if (bad) return bad;
       }
     }
   }
-
-  for (const act of Array.isArray(v.do) ? v.do : []) {
+  for (const act of Array.isArray(actions) ? actions : []) {
     if (!act || typeof act !== "object") continue;
     for (const [, exprKey] of EXPR_PAIR_FIELDS) {
       if (typeof act[exprKey] === "string") {
@@ -358,7 +373,6 @@ export function checkRuleRights(w, st, id, comp, v, author) {
         if (bad) return bad;
       }
     }
-    // Check static write targets
     const targets = [];
     const tSpec = act.target ?? act.id;
     if (typeof tSpec === "string" && tSpec !== "self" && tSpec !== "@self" && tSpec !== "@thing" && tSpec !== "@by") {
@@ -369,7 +383,6 @@ export function checkRuleRights(w, st, id, comp, v, author) {
         if (typeof tid === "string" && tid !== "self" && tid !== "@self" && tid !== "@thing") targets.push(tid);
       }
     }
-    // Also check if `set`/`add`/`toggle`/`list`/`draw` targets a var on `@world` or another entity
     if (["set", "add", "toggle", "shuffle", "list"].includes(act.do) && typeof act.var === "string" && targets.length === 0) {
       const resolved = resolveLexicalVar(st, id, act.var);
       if (resolved && resolved.ownerId !== id) targets.push(resolved.ownerId);
@@ -378,7 +391,6 @@ export function checkRuleRights(w, st, id, comp, v, author) {
       const resolved = resolveLexicalVar(st, id, act.to);
       if (resolved && resolved.ownerId !== id) targets.push(resolved.ownerId);
     }
-    // Note: `emit` and `tell` don't mutate another entity's host state directly.
     if (act.do !== "emit" && act.do !== "tell" && act.do !== "move" && act.do !== "tag" && act.do !== "untag" && act.do !== "clear-tags") {
       for (const tid of targets) {
         const r = canRuleWriteTarget(w, st, id, author, tid);
@@ -387,6 +399,17 @@ export function checkRuleRights(w, st, id, comp, v, author) {
     }
   }
   return null;
+}
+
+/** Static write-time authorization check for `rule:<k>` reads and writes.
+ *  Uses the exact same `canRuleReadVar` / `canRuleWriteTarget` helpers as runtime. */
+export function checkRuleRights(w, st, id, comp, v, author) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  return checkExprAndActionsRights(w, st, id, `${id}.${comp}`, author, {
+    exprs: typeof v.if === "string" ? [v.if] : [],
+    inputs: v.inputs,
+    actions: v.do,
+  });
 }
 
 // ── TimerEngine (One Clock) ──────────────────────────────────────────────────
@@ -540,6 +563,8 @@ export class RuleEngine {
   constructor(w, opts = {}) {
     this.w = w;
     this.timers = opts.timers ?? null;
+    this.timelines = opts.timelines ?? null;
+    this.stateMachines = opts.stateMachines ?? null;
     this.onTell = opts.onTell ?? null;
     this.onMoveBody = opts.onMoveBody ?? null;
     this.onPush = opts.onPush ?? null;
@@ -764,6 +789,7 @@ export class RuleEngine {
       readVar,
       readVarOf,
       readTimer: (slug) => this.timers?.readTimer(selfId, slug, now) ?? null,
+      readFsm: (slug) => this.stateMachines?.readFsm(selfId, slug) ?? null,
       posOf: (ref) => {
         const tid = ref === "@self" ? selfId : ref;
         if (typeof tid === "string" && this.w?.presence?.bodies?.[tid]?.at) {
@@ -1101,17 +1127,24 @@ export class RuleEngine {
         continue;
       }
 
-      if (op === "timer" || op === "start" || op === "stop" || op === "pause" || op === "restart") {
-        const timerOp = op === "timer" ? (act.op ?? "start") : op;
-        const slug = typeof (act.clock ?? act.timer) === "string" ? identToSlug(act.clock ?? act.timer) : null;
-        if (!slug || !this.timers) continue;
+      if (op === "timer" || op === "start" || op === "stop" || op === "pause" || op === "restart" || op === "play" || op === "seek") {
         const targetId = resolveTargetId(act.target ?? act.id);
+        const tlSlug = typeof act.timeline === "string" ? identToSlug(act.timeline) : null;
+        const rawSlug = tlSlug ?? (typeof (act.clock ?? act.timer) === "string" ? identToSlug(act.clock ?? act.timer) : null);
+        if (!rawSlug) continue;
         const auth = canRuleWriteTarget(this.w, st, rule.id, author, targetId);
         if (!auth.ok) {
           pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: targetId, reason: auth.reason });
           continue;
         }
-        this.timers.control(targetId, slug, timerOp, now);
+        const isTimeline = tlSlug !== null || op === "play" || op === "seek" || !!st.entities?.[targetId]?.c?.[`timeline:${rawSlug}`];
+        if (isTimeline && this.timelines) {
+          const atVal = op === "seek" ? evalVal(act, "at", "atExpr") : undefined;
+          this.timelines.control(targetId, rawSlug, op, { at: atVal }, now);
+        } else if (this.timers) {
+          const timerOp = op === "timer" ? (act.op ?? "start") : op;
+          this.timers.control(targetId, rawSlug, timerOp, now);
+        }
         continue;
       }
 
@@ -1253,13 +1286,21 @@ export class RuleEngine {
             }
           }
 
-          // 2. Reset timers on target
+          // 2. Reset timers & timelines on target
           if (this.timers) {
             for (const comp of Object.keys(ent.c ?? {})) {
               if (!comp.startsWith("timer:")) continue;
               const slug = comp.slice(6);
               const tdef = ent.c[comp];
               this.timers.control(targetId, slug, tdef?.auto === true ? "restart" : "reset", now);
+            }
+          }
+          if (this.timelines) {
+            for (const comp of Object.keys(ent.c ?? {})) {
+              if (!comp.startsWith("timeline:")) continue;
+              const slug = comp.slice(9);
+              const tlDef = ent.c[comp];
+              this.timelines.control(targetId, slug, tlDef?.auto === true ? "play" : "stop", {}, now);
             }
           }
 
@@ -1293,6 +1334,19 @@ export class RuleEngine {
     }
 
     return { ran: true, cascaded };
+  }
+
+  /** Execute an arbitrary list of actions (used by StateMachineEngine enter/leave hooks) and cascade any emitted events. */
+  runActions(st, { id, comp, key, inputs, actions }, ev, now) {
+    if (!Array.isArray(actions) || actions.length === 0) return { ran: false, cascaded: [] };
+    const fakeRule = { id, comp, key, def: { inputs, do: actions } };
+    const res = this._executeRule(st, fakeRule, ev ?? { event: "state", from: id, by: null, data: {}, ts: now }, now);
+    if (res.cascaded?.length) {
+      for (const cev of res.cascaded) {
+        this.w.emitEvent?.(cev);
+      }
+    }
+    return res;
   }
 
   /** Handle an incoming event with breadth-first cascade queue (max depth 8, max 256 firings). */

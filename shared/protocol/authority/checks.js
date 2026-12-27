@@ -21,6 +21,9 @@ import { isNum } from "../is.js";
 import { featureOf, shapeable, tileIndex, tileOf, MAX_NAMED, MAX_TILES, SCULPT } from "../../terrain-shape.js";
 import { checkVarDef } from "../../vars.js";
 import { checkRuleDef, checkTimerDef } from "../../rules.js";
+import { checkStateMachineDef } from "../../state-machine.js";
+import { checkBindDef } from "../../bindings.js";
+import { checkTimelineDef } from "../../timeline.js";
 import { isValidTag, isValidTagPattern, MAX_TAGS, MAX_TRIGGER_TAGS } from "../../tags.js";
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
@@ -152,6 +155,26 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
   if (baseOf(comp) === "timer") {
     const bad = checkTimerDef(s, id, comp, v, { carry });
     if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (baseOf(comp) === "state-machine") {
+    const bad = checkStateMachineDef(s, id, comp, v, { carry });
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (baseOf(comp) === "bind") {
+    const bad = checkBindDef(s, id, comp, v, { carry });
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (baseOf(comp) === "timeline") {
+    const bad = checkTimelineDef(s, id, comp, v, { carry });
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (!carry && ["var", "timer", "timeline", "state-machine"].includes(baseOf(comp))) {
+    const b = baseOf(comp), k = comp.slice(b.length + 1);
+    for (const otherBase of ["var", "timer", "timeline", "state-machine"]) {
+      if (otherBase !== b && Object.hasOwn(s.entities?.[id]?.c ?? {}, `${otherBase}:${k}`)) {
+        refuse("conflict", `${at}: key '${k}' collides with sibling ${id}.${otherBase}:${k}`, `choose a distinct key for ${comp}`);
+      }
+    }
   }
   if (comp === "tags") {
     if (!Array.isArray(v)) refuse("shape", `${at} must be an array of up to ${MAX_TAGS} tag strings`, "e.g. ['ball', 'team:red']");

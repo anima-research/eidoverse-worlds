@@ -1,4 +1,5 @@
 import { bodyOf } from "../shared/components.js";
+import { evaluateBoundComponents } from "./agent-senses.ts";
 import { describeBody, socketRole } from "../shared/socket-body.js";
 import { dec as decName, enc as encId } from "../shared/protocol/names.js";
 import { actorName } from "../shared/protocol/names.js";
@@ -1548,9 +1549,16 @@ export const HANDLERS: Record<string, ToolHandler> = {
           + groundPieces(ag)
           + `\nedit {id: "${WORLD_ID}", set: {"sky.hours": 17.5, "sky.clouds": "cirrus", "weather.state": "rain", "terrain.amplitude": "+=1", "grass.density": 1.4, "grass.mow": true}} — relative math works on every number.`);
       }
-      const rec = ag.foldRecord(id) as any;
-      if (!rec || !ag.seesThing(id)) return fail(`inspect: no placed thing "${id}" here (ids are in look() and hierarchy)`);
+      const rawRec = ag.foldRecord(id) as any;
+      if (!rawRec || !ag.seesThing(id)) return fail(`inspect: no placed thing "${id}" here (ids are in look() and hierarchy)`);
       if (!ag.inspects()) return noInspect();
+      const rec = evaluateBoundComponents(
+        ag.replica?.st,
+        (addr: string, actor: string | null) => ag.getPlayValue(addr, actor),
+        id,
+        rawRec,
+        { id: ag.actorId ?? ag.name, pos: [ag.pos.x, ag.pos.y, ag.pos.z], nowMs: Date.now() },
+      );
       const world = foldWorld(ag);
       const gi = rec["gi-volume"] ? await bakeAt(ag, id, rec["gi-volume"].bake) : null;
       const schema = inspectSchema(rec, id, { world, gi: () => gi, box: rec.model ? await ag.modelBox(String(rec.model)) : null, videoStates: ag.videoStates });

@@ -97,21 +97,37 @@ export class PlayValues {
     }
     for (const [addr, rec] of Object.entries<any>(parsed.values)) {
       const p = parsePlayAddr(addr);
-      if (!p || !p.comp.startsWith("var:")) continue;
+      if (!p || !rec || typeof rec !== "object") continue;
       const defRaw = st?.entities?.[p.id]?.c?.[p.comp];
-      const def = readVarDef(defRaw);
-      if (!def || def.keep !== "world") continue;
-      if ((def.per === "person") !== (scopeActor !== null)) continue;
-      if (!rec || typeof rec !== "object") continue;
-      if (validateVarValue(def, rec.value, st) !== null) continue;
-      this.store.set(addr, rec.value, {
-        actor: scopeActor,
-        keep: "world",
-        seenBy: def.seenBy,
-        by: typeof rec.by === "string" ? rec.by : null,
-        ts: Number.isFinite(rec.ts) ? Math.floor(rec.ts) : 0,
-        silent: true,
-      });
+      if (p.comp.startsWith("var:")) {
+        const def = readVarDef(defRaw);
+        if (!def || def.keep !== "world") continue;
+        if ((def.per === "person") !== (scopeActor !== null)) continue;
+        if (validateVarValue(def, rec.value, st) !== null) continue;
+        this.store.set(addr, rec.value, {
+          actor: scopeActor,
+          keep: "world",
+          seenBy: def.seenBy,
+          by: typeof rec.by === "string" ? rec.by : null,
+          ts: Number.isFinite(rec.ts) ? Math.floor(rec.ts) : 0,
+          silent: true,
+        });
+      } else if (scopeActor === null && defRaw && typeof defRaw === "object" && defRaw.keep === "world") {
+        if (
+          (p.comp.startsWith("state-machine:") && p.field === "state" && rec.value && typeof rec.value === "object" && typeof rec.value.state === "string" && Object.hasOwn(defRaw.states ?? {}, rec.value.state)) ||
+          (p.comp.startsWith("timeline:") && p.field === "clock" && rec.value && typeof rec.value === "object" && Number.isFinite(rec.value.durationMs)) ||
+          (p.comp.startsWith("timer:") && p.field === "clock" && rec.value && typeof rec.value === "object" && Number.isFinite(rec.value.durationMs))
+        ) {
+          this.store.set(addr, rec.value, {
+            actor: null,
+            keep: "world",
+            seenBy: "everyone",
+            by: typeof rec.by === "string" ? rec.by : null,
+            ts: Number.isFinite(rec.ts) ? Math.floor(rec.ts) : 0,
+            silent: true,
+          });
+        }
+      }
     }
   }
 

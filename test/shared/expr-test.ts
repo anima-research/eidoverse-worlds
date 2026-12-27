@@ -12,6 +12,10 @@ import {
   identToSlug,
 } from "../../shared/expr.js";
 import { utf8Len } from "../../shared/protocol/fold.js";
+import { createPlayStore } from "../../shared/play.js";
+import { splitBindField, normalizeBindField, evalBindingsFor } from "../../shared/bindings.js";
+import { evaluateBoundComponents } from "../../mcpl/agent-senses.ts";
+import { parseKey, evalValueTrack, mapLoopTime, evalTimelineValues } from "../../shared/timeline.js";
 
 const { check, done } = suite("expr-test");
 
@@ -149,6 +153,125 @@ const { check, done } = suite("expr-test");
     "E3 lexicalRootOf climbs to object-root, stops at socket and plot boundaries, and maps snake_case <-> var:kebab-case",
     rPart === "machine" && rSock === "in-sock" && rPlot === "in-plot" && slugOk && evalVars === 106,
     { rPart, rSock, rPlot, slugOk, evalVars },
+  );
+}
+
+// Row B1: @world sky + environment bind:<k> evaluation + "anim-layer:rest.pose.Arm_L.001" first-dot path split + material alias normalization.
+{
+  const split = splitBindField("anim-layer:rest.pose.Arm_L.001");
+  const normColor = normalizeBindField("material.color");
+  const normMetal = normalizeBindField("material:trim.metalness");
+
+  const play = createPlayStore();
+  play.set("@world/var:storm", 0.75, { actor: null, keep: "live", seenBy: "everyone" });
+  const st = {
+    entities: {
+      "@world": {
+        c: {
+          "var:storm": { type: "number", start: 0 },
+          sky: { hours: 12 },
+          environment: { fogDensity: 0.01 },
+          "bind:sky-hour": { field: "sky.hours", value: "12 + storm * 8" },
+          "bind:fog": { field: "environment.fogDensity", inputs: { h: { of: "@world", field: "sky.hours" } }, value: "h > 16 ? 0.08 : 0.01" },
+        },
+      },
+    },
+  };
+  const bound = evalBindingsFor(st, play, "@world", { id: "u-aaaaaaaaaaaaaaaaaaaa" });
+
+  check(
+    "B1 @world sky + environment bind:<k> evaluation + 'anim-layer:rest.pose.Arm_L.001' first-dot path split + material normalization",
+    split?.comp === "anim-layer:rest" &&
+      split?.base === "anim-layer" &&
+      split?.slot === "rest" &&
+      split?.path === "pose.Arm_L.001" &&
+      normColor === "material.baseColor" &&
+      normMetal === "material:trim.metallic" &&
+      bound["sky.hours"] === 18 &&
+      bound["environment.fogDensity"] === 0.08,
+    { split, normColor, normMetal, bound },
+  );
+}
+
+// Row B2: per-reader seenBy:"self" bound text.text evaluation for two different viewers (@viewer) in evalBindingsFor / agent-senses.
+{
+  const ALICE = "u-aaaaaaaaaaaaaaaaaaaa";
+  const BOB = "u-bbbbbbbbbbbbbbbbbbbb";
+  const play = createPlayStore();
+  play.set("board-1/var:my-score", 42, { actor: ALICE, keep: "live", seenBy: "self" });
+  play.set("board-1/var:my-score", 7, { actor: BOB, keep: "live", seenBy: "self" });
+
+  const st = {
+    entities: {
+      "@world": { c: {} },
+      "board-1": {
+        c: {
+          "var:my-score": { type: "int", per: "person", seenBy: "self", start: 0 },
+          text: { text: "" },
+          "bind:score-sign": {
+            field: "text.text",
+            value: "join(['Viewer ', @viewer.id, ': ', my_score], '')",
+          },
+        },
+      },
+    },
+  };
+
+  const aliceComps = evaluateBoundComponents(st, play, "board-1", st.entities["board-1"].c, { id: ALICE });
+  const bobComps = evaluateBoundComponents(st, play, "board-1", st.entities["board-1"].c, { id: BOB });
+  const anonComps = evaluateBoundComponents(st, play, "board-1", st.entities["board-1"].c, { id: "u-cccccccccccccccccccc" });
+
+  check(
+    "B2 per-reader seenBy:'self' bound text.text evaluates distinctly per @viewer in evalBindingsFor / agent-senses",
+    aliceComps.text?.text === `Viewer ${ALICE}: 42` &&
+      bobComps.text?.text === `Viewer ${BOB}: 7` &&
+      anonComps.text?.text === "Viewer u-cccccccccccccccccccc: 0",
+    { alice: aliceComps.text?.text, bob: bobComps.text?.text, anon: anonComps.text?.text },
+  );
+}
+
+// Row B3: timeline pingpong/loop/hold + Unified Key object/tuple parity.
+{
+  const tupleKeys = [
+    [0, 0, "linear"],
+    [2, 10, "step"],
+    [4, 20, "flat"],
+    [6, 30, "linear", null, null, null, null, "hold"],
+    [8, 40],
+  ];
+  const objKeys = [
+    { t: 0, val: 0, ease: "linear" },
+    { t: 2, val: 10, ease: "step" },
+    { t: 4, val: 20, ease: "flat" },
+    { t: 6, val: 30, ease: "linear", kind: "hold" },
+    { t: 8, val: 40 },
+  ];
+  const samples = [0, 1, 2.5, 3.9, 5, 7, 8];
+  const parity = samples.every((t) => Math.abs((evalValueTrack(tupleKeys, t) as number) - (evalValueTrack(objKeys, t) as number)) < 1e-9);
+  const stepOk = evalValueTrack(objKeys, 3.5) === 10;
+  const holdKindOk = evalValueTrack(objKeys, 7.5) === 30;
+  const flatMid = evalValueTrack(objKeys, 5) === 25;
+
+  // Loop modes
+  const lpLoop = Math.abs(mapLoopTime(13, 10, "loop") - 3) < 1e-9;
+  const lpPingForward = Math.abs(mapLoopTime(4, 10, "pingpong") - 4) < 1e-9;
+  const lpPingBack = Math.abs(mapLoopTime(13, 10, "pingpong") - 7) < 1e-9;
+  const lpHold = Math.abs(mapLoopTime(25, 10, "hold") - 10) < 1e-9;
+
+  // evalTimelineValues with pingpong clock at t = 13 s (duration 10 s -> local t = 7 s -> linear 0..100 = 70)
+  const tlDef = {
+    duration: 10,
+    loop: "pingpong",
+    tracks: [{ kind: "value", field: "light.intensity", keys: [{ t: 0, val: 0 }, { t: 10, val: 100 }] }],
+  };
+  const tlVals = evalTimelineValues(tlDef, { running: true, startMs: 0, durationMs: 10000, elapsedMs: 0, loop: "pingpong" }, 13000, "lamp-1");
+  const pingValOk = tlVals.length === 1 && Math.abs(tlVals[0].value - 70) < 1e-6;
+  const parsedObj = parseKey({ t: 1, val: 5, kind: "breakdown" });
+
+  check(
+    "B3 timeline pingpong/loop/hold + Unified Key object/tuple parity",
+    parity && stepOk && holdKindOk && flatMid && lpLoop && lpPingForward && lpPingBack && lpHold && pingValOk && parsedObj.ok && parsedObj.key.kind === "breakdown",
+    { parity, stepOk, holdKindOk, flatMid, lpLoop, lpPingForward, lpPingBack, lpHold, pingValOk, tlVals, parsedObj },
   );
 }
 

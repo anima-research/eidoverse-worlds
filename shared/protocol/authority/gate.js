@@ -18,6 +18,7 @@ import { vacateWhy, vacatesFor } from "./occupants.js";
 import { capacityCheck } from "./capacity.js";
 import { colliderRules, restCheck, valueCheck, writtenRoles, zoneRules } from "./checks.js";
 import { checkRuleRights } from "../../rules.js";
+import { checkStateMachineRights } from "../../state-machine.js";
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
 const occupyRights = (...a) => UP.occupyRights(...a);
@@ -153,6 +154,10 @@ function admitAll(w, st, who, ops) {
     for (const op of norm) {
       if (op.op === "set" && baseOf(op.comp) === "rule") {
         const bad = checkRuleRights(w, s, op.id, op.comp, op.value, ruleAuthor);
+        if (bad) refuse(bad.code, bad.reason, bad.fix);
+      }
+      if (op.op === "set" && baseOf(op.comp) === "state-machine") {
+        const bad = checkStateMachineRights(w, s, op.id, op.comp, op.value, ruleAuthor);
         if (bad) refuse(bad.code, bad.reason, bad.fix);
       }
     }

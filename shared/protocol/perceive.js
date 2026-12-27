@@ -76,10 +76,28 @@ export function rulesSeen(v, sees = null) {
   return { when: kept };
 }
 
+/** A thing's `state-machine:<k>` as perceived: exposes only `start` and state names (empty `{}` per state),
+ *  stripping transition `go`, `if`, `after`, `enter`, `leave`, and `inputs` so `<fsm_slug>.state` binds work
+ *  for every visitor without leaking guards or actions. */
+export function fsmSeen(v) {
+  if (!isObj(v)) return undefined;
+  const states = isObj(v.states)
+    ? Object.fromEntries(Object.keys(v.states).map((s) => [s, {}]))
+    : {};
+  return {
+    ...(typeof v.start === "string" ? { start: v.start } : {}),
+    states,
+  };
+}
+
 /** A perceived component's value without its references to things `sees` says no to; undefined when nothing is left. */
 export function perceivedValue(k, v, sees) {
   if (v === REDACTED) return v;
-  const pv = k === "reactions" ? reactionsSeen(v) : baseOf(k) === "rule" ? rulesSeen(v, sees) : v;
+  const base = baseOf(k);
+  const pv = k === "reactions" ? reactionsSeen(v)
+    : base === "rule" ? rulesSeen(v, sees)
+    : base === "state-machine" ? fsmSeen(v)
+    : v;
   if (pv === undefined) return undefined;
   if (!sees || !refsOf(k, pv).some((r) => !sees(r.id))) return pv;
   return mapRefs(k, pv, (x) => (sees(x) ? x : null)).value;
