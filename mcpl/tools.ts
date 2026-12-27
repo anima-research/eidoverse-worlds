@@ -449,6 +449,7 @@ async function screenshotOnce(ag: ToolAgent, view: string, at: string | undefine
       const said = (await r.text()).slice(0, 200).replace(/\s+/g, " ").trim();
       const remedy = r.status === 429 ? "try again in a few seconds"
         : r.status === 503 && renderer === "unreal" ? `try again in a while, or ask for renderer "browser"`
+        : r.status === 501 ? "asking again won't help until they do; look tells you what's around you in words"
         : r.status === 404 ? "calling again works only once what it says has changed"
         : r.status < 500 ? "calling again with the same arguments won't change that"
         : "try again in a while";
