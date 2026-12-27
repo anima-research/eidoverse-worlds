@@ -56,6 +56,7 @@ import { diffView } from "../shared/view-diff.js";
 import { emptyView, idOut } from "../shared/protocol/view.js";
 import { hear } from "../shared/chat-window.js";
 import { makeHidden, plainPose } from "../shared/hidden.js";
+import { reachTargetsWho } from "../shared/reach-wire.js";
 import * as OP from "../shared/requests.js";
 import { localizePoint, prepareRouteLocal, ROUTE_STEP_METRES } from "../shared/structure.js";
 import { effectiveWorldTransform, type Effective } from "./effective.ts";
@@ -715,6 +716,7 @@ export class WorldAgent {
             // every attest must echo it or the receipt is refused.
             if (typeof msg.gen === "number") this.surfaceGen = msg.gen;
             if (msg.yourRights) this.flying.acceptEffectiveRights(msg.yourRights, "world");
+            this.reaching.linkLost();   // before the poses and answers that follow it
             this.entities.clear(); this.people.clear(); this.mounts.clear(); this.bodySeats.clear();
             forgetAllSourceStates(this.videoStates);
             { const h = (msg as any).holds; this.holdsNow = h && typeof h === "object" ? h : {}; }
@@ -757,7 +759,7 @@ export class WorldAgent {
             void this.ground.supportReady(10_000).then(() => { if (this.settleGen === sGen) this.feetSettling = false; });
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
             this.joined = true; this.redial.reset();
-            this.poseGate.reset(); this.reaching.linkLost();
+            this.poseGate.reset();
             this.speechState = null;
             if (this.hidden.list().length) this.sendUnheard();
             if (this.maxHearingRadius != null && this.ws?.readyState === 1) {
@@ -907,6 +909,7 @@ export class WorldAgent {
             break;
           }
           case "arrive":
+            this.reaching.theirHands(msg.id, this.people.get(msg.id)?.pose, null);
             this.rememberBody(msg.id, msg.avatar, null, msg.declares);
             if (this.met(msg)) this.sendUnheard();
             if (!this.hidden.isHidden(msg.id)) this.gate.presence(msg.id, "arrive");
@@ -1517,7 +1520,7 @@ export class WorldAgent {
     if (this.landWaits.length && (!this.aloft() || this.held())) { if (this.held()) this.abandonWalk(FALL_TAKEN); else this.landed(); }
     if (this.flight && !this.simTicker) this.flying.flightTick(dt);
     if (!this.myOccupancy && !this.draggedBy && !this.respawning && belowWorld(this.replica?.st, [this.pos.x, this.killzY(), this.pos.z])) void this.respawnFell();
-    if (this.reaches.size && ++this.reaching.reachTicks % 5 === 0) this.reaching.reachTick();
+    if (this.reaches.size && (this.clip === "ragdoll" || ++this.reaching.reachTicks % 5 === 0)) this.reaching.reachTick();
     this.selfObservedAt = Date.now();
     this.noteClipClock();
     this.sendPoseNow();
@@ -1547,7 +1550,7 @@ export class WorldAgent {
     this.pendingAnim = null;
   }
 
-  private bodyNotice(who: string, text: string) {
+  bodyNotice(who: string, text: string) {
     const ts = Date.now(); this.inbox.push({ ts, kind: "act", who, text }); this.onEvent?.({ ts, kind: "act", who, text });
   }
   knockDown(by: string, lean: number[] | null, notice: string) {
@@ -2534,6 +2537,7 @@ export class WorldAgent {
     if (what === "hide" && on) {
       this.pings = this.pings.filter((p) => p.who !== name);
       const p = this.people.get(name); if (p?.pose) p.pose = plainPose(p.pose);
+      for (const [limb, e] of this.reaches) if (reachTargetsWho(e, name)) this.reaches.delete(limb);
       if (this.draggedBy === name) { this.ws?.send(JSON.stringify({ type: "bodydrag", target: name, end: true })); this.dragAt = 0; }   // the next tick settles me where I am
       this.letGoOfPoses(this.hidden.isHidden, "you blocked them");
     }
@@ -2719,7 +2723,7 @@ export class WorldAgent {
    *  with the new path and every client rebuilds this remote. Position, held
    *  pose, and identity all carry over; only the body changes. */
   setAvatar(path: string) {
-    if (path !== this.avatar) this.foldReleaseUnsaid = false;
+    if (path !== this.avatar) { this.foldReleaseUnsaid = false; this.reaching.bodyChanges(path); }
     this.avatar = path;
     this.bodyBoneNames = null;
     this.bodyBonesFor = null;

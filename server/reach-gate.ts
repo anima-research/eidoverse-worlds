@@ -1,6 +1,7 @@
 import { CONTACT_POINTS } from "../shared/contact.js";
 import { DEFAULT_SPACE_M, namedPointClass, reachHitClass } from "../shared/protocol/consent.js";
 import { clampBodyScale } from "../shared/presence-wire.js";
+import { limbEnd, meetingLimb } from "../shared/reach-order.js";
 import { isReachLimbName, MAX_REACH_LIMBS, normalizeReachTarget, REACH_LIMBS } from "../shared/reach-wire.js";
 import { bodyBreakOf, bodyRangeOf, BODY_REACH, HAND_Y } from "../shared/protocol/phys-const.js";
 import { worldToBodyLocal } from "../shared/rot.js";
@@ -57,7 +58,7 @@ export function rangeRefusal(c: Client, tc: Client, held = false): string | null
 /** Why a limb isn't relayed: `code` is for the program, `why` (and a consent no's `fix`) for the person who reached. */
 type No = { code: "consent" | "let-go" | "out-of-range" | "not-here" | "shape"; to?: string; class?: Cls; point?: string; why?: string; fix?: string };
 /** What a leg was last told about one limb, and the try that was about (`n`: the reacher's own number for it). */
-export type ReachTold = { aim: string; n?: number; verdict: string };
+export type ReachTold = { aim: string; n?: number; verdict: string; /** let in only because their hand was held out */ meets?: boolean };
 /** Answers about bare points one leg gets per window, a yes and a no alike: a no that came slower than a yes would be told by
  *  the wait. Answered every packet, a hand moved about would trace the edge of somebody's personal space in seconds. */
 const POINT_ANSWERS = 4, POINT_MS = 15_000;
@@ -110,9 +111,18 @@ export function reachHitsOf(c: Client, pose: Record<string, unknown> | null | un
   return out;
 }
 
+/** Is `h` a hand that's held out to `c`'s `limb`? Reaching for somebody's hand says yes to that hand, until they turn touch off:
+ *  then only a hand held out anew does. */
+function heldOut(c: Client, limb: string, t: any, h: Hit): boolean {
+  if (h.cls !== "touch" || h.point === null) return false;
+  const limbAt = (who: string, point: string) => limbEnd(point, (who === c.id ? c : h.tc).contacts ?? CONTACT_POINTS);
+  return !!meetingLimb(c.id, limb, t, (_who: string, theirs: string) =>
+    h.tc.stopped?.has(theirs) && h.tc.stopped.get(theirs) === h.tc.reachTold?.get(theirs)?.aim ? undefined : (h.tc.lastPose as any)?.reach?.[theirs]?.t, limbAt);
+}
+
 /** Why the relay may not show `limb` resting on `h`, or null when it may. Range comes before consent, so an answer out of
  *  range reads the same whatever that body's gates. */
-function noTo(c: Client, h: Hit, limb: string, quiet: boolean): No | null {
+function noTo(c: Client, h: Hit, limb: string, quiet: boolean, by: { meets: boolean }): No | null {
   const world = c.world, log = world?.log, to = h.tc.actorId, on = { ...(to ? { to } : {}), ...(h.point ? { point: h.point } : {}) };
   if (!log || !c.actorId || !to) return { code: "not-here", why: "the world can't tell yet whose body that is" };
   if (world?.reachBlockedByBarrier?.(c, to, limb)) return { code: "let-go", ...on };
@@ -124,8 +134,10 @@ function noTo(c: Client, h: Hit, limb: string, quiet: boolean): No | null {
     const d = from && rangePairOf(h.tc) && h.at ? rangeDistToPoint(from, h.at, HAND_Y * sc) : null;
     if (d == null || !Number.isFinite(d) || d > (BODY_REACH + 0.5) * sc) return { code: "out-of-range", why: "that point is too far from you" };
   }
-  const v = log.reachAdmits(c.actorId, to, h.cls, { quiet });
-  return v.ok ? null : { code: "consent", ...on, class: h.cls, why: v.reason, fix: v.fix };
+  const met = !!c.reachTold?.get(limb)?.meets;   // it was let in by a hand held out: when that hand goes, they let go, and nobody was refused
+  const v = log.reachAdmits(c.actorId, to, h.cls, { quiet: quiet || met, meets: by.meets });
+  by.meets = v.ok && v.consent === "held out";
+  return v.ok ? null : met ? { code: "let-go", ...on } : { code: "consent", ...on, class: h.cls, why: v.reason, fix: v.fix };
 }
 
 /** Takes out of `pose.reach` (in place) every limb that may not be shown, and tells the reacher what became of each limb
@@ -143,7 +155,8 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
   const world = c.world, log = world?.log, aimed = new Set<string>(), rawLimbs = new Set<string>(), news: Record<string, unknown>[] = [];
   const before = c.reachTold, told: Map<string, ReachTold> = quiet && before ? before : new Map();
   const finish = () => {
-    if (!quiet) { c.reachTold = told; world?.pruneReachBarriers?.(c, rawLimbs); }
+    if (!quiet) { c.reachTold = told; world?.pruneReachBarriers?.(c, rawLimbs);
+      for (const [limb, aim] of c.stopped ?? []) if (told.get(limb)?.aim !== aim) c.stopped!.delete(limb); }
     if (log && c.actorId && !quiet) log.reachLetGo(c.actorId, aimed);
     if (news.length) try { c.ws.send(JSON.stringify({ type: "body-inbox", world: world?.name, messages: news })); } catch { /* gone */ }
   };
@@ -157,16 +170,18 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
     if (!valid || (mine ? seen : told.size) >= MAX_REACH_LIMBS) { delete bag[limb]; continue; }
     if (mine) { seen++; rawLimbs.add(limb); }
     const t = normalizeReachTarget(bag[limb]?.t), at = mine && t ? touched(c, pose, t) : null;
-    let no: No | null = null;
-    if (!mine) no = { code: "shape", why: `your body has no limb called ${limb}` };
-    else if (at === null) no = { code: "shape", why: "the reach names nothing to aim at" };
-    else if (typeof at === "string") no = { code: "not-here", why: at };
-    else for (const h of at) if ((no = noTo(c, h, limb, quiet))) break;
-
     // a standing pose is the relay's own copy, without the sender's `n`: it is still the try that was last answered
     const last = before?.get(limb), n = Number.isSafeInteger(bag[limb]?.n) ? bag[limb].n as number : undefined;
     const now: ReachTold = quiet && last ? { ...last } : { aim: n !== undefined ? `#${n}` : JSON.stringify(t), n, verdict: "" };
-    now.verdict = no ? `${no.code} ${no.to ?? ""}` : "shown";
+    // a hand let in by an open gate goes when the gate shuts, even if theirs is still out: they said stop
+    const byGate = last?.aim === now.aim && last.verdict === "shown" && !last.meets;
+    let no: No | null = null; const by = { meets: false };
+    if (!mine) no = { code: "shape", why: `your body has no limb called ${limb}` };
+    else if (at === null) no = { code: "shape", why: "the reach names nothing to aim at" };
+    else if (typeof at === "string") no = { code: "not-here", why: at };
+    else for (const h of at) { by.meets = !byGate && heldOut(c, limb, t, h); if ((no = noTo(c, h, limb, quiet, by))) break; }
+
+    now.verdict = no ? `${no.code} ${no.to ?? ""}` : "shown"; now.meets = !no && by.meets;
     told.set(limb, now);
     if (quiet ? last && last.verdict !== now.verdict : last?.aim !== now.aim || last.verdict !== now.verdict) {
       const heard = now.n !== undefined || no?.code === "consent" || no?.code === "let-go";

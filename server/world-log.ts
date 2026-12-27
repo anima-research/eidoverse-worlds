@@ -63,6 +63,8 @@ export type LogHost = {
   /** after a request: every standing pose that carries a reach is held to the tables as they are now, so a hand a consent
    *  no longer allows leaves at once */
   regateReaches?(): void;
+  /** somebody turned touch off, before the reaches are judged again */
+  saidStop?(actor: string): void;
   /** the state was replaced under everyone (a fold cache's re-derive disagreed): every client takes a fresh snapshot */
   resync?(why: string): void;
 };
@@ -181,7 +183,7 @@ export class WorldLog {
     const live = this.live;
     const from = live.entries.length; const held = this.holdsKey(); const wedgedBefore = wedgedOf(live);
     const t0 = performance.now(), disk0 = DISK.ms; let r: Any = null; let threw: unknown = null;
-    try { r = authorityRequest(live, actor, verb, args); }
+    try { r = authorityRequest(live, actor, verb, args); if (verb === "consent" && args?.touch === false && r?.ok) this.host?.saidStop?.(actor); }
     catch (err) { threw = err ?? new Error("the authority threw"); }
     finally { this.publish(from, held); }
     const o = txnOutcome(live, from, { threw: threw !== null, error: threw, refused: !!r && typeof r === "object" && r.ok === false, wedgedBefore });
@@ -223,7 +225,7 @@ export class WorldLog {
   }
   /** The relay's per-packet question for a reach descriptor aimed at another body (authority.js reachAdmits): presence only,
    *  never a request (nothing appended). The relay tells the reacher (reach-gate.ts). */
-  reachAdmits(from: string, to: string, cls: string, extra: { quiet?: boolean } = {}) {
+  reachAdmits(from: string, to: string, cls: string, extra: { quiet?: boolean; meets?: boolean } = {}) {
     return this.retired ? { ok: false, code: "reset", reason: "this world was reset" } : reachAdmits(this.live, from, to, cls, extra);
   }
   /** The relay refused a presence act on `to`'s body (server/messages.ts bodyRefusal): recorded for `to` to read and counted

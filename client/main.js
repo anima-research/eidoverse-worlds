@@ -14,7 +14,7 @@ import { stillUnmade, drawWhenMade } from './lib/render/shader-prewarm.js';
 import { releaseBodyGate, armBodyGate } from './lib/render/body-gate.js';
 import { CONFIG, bus, report, tee, colorFor, emptyWorldNotice } from './lib/base.js';
 import { versionReady } from './lib/version.js';
-import { makeAvatar, makeCapsuleAvatar, ANIM_ORDER } from './lib/avatar/avatar.js';
+import { makeAvatar, makeCapsuleAvatar, settleMeetings, ANIM_ORDER } from './lib/avatar/avatar.js';
 import { commandIs, gestureOf, keyLabel } from '../shared/input.js';
 import * as Win from './lib/ui/windows.js';
 import { contributeThumbnail } from './lib/avatar/avatar-thumbnail.js';
@@ -419,6 +419,7 @@ initReachNet({
   myId: () => CONFIG.name,
   avatarOf: (id) => (id === CONFIG.name ? getMe() : remotes.get(id)?.avatar ?? null),
   actorOf: (id) => identities.get(id) ?? null,
+  remoteOf: (id) => remotes.get(id) ?? null,
 });
 initMods();
 initLocalBody({ logChat });
@@ -577,6 +578,7 @@ registerSystem('remotes', (dt, t, now) => {
     };
   }
   updateRemotes(dt, now, viewer);
+  settleMeetings();
 });
 registerSystem('splashes', (dt) => updateSplashes(dt));   // after every body has moved: wakes, rings, thrown water
 registerSystem('gaze', (dt, t, now) => updateGaze(myState.pos, getMe(), CONFIG.name, now));

@@ -112,6 +112,7 @@ wireAvatarSwitch(async (path, name) => {
   toast(`changing into ${name}…`, 'info', 3000);
   try {
     const next = await makeAvatar(CONFIG.name, path, { urgent: true });
+    if (net.joined) bus.emit('body-changing');   // the join below, for a hold: said while I still have the limb that held
     me?.dispose();
     myAvatarPath = path;
     myAvatarName = name;

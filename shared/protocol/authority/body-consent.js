@@ -57,13 +57,14 @@ function bodyGate(w, from, to, kind, extra = {}) { syncDefault(w);
     return { ok: false, ...answer(to, cls) }; }
   return { ok: true, consent: "allowed", deliver: () => deliver(w, from, to, kind, cls, extra) };
 }
-export function reachAdmits(w, from, to, cls, { quiet = false } = {}) { syncDefault(w);
+/** `meets`: `to` is holding that very hand out to `from` (server/reach-gate.ts), which lets it in unless they never allow them */
+export function reachAdmits(w, from, to, cls, { quiet = false, meets = false } = {}) { syncDefault(w);
   const P = w.presence, now = w.now();
   if (from === to) return { ok: true, consent: "self" };
   if (cls !== "touch" && cls !== "intimate" && cls !== "near") return { ok: false, code: "shape", class: cls, reason: `a reach is near, touch or intimate, not '${cls}'` };
   const held = P.reaches?.[from], d = C.decide(P, from, to, cls);
-  if (d.mode === "allow") { if (cls !== "near" && held?.to === to) held.seen = true;
-    return { ok: true, consent: "allowed" }; }
+  if (d.mode === "allow" || (meets && !C.blocks(P, to, from))) { if (cls !== "near" && held?.to === to) held.seen = true;
+    return { ok: true, consent: d.mode === "allow" ? "allowed" : "held out" }; }
   if (cls !== "near" && held?.to === to) delete P.reaches[from];
   if (!quiet && noteOnce(P, `${from}>${to}:${cls}`, now)) { noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; }
   return { ok: false, ...answer(to, cls) };

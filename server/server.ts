@@ -97,7 +97,7 @@ function settledPose(pose: unknown): Record<string, unknown> | null {
   // t/seq: a sample's capture time and count (spec/PHYSICS.md §5.1) belong to that one sample, never to a remembered body
   const { mic: _mic, hear: _hear, via: _via, t: _t, seq: _seq, ...still } = withoutOnceAnim(pose as Record<string, unknown>);
   if (still.clip === "ragdoll") {
-    still.clip = "idle"; delete still.pose;
+    still.clip = "idle"; delete still.pose; delete still.reach;
     const p = still.p as number[] | undefined;
     if (Array.isArray(p) && p.length === 3 && still.bodyMode !== "fall")
       still.p = [p[0], standingYFromLyingRoot(p[1], { floor: still.floor, scale: still.scale }), p[2]];

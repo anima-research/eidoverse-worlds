@@ -156,7 +156,7 @@ for(const order of ['left-first','right-first'])for(const warmed of [false,true]
  const cloud2=makeNonHumanoid({mitten_r:{mode:'ik',nodes:['E','F']}});
  cloud2.reachStatus=()=>({mitten_r:{gap:0.005,weight:1,bound:[]}});
  const said=(answer:(n:number)=>void,late=(_n:number)=>{})=>{
-  const chat:string[]=[];let check=()=>{};
+  clearMyReach('mitten_r');const chat:string[]=[];let check=()=>{};   // each a new hand: the same one held out again is still shown
   reachToward('mitten_r','sunny','cloud_top',(_s:string,m:string)=>chat.push(m),{schedule:(fn:()=>void)=>{check=fn;}});
   const n=myReachBag()!.mitten_r.n;answer(n);check();late(n);
   return chat.slice(1).map(m=>/reaches sunny's cloud_top/.test(m)?'reaches':/hasn't said yet/.test(m)?'no answer yet':m).join();

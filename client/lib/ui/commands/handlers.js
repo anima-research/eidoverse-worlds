@@ -40,6 +40,7 @@ import { send, clientLevelFor } from '../../edit/writes.js';
 import * as OP from '../../../../shared/requests.js';
 import { canonicalPoint, CONTACT_POINTS } from '../../../../shared/contact.js';
 import { canonicalLimb } from '../../../../shared/reach-wire.js';
+import { endedWords, heldWords } from '../../../../shared/reach-meet.js';
 import { declaredLabel } from '../../../../shared/declares.js';
 import { panelAlpha, setPanelAlpha } from '../style-panel.js';
 
@@ -582,7 +583,8 @@ export function initCommands() {
   bus.on('command', ({ cmd, arg }) => dispatch(cmd, arg));
 
   const recentReach = new Map();
-  const narrate = (type, { who, limb, point }) => {
+  const narrate = (type, { who, limb, point, pair }) => {
+    if (pair) return logChat('*', `${who} ${type === 'touch' ? heldWords(pair) : endedWords(pair)}`);
     const lw = limbLabel(limb);
     if (type !== 'release') {
       const key = `${type}:${who}:${limb}`;

@@ -721,7 +721,13 @@ copy that was updated and is published again keeps its parts' keys.
   here; writing per-frame values into the log is non-conforming. A reach
   travels as a *declarative relation* (`pose.reach`, shared/reach-wire.js) —
   a target, not solved bones — and every client re-solves it locally with
-  the same closed-form IK. The server relays the bag after one check: a
+  the same closed-form IK. Two limbs of two bodies that reach for each
+  other both go to one place, worked out from both bodies' poses without
+  the reach (shared/reach-meet.js), so every client draws them together.
+  They let go together too, and each client sees to its own: when a pose
+  of the other person arrives without that limb reaching back, or limp,
+  or they leave, it ends its own reach. A pose that hasn't come says nothing.
+  The server relays the bag after one check: a
   limb aimed at another body (a named point on them, a point in their
   frame, or a world point inside their body volume or wearer-owned
   personal-space bubble) relays only if that body's consent admits it as

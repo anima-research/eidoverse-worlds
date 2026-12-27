@@ -35,6 +35,8 @@ export function isReachLimbName(name) {
 /** A hand "has arrived" when its solve leaves this gap or less (slack for breathing, interpolation and the retreat
  *  search). One constant for every attester, so browser and agent agree on what a touch is. */
 export const TOUCH_GAP = 0.05;
+/** Has a hand arrived, by its solve? One that had (`was`) stays so a little farther out, so a hand at the edge isn't many touches. */
+export const arrives = (gap, was = false) => Number.isFinite(gap) && gap <= (was ? 0.07 : TOUCH_GAP);
 
 const LIMB_BY_KEY = new Map(Object.entries({
   left: 'leftHand', right: 'rightHand',
@@ -129,6 +131,15 @@ export function normalizeReachBag(bag) {
   return count ? out : null;
 }
 
+/** A pose older than this doesn't say what its body holds now. */
+export const POSE_OLD_MS = 5000;
+/** What a body reaches for, by its newest pose: nothing while it's limp, and by an `old` one no hand has arrived. */
+export function reachOf(pose, old = false) {
+  const bag = (pose?.clip === 'ragdoll' ? null : normalizeReachBag(pose?.reach)) ?? {};
+  if (old) for (const e of Object.values(bag)) delete e.reached;
+  return bag;
+}
+
 /** Does this entry's target name a particular body? (A landmark on them, or a
  *  point in their root frame — both are reaches TOWARD that person.) */
 export function reachTargetsWho(entry, id) {
@@ -144,6 +155,8 @@ export function answersTry(m, { n, t }, actorOf) {
   const to = m.to ?? m.by, mine = t.who && actorOf(t.who);
   return !to || !mine || to === mine || to === t.who;
 }
+/** Does it aim at the same point of the same person, whatever its palm or standoff? */
+export const sameAim = (a, b) => sameReach(a, b) || (a?.t.who !== undefined && a.t.who === b?.t.who && a.t.point === b.t.point);
 /** Same reach, ignoring the `reached` flag (the identity edge detection cares about). Both sides normalized. */
 export function sameReach(a, b) {
   if (!a || !b) return false;

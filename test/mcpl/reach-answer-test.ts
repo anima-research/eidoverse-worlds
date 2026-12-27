@@ -18,6 +18,7 @@ const { foundWorld } = await import("../../server/world-log.ts");
 const { World } = await import("../../server/world.ts");
 const { MESSAGES } = await import("../../server/messages.ts");
 const { WorldAgent } = await import("../../mcpl/agent.ts");
+const { bodyTagsFor } = await import("../../mcpl/rig-bones.ts");
 const { check, tally } = mkCheck();
 
 foundWorld(path.join(process.env.WORLDS_DIR, "touch"), "touch", "olive");
@@ -26,7 +27,7 @@ let legs = 0;
 const pose = (c: any, p: any) => (MESSAGES as any).pose({ c, ws: c.ws, now: Date.now(), expel() {} }, { type: "pose", pose: structuredClone(p) });
 const consent = (c: any, args: any) => { const r = w.log.requestSync(c.actorId, "consent", args); if (!r?.ok) throw new Error(`setup: consent ${JSON.stringify([args, r])}`); return r; };
 const person = (id: string, at: number[]) => {
-  const c: any = { id, actorId: "u-" + String.fromCharCode(97 + legs).repeat(20), world: w, lastPose: null, spectator: false, surface: "world", avatar: "", gen: ++legs, ws: { send() {} } };
+  const c: any = { id, actorId: "u-" + String.fromCharCode(97 + legs % 26).repeat(19) + (legs < 26 ? "a" : "b"), world: w, lastPose: null, spectator: false, surface: "world", avatar: "", gen: ++legs, ws: { send() {} } };
   w.clients.add(c); consent(c, { touch: false }); pose(c, { p: at, yaw: 0 }); w.commitRelayedPoses([id]);
   return c;
 };
@@ -90,7 +91,7 @@ await scene(async ({ ann, reach, told, ag }) => {
       && no(far) && /Ann is \d\.\d m away/.test(far.text) && !/consent/.test(far.text), JSON.stringify([near, left, far]));
   } finally { range(null); }
 });
-await scene(async ({ ann, reach, told, net, leg }) => {
+await scene(async ({ ann, reach, told, net, ag }) => {
   net.lag = 500; consent(ann, { touch: true });
   const open = await reach(), late = await told(/is shown now/);
   check("a yes that comes late: not confirmed first, then said", open.ok && /^not confirmed yet: /.test(open.text) && late === "your right hand toward Ann's shoulder_l is shown now", JSON.stringify([open, late]));
@@ -123,6 +124,51 @@ await scene(async ({ ann, reach, ag }) => {
   consent(ann, { touch: true }); const held = await reach(), e = ag.reaches.get("rightHand"), was = ag.reaching.tryOf(e).shown;
   ag.reaching.linkLost();
   check("a lost connection takes back what the relay said of a hand, and keeps the reach", yes(held) && was === true && ag.reaching.tryOf(e).shown === false && ag.reaches.has("rightHand"));
+});
+await scene(async ({ ann, reach, ag }) => {
+  consent(ann, { touch: true });
+  ag.reaching.refreshReachReading = async () => { consent(ann, { touch: false }); await tryUntil("her no arrives", () => !ag.reaches.size, { ms: 3000, step: 5 }); };
+  const r = await reach();
+  check("a no that comes while the reach is being measured: the reply is the no", no(r) && /isn't taking touch/.test(r.text), JSON.stringify(r));
+});
+await scene(async ({ ann, reach, ag }) => {
+  consent(ann, { touch: true }); const said: string[] = []; ag.ping = (e: any) => said.push(e.text);
+  ag.people.get("Ann").observedAt = Date.now(); ag.people.get("Ann").pose.reach = { leftHand: { t: { who: "me", point: "hand_r" }, reached: true } };
+  let sees: any = { state: "ok", reached: true, gap: 0, bound: [] }; ag.reaching.solveReachEntry = () => sees;
+  const HELD = "and you are holding hands (your right, their left)", read = async () => { ag.reaching.reachTick(); await tryUntil("the reading is over", () => !ag.reaching.reachReadingBusy, { ms: 3000, step: 5 }); return !!ag.reaches.get("rightHand")?.reached; };
+  const r = await reach({ who: "Ann", point: "hand_l" }), first = said.splice(0).join();
+  sees = { state: "err", err: "a clip that can't be read" }; const lost = await read(); sees = { state: "ok", reached: true, gap: 0, bound: [] }; const back = await read();
+  check("the reply says we hold hands, and no event does, nor when a reading can't tell and the next can", r.text === `Ann ${HELD}. reach {release: true} lets go.` && !first && !lost && back && !said.length, JSON.stringify([r.text, first, lost, back, said]));
+  ag.reaching.linkLost();
+  check("a lost connection ends it: my hand is down", !ag.reaches.size && ag.inbox.at(-1)?.text === "and you no longer reach for each other (your right, their left)", JSON.stringify(ag.inbox.at(-1)));
+  sees.reached = false; const apart = await reach({ who: "Ann", point: "hand_l" }); sees.reached = true; await read(); await read();
+  check("...and when my hand is the last to arrive, after the reply, I hear it as an event, once", /reach for each other/.test(apart.text) && String(said) === HELD, JSON.stringify([apart.text, said]));
+  const { n } = ag.reaches.get("rightHand"), limbless = ag.reaching.answered({ type: "reach-refused", code: "shape", why: "your body has no limb called rightHand", limb: "rightHand", n });
+  check("a body I changed into without that limb drops the reach, and I'm not told that I tried", limbless === null && !ag.reaches.size, limbless);
+});
+await scene(async ({ ann, reach, ag }) => {
+  consent(ann, { touch: true }); ag.people.get("Ann").observedAt = Date.now(); ag.people.get("Ann").pose.reach = { leftHand: { t: { who: "me", point: "hand_r" }, reached: true } };
+  ag.reaching.refreshReachReading = async () => { ag.reaching.reachReading = { meetings: [{ limb: "rightHand", state: "unknown", why: "a headset has it" }] }; };
+  const r = await reach({ who: "Ann", point: "hand_l" });
+  check("when nobody can tell how far apart the two hands are, the reply says so and why, and promises nothing", r.ok && /can't be told: a headset has it\. reach \{release: true\} lets go\.$/.test(r.text) && !/hear/.test(r.text), r.text);
+  ag.clip = "ragdoll"; ag.reaching.reachTick(); const down = !ag.reaches.size, limp = await reach();
+  check("a limp body lets go, and can't reach", down && !limp.ok && /limp/.test(limp.text) && !ag.reaches.size, limp.text);
+});
+await scene(async ({ ann, reach, ag }) => {
+  // from claude to a cloud with mittens: the hold is over and said while I still have hands, and no limb I haven't got stays out
+  const cloud = fs.readFileSync(new URL("../fixtures/dumb-cloud.glb", import.meta.url)), http = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (q) => (q.url.endsWith("/cloud.glb") ? new Response(cloud) : new Response("", { status: 404 })) });
+  try {
+    ag.url = `ws://127.0.0.1:${http.port}/ws`; await bodyTagsFor(ag.httpBase, "cloud.glb");
+    consent(ann, { touch: true }); ag.people.get("Ann").observedAt = Date.now(); ag.people.get("Ann").pose.reach = { leftHand: { t: { who: "me", point: "hand_r" }, reached: true } };
+    ag.reaching.solveReachEntry = () => ({ state: "ok", reached: true, gap: 0, bound: [] });
+    await reach({ who: "Ann", point: "hand_l" }); await reach(shoulder, "leftHand"); const held = [...ag.reaches.keys()].sort().join();
+    ag.setAvatar("cloud.glb"); const said = ag.inbox.at(-1)?.text, kept = ag.releaseReach("leftHand");
+    check("changing into a body without hands: the hold's end is said, and the other hand can still be let go", held === "leftHand,rightHand" && said === "and you no longer reach for each other (your right, their left)" && !ag.reaches.size && kept.ok && /left hand released/.test(kept.text), JSON.stringify([held, said, kept, [...ag.reaches.keys()]]));
+    ag.avatar = "other.glb"; ag.reaches.set("leftHand", { t: { p: [0, 1, 0] } }); ag.reaches.set("mitten_l", { t: { p: [0, 1, 0] } }); ag.ws.send = () => {}; ag.setAvatar("cloud.glb");
+    await tryUntil("the hand is gone", () => !ag.reaches.has("leftHand"), { ms: 1500, step: 5 }).catch(() => {});
+    check("...and by itself a limb the new body lacks lets go, and one it has stays out", [...ag.reaches.keys()].join() === "mitten_l", [...ag.reaches.keys()].join());
+    const mitten = ag.releaseReach("mitten_l"); check("...and what is out can be let go by its name before my body has loaded here", mitten.ok && !ag.reaches.size, mitten.text);
+  } finally { http.stop(true); }
 });
 fs.rmSync(root, { recursive: true, force: true });
 console.log(tally.failed ? `${tally.failed} failed` : "all passed");
