@@ -100,6 +100,7 @@ export const VERBSPEC = {
     example: { who: "u-…", point: "shoulder_l" } },
   inbox: { doc: "what reached your body since you last asked (acts done to it, revocations, your refused reaches, a seat let go), then empty", args: {} },
   "create-world": { doc: "found this world (you become its owner)", args: { title: { type: "any", doc: "its name" }, text: { type: "any", doc: "a line about it" },
+      template: { type: "enum", values: ["empty", "outdoor"], doc: "starting scene: 'empty' (default: dark construct with tiled ground and key light) or 'outdoor' (flat terrain and morning sky)" },
       from: { type: "any", doc: "a fork or reset: {world: sha256:…, head, seq?, name?}" }, ownerKey: { type: "any", doc: "your own governance key, ed25519:<base64url> (PROTOCOL §13)" }, requires: { type: "any", doc: "the feature ids a reader must implement to read it (sorted namespace:name@major; PROTOCOL §13 genesis). When the list is left out, a new world has object roots (eidoverse:object-root@1). When the list is empty, it has no features" }, dry: { type: "bool" } }, example: { title: "the meadow" } },
   help: { doc: "what the authority answers: every verb, or one verb's arguments with examples", args: { verb: { type: "string", doc: "one verb" } }, example: { verb: "place" } },
   look: { doc: "what's here: the things (a tree, the first `limit`), and the bodies (your own consent table and who touches you; of others, where they are)", args: { limit: { type: "number", doc: "things shown (default 40, at most 500)" } } },
@@ -113,6 +114,7 @@ export const VERBSPEC = {
   update: { doc: "move a blueprint copy to a newer version of its blueprint, keeping its own overrides", args: { copy: ref("the copy's root"), to: { type: "any", doc: "the newer blueprint's hash" },
       resolve: { type: "any", doc: "{\"<id>.<component>.<field>\": 'yours'|'theirs'} for parts changed on both sides ({\"<id>.<component>\": …} for a whole value)" }, dry: { type: "bool" } }, required: ["copy", "to"] },
   say: { doc: "chat: a line everyone here sees (to: addressed to one person; everyone still sees it)", args: { text: { type: "any", doc: "the words (at most 8192 characters)" }, to: { type: "any", doc: "one person's identity (addressed, still public: everyone sees it)" },
+      lang: { type: "any", doc: "optional BCP 47 language tag (at most 35 ASCII characters, e.g. 'en', 'ja', 'pt-BR'); absent = unknown, never English" },
       spoken: { type: "any", doc: "true: the words were voice-performed, by anyone (a person reading through TTS or a voice leg alike: it says how the words were performed, never what a participant is; display only)" }, utt: { type: "any", doc: "with spoken: the utterance counter" }, t0: { type: "any", doc: "with spoken: when it started (ms)" } }, required: ["text"], example: { text: "hello" } },
   caption: { doc: "one line of a screen's captions (if its captioners name you), or end: true to clear it", args: { id: ref("the screen"), session: { type: "any", doc: "the UTC time the captioner attached, a hyphen, 2–16 letters or digits" },
       n: { type: "any", doc: "the line's number in the session" }, t0: { type: "any" }, t1: { type: "any" }, text: { type: "any" }, speaker: { type: "any" }, title: { type: "any" }, end: { type: "any" },
@@ -161,7 +163,7 @@ export const REMOVED_VERBS = Object.freeze({
     grant: ["roles are components now", "set {id: \"@world\", component: \"roles:<identity>\", value: {role}}; delete {id: \"@world\", component: \"roles:<identity>\"} revokes"],
   }).map(([v, [why, fix]]) => [v, { why: `the old verb set had it; ${why}`, fix }])),
 });
-function skyWas() { return { clock: "tz (a tz present means the wall clock governs; absent, the rated clock)", weatherSeconds: "transition (seconds)", dormantRated: "hours and rate", gradient: "color (stops: the horizon at 0, straight up at 1)", exposure: "environment.tonemapExposure (its own component on @world)", fog: "environment.fogDensity (its own component on @world; a density, 0.018 × the old number)" }; }
+function skyWas() { return { clock: "tz (a tz present means the wall clock governs; absent, the rated clock)", weatherSeconds: "transition (seconds)", weatherK: "weatherIntensity", dormantRated: "hours and rate", gradient: "color (stops: the horizon at 0, straight up at 1)", exposure: "environment.tonemapExposure (its own component on @world)", fog: "environment.fogDensity (its own component on @world; a density, 0.018 × the old number)" }; }
 function skyArgs() {
   const u = COMPONENTS.sky.units ?? {}, f = Object.fromEntries(Object.keys(COMPONENTS.sky.fields).map((k) => [k, { type: "any", doc: `the sky's ${k}${u[k] ? ` (${u[k] === "rad" ? "radians" : u[k]})` : ""}` }]));
   return { ...f, keepSky: { type: "any", doc: "weather: false discards the standing sky" }, dry: { type: "bool" } };

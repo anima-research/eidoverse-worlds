@@ -75,6 +75,8 @@ check("…beside the plate, right of it", card.dataset.side === "right" && parse
   const on = drawn(true), off = drawn(false), line = card.querySelector(".pc-line")?.textContent;
   check("…off is another drawing than on, not only another colour", on.every(([g, o], i) => g && off[i]![0] && g !== off[i]![0] && o === "true" && off[i]![1] === "false"), [on, off]);
   check("…its line says what they declared, in their own word, then earshot, then how far", /^fox · out of earshot · \d+\.\d m$/.test(line ?? ""), line);
+  const firsts = ["ai", "agent", null].map((w) => { r.declares = w; PC.updatePlates(++t); return card.querySelector(".pc-line")?.textContent?.split(" · ")[0]; });
+  check("…an AI reads AI, whichever word their software sent, and nothing declared adds nothing", firsts.join("|") === "AI|AI|out of earshot", firsts);
   Object.assign(r, { mic, hear, declares }); bus.emit("speech-state", null); PC.updatePlates(++t); }
 const x0 = parseFloat(card.style.left); remotes.get("nearmute").avatar.root.position.x = -1; scene.updateMatrixWorld(true); const p2 = at("nearmute"); move(p2.x, p2.y); PC.updatePlates(1500);
 check("follows the plate while the pointer rests on it", Math.abs((parseFloat(card.style.left) - x0) - (p2.x - p.x)) < 2, [x0, card.style.left, p, p2]);

@@ -160,6 +160,27 @@ console.log('avatar.js:');
   const { contributeThumbnail } = await import('../../client/lib/avatar/avatar-thumbnail.js');
   check('contributeThumbnail says when it skipped: false with no name (#225)', await fn({ contributeThumbnail }, 'contributeThumbnail')('', null) === false);
   check('…and false when the mint throws (no body to render)', await fn({ contributeThumbnail }, 'contributeThumbnail')('nobody', null, '', { force: true }) === false);
+  {   // where the bones are and what is in view are worked out once a frame, and the world has had this frame's
+    const { renderer } = await import('../stubs/core-stub.mjs'), root = new THREE.Group(), scene = new THREE.Group(), bone = new THREE.Bone(), g = new THREE.BoxGeometry(0.4, 1.8, 0.4), n = g.attributes.position.count;
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n * 4 }, (_, i) => +(i % 4 === 0)), 4));
+    const mesh = new THREE.SkinnedMesh(g, new THREE.MeshBasicMaterial()), skeleton = new THREE.Skeleton([bone]), now = () => [skeleton.boneMatrices[12], skeleton.boneMatrices[14], mesh.frustumCulled];
+    mesh.add(bone); mesh.bind(skeleton); scene.add(mesh); root.add(scene); root.position.set(5, 0, 3); root.updateMatrixWorld(true); skeleton.update();
+    const steps = [now()], { render, compileAsync } = renderer; renderer.compileAsync = async () => { steps.push(now()); }; renderer.render = () => { steps.push(now()); };
+    await contributeThumbnail('far', { scene, humanoid: null }, '', { force: true }); Object.assign(renderer, { render, compileAsync }); steps.push(now());
+    check('a portrait is drawn where its camera looks, all of it, however far from the origin the body stands, and the body goes back', J(steps) === J([[5, 3, true], [5, 3, false], [0, 0, false], [5, 3, true]]), J(steps));
+  }
+  {   // a refusal (401: signed in, and the server took only the join key) was marked as sent, so that browser never tried again
+    const { renderer } = await import('../stubs/core-stub.mjs'), g = globalThis as any, was = { fetch: g.fetch, document: g.document, localStorage: g.localStorage }, store = new Map<string, string>(), sent: string[] = []; let answer = 401;
+    const nothing = { createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} };
+    g.document = { createElement: () => ({ getContext: () => nothing, toBlob: (f: any) => f(new Blob(['png'])) }) }; g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+    g.fetch = async (_u: string, i: any) => { sent.push(i.method); return i.method === 'HEAD' ? { ok: false } : { ok: answer === 200, status: answer }; };
+    renderer.readRenderTargetPixelsAsync = async () => new Uint8Array(256 * 256 * 4).fill(255);
+    // a visit is the page loaded afresh, with what the browser remembers; in each, the body is put on twice
+    const visit = async (n: number) => { const T = await import(`../../client/lib/avatar/avatar-thumbnail.js?visit=${n}`), from = sent.length; for (let i = 0; i < 2; i++) await T.contributeThumbnail('ant', { scene: new THREE.Group(), humanoid: null }); return sent.slice(from).join(); };
+    const visits = [await visit(1)]; answer = 200; visits.push(await visit(2), await visit(3));
+    Object.assign(g, was); delete renderer.readRenderTargetPixelsAsync;
+    check('a portrait the server refused is sent again on the next visit, once a visit, until it is taken', J(visits) === J(['HEAD,POST', 'HEAD,POST', '']), J(visits));
+  }
   const call = (o: any, m: string, ...a: any[]) => (typeof o[m] === 'function' ? o[m](...a) : undefined);
   const rig = () => {
     const root = new THREE.Group(), scene = new THREE.Group();

@@ -109,7 +109,7 @@ Bodies: unless the world or a person says otherwise, others may move your body a
 If someone is a problem: act {verb: "block", args: {who}} means you no longer hear them or see what they send, and they can't touch or move you, in every world here. act {verb: "report", args: {who, reason: "harassment", words: "what happened"}} tells the moderators; reason is ${REPORT_REASONS.slice(0, -1).join(", ")} or ${REPORT_REASONS.at(-1)}.`;
 
 const TOOL_ROWS = [
-  { name: "body_state", description: "A body as data, yours unless you say who: where it is, what it plays and holds, who is reaching for you, and your flight (altitude, stamina, how far you can glide). Reading never moves or touches anyone. root is {position, yaw, forward}: its yaw is in degrees, -180 to 180, where 0 faces +Z and 90 faces +X. The heading under flight is a compass bearing instead: 0 is north (-Z), 90 is east (+X). Contact points come with a reachTarget to give reach, and a selfPosition for planning around your own body. Whoever made a body may mark a point intimate; whether you may touch it is up to the person wearing it. If a clip or a reach can't be worked out, the geometry comes back marked incomplete.",
+  { name: "body_state", description: "A body as data, yours unless you say who: where it is, what it plays and holds, who is reaching for you, and your flight (altitude, stamina, how far you can glide). meetings lists hands that reach for each other: holding, apart (by how much), or unknown (why). Reading never moves or touches anyone. root is {position, yaw, forward}: its yaw is in degrees, -180 to 180, where 0 faces +Z and 90 faces +X. The heading under flight is a compass bearing instead: 0 is north (-Z), 90 is east (+X). Contact points come with a reachTarget to give reach, and a selfPosition for planning around your own body. Whoever made a body may mark a point intimate; whether you may touch it is up to the person wearing it. If a clip or a reach can't be worked out, the geometry comes back marked incomplete.",
     inputSchema: { type: "object", properties: {
       who: { type: "string", description: "a participant's name; left out or 'self': you" },
       detail: { type: "string", enum: ["summary", "bones", "contacts", "all"], description: "summary (default); bones adds rotations and world joint positions; contacts adds that body's named contact points, in world space; all adds both, and measures the reaches aimed at you" },
@@ -151,7 +151,7 @@ const TOOL_ROWS = [
   { name: "unstuck", description: "Get your body out of something that holds it: up onto the lowest top above you, or to free ground nearby, 4 m at most. If nothing holds you, you stay put and the reply says so. Being walled in, or inside a mesh (a closed room, a boulder), doesn't count: use respawn. It doesn't work while you're seated, flying, swimming or in the air.", inputSchema: { type: "object", properties: {} } },
   { name: "respawn", description: "Go back to this world's arrival place. It's a teleport the world's log records, and it ends a walk, a flight or a ragdoll. It's refused while you hold something or are seated.", inputSchema: { type: "object", properties: {} } },
   { name: "say", description: "Say something in world chat. Everyone in earshot gets it (each world sets how far that is), and the world's log keeps it for good; nothing here is private. To get someone's attention write @ and their whole name, or pass `to`: a bare name pings nobody. Publishing on the world channel does the same.",
-    inputSchema: { type: "object", properties: { to: { type: "string", description: "a participant id or name: addressed to them; everyone in earshot still gets it" }, text: { type: "string" } }, required: ["text"] }, _meta: { "mcpl/streamInput": "text" } },
+    inputSchema: { type: "object", properties: { to: { type: "string", description: "a participant id or name: addressed to them; everyone in earshot still gets it" }, lang: { type: "string", description: "optional BCP 47 language tag (e.g. 'en', 'ja', 'pt-BR'); omit when unknown (absent = unknown, never English)" }, text: { type: "string" } }, required: ["text"] }, _meta: { "mcpl/streamInput": "text" } },
   { name: "catch_up", description: "What was said here while you weren't thinking. You hear only what's said while you're here: since you arrived, and in your earlier visits. The rest takes the readChat permission.",
     inputSchema: { type: "object", properties: { since: { type: "number", description: "a log number, the #N in world_history (default: where you last caught up)" }, limit: { type: "number", description: "messages, up to 200 (default 60)" } } } },
   { name: "activity", description: "What wakes you, and how far you hear. While something happens near you (speech, movement, arrivals, building) you get one digest every pulse_sec on the world channel, tagged \"activity\", never as a mention. An @mention always wakes you. With no arguments: your settings, and any digests held because your host can't be pushed to. Settings are kept between sessions.",
@@ -185,7 +185,7 @@ const TOOL_ROWS = [
       target: { type: "string", description: "a participant: play it on them, not on you (their consent decides)" },
       stop: { description: "true: every anim; a name: only that one (\"wings-folded\" opens your wings); \"live\": only joints and tracks" },
       ragdoll: { type: "boolean" } } } },
-  { name: "reach", description: "Reach out with a hand, paw, antenna or beak. It follows its target as either of you moves, until you release it or are knocked over. Everyone sees it; it isn't in the world's log. Aim at a contact point (who and point; without who, on your own body) or at a bare point (x, y, z, space). The reply says whether you arrived, what stopped you, and how far to walk.\nSomeone else's consent decides whether you may touch them (off unless they turned it on or allowed you by name; chest_front, waist and hips too). If it allows you, they're told as you reach and again as you touch. If not, nobody sees it, and the reply says it was refused, never why; they can find the try in their own consent. Nothing asks them for you: if you'd like contact, ask in words.\nrelease: true lets go of your own reaches. To end one aimed at you: consent {clear}.",
+  { name: "reach", description: "Reach out with a hand, paw, antenna or beak. It follows its target as either of you moves, until you release it or are knocked over. Everyone sees it; it isn't in the world's log. Aim at a contact point (who and point; without who, on your own body) or at a bare point (x, y, z, space). The reply says whether you arrived, what stopped you, and how far to walk.\nTo hold hands, reach for someone's hand_l or hand_r while they reach for yours: the two meet in the middle, and you're both told when you hold hands and when the other lets go, which lowers your hand too (not yet with someone in a headset).\nSomeone else's consent decides whether you may touch them (off unless they turned it on or allowed you by name; chest_front, waist and hips too). If it allows you, they're told as you reach and again as you touch. If not, nobody sees it, and the reply says it was refused, never why; they can find the try in their own consent. Nothing asks them for you: if you'd like contact, ask in words.\nrelease: true lets go of your own reaches. To end one aimed at you: consent {clear}.",
     inputSchema: { type: "object", properties: {
       release: { type: "boolean", description: "let go (of `limb`, or every limb)" },
       limb: { type: "string", description: "rightHand, leftHand, rightFoot, leftFoot, or a reach:<name> tag your body advertises (mitten_l, antenna, beak…)" },
@@ -217,6 +217,9 @@ const TOOL_ROWS = [
       from: { type: "string", description: "a thing to duplicate, or a blueprint: sha256:… (a unique prefix will do)" },
       at: { anyOf: [{ type: "array", items: { type: "number" }, minItems: 2, maxItems: 3 }, { type: "object", properties: { pos: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, rot: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "degrees about X, Y, Z, in XYZ order, as edit's rot.x/y/z; [0, 90, 0] faces +X" }, rot_rad: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "the same in radians" }, q: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4, description: "or a quaternion [x, y, z, w]" }, scale: { anyOf: [{ type: "number" }, { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }] } } }], description: "metres: [x, z] on the ground, [x, y, z] exactly, or {pos, and one of rot, rot_rad, q}. A copy with no at goes beside its source; its [x, z] keeps the height, and if its source has a parent, the point is in the parent's frame" },
       place: { type: "object", description: "instead of at: the place tool's arguments, without id" },
+      world: { type: "string", description: "make a new world you own with this slug (3–32 lowercase letters, digits, hyphens) instead of making a thing" },
+      title: { type: "string", description: "with world: display title (default: the slug)" },
+      template: { type: "string", enum: ["empty", "outdoor"], description: "with world: 'empty' (default dark construct) or 'outdoor' (sunlit flat terrain)" },
       dry: { type: "boolean", description: "check it without making it" } } } },
   { name: "place", description: "Put a thing somewhere by saying where it goes. The world works out the numbers and says where it went. Give one of on, beside, hang, against, near or at.",
     inputSchema: { type: "object", properties: {
@@ -327,6 +330,7 @@ import { BODY_MODES, isBodyMode } from "../shared/body-mode.js";
 import { bodyRangeWords } from "../shared/protocol/phys-const.js";
 import { durationMs } from "../shared/protocol/access.js";
 import { isReservedAnimName } from "../shared/anim-defs.js";
+import { declaredLabel } from "../shared/declares.js";
 const MODELS_DIR = process.env.EIDOVERSE_DIR
   ? `${process.env.EIDOVERSE_DIR}/eidoverse/assets/models`
   : null;
@@ -1118,11 +1122,13 @@ export const HANDLERS: Record<string, ToolHandler> = {
       if (wantsSpoken && !trioOk) {
         return { content: [{ type: "text", text: `spoken-say refused, so nothing was said: a spoken line needs spoken: true and utt a non-negative integer, and t0, if given, a finite number (you sent spoken ${shown(a.spoken)}, utt ${shown(a.utt)}, t0 ${shown(a.t0)}). Sent as plain text it would lose its performance link. For an ordinary say, send only text.` }], isError: true };
       }
-      const extra = trioOk
-        ? { spoken: true as const, utt: a.utt, ...(typeof a.t0 === "number" ? { t0: a.t0 } : {}), ...(typeof a.to === "string" && a.to ? { to: a.to } : {}) }
-        : (typeof a.to === "string" && a.to ? { to: a.to } : undefined);
+      const extra = {
+        ...(trioOk ? { spoken: true as const, utt: a.utt, ...(typeof a.t0 === "number" ? { t0: a.t0 } : {}) } : {}),
+        ...(typeof a.to === "string" && a.to ? { to: a.to } : {}),
+        ...(a.lang !== undefined ? { lang: a.lang } : {}),
+      };
       const sent = cutSpeech(a.text);
-      const r: any = await ag.say(sent, extra);
+      const r: any = await ag.say(sent, Object.keys(extra).length ? extra : undefined);
       if (r && r.ok === false && r.refused?.code === "timeout") return { content: [{ type: "text", text: "say: the world didn't confirm it in time — it may still have landed; look (or catch_up) before saying it again" }], isError: true };
       if (r && r.ok === false) return refusedBy(r, "say");
       return text(sent.length < a.text.length ? `said — only its first ${[...sent].length} characters were sent; say the rest in another call` : "said");
@@ -1345,6 +1351,19 @@ export const HANDLERS: Record<string, ToolHandler> = {
 
   },
   create: async (ag, a, ctx, name) => {
+      if (a.world !== undefined) {
+        const extra = Object.keys(a).filter((k) => k !== "world" && k !== "title" && k !== "template" && a[k] !== undefined);
+        if (extra.length) return fail(`create {world} only takes world, title, and template (not ${extra.join(", ")})`);
+        const wName = typeof a.world === "string" ? a.world.trim() : "";
+        if (!wName) return fail('create {world} needs a world name: create {world: "my-world", title?, template?: "empty" | "outdoor"}');
+        const r = await ag.worldFound({
+          name: wName,
+          ...(typeof a.title === "string" ? { title: a.title } : {}),
+          ...(a.template !== undefined ? { template: a.template } : {}),
+        });
+        if (!r.ok) return fail(`create {world} refused${r.code ? ` (${r.code})` : ""}: ${r.error}`);
+        return text(`Made world "${r.name}" (${r.worldId}). Use travel {world: "${r.name}"} to enter it.`);
+      }
       if (a.id !== undefined && a.id !== null && (typeof a.id !== "string" || !a.id.trim()))
         return { content: [{ type: "text", text: "create's id, when given, is a placeholder ('$lamp'); omit it (or pass null) and the authority mints one" }], isError: true };
       const args: Record<string, unknown> = { ...a }; if (a.id == null) delete args.id;
@@ -1463,7 +1482,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const pol = ctx.worldPolicy;
       const lines = list.map((w) => {
         const here = isAttached && w.name === ag.world;
-        const who = (w.people ?? []).map((p) => (typeof p === "string" ? p : p.declares ? `${p.id} (${p.declares})` : p.id));
+        const who = (w.people ?? []).map((p) => (typeof p === "string" ? p : p.declares ? `${p.id} (${declaredLabel(p.declares)})` : p.id));
         // one count of participants: who declared nothing is undeclared, never assumed human (PROTOCOL §6a)
         const occupancy = who.length ? `${who.length} participant${who.length === 1 ? "" : "s"}: ${who.join(", ")}` : (w.loaded ? "empty" : "empty, not loaded");
         const accessLabel = w.access === "invite-only" ? "invite-only" : w.access === "watch" ? "watch only" : w.access === "signed-in" ? "signed-in only" : w.access === "open" ? "open to guests" : "";
@@ -1474,7 +1493,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         return `- ${w.name}${here ? " ←" : ""}${accessLabel ? ` (${accessLabel})` : ""}: ${occupancy}${may ? ` — ${may}` : ""}`;
       });
       const foot = pol
-        ? "`travel` goes to worlds that exist: joining never founds one here (founding a world is a browser action today; no MCPL tool does it)."
+        ? "`travel` goes to worlds that exist: joining never founds one here (use `create {world: \"my-world\"}` to make a new world)."
         : ctx.travel ? "" : "This server fronts a single world; there is no travel from here.";
       return text(`Worlds on this server (${list.length}):\n${lines.join("\n")}${foot ? `\n${foot}` : ""}`);
   },
@@ -1681,7 +1700,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const w: any = await ag.request("whois", { name: q });
       if (!w?.ok) return refusedBy(w, "whois");
       if (!w.people?.length) return text(w.note ?? `nobody called "${q}" here`);
-      return text(w.people.map((p: any) => `${p.name} — ${p.id}: ${typeof p.declares === "string" ? `declares ${p.declares}, ` : ""}${p.guest ? "a guest, " : p.imported ? "an imported name, " : ""}${p.role} here${p.here ? ", here now" : ", not here"}${p.banned ? ", BANNED" : ""}`).join("\n"));
+      return text(w.people.map((p: any) => `${p.name} — ${p.id}: ${typeof p.declares === "string" ? `declares ${declaredLabel(p.declares)}, ` : ""}${p.guest ? "a guest, " : p.imported ? "an imported name, " : ""}${p.role} here${p.here ? ", here now" : ", not here"}${p.banned ? ", BANNED" : ""}`).join("\n"));
   },
 };
 

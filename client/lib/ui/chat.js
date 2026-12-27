@@ -12,6 +12,7 @@ import { escapeHtml as esc } from './markup.js';
 import { versionReady } from '../version.js';
 import { inEarshot } from '../earshot.js';
 import { presenceMark, presenceLabel } from '../../../shared/presence-wire.js';
+import { declaredLabel } from '../../../shared/declares.js';
 import { chatLogStore } from './chat-log-store.js';
 import { isHidden, isMuted, idFor, setHidden, hiddenPeople, blockNamed } from '../hidden.js';
 
@@ -150,6 +151,7 @@ function persistLocalSay(who, text, meta) {
     ts: typeof meta.ts === 'number' && Number.isFinite(meta.ts) ? meta.ts : Date.now(),
     actor: who,
     text: String(text ?? ''),
+    ...(typeof meta.lang === 'string' && meta.lang ? { lang: meta.lang } : {}),
     ...(meta.spoken === true && Number.isSafeInteger(meta.utt) && meta.utt >= 0
       ? { spoken: true, utt: meta.utt, ...(typeof meta.t0 === 'number' && Number.isFinite(meta.t0) ? { t0: meta.t0 } : {}) } : {}),
   };
@@ -217,7 +219,7 @@ function seqsOf(row) {
 
 function insertHistorical(who, text, ts, seq, meta = null) {
   renderedSeqs.add(seq);
-  const line = buildLine(who, text, { ts, historical: true });
+  const line = buildLine(who, text, { ts, historical: true, ...(typeof meta?.lang === 'string' && meta.lang ? { lang: meta.lang } : {}) });
   line.dataset.seq = String(seq);
   line.dataset.author = who;
   line.dataset.tsn = String(ts ?? 0);
@@ -517,14 +519,14 @@ function account(line, { who, text, merged, newlyPinged, wasAtBottom, tell = fal
   if (newlyPinged) bus.emit('pinged', { who, text });
 }
 
-function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, links = true } = {}) {
+function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, links = true, lang = '' } = {}) {
   const sys = who === '*';
   const mine = who === CONFIG.name;
   const pinged = !sys && !mine && mentionsMe(text);
 
   // the label comes from live presence (the word a speaker declared at the door, spec/PROTOCOL.md §6a: any word,
-  // shown as said; none, no label), never from the log
-  const declared = sys || mine ? null : (getPeople().find((p) => p.id === who)?.declares ?? null);
+  // shown as said, an AI's as a ◈; none, no label), never from the log
+  const declared = sys || mine ? '' : declaredLabel(getPeople().find((p) => p.id === who)?.declares);
 
   const line = document.createElement('div');
   line.className = `line ${sys ? 'sys' : ''} ${mine ? 'me' : ''} ${declared ? 'declared' : ''} ${pinged ? 'ping' : ''}`;
@@ -545,7 +547,7 @@ function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, 
   const w = document.createElement('span');
   w.className = 'who';
   w.textContent = who;
-  if (typeof declared === 'string' && declared) w.dataset.declares = declared;
+  if (declared) w.dataset.declares = declared;
   if (!sys) w.style.color = colorFor(who);
   if (!sys && !mine) {
     w.onclick = () => { open(); insertMention(who); };
@@ -554,6 +556,7 @@ function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, 
 
   const b = document.createElement('span');
   b.className = 'body';
+  if (typeof lang === 'string' && lang) b.lang = lang;
   b.append(renderBody(text, namesForHighlight(), { links, bare: sys }));
 
   line.append(t, w, b);
@@ -659,7 +662,7 @@ function updateAC() {
       .filter((p) => p.id.toLowerCase().includes(q) && p.id !== CONFIG.name)
       .slice(0, 8);
     return showAC(
-      hits.map((p) => ({ value: `@${p.id}`, label: p.id, hint: p.declares || 'here' })),
+      hits.map((p) => ({ value: `@${p.id}`, label: p.id, hint: declaredLabel(p.declares) || 'here' })),
       caret - at[1].length - 1, 'at',
     );
   }

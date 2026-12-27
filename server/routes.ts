@@ -23,7 +23,7 @@ import { normalizeShotFrame, normalizeShotQuality } from "../shared/shot-frame.j
 import { isRoute, markOldRoute } from "../shared/shims.js";
 import { LOD_RECIPE, lodVariantPath, lodVerdictKind, lodVerdictFinal } from "./store-variants.ts";
 import { identitySessions, usedSessionJtis, sessionFromCookie, sessionIdOf, worldCaller, crossSiteUpgrade, saveSessions, SESSION_TTL_MS, IDENTITY_ISSUER_KEY, IDENTITY_ISSUER, IDENTITY_AUDIENCE, IDENTITY_LOGIN_URL, IDENTITY_REQUIRE_LOGIN, ownOrigin } from "./auth.ts";
-import { samePrincipal } from "./caller.ts";
+import { principalStillHolds, samePrincipal } from "./caller.ts";
 import { verifyToken } from "./aid1.ts";
 import { gitAt } from "./provenance.ts";
 import { createNativeLogin } from "./native-login.ts";
@@ -41,7 +41,7 @@ import { worlds, getWorld, worldDirNamed, type World } from "./world.ts";
 import { inspects, perceivedState } from "../shared/protocol/perceive.js";
 import { viewState } from "../shared/protocol/view.js";
 import { screenshots, type ShotFormat } from "./screenshots.ts";
-import { handleUpload, optStatus, rebuildAsset, diskNearlyFull } from "./upload.ts";
+import { handleUpload, optStatus, rebuildAsset, diskNearlyFull, sniffImage, imageDims } from "./upload.ts";
 import { serveHeightmapExport, heightRange } from "./heightmap.ts";
 import { defsPayload, avatarDefs, animationDefs } from "./defs.ts";
 import { tickStats, registerSystem } from "./tick.ts";
@@ -76,6 +76,7 @@ import { recordComponents } from "../shared/protocol/view.js";
 import { WORLD_NAME_RE } from "./limits.ts";
 import { sha256 } from "../shared/protocol/hash.js";
 import { withShaping } from "../shared/terrain-shape.js";
+import { declaresAI } from "../shared/declares.js";
 /** What the routes need from Bun's server object: the WS upgrade and the socket address (X-Real-IP's fallback). */
 export type Srv = {
   upgrade(req: Request, opts?: { data?: unknown }): boolean;
@@ -695,7 +696,7 @@ const ROUTES: Route[] = [
   {
     // Discovery for travel: loaded + on-disk worlds and who is embodied where; never creates one. Behind the join door
     // (mayRead). Spectators and renderers are absent, as in-world. ONE list of people, each {id, declares?} (the word
-    // they declared at the door, PROTOCOL §6a); `agents` repeats the declared agents' ids for main's readers.
+    // they declared at the door, PROTOCOL §6a); `agents` repeats the ids of those who declared they're an AI, for older readers.
     match: (u) => u.pathname === "/worlds",
     handler: ({ req, srv }) => {
       if (!mayRead(req)) return unauthorized();
@@ -718,7 +719,7 @@ const ROUTES: Route[] = [
           access: info.label,
           you: mine,
           people: present.map((c) => ({ id: c.id, ...(c.declares ? { declares: c.declares } : {}) })),
-          agents: present.filter((c) => c.declares === "agent").map((c) => c.id),
+          agents: present.filter((c) => declaresAI(c.declares)).map((c) => c.id),
         }];
       });
       return new Response(JSON.stringify({ worlds: out }),
@@ -854,8 +855,9 @@ const ROUTES: Route[] = [
     match: (u, req) => u.pathname === "/thumb" && req.method === "POST",
     handler: async ({ req, url }) => {
       if (url.searchParams.has("token")) return new Response("key belongs in the Authorization header", { status: 400 });
-      if (JOIN_TOKEN && !worldCaller({ req }, { allowJoinToken: true }).key)
-        return new Response("token required", { status: 401 });
+      // whoever may come in wearing a body may send its picture and its numbers, as at /rebuild and /upload
+      const sender = () => worldCaller({ req }, { allowSession: true, sessionScopes: ["worlds:join"], allowAgentToken: true, allowAid1: true, aid1Kind: "any", allowJoinToken: true }), first = sender();
+      if (JOIN_TOKEN && first.kind === "anonymous") return new Response("sign in or send the join key as a Bearer header", { status: 401 });
       const safe = (url.searchParams.get("name") ?? "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48);
       if (!safe) return new Response("name required", { status: 400 });
       const dir = join(OPT_DIR, "thumbs");
@@ -883,12 +885,17 @@ const ROUTES: Route[] = [
         atomicWrite(metaPath, JSON.stringify(meta));
       }
       const force = url.searchParams.get("force") === "1";
+      if (force && JOIN_TOKEN && !first.key) return new Response("replacing a portrait takes the join key", { status: 403 });
       if (existsSync(dest) && !force) return new Response(JSON.stringify({ ok: true, existed: true, perf: !!perf }),
         { headers: { "content-type": "application/json" } });
       const body = await readCappedBytes(req, 400_000);
       if (body === null) return new Response("thumb too large", { status: 413 });
+      if (JOIN_TOKEN && !principalStillHolds(first, sender())) return new Response("not kept: your sign-in ended while the picture was on its way", { status: 401 });
       if (body.length === 0 && perf) return new Response(JSON.stringify({ ok: true, meta: true, perf: true }), { headers: { "content-type": "application/json" } });
-      if (body.length < 8 || body[0] !== 0x89 || body[1] !== 0x50) return new Response("not a PNG", { status: 415 });
+      // a small file can unpack to gigabytes in everybody's browser: go by the size in its header (the page sends 256)
+      const px = sniffImage(body) === "png" ? imageDims(body, "png") : null;
+      if (!px) return new Response("not a PNG", { status: 415 });
+      if (Math.max(...px) > 1024) return new Response(`a portrait is at most 1024 px on a side; this is ${px[0]}×${px[1]}`, { status: 413 });
       { const no = newNameRefused(); if (no) return no; }
       writeFileSync(dest, body);
       console.log(`[thumb] ${safe} (${(body.length / 1000).toFixed(0)}KB${force ? ", forced" : ""})`);

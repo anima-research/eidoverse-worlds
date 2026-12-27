@@ -744,7 +744,7 @@ class Session {
     // decision is made from world state (`channelOpen`, `ev.mention`), never a tag: tags describe, never authorize.
     agent.onEvent = (ev) => {
       // §16.2 sender facet: a status is only its own declaration (PROTOCOL §6a rule 3), carried verbatim as
-      // metadata.declares; only "agent" maps to a tag (chat:from-agent, declaration.ts senderFacet), and
+      // metadata.declares; a declared AI also gets a tag (chat:from-agent, declaration.ts senderFacet), and
       // chat:from-human never comes from an absence.
       const declares = this.agent.declaresOf(ev.who);
       const md = declares ? { metadata: { declares } } : {};

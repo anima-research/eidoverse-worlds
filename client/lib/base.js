@@ -73,9 +73,9 @@ export const CONFIG = {
 };
 if (params.get('key')) remember('ew-key', CONFIG.token);
 remember('ew-name', CONFIG.name);
-{ let acct = params.get('account') || remembered('ew-account') || '';
-  if (!acct && !/^guest-/.test(CONFIG.name)) acct = CONFIG.name;
-  CONFIG.account = acct || null; if (acct) remember('ew-account', acct); }
+if (params.get('account')) remember('ew-account', params.get('account'));
+/** Who this browser is on a server that trusts names: its first name there. Stored only once a server lets us in under it (keepAccount). */
+CONFIG.account = params.get('account') || remembered('ew-account') || (/^guest-/.test(CONFIG.name) ? null : CONFIG.name);
 
 /** The name a join ack says we have, minus the transport prefix sendJoin put
  *  on the wire id ("renderer-" / "retina-"). Pure, for net.js onSnapshot.
@@ -91,8 +91,11 @@ export function nameFromJoinAck(you, { renderer = false, spectate = false, verif
 export function setName(name) {
   CONFIG.name = name;
   remember('ew-name', name);
-  if (!CONFIG.account && name && !/^guest-/.test(name)) { CONFIG.account = name; remember('ew-account', name); }
+  if (!CONFIG.account && name && !/^guest-/.test(name)) CONFIG.account = name;
 }
+export const keepAccount = () => { if (CONFIG.account) remember('ew-account', CONFIG.account); };
+/** The name was refused at the door: the next one gets an account of its own, or everybody who tried this name would share one. */
+export const dropUnkeptAccount = () => { if (CONFIG.account !== remembered('ew-account')) CONFIG.account = null; };
 export function setToken(token) {
   CONFIG.token = token;
   remember('ew-key', token);
