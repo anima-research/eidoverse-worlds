@@ -42,15 +42,17 @@ async function wear(id, m, rev) {
   takeOff(id);
   const on = meshes.map((mesh) => {
     const original = mesh.material, clone = original.clone();
+    const col = m.baseColor !== undefined ? m.baseColor : m.color;
+    const met = m.metallic !== undefined ? m.metallic : m.metalness;
     if (tex) clone.map = tex;
-    if (clone.color) clone.color.set(m.color !== undefined ? m.color : 0xffffff);
+    if (clone.color) clone.color.set(col !== undefined ? col : 0xffffff);
     if (m.roughness !== undefined && 'roughness' in clone) clone.roughness = m.roughness;
-    if (m.metalness !== undefined && 'metalness' in clone) clone.metalness = m.metalness;
+    if (met !== undefined && 'metalness' in clone) clone.metalness = met;
     if (m.emissive !== undefined && clone.emissive) clone.emissive.set(m.emissive);
     if (m.emissiveIntensity !== undefined && 'emissiveIntensity' in clone) clone.emissiveIntensity = m.emissiveIntensity;
     if (m.opacity !== undefined && m.opacity < 1) { clone.transparent = true; clone.opacity = m.opacity; }
     if (m.lit === 'self' && clone.emissive) {
-      clone.emissive.set(m.color !== undefined ? m.color : 0xffffff);
+      clone.emissive.set(col !== undefined ? col : 0xffffff);
       if (tex) clone.emissiveMap = tex;
       clone.emissiveIntensity = 1;
     }
@@ -65,7 +67,7 @@ async function wear(id, m, rev) {
 function applyFrom(id, data) {
   const rev = bump(id);
   if (data == null) { pending.delete(id); takeOff(id); return; }
-  if (typeof data === 'object' && !Array.isArray(data) && !data.texture && (data.color !== undefined || data.roughness !== undefined || data.metalness !== undefined || data.emissive !== undefined || data.opacity !== undefined)) {
+  if (typeof data === 'object' && !Array.isArray(data) && !data.texture && (data.baseColor !== undefined || data.color !== undefined || data.roughness !== undefined || data.metallic !== undefined || data.metalness !== undefined || data.emissive !== undefined || data.opacity !== undefined)) {
     void wear(id, data, rev);
     return;
   }
