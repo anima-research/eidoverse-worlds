@@ -455,9 +455,6 @@ export function foundRefusal(name: string, exists: (n: string) => boolean): stri
 /** Found `name` for `actor` (its owner), recording it in the ledger. Built aside, renamed into place: nothing half-made. */
 export function foundOwnedWorld(name: string, actor: string, account: string, title?: string, exists: (n: string) => boolean = (n) => worldDirConflict(WORLDS_DIR, n) !== null, now = Date.now(), template?: unknown):
   { ok: true; worldId: string } | { ok: false; err: string; code?: string } {
-  if (template !== undefined && template !== "empty" && template !== "outdoor") {
-    return { ok: false, code: "shape", err: `'template' should be one of empty | outdoor, got ${JSON.stringify(template)}` };
-  }
   const why = foundRefusal(name, (n) => exists(n) || worldDirConflict(WORLDS_DIR, n) !== null); if (why) return { ok: false, err: why };
   let L: ReturnType<typeof foundersLedger>;
   try { L = foundersLedger(); } catch (e: Any) {

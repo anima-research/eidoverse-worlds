@@ -918,7 +918,7 @@ export class WorldAgent {
             this.joined = false;
             this.poseGate.reset(); this.reaching.linkLost();
             if (this.pendingLeft) { const fn = this.pendingLeft; this.pendingLeft = null; fn(); }
-    while (this.pendingFound.length) this.pendingFound.shift()!({ ok: false, error: "disconnected before the server answered" });
+            while (this.pendingFound.length) this.pendingFound.shift()!({ ok: false, error: "left the world before the server answered" });
             break;
           case "avatar-updated":
             this.invalidateBodyAsset(msg.name, msg.path, msg.v);
