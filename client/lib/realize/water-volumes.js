@@ -3,10 +3,11 @@ import { warm, P_AMBIENT } from '../render/warm-queue.js';
 import { warmTwin, alsoReady } from '../render/shader-prewarm.js';
 import { report } from '../base.js';
 import { state, onWorldChange } from '../state.js';
-import { MAX_WATER, MAX_AIR, mediumAt } from '../../../shared/water.js';
+import { MAX_WATER, MAX_AIR, mediumAt, inZoneShape, waveHeight, excludes } from '../../../shared/water.js';
 import { zonesOf, waterVolumes, physicsVolumesOf, speedFactorAt, zoneChangeTouches, foldOfView, fogSlots, worldLevelAt, waterBox, headingOf } from '../../../shared/zone.js';
 import { worldPose } from '../../../shared/protocol/sim-layer.js';
 import { levelWaterInfo, surfaceHeightAt, waterAt as levelWaterAt, showUnderside } from '../water.js';
+import { rippleField, tickRipples } from './ripples.js';
 import { serverNow } from '../server-clock.js';
 import { airFogNode } from '../render/air-fog.js';
 let hideSkyForWater = (_on) => {};
@@ -16,7 +17,7 @@ export function setSkyHider(fn) { hideSkyForWater = typeof fn === 'function' ? f
 let groundUnderFog = (_wrap) => {};   // .stands(wrap): the grounds as they would wear it, for their programs
 export function setGroundFogWearer(fn) { groundUnderFog = typeof fn === 'function' ? fn : () => {}; }
 const { uniform, uniformArray, positionWorld, cameraPosition, output, Fn, Loop, If, Break, Continue, float, int, bool, vec2, vec3, vec4,
-  array, select, min, max, exp, distance, all } = TSL;
+  array, select, min, max, exp, distance, all, sqrt, dot, step, clamp } = TSL;
 let objects = () => new Map();
 export function setWaterObjects(fn) { objects = fn; }
 const waters = [], airs = [], airMasks = [], surfaces = [];
@@ -30,7 +31,11 @@ const scatter = uniformArray(Array.from({length:SLOTS},()=>new THREE.Vector4()))
 const dryInverse = uniformArray(Array.from({length:MAX_AIR},()=>new THREE.Matrix4()));
 const dryExtent = uniformArray(Array.from({length:MAX_AIR},()=>new THREE.Vector4()));
 // bit s of a fogSlots mask, in integers: a float exp2 is approximate on a GPU (macOS CI's WP7 named 32; water-cross WP8)
+// dryExtent.element(j).w packs: bits 0..7 = slot clear mask, bits 8..9 = 2-bit shape code (0 box, 1 sphere, 2 capsule, 3 cylinder)
+// keeping dryAt and fogFn within WebGPU's 12-UBO ceiling (zero extra uniformArray).
+const SHAPE_CODE = { box: 0, sphere: 1, capsule: 2, cylinder: 3 };
 export const clears = (mask, s) => int(mask).shiftRight(int(s)).bitAnd(int(1)).equal(int(1));
+const shapeOf = (w) => int(w).shiftRight(int(8)).bitAnd(int(3));
 // Portable TSL (not raw WGSL): the same shader must compile on the WebGL backend too (a headset without WebGPU-XR
 // forces WebGL, backend-choice.js).
 // Segment a→b clipped to the box lo..hi, as [t0, t1] along the segment; t1 <= t0 means a miss.
@@ -47,6 +52,88 @@ const rayBox = Fn(([a, b, lo, hi]) => {
   }
   return select(miss, vec2(1, 0), vec2(t0, t1));
 });
+// Segment a→b clipped to sphere centered at c with radius r.
+const raySphere = Fn(([a, b, c, r]) => {
+  const oa = a.sub(c), d = b.sub(a);
+  const A = dot(d, d), B = dot(oa, d), C = dot(oa, oa).sub(r.mul(r));
+  const res = vec2(1, 0).toVar();
+  If(A.lessThan(0.0000001), () => {
+    If(C.lessThanEqual(0), () => { res.assign(vec2(0, 1)); });
+  }).Else(() => {
+    const disc = B.mul(B).sub(A.mul(C));
+    If(disc.greaterThanEqual(0), () => {
+      const s = sqrt(disc);
+      res.assign(vec2(max(float(0), B.negate().sub(s).div(A)), min(float(1), B.negate().add(s).div(A))));
+    });
+  });
+  return res;
+});
+// Segment a→b clipped to Y-aligned cylinder radius r, half-height hy.
+const rayCyl = Fn(([a, b, r, hy]) => {
+  const t0 = float(0).toVar(), t1 = float(1).toVar(), miss = bool(false).toVar();
+  const dy = b.y.sub(a.y);
+  If(dy.abs().lessThan(0.0000001), () => {
+    If(a.y.abs().greaterThan(hy), () => { miss.assign(true); });
+  }).Else(() => {
+    const x = hy.negate().sub(a.y).div(dy), y = hy.sub(a.y).div(dy);
+    t0.assign(max(t0, min(x, y))); t1.assign(min(t1, max(x, y)));
+  });
+  const dx = b.x.sub(a.x), dz = b.z.sub(a.z);
+  const A = dx.mul(dx).add(dz.mul(dz));
+  const B = a.x.mul(dx).add(a.z.mul(dz));
+  const C = a.x.mul(a.x).add(a.z.mul(a.z)).sub(r.mul(r));
+  If(A.lessThan(0.0000001), () => {
+    If(C.greaterThan(0), () => { miss.assign(true); });
+  }).Else(() => {
+    const disc = B.mul(B).sub(A.mul(C));
+    If(disc.lessThan(0), () => { miss.assign(true); }).Else(() => {
+      const s = sqrt(disc);
+      t0.assign(max(t0, B.negate().sub(s).div(A)));
+      t1.assign(min(t1, B.negate().add(s).div(A)));
+    });
+  });
+  return select(miss, vec2(1, 0), vec2(t0, t1));
+});
+// Segment a→b clipped to dry pocket shape packed in wPacked: 0 box, 1 sphere, 2 capsule, 3 cylinder.
+const rayDry = Fn(([a, b, e, wPacked]) => {
+  const sh = shapeOf(wPacked);
+  const res = vec2(1, 0).toVar();
+  If(sh.equal(int(0)), () => {
+    res.assign(rayBox(a, b, e.negate(), e));
+  }).ElseIf(sh.equal(int(1)), () => {
+    res.assign(raySphere(a, b, vec3(0, 0, 0), e.x));
+  }).ElseIf(sh.equal(int(3)), () => {
+    res.assign(rayCyl(a, b, e.x, e.y));
+  }).Else(() => {
+    const hs = max(float(0), e.y.sub(e.x));
+    const c0 = rayCyl(a, b, e.x, hs);
+    const c1 = raySphere(a, b, vec3(0, hs, 0), e.x);
+    const c2 = raySphere(a, b, vec3(0, hs.negate(), 0), e.x);
+    const lo = float(2).toVar(), hi = float(-1).toVar();
+    If(c0.y.greaterThan(c0.x), () => { lo.assign(min(lo, c0.x)); hi.assign(max(hi, c0.y)); });
+    If(c1.y.greaterThan(c1.x), () => { lo.assign(min(lo, c1.x)); hi.assign(max(hi, c1.y)); });
+    If(c2.y.greaterThan(c2.x), () => { lo.assign(min(lo, c2.x)); hi.assign(max(hi, c2.y)); });
+    res.assign(select(hi.greaterThan(lo), vec2(lo, hi), vec2(1, 0)));
+  });
+  return res;
+});
+// Point q in dry pocket's local frame: inside shape packed in wPacked?
+const inDryLocal = Fn(([q, e, wPacked]) => {
+  const sh = shapeOf(wPacked);
+  const hit = bool(false).toVar();
+  If(sh.equal(int(0)), () => {
+    hit.assign(all(q.abs().lessThanEqual(e)));
+  }).ElseIf(sh.equal(int(1)), () => {
+    hit.assign(dot(q, q).lessThanEqual(e.x.mul(e.x)));
+  }).ElseIf(sh.equal(int(3)), () => {
+    hit.assign(q.y.abs().lessThanEqual(e.y).and(q.x.mul(q.x).add(q.z.mul(q.z)).lessThanEqual(e.x.mul(e.x))));
+  }).Else(() => {
+    const hs = max(float(0), e.y.sub(e.x));
+    const dy = q.y.sub(clamp(q.y, hs.negate(), hs));
+    hit.assign(q.x.mul(q.x).add(dy.mul(dy)).add(q.z.mul(q.z)).lessThanEqual(e.x.mul(e.x)));
+  });
+  return hit;
+});
 const SPANS = MAX_AIR + MAX_WATER;
 const fogFn = Fn(([color, a, b]) => {
   const out = vec4(color).toVar();
@@ -58,9 +145,10 @@ const fogFn = Fn(([color, a, b]) => {
       If(wet.y.lessThanEqual(wet.x), () => { Continue(); });
       const count = int(0).toVar();
       Loop({ start: int(0), end: airCount, type: 'int', name: 'j' }, ({ j }) => {
-        If(clears(dryExtent.element(j).w, w).not(), () => { Continue(); });
-        const m = dryInverse.element(j), e = dryExtent.element(j).xyz;
-        const v = rayBox(m.mul(vec4(a, 1)).xyz, m.mul(vec4(b, 1)).xyz, e.negate(), e);
+        const ext = dryExtent.element(j);
+        If(clears(ext.w, w).not(), () => { Continue(); });
+        const m = dryInverse.element(j);
+        const v = rayDry(m.mul(vec4(a, 1)).xyz, m.mul(vec4(b, 1)).xyz, ext.xyz, ext.w);
         spans.element(count).assign(vec2(max(wet.x, v.x), min(wet.y, v.y))); count.addAssign(1);
       });
       Loop({ start: w.add(1), end: waterCount, type: 'int', name: 'j2' }, ({ j2 }) => {
@@ -93,6 +181,43 @@ const warned=new Set();
 function warn(message){if(!warned.has(message)){warned.add(message);report('water',new Error(message));}}
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion();
 export function waterAt(p) { return mediumAt(Array.isArray(p)?p:[p.x,p.y,p.z],volumesNow.waters,volumesNow.airs,clock.value); }
+export function hasEntityWaters() { return volumesNow.waters.length > 0; }
+/** Highest-priority entity water body covering world (x, z) horizontally (and not excluded at its surface), or null. */
+export function entityWaterSurfaceAt(x, z) {
+  const t = clock.value;
+  for (let i = volumesNow.waters.length - 1; i >= 0; i--) {
+    const w = volumesNow.waters[i];
+    const top = waveHeight(w, x, z, t);
+    const p = [x, Math.min(w.top, top), z];
+    const shape = w.shape ?? 'box';
+    let inside;
+    if (shape === 'box') {
+      const l = w.toLocal ? w.toLocal(p) : [x - w.center[0], p[1] - w.center[1], z - w.center[2]];
+      inside = Math.abs(l[0]) <= w.size[0] / 2 && Math.abs(l[2]) <= w.size[2] / 2;
+    } else {
+      const l = (w.zoneToLocal ?? w.toLocal)(p);
+      const r2 = clipRadiusSq(w);
+      inside = r2 > 0 && l[0] * l[0] + l[2] * l[2] <= r2;
+    }
+    if (!inside) continue;
+    if (volumesNow.airs.some((a) => inZoneShape([x, top, z], a) && excludes(a, w))) continue;
+    return { y: top, splashes: w.splashes, ripples: w.ripples, id: w.id };
+  }
+  return null;
+}
+function clipRadiusSq(w) {
+  const shape = w.shape ?? 'box';
+  if (shape === 'box') return -1;
+  const r = Number.isFinite(w.radius) ? w.radius : w.size[0] / 2;
+  if (shape === 'cylinder') return r * r;
+  const zcY = w.zoneCenter ? w.zoneCenter[1] : w.center[1];
+  const dy = w.top - zcY;
+  if (shape === 'sphere') return Math.max(0, r * r - dy * dy);
+  const h = Number.isFinite(w.height) ? w.height : w.size[1];
+  const halfSeg = Math.max(0, h / 2 - r);
+  const capDy = Math.max(0, Math.abs(dy) - halfSeg);
+  return Math.max(0, r * r - capDy * capDy);
+}
 /** @world's `level` at p, or null in a pocket that keeps it out (zone.js worldLevelAt: mediumOf) */
 export function levelAt(p, level) { return worldLevelAt(Array.isArray(p)?p:[p.x,p.y,p.z],zonesNow,level,{volumes:volumesNow}); }
 export function waterTime() { return clock.value; }
@@ -123,7 +248,7 @@ function makeSurface(n) {
   const material=new THREE.MeshStandardNodeMaterial({metalness:.12,roughness:.19,side:THREE.DoubleSide,transparent:true,depthWrite:false});
   // plain uniforms share one buffer: a uniformArray is a buffer each, and a lit material under the water's fog has no room for more (12 a stage)
   const u={centre:uniform(new THREE.Vector2()),size:uniform(new THREE.Vector2(1,1)),turn:uniform(new THREE.Vector2(1,0)),
-    slot:uniform(1,'int'),opacity:uniform(.72),
+    slot:uniform(1,'int'),opacity:uniform(.72),clipR2:uniform(-1),rippleScale:uniform(1),
     waves:Array.from({length:n},()=>({along:uniform(new THREE.Vector2()),k:uniform(0),amplitude:uniform(0),rate:uniform(0),phase:uniform(0)}))};
   const wave=(p)=>{
     let h=float(0),dx=float(0),dz=float(0);
@@ -140,8 +265,11 @@ function makeSurface(n) {
   material.positionNode=laid.add(vec3(0,wave(laid).h,0));
   const p=TSL.positionLocal,{dx,dz}=wave(p);
   const ripple=p.x.mul(2.1).add(p.z.mul(1.7)).add(clock).sin().mul(.035);
-  material.normalNode=TSL.transformNormalToView(vec3(dx.negate().add(ripple),1,dz.negate().sub(ripple)).normalize());
-  material.opacityNode=u.opacity.mul(float(1).sub(dryAt(positionWorld,u.slot)));
+  const rip=rippleField(positionWorld.x,positionWorld.z).mul(u.rippleScale);
+  material.normalNode=TSL.transformNormalToView(vec3(dx.negate().add(ripple).add(rip.x),1,dz.negate().sub(ripple).add(rip.y)).normalize());
+  const r2=p.x.mul(p.x).add(p.z.mul(p.z));
+  const inSlice=select(u.clipR2.lessThan(0),float(1),step(r2,u.clipR2));
+  material.opacityNode=u.opacity.mul(inSlice).mul(float(1).sub(dryAt(positionWorld,u.slot)));
   const o=new THREE.Mesh(unitSheet(),material);
   o.userData.skyExempt=true;o.userData.noWet=true;o.userData.noCloudShadow=true;o.userData.waves=n;o.userData.u=u;
   o.frustumCulled=false;scene.add(o);return o;
@@ -151,6 +279,9 @@ function fitSurface(o,w,slot) {
   o.position.set(w.center[0],w.top,w.center[2]);u.centre.value.set(w.center[0],w.center[2]);
   u.size.value.set(w.size[0],w.size[2]);u.turn.value.set(Math.cos(turn),Math.sin(turn));
   u.slot.value=slot;
+  u.clipR2.value=clipRadiusSq(w);
+  const rp=w.ripples;
+  u.rippleScale.value=rp===false?0:rp&&typeof rp==='object'&&Number.isFinite(rp.intensity)?Math.max(0,Math.min(4,rp.intensity)):1;
   const op=Number.isFinite(w.opacity)?w.opacity:.72;
   u.opacity.value=op;o.material.opacity=op;
   o.material.color.setHex(Number.isInteger(w.color)?w.color:0x235363);
@@ -218,7 +349,8 @@ alsoReady(() => (backgroundWarmed ? renderer._background?.get(scene).backgroundM
 const NO_WATER = [1e7, 1e7, 1e7];
 function cameraDryBox() {
   camera.getWorldPosition(_cam);
-  for (let i = 0; i < airs.length; i++) { if (!(airMasks[i] & 1)) continue; const a = airs[i], q = a.toLocal([_cam.x, _cam.y, _cam.z]); if (Math.abs(q[0]) <= a.size[0] / 2 && Math.abs(q[1]) <= a.size[1] / 2 && Math.abs(q[2]) <= a.size[2] / 2) return i; }
+  const p = [_cam.x, _cam.y, _cam.z];
+  for (let i = 0; i < airs.length; i++) { if (!(airMasks[i] & 1)) continue; if (inZoneShape(p, airs[i])) return i; }
   return -1;
 }
 /** The camera-dependent half of the optics: the level's fog slot, the under-water background and sky, the sheet's
@@ -279,24 +411,27 @@ export function updateWater() {
   if(vol.airs.length>MAX_AIR)warn(`Water renderer clears fog for ${MAX_AIR} dry volumes; the extras, lowest priority first, still keep water out but are fogged as if wet`);
   fog.airs.forEach((a,i)=>{
     const inv=new THREE.Matrix4().compose(new THREE.Vector3(...a.center),new THREE.Quaternion().fromArray(a.q).normalize(),new THREE.Vector3(1,1,1)).invert();
-    const mask=fog.masks[i];dryInverse.array[i].copy(inv);dryExtent.array[i].set(a.size[0]/2,a.size[1]/2,a.size[2]/2,mask);
+    const mask=fog.masks[i],shapeShift=(SHAPE_CODE[a.shape]??0)<<8;
+    dryInverse.array[i].copy(inv);dryExtent.array[i].set(a.size[0]/2,a.size[1]/2,a.size[2]/2,mask|shapeShift);
     airs.push(a);airMasks.push(mask);
   });
   airCount.value=airs.length;
+  if(waters.length>0)tickRipples();
   updateWaterView();
 }
 const volumeIds = new Set();
 onWorldChange(ev=>{ if(zoneChangeTouches(ev,state.st.entities,volumeIds))dirty=true; });
 
-/** 1 where a point is inside one of the MAX_AIR dry boxes the shader holds that clears `slot` (0 = @world's level,
- *  1..MAX_WATER = placed waters; fogSlots' order; the extras read 0), else 0 (portable TSL). water.js masks the level's
- *  sheet with slot 0 and makeSurface masks each placed water's sheet with its slot: a dry shaft or room reaching up
- *  through the surface has no water across its mouth. */
+/** 1 where a point is inside one of the MAX_AIR dry pockets (box, sphere, capsule or cylinder) the shader holds that
+ *  clears `slot` (0 = @world's level, 1..MAX_WATER = placed waters; fogSlots' order; the extras read 0), else 0
+ *  (portable TSL). water.js masks the level's sheet with slot 0 and makeSurface masks each placed water's sheet with
+ *  its slot: a dry shaft or room reaching up through the surface has no water across its mouth. */
 export const dryAt = Fn(([p, slot = int(0)]) => {
   const dry = float(0).toVar();
   Loop({ start: int(0), end: airCount, type: 'int', name: 'j' }, ({ j }) => {
+    const ext = dryExtent.element(j);
     const q = dryInverse.element(j).mul(vec4(p, 1)).xyz;
-    If(clears(dryExtent.element(j).w, slot).and(all(q.abs().lessThanEqual(dryExtent.element(j).xyz))), () => { dry.assign(1); Break(); });
+    If(clears(ext.w, slot).and(inDryLocal(q, ext.xyz, ext.w)), () => { dry.assign(1); Break(); });
   });
   return dry;
 });

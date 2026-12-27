@@ -63,6 +63,22 @@ const fillOf = (t: { area: number; x: number[]; z: number[] }) => {
 };
 const DECK_FILL = 0.45;
 const placeKey = (e: Entity) => JSON.stringify([e.pos, e.yaw ?? 0, e.scale ?? 1, e.scale3 ?? null, e.q ?? null, e.collide ?? null]);
+const MESH_SHAPES = new Set(["box", "sphere", "capsule", "cylinder", "plane"]);
+/** Local bounding box for a procedural `mesh` primitive (matches client/lib/realize/models.js meshGeometry). */
+export function proceduralMeshBox(m: any): { min: [number, number, number]; max: [number, number, number]; key: string } | null {
+  if (!m || typeof m !== "object" || Array.isArray(m) || !MESH_SHAPES.has(m.shape)) return null;
+  const raw = Array.isArray(m.size) && m.size.length === 3 && m.size.every(Number.isFinite) ? m.size : [1, 1, 1];
+  const [x, y, z] = raw.map((v: number) => Math.min(1000, Math.max(0.05, Math.abs(v))));
+  let min: [number, number, number], max: [number, number, number];
+  switch (m.shape) {
+    case "sphere": { const r = x / 2; min = [-r, 0, -r]; max = [r, x, r]; break; }
+    case "cylinder": { const r = x / 2; min = [-r, 0, -r]; max = [r, y, r]; break; }
+    case "capsule": { const r = x / 2, h = Math.max(x, y); min = [-r, 0, -r]; max = [r, h, r]; break; }
+    case "plane": { min = [-x / 2, -0.05, -z / 2]; max = [x / 2, 0, z / 2]; break; }
+    default: { min = [-x / 2, 0, -z / 2]; max = [x / 2, y, z / 2]; break; }
+  }
+  return { min, max, key: `mesh:${m.shape}:${x},${y},${z}` };
+}
 
 export class AgentGround {
   constructor(readonly a: WorldAgent) {}
@@ -372,9 +388,36 @@ export class AgentGround {
   async syncSupport(id: string, tries = 0) {
     this.cancelRetry(id);
     const before = this.a.entities.get(id);
-    if (!before?.model) { this.dropSupport(id); return; }
+    const proc = before && !before.model ? proceduralMeshBox((before as any).mesh ?? recordComponents(before).mesh) : null;
+    if (!before?.model && !proc) { this.dropSupport(id); return; }
     if (solidOffRecord(before) || switchedOff(this.a.entities, id)) { this.dropSupport(id); return; }
     if (this.hasActiveMotion(before) || this.carried(id)) { this.dropSupport(id); return; }
+    if (proc) {
+      if (collisionElsewhere(before)) { this.dropSupport(id); return; }
+      const e = this.openPosed(id, this.a.entities.get(id));
+      if (!e || this.a.closed) { this.dropSupport(id); return; }
+      const s = e.scale ?? 1;
+      const s3 = Array.isArray(e.scale3) && e.scale3.length === 3 && e.scale3.every(Number.isFinite) ? e.scale3 as number[] : [s, s, s];
+      if (!isFiniteVec3(e.pos) || !Number.isFinite(s) || !Number.isFinite(e.yaw ?? 0)) {
+        if (isFiniteVec3(e.pos) || this.supportFit.get(id)?.model !== proc.key) this.dropSupport(id);
+        this.a.noteMalformed("support-sync", { id, pos: e.pos, yaw: e.yaw, scale: e.scale });
+        return;
+      }
+      this.dropSupport(id);
+      const xform = { position: e.pos, yaw: e.yaw ?? 0, scale: s, ...(Array.isArray(e.scale3) ? { scale3: s3 } : {}) };
+      const stretched = Array.isArray(e.scale3) && !(Math.abs(s3[0]) === Math.abs(s3[1]) && Math.abs(s3[1]) === Math.abs(s3[2]));
+      const st = (v: number[]) => stretched ? v.map((x, i) => x * Math.abs(s3[i])) : v;
+      const lying = Array.isArray(e.q) && e.q.length === 4 ? lyingFrame(e.q, st(proc.min), st(proc.max)) : null;
+      const bid = `${this.a.world}/${id}`;
+      if (lying) {
+        await registerSupport(this.supportHolder, bid, lying.min, lying.max,
+          stretched ? { position: e.pos, yaw: lying.yaw, scale: 1 } : { ...xform, yaw: lying.yaw });
+      } else {
+        await registerSupport(this.supportHolder, bid, proc.min, proc.max, xform);
+      }
+      this.hold(id, [bid], { ...e, model: proc.key });
+      return;
+    }
     if (collisionElsewhere(before)) { this.dropSupport(id); await this.meshFor(before.model); return; }
     const [g, mesh] = await Promise.all([this.geomFor(before.model), this.meshFor(before.model)]);
     const e = this.openPosed(id, this.a.entities.get(id));
