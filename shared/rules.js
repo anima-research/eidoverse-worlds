@@ -38,7 +38,8 @@ export const MAX_TELLS_PER_SEC = 5;
 
 export const RESERVED_EVENTS = new Set([
   "use", "enter", "leave", "first-enter", "last-leave", "done", "changed",
-  "sit", "stand", "grab", "drop", "punt", "throw", "join", "gone", "wake", "state",
+  "sit", "stand", "grab", "drop", "punt", "throw", "join", "gone", "wake",
+  "state", "left", "arrived", "after",
 ]);
 
 const ALLOWED_RULE_KEYS = new Set(["order", "when", "inputs", "if", "do", "else", "enabled"]);
@@ -120,22 +121,44 @@ export function checkPlayFieldSpec(field, { requireBool = false } = {}) {
   return { ok: true, base, comp, prop, type };
 }
 
-/** Validate a runtime value against a play field spec. Returns null if valid, or error string. */
+const LOCAL_ASSET_REF_RE = /^(sha256:[0-9a-f]{64}|eido\/[a-zA-Z0-9/_.-]+)$/;
+
+/** Validate a runtime value against a play field spec (type, ranges, enums, and Law-1 no-external-URL on *.src).
+ *  Returns null if valid, or error string. */
 function validatePlayFieldValue(spec, val) {
   switch (spec.type) {
     case "bool":
-      return typeof val === "boolean" ? null : `expected boolean for '${spec.comp}.${spec.prop ?? ""}'`;
+      if (typeof val !== "boolean") return `expected boolean for '${spec.comp}.${spec.prop ?? ""}'`;
+      break;
     case "string":
       if (typeof val !== "string") return `expected string for '${spec.comp}.${spec.prop}'`;
       if (utf8Len(val) > MAX_TEXT_BYTES) return `string exceeds ${MAX_TEXT_BYTES} UTF-8 bytes`;
-      return null;
+      if ((spec.prop === "src" || spec.prop === "source") && val !== "" && !LOCAL_ASSET_REF_RE.test(val)) {
+        return `play write to '${spec.comp}.${spec.prop}' only allows local/CAS asset refs (no external URLs)`;
+      }
+      break;
     case "number":
-      return typeof val === "number" && Number.isFinite(val) ? null : `expected finite number for '${spec.comp}.${spec.prop}'`;
+      if (typeof val !== "number" || !Number.isFinite(val)) return `expected finite number for '${spec.comp}.${spec.prop}'`;
+      break;
     case "int":
-      return typeof val === "number" && Number.isInteger(val) ? null : `expected integer for '${spec.comp}.${spec.prop}'`;
-    default:
-      return null;
+      if (typeof val !== "number" || !Number.isInteger(val)) return `expected integer for '${spec.comp}.${spec.prop}'`;
+      break;
   }
+  const compSpec = COMPONENTS[spec.base];
+  const range = spec.prop ? compSpec?.ranges?.[spec.prop] : null;
+  if (range && typeof val === "number") {
+    if (range.min !== undefined && val < range.min) return `'${spec.comp}.${spec.prop}' (${val}) is below min (${range.min})`;
+    if (range.gt !== undefined && val <= range.gt) return `'${spec.comp}.${spec.prop}' (${val}) must be > ${range.gt}`;
+    if (range.max !== undefined && val > range.max) return `'${spec.comp}.${spec.prop}' (${val}) exceeds max (${range.max})`;
+  }
+  if ((spec.type === "number" || spec.type === "int") && typeof val === "number" && Math.abs(val) > VAR_NUM_LIMIT) {
+    return `'${spec.comp}.${spec.prop}' (${val}) exceeds ±${VAR_NUM_LIMIT}`;
+  }
+  const en = spec.prop ? compSpec?.enums?.[spec.prop] : null;
+  if (Array.isArray(en) && !en.includes(val)) {
+    return `'${spec.comp}.${spec.prop}' must be one of: ${en.join(", ")}`;
+  }
+  return null;
 }
 
 // ── world_debug ring buffer (<= 64 entries) ──────────────────────────────────
@@ -249,15 +272,75 @@ export function canRuleAccessEvent(w, st, ruleEntityId, author, targetEntityId, 
   };
 }
 
-/** Return only tags on `actorId` whose setter is trusted by `gateEntityId` (system/owner or editor of `gateEntityId`). */
+/** Return only tags on `actorId` whose setter is trusted by `gateEntityId`
+ *  (system-set, gate's own creator even if later demoted, or anyone who can edit `gateEntityId`). */
 export function getTrustedTagsFor(w, st, actorId, gateEntityId) {
   const tags = getPersonTags(w?.play, actorId);
   if (!tags.length) return tags;
+  const gateCreator = w ? madeBy(w, gateEntityId) : null;
   return tags.filter((tag) => {
     const setter = getTagSetter(w?.play, actorId, tag);
     if (!setter) return true;
+    if (gateCreator && setter === gateCreator) return true;
     return canEditThing(w, st, setter, gateEntityId);
   });
+}
+
+/** Single shared `when` matcher for both `RuleEngine` and `StateMachineEngine`:
+ *  1. Cheap `on` + `from` check FIRST (before author lookup).
+ *  2. Forward-compat fail-closed: any unknown key in a clause NEVER matches and logs `unknown-when-key`.
+ *  3. Enforces listen rights (`canRuleAccessEvent` / `canRuleReadVar`).
+ *  4. Enforces `who` via `getTrustedTagsFor`. */
+export function matchWhenClause(w, st, entityId, comp, key, getAuthor, when, ev) {
+  const clauses = Array.isArray(when) ? when : (when ? [when] : []);
+  let author;
+  let authorLoaded = false;
+  for (const cl of clauses) {
+    if (!cl || typeof cl !== "object") continue;
+    if (cl.on !== ev.event) continue;
+
+    // Cheap `from` comparison BEFORE author lookup (prevents O(N) log scans on unrelated events!)
+    const expectedFrom = cl.from === undefined || cl.from === "@self" ? entityId : cl.from;
+    if (ev.from !== expectedFrom) continue;
+
+    // Forward-compat fail-closed: an unknown key in `when` must NEVER match!
+    let unknownKey = null;
+    for (const k of Object.keys(cl)) {
+      if (!ALLOWED_WHEN_KEYS.has(k)) { unknownKey = k; break; }
+    }
+    if (unknownKey !== null) {
+      pushWorldDebug(w, {
+        code: "unknown-when-key",
+        entity: entityId,
+        rule: key,
+        reason: `unknown key '${unknownKey}' in when clause — clause skipped (forward-compat fail-closed)`,
+      });
+      continue;
+    }
+
+    if (cl.action !== undefined && ev.data?.action !== cl.action) continue;
+    if (cl.key !== undefined && ev.data?.key !== cl.key) continue;
+    if (cl.var !== undefined && ev.data?.var !== cl.var && ev.data?.name !== cl.var) continue;
+
+    if (!authorLoaded) {
+      author = typeof getAuthor === "function" ? getAuthor() : getAuthor;
+      authorLoaded = true;
+    }
+    if (expectedFrom === "@world" && cl.on === "changed" && typeof cl.var === "string") {
+      if (!canRuleReadVar(w, st, entityId, author, "@world", cl.var).ok) continue;
+    } else {
+      if (!canRuleAccessEvent(w, st, entityId, author, expectedFrom, cl.on, { mode: "listen" }).ok) continue;
+    }
+
+    if (cl.who !== undefined) {
+      if (!ev.by) continue;
+      const role = roleOf(st, ev.by);
+      const tags = getTrustedTagsFor(w, st, ev.by, entityId);
+      if (!matchesWho(cl.who, role, tags)) continue;
+    }
+    return { matched: true, author };
+  }
+  return { matched: false, author };
 }
 
 /** Lexical var lookup delegating to `vars.js` `resolveVar` (stopping at socket / plot via `lexicalRootOf`). */
@@ -741,7 +824,6 @@ export class TimerEngine {
     let next = clock;
     if (op === "start") next = startClock(clock, now);
     else if (op === "stop") next = stopClock(clock, now);
-    else if (op === "reset") next = resetClock(clock, now, { auto: false });
     else if (op === "restart") next = resetClock(clock, now, { auto: true });
     this._saveClock(addr, next, now);
     return next;
@@ -836,7 +918,9 @@ export class RuleEngine {
     this.random = opts.random ?? null;
 
     this._running = false;
-    this._pendingRoot = [];
+    this._activeQueue = null;
+    this._activeDepth = 0;
+    this._activeBudget = null;
     this._astCache = new Map(); // src -> parsed AST (bounded <= 1024)
     this._indexedState = null;
     this._rulesByEvent = new Map(); // eventName -> sorted rule[]
@@ -872,14 +956,20 @@ export class RuleEngine {
 
   /** Allow a `tell` from `author` to `recipient` within the rolling 1 s cap (`MAX_TELLS_PER_SEC`). */
   _allowTell(author, recipient, now) {
+    const cutoff = now - 1000;
     const key = `${author ?? ""}\0${recipient}`;
     let tsList = this._tellBuckets.get(key);
     if (!tsList) {
-      if (this._tellBuckets.size > 1024) this._tellBuckets.clear();
+      if (this._tellBuckets.size >= 1024) {
+        // Prune expired buckets instead of wiping active rate limiters
+        for (const [k, list] of this._tellBuckets) {
+          while (list.length && list[0] <= cutoff) list.shift();
+          if (list.length === 0) this._tellBuckets.delete(k);
+        }
+      }
       tsList = [];
       this._tellBuckets.set(key, tsList);
     }
-    const cutoff = now - 1000;
     while (tsList.length && tsList[0] <= cutoff) tsList.shift();
     if (tsList.length >= MAX_TELLS_PER_SEC) return false;
     tsList.push(now);
@@ -901,7 +991,8 @@ export class RuleEngine {
     if (!def || !this.w?.play) return { changed: false, value: null };
     let val = value;
     if (def.type === "int" && typeof val === "number" && Number.isFinite(val)) {
-      val = Math.round(val);
+      // Half away from zero, matching expr.js round()
+      val = Math.sign(val) * Math.floor(Math.abs(val) + 0.5);
     }
     if ((def.type === "number" || def.type === "int") && typeof val === "number" && Number.isFinite(val)) {
       const orig = val;
@@ -1147,8 +1238,8 @@ export class RuleEngine {
     };
   }
 
-  /** Execute one rule's `if` guard and either `do` or `else` sequentially; returns `{ ran, cascaded }`. */
-  _executeRule(st, rule, author, ev, now) {
+  /** Execute one rule's `if` guard and either `do` or `else` sequentially; charges `budget.used` per write/recipient. */
+  _executeRule(st, rule, author, ev, now, budget = { used: 0, max: MAX_RULE_EVALS, capped: false }) {
     const ctx = this._makeExprCtx(st, rule, author, ev, now);
 
     let actions = rule.def.do;
@@ -1167,6 +1258,22 @@ export class RuleEngine {
     }
 
     const cascaded = [];
+    const chargeWork = () => {
+      if (budget.used >= budget.max) {
+        if (!budget.capped) {
+          budget.capped = true;
+          pushWorldDebug(this.w, {
+            code: "depth",
+            entity: rule.id,
+            rule: rule.key,
+            reason: `rule work budget (${budget.max}) reached for root event '${ev.event}'`,
+          });
+        }
+        return false;
+      }
+      budget.used++;
+      return true;
+    };
     const resolveTargetId = (spec) => {
       if (spec === undefined || spec === null || spec === "@self") return rule.id;
       if (spec === "@thing") return ev.thing ?? rule.id;
@@ -1178,11 +1285,22 @@ export class RuleEngine {
     };
 
     for (const act of actions) {
-      const op = act.do;
+      const op = act?.do;
+      // Forward-compat fail-closed: an unknown action stops this rule immediately and logs a world_debug row!
+      if (!ALLOWED_DO_OPS.has(op)) {
+        pushWorldDebug(this.w, {
+          code: "unknown-action",
+          entity: rule.id,
+          rule: rule.key,
+          reason: `unknown action '${String(op)}' — rule stopped (forward-compat fail-closed)`,
+        });
+        break;
+      }
 
       if (op === "set" || op === "add" || op === "toggle") {
         // Play field target (`{ do: "set", id?, field, to/toExpr }` or `{ do: "toggle", id?, field }`)
         if (typeof act.field === "string") {
+          if (!chargeWork()) break;
           const fieldSpec = checkPlayFieldSpec(act.field, { requireBool: op === "toggle" });
           if (!fieldSpec.ok) {
             pushWorldDebug(this.w, { code: fieldSpec.code, entity: rule.id, rule: rule.key, reason: fieldSpec.reason });
@@ -1252,7 +1370,9 @@ export class RuleEngine {
         const actors = def.per === "person"
           ? this._resolveRecipients(st, ev, act, ctx, { allowSaved: def.keep === "world", gateEntityId: rule.id })
           : [null];
+        let halted = false;
         for (const scopeActor of actors) {
+          if (!chargeWork()) { halted = true; break; }
           const cur = this._readVarValue(st, ownerId, slug, def, scopeActor);
           let nextVal = cur;
           if (op === "set") {
@@ -1278,10 +1398,12 @@ export class RuleEngine {
             });
           }
         }
+        if (halted) break;
         continue;
       }
 
       if (op === "emit") {
+        if (!chargeWork()) break;
         if (typeof act.event !== "string" || !act.event || RESERVED_EVENTS.has(act.event)) {
           pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, reason: `cannot emit reserved event '${act.event}'` });
           continue;
@@ -1307,6 +1429,7 @@ export class RuleEngine {
       }
 
       if (op === "start" || op === "stop" || op === "pause" || op === "restart" || op === "play" || op === "seek") {
+        if (!chargeWork()) break;
         const targetId = resolveTargetId(act.id);
         const tlSlug = typeof act.timeline === "string" ? identToSlug(act.timeline) : null;
         const timerSlug = typeof act.timer === "string" ? identToSlug(act.timer) : null;
@@ -1348,6 +1471,7 @@ export class RuleEngine {
       }
 
       if (op === "go") {
+        if (!chargeWork()) break;
         const targetId = resolveTargetId(act.id);
         const auth = canRuleWriteTarget(this.w, st, rule.id, author, targetId);
         if (!auth.ok) {
@@ -1366,7 +1490,9 @@ export class RuleEngine {
         const tagVal = act.tag !== undefined || act.tagExpr !== undefined ? evalVal(act, "tag", "tagExpr") : null;
         const canRemove = (_t, setter) =>
           !setter || setter === author || (author && (R.isOwner(roleOf(st, author)) || effective(st, author)?.can?.editWorld === true));
+        let halted = false;
         for (const actorId of recipients) {
+          if (!chargeWork()) { halted = true; break; }
           if (op === "clear-tags") {
             clearPersonTags(this.w?.play, actorId, { canRemove });
           } else if (op === "untag") {
@@ -1375,14 +1501,19 @@ export class RuleEngine {
             if (typeof tagVal === "string") setPersonTag(this.w?.play, actorId, tagVal, { by: ev.by ?? null, ts: now, setter: author });
           }
         }
+        if (halted) break;
         continue;
       }
 
       if (op === "tell") {
         const rawText = evalVal(act, "text", "textExpr");
-        const text = rawText === null || rawText === undefined ? "" : String(rawText);
+        if (typeof rawText !== "string") {
+          throw new ExprError("type", `tell text must be a string, got ${rawText === null ? "null" : Array.isArray(rawText) ? "list" : typeof rawText} (use str(...) to convert)`);
+        }
         const recipients = this._resolveRecipients(st, ev, act, ctx, { gateEntityId: rule.id });
+        let halted = false;
         for (const actorId of recipients) {
+          if (!chargeWork()) { halted = true; break; }
           if (!this._allowTell(author, actorId, now)) {
             pushWorldDebug(this.w, {
               code: "rate",
@@ -1393,7 +1524,7 @@ export class RuleEngine {
             });
             continue;
           }
-          const msg = { type: "tell", text, from: rule.id, rule: rule.key, ts: Math.floor(now) };
+          const msg = { type: "tell", text: rawText, from: rule.id, rule: rule.key, ts: Math.floor(now) };
           if (this.w?.presence) {
             inboxPush(this.w.presence, actorId, msg);
           }
@@ -1403,6 +1534,7 @@ export class RuleEngine {
             this.w.toActor(actorId, msg);
           }
         }
+        if (halted) break;
         continue;
       }
     }
@@ -1410,13 +1542,14 @@ export class RuleEngine {
     return { ran: true, cascaded };
   }
 
-  /** Execute an arbitrary list of actions (used by StateMachineEngine enter/leave hooks) safely (never throws). */
+  /** Execute an arbitrary list of actions (used by StateMachineEngine enter/leave hooks) safely on the active budget. */
   runActions(st, { id, comp, key, inputs, actions }, ev, now) {
     if (!Array.isArray(actions) || actions.length === 0) return { ran: false, cascaded: [] };
     const fakeRule = { id, comp, key, def: { inputs, do: actions } };
     const author = this._authorOf(id, comp);
+    const budget = this._activeBudget ?? { used: 0, max: MAX_RULE_EVALS, capped: false };
     try {
-      const res = this._executeRule(st, fakeRule, author, ev ?? { event: "state", from: id, by: null, data: {}, ts: now }, now);
+      const res = this._executeRule(st, fakeRule, author, ev ?? { event: "state", from: id, by: null, data: {}, ts: now }, now, budget);
       if (res.cascaded?.length) {
         for (const cev of res.cascaded) {
           this.w.emitEvent?.(cev);
@@ -1434,44 +1567,80 @@ export class RuleEngine {
     }
   }
 
-  /** Handle an incoming event with budgeted, never-throw BFS cascade queue.
-   *  Work budget (`MAX_RULE_EVALS = 256`) counts EVERY matching rule evaluation (including `if: false`). */
+  /** ONE unified BFS queue and ONE shared work budget for all engines (rules, state machines, stops, etc.).
+   *  Events emitted while running enqueue onto the active queue at `activeDepth + 1` under the SAME budget. */
   onEvent(rootEv) {
-    if (!rootEv || typeof rootEv !== "object") return { firings: 0, evals: 0, capped: false };
-    if (this._running) {
-      this._pendingRoot.push(rootEv);
-      return { firings: 0, evals: 0, capped: false, queued: true };
+    if (!rootEv || typeof rootEv !== "object") return { firings: 0, evals: 0, work: 0, capped: false };
+    if (this._running && this._activeQueue) {
+      const nextDepth = this._activeDepth + 1;
+      if (nextDepth >= MAX_CASCADE_DEPTH) {
+        if (this._activeBudget && !this._activeBudget.capped) {
+          this._activeBudget.capped = true;
+          pushWorldDebug(this.w, {
+            code: "depth",
+            entity: rootEv.from ?? null,
+            reason: `cascade depth cap (${MAX_CASCADE_DEPTH}) reached for event '${rootEv.event}'`,
+          });
+        }
+        return { firings: 0, evals: 0, work: this._activeBudget?.used ?? 0, capped: true, queued: false };
+      }
+      this._activeQueue.push({ ev: rootEv, depth: nextDepth });
+      return { firings: 0, evals: 0, work: this._activeBudget?.used ?? 0, capped: false, queued: true };
     }
+
     this._running = true;
+    const queue = [{ ev: rootEv, depth: 0 }];
+    const budget = { used: 0, max: MAX_RULE_EVALS, capped: false };
+    this._activeQueue = queue;
+    this._activeDepth = 0;
+    this._activeBudget = budget;
     let firings = 0;
     let evals = 0;
-    let capped = false;
+
     try {
-      const queue = [{ ev: rootEv, depth: 0 }];
-      while (queue.length > 0) {
+      while (queue.length > 0 && budget.used < budget.max) {
         const { ev, depth } = queue.shift();
+        this._activeDepth = depth;
         const st = this.w?.state?.();
         if (!st?.entities) continue;
         const now = Number.isFinite(ev.ts) ? ev.ts : (this.w?.now?.() ?? Date.now());
-        const candidates = this._rulesForEvent(st, ev.event);
 
-        for (const rule of candidates) {
-          const author = this._authorOf(rule.id, rule.comp);
-          if (!this._matchesWhen(st, rule, author, ev)) continue;
-          if (evals >= MAX_RULE_EVALS) {
-            capped = true;
+        // 1. Dispatch to StateMachineEngine inside the SAME unified queue & budget!
+        if (this.stateMachines) {
+          try {
+            this.stateMachines.onEvent(ev, budget);
+          } catch (err) {
             pushWorldDebug(this.w, {
-              code: "depth",
-              entity: rule.id,
-              rule: rule.key,
-              reason: `rule work budget (${MAX_RULE_EVALS} evaluations) reached for root event '${rootEv.event}'`,
+              code: err instanceof ExprError ? err.code : "error",
+              entity: ev.from ?? null,
+              reason: `state-machine error: ${String(err?.message ?? err)}`,
             });
+          }
+        }
+        if (budget.used >= budget.max) break;
+
+        // 2. Dispatch to matching rules (cheap `from` check BEFORE author lookup!)
+        const candidates = this._rulesForEvent(st, ev.event);
+        for (const rule of candidates) {
+          const m = matchWhenClause(this.w, st, rule.id, rule.comp, rule.key, () => this._authorOf(rule.id, rule.comp), rule.def.when, ev);
+          if (!m.matched) continue;
+          if (budget.used >= budget.max) {
+            if (!budget.capped) {
+              budget.capped = true;
+              pushWorldDebug(this.w, {
+                code: "depth",
+                entity: rule.id,
+                rule: rule.key,
+                reason: `rule work budget (${budget.max}) reached for root event '${rootEv.event}'`,
+              });
+            }
             break;
           }
           evals++;
+          budget.used++;
           let res;
           try {
-            res = this._executeRule(st, rule, author, ev, now);
+            res = this._executeRule(st, rule, m.author, ev, now, budget);
           } catch (err) {
             pushWorldDebug(this.w, {
               code: err instanceof ExprError ? err.code : "error",
@@ -1484,21 +1653,34 @@ export class RuleEngine {
           if (res.ran) firings++;
           if (res.cascaded?.length) {
             if (depth + 1 >= MAX_CASCADE_DEPTH) {
-              capped = true;
-              pushWorldDebug(this.w, {
-                code: "depth",
-                entity: rule.id,
-                rule: rule.key,
-                reason: `cascade depth cap (${MAX_CASCADE_DEPTH}) reached for root event '${rootEv.event}'`,
-              });
+              if (!budget.capped) {
+                budget.capped = true;
+                pushWorldDebug(this.w, {
+                  code: "depth",
+                  entity: rule.id,
+                  rule: rule.key,
+                  reason: `cascade depth cap (${MAX_CASCADE_DEPTH}) reached for root event '${rootEv.event}'`,
+                });
+              }
             } else {
               for (const cev of res.cascaded) {
                 queue.push({ ev: cev, depth: depth + 1 });
               }
             }
           }
+          if (budget.used >= budget.max) {
+            if (!budget.capped && (queue.length > 0 || rule !== candidates[candidates.length - 1])) {
+              budget.capped = true;
+              pushWorldDebug(this.w, {
+                code: "depth",
+                entity: rule.id,
+                rule: rule.key,
+                reason: `rule work budget (${budget.max}) reached for root event '${rootEv.event}'`,
+              });
+            }
+            break;
+          }
         }
-        if (capped && evals >= MAX_RULE_EVALS) break;
       }
     } catch (err) {
       pushWorldDebug(this.w, {
@@ -1508,11 +1690,10 @@ export class RuleEngine {
       });
     } finally {
       this._running = false;
-      while (this._pendingRoot.length > 0) {
-        const nextRoot = this._pendingRoot.shift();
-        this.onEvent(nextRoot);
-      }
+      this._activeQueue = null;
+      this._activeDepth = 0;
+      this._activeBudget = null;
     }
-    return { firings, evals, capped };
+    return { firings, evals, work: budget.used, capped: budget.capped };
   }
 }

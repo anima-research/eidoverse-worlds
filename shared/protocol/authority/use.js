@@ -14,7 +14,8 @@ import { implicitOpens, isSocketC, socketsOf, toggleOf } from "./sockets.js";
 import { objectIn } from "../objects.js";
 import { admits, roleOf } from "./rights.js";
 import { whoWords } from "../roles.js";
-import { getPersonTags, matchesWho } from "../../tags.js";
+import { matchesWho } from "../../tags.js";
+import { getTrustedTagsFor } from "../../rules.js";
 import { actorMeetsWho, buildDoorCard, fireTeleporter } from "../../teleporter.js";
 const ABSENT_MAX_AMP = 1.1;
 const HIT_AABB_MARGIN = 0.25;
@@ -145,7 +146,7 @@ function buildUse(ctx, a) {
       if (ruleUse.who !== undefined) {
         const whoActor = ctx.asker ?? ctx.actor;
         const ok = typeof ruleUse.who === "string" && ruleUse.who.startsWith("tag:")
-          ? matchesWho(ruleUse.who, roleOf(ctx.st, whoActor), getPersonTags(ctx.w?.play, whoActor))
+          ? matchesWho(ruleUse.who, roleOf(ctx.st, whoActor), getTrustedTagsFor(ctx.w, ctx.st, whoActor, a.id))
           : admits(ctx.st, whoActor, ruleUse.who);
         if (!ok) refuse("rights", `only ${typeof ruleUse.who === "string" && ruleUse.who.startsWith("tag:") ? ruleUse.who : whoWords(ruleUse.who)} may use ${a.id}`, "ask someone who can");
       }
@@ -156,7 +157,7 @@ function buildUse(ctx, a) {
       if (ew !== undefined) {
         const whoActor = ctx.asker ?? ctx.actor;
         const ok = typeof ew === "string" && ew.startsWith("tag:")
-          ? matchesWho(ew, roleOf(ctx.st, whoActor), getPersonTags(ctx.w?.play, whoActor))
+          ? matchesWho(ew, roleOf(ctx.st, whoActor), getTrustedTagsFor(ctx.w, ctx.st, whoActor, a.id))
           : admits(ctx.st, whoActor, ew);
         if (!ok) refuse("rights", `only ${typeof ew === "string" && ew.startsWith("tag:") ? ew : whoWords(ew)} may use ${a.id}`, "ask someone who can");
       }
@@ -180,7 +181,7 @@ function buildUse(ctx, a) {
       if (ruleUse.who !== undefined) {
         const whoActor = ctx.asker ?? ctx.actor;
         const ok = typeof ruleUse.who === "string" && ruleUse.who.startsWith("tag:")
-          ? matchesWho(ruleUse.who, roleOf(ctx.st, whoActor), getPersonTags(ctx.w?.play, whoActor))
+          ? matchesWho(ruleUse.who, roleOf(ctx.st, whoActor), getTrustedTagsFor(ctx.w, ctx.st, whoActor, a.id))
           : admits(ctx.st, whoActor, ruleUse.who);
         if (!ok) refuse("rights", `only ${typeof ruleUse.who === "string" && ruleUse.who.startsWith("tag:") ? ruleUse.who : whoWords(ruleUse.who)} may use ${a.id}`, "ask someone who can");
       }

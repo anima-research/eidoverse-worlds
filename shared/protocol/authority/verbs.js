@@ -23,7 +23,8 @@ import { worldT, qrot } from "./math.js";
 import { offChain } from "../sim-layer.js";
 import { r3 } from "../round.js";
 import { dist, gripPoint } from "./physics.js";
-import { getPersonTags, matchesWho } from "../../tags.js";
+import { matchesWho } from "../../tags.js";
+import { getTrustedTagsFor } from "../../rules.js";
 import { leverConfig, quantizeLeverValue, stepLeverNext, readLeverValue, allowLeverChangedEvent } from "../../lever.js";
 import { instrumentConfig, snapNoteToScale, checkNoteRate, trackNoteOn, trackNoteOff } from "../../instrument.js";
 import { buildPublish, buildUpdate } from "./blueprints.js";
@@ -325,7 +326,7 @@ const VAR_VERBS = {
     const cfg = leverConfig(rawLever);
     // Permission check (role or tag)
     const allowed = typeof cfg.who === "string" && cfg.who.startsWith("tag:")
-      ? matchesWho(cfg.who, roleOf(st, actor), getPersonTags(w.play, actor))
+      ? matchesWho(cfg.who, roleOf(st, actor), getTrustedTagsFor(w, st, actor, a.id))
       : admits(st, actor, cfg.who);
     if (!allowed) {
       refuse("rights", `you are not permitted to pull ${a.id}; ${youHold(st, actor)}`, `lever.who requires ${JSON.stringify(cfg.who)}`);
@@ -475,7 +476,7 @@ const VAR_VERBS = {
     }
     const cfg = instrumentConfig(rawInst);
     const allowed = typeof cfg.who === "string" && cfg.who.startsWith("tag:")
-      ? matchesWho(cfg.who, roleOf(st, actor), getPersonTags(w.play, actor))
+      ? matchesWho(cfg.who, roleOf(st, actor), getTrustedTagsFor(w, st, actor, a.id))
       : admits(st, actor, cfg.who);
     if (!allowed) {
       refuse("rights", `you are not permitted to play ${a.id}; ${youHold(st, actor)}`, `instrument.who requires ${JSON.stringify(cfg.who)}`);

@@ -861,7 +861,7 @@ export function evalExpr(srcOrAst, ctx = {}) {
           if (f && typeof f === "object" && Object.hasOwn(f, n.prop)) return f[n.prop];
         }
         const obj = ev(n.object);
-        if (obj === null || obj === undefined || typeof obj !== "object") return null;
+        if (obj === null || obj === undefined || typeof obj !== "object" || Array.isArray(obj)) return null;
         return Object.hasOwn(obj, n.prop) ? obj[n.prop] : null;
       }
       case "call": {

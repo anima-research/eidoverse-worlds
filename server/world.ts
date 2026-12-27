@@ -164,7 +164,6 @@ export class World {
     };
     this.stateMachines.rules = this.rules;
     this.log.live.onEvent = (ev: any) => {
-      try { this.stateMachines.onEvent(ev); } catch (err) { this.debug("rule", { code: "error", reason: String((err as any)?.message ?? err) }); }
       this.rules.onEvent(ev);
       this.broadcastPlay();
     };

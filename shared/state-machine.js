@@ -10,6 +10,7 @@ import {
   checkRuleInputs,
   checkDoActions,
   checkExprAndActionsRights,
+  matchWhenClause,
 } from "./rules.js";
 
 export const MAX_FSM_PER_ENTITY = 16;
@@ -142,20 +143,27 @@ export function checkStateMachineDef(st, id, comp, v, { carry = false } = {}) {
 /** Static write-time rights check for `state-machine:<k>`. */
 export function checkStateMachineRights(w, st, id, comp, v, author) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const whenClauses = [];
   const exprs = [];
   const actions = [];
   if (v.states && typeof v.states === "object") {
     for (const sDef of Object.values(v.states)) {
       if (!sDef || typeof sDef !== "object") continue;
       if (Array.isArray(sDef.go)) {
-        for (const g of sDef.go) if (typeof g?.if === "string") exprs.push(g.if);
+        for (const g of sDef.go) {
+          if (g?.when) {
+            if (Array.isArray(g.when)) whenClauses.push(...g.when);
+            else whenClauses.push(g.when);
+          }
+          if (typeof g?.if === "string") exprs.push(g.if);
+        }
       }
       if (typeof sDef.after?.if === "string") exprs.push(sDef.after.if);
       if (Array.isArray(sDef.enter)) actions.push(...sDef.enter);
       if (Array.isArray(sDef.leave)) actions.push(...sDef.leave);
     }
   }
-  return checkExprAndActionsRights(w, st, id, `${id}.${comp}`, author, { exprs, inputs: v.inputs, actions });
+  return checkExprAndActionsRights(w, st, id, `${id}.${comp}`, author, { when: whenClauses, exprs, inputs: v.inputs, actions });
 }
 
 // ── StateMachineEngine ───────────────────────────────────────────────────────
@@ -261,25 +269,9 @@ export class StateMachineEngine {
     return null;
   }
 
-  _matchesWhen(st, entityId, when, ev) {
-    const clauses = Array.isArray(when) ? when : [when];
-    for (const cl of clauses) {
-      if (!cl || typeof cl !== "object") continue;
-      if (cl.on !== ev.event) continue;
-      const expectedFrom = cl.from === undefined || cl.from === "self" || cl.from === "@self" ? entityId : cl.from;
-      if (expectedFrom !== "*" && ev.from !== expectedFrom) continue;
-      if (cl.action !== undefined && ev.data?.action !== cl.action) continue;
-      if (cl.key !== undefined && ev.data?.key !== cl.key) continue;
-      if (cl.var !== undefined && ev.data?.var !== cl.var) continue;
-      if (cl.who !== undefined) {
-        if (!ev.by) continue;
-        const role = roleOf(st, ev.by);
-        const tags = getPersonTags(this.w?.play, ev.by);
-        if (!matchesWho(cl.who, role, tags)) continue;
-      }
-      return true;
-    }
-    return false;
+  _matchesWhen(st, entityId, comp, slug, when, ev) {
+    const getAuthor = () => this.rules?._authorOf?.(entityId, comp) ?? null;
+    return matchWhenClause(this.w, st, entityId, comp, slug, getAuthor, when, ev).matched;
   }
 
   _evalGuard(st, entityId, comp, slug, def, ifExpr, ev, now) {
@@ -343,19 +335,22 @@ export class StateMachineEngine {
     return true;
   }
 
-  /** Process an incoming event against all state machines. */
-  onEvent(ev) {
+  /** Process an incoming event against all state machines under the shared work budget. */
+  onEvent(ev, budget = null) {
     if (!ev || typeof ev !== "object") return 0;
     const st = this.w?.state?.();
     if (!st?.entities || !this.w?.play) return 0;
     const now = Number.isFinite(ev.ts) ? ev.ts : (this.w?.now?.() ?? Date.now());
     let transitions = 0;
 
-    const ids = Object.keys(st.entities).sort((a, b) => (st.entities[a].born ?? 0) - (st.entities[b].born ?? 0) || a.localeCompare(b));
+    const ids = Object.keys(st.entities).sort(
+      (a, b) => (st.entities[a].born ?? 0) - (st.entities[b].born ?? 0) || (a < b ? -1 : a > b ? 1 : 0),
+    );
     for (const id of ids) {
       const c = st.entities[id]?.c ?? {};
       const fsmComps = Object.keys(c).filter((k) => k.startsWith("state-machine:")).sort();
       for (const comp of fsmComps) {
+        if (budget && budget.used >= budget.max) return transitions;
         const def = c[comp];
         if (!def || typeof def !== "object" || !def.states) continue;
         const slug = comp.slice(14);
@@ -368,7 +363,11 @@ export class StateMachineEngine {
         const sDef = def.states[cur.state];
         if (!sDef || !Array.isArray(sDef.go)) continue;
         for (const g of sDef.go) {
-          if (!this._matchesWhen(st, id, g.when, ev)) continue;
+          if (!this._matchesWhen(st, id, comp, slug, g.when, ev)) continue;
+          if (budget) {
+            if (budget.used >= budget.max) return transitions;
+            budget.used++;
+          }
           if (!this._evalGuard(st, id, comp, slug, def, g.if, ev, now)) continue;
           if (this.transition(id, slug, g.to, ev, now)) transitions++;
           break;

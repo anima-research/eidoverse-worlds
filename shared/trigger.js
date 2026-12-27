@@ -9,7 +9,8 @@ import { PERSON_ID } from "./protocol/ids.js";
 import * as R from "./protocol/roles.js";
 import { parsePlayAddr } from "./play.js";
 import { readVarDef } from "./vars.js";
-import { getPersonTags, clearPersonTags, matchesAnyTagPattern, matchesWho } from "./tags.js";
+import { clearPersonTags, matchesAnyTagPattern, matchesWho } from "./tags.js";
+import { getTrustedTagsFor } from "./rules.js";
 
 export const TRIGGER_HZ = 10;
 export const TRIGGER_DT_MS = 1000 / TRIGGER_HZ;
@@ -503,7 +504,7 @@ export class TriggerEngine {
     if (mover.kind === "body") {
       if (!zone.detect.includes("bodies")) return false;
       if (zone.excludedPerson && zone.excludedPerson === mover.id) return false;
-      const tags = mover.tags ?? getPersonTags(this.w?.play, mover.id);
+      const tags = mover.tags ?? getTrustedTagsFor(this.w, st, mover.id, zone.id);
       const role = mover.role ?? this._roleOf(st, mover.id);
       if (!matchesWho(zone.who, role, tags)) return false;
       if (zone.tags.length > 0 && !matchesAnyTagPattern(tags, zone.tags)) return false;

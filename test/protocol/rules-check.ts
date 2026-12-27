@@ -16,7 +16,9 @@ import { createClock, startClock, advanceClock } from "../../shared/play-clock.j
 import { RuleEngine, TimerEngine, getWorldDebug, MAX_RULE_EVALS, MAX_TELLS_PER_SEC } from "../../shared/rules.js";
 import { StateMachineEngine } from "../../shared/state-machine.js";
 import { TimelineEngine, evalTimelineValues } from "../../shared/timeline.js";
+import { StopsEngine } from "../../shared/stops.js";
 import { evalBindingsFor } from "../../shared/bindings.js";
+import { evalExpr } from "../../shared/expr.js";
 import { PlayValues } from "../../server/play-values.ts";
 
 const { check, done } = suite("rules-check");
@@ -47,24 +49,25 @@ function makeRuleWorld() {
   });
   const timers = new TimerEngine(w);
   const timelines = new TimelineEngine(w);
+  const stops = new StopsEngine(w);
   const stateMachines = new StateMachineEngine(w);
   const rules = new RuleEngine(w, {
     timers,
     timelines,
+    stops,
     stateMachines,
     onTell: (to: string, msg: any) => tells.push({ to, msg }),
     random: () => 0.25,
   });
   stateMachines.rules = rules;
   w.onEvent = (ev: any) => {
-    stateMachines.onEvent(ev);
     rules.onEvent(ev);
   };
   const r0 = request(w, FOUNDER, "create-world", { title: "C5 Test" });
   if (!r0.ok) throw new Error(`create-world failed: ${JSON.stringify(r0)}`);
   const engineKey = Object.keys(ENGINES)[0];
   request(w, FOUNDER, "set", { id: "@world", component: "physics-engine", value: { engine: engineKey } });
-  return { w, timers, timelines, stateMachines, rules, tells, setNow: (ms: number) => { clock = ms; } };
+  return { w, timers, timelines, stops, stateMachines, rules, tells, setNow: (ms: number) => { clock = ms; } };
 }
 
 // ── R1: Repeating One-Clock timer (Law 4: 0 play writes while ticking between fires!) ──
@@ -541,7 +544,7 @@ function makeRuleWorld() {
     );
 
     check(
-      "R6 real-server end-to-end Mini-Golf (punt->strokes->swept cup->tell->timer reset) + Tag (use->tag:it->tell) over two real WS clients",
+      "R6 real-server end-to-end Mini-Golf (punt->strokes->swept cup->tell->timer clear) + Tag (use->tag:it->tell) over two real WS clients",
       puntRes.ok && !!gotStroke1 && !!gotGolfTell && !!gotStrokeReset && tagUse.ok && !!gotTagPlay && !!gotTagTell,
       { puntRes: puntRes.ok, gotStroke1: !!gotStroke1, gotGolfTell: gotGolfTell?.text, gotStrokeReset: !!gotStrokeReset, tagUse: tagUse.ok, gotTagPlay: !!gotTagPlay, gotTagTell: gotTagTell?.text },
     );
@@ -702,7 +705,7 @@ function makeRuleWorld() {
     !badFieldWrite.ok &&
       runtimeErrR.ok && !wakeThrew && mathLogged &&
       !badExprInput.ok &&
-      budgetRes.capped && budgetRes.evals === MAX_RULE_EVALS &&
+      budgetRes.capped && budgetRes.work === MAX_RULE_EVALS &&
       !spyListenRef.ok && !starRef.ok && !forgeReservedRef.ok && !forgeCrossRef.ok &&
       phantomVal === null &&
       untrustedTagBlocked &&
@@ -786,6 +789,172 @@ function makeRuleWorld() {
       crankedVal === 1_800_000_000 &&
       stoodCount === 1,
     { badAddUnknownKey: badAddUnknownKey.ok, badAddEmpty: badAddEmpty.ok, badAlias: badAlias.ok, tellsDelivered, rateLogged, crankedVal, stoodCount },
+  );
+}
+
+// ── H3: Second-Read Hardening (C5-second-read Condition g + 2a–2f) ──
+{
+  const { w, rules, stateMachines, tells } = makeRuleWorld();
+  request(w, FOUNDER, "set", { id: "@world", component: `roles:${BUILDER_A}`, value: { role: "builder", can: { editOthers: false } } });
+  request(w, FOUNDER, "set", { id: "@world", component: `roles:${BUILDER_B}`, value: { role: "builder", can: { editOthers: false } } });
+  w.presence.bodies[BUILDER_A] = { at: [0, 0, 0] };
+  w.presence.bodies[BUILDER_B] = { at: [1, 0, 0] };
+  w.presence.bodies[PLAYER1] = { at: [2, 0, 0] };
+
+  // Condition g: forward-compat fail-closed on unknown `when` key and unknown `do` action
+  const fcId = request(w, FOUNDER, "create", {
+    at: [0, 1, 0],
+    components: { label: "FwdCompat", "var:hit": { type: "int", start: 0 } },
+  }).refs?.[0]?.id;
+  // Simulate a newer world's stored rule directly in state
+  w.state().entities[fcId].c["rule:future-when"] = {
+    when: { on: "use", futureFilter: "x" },
+    do: [{ do: "add", var: "hit", by: 1 }],
+  };
+  w.state().entities[fcId].c["rule:future-act"] = {
+    when: { on: "use" },
+    do: [{ do: "future-op" }, { do: "add", var: "hit", by: 10 }],
+  };
+  rules._indexedState = null; // force re-index after direct state mutation
+  rules.onEvent({ event: "use", from: fcId, thing: fcId, by: PLAYER1, data: {}, ts: 1000 });
+  const fcHit = w.play.getValue(`${fcId}/var:hit`, null) ?? 0;
+  const dbgG = getWorldDebug(w);
+  const unknownWhenLogged = dbgG.some((d: any) => d.code === "unknown-when-key");
+  const unknownActLogged = dbgG.some((d: any) => d.code === "unknown-action");
+
+  // 2a: Work budget counts writes per recipient (60 present bodies x 10 actions = 600 writes -> capped at 256!)
+  for (let i = 0; i < 60; i++) {
+    w.presence.bodies[`u-${String(i).padStart(20, "a")}`] = { at: [i, 0, 0] };
+  }
+  const crowdId = request(w, FOUNDER, "create", {
+    at: [1, 1, 0],
+    components: {
+      label: "Crowd",
+      "var:pts": { type: "int", per: "person", start: 0 },
+      "rule:blast": {
+        when: { on: "blast" },
+        do: Array.from({ length: 10 }, () => ({ do: "add", var: "pts", for: "everyone", by: 1 })),
+      },
+    },
+  }).refs?.[0]?.id;
+  const crowdRes = rules.onEvent({ event: "blast", from: crowdId, thing: crowdId, by: PLAYER1, data: {}, ts: 2000 });
+
+  // 2b: Unified queue/budget stops `stops.go` <-> `when: { on: "left" }` infinite ping-pong!
+  const liftId = request(w, FOUNDER, "create", {
+    at: [2, 0, 0],
+    components: {
+      label: "Lift",
+      stops: { stops: { a: { pos: [2, 0, 0] }, b: { pos: [2, 5, 0] } }, start: "a", speed: 2 },
+      "var:bounces": { type: "int", start: 0 },
+      "rule:kick": { when: { on: "use" }, do: [{ do: "go", to: "b" }] },
+      "rule:loop": {
+        when: { on: "left" },
+        do: [{ do: "add", var: "bounces", by: 1 }, { do: "go", toExpr: "@data.from == 'a' ? 'a' : 'b'" }],
+      },
+    },
+  }).refs?.[0]?.id;
+  const liftRes = rules.onEvent({ event: "use", from: liftId, thing: liftId, by: PLAYER1, data: {}, ts: 3000 });
+  const liftBounces = w.play.getValue(`${liftId}/var:bounces`, null) ?? 0;
+
+  // 2c: Cross-builder state-machine listen refused at write time; state machine hears rule-emitted `changed`!
+  const ownerBtn = request(w, FOUNDER, "create", {
+    at: [3, 1, 0],
+    components: {
+      label: "OwnerBtn",
+      "var:score": { type: "int", start: 0 },
+      "rule:win": { when: { on: "use" }, do: [{ do: "set", var: "score", to: 10 }] },
+      "state-machine:game": {
+        start: "playing",
+        states: {
+          playing: { go: [{ when: { on: "changed", var: "score" }, if: "score >= 10", to: "won" }] },
+          won: {},
+        },
+      },
+    },
+  }).refs?.[0]?.id;
+  stateMachines.syncStart(3000);
+  const badFsmListen = request(w, BUILDER_B, "create", {
+    at: [4, 1, 0],
+    components: {
+      label: "SpyFsm",
+      "state-machine:spy": {
+        start: "a",
+        states: { a: { go: [{ when: { on: "use", from: ownerBtn }, to: "b" }] }, b: {} },
+      },
+    },
+  });
+  rules.onEvent({ event: "use", from: ownerBtn, thing: ownerBtn, by: PLAYER1, data: {}, ts: 3100 });
+  const fsmWon = w.play.getValue(`${ownerBtn}/state-machine:game.state`, null)?.state === "won";
+
+  // 2d: Untrusted self-tag `vip` is REFUSED by `use.js` on owner's `who: "tag:vip"` door!
+  const vipDoor = request(w, FOUNDER, "create", {
+    at: [5, 1, 0],
+    components: {
+      label: "VipDoor",
+      "rule:open": { when: { on: "use", who: "tag:vip" }, do: [{ do: "tell", for: "@by", text: "vip ok" }] },
+    },
+  }).refs?.[0]?.id;
+  const fakeVipBox = request(w, BUILDER_B, "create", {
+    at: [6, 1, 0],
+    components: { label: "FakeVip", "rule:t": { when: { on: "use" }, do: [{ do: "tag", for: "@by", tag: "vip" }] } },
+  }).refs?.[0]?.id;
+  request(w, BUILDER_B, "use", { id: fakeVipBox });
+  const useVipDoor = request(w, BUILDER_B, "use", { id: vipDoor });
+
+  // 2e: `set field` refuses external URL on `picture.src` and out-of-range `light.intensity` (1e308)
+  const picBox = request(w, FOUNDER, "create", {
+    at: [7, 1, 0],
+    components: {
+      label: "PicBox",
+      picture: { src: "" },
+      light: { kind: "point", intensity: 1, range: 5 },
+      "rule:bad-pic": {
+        when: { on: "use", action: "pic" },
+        do: [
+          { do: "set", field: "picture.src", toExpr: "'https://evil.example/' + @by" },
+          { do: "set", field: "light.intensity", to: 1e308 },
+        ],
+      },
+    },
+  }).refs?.[0]?.id;
+  request(w, PLAYER1, "use", { id: picBox, action: "pic" });
+  const evilSrcBlocked = w.play.getValue(`${picBox}/picture.src`, null) === undefined;
+  const hugeLightBlocked = w.play.getValue(`${picBox}/light.intensity`, null) === undefined;
+
+  // 2f: `tell` rejects non-string textExpr; `[1,2].length` is null; int var rounds -2.5 -> -3
+  const convId = request(w, FOUNDER, "create", {
+    at: [8, 1, 0],
+    components: {
+      label: "ConvBox",
+      "var:num": { type: "int", start: 0 },
+      "rule:bad-tell": { when: { on: "use", action: "t" }, do: [{ do: "tell", for: "@by", textExpr: "42" }] },
+      "rule:round-int": { when: { on: "use", action: "r" }, do: [{ do: "set", var: "num", to: -2.5 }] },
+    },
+  }).refs?.[0]?.id;
+  const tellsBefore = tells.length;
+  request(w, PLAYER1, "use", { id: convId, action: "t" });
+  const nonStringTellBlocked = tells.length === tellsBefore;
+  request(w, PLAYER1, "use", { id: convId, action: "r" });
+  const intHalfAway = w.play.getValue(`${convId}/var:num`, null) === -3;
+  const noArrLength = evalExpr("[1, 2].length") === null;
+
+  check(
+    "H3 second-read hardening: fail-closed unknown when/action, work budget per write, unified stops/FSM queue, use.js trusted tags, Law-1 picture.src, strict tell & rounding",
+    fcHit === 0 && unknownWhenLogged && unknownActLogged &&
+      crowdRes.capped && crowdRes.work === MAX_RULE_EVALS &&
+      liftRes.capped && liftBounces <= 8 &&
+      !badFsmListen.ok && fsmWon &&
+      !useVipDoor.ok && useVipDoor.refused?.code === "rights" &&
+      evilSrcBlocked && hugeLightBlocked &&
+      nonStringTellBlocked && intHalfAway && noArrLength,
+    {
+      fcHit, unknownWhenLogged, unknownActLogged,
+      crowdRes, liftRes, liftBounces,
+      badFsmListen: badFsmListen.ok, fsmWon,
+      useVipDoor: useVipDoor.refused?.code,
+      evilSrcBlocked, hugeLightBlocked,
+      nonStringTellBlocked, intHalfAway, noArrLength,
+    },
   );
 }
 
