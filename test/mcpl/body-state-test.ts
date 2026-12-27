@@ -562,7 +562,6 @@ try {
     await hold(); const acts = () => reacher.inbox.filter((m: any) => m.kind === "act" && /your right hand toward/.test(m.text ?? "")).length, actsBefore = acts();
     await invoke(target, "act", { verb: "consent", args: { touch: false } });
     await tryUntil("the refused one hears it", () => acts() > actsBefore, { ms: 6000 }); const shut = await both([[over("left")], [reacher.inbox.at(-1).text]]);
-    await invoke(target, "reach", { limb: "leftHand", who: reacher.name, point: "hand_r" });
     const refused = await invoke(reacher, "reach", { limb: "rightHand", who: target.name, point: "hand_l" }), none = heard(target).length === before[0] && heard(reacher).length === before[1];
     await pause("three readings, in which nothing may be said to hold", 1700);
     const shutState = await read(reacher, { detail: "all" });

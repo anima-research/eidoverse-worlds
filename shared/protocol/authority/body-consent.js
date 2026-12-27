@@ -64,7 +64,7 @@ export function reachAdmits(w, from, to, cls, { quiet = false, meets = false } =
   if (cls !== "touch" && cls !== "intimate" && cls !== "near") return { ok: false, code: "shape", class: cls, reason: `a reach is near, touch or intimate, not '${cls}'` };
   const held = P.reaches?.[from], d = C.decide(P, from, to, cls);
   if (d.mode === "allow" || (meets && !C.blocks(P, to, from))) { if (cls !== "near" && held?.to === to) held.seen = true;
-    return { ok: true, consent: "allowed" }; }
+    return { ok: true, consent: d.mode === "allow" ? "allowed" : "held out" }; }
   if (cls !== "near" && held?.to === to) delete P.reaches[from];
   if (!quiet && noteOnce(P, `${from}>${to}:${cls}`, now)) { noteRefusal(w, from, to, cls, now); logTry(w, from, to, cls, now, d.why); w.presenceDirty = true; }
   return { ok: false, ...answer(to, cls) };
