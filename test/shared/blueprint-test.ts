@@ -94,6 +94,15 @@ let HV = '';   // the record's hash, "sha256:<hex>"
   W.call('create', { id: 'lamp-3', from: HV, at: { pos: [2, 0, 0] } }, 'bld');
   W.call('set', { id: partOf(W.view().entities, 'lamp-2', 'bulb'), component: 'light', value: { color: 0xffffff, intensity: 2, range: 3 } }, 'bld');
   check('an edit to one copy\'s part changes that copy only, and the record stays as published', E()[partOf(E(), 'lamp-2', 'bulb')].light.intensity === 2 && E()[partOf(E(), 'lamp-3', 'bulb')].light.intensity === 4 && W.getBlob(HV).parts[1].components.light.intensity === 4);
+  // a script's scope may list "self" beside other things: the thing it is on, whichever copy that is
+  const src = W.call('upload', { text: 'world.on("use", () => world.set("self", "label", "on"));\n' }).src;
+  W.call('set', { id: 'lamp', component: 'script:glow', value: { src, scope: { ids: ['self', 'bulb'], comps: ['label'] }, on: ['use'] } });
+  const pub = W.call('publish', { from: 'lamp', name: 'Glowing lamp' }), H = pub.notes?.find((n: any) => n.record)?.record;
+  const made = [W.call('create', { id: 'lamp-4', from: H }), W.call('create', { id: 'lamp-5', from: 'lamp' })];
+  const told = W.call('lint');
+  const scopes = ['lamp-4', 'lamp-5'].map((id) => W.view().entities[id]?.['script:glow']?.scope.ids);
+  check('a script that lists "self" with another part publishes, and a copy and a duplicate of its thing each keep "self" and name their own part, with no link said to be lost or to name nothing', pub.ok && made.every((r) => r.ok && !/"(unbound|keptLinks)"/.test(J(r))) && told.ok && !/"dangling"/.test(J(told))
+    && scopes.every((x, i) => x?.length === 2 && x[0] === 'self' && x[1] !== 'bulb' && W.view().entities[x[1]]?.parent?.to === `lamp-${4 + i}`), J({ refused: pub.refused, made, told, scopes }));
 }
 {
   // a deeper design: a scaled base with a box collider, a tilted half-scale arm, a locked shade with a spin, and a glow

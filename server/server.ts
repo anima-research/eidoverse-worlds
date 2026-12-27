@@ -151,14 +151,14 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
     if (c.spectator) retireRelayLeg(w, c.id);
   }
   if (wasIn && !c.spectator) {
-    if (!sameIdTakeover) {
-      try {
-        if (c.lastPose && c.actorId && !c.anonymous) {
-          const tracked = c.rangeTrack?.at;
-          w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
-        }
+    try {
+      if (c.lastPose && c.actorId && !c.anonymous) {
+        const tracked = c.rangeTrack?.at;
+        w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
       }
-      catch (err) { console.error(`[world:${w.name}] rememberPose for ${c.id} on ${reason}`, err); }
+    }
+    catch (err) { console.error(`[world:${w.name}] rememberPose for ${c.id} on ${reason}`, err); }
+    if (!sameIdTakeover) {
       if (c.actorId && c.rangeTrack) w.saveDepartedRange(c.actorId, c.rangeTrack);
       w.dirty.delete(c.id);
       w.broadcast({ type: "leave", id: c.id, reason });

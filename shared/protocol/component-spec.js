@@ -633,6 +633,8 @@ export function refFields(comp) {
   return out;
 }
 const isThingRef = (x) => typeof x === "string" && x !== "" && !x.startsWith("@") && !PERSON_SHAPE.test(x);
+/** A script's scope says "self" for the thing it is on, whatever that thing is called. */
+const itself = (type, x) => type === "scope" && x === "self";
 const getAt = (v, path) => path.reduce((o, k) => (o && typeof o === "object" && !Array.isArray(o) ? o[k] : undefined), v);
 function expandPath(v, path, from = 0) {
   const i = path.indexOf("*", from); if (i < 0) return [path];
@@ -645,7 +647,7 @@ export function refsOf(comp, v) {
   const out = []; const name = baseOf(comp);
   for (const { path, type } of concrete(comp, v)) { const x = getAt(v, path); const at = `${name}.${path.join(".")}`;
     if (type === "ref" || type === "target") { if (isThingRef(x)) out.push({ path: at, id: x }); }
-    else if ((type === "refs" || type === "scope") && Array.isArray(x)) x.forEach((y, i) => { if (isThingRef(y)) out.push({ path: `${at}[${i}]`, id: y }); }); }
+    else if ((type === "refs" || type === "scope") && Array.isArray(x)) x.forEach((y, i) => { if (isThingRef(y) && !itself(type, y)) out.push({ path: `${at}[${i}]`, id: y }); }); }
   return out;
 }
 /** The value with each thing reference x replaced by f(x, path); f returning null drops it (a list entry is removed; a
@@ -661,7 +663,7 @@ export function mapRefs(comp, v, f) {
       if (y === null) { delete parent[k]; dropped.push(at); if (path.length === 1 && (d?.required ?? []).includes(k)) gone = true; if (comp === "parent" || baseOf(comp) === "parent") gone = true; }
       else parent[k] = y; }
     else if ((type === "refs" || type === "scope") && Array.isArray(x)) {
-      const kept = []; x.forEach((y, i) => { if (!isThingRef(y)) { kept.push(y); return; } const z = f(y, `${at}[${i}]`); if (z === null) dropped.push(`${at}[${i}]`); else kept.push(z); });
+      const kept = []; x.forEach((y, i) => { if (!isThingRef(y) || itself(type, y)) { kept.push(y); return; } const z = f(y, `${at}[${i}]`); if (z === null) dropped.push(`${at}[${i}]`); else kept.push(z); });
       parent[k] = kept; }
   }
   return { value: gone ? undefined : out, dropped };
