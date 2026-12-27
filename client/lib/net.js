@@ -921,6 +921,10 @@ async function handle(msg, at) {
         if (tl.size) bus.emit('timelines', tl);
       }
       break;
+    case 'tell':
+      if (msg.text) toast(String(msg.text), 'info', 8000);
+      bus.emit('tell', msg);
+      break;
     case 'view': onView(msg); break;
     case 'reply': onReply(msg); break;
 

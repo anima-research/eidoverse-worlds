@@ -805,7 +805,7 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "var.start": "other", "var.options": "other",
     "trigger.detect": "other", "trigger.who": "other", "trigger.tags": "other", "trigger.follow": "other",
     "events.on": "other", "events.emit": "other", "events.who": "other",
-    "rule.when": "other", "rule.inputs": "other", "rule.do": "other", "timer.clock": "other",
+    "rule.when": "other", "rule.inputs": "other", "rule.do": "other", "rule.else": "other", "timer.clock": "other",
     "state-machine.states": "other", "state-machine.inputs": "other", "state-machine.state": "other",
     "bind.inputs": "other", "timeline.tracks": "other", "timeline.clock": "other",
     "grabbable.wear": "other", "stops.stops": "other", "stops.stop": "other",

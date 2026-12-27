@@ -275,6 +275,7 @@ const EMBODIED_VERBS = {
       });
       if (g.keep === "world") w.playValues?.markDirty?.("world", null);
       delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: stay ? "stay" : how });
+      (w.dirtyThings ??= new Map()).set(a.id, { pos: pos.slice(), by: actor });
       w.emitEvent?.({ event: "drop", from: a.id, thing: a.id, by: actor, data: { how: stay ? "stay" : how, pos, keep: g.keep }, ts: w.now() });
       return { ok: true, recorded: false, settled: { id: a.id, pos }, keep: g.keep, handled: h.handled, ...(stay ? { release: "stay" } : {}), ...(snap.notes.length ? { notes: snap.notes } : {}) };
     }
@@ -287,6 +288,7 @@ const EMBODIED_VERBS = {
     const act = w.append(requestOf(w, actor, "put", a, { ...facts(), ...(stay ? { release: "stay" } : {}) }));
     const seq = changeEntry(w, plan, act);
     delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: stay ? "stay" : how, seq: act });
+    (w.dirtyThings ??= new Map()).set(a.id, { pos: pos.slice(), by: actor });
     w.emitEvent?.({ event: "drop", from: a.id, thing: a.id, by: actor, data: { how: stay ? "stay" : how, pos }, ts: w.now() });
     return { ok: true, seq, act, settled: { id: a.id, pos }, handled: h.handled, ...(stay ? { release: "stay" } : {}), ...(snap.notes.length ? { notes: snap.notes } : {}) };
   },
@@ -406,7 +408,8 @@ const EMBODIED_VERBS = {
     const sat = occupantOf(w, st, actor);
     const at = sat ? vacateAt(w, st, actor, sat.to) : null;
     clearOccupant(w, actor);
-    w.emitEvent?.({ event: "stand", from: cur.to, thing: cur.to, by: actor, data: { socket: cur.to }, ts: w.now() });
+    const standHost = st.entities[cur.to]?.c?.parent?.to ?? cur.to;
+    w.emitEvent?.({ event: "stand", from: standHost, thing: standHost, by: actor, data: { socket: cur.to }, ts: w.now() });
     return { ok: true, vacated: true, socket: cur.to, ...(at ? { at } : {}) };
   },
   wait(w) {

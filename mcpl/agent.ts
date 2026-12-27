@@ -707,6 +707,17 @@ export class WorldAgent {
           case "play":
             this.applyPlayMessage(msg);
             break;
+          case "tell": {
+            const text = String((msg as any).text ?? "");
+            const fromId = typeof (msg as any).from === "string" ? (msg as any).from : null;
+            const who = fromId ? (this.entities.get(fromId)?.label ?? fromId) : "world";
+            const ts = typeof (msg as any).ts === "number" ? (msg as any).ts : Date.now();
+            if (text) {
+              this.inbox.push({ ts, kind: "act", who, text });
+              this.onEvent?.({ ts, kind: "act", who, text });
+            }
+            break;
+          }
           case "your-rights":
             if (msg.rights) this.flying.acceptEffectiveRights(msg.rights, "world");
             break;

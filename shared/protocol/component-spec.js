@@ -744,22 +744,21 @@ export const COMPONENTS = {
                docs: { on: "event names this thing listens to (up to 16)", emit: "custom event names this thing may emit (up to 16)", who: "who may trigger events on this thing: a role id, {permission}, {roles}, or 'tag:<pattern>'" },
                help: "draft (unpinned): declares wired event hooks on a thing ({on?: [names], emit?: [names], who?})" },
   rule:      { unpinned: true, keyed: true, key: "instance", perceived: true,
-               fields: { order: "int", when: "any", inputs: "object", if: "string", do: "array", enabled: "bool" },
+               fields: { order: "int", when: "any", inputs: "object", if: "string", do: "array", else: "array", enabled: "bool" },
                required: ["when", "do"],
-               ranges: { order: { min: -100, max: 100 }, do: { maxItems: 16 } },
+               ranges: { order: { min: -100, max: 100 }, do: { maxItems: 16 }, else: { maxItems: 16 } },
                units: { order: "rank" },
-               absentMeans: { order: "0: default rule ordering", inputs: "no named input bindings", if: "'true': always runs when triggered", enabled: "true: rule is active" },
-               docs: { order: "execution order (-100..100, ascending; ties break by entity born then rule key)", when: "event trigger clause or array of 1–8 clauses ({on, from?, action?, who?, hint?, key?, var?})", inputs: "optional map of up to 8 named input expressions or refs", if: "optional pure expression guard (default 'true')", do: "1–16 sequential rule actions (set, add, toggle, shuffle, list, draw, emit, timer, tag, tell, move, push, reset)", enabled: "false pauses this rule without deleting it" },
-               help: "keyed rule:<slug> (draft, unpinned): server-authoritative declarative rule. {order?: -100..100, when: WhenClause | WhenClause[], inputs?, if?: expr, do: [Action], enabled?: bool}" },
+               absentMeans: { order: "0: default rule ordering", inputs: "no named input bindings", if: "'true': always runs when triggered", else: "nothing runs when 'if' is false", enabled: "true: rule is active" },
+               docs: { order: "execution order (-100..100, ascending; ties break by entity born, id, then rule key)", when: "event trigger clause or array of 1–8 clauses ({on, from?, action?, who?, hint?, key?, var?}); built-in events: use, enter, leave, first-enter, last-leave, done, changed, sit, stand, grab, drop, punt, throw, join, gone, wake", inputs: "optional map of up to 8 named refs ({of: '<entityId>'|'@self'|'@world', field?}); copied automatically on duplicate", if: "optional strict CEL expression guard (default 'true'); my-var is written my_var", do: "1–16 sequential actions: {do:'set', var, to|toExpr, id?, for?|forExpr?} | {do:'set', field, to|toExpr, id?} | {do:'add', var, by?|byExpr?, id?, for?} | {do:'toggle', var|field, id?, for?} | {do:'emit', event, id?, data?|dataExpr?} | {do:'start'|'stop'|'restart', timer, id?} | {do:'play'|'pause'|'stop'|'seek', timeline, id?, at?|atExpr?} | {do:'play', id?, note?|noteExpr?, velocity?|velocityExpr?} | {do:'go', to|toExpr, id?} | {do:'tag'|'untag', tag|tagExpr, for?|forExpr?} | {do:'clear-tags', for?|forExpr?} | {do:'tell', text|textExpr, for?|forExpr?}", else: "optional 1–16 actions to run when 'if' evaluates to false", enabled: "false pauses this rule without deleting it" },
+               help: "keyed rule:<slug> (draft, unpinned): server-authoritative declarative rule. Example: {when:{on:'use'}, if:'coins >= 3', do:[{do:'add',var:'coins',by:-3},{do:'tell',text:'Sold!'}], else:[{do:'tell',text:'Need 3 coins'}]}" },
   timer:     { unpinned: true, keyed: true, key: "instance", perceived: true, play: ["clock"],
-               fields: { seconds: "number", repeat: "bool", auto: "bool", keep: "string", clock: "any" },
+               fields: { seconds: "number", repeat: "bool", auto: "bool", clock: "any" },
                required: ["seconds"],
-               enums: { keep: ["live", "world"] },
                ranges: { seconds: { min: 0.1, max: 86400 } },
                units: { seconds: "s" },
-               absentMeans: { repeat: "false: one-shot timer", auto: "false: starts stopped until a rule starts it", keep: "'live': cleared on restart ('world' persists)", clock: "stopped clock state in play overlay at <id>/timer:<slug>.clock" },
-               docs: { seconds: "timer duration in seconds (0.1..86400; at least 0.5 when repeat is true)", repeat: "true restarts automatically on each period with 0 ms cumulative drift", auto: "true starts automatically when the world wakes or timer is created", keep: "persistence: live (in memory) | world (persisted on disk)", clock: "live timer clock state (play overlay only: <id>/timer:<slug>.clock)" },
-               help: "keyed timer:<slug> (draft, unpinned): One-Clock-backed timer firing done {key: '<slug>'} at 0. {seconds: 0.1..86400 (>= 0.5 if repeat), repeat?, auto?, keep?: live|world}" },
+               absentMeans: { repeat: "false: one-shot timer", auto: "false: starts stopped until a rule starts it", clock: "stopped clock state in play overlay at <id>/timer:<slug>.clock" },
+               docs: { seconds: "timer duration in seconds (0.1..86400; at least 0.5 when repeat is true)", repeat: "true restarts automatically on each period with 0 ms cumulative drift", auto: "true starts automatically when the world wakes or timer is created", clock: "live timer clock state (play overlay only: <id>/timer:<slug>.clock)" },
+               help: "keyed timer:<slug> (draft, unpinned): One-Clock-backed timer firing done {key: '<slug>'} at 0. Example: {seconds: 10, repeat: false, auto: false}" },
   "state-machine": { unpinned: true, keyed: true, key: "instance", maxKeys: 16, perceived: true, play: ["state"],
                fields: { start: "string", states: "object", inputs: "object", keep: "string", state: "any" },
                required: ["start", "states"],
@@ -1023,28 +1022,27 @@ export function refsOf(comp, v) {
     clauses.forEach((cl, i) => {
       if (!cl || typeof cl !== "object") return;
       const p = parseThingRef(cl.from, "bare");
-      if (p && cl.from !== "self") out.push({ path: Array.isArray(v.when) ? `${name}.when[${i}].from` : `${name}.when.from`, id: p.id });
+      if (p) out.push({ path: Array.isArray(v.when) ? `${name}.when[${i}].from` : `${name}.when.from`, id: p.id });
     });
-    if (Array.isArray(v.do)) {
-      v.do.forEach((act, i) => {
+    if (v.inputs && typeof v.inputs === "object" && !Array.isArray(v.inputs)) {
+      for (const [ik, iv] of Object.entries(v.inputs)) {
+        if (!iv || typeof iv !== "object") continue;
+        const p = parseThingRef(iv.of, "bare");
+        if (p) out.push({ path: `${name}.inputs.${ik}.of`, id: p.id });
+      }
+    }
+    const walkAct = (list, keyName) => {
+      if (!Array.isArray(list)) return;
+      list.forEach((act, i) => {
         if (!act || typeof act !== "object") return;
-        for (const f of ["target", "id", "to", "from", "at"]) {
-          if (f === "to" && (act.do === "set" || act.do === "draw" || act.do === "go")) continue;
-          if (f === "from" && act.do === "draw") continue;
-          const x = act[f];
-          if (typeof x !== "string" || x === "self") continue;
-          const p = parseThingRef(x, "target");
-          if (p) out.push({ path: `${name}.do[${i}].${f}`, id: p.id });
-        }
-        if (Array.isArray(act.ids)) {
-          act.ids.forEach((x, j) => {
-            if (typeof x !== "string" || x === "self") return;
-            const p = parseThingRef(x, "bare");
-            if (p) out.push({ path: `${name}.do[${i}].ids[${j}]`, id: p.id });
-          });
+        if (typeof act.id === "string") {
+          const p = parseThingRef(act.id, "target");
+          if (p) out.push({ path: `${name}.${keyName}[${i}].id`, id: p.id });
         }
       });
-    }
+    };
+    walkAct(v.do, "do");
+    walkAct(v.else, "else");
     return out;
   }
   if (name === "state-machine" && v && typeof v === "object" && !Array.isArray(v)) {
@@ -1166,7 +1164,7 @@ export function mapRefs(comp, v, f) {
   if (name === "rule") {
     const clauses = Array.isArray(out.when) ? out.when : (out.when && typeof out.when === "object" ? [out.when] : []);
     clauses.forEach((cl, i) => {
-      if (!cl || typeof cl !== "object" || cl.from === "self") return;
+      if (!cl || typeof cl !== "object") return;
       const p = parseThingRef(cl.from, "bare");
       if (!p) return;
       const at = Array.isArray(out.when) ? `${name}.when[${i}].from` : `${name}.when.from`;
@@ -1174,36 +1172,34 @@ export function mapRefs(comp, v, f) {
       if (y === null) { delete cl.from; dropped.push(at); }
       else cl.from = p.wrap(y);
     });
-    if (Array.isArray(out.do)) {
-      out.do.forEach((act, i) => {
+    if (out.inputs && typeof out.inputs === "object" && !Array.isArray(out.inputs)) {
+      for (const [ik, iv] of Object.entries(out.inputs)) {
+        if (!iv || typeof iv !== "object") continue;
+        const p = parseThingRef(iv.of, "bare");
+        if (!p) continue;
+        const at = `${name}.inputs.${ik}.of`;
+        const y = f(p.id, at);
+        if (y === null) { delete out.inputs[ik]; dropped.push(at); }
+        else iv.of = p.wrap(y);
+      }
+    }
+    const mapAct = (list, keyName) => {
+      if (!Array.isArray(list)) return;
+      list.forEach((act, i) => {
         if (!act || typeof act !== "object") return;
-        for (const field of ["target", "id", "to", "from", "at"]) {
-          if (field === "to" && (act.do === "set" || act.do === "draw" || act.do === "go")) continue;
-          if (field === "from" && act.do === "draw") continue;
-          const x = act[field];
-          if (typeof x !== "string" || x === "self") continue;
-          const p = parseThingRef(x, "target");
-          if (!p) continue;
-          const at = `${name}.do[${i}].${field}`;
-          const y = f(p.id, at);
-          if (y === null) { delete act[field]; dropped.push(at); }
-          else act[field] = p.wrap(y);
-        }
-        if (Array.isArray(act.ids)) {
-          const kept = [];
-          act.ids.forEach((x, j) => {
-            if (typeof x !== "string" || x === "self") { kept.push(x); return; }
-            const p = parseThingRef(x, "bare");
-            if (!p) { kept.push(x); return; }
-            const at = `${name}.do[${i}].ids[${j}]`;
-            const z = f(p.id, at);
-            if (z === null) dropped.push(at);
-            else kept.push(p.wrap(z));
-          });
-          act.ids = kept;
+        if (typeof act.id === "string") {
+          const p = parseThingRef(act.id, "target");
+          if (p) {
+            const at = `${name}.${keyName}[${i}].id`;
+            const y = f(p.id, at);
+            if (y === null) { delete act.id; dropped.push(at); }
+            else act.id = p.wrap(y);
+          }
         }
       });
-    }
+    };
+    mapAct(out.do, "do");
+    mapAct(out.else, "else");
     return { value: out, dropped };
   }
   if (name === "state-machine") {

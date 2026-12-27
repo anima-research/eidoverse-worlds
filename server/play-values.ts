@@ -38,6 +38,10 @@ export class PlayValues {
     this.playersDir = path.join(worldDir, "players");
   }
 
+  hasActor(actorId: string): boolean {
+    return this.loadedActors.has(actorId);
+  }
+
   private playerFile(actorId: string): string {
     if (!isIdentity(actorId)) throw new Error(`invalid player id for play file: ${actorId}`);
     return path.join(this.playersDir, `${actorId}.json`);

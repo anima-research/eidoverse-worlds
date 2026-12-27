@@ -45,7 +45,8 @@ export function getPersonTeam(playOrTags, actorId = null) {
 }
 
 /** Add `tag` to `@person:<actorId>/tags.value` (`keep: "live"`, `<= 16` tags).
- *  Enforces the single-team invariant: adding `"team:<slug>"` replaces any existing `"team:*"` tag. */
+ *  Enforces the single-team invariant: adding `"team:<slug>"` replaces any existing `"team:*"` tag.
+ *  Tracks tag setter provenance on `play._tagSetters` so gates only trust tags set by authorized editors. */
 export function setPersonTag(play, actorId, tag, opts = {}) {
   if (!play) return { ok: false, code: "no-play", reason: "no play store" };
   if (!isIdentity(actorId)) return { ok: false, code: "shape", reason: `invalid actorId '${actorId}'` };
@@ -55,9 +56,18 @@ export function setPersonTag(play, actorId, tag, opts = {}) {
 
   const cur = getPersonTags(play, actorId);
   const isTeam = tag.startsWith("team:");
-  const filtered = isTeam ? cur.filter((t) => !t.startsWith("team:")) : cur.slice();
+  const setters = (play._tagSetters ??= new Map());
+  const filtered = [];
+  for (const t of cur) {
+    if (isTeam && t.startsWith("team:")) {
+      setters.delete(`${actorId}\0${t}`);
+      continue;
+    }
+    filtered.push(t);
+  }
 
   if (filtered.includes(tag)) {
+    if (opts.setter !== undefined) setters.set(`${actorId}\0${tag}`, opts.setter);
     if (filtered.length === cur.length) {
       return { ok: true, changed: false, tags: filtered };
     }
@@ -69,16 +79,24 @@ export function setPersonTag(play, actorId, tag, opts = {}) {
     return { ok: false, code: "bounds", reason: `person '${actorId}' already has ${MAX_TAGS} tags (limit ${MAX_TAGS})` };
   }
 
+  if (opts.setter !== undefined) setters.set(`${actorId}\0${tag}`, opts.setter);
+  const { setter: _s, ...playOpts } = opts;
   const { changed } = play.set(personTagsAddress(actorId), filtered, {
     actor: null,
     keep: "live",
     seenBy: "everyone",
-    ...opts,
+    ...playOpts,
   });
   return { ok: true, changed, tags: filtered };
 }
 
-/** Remove `tag` (or `"team:*"` to clear any team tag) from `@person:<actorId>/tags.value`. */
+/** Return who set `tag` on `actorId` (or null if unset / system-set). */
+export function getTagSetter(play, actorId, tag) {
+  return play?._tagSetters?.get(`${actorId}\0${tag}`) ?? null;
+}
+
+/** Remove `tag` (or `"team:*"` to clear any team tag) from `@person:<actorId>/tags.value`.
+ *  If `opts.canRemove` is provided, only removes tags for which `canRemove(tag, setter)` is true. */
 export function removePersonTag(play, actorId, tag, opts = {}) {
   if (!play) return { ok: false, code: "no-play", reason: "no play store" };
   if (!isIdentity(actorId)) return { ok: false, code: "shape", reason: `invalid actorId '${actorId}'` };
@@ -87,7 +105,14 @@ export function removePersonTag(play, actorId, tag, opts = {}) {
   }
 
   const cur = getPersonTags(play, actorId);
-  const next = cur.filter((t) => !matchesTagPattern([t], tag));
+  const setters = play._tagSetters;
+  const next = cur.filter((t) => {
+    if (!matchesTagPattern([t], tag)) return true;
+    const setter = setters?.get(`${actorId}\0${t}`) ?? null;
+    if (typeof opts.canRemove === "function" && !opts.canRemove(t, setter)) return true;
+    setters?.delete(`${actorId}\0${t}`);
+    return false;
+  });
   if (next.length === cur.length) return { ok: true, changed: false, tags: cur };
 
   const addr = personTagsAddress(actorId);
@@ -95,13 +120,31 @@ export function removePersonTag(play, actorId, tag, opts = {}) {
     play.del(addr, null);
     return { ok: true, changed: true, tags: [] };
   }
-  const { changed } = play.set(addr, next, { actor: null, keep: "live", seenBy: "everyone", ...opts });
+  const { canRemove: _cr, ...playOpts } = opts;
+  const { changed } = play.set(addr, next, { actor: null, keep: "live", seenBy: "everyone", ...playOpts });
   return { ok: true, changed, tags: next };
 }
 
-/** Delete `@person:<actorId>/tags.value` from `w.play`. */
-export function clearPersonTags(play, actorId) {
+/** Delete `@person:<actorId>/tags.value` from `w.play` (or only removable tags if `canRemove` is provided). */
+export function clearPersonTags(play, actorId, opts = {}) {
   if (!play || !actorId) return false;
+  const setters = play._tagSetters;
+  if (typeof opts.canRemove === "function") {
+    const cur = getPersonTags(play, actorId);
+    const next = cur.filter((t) => {
+      const setter = setters?.get(`${actorId}\0${t}`) ?? null;
+      if (!opts.canRemove(t, setter)) return true;
+      setters?.delete(`${actorId}\0${t}`);
+      return false;
+    });
+    if (next.length === cur.length) return false;
+    if (next.length === 0) return play.del(personTagsAddress(actorId), null);
+    play.set(personTagsAddress(actorId), next, { actor: null, keep: "live", seenBy: "everyone" });
+    return true;
+  }
+  if (setters) {
+    for (const t of getPersonTags(play, actorId)) setters.delete(`${actorId}\0${t}`);
+  }
   return play.del(personTagsAddress(actorId), null);
 }
 

@@ -1,20 +1,49 @@
 // shared/expr.js — Pure deterministic recursive-descent expression parser & evaluator.
-// Zero eval / new Function. Bounded AST depth (<= 32) and node count (<= 256).
-// Pure JS: zero Node/DOM dependencies.
+// Strict CEL-like subset: no silent JS coercions, bounded size/depth/nodes/lists.
+// Zero eval / new Function. Pure JS: zero Node/DOM dependencies.
 
 import { jcs, utf8Len } from "./protocol/fold.js";
-import { qAxisAngle } from "./rot.js";
-import { worldPose } from "./protocol/sim-layer.js";
+import { rootOf } from "./protocol/objects.js";
 import { resolvePreset, sampleGradient, sampleCurve } from "./presets.js";
 
-export const MAX_EXPR_BYTES = 2048;
+export const MAX_EXPR_BYTES = 512;
 export const MAX_AST_DEPTH = 32;
-export const MAX_AST_NODES = 256;
+export const MAX_AST_NODES = 64;
 export const MAX_JOIN_BYTES = 1024;
+export const MAX_LIST_ITEMS = 64;
+export const MAX_LIST_BYTES = 4096;
 
 const FORBIDDEN_PROPS = new Set(["__proto__", "constructor", "prototype"]);
 const TIMER_PROPS = new Set(["left", "elapsed", "running", "progress"]);
 const FSM_PROPS = new Set(["state", "since"]);
+
+export const ALLOWED_AT_NAMES = new Set([
+  "@by", "@thing", "@from", "@time", "@data", "@self", "@world", "@viewer",
+]);
+
+/** Builtin function arity table: [minArgs, maxArgs]. */
+export const BUILTIN_ARITY = Object.freeze({
+  at: [2, 2],
+  contains: [2, 2],
+  join: [1, 2],
+  len: [1, 1],
+  str: [1, 1],
+  min: [2, 8],
+  max: [2, 8],
+  clamp: [3, 3],
+  abs: [1, 1],
+  floor: [1, 1],
+  ceil: [1, 1],
+  round: [1, 1],
+  varOf: [2, 3],
+  nameOf: [1, 1],
+  gradient: [2, 2],
+  curve: [2, 2],
+  random: [0, 0],
+  smooth: [1, 2],
+});
+
+export const BUILTIN_NAMES = new Set(Object.keys(BUILTIN_ARITY));
 
 export class ExprError extends Error {
   constructor(code, reason, pos = 0) {
@@ -32,20 +61,14 @@ export function identToSlug(name) {
 }
 
 /** Lexical object-root walk for expression variables & rule scoping:
- *  climbs `parent.to` to the nearest `object-root`, stopping at any `socket` or `plot` boundary. */
+ *  reuses `rootOf`, stopping at `object-root`, `socket`, or `plot` boundaries. */
 export function lexicalRootOf(st, id) {
   if (!st?.entities || !id || id === "@world") return id;
-  let at = id;
-  for (let n = 0; n < 64; n++) {
-    const c = st.entities[at]?.c;
-    if (!c) return id;
-    if (c.socket !== undefined || c.plot !== undefined) return id;
-    if (c["object-root"] !== undefined) return at;
-    const up = c.parent?.to;
-    if (typeof up !== "string" || up === id || up === at) return id;
-    at = up;
-  }
-  return id;
+  return rootOf((k) => {
+    const c = st.entities[k]?.c;
+    if (!c) return undefined;
+    return c.plot !== undefined ? { socket: true } : c;
+  }, id);
 }
 
 /** JCS-based deep equality (identical on arrays/objects regardless of key order, exact on primitives). */
@@ -60,11 +83,32 @@ export function deepEqual(a, b) {
   }
 }
 
+function typeOfVal(v) {
+  if (v === null) return "null";
+  if (v === undefined) return "null";
+  if (Array.isArray(v)) return "list";
+  return typeof v;
+}
+
+function formatScalar(v) {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "string") return v;
+  if (typeof v === "boolean") return v ? "true" : "false";
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) throw new ExprError("math", "non-finite number in str()");
+    const clean = Object.is(v, -0) ? 0 : v;
+    return Number.isInteger(clean) ? String(clean) : String(Number(clean.toPrecision(12)));
+  }
+  throw new ExprError("type", `str() requires a scalar value, got ${typeOfVal(v)}`);
+}
+
 // ── Tokenizer ────────────────────────────────────────────────────────────────
 
 function tokenize(src) {
   if (typeof src !== "string") throw new ExprError("syntax", "expression must be a string", 0);
-  if (utf8Len(src) > MAX_EXPR_BYTES) throw new ExprError("syntax", `expression exceeds ${MAX_EXPR_BYTES} bytes`, 0);
+  if (src.length > MAX_EXPR_BYTES || utf8Len(src) > MAX_EXPR_BYTES) {
+    throw new ExprError("syntax", `expression exceeds ${MAX_EXPR_BYTES} bytes`, 0);
+  }
   const tokens = [];
   let i = 0;
   const n = src.length;
@@ -73,21 +117,14 @@ function tokenize(src) {
     const ch = src[i];
     if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") { i++; continue; }
 
-    // Numbers (hex 0x... or decimal / float / scientific)
+    // Decimal / float / scientific numbers (no hex literals)
     if ((ch >= "0" && ch <= "9") || (ch === "." && i + 1 < n && src[i + 1] >= "0" && src[i + 1] <= "9")) {
       const start = i;
       if (ch === "0" && (src[i + 1] === "x" || src[i + 1] === "X")) {
-        i += 2;
-        const hexStart = i;
-        while (i < n && /[0-9a-fA-F]/.test(src[i])) i++;
-        if (i === hexStart) throw new ExprError("syntax", `invalid hex literal at ${start}`, start);
-        if (i < n && /[g-zG-Z_]/.test(src[i])) throw new ExprError("syntax", `invalid hex literal at ${start}`, start);
-        const val = parseInt(src.slice(hexStart, i), 16);
-        if (!Number.isSafeInteger(val)) throw new ExprError("syntax", `hex literal out of range at ${start}`, start);
-        tokens.push({ type: "num", value: val, pos: start });
-        continue;
+        throw new ExprError("syntax", `hex literals are not supported at ${start}`, start);
       }
       let hasDot = false;
+      let hasExp = false;
       while (i < n && src[i] >= "0" && src[i] <= "9") i++;
       if (i < n && src[i] === ".") {
         hasDot = true;
@@ -95,6 +132,7 @@ function tokenize(src) {
         while (i < n && src[i] >= "0" && src[i] <= "9") i++;
       }
       if (i < n && (src[i] === "e" || src[i] === "E")) {
+        hasExp = true;
         i++;
         if (i < n && (src[i] === "+" || src[i] === "-")) i++;
         const expStart = i;
@@ -105,7 +143,13 @@ function tokenize(src) {
       const raw = src.slice(start, i);
       const val = Number(raw);
       if (!Number.isFinite(val)) throw new ExprError("syntax", `non-finite number '${raw}' at ${start}`, start);
-      tokens.push({ type: "num", value: Object.is(val, -0) ? 0 : val, pos: start, hasDot });
+      if (!hasDot && !hasExp) {
+        const trimmed = raw.replace(/^0+(?=\d)/, "");
+        if (!Number.isSafeInteger(val) || String(val) !== trimmed) {
+          throw new ExprError("syntax", `integer literal '${raw}' exceeds safe integer range at ${start}`, start);
+        }
+      }
+      tokens.push({ type: "num", value: Object.is(val, -0) ? 0 : val, pos: start });
       continue;
     }
 
@@ -128,13 +172,7 @@ function tokenize(src) {
           else if (esc === "\\") out += "\\";
           else if (esc === "'") out += "'";
           else if (esc === '"') out += '"';
-          else if (esc === "/") out += "/";
-          else if (esc === "u") {
-            const hex = src.slice(i, i + 4);
-            if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw new ExprError("syntax", `bad unicode escape at ${i - 2}`, i - 2);
-            out += String.fromCharCode(parseInt(hex, 16));
-            i += 4;
-          } else {
+          else {
             throw new ExprError("syntax", `unknown escape '\\${esc}' at ${i - 2}`, i - 2);
           }
         } else {
@@ -146,13 +184,17 @@ function tokenize(src) {
       continue;
     }
 
-    // @-references (@by, @thing, @from, @time, @data, @world, @self)
+    // @-references (@by, @thing, @from, @time, @data, @world, @self, @viewer)
     if (ch === "@") {
       const start = i++;
       const nameStart = i;
       while (i < n && /[a-zA-Z0-9_-]/.test(src[i])) i++;
       if (i === nameStart) throw new ExprError("syntax", `expected name after '@' at ${start}`, start);
-      tokens.push({ type: "at", value: "@" + src.slice(nameStart, i), pos: start });
+      const name = "@" + src.slice(nameStart, i);
+      if (!ALLOWED_AT_NAMES.has(name)) {
+        throw new ExprError("syntax", `unknown reference '${name}' at ${start}`, start);
+      }
+      tokens.push({ type: "at", value: name, pos: start });
       continue;
     }
 
@@ -176,8 +218,8 @@ function tokenize(src) {
       continue;
     }
 
-    // Single-character operators and punctuation
-    if ("+-*/%<>!?:()[]{},.".includes(ch)) {
+    // Single-character operators and punctuation (no object literals '{', '}' or index '[')
+    if ("+-*/%<>!?:()[],.".includes(ch)) {
       tokens.push({ type: "punc", value: ch, pos: i });
       i++;
       continue;
@@ -321,11 +363,7 @@ export function parseExpr(src) {
         continue;
       }
       if (t.type === "punc" && t.value === "[") {
-        next();
-        const index = parseTernary(d + 1);
-        expect("punc", "]");
-        expr = node({ type: "index", object: expr, index });
-        continue;
+        throw new ExprError("syntax", `indexing with '[' is not supported at ${t.pos}; use at(list, index)`, t.pos);
       }
       if (t.type === "punc" && t.value === "(") {
         if (expr.type !== "ident") {
@@ -376,31 +414,15 @@ export function parseExpr(src) {
       if (!(peek().type === "punc" && peek().value === "]")) {
         for (;;) {
           items.push(parseTernary(d + 1));
+          if (items.length > MAX_LIST_ITEMS) {
+            throw new ExprError("bounds", `list literal exceeds ${MAX_LIST_ITEMS} items`, peek().pos);
+          }
           if (peek().type === "punc" && peek().value === ",") { next(); continue; }
           break;
         }
       }
       expect("punc", "]");
       return node({ type: "array", items });
-    }
-    if (t.type === "punc" && t.value === "{") {
-      next();
-      const entries = [];
-      if (!(peek().type === "punc" && peek().value === "}")) {
-        for (;;) {
-          const k = peek();
-          let key;
-          if (k.type === "ident" || k.type === "str") { key = String(k.value); next(); }
-          else throw new ExprError("syntax", `expected object key at ${k.pos}`, k.pos);
-          expect("punc", ":");
-          const val = parseTernary(d + 1);
-          entries.push({ key, value: val });
-          if (peek().type === "punc" && peek().value === ",") { next(); continue; }
-          break;
-        }
-      }
-      expect("punc", "}");
-      return node({ type: "object", entries });
     }
     throw new ExprError("syntax", `unexpected token ${t.value || t.type} at ${t.pos}`, t.pos);
   }
@@ -417,18 +439,12 @@ export function parseExpr(src) {
 
 // ── Static AST analysis ──────────────────────────────────────────────────────
 
-export const BUILTIN_NAMES = new Set([
-  "at", "contains", "join", "len",
-  "min", "max", "clamp", "abs", "floor", "ceil", "round",
-  "quatAxisAngle", "posOf", "varOf", "random", "smooth",
-]);
-
 /** Collect static references and calls from a parsed AST (used for write-time checks). */
 export function collectExprRefs(ast) {
   const bareVars = new Set();
   const worldVars = new Set();
   const varOfCalls = [];
-  const calls = new Set();
+  const calls = [];
 
   function walk(n) {
     if (!n || typeof n !== "object") return;
@@ -442,17 +458,12 @@ export function collectExprRefs(ast) {
           return;
         }
         if (n.object?.type === "ident" && (TIMER_PROPS.has(n.prop) || FSM_PROPS.has(n.prop) || (n.object.name === "lever" && n.prop === "value"))) {
-          // Could be timer/fsm/lever prop or bare var
           return;
         }
         walk(n.object);
         break;
-      case "index":
-        walk(n.object);
-        walk(n.index);
-        break;
       case "call":
-        calls.add(n.callee);
+        calls.push({ name: n.callee, argc: n.args.length });
         if (n.callee === "varOf" && n.args.length >= 2) {
           const refArg = n.args[0];
           const nameArg = n.args[1];
@@ -482,9 +493,6 @@ export function collectExprRefs(ast) {
       case "array":
         for (const x of n.items) walk(x);
         break;
-      case "object":
-        for (const e of n.entries) walk(e.value);
-        break;
     }
   }
   walk(ast);
@@ -505,21 +513,36 @@ export function validateExpr(src, { mode = "any" } = {}) {
     return { ok: false, code: "syntax", reason: String(err?.message ?? err), fix: "check expression syntax" };
   }
   const refs = collectExprRefs(ast);
-  for (const fn of refs.calls) {
-    if (!BUILTIN_NAMES.has(fn)) {
-      return { ok: false, code: "syntax", reason: `unknown function '${fn}()'`, fix: `allowed functions: ${[...BUILTIN_NAMES].join(", ")}` };
+  for (const { name, argc } of refs.calls) {
+    const arity = BUILTIN_ARITY[name];
+    if (!arity) {
+      return { ok: false, code: "syntax", reason: `unknown function '${name}()'`, fix: `allowed functions: ${[...BUILTIN_NAMES].join(", ")}` };
+    }
+    if (argc < arity[0] || argc > arity[1]) {
+      const want = arity[0] === arity[1] ? `${arity[0]}` : `${arity[0]}..${arity[1]}`;
+      return { ok: false, code: "syntax", reason: `${name}() takes ${want} argument(s), got ${argc}`, fix: `pass ${want} argument(s) to ${name}()` };
+    }
+    if (mode === "rule" && name === "smooth") {
+      return { ok: false, code: "syntax", reason: "smooth() is viewer-bind-only and cannot be used in server rules", fix: "use smooth() only in bind:<k> expressions" };
+    }
+    if (mode === "bind" && name === "random") {
+      return { ok: false, code: "syntax", reason: "random() is rule-only and cannot be used in viewer bindings", fix: "use random() only in rule:<k> expressions" };
     }
   }
-  if (mode === "rule" && refs.calls.has("smooth")) {
-    return { ok: false, code: "syntax", reason: "smooth() is viewer-bind-only and cannot be used in server rules", fix: "use smooth() only in bind:<k> expressions" };
-  }
-  if (mode === "bind" && refs.calls.has("random")) {
-    return { ok: false, code: "syntax", reason: "random() is rule-only and cannot be used in viewer bindings", fix: "use random() only in rule:<k> expressions" };
+  for (const call of refs.varOfCalls) {
+    if (call.refArg.type === "lit" && typeof call.refArg.value === "string") {
+      return {
+        ok: false,
+        code: "syntax",
+        reason: `varOf() first argument cannot be a quoted string (${JSON.stringify(call.refArg.value)})`,
+        fix: "bind the target entity in inputs: {x: {of: '<id>'}} and call varOf(x, 'var-name'), or use @self / @world / @thing / @from",
+      };
+    }
   }
   return { ok: true, ast, refs };
 }
 
-// ── UTF-8 truncation helper for join() ───────────────────────────────────────
+// ── UTF-8 truncation helper for join() / string '+' ──────────────────────────
 
 function truncateUtf8(str, maxBytes) {
   if (utf8Len(str) <= maxBytes) return { value: str, truncated: false };
@@ -548,26 +571,7 @@ function truncateUtf8(str, maxBytes) {
 // ── Evaluator ────────────────────────────────────────────────────────────────
 
 /** Evaluate a parsed AST or expression string against `ctx`.
- *  ctx = {
- *    mode?: "rule" | "bind" (default "rule"),
- *    selfId?: string,
- *    ruleKey?: string,
- *    by?: string | null,
- *    thing?: string | null,
- *    from?: string | null,
- *    time?: number,
- *    data?: object,
- *    inputs?: Record<string, any>,
- *    state?: FoldState,
- *    presence?: object,
- *    readVar?: (entityId, slug) => any,
- *    readVarOf?: (ref, slug) => any,
- *    readTimer?: (slug) => { left, elapsed, running, progress } | null,
- *    posOf?: (ref) => [x, y, z] | null,
- *    random?: () => number,
- *    smooth?: (x, halfLife) => number,
- *    onDebug?: (entry) => void,
- *  } */
+ *  Throws `ExprError` on type/math/bounds errors so callers (e.g. RuleEngine) can stop the rule cleanly and log to `world_debug`. */
 export function evalExpr(srcOrAst, ctx = {}) {
   const ast = typeof srcOrAst === "string" ? parseExpr(srcOrAst) : srcOrAst;
   const mode = ctx.mode ?? "rule";
@@ -581,34 +585,41 @@ export function evalExpr(srcOrAst, ctx = {}) {
     });
   };
 
-  const numOrZero = (v, label) => {
-    const n = typeof v === "number" ? v : Number(v);
-    if (!Number.isFinite(n)) {
-      debug("nan", `non-finite numeric result in ${label}`);
-      return 0;
+  const requireNum = (v, label) => {
+    if (typeof v !== "number" || !Number.isFinite(v)) {
+      throw new ExprError("type", `${label} requires a finite number, got ${typeOfVal(v)}`);
+    }
+    return Object.is(v, -0) ? 0 : v;
+  };
+
+  const requireBool = (v, label) => {
+    if (typeof v !== "boolean") {
+      throw new ExprError("type", `${label} requires a boolean, got ${typeOfVal(v)}`);
+    }
+    return v;
+  };
+
+  const checkFinite = (n, label) => {
+    if (typeof n !== "number" || !Number.isFinite(n)) {
+      throw new ExprError("math", `non-finite numeric result in ${label}`);
     }
     return Object.is(n, -0) ? 0 : n;
   };
 
-  function resolvePos(ref) {
-    const id = ref === "@self" ? ctx.selfId : ref;
-    if (typeof ctx.posOf === "function") return ctx.posOf(id);
-    if (typeof id === "string" && ctx.presence?.bodies?.[id]?.at) {
-      return ctx.presence.bodies[id].at.slice();
-    }
-    if (typeof id === "string" && ctx.state?.entities?.[id]) {
-      const p = worldPose(ctx.state, id);
-      if (p?.pos) return p.pos.slice();
-    }
-    return null;
-  }
-
   function callBuiltin(name, args) {
+    const arity = BUILTIN_ARITY[name];
+    if (!arity) {
+      throw new ExprError("syntax", `unknown function '${name}()'`);
+    }
+    if (args.length < arity[0] || args.length > arity[1]) {
+      throw new ExprError("syntax", `${name}() takes ${arity[0]}..${arity[1]} argument(s), got ${args.length}`);
+    }
     switch (name) {
       case "at": {
         const [rec, key] = args;
         if (Array.isArray(rec)) {
-          const idx = typeof key === "number" && Number.isInteger(key) ? key : -1;
+          const idx = requireNum(key, "at()");
+          if (!Number.isInteger(idx)) throw new ExprError("type", "at() list index must be an integer");
           return idx >= 0 && idx < rec.length ? rec[idx] : null;
         }
         if (rec && typeof rec === "object" && typeof key === "string" && !FORBIDDEN_PROPS.has(key)) {
@@ -619,16 +630,20 @@ export function evalExpr(srcOrAst, ctx = {}) {
       case "contains": {
         const [col, item] = args;
         if (Array.isArray(col)) return col.some((x) => deepEqual(x, item));
-        if (typeof col === "string") return col.includes(String(item ?? ""));
+        if (typeof col === "string") {
+          if (typeof item !== "string") throw new ExprError("type", `contains() on string requires a string needle, got ${typeOfVal(item)}`);
+          return col.includes(item);
+        }
         if (col && typeof col === "object" && typeof item === "string" && !FORBIDDEN_PROPS.has(item)) {
           return Object.hasOwn(col, item);
         }
-        return false;
+        throw new ExprError("type", `contains() requires a list, string, or record, got ${typeOfVal(col)}`);
       }
       case "join": {
         const [list, sepArg] = args;
-        if (!Array.isArray(list)) return "";
-        const sep = sepArg === undefined || sepArg === null ? "" : String(sepArg);
+        if (!Array.isArray(list)) throw new ExprError("type", `join() requires a list, got ${typeOfVal(list)}`);
+        const sep = sepArg === undefined ? "" : sepArg;
+        if (typeof sep !== "string") throw new ExprError("type", `join() separator must be a string, got ${typeOfVal(sep)}`);
         let acc = "";
         let accBytes = 0;
         const sepBytes = utf8Len(sep);
@@ -639,7 +654,7 @@ export function evalExpr(srcOrAst, ctx = {}) {
             acc += sep;
             accBytes += sepBytes;
           }
-          const piece = list[i] === null || list[i] === undefined ? "" : String(list[i]);
+          const piece = formatScalar(list[i]);
           const pieceBytes = utf8Len(piece);
           if (accBytes + pieceBytes > MAX_JOIN_BYTES) {
             const rem = MAX_JOIN_BYTES - accBytes;
@@ -657,75 +672,71 @@ export function evalExpr(srcOrAst, ctx = {}) {
       }
       case "len": {
         const [x] = args;
-        if (Array.isArray(x) || typeof x === "string") return x.length;
-        if (x && typeof x === "object") return Object.keys(x).length;
-        return 0;
+        if (typeof x === "string") return [...x].length;
+        if (Array.isArray(x)) return x.length;
+        throw new ExprError("type", `len() requires a string or list, got ${typeOfVal(x)}`);
+      }
+      case "str": {
+        return formatScalar(args[0]);
       }
       case "min": {
-        if (!args.length) return 0;
-        let m = numOrZero(args[0], "min()");
+        let m = requireNum(args[0], "min()");
         for (let i = 1; i < args.length; i++) {
-          const v = numOrZero(args[i], "min()");
+          const v = requireNum(args[i], "min()");
           if (v < m) m = v;
         }
         return m;
       }
       case "max": {
-        if (!args.length) return 0;
-        let m = numOrZero(args[0], "max()");
+        let m = requireNum(args[0], "max()");
         for (let i = 1; i < args.length; i++) {
-          const v = numOrZero(args[i], "max()");
+          const v = requireNum(args[i], "max()");
           if (v > m) m = v;
         }
         return m;
       }
       case "clamp": {
-        const x = numOrZero(args[0], "clamp()");
-        const lo = numOrZero(args[1], "clamp()");
-        const hi = numOrZero(args[2], "clamp()");
+        const x = requireNum(args[0], "clamp()");
+        const lo = requireNum(args[1], "clamp()");
+        const hi = requireNum(args[2], "clamp()");
         return Math.min(hi, Math.max(lo, x));
       }
-      case "abs": return numOrZero(Math.abs(numOrZero(args[0], "abs()")), "abs()");
-      case "floor": return numOrZero(Math.floor(numOrZero(args[0], "floor()")), "floor()");
-      case "ceil": return numOrZero(Math.ceil(numOrZero(args[0], "ceil()")), "ceil()");
-      case "round": return numOrZero(Math.round(numOrZero(args[0], "round()")), "round()");
-      case "quatAxisAngle": {
-        let axis = args[0];
-        const rad = numOrZero(args[1], "quatAxisAngle()");
-        if (axis === "x" || axis === "X") axis = [1, 0, 0];
-        else if (axis === "y" || axis === "Y") axis = [0, 1, 0];
-        else if (axis === "z" || axis === "Z") axis = [0, 0, 1];
-        if (!Array.isArray(axis) || axis.length !== 3 || !axis.every((v) => typeof v === "number" && Number.isFinite(v))) {
-          debug("nan", "quatAxisAngle() requires a 3-number axis");
-          return [0, 0, 0, 1];
-        }
-        const len = Math.hypot(axis[0], axis[1], axis[2]);
-        if (!(len > 1e-12)) {
-          debug("nan", "quatAxisAngle() axis cannot be zero");
-          return [0, 0, 0, 1];
-        }
-        return qAxisAngle([axis[0] / len, axis[1] / len, axis[2] / len], rad);
-      }
-      case "posOf": {
-        return resolvePos(args[0]);
+      case "abs": return checkFinite(Math.abs(requireNum(args[0], "abs()")), "abs()");
+      case "floor": return checkFinite(Math.floor(requireNum(args[0], "floor()")), "floor()");
+      case "ceil": return checkFinite(Math.ceil(requireNum(args[0], "ceil()")), "ceil()");
+      case "round": {
+        const x = requireNum(args[0], "round()");
+        // CEL-style half away from zero: round(-2.5) === -3, round(2.5) === 3
+        const r = Math.sign(x) * Math.floor(Math.abs(x) + 0.5);
+        return checkFinite(r, "round()");
       }
       case "varOf": {
-        const [ref, varName] = args;
-        if (typeof varName !== "string") return null;
+        const [ref, varName, forPerson] = args;
+        if (typeof varName !== "string") throw new ExprError("type", `varOf() variable name must be a string, got ${typeOfVal(varName)}`);
+        if (forPerson !== undefined && forPerson !== null && typeof forPerson !== "string") {
+          throw new ExprError("type", `varOf() 3rd argument (forPerson) must be a person id or null, got ${typeOfVal(forPerson)}`);
+        }
         if (varName === "lever.value") {
-          const targetId = ref === "@self" || ref === "self" ? ctx.selfId : ref;
+          const targetId = ref === "@self" ? ctx.selfId : ref;
           if (typeof ctx.readLever === "function") return ctx.readLever(targetId);
           if (typeof ctx.readPlay === "function") return ctx.readPlay(`${targetId}/lever.value`, null) ?? null;
           return null;
         }
         const slug = identToSlug(varName);
-        if (typeof ctx.readVarOf === "function") return ctx.readVarOf(ref, slug);
-        if (typeof ctx.readVar === "function") return ctx.readVar(ref, slug);
+        if (typeof ctx.readVarOf === "function") return ctx.readVarOf(ref, slug, forPerson);
+        if (typeof ctx.readVar === "function") return ctx.readVar(ref, slug, forPerson);
         return null;
+      }
+      case "nameOf": {
+        const [actorId] = args;
+        if (actorId === null || actorId === undefined) return "";
+        if (typeof actorId !== "string") throw new ExprError("type", `nameOf() requires a person id string or null, got ${typeOfVal(actorId)}`);
+        if (typeof ctx.nameOf === "function") return ctx.nameOf(actorId);
+        return actorId;
       }
       case "gradient": {
         const [pal, tRaw] = args;
-        const t = numOrZero(tRaw, "gradient()");
+        const t = requireNum(tRaw, "gradient()");
         let def = null;
         if (pal && typeof pal === "object" && Array.isArray(pal.stops)) {
           def = pal;
@@ -742,7 +753,7 @@ export function evalExpr(srcOrAst, ctx = {}) {
       }
       case "curve": {
         const [cName, tRaw] = args;
-        const t = numOrZero(tRaw, "curve()");
+        const t = requireNum(tRaw, "curve()");
         let def = null;
         if (cName && typeof cName === "object" && Array.isArray(cName.keys)) {
           def = cName;
@@ -755,7 +766,7 @@ export function evalExpr(srcOrAst, ctx = {}) {
           }
         }
         if (!def) return null;
-        return numOrZero(sampleCurve(def, t), "curve()");
+        return checkFinite(sampleCurve(def, t), "curve()");
       }
       case "random": {
         if (mode !== "rule") {
@@ -767,8 +778,8 @@ export function evalExpr(srcOrAst, ctx = {}) {
         if (mode !== "bind") {
           throw new ExprError("mode", "smooth() is only allowed in viewer bindings, not server rules");
         }
-        const x = numOrZero(args[0], "smooth()");
-        const halfLife = numOrZero(args[1] ?? 0.1, "smooth()");
+        const x = requireNum(args[0], "smooth()");
+        const halfLife = args.length >= 2 ? requireNum(args[1], "smooth()") : 0.1;
         return typeof ctx.smooth === "function" ? ctx.smooth(x, halfLife) : x;
       }
       default:
@@ -780,14 +791,22 @@ export function evalExpr(srcOrAst, ctx = {}) {
     switch (n.type) {
       case "lit":
         return n.value;
-      case "array":
-        return n.items.map(ev);
-      case "object": {
-        const o = {};
-        for (const e of n.entries) {
-          if (!FORBIDDEN_PROPS.has(e.key)) o[e.key] = ev(e.value);
+      case "array": {
+        if (n.items.length > MAX_LIST_ITEMS) {
+          throw new ExprError("bounds", `list exceeds ${MAX_LIST_ITEMS} items`);
         }
-        return o;
+        const arr = [];
+        for (const item of n.items) {
+          const val = ev(item);
+          if (Array.isArray(val)) {
+            throw new ExprError("bounds", "nested lists are not allowed");
+          }
+          arr.push(val);
+        }
+        if (utf8Len(jcs(arr)) > MAX_LIST_BYTES) {
+          throw new ExprError("bounds", `list exceeds ${MAX_LIST_BYTES} bytes`);
+        }
+        return arr;
       }
       case "at": {
         switch (n.name) {
@@ -799,7 +818,7 @@ export function evalExpr(srcOrAst, ctx = {}) {
           case "@self": return ctx.selfId ?? null;
           case "@world": return "@world";
           case "@viewer": return ctx.viewer ?? null;
-          default: return null;
+          default: throw new ExprError("syntax", `unknown reference '${n.name}'`);
         }
       }
       case "ident": {
@@ -818,7 +837,7 @@ export function evalExpr(srcOrAst, ctx = {}) {
           return null;
         }
         if (n.object.type === "at" && n.object.name === "@self") {
-          if (n.prop === "pos") return ctx.selfPos ?? resolvePos("@self");
+          if (n.prop === "pos") return ctx.selfPos ?? null;
           if (n.prop === "speed") return ctx.selfSpeed ?? 0;
           if (n.prop === "lever") {
             if (typeof ctx.readLever === "function") return { value: ctx.readLever(ctx.selfId) };
@@ -845,77 +864,64 @@ export function evalExpr(srcOrAst, ctx = {}) {
         if (obj === null || obj === undefined || typeof obj !== "object") return null;
         return Object.hasOwn(obj, n.prop) ? obj[n.prop] : null;
       }
-      case "index": {
-        const obj = ev(n.object);
-        const idx = ev(n.index);
-        if (Array.isArray(obj)) {
-          return typeof idx === "number" && Number.isInteger(idx) && idx >= 0 && idx < obj.length ? obj[idx] : null;
-        }
-        if (obj && typeof obj === "object" && typeof idx === "string" && !FORBIDDEN_PROPS.has(idx)) {
-          return Object.hasOwn(obj, idx) ? obj[idx] : null;
-        }
-        return null;
-      }
       case "call": {
         const args = n.args.map(ev);
         return callBuiltin(n.callee, args);
       }
       case "unary": {
         const v = ev(n.arg);
-        if (n.op === "!") return !v;
-        if (n.op === "-") return numOrZero(-numOrZero(v, "unary '-'"), "unary '-'");
-        if (n.op === "+") return numOrZero(v, "unary '+'");
+        if (n.op === "!") return !requireBool(v, "unary '!'");
+        if (n.op === "-") return checkFinite(-requireNum(v, "unary '-'"), "unary '-'");
+        if (n.op === "+") return requireNum(v, "unary '+'");
         return null;
       }
       case "logical": {
-        const left = ev(n.left);
-        if (n.op === "&&") return left ? ev(n.right) : left;
-        if (n.op === "||") return left ? left : ev(n.right);
-        return null;
+        const left = requireBool(ev(n.left), `'${n.op}'`);
+        if (n.op === "&&") return left ? requireBool(ev(n.right), "'&&'") : false;
+        if (n.op === "||") return left ? true : requireBool(ev(n.right), "'||'");
+        return false;
       }
-      case "ternary":
-        return ev(n.test) ? ev(n.cons) : ev(n.alt);
+      case "ternary": {
+        const cond = requireBool(ev(n.test), "ternary '?:'");
+        return cond ? ev(n.cons) : ev(n.alt);
+      }
       case "binary": {
         const l = ev(n.left);
         const r = ev(n.right);
         switch (n.op) {
           case "==": return deepEqual(l, r);
           case "!=": return !deepEqual(l, r);
-          case "<": return l < r;
-          case "<=": return l <= r;
-          case ">": return l > r;
-          case ">=": return l >= r;
+          case "<": return requireNum(l, "'<'") < requireNum(r, "'<'");
+          case "<=": return requireNum(l, "'<='") <= requireNum(r, "'<='");
+          case ">": return requireNum(l, "'>'") > requireNum(r, "'>'");
+          case ">=": return requireNum(l, "'>='") >= requireNum(r, "'>='");
           case "+": {
-            if (typeof l === "string" || typeof r === "string") {
-              const res = String(l ?? "") + String(r ?? "");
-              const t = truncateUtf8(res, MAX_JOIN_BYTES);
+            if (typeof l === "number" && typeof r === "number") {
+              return checkFinite(requireNum(l, "'+'") + requireNum(r, "'+'"), "'+'");
+            }
+            if (typeof l === "string" && typeof r === "string") {
+              const t = truncateUtf8(l + r, MAX_JOIN_BYTES);
               if (t.truncated) debug("bounds", `string '+' truncated to ${MAX_JOIN_BYTES} UTF-8 bytes`);
               return t.value;
             }
-            return numOrZero(numOrZero(l, "'+'") + numOrZero(r, "'+'"), "'+'");
+            throw new ExprError("type", `'+' requires (number, number) or (string, string), got (${typeOfVal(l)}, ${typeOfVal(r)})`);
           }
-          case "-": return numOrZero(numOrZero(l, "'-'") - numOrZero(r, "'-'"), "'-'");
-          case "*": return numOrZero(numOrZero(l, "'*'") * numOrZero(r, "'*'"), "'*'");
+          case "-": return checkFinite(requireNum(l, "'-'") - requireNum(r, "'-'"), "'-'");
+          case "*": return checkFinite(requireNum(l, "'*'") * requireNum(r, "'*'"), "'*'");
           case "/": {
-            const a = numOrZero(l, "'/'");
-            const b = numOrZero(r, "'/'");
-            if (b === 0) {
-              debug("nan", "division by zero in '/'");
-              return 0;
-            }
-            return numOrZero(a / b, "'/'");
+            const a = requireNum(l, "'/'");
+            const b = requireNum(r, "'/'");
+            if (b === 0) throw new ExprError("math", "division by zero in '/'");
+            return checkFinite(a / b, "'/'");
           }
           case "%": {
-            const a = numOrZero(l, "'%'");
-            const b = numOrZero(r, "'%'");
-            if (b === 0) {
-              debug("nan", "modulo by zero in '%'");
-              return 0;
-            }
-            return numOrZero(a % b, "'%'");
+            const a = requireNum(l, "'%'");
+            const b = requireNum(r, "'%'");
+            if (b === 0) throw new ExprError("math", "modulo by zero in '%'");
+            return checkFinite(a % b, "'%'");
           }
           default:
-            return null;
+            throw new ExprError("syntax", `unknown operator '${n.op}'`);
         }
       }
       default:

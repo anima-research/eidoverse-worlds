@@ -216,7 +216,7 @@ await T("3. Lever drives bind:<k> (light.intensity + constraint.at), fires chang
       "var:changes": { type: "int", start: 0 },
       "var:last-val": { type: "number", start: 0 },
       "rule:on-pull": {
-        when: { on: "changed", from: "self" },
+        when: { on: "changed", from: "@self" },
         if: "@data.field == 'lever.value'",
         do: [
           { do: "add", var: "changes", by: 1 },

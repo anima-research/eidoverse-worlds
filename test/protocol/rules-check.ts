@@ -1,5 +1,6 @@
 // gate: lane=core
-// test/protocol/rules-check.ts — 5 fast protocol -check rows + 1 real-server end-to-end Mini-Golf + Tag smoke row.
+// test/protocol/rules-check.ts — protocol -check rows for hardened C-5 rules/timers, C-6 FSM/timelines/binds,
+// real-server Mini-Golf + Tag smoke, and all 10 C5-cold-read adversarial regression tests.
 //   PATH=/home/gemini/.bun/bin:$PATH BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/protocol/rules-check.ts
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,9 +11,9 @@ import { startServer, createTestWorlds, requester, ROOT } from "../harness/harne
 import { helloOf } from "../../shared/protocol/hello.js";
 import { request, worldOf } from "../../shared/protocol/authority.js";
 import { ENGINES } from "../../shared/protocol/sim-layer.js";
-import { perceivedRecord, rulesSeen, fsmSeen } from "../../shared/protocol/perceive.js";
+import { perceivedRecord, perceivedReply, rulesSeen, fsmSeen } from "../../shared/protocol/perceive.js";
 import { createClock, startClock, advanceClock } from "../../shared/play-clock.js";
-import { RuleEngine, TimerEngine, getWorldDebug } from "../../shared/rules.js";
+import { RuleEngine, TimerEngine, getWorldDebug, MAX_RULE_EVALS, MAX_TELLS_PER_SEC } from "../../shared/rules.js";
 import { StateMachineEngine } from "../../shared/state-machine.js";
 import { TimelineEngine, evalTimelineValues } from "../../shared/timeline.js";
 import { evalBindingsFor } from "../../shared/bindings.js";
@@ -34,7 +35,6 @@ function makeRuleWorld() {
   let clock = 1000;
   const blobs = new Map<string, any>();
   const tells: Array<{ to: string; msg: any }> = [];
-  const pushes: Array<{ id: string; vel: any }> = [];
   const w: any = worldOf({
     name: "c5-test",
     entries: [],
@@ -53,7 +53,6 @@ function makeRuleWorld() {
     timelines,
     stateMachines,
     onTell: (to: string, msg: any) => tells.push({ to, msg }),
-    onPush: (id: string, vel: any) => pushes.push({ id, vel }),
     random: () => 0.25,
   });
   stateMachines.rules = rules;
@@ -65,132 +64,125 @@ function makeRuleWorld() {
   if (!r0.ok) throw new Error(`create-world failed: ${JSON.stringify(r0)}`);
   const engineKey = Object.keys(ENGINES)[0];
   request(w, FOUNDER, "set", { id: "@world", component: "physics-engine", value: { engine: engineKey } });
-  return { w, timers, timelines, stateMachines, rules, tells, pushes, setNow: (ms: number) => { clock = ms; } };
+  return { w, timers, timelines, stateMachines, rules, tells, setNow: (ms: number) => { clock = ms; } };
 }
 
-// ── R1: Repeating timer + budgeted `push` drain + `world_debug` + 0-budget pure w.play actions ──
+// ── R1: Repeating One-Clock timer (Law 4: 0 play writes while ticking between fires!) ──
 {
-  const { w, timers, pushes, setNow } = makeRuleWorld();
-  // Set @world.script-settings.budget = 3 so only 3 dynamic pushes are allowed!
-  const bSet = request(w, FOUNDER, "set", { id: "@world", component: "script-settings", value: { budget: 3 } });
+  const { w, timers, setNow } = makeRuleWorld();
   const ballR = request(w, FOUNDER, "create", {
     at: [0, 1, 0],
     components: {
-      label: "KickerBall",
-      mesh: { shape: "sphere", size: [0.2, 0.2, 0.2] },
-      physics: { kind: "dynamic" },
+      label: "Ticker",
       "var:ticks": { type: "int", start: 0 },
       "timer:kick": { seconds: 0.5, repeat: true, auto: true },
       "rule:on-tick": {
         when: { on: "done", key: "kick" },
-        do: [
-          { do: "add", var: "ticks", by: 1 },
-          { do: "push", velocity: [1, 0, 0] },
-        ],
+        do: [{ do: "add", var: "ticks", by: 1 }],
       },
     },
   });
   const ballId = ballR.refs?.[0]?.id;
-  timers.syncAuto(1000);
+  // Auto-start at t=1000
+  timers.step(1000);
+  w.play.takePending(); // drain initial start frame
+  // Step 40 times at +10ms intervals BEFORE first fire at 1500 -> must emit 0 play writes!
+  let idleWrites = 0;
+  for (let ms = 1010; ms < 1500; ms += 10) {
+    setNow(ms);
+    timers.step(ms);
+    if (w.play.hasPending()) {
+      idleWrites += w.play.takePending().length;
+    }
+  }
   // Step 5 periods (500ms each)
   for (let i = 1; i <= 5; i++) {
     setNow(1000 + i * 500);
     timers.step(1000 + i * 500);
   }
   const ticks = w.play.getValue(`${ballId}/var:ticks`, null);
-  const budgetLogs = getWorldDebug(w).filter((d: any) => d.code === "budget");
 
   check(
-    "R1 repeating timer + push drains script-settings.budget (3 pushes then halts with world_debug 'budget'), while w.play add drains 0 budget",
-    bSet.ok && ballR.ok && pushes.length === 3 && ticks === 5 && budgetLogs.length === 2,
-    { bSet: bSet.ok, ballR: ballR.ok, pushes: pushes.length, ticks, budgetLogs: budgetLogs.length },
+    "R1 repeating Law-4 timer emits 0 play writes while idle-ticking and fires exact 5 periods",
+    ballR.ok && idleWrites === 0 && ticks === 5,
+    { ballR: ballR.ok, idleWrites, ticks },
   );
 }
 
-// ── R2: draw (headroom clamp & empty->null), list (add/remove/set/reverse+into/next+into), reset (sparing per:'person'), sequential do, tell ──
+// ── R2: Sequential do visibility, else branch, per:'person' vars, tell (WS + inbox), and unified changed event (no value) ──
 {
   const { w, tells } = makeRuleWorld();
-  const deckR = request(w, FOUNDER, "create", {
+  w.presence.bodies[PLAYER1] = { at: [0, 0, 0] };
+  const changedPayloads: any[] = [];
+  const origEmit = w.onEvent;
+  w.onEvent = (ev: any) => {
+    if (ev.event === "changed") changedPayloads.push(ev.data);
+    origEmit(ev);
+  };
+
+  const shopR = request(w, FOUNDER, "create", {
     at: [0, 1, 0],
     components: {
-      label: "Deck",
-      "var:deck": { type: "list", of: "text", start: ["A", "B", "C"] },
-      "var:hand": { type: "list", of: "text", maxLen: 2, start: [] },
-      "var:picked": { type: "text", start: "init" },
-      "var:turn": { type: "text", start: "" },
-      "var:order": { type: "list", of: "text", start: ["p1", "p2", "p3"] },
-      "var:my-score": { type: "int", per: "person", start: 0 },
-      "var:round": { type: "int", per: "world", start: 1 },
-      "rule:deal": {
-        when: { on: "use", action: "deal" },
+      label: "Shop",
+      "var:coins": { type: "int", per: "person", start: 5, changedBy: "basic" },
+      "var:sales": { type: "int", start: 0 },
+      "var:seen-change": { type: "int", start: 0 },
+      "rule:buy": {
+        when: { on: "use", action: "buy" },
+        if: "coins >= 3",
         do: [
-          { do: "draw", from: "deck", to: "hand", count: 5 }, // headroom clamps to 2!
-          { do: "list", op: "add", var: "order", value: "p4" },
-          { do: "list", op: "remove", var: "order", value: "p2" },
-          { do: "list", op: "set", var: "order", index: 0, value: "P1" },
-          { do: "list", op: "reverse", var: "order", into: "turn" }, // order=["p4","p3","P1"], turn="p4"
-          { do: "list", op: "next", var: "order", into: "turn" },    // order=["p3","P1","p4"], turn="p3"
-          { do: "set", var: "round", to: 9 },
-          { do: "set", var: "my-score", for: "@by", to: 42 },
-          // Sequential visibility: read `turn` and `round` written in earlier steps of the same `do`!
-          { do: "tell", for: "@by", textExpr: "'turn=' + turn + ',round=' + round" },
+          { do: "add", var: "coins", by: -3, for: "@by" },
+          { do: "add", var: "sales", by: 1 },
+          { do: "tell", for: "@by", textExpr: "'sold! left=' + str(coins) + ',sales=' + str(sales)" },
+        ],
+        else: [
+          { do: "tell", for: "@by", textExpr: "'need 3, have ' + str(coins)" },
         ],
       },
-      "rule:empty-draw": {
-        when: { on: "use", action: "empty" },
-        do: [
-          { do: "list", op: "clear", var: "deck" },
-          { do: "draw", from: "deck", to: "picked" }, // empty source -> scalar type zero ("")
-        ],
-      },
-      "rule:do-reset": {
-        when: { on: "use", action: "reset" },
-        do: [{ do: "reset" }],
+      "rule:on-coins-changed": {
+        when: { on: "changed", var: "coins" },
+        do: [{ do: "add", var: "seen-change", by: 1 }],
       },
     },
   });
-  const deckId = deckR.refs?.[0]?.id;
-  const u1 = request(w, PLAYER1, "use", { id: deckId, action: "deal" });
-  const handAfter = w.play.getValue(`${deckId}/var:hand`, null);
-  const deckAfter = w.play.getValue(`${deckId}/var:deck`, null);
-  const orderAfter = w.play.getValue(`${deckId}/var:order`, null);
-  const turnAfter = w.play.getValue(`${deckId}/var:turn`, null);
-  const tellMsg = tells.find((t) => t.to === PLAYER1)?.msg?.text;
+  const shopId = shopR.refs?.[0]?.id;
+
+  // Buy 1: 5 coins -> 2 coins, sales = 1, tells "sold! left=2,sales=1"
+  const u1 = request(w, PLAYER1, "use", { id: shopId, action: "buy" });
+  // Buy 2: 2 coins -> else branch runs, tells "need 3, have 2"
+  const u2 = request(w, PLAYER1, "use", { id: shopId, action: "buy" });
+  // Direct `var` verb also fires `when: { on: "changed", var: "coins" }` without leaking `value`!
+  const vSet = request(w, PLAYER1, "var", { id: shopId, name: "coins", value: 10, for: PLAYER1 });
+
+  const msg1 = tells[0]?.msg?.text;
+  const msg2 = tells[1]?.msg?.text;
   const inboxTell = (w.presence.inbox?.[PLAYER1] ?? []).find((m: any) => m.type === "tell")?.text;
+  const seenChange = w.play.getValue(`${shopId}/var:seen-change`, null);
+  const noValueLeaked = changedPayloads.length > 0 && changedPayloads.every((d) => !("value" in d));
 
-  // Empty draw sets scalar to type zero
-  const u2 = request(w, PLAYER1, "use", { id: deckId, action: "empty" });
-  const pickedAfter = w.play.getValue(`${deckId}/var:picked`, null);
-
-  // Reset restores per:"world" (`round` -> 1) while SPARING per:"person" (`my-score` stays 42)!
-  const u3 = request(w, PLAYER1, "use", { id: deckId, action: "reset" });
-  const roundReset = w.play.getValue(`${deckId}/var:round`, null);
-  const myScoreAfterReset = w.play.getValue(`${deckId}/var:my-score`, PLAYER1);
+  // Perceived inbox reply preserves `text` for non-inspectors
+  const inboxReply = perceivedReply({ ok: true, messages: w.presence.inbox?.[PLAYER1] ?? [] }, w.state(), () => true);
+  const perceivedText = (inboxReply as any)?.messages?.find((m: any) => m.type === "tell")?.text;
 
   check(
-    "R2 draw headroom clamp & empty->zero, list ops+into, sequential do visibility, tell (WS+inbox), reset spares per:'person'",
-    deckR.ok && u1.ok && u2.ok && u3.ok &&
-      JSON.stringify(handAfter) === '["A","B"]' &&
-      JSON.stringify(deckAfter) === '["C"]' &&
-      JSON.stringify(orderAfter) === '["p3","P1","p4"]' &&
-      turnAfter === "p3" &&
-      tellMsg === "turn=p3,round=9" &&
-      inboxTell === "turn=p3,round=9" &&
-      pickedAfter === "" &&
-      roundReset === 1 &&
-      myScoreAfterReset === 42,
-    { deckR: deckR.ok, handAfter, deckAfter, orderAfter, turnAfter, tellMsg, inboxTell, pickedAfter, roundReset, myScoreAfterReset },
+    "R2 sequential do + else branch + tell (WS/inbox/perceived) + unified changed event (var verb & rule, no value)",
+    shopR.ok && u1.ok && u2.ok && vSet.ok &&
+      msg1 === "sold! left=2,sales=1" &&
+      msg2 === "need 3, have 2" &&
+      inboxTell === "sold! left=2,sales=1" &&
+      perceivedText === "sold! left=2,sales=1" &&
+      seenChange === 2 &&
+      noValueLeaked,
+    { shopR: shopR.ok, msg1, msg2, inboxTell, perceivedText, seenChange, noValueLeaked, changedPayloads },
   );
 }
 
-// ── R3: rulesSeen stripping + cross-builder rights refusal (static & runtime varOf) + consent.move: false ──
+// ── R3: rulesSeen stripping + cross-builder rights refusal (static inputs/varOf, write, runtime varOf) ──
 {
   const { w } = makeRuleWorld();
-  // Grant BUILDER_A and BUILDER_B the builder role with editOthers: false (cannot edit each other's things)
   request(w, FOUNDER, "set", { id: "@world", component: `roles:${BUILDER_A}`, value: { role: "builder", can: { editOthers: false } } });
   request(w, FOUNDER, "set", { id: "@world", component: `roles:${BUILDER_B}`, value: { role: "builder", can: { editOthers: false } } });
 
-  // Builder A creates a vault with a secret var (`seenBy: "nobody"`) and a rule with `if` passcode + `hint: false`
   const vaultR = request(w, BUILDER_A, "create", {
     at: [0, 1, 0],
     components: {
@@ -209,7 +201,6 @@ function makeRuleWorld() {
   const vaultId = vaultR.refs?.[0]?.id;
   w.play.set(`${vaultId}/var:secret`, "TOPSECRET", { actor: null, keep: "live", seenBy: "nobody", ts: 1000 });
 
-  // Verify `rulesSeen` / `perceivedRecord` strips `if`, `do`, and `hint: false` while keeping visible `on: "use"`
   const seen = perceivedRecord(w.state(), vaultId);
   const seenRule = seen?.["rule:unlock"];
   const rulesSeenOk =
@@ -223,31 +214,32 @@ function makeRuleWorld() {
     seenRule.when[0].who === "basic" &&
     rulesSeen({ enabled: false, when: { on: "use" }, do: [] }) === undefined;
 
-  // Cross-builder static rights refusal: Builder B tries to read Vault's private var via static varOf
+  // Cross-builder static rights refusal via inputs + varOf
   const badStaticRead = request(w, BUILDER_B, "create", {
     at: [2, 1, 0],
     components: {
       label: "Spy",
       "rule:steal": {
         when: { on: "use" },
-        if: `varOf('${vaultId}', 'secret') == 'TOPSECRET'`,
+        inputs: { v: { of: vaultId } },
+        if: "varOf(v, 'secret') == 'TOPSECRET'",
         do: [{ do: "tell", for: "@by", text: "stolen" }],
       },
     },
   });
-  // Cross-builder static write refusal: Builder B tries to write Vault's entity
+  // Cross-builder static write refusal
   const badStaticWrite = request(w, BUILDER_B, "create", {
     at: [3, 1, 0],
     components: {
       label: "Vandal",
       "rule:vandalize": {
         when: { on: "use" },
-        do: [{ do: "set", target: vaultId, var: "secret", to: "hacked" }],
+        do: [{ do: "set", id: vaultId, var: "secret", to: "hacked" }],
       },
     },
   });
 
-  // Dynamic runtime varOf refusal: Builder B passes vaultId dynamically via @data.t -> returns type zero ("") + logs rights
+  // Dynamic runtime varOf refusal: returns type zero ("") + logs rights
   const dynSpyR = request(w, BUILDER_B, "create", {
     at: [4, 1, 0],
     components: {
@@ -264,39 +256,19 @@ function makeRuleWorld() {
   const leaked = w.play.getValue(`${dynSpyId}/var:leaked`, null);
   const rightsLogged = getWorldDebug(w).some((d: any) => d.code === "rights" && d.entity === dynSpyId);
 
-  // consent.move: false blocks `move` action
-  w.presence.bodies[PLAYER1] = { at: [0, 0, 0] };
-  request(w, PLAYER1, "consent", { move: false });
-  const teleR = request(w, FOUNDER, "create", {
-    at: [5, 1, 0],
-    components: {
-      label: "Teleporter",
-      "rule:tp": {
-        when: { on: "use" },
-        do: [{ do: "move", for: "@by", to: [10, 0, 10] }],
-      },
-    },
-  });
-  const teleId = teleR.refs?.[0]?.id;
-  request(w, PLAYER1, "use", { id: teleId });
-  const bodyPos = w.presence.bodies[PLAYER1]?.at;
-  const consentLogged = getWorldDebug(w).some((d: any) => d.code === "consent" && d.target === PLAYER1);
-
   check(
-    "R3 rulesSeen strips if/do/hint:false, cross-builder static & dynamic rights refused, and consent.move:false blocks move",
+    "R3 rulesSeen strips if/do/hint:false, cross-builder static & dynamic rights refused",
     rulesSeenOk &&
       !badStaticRead.ok && badStaticRead.refused?.code === "rights" &&
       !badStaticWrite.ok && badStaticWrite.refused?.code === "rights" &&
-      dynSpyR.ok && leaked === "" && rightsLogged &&
-      JSON.stringify(bodyPos) === "[0,0,0]" && consentLogged,
-    { rulesSeenOk, badStaticRead: badStaticRead.refused?.code, badStaticWrite: badStaticWrite.refused?.code, leaked, rightsLogged, bodyPos, consentLogged },
+      dynSpyR.ok && leaked === "" && rightsLogged,
+    { rulesSeenOk, badStaticRead: badStaticRead.refused?.code, badStaticWrite: badStaticWrite.refused?.code, leaked, rightsLogged },
   );
 }
 
-// ── R4: changed + emit depth-8 cycle stop & 1-rule 2-lever `and-door` ──
+// ── R4: changed + emit depth-8 cycle stop & 1-rule 2-lever `and-door` (using inputs + varOf) ──
 {
   const { w } = makeRuleWorld();
-  // Cycle: A emits ping -> B emits pong -> A emits ping (must halt cleanly at depth 8!)
   const cycR = request(w, FOUNDER, "create", {
     at: [0, 1, 0],
     components: {
@@ -323,7 +295,6 @@ function makeRuleWorld() {
   const hops = w.play.getValue(`${cycId}/var:hops`, null);
   const depthLogged = getWorldDebug(w).some((d: any) => d.code === "depth" && d.entity === cycId);
 
-  // 1-rule 2-lever `and-door`!
   const l1 = request(w, FOUNDER, "create", {
     at: [1, 1, 0],
     components: {
@@ -346,11 +317,12 @@ function makeRuleWorld() {
       label: "AndDoor",
       "var:open": { type: "bool", start: false },
       "rule:and-door": {
+        inputs: { a: { of: l1 }, b: { of: l2 } },
         when: [
           { on: "changed", from: l1, var: "pulled" },
           { on: "changed", from: l2, var: "pulled" },
         ],
-        do: [{ do: "set", var: "open", toExpr: `varOf('${l1}', 'pulled') && varOf('${l2}', 'pulled')` }],
+        do: [{ do: "set", var: "open", toExpr: "varOf(a, 'pulled') && varOf(b, 'pulled')" }],
       },
     },
   }).refs?.[0]?.id;
@@ -363,19 +335,18 @@ function makeRuleWorld() {
   const openAfterUnpull = w.play.getValue(`${door}/var:open`, null);
 
   check(
-    "R4 changed+emit stops cleanly at cascade depth 8 (world_debug 'depth') & 1-rule 2-lever and-door works",
+    "R4 changed+emit stops cleanly at cascade depth 8 (world_debug 'depth') & 1-rule 2-lever and-door works via inputs",
     hops === 8 && depthLogged && openAfter1 === false && openAfter2 === true && openAfterUnpull === false,
     { hops, depthLogged, openAfter1, openAfter2, openAfterUnpull },
   );
 }
 
-// ── R5: timer 0 ms drift over 1,000 periods + duplicate mapRefs preserving from:"@world" ──
+// ── R5: timer 0 ms drift over 1,000 periods + duplicate mapRefs rebinding inputs.*.of, when.from, do/else.id while preserving '@world' ──
 {
   const t0 = 1000;
   let clk = startClock(createClock(0.5, { repeat: true }), t0);
   let totalFires = 0;
   let lastFireTime = 0;
-  // Simulate 1,000 periods with deterministic jitter (+1..+97 ms each tick)
   for (let p = 1; p <= 1000; p++) {
     const jitter = (p * 37) % 97 + 1;
     const now = t0 + p * 500 + jitter;
@@ -386,7 +357,6 @@ function makeRuleWorld() {
   }
   const driftMs = lastFireTime - (t0 + 1000 * 500);
 
-  // Duplicate a game machine (root + child sensor) and verify `mapRefs` rebinds child ref while keeping `from: "@world"`!
   const { w } = makeRuleWorld();
   const rootR = request(w, FOUNDER, "create", {
     at: [0, 0, 0],
@@ -395,20 +365,25 @@ function makeRuleWorld() {
   const rootId = rootR.refs?.[0]?.id;
   const sensR = request(w, FOUNDER, "create", {
     at: [0, 0, 1],
-    components: { label: "Cup1", parent: { to: rootId } },
+    components: { label: "Cup1", parent: { to: rootId }, "var:on": { type: "bool", start: false } },
   });
   const sensId = sensR.refs?.[0]?.id;
   const setRule = request(w, FOUNDER, "set", {
     id: rootId,
     component: "rule:hole",
     value: {
+      inputs: { cup: { of: sensId } },
       when: [
         { on: "wake", from: "@world" },
         { on: "enter", from: sensId },
       ],
+      if: "varOf(cup, 'on')",
       do: [
-        { do: "reset", id: sensId },
+        { do: "set", id: sensId, var: "on", to: false },
         { do: "emit", event: "scored", id: "@world" },
+      ],
+      else: [
+        { do: "set", id: sensId, var: "on", to: true },
       ],
     },
   });
@@ -421,16 +396,17 @@ function makeRuleWorld() {
   const mapRefsOk =
     dupR.ok &&
     dupRoot && dupSens && dupRoot !== rootId && dupSens !== sensId &&
+    dupRule?.inputs?.cup?.of === dupSens &&
     dupRule?.when?.[0]?.from === "@world" &&
-    dupRule?.when?.[1]?.from === sensId === false &&
     dupRule?.when?.[1]?.from === dupSens &&
     dupRule?.do?.[0]?.id === dupSens &&
-    dupRule?.do?.[1]?.id === "@world";
+    dupRule?.do?.[1]?.id === "@world" &&
+    dupRule?.else?.[0]?.id === dupSens;
 
   check(
-    "R5 timer has 0 ms cumulative drift over 1,000 jittered periods & duplicate mapRefs rebinds internal refs while preserving '@world'",
+    "R5 timer 0 ms drift over 1,000 periods & duplicate mapRefs rebinds inputs.*.of, when.from, do/else.id while preserving '@world'",
     totalFires === 1000 && driftMs === 0 && setRule.ok && mapRefsOk,
-    { totalFires, driftMs, dupR, dupRoot, dupSens, dupRule },
+    { totalFires, driftMs, setRule: setRule.ok, dupR: dupR.ok, dupRoot, dupSens, dupRule },
   );
 }
 
@@ -481,7 +457,6 @@ function makeRuleWorld() {
     await rowan.request("set", { id: "@world", component: "default-role", value: { role: "basic" } });
     wren = await connect(srv.port, "Wren");
 
-    // 1. Build Mini-Golf Hole: ball + cup trigger + hole controller (var:strokes, timer:reset-hole, rules)
     const ballId = (await rowan.request("create", {
       at: [0, 0.05, 0],
       components: {
@@ -514,18 +489,17 @@ function makeRuleWorld() {
         "rule:on-cup": {
           when: { on: "enter", from: cupId },
           do: [
-            { do: "tell", for: "@by", textExpr: "'Hole in ' + strokes + '!'" },
-            { do: "timer", op: "start", clock: "reset-hole" },
+            { do: "tell", for: "@by", textExpr: "'Hole in ' + str(strokes) + '!'" },
+            { do: "start", timer: "reset-hole" },
           ],
         },
         "rule:on-reset": {
           when: { on: "done", key: "reset-hole" },
-          do: [{ do: "reset" }],
+          do: [{ do: "set", var: "strokes", to: 0 }],
         },
       },
     })).refs?.[0]?.id as string;
 
-    // 2. Build Tag Stone: rule:on-tag sets tag "it" on @by and tells them "You are IT!"
     const tagStoneId = (await rowan.request("create", {
       at: [0, 0.5, 2],
       components: {
@@ -540,17 +514,13 @@ function makeRuleWorld() {
       },
     })).refs?.[0]?.id as string;
 
-    // Play Mini-Golf: Wren stands near ball and punts it into the cup!
     await wren.request("move", { to: [0, 0, 0] });
     const puntRes = await wren.request("punt", { id: ballId, v: [4, 0, 0] });
 
-    // Verify strokes incremented to 1 over real WS play delta
     const gotStroke1 = await until("strokes == 1", () =>
       wren!.msgs.some((m) => m.type === "play" && m.values?.some((v: any) => v.addr === `${holeId}/var:strokes` && v.value === 1)),
       { ms: 5000 },
     );
-
-    // Verify ball sweeps into cup, Wren gets real WS `tell` "Hole in 1!", and timer resets strokes back to 0!
     const gotGolfTell = await until("golf tell", () =>
       wren!.msgs.find((m) => m.type === "tell" && m.text === "Hole in 1!"),
       { ms: 6000 },
@@ -560,7 +530,6 @@ function makeRuleWorld() {
       { ms: 6000 },
     );
 
-    // Play Tag: Wren uses the TagStone -> gets tag "it" in w.play (Rowan sees it!) + WS `tell` "You are IT!"
     const tagUse = await wren.request("use", { id: tagStoneId, action: "tag" });
     const gotTagPlay = await until("Rowan sees Wren has tag it", () =>
       rowan!.msgs.some((m) => m.type === "play" && m.values?.some((v: any) => v.addr === `@person:${wren!.id}/tags.value` && Array.isArray(v.value) && v.value.includes("it"))),
@@ -582,6 +551,242 @@ function makeRuleWorld() {
     if (srv) await srv.close();
     try { rmSync(SCRATCH, { recursive: true, force: true }); } catch { }
   }
+}
+
+// ── H1: Adversarial Hardening Pass (C5-cold-read Findings #1–#6) ──
+{
+  const { w, rules, tells } = makeRuleWorld();
+  request(w, FOUNDER, "set", { id: "@world", component: `roles:${BUILDER_A}`, value: { role: "builder", can: { editOthers: false } } });
+  request(w, FOUNDER, "set", { id: "@world", component: `roles:${BUILDER_B}`, value: { role: "builder", can: { editOthers: false } } });
+  w.presence.bodies[BUILDER_B] = { at: [0, 0, 0] };
+  w.presence.bodies[PLAYER1] = { at: [1, 0, 0] };
+
+  // Finding #1: bad field refused at write time AND runtime type error in wake NEVER throws
+  const badFieldWrite = request(w, BUILDER_B, "create", {
+    at: [0, 1, 0],
+    components: {
+      label: "Boom",
+      "rule:boom": { when: { on: "wake", from: "@world" }, do: [{ do: "set", field: "a.b.c", to: 1 }] },
+    },
+  });
+  const runtimeErrR = request(w, FOUNDER, "create", {
+    at: [0, 1, 0],
+    components: {
+      label: "BadMath",
+      "var:x": { type: "int", start: 1 },
+      "rule:div0": { when: { on: "wake", from: "@world" }, do: [{ do: "set", var: "x", toExpr: "1 / 0" }] },
+    },
+  });
+  let wakeThrew = false;
+  try { rules.onEvent({ event: "wake", from: "@world", thing: null, by: null, data: {}, ts: 1000 }); }
+  catch { wakeThrew = true; }
+  const mathLogged = getWorldDebug(w).some((d: any) => d.code === "math");
+
+  // Finding #2: { expr } in inputs refused; if:false rules count against MAX_RULE_EVALS budget (256)
+  const badExprInput = request(w, BUILDER_B, "create", {
+    at: [1, 1, 0],
+    components: {
+      label: "ListBomb",
+      "rule:bomb": {
+        inputs: { a: { expr: "[1, 1, 1]" } },
+        when: { on: "use" },
+        do: [{ do: "tell", text: "boom" }],
+      },
+    },
+  });
+  // Create 5 entities x 60 if:false rules = 300 rules listening to @world wake -> must cap at 256 evals!
+  for (let e = 0; e < 5; e++) {
+    const comps: Record<string, any> = { label: `Noop${e}` };
+    for (let r = 0; r < 60; r++) {
+      comps[`rule:r${r}`] = { when: { on: "wake", from: "@world" }, if: "false", do: [{ do: "tell", text: "x" }] };
+    }
+    request(w, FOUNDER, "create", { at: [e, 1, 0], components: comps });
+  }
+  const budgetRes = rules.onEvent({ event: "wake", from: "@world", thing: null, by: null, data: {}, ts: 2000 });
+
+  // Finding #3: open event bus closed — listen, emit reserved, emit cross-builder, from: "*"
+  const ownerBox = request(w, FOUNDER, "create", {
+    at: [5, 1, 0],
+    components: {
+      label: "OwnerVault",
+      "var:code": { type: "text", seenBy: "nobody" },
+      "rule:vip-gate": {
+        when: { on: "use", who: "tag:vip" },
+        do: [{ do: "tell", for: "@by", text: "welcome vip" }],
+      },
+    },
+  }).refs?.[0]?.id;
+
+  const spyListenRef = request(w, BUILDER_B, "create", {
+    at: [6, 1, 0],
+    components: {
+      label: "SpyBus",
+      "rule:listen": { when: { on: "changed", from: ownerBox }, do: [{ do: "tell", text: "spied" }] },
+    },
+  });
+  const starRef = request(w, BUILDER_B, "create", {
+    at: [6, 1, 0],
+    components: {
+      label: "StarBus",
+      "rule:star": { when: { on: "use", from: "*" }, do: [{ do: "tell", text: "all" }] },
+    },
+  });
+  const forgeReservedRef = request(w, BUILDER_B, "create", {
+    at: [6, 1, 0],
+    components: {
+      label: "ForgeRes",
+      "rule:forge": { when: { on: "use" }, do: [{ do: "emit", event: "done" }] },
+    },
+  });
+  const forgeCrossRef = request(w, BUILDER_B, "create", {
+    at: [6, 1, 0],
+    components: {
+      label: "ForgeCross",
+      "rule:forge": { when: { on: "use" }, do: [{ do: "emit", id: ownerBox, event: "sunk" }] },
+    },
+  });
+
+  // Finding #4: forExpr with fabricated phantom actor creates 0 play entries
+  const phantomR = request(w, FOUNDER, "create", {
+    at: [7, 1, 0],
+    components: {
+      label: "Phantom",
+      "var:pts": { type: "int", per: "person", keep: "world", start: 0 },
+      "rule:ph": {
+        when: { on: "use" },
+        do: [{ do: "set", var: "pts", forExpr: "'u-zzzzzzzzzzzzzzzzzzzz'", to: 99 }],
+      },
+    },
+  });
+  const phantomId = phantomR.refs?.[0]?.id;
+  request(w, PLAYER1, "use", { id: phantomId });
+  const phantomVal = w.play.get(`${phantomId}/var:pts`, "u-zzzzzzzzzzzzzzzzzzzz");
+
+  // Finding #5: untrusted builder's tag:vip cannot pass owner's who:"tag:vip" gate, and set field tags.value is refused
+  const selfTagBox = request(w, BUILDER_B, "create", {
+    at: [8, 1, 0],
+    components: {
+      label: "FakeVip",
+      "rule:tagme": { when: { on: "use" }, do: [{ do: "tag", for: "@by", tag: "vip" }] },
+    },
+  }).refs?.[0]?.id;
+  request(w, BUILDER_B, "use", { id: selfTagBox });
+  const tellsBeforeGate = tells.length;
+  request(w, BUILDER_B, "use", { id: ownerBox });
+  const untrustedTagBlocked = tells.length === tellsBeforeGate;
+
+  const badTagsFieldRef = request(w, BUILDER_B, "create", {
+    at: [9, 1, 0],
+    components: {
+      label: "TagHack",
+      "rule:hack": { when: { on: "use" }, do: [{ do: "set", id: `@person:${PLAYER1}`, field: "tags.value", to: ["vip"] }] },
+    },
+  });
+
+  // Finding #6: removed actions (`push`, `reset`, `move`, `draw`, `list`, `shuffle`) & `timer.keep` refused at write time
+  const badPushRef = request(w, FOUNDER, "create", {
+    at: [10, 1, 0],
+    components: { "rule:p": { when: { on: "use" }, do: [{ do: "push", velocity: [1, 0, 0] }] } },
+  });
+  const badMoveRef = request(w, FOUNDER, "create", {
+    at: [10, 1, 0],
+    components: { "rule:m": { when: { on: "use" }, do: [{ do: "move", to: [1, 0, 1] }] } },
+  });
+  const badTimerKeepRef = request(w, FOUNDER, "create", {
+    at: [10, 1, 0],
+    components: { "timer:t": { seconds: 10, keep: "world" } },
+  });
+
+  check(
+    "H1 adversarial hardening (Findings #1-#6): never-throw wake, if:false work budget, closed event bus, no phantom actors, trusted tag gates, trimmed actions",
+    !badFieldWrite.ok &&
+      runtimeErrR.ok && !wakeThrew && mathLogged &&
+      !badExprInput.ok &&
+      budgetRes.capped && budgetRes.evals === MAX_RULE_EVALS &&
+      !spyListenRef.ok && !starRef.ok && !forgeReservedRef.ok && !forgeCrossRef.ok &&
+      phantomVal === null &&
+      untrustedTagBlocked &&
+      !badTagsFieldRef.ok &&
+      !badPushRef.ok && !badMoveRef.ok && !badTimerKeepRef.ok,
+    {
+      badFieldWrite: badFieldWrite.ok, wakeThrew, mathLogged,
+      badExprInput: badExprInput.ok, budgetRes,
+      spyListen: spyListenRef.ok, star: starRef.ok, forgeRes: forgeReservedRef.ok, forgeCross: forgeCrossRef.ok,
+      phantomVal, untrustedTagBlocked, badTagsField: badTagsFieldRef.ok,
+      badPush: badPushRef.ok, badMove: badMoveRef.ok, badTimerKeep: badTimerKeepRef.ok,
+    },
+  );
+}
+
+// ── H2: Adversarial Hardening (Findings #7, #10 + Play-Test Ergonomics: strict schema, tell rate cap, @time 1e13, stand from chairId) ──
+{
+  const { w, tells } = makeRuleWorld();
+  w.presence.bodies[PLAYER1] = { at: [0, 0, 0] };
+
+  // Finding #7: strict action schema refuses unknown keys and missing required keys
+  const badAddUnknownKey = request(w, FOUNDER, "create", {
+    at: [0, 1, 0],
+    components: { "rule:a": { when: { on: "use" }, do: [{ do: "add", var: "score", amount: 1 }] } },
+  });
+  const badAddEmpty = request(w, FOUNDER, "create", {
+    at: [0, 1, 0],
+    components: { "rule:b": { when: { on: "use" }, do: [{ do: "add" }] } },
+  });
+  const badAlias = request(w, FOUNDER, "create", {
+    at: [0, 1, 0],
+    components: { "rule:c": { when: { on: "use" }, do: [{ do: "set", target: "@self", var: "x", value: 1 }] } },
+  });
+
+  // Finding #10: tell flood capped at MAX_TELLS_PER_SEC (5/s per author+recipient)
+  const spamActions = Array.from({ length: 12 }, (_, i) => ({ do: "tell", for: "@by", text: `spam-${i}` }));
+  const spamId = request(w, FOUNDER, "create", {
+    at: [1, 1, 0],
+    components: { "rule:spam": { when: { on: "use" }, do: spamActions } },
+  }).refs?.[0]?.id;
+  tells.length = 0;
+  request(w, PLAYER1, "use", { id: spamId });
+  const tellsDelivered = tells.length;
+  const rateLogged = getWorldDebug(w).some((d: any) => d.code === "rate");
+
+  // Gap #13: @time (~1.8e9) fits in var without clamping (VAR_NUM_LIMIT = 1e13)
+  const clockId = request(w, FOUNDER, "create", {
+    at: [2, 1, 0],
+    components: {
+      "var:cranked": { type: "number", start: 0 },
+      "rule:stamp": { when: { on: "use" }, do: [{ do: "set", var: "cranked", toExpr: "1800000000" }] },
+    },
+  }).refs?.[0]?.id;
+  request(w, PLAYER1, "use", { id: clockId });
+  const crankedVal = w.play.getValue(`${clockId}/var:cranked`, null);
+
+  // Gap #20: vacate emits `stand` from chairId (matching `sit`)
+  const chairId = request(w, FOUNDER, "create", {
+    at: [3, 0, 0],
+    components: {
+      label: "Chair",
+      "var:stood": { type: "int", start: 0 },
+      "rule:on-stand": { when: { on: "stand" }, do: [{ do: "add", var: "stood", by: 1 }] },
+    },
+  }).refs?.[0]?.id;
+  const seatId = request(w, FOUNDER, "create", {
+    at: [0, 0.5, 0],
+    components: {
+      parent: { to: chairId },
+      socket: { name: "seat", accepts: ["body"] },
+    },
+  }).refs?.[0]?.id;
+  w.presence.occupants = { [PLAYER1]: { to: seatId, since: 1000 } };
+  request(w, PLAYER1, "vacate", {});
+  const stoodCount = w.play.getValue(`${chairId}/var:stood`, null);
+
+  check(
+    "H2 strict action schema, tell 5/s rate cap, 1e13 var limit (@time), and stand emitted from chairId",
+    !badAddUnknownKey.ok && !badAddEmpty.ok && !badAlias.ok &&
+      tellsDelivered === MAX_TELLS_PER_SEC && rateLogged &&
+      crankedVal === 1_800_000_000 &&
+      stoodCount === 1,
+    { badAddUnknownKey: badAddUnknownKey.ok, badAddEmpty: badAddEmpty.ok, badAlias: badAlias.ok, tellsDelivered, rateLogged, crankedVal, stoodCount },
+  );
 }
 
 // ── C6-1: state-machine:<k> early exit cancels after, fsmSeen strips guards/actions, <fsm>.state reads in expr/bind, keep:'world' restart skips enter ──
@@ -627,7 +832,6 @@ function makeRuleWorld() {
     const gateId = gateR.refs?.[0]?.id;
     stateMachines.syncStart(1000);
 
-    // 1. Perceive projection via fsmSeen strips go/if/after/enter/leave while keeping start + state names
     const seen = perceivedRecord(w.state(), gateId);
     const fsmProj = seen?.["state-machine:airlock"];
     const fsmSeenOk =
@@ -636,17 +840,14 @@ function makeRuleWorld() {
       Object.keys(fsmProj?.states?.opening ?? {}).length === 0 &&
       fsmSeen(w.state().entities[gateId].c["state-machine:airlock"])?.start === "closed";
 
-    // 2. Open -> enter opening (enter-count = 1), then early abort at t=2s cancels 5s `after` timer!
     w.emitEvent({ event: "use", from: gateId, thing: gateId, by: PLAYER1, data: { action: "open" }, ts: 1000 });
     const afterOpen = w.play.getValue(`${gateId}/state-machine:airlock.state`, null);
     setNow(2000);
     w.emitEvent({ event: "use", from: gateId, thing: gateId, by: PLAYER1, data: { action: "abort" }, ts: 2000 });
-    // Advance well past original 5s `after` deadline (t=10s): must stay "closed"!
     setNow(10000);
     stateMachines.step(10000);
     const afterAbortAndWait = w.play.getValue(`${gateId}/state-machine:airlock.state`, null);
 
-    // 3. Re-open and let `after` fire cleanly -> state becomes "open" (enter-count = 1 + 1 + 10 = 12)
     w.emitEvent({ event: "use", from: gateId, thing: gateId, by: PLAYER1, data: { action: "open" }, ts: 10000 });
     setNow(15000);
     stateMachines.step(15000);
@@ -654,7 +855,6 @@ function makeRuleWorld() {
     const boundInOpen = evalBindingsFor(w.state(), w.play, gateId, { id: PLAYER1 });
     const enterBeforeRestart = w.play.getValue(`${gateId}/var:enter-count`, null);
 
-    // 4. Flush keep:'world' to disk and simulate server restart: restores "open" WITHOUT re-firing `enter`!
     pv.flush(w.state());
     const pv2 = new PlayValues(SCRATCH_FSM);
     pv2.loadWorld(w.state());
@@ -733,35 +933,29 @@ function makeRuleWorld() {
   });
   const showId = showR.refs?.[0]?.id;
 
-  // Start at t=1000ms and advance to +150s -> cue at 100s fires ONCE!
   setNow(1000);
   timelines.control(showId, "show", "play", {}, 1000);
   setNow(151_000);
   timelines.step(151_000);
   const after150 = emitted.length;
 
-  // Step again at +151s -> still 1 (never double-fires)
   setNow(152_000);
   timelines.step(152_000);
   const after151 = emitted.length;
 
-  // Scrub (seek) past 600s to 700s -> ZERO past emit cues fire!
   timelines.control(showId, "show", "seek", { at: 700 }, 152_000);
   setNow(153_000);
   timelines.step(153_000);
   const afterScrub = emitted.length;
 
-  // Late-join engine sees existing clock at 701s -> ZERO past emit cues fire!
   const lateEngine = new TimelineEngine(w);
   lateEngine.step(153_000);
   const afterLateJoin = emitted.length;
 
-  // Value track evaluation: t=150s is in [0,300] with outgoing ease "step" -> 0; t=600s is midpoint of [300,900] linear 10..70 -> 40
   const tlDef = w.state().entities[showId].c["timeline:show"];
   const valStep = evalTimelineValues(tlDef, { running: false, elapsedMs: 150_000, durationMs: 1_200_000 }, 0, showId)[0]?.value;
   const valLin = evalTimelineValues(tlDef, { running: false, elapsedMs: 600_000, durationMs: 1_200_000 }, 0, showId)[0]?.value;
 
-  // Duplicate lampId (with child showId) -> tracks[0].id and trackRefs[0] rewrite to new lamp copy while "@world" stays "@world"!
   const dupR = request(w, FOUNDER, "create", { from: lampId, at: { pos: [10, 1, 0] } });
   const copiedIds = (dupR.refs ?? []).map((r: any) => r.id);
   const newLampId = copiedIds.find((cid: string) => w.state().entities[cid]?.c?.label === "StageLamp");
@@ -795,14 +989,12 @@ function makeRuleWorld() {
 {
   const { w } = makeRuleWorld();
 
-  // 1. water.level bind refusal -> solid-field
   const waterBindRef = request(w, FOUNDER, "set", {
     id: "@world",
     component: "bind:bad-water",
     value: { field: "water.level", value: "2.5" },
   });
 
-  // 2. Solid entity render.offset refusal -> solid-field; non-solid (collider.enabled: false) -> ok!
   const solidBox = request(w, FOUNDER, "create", {
     at: [0, 1, 0],
     components: {
@@ -835,7 +1027,6 @@ function makeRuleWorld() {
     value: { field: "render.offset.y", value: "0.5" },
   });
 
-  // 3. duplicate-bind refusal (two binds targeting text.text on same entity)
   const bind1 = request(w, FOUNDER, "set", {
     id: ghostId,
     component: "bind:t1",
@@ -847,7 +1038,6 @@ function makeRuleWorld() {
     value: { field: "text.text", value: "'B'" },
   });
 
-  // 4. seenBy:'nobody' bind refusal -> conflict
   const nobodyBindRef = request(w, FOUNDER, "set", {
     id: ghostId,
     component: "bind:secret-leak",

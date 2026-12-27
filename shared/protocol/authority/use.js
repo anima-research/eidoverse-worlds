@@ -353,6 +353,7 @@ const USE_VERBS = {
     }
     if (probe.eventOnly) {
       if (!a.dry) {
+        rateCheck(w, actor);
         w.emitEvent?.({
           event: "use",
           from: a.id,

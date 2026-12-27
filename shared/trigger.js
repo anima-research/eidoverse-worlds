@@ -681,6 +681,18 @@ export class TriggerEngine {
         this._lastThingPos.set(id, p1);
       }
     }
+    if (this.w?.dirtyThings?.size) {
+      for (const [id, info] of this.w.dirtyThings) {
+        if (activeThings.has(id) || !v3(info?.pos)) continue;
+        activeThings.add(id);
+        const p1 = [info.pos[0], info.pos[1], info.pos[2]];
+        const prev = this._lastThingPos.get(id);
+        const p0 = prev ?? p1;
+        movers.push({ kind: "thing", id, p0, p1, speed: 0, by: info.by ?? null });
+        this._lastThingPos.set(id, p1);
+      }
+      this.w.dirtyThings.clear();
+    }
     for (const id of [...this._lastThingPos.keys()]) {
       if (!activeThings.has(id)) this._lastThingPos.delete(id);
     }

@@ -169,7 +169,7 @@ const REPLY = {
   ended: [{ actor: A, class: W }], cleared: [{ from: A, target: A, state: W, point: W, name: W, limb: W }],
   records: [{ who: A, by: A, actor: A, at: W, channels: W, inForce: W, name: W, reason: W, role: W, seq: W, src: W, ts: W, until: W, verb: W }],
   messages: [{ socket: T, host: T, by: A, from: A, to: A, type: W, n: W, why: W, at: W, kind: W, cls: W, class: W, consent: W, spec: W, limb: W, point: W,
-    fix: W, code: W }],
+    fix: W, code: W, text: W, rule: W, ts: W }],
   notes: [NAMES], warnings: [NAMES], refs: [{ id: T, born: W }], inFlight: { "*keys": T, "*": W },
   entries: TOLD,
   // help's world is the world's card (perceived); a use's world is what @world's scripts made of it (inspection)

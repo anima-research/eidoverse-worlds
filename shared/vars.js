@@ -10,7 +10,7 @@ export const VAR_KEY_RE = /^[a-z][a-z0-9-]{0,31}$/;
 export const MAX_VARS_PER_ENTITY = 64;
 export const MAX_CHOICE_OPTIONS = 64;
 export const MAX_CHOICE_OPTION_BYTES = 64;
-export const VAR_NUM_LIMIT = 1e9;
+export const VAR_NUM_LIMIT = 1e13;
 
 export const VAR_TYPES = Object.freeze(["number", "int", "bool", "text", "choice", "person", "ref", "list"]);
 export const VAR_LIST_OF = Object.freeze(["number", "int", "bool", "text", "choice", "person", "ref"]);

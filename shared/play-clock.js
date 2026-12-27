@@ -1,4 +1,5 @@
-// shared/play-clock.js — Pure "One Clock" helper for timer:<k> (0 ms cumulative drift over 1,000+ periods).
+// shared/play-clock.js — Pure "One Clock" helper for timer:<k> (Law 4: immutable anchor while running).
+// 0 ms cumulative drift over 1,000+ periods, and 0 play frames emitted while ticking between fires.
 // Pure JS: zero Node/DOM dependencies.
 
 export const MIN_TIMER_SECONDS = 0.1;
@@ -6,139 +7,143 @@ export const MIN_REPEAT_SECONDS = 0.5;
 export const MAX_TIMER_SECONDS = 86400;
 const MAX_STEP_FIRES = 64;
 
-/** Create a stopped clock state for a timer of `seconds` duration. */
+/** Create a stopped Law-4 clock anchor for a timer of `seconds` duration. */
 export function createClock(seconds, { repeat = false } = {}) {
   const durationMs = Math.max(1, Math.round(seconds * 1000));
   return {
-    running: false,
-    startMs: 0,
-    nextFireMs: 0,
+    t0: 0,
+    offset: 0,
+    playing: false,
+    speed: 1,
     durationMs,
-    elapsedMs: 0,
     repeat: !!repeat,
     fired: 0,
   };
 }
 
-/** Start (or resume from paused elapsedMs) a clock at `nowMs`. */
+/** Start (or resume from paused offset) a clock at `nowMs`. */
 export function startClock(clock, nowMs) {
   const now = Math.floor(nowMs);
-  if (clock.running) return clock;
-  const elapsed = Number.isFinite(clock.elapsedMs) && clock.elapsedMs > 0 && clock.elapsedMs < clock.durationMs
-    ? Math.floor(clock.elapsedMs)
+  if (clock.playing) return clock;
+  const offset = Number.isFinite(clock.offset) && clock.offset > 0 && clock.offset < clock.durationMs
+    ? Math.floor(clock.offset)
     : 0;
-  const startMs = now - elapsed;
   return {
     ...clock,
-    running: true,
-    startMs,
-    nextFireMs: startMs + clock.durationMs,
-    elapsedMs: elapsed,
+    t0: now,
+    offset,
+    playing: true,
+    speed: 1,
   };
 }
 
-/** Stop (pause) a clock at `nowMs`, freezing its elapsedMs. */
+/** Stop (pause) a clock at `nowMs`, freezing its offset. */
 export function stopClock(clock, nowMs) {
-  if (!clock.running) return clock;
-  const elapsedMs = Math.max(0, Math.min(clock.durationMs, Math.floor(nowMs) - clock.startMs));
+  if (!clock.playing) return clock;
+  const elapsed = Math.max(0, Math.min(clock.durationMs, (clock.offset ?? 0) + Math.floor(nowMs) - clock.t0));
   return {
     ...clock,
-    running: false,
-    elapsedMs,
+    t0: 0,
+    offset: elapsed,
+    playing: false,
   };
 }
 
-/** Reset a clock to 0 elapsed (and optionally auto-start at `nowMs`). */
+/** Reset a clock to 0 offset (and optionally auto-start at `nowMs`). */
 export function resetClock(clock, nowMs, { auto = false } = {}) {
   const fresh = {
     ...clock,
-    running: false,
-    startMs: 0,
-    nextFireMs: 0,
-    elapsedMs: 0,
+    t0: 0,
+    offset: 0,
+    playing: false,
+    speed: 1,
     fired: 0,
   };
   return auto ? startClock(fresh, nowMs) : fresh;
 }
 
-/** Elapsed seconds in the current period at `nowMs`. */
-export function clockElapsed(clock, nowMs) {
+/** Raw elapsed ms at `nowMs`. */
+function rawElapsedMs(clock, nowMs) {
   if (!clock) return 0;
-  const rawMs = clock.running
-    ? Math.max(0, Math.floor(nowMs) - clock.startMs)
-    : Math.max(0, clock.elapsedMs ?? 0);
-  const clampedMs = clock.repeat ? (rawMs % clock.durationMs) : Math.min(clock.durationMs, rawMs);
-  return clampedMs / 1000;
+  if (!clock.playing) return Math.max(0, clock.offset ?? 0);
+  const spd = Number.isFinite(clock.speed) ? clock.speed : 1;
+  return Math.max(0, (clock.offset ?? 0) + (Math.floor(nowMs) - clock.t0) * spd);
 }
 
-/** Remaining seconds until the clock reaches 0 at `nowMs`. */
+/** Elapsed seconds in the current period at `nowMs`. */
+export function clockElapsed(clock, nowMs) {
+  if (!clock || !(clock.durationMs > 0)) return 0;
+  const raw = rawElapsedMs(clock, nowMs);
+  const clamped = clock.repeat ? (raw % clock.durationMs) : Math.min(clock.durationMs, raw);
+  return clamped / 1000;
+}
+
+/** Remaining seconds until the next fire at `nowMs`. */
 export function clockRemaining(clock, nowMs) {
-  if (!clock) return 0;
-  if (!clock.running) {
-    return Math.max(0, clock.durationMs - (clock.elapsedMs ?? 0)) / 1000;
+  if (!clock || !(clock.durationMs > 0)) return 0;
+  const raw = rawElapsedMs(clock, nowMs);
+  if (clock.repeat && clock.playing && raw >= clock.durationMs) {
+    const rem = clock.durationMs - (raw % clock.durationMs);
+    return rem / 1000;
   }
-  const remMs = clock.nextFireMs - Math.floor(nowMs);
-  return Math.max(0, remMs) / 1000;
+  return Math.max(0, clock.durationMs - raw) / 1000;
 }
 
 /** Progress fraction in [0, 1] at `nowMs`. */
 export function clockProgress(clock, nowMs) {
   if (!clock || !(clock.durationMs > 0)) return 0;
-  const rawMs = clock.running
-    ? Math.max(0, Math.floor(nowMs) - clock.startMs)
-    : Math.max(0, clock.elapsedMs ?? 0);
-  const ratio = rawMs / clock.durationMs;
+  const raw = rawElapsedMs(clock, nowMs);
+  const ratio = raw / clock.durationMs;
   if (ratio <= 0) return 0;
-  if (ratio >= 1) return clock.repeat ? (rawMs % clock.durationMs) / clock.durationMs : 1;
+  if (ratio >= 1) return clock.repeat ? (raw % clock.durationMs) / clock.durationMs : 1;
   return ratio;
 }
 
 /** Advance a clock to `nowMs`.
- *  For repeating timers, anchors every period to `startMs + k * durationMs` (never `nowMs`),
- *  guaranteeing 0 ms cumulative drift over 1,000+ periods regardless of tick jitter.
+ *  While running and before the next fire, returns the EXACT SAME `clock` reference (0 play writes, 0 WS frames).
+ *  For repeating timers, anchors every period to `t0 - offset + k * durationMs` (0 ms cumulative drift over 1,000+ periods).
  *  Returns `{ clock, fired, fireTimes }`. */
 export function advanceClock(clock, nowMs) {
-  if (!clock || !clock.running) {
+  if (!clock || !clock.playing) {
     return { clock, fired: 0, fireTimes: [] };
   }
   const now = Math.floor(nowMs);
-  if (now < clock.nextFireMs) {
-    const elapsedMs = Math.max(0, now - clock.startMs);
-    if (elapsedMs === clock.elapsedMs) return { clock, fired: 0, fireTimes: [] };
-    return { clock: { ...clock, elapsedMs }, fired: 0, fireTimes: [] };
+  const anchorStart = clock.t0 - (clock.offset ?? 0);
+  const nextFireMs = anchorStart + clock.durationMs;
+  if (now < nextFireMs) {
+    // Law 4: clock anchor is immutable while running — zero play writes between fires!
+    return { clock, fired: 0, fireTimes: [] };
   }
 
   if (!clock.repeat) {
-    const fireAt = clock.nextFireMs;
     return {
       clock: {
         ...clock,
-        running: false,
-        elapsedMs: clock.durationMs,
+        t0: 0,
+        offset: clock.durationMs,
+        playing: false,
         fired: (clock.fired ?? 0) + 1,
       },
       fired: 1,
-      fireTimes: [fireAt],
+      fireTimes: [nextFireMs],
     };
   }
 
-  // Exact integer period count from the anchored startMs — zero cumulative drift!
-  const totalElapsed = now - clock.startMs;
+  // Exact integer period count from the anchored start — zero cumulative drift!
+  const totalElapsed = now - anchorStart;
   const periods = Math.floor(totalElapsed / clock.durationMs);
   const fireCount = Math.min(periods, MAX_STEP_FIRES);
   const fireTimes = [];
   for (let i = 0; i < fireCount; i++) {
-    fireTimes.push(clock.nextFireMs + i * clock.durationMs);
+    fireTimes.push(nextFireMs + i * clock.durationMs);
   }
-  const newStartMs = clock.startMs + periods * clock.durationMs;
-  const newNextFireMs = newStartMs + clock.durationMs;
-  const newElapsedMs = Math.max(0, now - newStartMs);
+  const newT0 = anchorStart + periods * clock.durationMs;
   return {
     clock: {
       ...clock,
-      startMs: newStartMs,
-      nextFireMs: newNextFireMs,
-      elapsedMs: newElapsedMs,
+      t0: newT0,
+      offset: 0,
+      playing: true,
       fired: (clock.fired ?? 0) + fireCount,
     },
     fired: fireCount,

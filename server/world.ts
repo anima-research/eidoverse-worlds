@@ -154,6 +154,7 @@ export class World {
         }
       },
     });
+    this.log.live.debug = (kind: string, detail: Record<string, unknown>) => this.debug(kind, detail);
     this.log.live.onNote = (msg: Record<string, unknown>) => {
       const d = JSON.stringify({ type: "note", ...msg });
       for (const c of this.clients) {
@@ -163,25 +164,24 @@ export class World {
     };
     this.stateMachines.rules = this.rules;
     this.log.live.onEvent = (ev: any) => {
-      this.stateMachines.onEvent(ev);
+      try { this.stateMachines.onEvent(ev); } catch (err) { this.debug("rule", { code: "error", reason: String((err as any)?.message ?? err) }); }
       this.rules.onEvent(ev);
       this.broadcastPlay();
     };
     this.triggers = new TriggerEngine(this.log.live);
-    this.timers.syncAuto();
-    this.stateMachines.syncStart();
-    this.timelines.syncAuto();
-    this.triggers.emitWake();
+    try { this.timers.step(); } catch (err) { this.debug("rule", { code: "error", reason: String((err as any)?.message ?? err) }); }
+    try { this.stateMachines.syncStart(); } catch (err) { this.debug("rule", { code: "error", reason: String((err as any)?.message ?? err) }); }
+    try { this.timelines.syncAuto(); } catch (err) { this.debug("rule", { code: "error", reason: String((err as any)?.message ?? err) }); }
+    try { this.triggers.emitWake(); } catch (err) { this.debug("rule", { code: "error", reason: String((err as any)?.message ?? err) }); }
     this.broadcastPlay();
   }
-  /** Advance One-Clock timers, state-machine after timers, timelines & delayed emits and broadcast play deltas. */
+  /** Advance One-Clock timers, state-machine after timers, timelines & stops and broadcast play deltas. */
   stepTimers(now = Date.now()): void {
     if (!this.timers || !this.rules || !this.log?.live) return;
     this.timers.step(now);
     this.stateMachines?.step(now);
     this.timelines?.step(now);
     this.stops?.step(now);
-    this.rules.stepDelayed(now);
     this.broadcastPlay();
   }
   /** Advance 10 Hz swept trigger zones over dirty bodies & moving things and broadcast play deltas. */

@@ -1,24 +1,25 @@
 // shared/rules.js — rule:<k> and timer:<k> validation, single read/write auth helper,
-// world_debug ring buffer, TimerEngine (One Clock), and budgeted BFS RuleEngine.
+// world_debug ring buffer, TimerEngine (One Clock, Law 4), and budgeted never-throw BFS RuleEngine.
 // Pure JS: zero Node/DOM dependencies.
 
-import { isEntityId, isIdentity, jcs, utf8Len } from "./protocol/fold.js";
+import { isEntityId, isIdentity, utf8Len } from "./protocol/fold.js";
 import * as R from "./protocol/roles.js";
-import * as C from "./protocol/consent.js";
-import { worldPose } from "./protocol/sim-layer.js";
+import { COMPONENTS, baseOf } from "./protocol/component-spec.js";
 import { creatorOf, effective, madeBy, roleOf } from "./protocol/authority/rights.js";
 import { inboxPush } from "./protocol/authority/body-consent.js";
-import { scriptDefaults } from "./protocol/authority/scripts.js";
-import { MAX_LIST_ITEMS, MAX_TEXT_BYTES } from "./play.js";
-import { readVarDef, defaultStartOf, validateVarValue } from "./vars.js";
-import { getPersonTags, setPersonTag, removePersonTag, clearPersonTags, matchesWho, isValidTag, isValidTagPattern } from "./tags.js";
+import { MAX_TEXT_BYTES } from "./play.js";
+import { VAR_NUM_LIMIT, readVarDef, defaultStartOf, validateVarValue, resolveVar } from "./vars.js";
+import {
+  getPersonTags, setPersonTag, removePersonTag, clearPersonTags, getTagSetter,
+  matchesWho, isValidTag, isValidTagPattern,
+} from "./tags.js";
 import {
   MIN_TIMER_SECONDS, MIN_REPEAT_SECONDS, MAX_TIMER_SECONDS,
   createClock, startClock, stopClock, resetClock,
   clockElapsed, clockRemaining, clockProgress, advanceClock,
 } from "./play-clock.js";
 import {
-  deepEqual, identToSlug, lexicalRootOf, parseExpr, validateExpr, evalExpr,
+  ExprError, identToSlug, lexicalRootOf, parseExpr, validateExpr, evalExpr,
 } from "./expr.js";
 import { readLeverValue } from "./lever.js";
 import { instrumentConfig, snapNoteToScale, DEFAULT_PLAY_NOTE } from "./instrument.js";
@@ -30,33 +31,112 @@ export const MAX_WHEN_CLAUSES = 8;
 export const MAX_INPUTS = 8;
 export const MAX_DO_ACTIONS = 16;
 export const MAX_CASCADE_DEPTH = 8;
-export const MAX_RULE_FIRINGS = 256;
+export const MAX_RULE_EVALS = 256;
+export const MAX_RULE_FIRINGS = MAX_RULE_EVALS;
 export const MAX_WORLD_DEBUG = 64;
-export const MAX_DELAYED_PER_ENTITY = 64;
+export const MAX_TELLS_PER_SEC = 5;
 
-const ALLOWED_RULE_KEYS = new Set(["order", "when", "inputs", "if", "do", "enabled"]);
-const ALLOWED_TIMER_KEYS = new Set(["seconds", "repeat", "auto", "keep"]);
-const ALLOWED_DO_OPS = new Set([
-  "set", "add", "toggle", "shuffle", "list", "draw", "emit",
-  "timer", "start", "stop", "pause", "restart", "play", "seek", "go",
-  "tag", "untag", "clear-tags",
-  "tell", "move", "push", "reset",
+export const RESERVED_EVENTS = new Set([
+  "use", "enter", "leave", "first-enter", "last-leave", "done", "changed",
+  "sit", "stand", "grab", "drop", "punt", "throw", "join", "gone", "wake", "state",
 ]);
+
+const ALLOWED_RULE_KEYS = new Set(["order", "when", "inputs", "if", "do", "else", "enabled"]);
+const ALLOWED_WHEN_KEYS = new Set(["on", "from", "action", "key", "var", "who", "hint"]);
+const ALLOWED_TIMER_KEYS = new Set(["seconds", "repeat", "auto"]);
+const ALLOWED_INPUT_KEYS = new Set(["of", "field"]);
+
+/** Strict single-spelling action schema: allowed keys per `do` op. */
+const ACTION_ALLOWED_KEYS = Object.freeze({
+  set: new Set(["do", "id", "var", "field", "to", "toExpr", "for", "forExpr"]),
+  add: new Set(["do", "id", "var", "by", "byExpr", "for", "forExpr"]),
+  toggle: new Set(["do", "id", "var", "field", "for", "forExpr"]),
+  emit: new Set(["do", "id", "event", "data", "dataExpr"]),
+  start: new Set(["do", "id", "timer"]),
+  restart: new Set(["do", "id", "timer"]),
+  stop: new Set(["do", "id", "timer", "timeline"]),
+  play: new Set(["do", "id", "timeline", "note", "noteExpr", "velocity", "velocityExpr"]),
+  pause: new Set(["do", "id", "timeline"]),
+  seek: new Set(["do", "id", "timeline", "at", "atExpr"]),
+  go: new Set(["do", "id", "to", "toExpr"]),
+  tag: new Set(["do", "tag", "tagExpr", "for", "forExpr"]),
+  untag: new Set(["do", "tag", "tagExpr", "for", "forExpr"]),
+  "clear-tags": new Set(["do", "for", "forExpr"]),
+  tell: new Set(["do", "text", "textExpr", "for", "forExpr"]),
+});
+
+const ALLOWED_DO_OPS = new Set(Object.keys(ACTION_ALLOWED_KEYS));
+
 const EXPR_PAIR_FIELDS = [
   ["to", "toExpr"],
-  ["value", "valueExpr"],
   ["by", "byExpr"],
   ["text", "textExpr"],
-  ["index", "indexExpr"],
   ["data", "dataExpr"],
-  ["velocity", "velocityExpr"],
-  ["from", "fromExpr"],
   ["for", "forExpr"],
-  ["fromFor", "fromForExpr"],
   ["tag", "tagExpr"],
   ["at", "atExpr"],
   ["note", "noteExpr"],
+  ["velocity", "velocityExpr"],
 ];
+
+/** Components whose play fields are managed by dedicated actions/engines and cannot be written via raw `set field`. */
+const FORBIDDEN_PLAY_FIELD_BASES = new Set(["var", "timer", "tags", "state-machine", "timeline", "trigger"]);
+
+// ── Play-field validation helper ─────────────────────────────────────────────
+
+/** Parse & validate a play field path (e.g. `"disabled"`, `"text.text"`, `"light.intensity"`).
+ *  Returns `{ ok: true, base, comp, prop, type }` or `{ ok: false, code, reason, fix }`. */
+export function checkPlayFieldSpec(field, { requireBool = false } = {}) {
+  if (typeof field !== "string" || !field) {
+    return { ok: false, code: "shape", reason: "field must be a non-empty string", fix: "e.g. 'text.text' or 'disabled'" };
+  }
+  if (field === "disabled") {
+    return { ok: true, base: "disabled", comp: "disabled", prop: null, type: "bool" };
+  }
+  const dot = field.indexOf(".");
+  if (dot <= 0 || dot === field.length - 1) {
+    return { ok: false, code: "shape", reason: `invalid play field '${field}'`, fix: "use '<component>.<field>' (e.g. 'text.text') or 'disabled'" };
+  }
+  const comp = field.slice(0, dot);
+  const prop = field.slice(dot + 1);
+  if (prop.includes(".")) {
+    return { ok: false, code: "shape", reason: `nested play field '${field}' is not supported`, fix: "use a direct play field like 'text.text' or 'openable.open'" };
+  }
+  const base = baseOf(comp);
+  if (FORBIDDEN_PLAY_FIELD_BASES.has(base)) {
+    return { ok: false, code: "shape", reason: `'${field}' cannot be written via set field`, fix: "use var/timer/tag actions instead" };
+  }
+  const spec = COMPONENTS[base];
+  if (!spec) {
+    return { ok: false, code: "shape", reason: `unknown component '${base}' in field '${field}'`, fix: "name an existing component with play fields" };
+  }
+  if (!Array.isArray(spec.play) || !spec.play.includes(prop)) {
+    return { ok: false, code: "shape", reason: `'${field}' is not a writable play field`, fix: Array.isArray(spec.play) ? `writable play fields on ${base}: ${spec.play.join(", ")}` : `${base} has no writable play fields` };
+  }
+  const type = spec.fields?.[prop] ?? "any";
+  if (requireBool && type !== "bool") {
+    return { ok: false, code: "shape", reason: `toggle field '${field}' requires a boolean play field (got '${type}')`, fix: "use 'set' for non-boolean fields" };
+  }
+  return { ok: true, base, comp, prop, type };
+}
+
+/** Validate a runtime value against a play field spec. Returns null if valid, or error string. */
+function validatePlayFieldValue(spec, val) {
+  switch (spec.type) {
+    case "bool":
+      return typeof val === "boolean" ? null : `expected boolean for '${spec.comp}.${spec.prop ?? ""}'`;
+    case "string":
+      if (typeof val !== "string") return `expected string for '${spec.comp}.${spec.prop}'`;
+      if (utf8Len(val) > MAX_TEXT_BYTES) return `string exceeds ${MAX_TEXT_BYTES} UTF-8 bytes`;
+      return null;
+    case "number":
+      return typeof val === "number" && Number.isFinite(val) ? null : `expected finite number for '${spec.comp}.${spec.prop}'`;
+    case "int":
+      return typeof val === "number" && Number.isInteger(val) ? null : `expected integer for '${spec.comp}.${spec.prop}'`;
+    default:
+      return null;
+  }
+}
 
 // ── world_debug ring buffer (<= 64 entries) ──────────────────────────────────
 
@@ -82,12 +162,18 @@ export function sameObject(st, a, b) {
   return lexicalRootOf(st, a) === lexicalRootOf(st, b);
 }
 
-/** Whether `actor` may edit `targetId` under `st` (respects owner, build, editOthers). */
+/** Whether `actor` may edit `targetId` under `st` (respects existence, owner, lock, build, editOthers). */
 export function canEditThing(w, st, actor, targetId) {
-  if (!actor || !st?.entities) return false;
+  if (!actor || !st?.entities || typeof targetId !== "string") return false;
   const role = roleOf(st, actor);
+  if (targetId === "@world") {
+    return R.isOwner(role) || effective(st, actor)?.can?.editWorld === true;
+  }
+  const ent = st.entities[targetId];
+  if (!ent) return false; // nonexistent target (e.g. @person:...) can NEVER be edited
   if (R.isOwner(role)) return true;
-  if (targetId === "@world") return false;
+  const lock = ent.c?.lock;
+  if (lock && typeof lock === "object" && lock.by && lock.by !== actor) return false;
   const eff = effective(st, actor);
   if (!eff?.can?.build) return false;
   const creator = w ? madeBy(w, targetId) : null;
@@ -95,12 +181,7 @@ export function canEditThing(w, st, actor, targetId) {
   return true;
 }
 
-/** Single read-authorization helper for `var:<varName>` on `targetEntityId`.
- *  Allowed iff:
- *    - `seenBy === "everyone"`, OR
- *    - same `lexicalRootOf` object (not across `socket` or `plot`), OR
- *    - `targetEntityId === "@world"` && `seenBy === "nobody"` → author must be `owner`, OR
- *    - `canEditThing(w, st, author, targetEntityId)`. */
+/** Single read-authorization helper for `var:<varName>` on `targetEntityId`. */
 export function canRuleReadVar(w, st, ruleEntityId, author, targetEntityId, varName) {
   const raw = st?.entities?.[targetEntityId]?.c?.[`var:${varName}`];
   const def = readVarDef(raw);
@@ -137,28 +218,63 @@ export function canRuleWriteTarget(w, st, ruleEntityId, author, targetEntityId) 
   };
 }
 
-/** Lexical var lookup stopping at `socket` / `plot` boundaries: self → lexicalRootOf(self) → @world. */
-export function resolveLexicalVar(st, entityId, slug) {
-  const comp = `var:${slug}`;
-  const check = (ownerId) => {
-    const raw = st?.entities?.[ownerId]?.c?.[comp];
-    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-      return { ownerId, comp, raw, def: readVarDef(raw) };
+/** Single event-authorization helper for listening (`when.from`) or emitting (`do: "emit"`).
+ *  Allowed iff same object, author can edit target, or (for emit) receiver's `events.on` admits the event. */
+export function canRuleAccessEvent(w, st, ruleEntityId, author, targetEntityId, eventName, { mode = "listen" } = {}) {
+  if (!targetEntityId || targetEntityId === "@self" || targetEntityId === ruleEntityId) return { ok: true };
+  if (targetEntityId === "@world") {
+    if (mode === "listen") {
+      if (eventName === "wake" || eventName === "join" || eventName === "gone") return { ok: true };
+      if (author && R.isOwner(roleOf(st, author))) return { ok: true };
+      return { ok: false, code: "rights", reason: `listening to '${eventName}' on @world requires an owner` };
     }
-    return null;
-  };
-  const direct = check(entityId);
-  if (direct) return direct;
-  if (entityId && entityId !== "@world") {
-    const root = lexicalRootOf(st, entityId);
-    if (root && root !== entityId) {
-      const onRoot = check(root);
-      if (onRoot) return onRoot;
-    }
-    const onWorld = check("@world");
-    if (onWorld) return onWorld;
+    if (canEditThing(w, st, author, "@world")) return { ok: true };
+    return { ok: false, code: "rights", reason: `emitting '${eventName}' on @world requires editWorld` };
   }
-  return null;
+  if (sameObject(st, ruleEntityId, targetEntityId)) return { ok: true };
+  if (canEditThing(w, st, author, targetEntityId)) return { ok: true };
+  if (mode === "emit") {
+    const evComp = st?.entities?.[targetEntityId]?.c?.events;
+    if (evComp && Array.isArray(evComp.on) && evComp.on.includes(eventName)) {
+      if (evComp.who === undefined || !author) return { ok: true };
+      const role = roleOf(st, author);
+      const tags = getTrustedTagsFor(w, st, author, targetEntityId);
+      if (matchesWho(evComp.who, role, tags)) return { ok: true };
+    }
+  }
+  return {
+    ok: false,
+    code: "rights",
+    reason: `rule on ${ruleEntityId} cannot ${mode} '${eventName}' on ${targetEntityId} (different object and author cannot edit target)`,
+  };
+}
+
+/** Return only tags on `actorId` whose setter is trusted by `gateEntityId` (system/owner or editor of `gateEntityId`). */
+export function getTrustedTagsFor(w, st, actorId, gateEntityId) {
+  const tags = getPersonTags(w?.play, actorId);
+  if (!tags.length) return tags;
+  return tags.filter((tag) => {
+    const setter = getTagSetter(w?.play, actorId, tag);
+    if (!setter) return true;
+    return canEditThing(w, st, setter, gateEntityId);
+  });
+}
+
+/** Lexical var lookup delegating to `vars.js` `resolveVar` (stopping at socket / plot via `lexicalRootOf`). */
+export function resolveLexicalVar(st, entityId, slug) {
+  const direct = resolveVar(st, entityId, slug);
+  if (!direct) return null;
+  // Ensure plot boundary is respected if resolved on an ancestor root
+  if (direct.ownerId !== entityId && direct.ownerId !== "@world") {
+    if (lexicalRootOf(st, entityId) !== direct.ownerId) {
+      const onWorld = st?.entities?.["@world"]?.c?.[`var:${slug}`];
+      if (onWorld && typeof onWorld === "object" && !Array.isArray(onWorld)) {
+        return { ownerId: "@world", comp: `var:${slug}`, raw: onWorld, def: readVarDef(onWorld) };
+      }
+      return null;
+    }
+  }
+  return { ownerId: direct.ownerId, comp: direct.comp, raw: direct.def, def: direct.resolved };
 }
 
 // ── Author-time Validators ───────────────────────────────────────────────────
@@ -174,7 +290,7 @@ export function checkTimerDef(st, id, comp, v, { carry = false } = {}) {
   }
   for (const k of Object.keys(v)) {
     if (!ALLOWED_TIMER_KEYS.has(k)) {
-      return { code: "schema", reason: `${at}: unknown key '${k}'`, fix: "allowed keys: seconds, repeat, auto, keep" };
+      return { code: "schema", reason: `${at}: unknown or unsupported key '${k}'`, fix: "allowed keys: seconds, repeat, auto" };
     }
   }
   if (!carry) {
@@ -191,9 +307,6 @@ export function checkTimerDef(st, id, comp, v, { carry = false } = {}) {
   }
   if (v.auto !== undefined && typeof v.auto !== "boolean") {
     return { code: "shape", reason: `${at}.auto must be a boolean`, fix: "set auto to true or false" };
-  }
-  if (v.keep !== undefined && v.keep !== "live" && v.keep !== "world") {
-    return { code: "shape", reason: `${at}.keep must be 'live' or 'world'`, fix: "set keep to 'live' or 'world'" };
   }
   const minSec = v.repeat === true ? MIN_REPEAT_SECONDS : MIN_TIMER_SECONDS;
   if (v.seconds < minSec || v.seconds > MAX_TIMER_SECONDS) {
@@ -217,7 +330,7 @@ export function checkRuleDef(st, id, comp, v, { carry = false } = {}) {
   }
   for (const k of Object.keys(v)) {
     if (!ALLOWED_RULE_KEYS.has(k)) {
-      return { code: "schema", reason: `${at}: unknown key '${k}'`, fix: "allowed keys: order, when, inputs, if, do, enabled" };
+      return { code: "schema", reason: `${at}: unknown key '${k}'`, fix: "allowed keys: order, when, inputs, if, do, else, enabled" };
     }
   }
   if (!carry) {
@@ -233,15 +346,12 @@ export function checkRuleDef(st, id, comp, v, { carry = false } = {}) {
     return { code: "shape", reason: `${at}.enabled must be a boolean`, fix: "set enabled to true or false" };
   }
 
-  // when: WhenClause | WhenClause[] (1..8)
   const badWhen = checkWhenClauses(`${at}.when`, v.when);
   if (badWhen) return badWhen;
 
-  // inputs?: 0..8 entries
   const badInputs = checkRuleInputs(`${at}.inputs`, v.inputs);
   if (badInputs) return badInputs;
 
-  // if?: expression
   if (v.if !== undefined) {
     if (typeof v.if !== "string") {
       return { code: "shape", reason: `${at}.if must be an expression string`, fix: "e.g. 'score >= 3'" };
@@ -250,9 +360,13 @@ export function checkRuleDef(st, id, comp, v, { carry = false } = {}) {
     if (!res.ok) return { code: res.code, reason: `${at}.if: ${res.reason}`, fix: res.fix };
   }
 
-  // do: 1..16 actions
   const badDo = checkDoActions(`${at}.do`, v.do, { required: true });
   if (badDo) return badDo;
+
+  if (v.else !== undefined) {
+    const badElse = checkDoActions(`${at}.else`, v.else, { required: true });
+    if (badElse) return badElse;
+  }
   return null;
 }
 
@@ -266,8 +380,30 @@ export function checkWhenClauses(at, when) {
     if (!cl || typeof cl !== "object" || Array.isArray(cl) || typeof cl.on !== "string" || !cl.on) {
       return { code: "shape", reason: `${at}[${i}] must be an object with non-empty 'on'`, fix: "e.g. {on: 'enter'}" };
     }
-    if (cl.from !== undefined && (typeof cl.from !== "string" || !cl.from)) {
-      return { code: "shape", reason: `${at}[${i}].from must be a non-empty string`, fix: "e.g. '@self', '@world', or an entity id" };
+    for (const k of Object.keys(cl)) {
+      if (!ALLOWED_WHEN_KEYS.has(k)) {
+        return { code: "schema", reason: `${at}[${i}]: unknown key '${k}'`, fix: `allowed when keys: ${[...ALLOWED_WHEN_KEYS].join(", ")}` };
+      }
+    }
+    if (cl.from !== undefined) {
+      if (typeof cl.from !== "string" || !cl.from) {
+        return { code: "shape", reason: `${at}[${i}].from must be a non-empty string`, fix: "e.g. '@self', '@world', or an entity id" };
+      }
+      if (cl.from === "*") {
+        return { code: "shape", reason: `${at}[${i}].from cannot be '*'`, fix: "name '@self', '@world', or a specific entity id" };
+      }
+      if (cl.from === "self") {
+        return { code: "shape", reason: `${at}[${i}].from must be '@self' (not 'self')`, fix: "use '@self' or omit 'from'" };
+      }
+    }
+    if (cl.action !== undefined && (typeof cl.action !== "string" || !cl.action)) {
+      return { code: "shape", reason: `${at}[${i}].action must be a non-empty string`, fix: "e.g. action: 'open'" };
+    }
+    if (cl.key !== undefined && (typeof cl.key !== "string" || !SLUG_KEY_RE.test(cl.key))) {
+      return { code: "shape", reason: `${at}[${i}].key must be a timer slug`, fix: "e.g. key: 'round'" };
+    }
+    if (cl.var !== undefined && (typeof cl.var !== "string" || !SLUG_KEY_RE.test(cl.var))) {
+      return { code: "shape", reason: `${at}[${i}].var must be a variable slug`, fix: "e.g. var: 'score'" };
     }
     if (cl.hint !== undefined && typeof cl.hint !== "boolean") {
       return { code: "shape", reason: `${at}[${i}].hint must be a boolean`, fix: "set hint to true or false" };
@@ -279,17 +415,30 @@ export function checkWhenClauses(at, when) {
 export function checkRuleInputs(at, inputs) {
   if (inputs === undefined) return null;
   if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) {
-    return { code: "shape", reason: `${at} must be an object`, fix: "e.g. {a: 'lever-a'}" };
+    return { code: "shape", reason: `${at} must be an object`, fix: "e.g. {lever: {of: '<entityId>'}}" };
   }
   const keys = Object.keys(inputs);
   if (keys.length > MAX_INPUTS) {
     return { code: "bounds", reason: `${at} holds ${keys.length} entries (max ${MAX_INPUTS})`, fix: `keep inputs to at most ${MAX_INPUTS}` };
   }
   for (const ik of keys) {
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,31}$/.test(ik)) {
+      return { code: "shape", reason: `${at}.${ik}: input name must be a valid identifier`, fix: "use letters, digits, and underscores" };
+    }
     const iv = inputs[ik];
-    if (iv && typeof iv === "object" && !Array.isArray(iv) && typeof iv.expr === "string") {
-      const res = validateExpr(iv.expr, { mode: "rule" });
-      if (!res.ok) return { code: res.code, reason: `${at}.${ik}: ${res.reason}`, fix: res.fix };
+    if (!iv || typeof iv !== "object" || Array.isArray(iv)) {
+      return { code: "shape", reason: `${at}.${ik} must be {of: '<id>'|'@self'|'@world', field?}`, fix: "e.g. {of: '<entityId>'}" };
+    }
+    for (const k of Object.keys(iv)) {
+      if (!ALLOWED_INPUT_KEYS.has(k)) {
+        return { code: "schema", reason: `${at}.${ik}: unknown key '${k}' (expressions in inputs are not allowed)`, fix: "allowed keys: of, field" };
+      }
+    }
+    if (typeof iv.of !== "string" || !iv.of || iv.of === "self") {
+      return { code: "shape", reason: `${at}.${ik}.of must be an entity id, '@self', or '@world'`, fix: "e.g. {of: '<entityId>'}" };
+    }
+    if (iv.field !== undefined && (typeof iv.field !== "string" || !iv.field)) {
+      return { code: "shape", reason: `${at}.${ik}.field must be a non-empty string`, fix: "e.g. field: 'var:score' or 'text.text'" };
     }
   }
   return null;
@@ -297,7 +446,7 @@ export function checkRuleInputs(at, inputs) {
 
 export function checkDoActions(at, list, { required = false } = {}) {
   if (list === undefined) {
-    return required ? { code: "shape", reason: `${at} must be an array of 1–${MAX_DO_ACTIONS} actions`, fix: "add at least one action to do" } : null;
+    return required ? { code: "shape", reason: `${at} must be an array of 1–${MAX_DO_ACTIONS} actions`, fix: "add at least one action" } : null;
   }
   if (!Array.isArray(list) || (required && list.length < 1) || list.length > MAX_DO_ACTIONS) {
     return { code: "shape", reason: `${at} must be an array of ${required ? "1" : "0"}–${MAX_DO_ACTIONS} actions`, fix: "check action count" };
@@ -309,6 +458,15 @@ export function checkDoActions(at, list, { required = false } = {}) {
     }
     if (!ALLOWED_DO_OPS.has(act.do)) {
       return { code: "shape", reason: `${at}[${i}]: unsupported action '${act.do}'`, fix: `supported actions: ${[...ALLOWED_DO_OPS].join(", ")}` };
+    }
+    const allowed = ACTION_ALLOWED_KEYS[act.do];
+    for (const k of Object.keys(act)) {
+      if (!allowed.has(k)) {
+        return { code: "schema", reason: `${at}[${i}] (${act.do}): unknown key '${k}'`, fix: `allowed keys for '${act.do}': ${[...allowed].join(", ")}` };
+      }
+    }
+    if (act.id !== undefined && (typeof act.id !== "string" || !act.id || act.id === "self")) {
+      return { code: "shape", reason: `${at}[${i}].id must be an entity id, '@self', '@thing', or '@world'`, fix: "use '@self' or an entity id" };
     }
     for (const [litKey, exprKey] of EXPR_PAIR_FIELDS) {
       if (act[litKey] !== undefined && act[exprKey] !== undefined) {
@@ -322,29 +480,142 @@ export function checkDoActions(at, list, { required = false } = {}) {
         if (!res.ok) return { code: res.code, reason: `${at}[${i}].${exprKey}: ${res.reason}`, fix: res.fix };
       }
     }
-    if (act.do === "tell" && typeof act.text === "string" && utf8Len(act.text) > MAX_TEXT_BYTES) {
-      return { code: "bounds", reason: `${at}[${i}].text exceeds ${MAX_TEXT_BYTES} bytes`, fix: "shorten the message" };
-    }
-    if (act.do === "tag" && typeof act.tag === "string" && act.op !== "remove" && !isValidTag(act.tag)) {
-      return { code: "shape", reason: `${at}[${i}].tag '${act.tag}' is not a valid tag`, fix: "e.g. 'it' or 'team:red'" };
-    }
-    if ((act.do === "untag" || (act.do === "tag" && act.op === "remove")) && typeof act.tag === "string" && !isValidTagPattern(act.tag)) {
-      return { code: "shape", reason: `${at}[${i}].tag '${act.tag}' is not a valid tag pattern`, fix: "e.g. 'it' or 'team:*'" };
-    }
-    if (act.do === "go") {
+
+    // Per-op required key & shape checks
+    if (act.do === "set") {
+      const hasVar = act.var !== undefined;
+      const hasField = act.field !== undefined;
+      if (hasVar === hasField) {
+        return { code: "shape", reason: `${at}[${i}] (set) requires exactly one of 'var' or 'field'`, fix: "e.g. {do:'set', var:'score', to:1} or {do:'set', field:'text.text', to:'Hi'}" };
+      }
       if (act.to === undefined && act.toExpr === undefined) {
-        return { code: "shape", reason: `${at}[${i}] (go) needs 'to' (stop slug) or 'toExpr'`, fix: "e.g. {do: 'go', to: 'top'} or {do: 'go', toExpr: 'nextStop'}" };
+        return { code: "shape", reason: `${at}[${i}] (set) requires 'to' or 'toExpr'`, fix: "pass 'to' (literal) or 'toExpr' (expression)" };
+      }
+      if (hasVar && (typeof act.var !== "string" || !act.var)) {
+        return { code: "shape", reason: `${at}[${i}].var must be a non-empty variable name`, fix: "e.g. var: 'score'" };
+      }
+      if (hasField) {
+        if (act.for !== undefined || act.forExpr !== undefined) {
+          return { code: "shape", reason: `${at}[${i}] (set field) does not accept 'for'/'forExpr'`, fix: "remove 'for'/'forExpr' when setting a component field" };
+        }
+        const chk = checkPlayFieldSpec(act.field);
+        if (!chk.ok) return { code: chk.code, reason: `${at}[${i}]: ${chk.reason}`, fix: chk.fix };
+      }
+    } else if (act.do === "add") {
+      if (typeof act.var !== "string" || !act.var) {
+        return { code: "shape", reason: `${at}[${i}] (add) requires 'var'`, fix: "e.g. {do: 'add', var: 'score', by: 1}" };
+      }
+      if (act.by !== undefined && (typeof act.by !== "number" || !Number.isFinite(act.by))) {
+        return { code: "shape", reason: `${at}[${i}].by must be a finite number`, fix: "e.g. by: 1" };
+      }
+    } else if (act.do === "toggle") {
+      const hasVar = act.var !== undefined;
+      const hasField = act.field !== undefined;
+      if (hasVar === hasField) {
+        return { code: "shape", reason: `${at}[${i}] (toggle) requires exactly one of 'var' or 'field'`, fix: "e.g. {do:'toggle', var:'on'} or {do:'toggle', field:'openable.open'}" };
+      }
+      if (hasField) {
+        const chk = checkPlayFieldSpec(act.field, { requireBool: true });
+        if (!chk.ok) return { code: chk.code, reason: `${at}[${i}]: ${chk.reason}`, fix: chk.fix };
+      }
+    } else if (act.do === "emit") {
+      if (typeof act.event !== "string" || !act.event) {
+        return { code: "shape", reason: `${at}[${i}] (emit) requires a non-empty 'event' name`, fix: "e.g. {do: 'emit', event: 'scored'}" };
+      }
+      if (RESERVED_EVENTS.has(act.event)) {
+        return { code: "rights", reason: `${at}[${i}]: cannot emit reserved built-in event '${act.event}'`, fix: "emit only custom event names (e.g. 'scored', 'unlock')" };
+      }
+    } else if (act.do === "start" || act.do === "restart") {
+      if (typeof act.timer !== "string" || !SLUG_KEY_RE.test(act.timer)) {
+        return { code: "shape", reason: `${at}[${i}] (${act.do}) requires 'timer' slug`, fix: "e.g. {do: 'start', timer: 'round'}" };
+      }
+    } else if (act.do === "stop") {
+      const hasT = act.timer !== undefined;
+      const hasTl = act.timeline !== undefined;
+      if (hasT === hasTl) {
+        return { code: "shape", reason: `${at}[${i}] (stop) requires exactly one of 'timer' or 'timeline'`, fix: "e.g. {do: 'stop', timer: 'round'}" };
+      }
+    } else if (act.do === "pause") {
+      if (typeof act.timeline !== "string" || !SLUG_KEY_RE.test(act.timeline)) {
+        return { code: "shape", reason: `${at}[${i}] (pause) requires 'timeline' slug`, fix: "e.g. {do: 'pause', timeline: 'intro'}" };
+      }
+    } else if (act.do === "seek") {
+      if (typeof act.timeline !== "string" || !SLUG_KEY_RE.test(act.timeline)) {
+        return { code: "shape", reason: `${at}[${i}] (seek) requires 'timeline' slug`, fix: "e.g. {do: 'seek', timeline: 'intro', at: 0}" };
+      }
+      if (act.at === undefined && act.atExpr === undefined) {
+        return { code: "shape", reason: `${at}[${i}] (seek) requires 'at' or 'atExpr'`, fix: "e.g. at: 0" };
+      }
+    } else if (act.do === "go") {
+      if (act.to === undefined && act.toExpr === undefined) {
+        return { code: "shape", reason: `${at}[${i}] (go) requires 'to' (stop slug) or 'toExpr'`, fix: "e.g. {do: 'go', to: 'top'}" };
       }
       if (act.to !== undefined && (typeof act.to !== "string" || !SLUG_KEY_RE.test(act.to))) {
         return { code: "shape", reason: `${at}[${i}].to '${act.to}' must be a stop slug`, fix: "e.g. to: 'top'" };
+      }
+    } else if (act.do === "tag") {
+      if (act.tag === undefined && act.tagExpr === undefined) {
+        return { code: "shape", reason: `${at}[${i}] (tag) requires 'tag' or 'tagExpr'`, fix: "e.g. {do: 'tag', tag: 'it'}" };
+      }
+      if (act.tag !== undefined && !isValidTag(act.tag)) {
+        return { code: "shape", reason: `${at}[${i}].tag '${act.tag}' is not a valid tag`, fix: "e.g. 'it' or 'team:red'" };
+      }
+    } else if (act.do === "untag") {
+      if (act.tag === undefined && act.tagExpr === undefined) {
+        return { code: "shape", reason: `${at}[${i}] (untag) requires 'tag' or 'tagExpr'`, fix: "e.g. {do: 'untag', tag: 'team:*'}" };
+      }
+      if (act.tag !== undefined && !isValidTagPattern(act.tag)) {
+        return { code: "shape", reason: `${at}[${i}].tag '${act.tag}' is not a valid tag pattern`, fix: "e.g. 'it' or 'team:*'" };
+      }
+    } else if (act.do === "tell") {
+      if (act.text === undefined && act.textExpr === undefined) {
+        return { code: "shape", reason: `${at}[${i}] (tell) requires 'text' or 'textExpr'`, fix: "e.g. {do: 'tell', text: 'Hello!'}" };
+      }
+      if (act.text !== undefined) {
+        if (typeof act.text !== "string") {
+          return { code: "shape", reason: `${at}[${i}].text must be a string`, fix: "pass a string or use textExpr" };
+        }
+        if (utf8Len(act.text) > MAX_TEXT_BYTES) {
+          return { code: "bounds", reason: `${at}[${i}].text exceeds ${MAX_TEXT_BYTES} bytes`, fix: "shorten the message" };
+        }
       }
     }
   }
   return null;
 }
 
-/** Shared static rights check for expressions, inputs, and action arrays (used by rule:<k> and state-machine:<k>). */
-export function checkExprAndActionsRights(w, st, id, at, author, { exprs = [], inputs = null, actions = [] } = {}) {
+/** Shared static rights check for expressions, inputs, when clauses, and action arrays. */
+export function checkExprAndActionsRights(w, st, id, at, author, { when = null, exprs = [], inputs = null, actions = [] } = {}) {
+  // Check when.from listen rights
+  if (when !== null && when !== undefined) {
+    const clauses = Array.isArray(when) ? when : [when];
+    for (const cl of clauses) {
+      if (!cl || typeof cl !== "object") continue;
+      const fromId = cl.from === undefined || cl.from === "@self" ? id : cl.from;
+      if (fromId === "@world" && cl.on === "changed" && typeof cl.var === "string") {
+        const r = canRuleReadVar(w, st, id, author, "@world", cl.var);
+        if (!r.ok) return { code: "rights", reason: `${at}: ${r.reason}`, fix: "only the owner may listen to private @world variables" };
+      } else {
+        const r = canRuleAccessEvent(w, st, id, author, fromId, cl.on, { mode: "listen" });
+        if (!r.ok) return { code: "rights", reason: `${at}: ${r.reason}`, fix: "rules may only listen to their own object, things you can edit, or @world lifecycle events" };
+      }
+    }
+  }
+
+  // Check expressions
+  const inputTargets = {};
+  if (inputs && typeof inputs === "object") {
+    for (const [k, iv] of Object.entries(inputs)) {
+      if (iv && typeof iv === "object" && typeof iv.of === "string") {
+        inputTargets[k] = iv.of === "@self" ? id : iv.of;
+        if (typeof iv.field === "string" && iv.field.startsWith("var:")) {
+          const r = canRuleReadVar(w, st, id, author, inputTargets[k], iv.field.slice(4));
+          if (!r.ok) return { code: "rights", reason: `${at}: ${r.reason}`, fix: "only editors of the target or same-object rules may read private variables" };
+        }
+      }
+    }
+  }
+
   const checkExprStatic = (src) => {
     if (typeof src !== "string") return null;
     const res = validateExpr(src, { mode: "rule" });
@@ -354,12 +625,14 @@ export function checkExprAndActionsRights(w, st, id, at, author, { exprs = [], i
       if (!r.ok) return { code: "rights", reason: `${at}: ${r.reason}`, fix: "only the owner or same-object rules may read restricted variables" };
     }
     for (const call of res.refs.varOfCalls) {
-      if (call.staticRef && call.staticName) {
-        const targetId = call.staticRef === "@self" ? id : call.staticRef;
-        if (!targetId.startsWith("@") || targetId === "@world") {
-          const r = canRuleReadVar(w, st, id, author, targetId, call.staticName);
-          if (!r.ok) return { code: "rights", reason: `${at}: ${r.reason}`, fix: "only editors of the target or same-object rules may read private variables" };
-        }
+      let targetId = null;
+      if (call.staticRef) targetId = call.staticRef === "@self" ? id : call.staticRef;
+      else if (call.refArg?.type === "ident" && Object.hasOwn(inputTargets, call.refArg.name)) {
+        targetId = inputTargets[call.refArg.name];
+      }
+      if (targetId && call.staticName && (!targetId.startsWith("@") || targetId === "@world")) {
+        const r = canRuleReadVar(w, st, id, author, targetId, call.staticName);
+        if (!r.ok) return { code: "rights", reason: `${at}: ${r.reason}`, fix: "only editors of the target or same-object rules may read private variables" };
       }
     }
     return null;
@@ -368,14 +641,8 @@ export function checkExprAndActionsRights(w, st, id, at, author, { exprs = [], i
     const bad = checkExprStatic(src);
     if (bad) return bad;
   }
-  if (inputs && typeof inputs === "object") {
-    for (const iv of Object.values(inputs)) {
-      if (iv && typeof iv === "object" && typeof iv.expr === "string") {
-        const bad = checkExprStatic(iv.expr);
-        if (bad) return bad;
-      }
-    }
-  }
+
+  // Check actions
   for (const act of Array.isArray(actions) ? actions : []) {
     if (!act || typeof act !== "object") continue;
     for (const [, exprKey] of EXPR_PAIR_FIELDS) {
@@ -384,25 +651,24 @@ export function checkExprAndActionsRights(w, st, id, at, author, { exprs = [], i
         if (bad) return bad;
       }
     }
-    const targets = [];
-    const tSpec = act.target ?? act.id;
-    if (typeof tSpec === "string" && tSpec !== "self" && tSpec !== "@self" && tSpec !== "@thing" && tSpec !== "@by") {
-      targets.push(tSpec.includes("/") ? tSpec.split("/")[0] : tSpec);
+    const tSpec = act.id;
+    const explicitTarget = typeof tSpec === "string" && tSpec !== "@self" && tSpec !== "@thing" && tSpec !== "@by"
+      ? (tSpec.includes("/") ? tSpec.split("/")[0] : tSpec)
+      : null;
+
+    if (act.do === "emit") {
+      const targetId = explicitTarget ?? id;
+      const r = canRuleAccessEvent(w, st, id, author, targetId, act.event, { mode: "emit" });
+      if (!r.ok) return { code: "rights", reason: `${at}: ${r.reason}`, fix: "you may only emit to the same object, things you can edit, or targets whose events.on admits this event" };
+      continue;
     }
-    if (Array.isArray(act.ids)) {
-      for (const tid of act.ids) {
-        if (typeof tid === "string" && tid !== "self" && tid !== "@self" && tid !== "@thing") targets.push(tid);
-      }
-    }
-    if (["set", "add", "toggle", "shuffle", "list"].includes(act.do) && typeof act.var === "string" && targets.length === 0) {
+
+    const targets = explicitTarget ? [explicitTarget] : [];
+    if ((act.do === "set" || act.do === "add" || act.do === "toggle") && typeof act.var === "string" && targets.length === 0) {
       const resolved = resolveLexicalVar(st, id, act.var);
       if (resolved && resolved.ownerId !== id) targets.push(resolved.ownerId);
     }
-    if (act.do === "draw" && typeof act.to === "string" && targets.length === 0) {
-      const resolved = resolveLexicalVar(st, id, act.to);
-      if (resolved && resolved.ownerId !== id) targets.push(resolved.ownerId);
-    }
-    if (act.do !== "emit" && act.do !== "tell" && act.do !== "move" && act.do !== "tag" && act.do !== "untag" && act.do !== "clear-tags") {
+    if (act.do !== "tell" && act.do !== "tag" && act.do !== "untag" && act.do !== "clear-tags") {
       for (const tid of targets) {
         const r = canRuleWriteTarget(w, st, id, author, tid);
         if (!r.ok) return { code: "rights", reason: `${at}: ${r.reason}`, fix: "you may only write targets on the same object or things you can edit" };
@@ -412,18 +678,22 @@ export function checkExprAndActionsRights(w, st, id, at, author, { exprs = [], i
   return null;
 }
 
-/** Static write-time authorization check for `rule:<k>` reads and writes.
- *  Uses the exact same `canRuleReadVar` / `canRuleWriteTarget` helpers as runtime. */
+/** Static write-time authorization check for `rule:<k>` reads, writes, listens, and emits. */
 export function checkRuleRights(w, st, id, comp, v, author) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const allActions = [
+    ...(Array.isArray(v.do) ? v.do : []),
+    ...(Array.isArray(v.else) ? v.else : []),
+  ];
   return checkExprAndActionsRights(w, st, id, `${id}.${comp}`, author, {
+    when: v.when,
     exprs: typeof v.if === "string" ? [v.if] : [],
     inputs: v.inputs,
-    actions: v.do,
+    actions: allActions,
   });
 }
 
-// ── TimerEngine (One Clock) ──────────────────────────────────────────────────
+// ── TimerEngine (One Clock, Law 4) ───────────────────────────────────────────
 
 export class TimerEngine {
   constructor(w) {
@@ -451,48 +721,29 @@ export class TimerEngine {
     return { clock: fresh, def, addr };
   }
 
-  _saveClock(addr, def, clock, now) {
+  _saveClock(addr, clock, now) {
     if (!this.w?.play) return;
-    const keep = def.keep === "world" ? "world" : "live";
     this.w.play.set(addr, clock, {
       actor: null,
-      keep,
+      keep: "live",
       seenBy: "everyone",
       by: null,
       ts: Math.floor(now),
     });
-    if (keep === "world") this.w.playValues?.markDirty?.("world", null);
   }
 
-  /** Start any `auto: true` timer that hasn't been initialized in `w.play` yet. */
-  syncAuto(now = this.w?.now?.() ?? Date.now()) {
-    const st = this.w?.state?.();
-    if (!st?.entities || !this.w?.play) return;
-    for (const [id, ent] of Object.entries(st.entities)) {
-      for (const [comp, raw] of Object.entries(ent.c ?? {})) {
-        if (!comp.startsWith("timer:") || !raw || typeof raw !== "object") continue;
-        if (raw.auto !== true) continue;
-        const slug = comp.slice(6);
-        const addr = this._addr(id, slug);
-        if (this.w.play.get(addr, null)) continue;
-        const clk = startClock(createClock(raw.seconds, { repeat: !!raw.repeat }), now);
-        this._saveClock(addr, raw, clk, now);
-      }
-    }
-  }
-
-  /** Control a timer (`start`, `stop`, `pause`, `reset`, `restart`). */
+  /** Control a timer (`start`, `stop`, `restart`). */
   control(entityId, slug, op, now = this.w?.now?.() ?? Date.now()) {
     const st = this.w?.state?.();
     const found = this._getOrCreateClock(st, entityId, slug);
     if (!found) return null;
-    const { clock, def, addr } = found;
+    const { clock, addr } = found;
     let next = clock;
     if (op === "start") next = startClock(clock, now);
-    else if (op === "stop" || op === "pause") next = stopClock(clock, now);
+    else if (op === "stop") next = stopClock(clock, now);
     else if (op === "reset") next = resetClock(clock, now, { auto: false });
     else if (op === "restart") next = resetClock(clock, now, { auto: true });
-    this._saveClock(addr, def, next, now);
+    this._saveClock(addr, next, now);
     return next;
   }
 
@@ -500,7 +751,6 @@ export class TimerEngine {
   readTimer(entityId, slug, now = this.w?.now?.() ?? Date.now()) {
     const st = this.w?.state?.();
     if (!st?.entities) return null;
-    // Resolve timer lexically: entityId -> lexicalRootOf(entityId) -> @world
     const tryId = (eid) => {
       const def = this._defOf(st, eid, slug);
       if (!def) return null;
@@ -509,7 +759,7 @@ export class TimerEngine {
       return {
         left: clockRemaining(clk, now),
         elapsed: clockElapsed(clk, now),
-        running: !!clk.running,
+        running: !!clk.playing,
         progress: clockProgress(clk, now),
       };
     };
@@ -526,12 +776,16 @@ export class TimerEngine {
     return null;
   }
 
-  /** Advance all running timers at `now` (ms), update `w.play`, and emit `done { key }` events. */
+  /** Advance all running timers at `now` (ms), auto-starting `auto: true` timers, and emit `done { key }`.
+   *  Because Law-4 clocks are immutable while ticking, `advanceClock` returns the exact same reference
+   *  between fires — producing 0 play writes and 0 WS frames for idle timers. */
   step(now = this.w?.now?.() ?? Date.now()) {
     const st = this.w?.state?.();
     if (!st?.entities || !this.w?.play) return [];
     const firedEvents = [];
-    const ids = Object.keys(st.entities).sort((a, b) => (st.entities[a].born ?? 0) - (st.entities[b].born ?? 0) || a.localeCompare(b));
+    const ids = Object.keys(st.entities).sort(
+      (a, b) => (st.entities[a].born ?? 0) - (st.entities[b].born ?? 0) || (a < b ? -1 : a > b ? 1 : 0),
+    );
     for (const id of ids) {
       const c = st.entities[id]?.c ?? {};
       const timerKeys = Object.keys(c).filter((k) => k.startsWith("timer:")).sort();
@@ -543,12 +797,12 @@ export class TimerEngine {
         let clk = this.w.play.getValue(addr, null);
         if (!clk && def.auto === true) {
           clk = startClock(createClock(def.seconds, { repeat: !!def.repeat }), now);
-          this._saveClock(addr, def, clk, now);
+          this._saveClock(addr, clk, now);
         }
-        if (!clk || !clk.running) continue;
+        if (!clk || !clk.playing) continue;
         const adv = advanceClock(clk, now);
         if (adv.clock !== clk) {
-          this._saveClock(addr, def, adv.clock, now);
+          this._saveClock(addr, adv.clock, now);
         }
         for (const fireAt of adv.fireTimes) {
           const ev = {
@@ -568,7 +822,7 @@ export class TimerEngine {
   }
 }
 
-// ── RuleEngine (Deterministic, Budgeted, BFS Cascade) ────────────────────────
+// ── RuleEngine (Deterministic, Budgeted, Never-Throw BFS Cascade) ────────────
 
 export class RuleEngine {
   constructor(w, opts = {}) {
@@ -579,14 +833,27 @@ export class RuleEngine {
     this.stops = opts.stops ?? null;
     this.onTell = opts.onTell ?? null;
     this.onNote = opts.onNote ?? null;
-    this.onMoveBody = opts.onMoveBody ?? null;
-    this.onPush = opts.onPush ?? null;
     this.random = opts.random ?? null;
 
-    this._budgetLog = []; // { ts, author } rolling 1-hour window for log-writing rule actions
-    this._delayed = []; // { fireAt, entityId, ev }
     this._running = false;
     this._pendingRoot = [];
+    this._astCache = new Map(); // src -> parsed AST (bounded <= 1024)
+    this._indexedState = null;
+    this._rulesByEvent = new Map(); // eventName -> sorted rule[]
+    this._tellBuckets = new Map(); // `${author}\0${recipient}` -> number[] (timestamps in last 1000 ms)
+  }
+
+  _parseCached(src) {
+    let ast = this._astCache.get(src);
+    if (ast) return ast;
+    ast = parseExpr(src);
+    if (this._astCache.size >= 1024) this._astCache.clear();
+    this._astCache.set(src, ast);
+    return ast;
+  }
+
+  _eval(src, ctx) {
+    return evalExpr(this._parseCached(src), ctx);
   }
 
   /** Rule author: who last wrote `rule:<k>` on `entityId` (falls back to entity creator). */
@@ -594,36 +861,28 @@ export class RuleEngine {
     return creatorOf(this.w, entityId, comp)?.rights ?? madeBy(this.w, entityId) ?? null;
   }
 
-  /** Check and charge `script-settings.budget` for a log-writing action (`push` dynamic / pose `reset`). */
-  _chargeBudget(st, now, entityId, ruleKey, author, action) {
-    const cfgRaw = st?.entities?.["@world"]?.c?.["script-settings"];
-    const defaults = scriptDefaults();
-    if (cfgRaw?.run === false) {
-      pushWorldDebug(this.w, {
-        code: "budget",
-        entity: entityId,
-        rule: ruleKey,
-        author,
-        action,
-        reason: "@world.script-settings.run is false",
-      });
-      return false;
+  /** Whether `actorId` is currently present in the world. */
+  _isPresentActor(actorId) {
+    if (typeof actorId !== "string" || !isIdentity(actorId)) return false;
+    if (this.w?.presence?.bodies && Object.hasOwn(this.w.presence.bodies, actorId)) return true;
+    const present = this.w?.present?.();
+    if (Array.isArray(present) && present.some((p) => p?.id === actorId)) return true;
+    return false;
+  }
+
+  /** Allow a `tell` from `author` to `recipient` within the rolling 1 s cap (`MAX_TELLS_PER_SEC`). */
+  _allowTell(author, recipient, now) {
+    const key = `${author ?? ""}\0${recipient}`;
+    let tsList = this._tellBuckets.get(key);
+    if (!tsList) {
+      if (this._tellBuckets.size > 1024) this._tellBuckets.clear();
+      tsList = [];
+      this._tellBuckets.set(key, tsList);
     }
-    const worldLimit = Number.isFinite(cfgRaw?.budget) ? cfgRaw.budget : defaults.budget;
-    const cutoff = now - 3_600_000;
-    while (this._budgetLog.length && this._budgetLog[0].ts <= cutoff) this._budgetLog.shift();
-    if (this._budgetLog.length >= worldLimit) {
-      pushWorldDebug(this.w, {
-        code: "budget",
-        entity: entityId,
-        rule: ruleKey,
-        author,
-        action,
-        reason: `world script-settings.budget (${worldLimit}/hr) exhausted`,
-      });
-      return false;
-    }
-    this._budgetLog.push({ ts: now, author: author ?? null });
+    const cutoff = now - 1000;
+    while (tsList.length && tsList[0] <= cutoff) tsList.shift();
+    if (tsList.length >= MAX_TELLS_PER_SEC) return false;
+    tsList.push(now);
     return true;
   }
 
@@ -637,20 +896,40 @@ export class RuleEngine {
     return def.start !== undefined ? def.start : defaultStartOf(def.type, def.options);
   }
 
-  /** Write a variable's value into `w.play` (and mark dirty if `keep: "world"`), returning `{ changed, value }`. */
-  _writeVarValue(st, ownerId, slug, def, value, { scopeActor = null, by = null, now } = {}) {
+  /** Write a variable's value into `w.play` (clamping numbers with a `world_debug` note when clamped). */
+  _writeVarValue(st, ownerId, slug, def, value, { scopeActor = null, by = null, now, rule = null } = {}) {
     if (!def || !this.w?.play) return { changed: false, value: null };
-    // Clamp numeric values to min/max if defined (per spec: clamped numeric add/set? Let's validate & clamp numbers cleanly)
     let val = value;
     if (def.type === "int" && typeof val === "number" && Number.isFinite(val)) {
       val = Math.round(val);
     }
     if ((def.type === "number" || def.type === "int") && typeof val === "number" && Number.isFinite(val)) {
-      if (def.min !== undefined && val < def.min) val = def.min;
-      if (def.max !== undefined && val > def.max) val = def.max;
+      const orig = val;
+      const lo = def.min !== undefined ? def.min : -VAR_NUM_LIMIT;
+      const hi = def.max !== undefined ? def.max : VAR_NUM_LIMIT;
+      if (val < lo) val = lo;
+      if (val > hi) val = hi;
+      if (val !== orig) {
+        pushWorldDebug(this.w, {
+          code: "bounds",
+          entity: rule?.id ?? ownerId,
+          ...(rule?.key ? { rule: rule.key } : {}),
+          var: slug,
+          reason: `var:${slug} value ${orig} clamped to ${val} (bounds ${lo}..${hi})`,
+        });
+      }
     }
     const bad = validateVarValue(def, val, st);
-    if (bad) return { changed: false, error: bad };
+    if (bad) {
+      pushWorldDebug(this.w, {
+        code: bad.code ?? "shape",
+        entity: rule?.id ?? ownerId,
+        ...(rule?.key ? { rule: rule.key } : {}),
+        var: slug,
+        reason: `var:${slug}: ${bad.reason}`,
+      });
+      return { changed: false, error: bad };
+    }
     const addr = `${ownerId}/var:${slug}`;
     const actor = def.per === "person" ? (scopeActor ?? null) : null;
     const res = this.w.play.set(addr, val, {
@@ -666,11 +945,20 @@ export class RuleEngine {
     return { changed: res.changed, value: res.entry.value, addr };
   }
 
-  /** Resolve recipient actors for `for` selector (`"@by" | "everyone" | "inside:<ref>" | "tag:<tag>" | personId`). */
-  _resolveRecipients(st, ev, act, exprCtx) {
-    let sel = act.forExpr !== undefined ? evalExpr(act.forExpr, exprCtx) : (act.for ?? "@by");
+  /** Resolve recipient actors for `for`/`forExpr`.
+   *  Admits ONLY people currently present in the world (or already known saved actors when `allowSaved` is true),
+   *  preventing fabricated `u-...` strings from creating phantom player files or ghost bodies. */
+  _resolveRecipients(st, ev, act, exprCtx, { allowSaved = false, gateEntityId = null } = {}) {
+    const sel = act.forExpr !== undefined ? this._eval(act.forExpr, exprCtx) : (act.for ?? "@by");
     if (sel === null || sel === undefined) return [];
-    if (Array.isArray(sel)) return sel.filter((x) => typeof x === "string" && isIdentity(x));
+    const admitActor = (id) => {
+      if (typeof id !== "string" || !isIdentity(id)) return false;
+      if (this._isPresentActor(id)) return true;
+      if (id === ev.by) return true; // the actor who directly triggered this request
+      if (allowSaved && typeof this.w?.playValues?.hasActor === "function" && this.w.playValues.hasActor(id)) return true;
+      return false;
+    };
+    if (Array.isArray(sel)) return sel.filter(admitActor);
     if (typeof sel !== "string") return [];
     if (sel === "@by") return ev.by ? [ev.by] : [];
     if (sel === "everyone") {
@@ -682,50 +970,77 @@ export class RuleEngine {
     }
     if (sel.startsWith("tag:")) {
       const pat = sel.slice(4);
-      const all = this._resolveRecipients(st, ev, { for: "everyone" }, exprCtx);
-      return all.filter((id) => matchesWho(`tag:${pat}`, roleOf(st, id), getPersonTags(this.w?.play, id)));
+      const all = this._resolveRecipients(st, ev, { for: "everyone" }, exprCtx, { allowSaved, gateEntityId });
+      return all.filter((id) => {
+        const tags = gateEntityId ? getTrustedTagsFor(this.w, st, id, gateEntityId) : getPersonTags(this.w?.play, id);
+        return matchesWho(`tag:${pat}`, roleOf(st, id), tags);
+      });
     }
-    if (isIdentity(sel)) return [sel];
+    if (isIdentity(sel)) return admitActor(sel) ? [sel] : [];
     return [];
   }
 
-  /** Collect all enabled rules sorted deterministically: order asc -> entity born asc -> key lex. */
-  _sortedRules(st) {
-    const list = [];
-    for (const [id, ent] of Object.entries(st?.entities ?? {})) {
-      const born = Number.isInteger(ent.born) ? ent.born : 0;
-      for (const [comp, raw] of Object.entries(ent.c ?? {})) {
-        if (!comp.startsWith("rule:") || !raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-        if (raw.enabled === false) continue;
-        const key = comp.slice(5);
-        const order = Number.isInteger(raw.order) ? raw.order : 0;
-        list.push({ id, comp, key, order, born, def: raw });
+  /** Pre-index enabled rules by event name, sorted deterministically: order -> born -> id -> key. */
+  _rulesForEvent(st, eventName) {
+    if (this._indexedState !== st) {
+      this._indexedState = st;
+      this._rulesByEvent.clear();
+      const all = [];
+      for (const [id, ent] of Object.entries(st?.entities ?? {})) {
+        const born = Number.isInteger(ent.born) ? ent.born : 0;
+        for (const [comp, raw] of Object.entries(ent.c ?? {})) {
+          if (!comp.startsWith("rule:") || !raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+          if (raw.enabled === false) continue;
+          const key = comp.slice(5);
+          const order = Number.isInteger(raw.order) ? raw.order : 0;
+          all.push({ id, comp, key, order, born, def: raw });
+        }
+      }
+      all.sort((a, b) =>
+        (a.order - b.order) ||
+        (a.born - b.born) ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) ||
+        (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+      );
+      for (const rule of all) {
+        const clauses = Array.isArray(rule.def.when) ? rule.def.when : (rule.def.when ? [rule.def.when] : []);
+        const seenEv = new Set();
+        for (const cl of clauses) {
+          if (!cl || typeof cl.on !== "string" || seenEv.has(cl.on)) continue;
+          seenEv.add(cl.on);
+          let list = this._rulesByEvent.get(cl.on);
+          if (!list) { list = []; this._rulesByEvent.set(cl.on, list); }
+          list.push(rule);
+        }
       }
     }
-    list.sort((a, b) => (a.order - b.order) || (a.born - b.born) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    return list;
+    return this._rulesByEvent.get(eventName) ?? [];
   }
 
-  /** Check whether a rule's `when` clause matches event `ev`. */
-  _matchesWhen(st, rule, ev) {
+  /** Check whether a rule's `when` clause matches event `ev` (including runtime listen rights & trusted tag gates). */
+  _matchesWhen(st, rule, author, ev) {
     const clauses = Array.isArray(rule.def.when) ? rule.def.when : [rule.def.when];
     for (const cl of clauses) {
       if (!cl || typeof cl !== "object") continue;
       if (cl.on !== ev.event) continue;
 
-      // Match `from`: defaults to rule's own entity (`@self`), unless event is `@world` lifecycle (`wake`/`join`/`gone`) and from is omitted
-      const expectedFrom = cl.from === undefined || cl.from === "self" || cl.from === "@self"
-        ? rule.id
-        : cl.from;
-      if (expectedFrom !== "*" && ev.from !== expectedFrom) continue;
+      const expectedFrom = cl.from === undefined || cl.from === "@self" ? rule.id : cl.from;
+      if (ev.from !== expectedFrom) continue;
+
+      // Enforce listen rights at runtime too (handles demoted authors or legacy logs)
+      if (expectedFrom === "@world" && cl.on === "changed" && typeof cl.var === "string") {
+        if (!canRuleReadVar(this.w, st, rule.id, author, "@world", cl.var).ok) continue;
+      } else {
+        if (!canRuleAccessEvent(this.w, st, rule.id, author, expectedFrom, cl.on, { mode: "listen" }).ok) continue;
+      }
 
       if (cl.action !== undefined && ev.data?.action !== cl.action) continue;
       if (cl.key !== undefined && ev.data?.key !== cl.key) continue;
-      if (cl.var !== undefined && ev.data?.var !== cl.var) continue;
+      if (cl.var !== undefined && ev.data?.var !== cl.var && ev.data?.name !== cl.var) continue;
       if (cl.who !== undefined) {
         if (!ev.by) continue;
         const role = roleOf(st, ev.by);
-        const tags = getPersonTags(this.w?.play, ev.by);
+        const tags = getTrustedTagsFor(this.w, st, ev.by, rule.id);
         if (!matchesWho(cl.who, role, tags)) continue;
       }
       return true;
@@ -737,7 +1052,8 @@ export class RuleEngine {
   _makeExprCtx(st, rule, author, ev, now) {
     const selfId = rule.id;
     const ruleKey = rule.key;
-    const readVar = (targetId, slug) => {
+
+    const readVar = (targetId, slug, forPerson = undefined) => {
       const resolved = targetId === "@world"
         ? (st.entities?.["@world"]?.c?.[`var:${slug}`]
           ? { ownerId: "@world", def: readVarDef(st.entities["@world"].c[`var:${slug}`]) }
@@ -756,11 +1072,12 @@ export class RuleEngine {
         });
         return defaultStartOf(resolved.def.type, resolved.def.options);
       }
-      return this._readVarValue(st, resolved.ownerId, slug, resolved.def, ev.by);
+      const scopeActor = forPerson !== undefined ? forPerson : ev.by;
+      return this._readVarValue(st, resolved.ownerId, slug, resolved.def, scopeActor);
     };
 
-    const readVarOf = (ref, slug) => {
-      const targetId = ref === "@self" || ref === "self" ? selfId : ref;
+    const readVarOf = (ref, slug, forPerson = undefined) => {
+      const targetId = ref === "@self" ? selfId : ref;
       if (typeof targetId !== "string") return null;
       const raw = st.entities?.[targetId]?.c?.[`var:${slug}`];
       const def = readVarDef(raw);
@@ -777,15 +1094,35 @@ export class RuleEngine {
         });
         return defaultStartOf(def.type, def.options);
       }
-      return this._readVarValue(st, targetId, slug, def, ev.by);
+      const scopeActor = forPerson !== undefined ? forPerson : ev.by;
+      return this._readVarValue(st, targetId, slug, def, scopeActor);
     };
 
     const inputs = {};
     if (rule.def.inputs && typeof rule.def.inputs === "object") {
-      for (const [k, v] of Object.entries(rule.def.inputs)) {
-        inputs[k] = v;
+      for (const [k, iv] of Object.entries(rule.def.inputs)) {
+        if (!iv || typeof iv !== "object" || typeof iv.of !== "string") continue;
+        const targetId = iv.of === "@self" ? selfId : iv.of;
+        if (typeof iv.field === "string") {
+          if (iv.field.startsWith("var:")) {
+            inputs[k] = readVarOf(targetId, iv.field.slice(4));
+          } else {
+            inputs[k] = this.w?.play?.getValue?.(`${targetId}/${iv.field}`, null) ?? null;
+          }
+        } else {
+          inputs[k] = targetId;
+        }
       }
     }
+
+    const nameOf = (actorId) => {
+      if (!actorId) return "";
+      const p = this.w?.present?.()?.find?.((x) => x?.id === actorId);
+      if (p?.name) return p.name;
+      const b = this.w?.presence?.bodies?.[actorId];
+      if (b?.name) return b.name;
+      return actorId;
+    };
 
     return {
       mode: "rule",
@@ -801,62 +1138,61 @@ export class RuleEngine {
       presence: this.w?.presence,
       readVar,
       readVarOf,
+      nameOf,
       readTimer: (slug) => this.timers?.readTimer(selfId, slug, now) ?? null,
       readFsm: (slug) => this.stateMachines?.readFsm(selfId, slug) ?? null,
       readLever: (targetId) => readLeverValue(st, this.w?.play, targetId),
-      posOf: (ref) => {
-        const tid = ref === "@self" ? selfId : ref;
-        if (typeof tid === "string" && this.w?.presence?.bodies?.[tid]?.at) {
-          return this.w.presence.bodies[tid].at.slice();
-        }
-        if (typeof tid === "string" && st.entities?.[tid]) {
-          return worldPose(st, tid)?.pos?.slice() ?? null;
-        }
-        return null;
-      },
       random: this.random ?? (() => Math.random()),
       onDebug: (entry) => pushWorldDebug(this.w, entry),
     };
   }
 
-  /** Execute one rule's `do` list sequentially; returns array of cascaded events. */
-  _executeRule(st, rule, ev, now) {
-    const author = this._authorOf(rule.id, rule.comp);
+  /** Execute one rule's `if` guard and either `do` or `else` sequentially; returns `{ ran, cascaded }`. */
+  _executeRule(st, rule, author, ev, now) {
     const ctx = this._makeExprCtx(st, rule, author, ev, now);
 
-    // Evaluate `inputs` expressions if any
-    if (rule.def.inputs && typeof rule.def.inputs === "object") {
-      for (const [k, v] of Object.entries(rule.def.inputs)) {
-        if (v && typeof v === "object" && !Array.isArray(v) && typeof v.expr === "string") {
-          ctx.inputs[k] = evalExpr(v.expr, ctx);
+    let actions = rule.def.do;
+    if (typeof rule.def.if === "string") {
+      const pass = this._eval(rule.def.if, ctx);
+      if (typeof pass !== "boolean") {
+        throw new ExprError("type", `rule '${rule.key}' if-guard must evaluate to a boolean, got ${typeof pass}`);
+      }
+      if (!pass) {
+        if (Array.isArray(rule.def.else) && rule.def.else.length > 0) {
+          actions = rule.def.else;
+        } else {
+          return { ran: false, cascaded: [] };
         }
       }
     }
 
-    // Evaluate `if` guard
-    if (typeof rule.def.if === "string") {
-      const pass = evalExpr(rule.def.if, ctx);
-      if (!pass) return { ran: false, cascaded: [] };
-    }
-
     const cascaded = [];
     const resolveTargetId = (spec) => {
-      if (spec === undefined || spec === null || spec === "self" || spec === "@self") return rule.id;
+      if (spec === undefined || spec === null || spec === "@self") return rule.id;
       if (spec === "@thing") return ev.thing ?? rule.id;
       return spec;
     };
     const evalVal = (act, litKey, exprKey) => {
-      if (act[exprKey] !== undefined) return evalExpr(act[exprKey], ctx);
+      if (act[exprKey] !== undefined) return this._eval(act[exprKey], ctx);
       return act[litKey];
     };
 
-    for (const act of rule.def.do) {
+    for (const act of actions) {
       const op = act.do;
 
-      if (op === "set" || op === "add" || op === "toggle" || op === "shuffle") {
+      if (op === "set" || op === "add" || op === "toggle") {
         // Play field target (`{ do: "set", id?, field, to/toExpr }` or `{ do: "toggle", id?, field }`)
         if (typeof act.field === "string") {
-          const targetId = resolveTargetId(act.target ?? act.id);
+          const fieldSpec = checkPlayFieldSpec(act.field, { requireBool: op === "toggle" });
+          if (!fieldSpec.ok) {
+            pushWorldDebug(this.w, { code: fieldSpec.code, entity: rule.id, rule: rule.key, reason: fieldSpec.reason });
+            continue;
+          }
+          const targetId = resolveTargetId(act.id);
+          if (targetId !== "@world" && !st.entities?.[targetId]) {
+            pushWorldDebug(this.w, { code: "not-found", entity: rule.id, rule: rule.key, target: targetId, reason: `no thing '${targetId}'` });
+            continue;
+          }
           const auth = canRuleWriteTarget(this.w, st, rule.id, author, targetId);
           if (!auth.ok) {
             pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: targetId, reason: auth.reason });
@@ -866,11 +1202,15 @@ export class RuleEngine {
           let nextVal;
           if (op === "toggle") {
             const cur = this.w.play.getValue(addr, null);
-            nextVal = !cur;
+            const fallback = fieldSpec.prop ? st.entities?.[targetId]?.c?.[fieldSpec.comp]?.[fieldSpec.prop] : st.entities?.[targetId]?.c?.disabled;
+            nextVal = !(cur !== undefined ? cur : !!fallback);
           } else {
-            nextVal = act.to !== undefined || act.toExpr !== undefined
-              ? evalVal(act, "to", "toExpr")
-              : evalVal(act, "value", "valueExpr");
+            nextVal = evalVal(act, "to", "toExpr");
+          }
+          const badVal = validatePlayFieldValue(fieldSpec, nextVal);
+          if (badVal) {
+            pushWorldDebug(this.w, { code: "shape", entity: rule.id, rule: rule.key, target: targetId, reason: badVal });
+            continue;
           }
           const res = this.w.play.set(addr, nextVal, { actor: null, keep: "live", seenBy: "everyone", by: ev.by ?? null, ts: Math.floor(now) });
           if (res.changed) {
@@ -879,7 +1219,7 @@ export class RuleEngine {
               from: targetId,
               thing: targetId,
               by: ev.by ?? null,
-              data: { field: act.field, value: res.entry.value },
+              data: { field: act.field },
               ts: now,
             });
           }
@@ -889,17 +1229,19 @@ export class RuleEngine {
         // Variable target
         const slug = typeof act.var === "string" ? identToSlug(act.var) : null;
         if (!slug) continue;
-        const explicitTarget = act.target ?? act.id;
         let ownerId, def;
-        if (explicitTarget !== undefined) {
-          ownerId = resolveTargetId(explicitTarget);
+        if (act.id !== undefined) {
+          ownerId = resolveTargetId(act.id);
           def = readVarDef(st.entities?.[ownerId]?.c?.[`var:${slug}`]);
         } else {
           const resolved = resolveLexicalVar(st, rule.id, slug);
           ownerId = resolved?.ownerId ?? null;
           def = resolved?.def ?? null;
         }
-        if (!ownerId || !def) continue;
+        if (!ownerId || !def) {
+          pushWorldDebug(this.w, { code: "not-found", entity: rule.id, rule: rule.key, var: slug, reason: `no variable 'var:${slug}' in scope` });
+          continue;
+        }
 
         const auth = canRuleWriteTarget(this.w, st, rule.id, author, ownerId);
         if (!auth.ok) {
@@ -907,245 +1249,68 @@ export class RuleEngine {
           continue;
         }
 
-        const actors = def.per === "person" ? this._resolveRecipients(st, ev, act, ctx) : [null];
+        const actors = def.per === "person"
+          ? this._resolveRecipients(st, ev, act, ctx, { allowSaved: def.keep === "world", gateEntityId: rule.id })
+          : [null];
         for (const scopeActor of actors) {
           const cur = this._readVarValue(st, ownerId, slug, def, scopeActor);
           let nextVal = cur;
           if (op === "set") {
-            nextVal = act.to !== undefined || act.toExpr !== undefined
-              ? evalVal(act, "to", "toExpr")
-              : evalVal(act, "value", "valueExpr");
+            nextVal = evalVal(act, "to", "toExpr");
           } else if (op === "add") {
-            const delta = evalVal(act, "by", "byExpr") ?? 1;
-            nextVal = (typeof cur === "number" ? cur : 0) + (typeof delta === "number" ? delta : 0);
+            const delta = act.by !== undefined || act.byExpr !== undefined ? evalVal(act, "by", "byExpr") : 1;
+            if (typeof delta !== "number" || !Number.isFinite(delta)) {
+              throw new ExprError("type", `add.by must be a finite number, got ${typeof delta}`);
+            }
+            nextVal = (typeof cur === "number" ? cur : 0) + delta;
           } else if (op === "toggle") {
             nextVal = !cur;
-          } else if (op === "shuffle" && Array.isArray(cur)) {
-            nextVal = cur.slice();
-            const rnd = this.random ?? Math.random;
-            for (let i = nextVal.length - 1; i > 0; i--) {
-              const j = Math.floor(rnd() * (i + 1));
-              const tmp = nextVal[i]; nextVal[i] = nextVal[j]; nextVal[j] = tmp;
-            }
           }
-          const wr = this._writeVarValue(st, ownerId, slug, def, nextVal, { scopeActor, by: ev.by ?? null, now });
+          const wr = this._writeVarValue(st, ownerId, slug, def, nextVal, { scopeActor, by: ev.by ?? null, now, rule });
           if (wr.changed) {
             cascaded.push({
               event: "changed",
               from: ownerId,
               thing: ownerId,
               by: ev.by ?? null,
-              data: { var: slug, value: wr.value, ...(scopeActor ? { actor: scopeActor } : {}) },
+              data: { var: slug, name: slug, ...(scopeActor ? { actor: scopeActor } : {}) },
               ts: now,
             });
-          }
-        }
-        continue;
-      }
-
-      if (op === "list") {
-        const slug = typeof act.var === "string" ? identToSlug(act.var) : null;
-        if (!slug) continue;
-        const explicitTarget = act.target ?? act.id;
-        const resolved = explicitTarget !== undefined
-          ? { ownerId: resolveTargetId(explicitTarget), def: readVarDef(st.entities?.[resolveTargetId(explicitTarget)]?.c?.[`var:${slug}`]) }
-          : resolveLexicalVar(st, rule.id, slug);
-        if (!resolved?.ownerId || !resolved?.def || resolved.def.type !== "list") continue;
-        const { ownerId, def } = resolved;
-        const auth = canRuleWriteTarget(this.w, st, rule.id, author, ownerId);
-        if (!auth.ok) {
-          pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: ownerId, var: slug, reason: auth.reason });
-          continue;
-        }
-
-        const actors = def.per === "person" ? this._resolveRecipients(st, ev, act, ctx) : [null];
-        for (const scopeActor of actors) {
-          const cur = this._readVarValue(st, ownerId, slug, def, scopeActor);
-          const list = Array.isArray(cur) ? cur.slice() : [];
-          const cap = def.maxLen ?? MAX_LIST_ITEMS;
-          const lop = act.op;
-
-          if (lop === "add" || lop === "push") {
-            const val = evalVal(act, "value", "valueExpr");
-            if (list.length >= cap) {
-              if (act.overflow === "drop-oldest") list.shift();
-              else continue;
-            }
-            list.push(val);
-          } else if (lop === "remove") {
-            const val = evalVal(act, "value", "valueExpr");
-            const idx = list.findIndex((x) => deepEqual(x, val));
-            if (idx >= 0) list.splice(idx, 1);
-          } else if (lop === "set") {
-            const idx = evalVal(act, "index", "indexExpr");
-            const val = evalVal(act, "value", "valueExpr");
-            if (Number.isInteger(idx) && idx >= 0 && idx < list.length) {
-              list[idx] = val;
-            }
-          } else if (lop === "clear") {
-            list.length = 0;
-          } else if (lop === "reverse") {
-            list.reverse();
-          } else if (lop === "next") {
-            if (list.length > 1) {
-              const first = list.shift();
-              list.push(first);
-            }
-          }
-
-          const wr = this._writeVarValue(st, ownerId, slug, def, list, { scopeActor, by: ev.by ?? null, now });
-          if (wr.changed) {
-            cascaded.push({
-              event: "changed",
-              from: ownerId,
-              thing: ownerId,
-              by: ev.by ?? null,
-              data: { var: slug, value: wr.value },
-              ts: now,
-            });
-          }
-
-          // `reverse` / `next` with `into` writes live head into `into` var
-          if ((lop === "reverse" || lop === "next") && typeof act.into === "string") {
-            const intoSlug = identToSlug(act.into);
-            const intoRes = resolveLexicalVar(st, rule.id, intoSlug);
-            if (intoRes?.def) {
-              const head = list.length > 0 ? list[0] : defaultStartOf(intoRes.def.type, intoRes.def.options);
-              const iwr = this._writeVarValue(st, intoRes.ownerId, intoSlug, intoRes.def, head, { scopeActor: null, by: ev.by ?? null, now });
-              if (iwr.changed) {
-                cascaded.push({
-                  event: "changed",
-                  from: intoRes.ownerId,
-                  thing: intoRes.ownerId,
-                  by: ev.by ?? null,
-                  data: { var: intoSlug, value: iwr.value },
-                  ts: now,
-                });
-              }
-            }
-          }
-        }
-        continue;
-      }
-
-      if (op === "draw") {
-        const toSlug = typeof act.to === "string" ? identToSlug(act.to) : null;
-        if (!toSlug) continue;
-        const toRes = resolveLexicalVar(st, rule.id, toSlug);
-        if (!toRes?.def) continue;
-        const toAuth = canRuleWriteTarget(this.w, st, rule.id, author, toRes.ownerId);
-        if (!toAuth.ok) {
-          pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: toRes.ownerId, var: toSlug, reason: toAuth.reason });
-          continue;
-        }
-
-        const count = Math.max(1, Math.min(16, Number.isInteger(act.count) ? act.count : 1));
-        const end = act.end ?? "top";
-        const remove = act.remove !== false;
-
-        let srcList = null;
-        let srcRes = null;
-        let srcActor = null;
-        if (act.fromExpr !== undefined) {
-          const evaluated = evalExpr(act.fromExpr, ctx);
-          srcList = Array.isArray(evaluated) ? evaluated.slice() : [];
-        } else if (typeof act.from === "string") {
-          const fromSlug = identToSlug(act.from);
-          srcRes = resolveLexicalVar(st, rule.id, fromSlug);
-          if (!srcRes?.def || srcRes.def.type !== "list") {
-            srcList = [];
-          } else {
-            srcActor = srcRes.def.per === "person" ? (ev.by ?? null) : null;
-            const curSrc = this._readVarValue(st, srcRes.ownerId, fromSlug, srcRes.def, srcActor);
-            srcList = Array.isArray(curSrc) ? curSrc.slice() : [];
-          }
-        } else {
-          srcList = [];
-        }
-
-        const toActors = toRes.def.per === "person" ? this._resolveRecipients(st, ev, act, ctx) : [null];
-        for (const toActor of toActors) {
-          if (toRes.def.type === "list") {
-            const curTo = this._readVarValue(st, toRes.ownerId, toSlug, toRes.def, toActor);
-            const dest = Array.isArray(curTo) ? curTo.slice() : [];
-            const cap = toRes.def.maxLen ?? MAX_LIST_ITEMS;
-            const headroom = Math.max(0, cap - dest.length);
-            const take = Math.min(count, headroom, srcList.length);
-            const drawn = [];
-            const rnd = this.random ?? Math.random;
-            for (let k = 0; k < take; k++) {
-              let idx = 0;
-              if (end === "bottom") idx = srcList.length - 1;
-              else if (end === "random") idx = Math.floor(rnd() * srcList.length);
-              drawn.push(srcList[idx]);
-              if (remove) srcList.splice(idx, 1);
-            }
-            if (drawn.length > 0) {
-              dest.push(...drawn);
-              const wr = this._writeVarValue(st, toRes.ownerId, toSlug, toRes.def, dest, { scopeActor: toActor, by: ev.by ?? null, now });
-              if (wr.changed) {
-                cascaded.push({ event: "changed", from: toRes.ownerId, thing: toRes.ownerId, by: ev.by ?? null, data: { var: toSlug, value: wr.value }, ts: now });
-              }
-            }
-          } else {
-            // Scalar destination: empty source sets type zero (null for person/ref)
-            let picked;
-            if (srcList.length === 0) {
-              picked = defaultStartOf(toRes.def.type, toRes.def.options);
-            } else {
-              const rnd = this.random ?? Math.random;
-              const idx = end === "bottom" ? srcList.length - 1 : end === "random" ? Math.floor(rnd() * srcList.length) : 0;
-              picked = srcList[idx];
-              if (remove) srcList.splice(idx, 1);
-            }
-            const wr = this._writeVarValue(st, toRes.ownerId, toSlug, toRes.def, picked, { scopeActor: toActor, by: ev.by ?? null, now });
-            if (wr.changed) {
-              cascaded.push({ event: "changed", from: toRes.ownerId, thing: toRes.ownerId, by: ev.by ?? null, data: { var: toSlug, value: wr.value }, ts: now });
-            }
-          }
-        }
-
-        // Write back updated source list if removed
-        if (remove && srcRes) {
-          const fromSlug = identToSlug(act.from);
-          const swr = this._writeVarValue(st, srcRes.ownerId, fromSlug, srcRes.def, srcList, { scopeActor: srcActor, by: ev.by ?? null, now });
-          if (swr.changed) {
-            cascaded.push({ event: "changed", from: srcRes.ownerId, thing: srcRes.ownerId, by: ev.by ?? null, data: { var: fromSlug, value: swr.value }, ts: now });
           }
         }
         continue;
       }
 
       if (op === "emit") {
-        if (typeof act.event !== "string" || !act.event) continue;
-        const fromId = resolveTargetId(act.target ?? act.id);
+        if (typeof act.event !== "string" || !act.event || RESERVED_EVENTS.has(act.event)) {
+          pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, reason: `cannot emit reserved event '${act.event}'` });
+          continue;
+        }
+        const targetId = resolveTargetId(act.id);
+        const auth = canRuleAccessEvent(this.w, st, rule.id, author, targetId, act.event, { mode: "emit" });
+        if (!auth.ok) {
+          pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: targetId, reason: auth.reason });
+          continue;
+        }
         const data = act.data !== undefined || act.dataExpr !== undefined
           ? evalVal(act, "data", "dataExpr")
           : {};
-        const nextEv = {
+        cascaded.push({
           event: act.event,
-          from: fromId,
-          thing: fromId === "@world" ? null : fromId,
+          from: targetId,
+          thing: targetId === "@world" ? null : targetId,
           by: ev.by ?? null,
           data: data && typeof data === "object" ? data : { value: data },
           ts: now,
-        };
-        if (typeof act.after === "number" && Number.isFinite(act.after) && act.after > 0) {
-          const mine = this._delayed.filter((d) => d.entityId === rule.id).length;
-          if (mine < MAX_DELAYED_PER_ENTITY) {
-            this._delayed.push({ fireAt: now + Math.round(act.after * 1000), entityId: rule.id, ev: nextEv });
-          }
-        } else {
-          cascaded.push(nextEv);
-        }
+        });
         continue;
       }
 
-      if (op === "timer" || op === "start" || op === "stop" || op === "pause" || op === "restart" || op === "play" || op === "seek") {
-        const targetId = resolveTargetId(act.target ?? act.id);
+      if (op === "start" || op === "stop" || op === "pause" || op === "restart" || op === "play" || op === "seek") {
+        const targetId = resolveTargetId(act.id);
         const tlSlug = typeof act.timeline === "string" ? identToSlug(act.timeline) : null;
-        const rawSlug = tlSlug ?? (typeof (act.clock ?? act.timer) === "string" ? identToSlug(act.clock ?? act.timer) : null);
-        if (!rawSlug) {
+        const timerSlug = typeof act.timer === "string" ? identToSlug(act.timer) : null;
+        if (!tlSlug && !timerSlug) {
           if (op === "play" && st.entities?.[targetId]?.c?.instrument) {
             const auth = canRuleWriteTarget(this.w, st, rule.id, author, targetId);
             if (!auth.ok) {
@@ -1173,19 +1338,17 @@ export class RuleEngine {
           pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: targetId, reason: auth.reason });
           continue;
         }
-        const isTimeline = tlSlug !== null || op === "play" || op === "seek" || !!st.entities?.[targetId]?.c?.[`timeline:${rawSlug}`];
-        if (isTimeline && this.timelines) {
+        if (tlSlug && this.timelines) {
           const atVal = op === "seek" ? evalVal(act, "at", "atExpr") : undefined;
-          this.timelines.control(targetId, rawSlug, op, { at: atVal }, now);
-        } else if (this.timers) {
-          const timerOp = op === "timer" ? (act.op ?? "start") : op;
-          this.timers.control(targetId, rawSlug, timerOp, now);
+          this.timelines.control(targetId, tlSlug, op, { at: atVal }, now);
+        } else if (timerSlug && this.timers) {
+          this.timers.control(targetId, timerSlug, op, now);
         }
         continue;
       }
 
       if (op === "go") {
-        const targetId = resolveTargetId(act.target ?? act.id);
+        const targetId = resolveTargetId(act.id);
         const auth = canRuleWriteTarget(this.w, st, rule.id, author, targetId);
         if (!auth.ok) {
           pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: targetId, reason: auth.reason });
@@ -1199,25 +1362,37 @@ export class RuleEngine {
       }
 
       if (op === "tag" || op === "untag" || op === "clear-tags") {
-        const recipients = this._resolveRecipients(st, ev, act, ctx);
+        const recipients = this._resolveRecipients(st, ev, act, ctx, { gateEntityId: rule.id });
         const tagVal = act.tag !== undefined || act.tagExpr !== undefined ? evalVal(act, "tag", "tagExpr") : null;
+        const canRemove = (_t, setter) =>
+          !setter || setter === author || (author && (R.isOwner(roleOf(st, author)) || effective(st, author)?.can?.editWorld === true));
         for (const actorId of recipients) {
-          if (op === "clear-tags" || (op === "tag" && act.op === "clear")) {
-            clearPersonTags(this.w?.play, actorId);
-          } else if (op === "untag" || (op === "tag" && act.op === "remove")) {
-            if (typeof tagVal === "string") removePersonTag(this.w?.play, actorId, tagVal, { by: ev.by ?? null, ts: now });
+          if (op === "clear-tags") {
+            clearPersonTags(this.w?.play, actorId, { canRemove });
+          } else if (op === "untag") {
+            if (typeof tagVal === "string") removePersonTag(this.w?.play, actorId, tagVal, { by: ev.by ?? null, ts: now, canRemove });
           } else {
-            if (typeof tagVal === "string") setPersonTag(this.w?.play, actorId, tagVal, { by: ev.by ?? null, ts: now });
+            if (typeof tagVal === "string") setPersonTag(this.w?.play, actorId, tagVal, { by: ev.by ?? null, ts: now, setter: author });
           }
         }
         continue;
       }
 
       if (op === "tell") {
-        const rawText = act.text !== undefined || act.textExpr !== undefined ? evalVal(act, "text", "textExpr") : "";
+        const rawText = evalVal(act, "text", "textExpr");
         const text = rawText === null || rawText === undefined ? "" : String(rawText);
-        const recipients = this._resolveRecipients(st, ev, act, ctx);
+        const recipients = this._resolveRecipients(st, ev, act, ctx, { gateEntityId: rule.id });
         for (const actorId of recipients) {
+          if (!this._allowTell(author, actorId, now)) {
+            pushWorldDebug(this.w, {
+              code: "rate",
+              entity: rule.id,
+              rule: rule.key,
+              target: actorId,
+              reason: `tell rate limit (${MAX_TELLS_PER_SEC}/s per recipient) exceeded`,
+            });
+            continue;
+          }
           const msg = { type: "tell", text, from: rule.id, rule: rule.key, ts: Math.floor(now) };
           if (this.w?.presence) {
             inboxPush(this.w.presence, actorId, msg);
@@ -1230,184 +1405,46 @@ export class RuleEngine {
         }
         continue;
       }
-
-      if (op === "move") {
-        const recipients = this._resolveRecipients(st, ev, act, ctx);
-        const destSpec = act.to !== undefined || act.toExpr !== undefined
-          ? evalVal(act, "to", "toExpr")
-          : act.at;
-        let destPos = null;
-        if (Array.isArray(destSpec) && destSpec.length === 3 && destSpec.every(Number.isFinite)) {
-          destPos = destSpec.slice();
-        } else if (typeof destSpec === "string" && st.entities?.[destSpec]) {
-          destPos = worldPose(st, destSpec)?.pos?.slice() ?? null;
-        }
-        if (!destPos) continue;
-
-        for (const actorId of recipients) {
-          // Check consent.move!
-          const decision = C.decide(this.w?.presence ?? {}, `rule:${rule.id}`, actorId, "displace");
-          const directDeny = this.w?.presence?.consent?.[actorId]?.move === false;
-          if (directDeny || decision.mode === "deny") {
-            pushWorldDebug(this.w, {
-              code: "consent",
-              entity: rule.id,
-              rule: rule.key,
-              target: actorId,
-              reason: `move refused: ${actorId} has consent.move disabled`,
-            });
-            continue;
-          }
-          if (this.w?.presence) {
-            const bodies = (this.w.presence.bodies ??= {});
-            bodies[actorId] = { ...(bodies[actorId] ?? {}), at: destPos.slice() };
-            this.w.presenceDirty = true;
-          }
-          this.onMoveBody?.(actorId, destPos, rule.id);
-        }
-        continue;
-      }
-
-      if (op === "push") {
-        const targetId = resolveTargetId(act.target ?? act.id);
-        const auth = canRuleWriteTarget(this.w, st, rule.id, author, targetId);
-        if (!auth.ok) {
-          pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: targetId, reason: auth.reason });
-          continue;
-        }
-        const ent = st.entities?.[targetId];
-        if (!ent) continue;
-        const isDynamic = ent.c?.physics?.kind === "dynamic";
-        const vel = act.velocity !== undefined || act.velocityExpr !== undefined
-          ? evalVal(act, "velocity", "velocityExpr")
-          : [0, 0, act.strength ?? 1];
-
-        if (isDynamic) {
-          if (!this._chargeBudget(st, now, rule.id, rule.key, author, "push")) {
-            // Budget exhausted: halt cleanly!
-            return { ran: true, halted: "budget", cascaded };
-          }
-          if (typeof this.onPush === "function") {
-            this.onPush(targetId, vel, { rule: rule.key, entity: rule.id, author, now });
-          } else if (typeof this.w?.append === "function") {
-            const pose = worldPose(st, targetId);
-            if (pose) {
-              this.w.append({
-                kind: "physics",
-                actor: `rule:${rule.id}`,
-                verb: "launch",
-                body: {
-                  id: targetId,
-                  pos: pose.pos.slice(),
-                  q: pose.q.slice(),
-                  v: Array.isArray(vel) ? vel.slice(0, 3) : [0, 0, 1],
-                  w: [0, 0, 0],
-                  sponsor: author ?? undefined,
-                },
-              });
-            }
-          }
-        }
-        continue;
-      }
-
-      if (op === "reset") {
-        const rawIds = Array.isArray(act.ids) ? act.ids : [act.target ?? act.id ?? rule.id];
-        for (const rawTid of rawIds) {
-          const targetId = resolveTargetId(rawTid);
-          const auth = canRuleWriteTarget(this.w, st, rule.id, author, targetId);
-          if (!auth.ok) {
-            pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: targetId, reason: auth.reason });
-            continue;
-          }
-          const ent = st.entities?.[targetId];
-          if (!ent) continue;
-
-          // 1. Reset per:"world" vars on target back to start (SPARE all per:"person" vars!)
-          for (const [comp, rawVar] of Object.entries(ent.c ?? {})) {
-            if (!comp.startsWith("var:")) continue;
-            const def = readVarDef(rawVar);
-            if (!def || def.per === "person") continue;
-            const slug = comp.slice(4);
-            const startVal = def.start !== undefined ? def.start : defaultStartOf(def.type, def.options);
-            const wr = this._writeVarValue(st, targetId, slug, def, startVal, { scopeActor: null, by: ev.by ?? null, now });
-            if (wr.changed) {
-              cascaded.push({ event: "changed", from: targetId, thing: targetId, by: ev.by ?? null, data: { var: slug, value: wr.value }, ts: now });
-            }
-          }
-
-          // 2. Reset timers & timelines on target
-          if (this.timers) {
-            for (const comp of Object.keys(ent.c ?? {})) {
-              if (!comp.startsWith("timer:")) continue;
-              const slug = comp.slice(6);
-              const tdef = ent.c[comp];
-              this.timers.control(targetId, slug, tdef?.auto === true ? "restart" : "reset", now);
-            }
-          }
-          if (this.timelines) {
-            for (const comp of Object.keys(ent.c ?? {})) {
-              if (!comp.startsWith("timeline:")) continue;
-              const slug = comp.slice(9);
-              const tlDef = ent.c[comp];
-              this.timelines.control(targetId, slug, tlDef?.auto === true ? "play" : "stop", {}, now);
-            }
-          }
-
-          // 3. Pose reset (budgeted ONLY if transform actually differs from home)
-          const home = ent.c?.home;
-          const tr = ent.c?.transform;
-          if (home && Array.isArray(home.pos) && tr && Array.isArray(tr.pos)) {
-            const moved = home.pos.some((x, idx) => Math.abs(x - (tr.pos[idx] ?? 0)) > 1e-4);
-            if (moved) {
-              if (!this._chargeBudget(st, now, rule.id, rule.key, author, "reset")) {
-                return { ran: true, halted: "budget", cascaded };
-              }
-              if (typeof this.w?.append === "function") {
-                const nextTr = {
-                  pos: home.pos.slice(),
-                  q: (home.q ?? [0, 0, 0, 1]).slice(),
-                  scale: (home.scale ?? tr.scale ?? [1, 1, 1]).slice(),
-                };
-                this.w.append({
-                  kind: "change",
-                  actor: `rule:${rule.id}`,
-                  op: "set",
-                  body: { id: targetId, comp: "transform", value: nextTr },
-                });
-              }
-            }
-          }
-        }
-        continue;
-      }
     }
 
     return { ran: true, cascaded };
   }
 
-  /** Execute an arbitrary list of actions (used by StateMachineEngine enter/leave hooks) and cascade any emitted events. */
+  /** Execute an arbitrary list of actions (used by StateMachineEngine enter/leave hooks) safely (never throws). */
   runActions(st, { id, comp, key, inputs, actions }, ev, now) {
     if (!Array.isArray(actions) || actions.length === 0) return { ran: false, cascaded: [] };
     const fakeRule = { id, comp, key, def: { inputs, do: actions } };
-    const res = this._executeRule(st, fakeRule, ev ?? { event: "state", from: id, by: null, data: {}, ts: now }, now);
-    if (res.cascaded?.length) {
-      for (const cev of res.cascaded) {
-        this.w.emitEvent?.(cev);
+    const author = this._authorOf(id, comp);
+    try {
+      const res = this._executeRule(st, fakeRule, author, ev ?? { event: "state", from: id, by: null, data: {}, ts: now }, now);
+      if (res.cascaded?.length) {
+        for (const cev of res.cascaded) {
+          this.w.emitEvent?.(cev);
+        }
       }
+      return res;
+    } catch (err) {
+      pushWorldDebug(this.w, {
+        code: err instanceof ExprError ? err.code : "error",
+        entity: id,
+        rule: key,
+        reason: String(err?.message ?? err),
+      });
+      return { ran: false, cascaded: [] };
     }
-    return res;
   }
 
-  /** Handle an incoming event with breadth-first cascade queue (max depth 8, max 256 firings). */
+  /** Handle an incoming event with budgeted, never-throw BFS cascade queue.
+   *  Work budget (`MAX_RULE_EVALS = 256`) counts EVERY matching rule evaluation (including `if: false`). */
   onEvent(rootEv) {
-    if (!rootEv || typeof rootEv !== "object") return { firings: 0, capped: false };
+    if (!rootEv || typeof rootEv !== "object") return { firings: 0, evals: 0, capped: false };
     if (this._running) {
       this._pendingRoot.push(rootEv);
-      return { firings: 0, capped: false, queued: true };
+      return { firings: 0, evals: 0, capped: false, queued: true };
     }
     this._running = true;
     let firings = 0;
+    let evals = 0;
     let capped = false;
     try {
       const queue = [{ ev: rootEv, depth: 0 }];
@@ -1416,21 +1453,34 @@ export class RuleEngine {
         const st = this.w?.state?.();
         if (!st?.entities) continue;
         const now = Number.isFinite(ev.ts) ? ev.ts : (this.w?.now?.() ?? Date.now());
-        const rules = this._sortedRules(st);
+        const candidates = this._rulesForEvent(st, ev.event);
 
-        for (const rule of rules) {
-          if (!this._matchesWhen(st, rule, ev)) continue;
-          if (firings >= MAX_RULE_FIRINGS) {
+        for (const rule of candidates) {
+          const author = this._authorOf(rule.id, rule.comp);
+          if (!this._matchesWhen(st, rule, author, ev)) continue;
+          if (evals >= MAX_RULE_EVALS) {
             capped = true;
             pushWorldDebug(this.w, {
               code: "depth",
               entity: rule.id,
               rule: rule.key,
-              reason: `rule firing cap (${MAX_RULE_FIRINGS}) reached for root event '${rootEv.event}'`,
+              reason: `rule work budget (${MAX_RULE_EVALS} evaluations) reached for root event '${rootEv.event}'`,
             });
             break;
           }
-          const res = this._executeRule(st, rule, ev, now);
+          evals++;
+          let res;
+          try {
+            res = this._executeRule(st, rule, author, ev, now);
+          } catch (err) {
+            pushWorldDebug(this.w, {
+              code: err instanceof ExprError ? err.code : "error",
+              entity: rule.id,
+              rule: rule.key,
+              reason: String(err?.message ?? err),
+            });
+            continue;
+          }
           if (res.ran) firings++;
           if (res.cascaded?.length) {
             if (depth + 1 >= MAX_CASCADE_DEPTH) {
@@ -1448,8 +1498,14 @@ export class RuleEngine {
             }
           }
         }
-        if (capped && firings >= MAX_RULE_FIRINGS) break;
+        if (capped && evals >= MAX_RULE_EVALS) break;
       }
+    } catch (err) {
+      pushWorldDebug(this.w, {
+        code: "error",
+        entity: rootEv.from ?? null,
+        reason: `rule engine caught unexpected error: ${String(err?.message ?? err)}`,
+      });
     } finally {
       this._running = false;
       while (this._pendingRoot.length > 0) {
@@ -1457,22 +1513,6 @@ export class RuleEngine {
         this.onEvent(nextRoot);
       }
     }
-    return { firings, capped };
-  }
-
-  /** Fire any delayed `emit { after }` events whose `fireAt <= now`. */
-  stepDelayed(now = this.w?.now?.() ?? Date.now()) {
-    if (!this._delayed.length) return 0;
-    const ready = [];
-    const keep = [];
-    for (const item of this._delayed) {
-      if (item.fireAt <= now) ready.push(item);
-      else keep.push(item);
-    }
-    this._delayed = keep;
-    for (const item of ready) {
-      this.onEvent({ ...item.ev, ts: now });
-    }
-    return ready.length;
+    return { firings, evals, capped };
   }
 }

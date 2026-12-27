@@ -1,11 +1,10 @@
 // gate: lane=core
-// test/shared/expr-test.ts — 3 fast unit test rows for pure deterministic shared/expr.js.
+// test/shared/expr-test.ts — fast unit test rows for strict CEL-like shared/expr.js, bind:<k>, and timeline:<k>.
 //   PATH=/home/gemini/.bun/bin:$PATH BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/shared/expr-test.ts
 import { suite } from "../gate/suite.ts";
 import {
   ExprError,
   MAX_JOIN_BYTES,
-  parseExpr,
   validateExpr,
   evalExpr,
   lexicalRootOf,
@@ -19,45 +18,53 @@ import { parseKey, evalValueTrack, mapLoopTime, evalTimelineValues } from "../..
 
 const { check, done } = suite("expr-test");
 
-// Row E1: operator precedence, string escapes, JCS deep == / !=, contains, at, and syntax/depth/node refusal.
+// Row E1: operator precedence, escapes, JCS deep == / !=, contains, at, str, len(codepoints), round(half-away-from-zero), and syntax/depth/node refusal.
 {
   const prec = evalExpr("2 + 3 * 4 == 14 && (2 + 3) * 4 == 20 && !false && -5 + 8 == 3");
   const tern = evalExpr("1 > 2 ? 'no' : 3 >= 3 ? 'yes' : 'never'");
-  const esc = evalExpr('"line1\\n\\t\\"ok\\"\\u0021"');
-  const deepObj = evalExpr("{ b: 2, a: [1, { y: 4, x: 3 }] } == { a: [1, { x: 3, y: 4 }], b: 2 }");
-  const deepNeq = evalExpr("[1, 2] != [2, 1]");
-  const contArr = evalExpr("contains([{ b: 1, a: 2 }, 9], { a: 2, b: 1 })");
+  const esc = evalExpr('"line1\\n\\t\\"ok\\""');
+  const deepEq = evalExpr("[1, 2, 3] == [1, 2, 3] && [1, 2] != [2, 1]");
+  const contArr = evalExpr("contains([1, 2, 9], 2)");
   const contStr = evalExpr("contains('mini-golf', 'golf')");
-  const atObj = evalExpr("at({ foo: 42 }, 'foo') == 42 && at([10, 20, 30], 1) == 20 && at({}, '__proto__') == null");
+  const atArr = evalExpr("at([10, 20, 30], 1) == 20 && at([10], 5) == null");
+  const emojiLen = evalExpr("len('🙂') == 1 && len('abc') == 3 && len([1, 2]) == 2");
+  const roundHalf = evalExpr("round(-2.5) == -3 && round(2.5) == 3");
+  const strBuilt = evalExpr("'score=' + str(42) + ',' + str(true)");
 
   const badSyn = validateExpr("1 + * 2");
   const badTerm = validateExpr("'unterminated");
-  // Depth > 32
-  const deepSrc = "(".repeat(40) + "1" + ")".repeat(40);
-  const badDepth = validateExpr(deepSrc);
-  // Node count > 256
-  const hugeSrc = Array.from({ length: 150 }, () => "1").join(" + ");
-  const badNodes = validateExpr(hugeSrc);
+  const badHex = validateExpr("0xff8800");
+  const badObj = validateExpr("{ a: 1 }");
+  const badIdx = validateExpr("[1, 2][0]");
+  const badDepth = validateExpr("(".repeat(40) + "1" + ")".repeat(40));
+  const badNodes = validateExpr(Array.from({ length: 40 }, () => "1").join(" + "));
+  const badBigInt = validateExpr("9007199254740993");
 
   check(
-    "E1 precedence, escapes, JCS deep ==/!=, contains, at(), and syntax/depth/node-count refusal",
+    "E1 precedence, escapes, deep ==/!=, contains, at(), str(), codepoint len(), round(-2.5)==-3, and syntax/bounds refusal",
     prec === true &&
       tern === "yes" &&
-      esc === 'line1\n\t"ok"!' &&
-      deepObj === true &&
-      deepNeq === true &&
+      esc === 'line1\n\t"ok"' &&
+      deepEq === true &&
       contArr === true &&
       contStr === true &&
-      atObj === true &&
+      atArr === true &&
+      emojiLen === true &&
+      roundHalf === true &&
+      strBuilt === "score=42,true" &&
       !badSyn.ok && badSyn.code === "syntax" &&
       !badTerm.ok && badTerm.code === "syntax" &&
+      !badHex.ok && badHex.code === "syntax" &&
+      !badObj.ok && badObj.code === "syntax" &&
+      !badIdx.ok && badIdx.code === "syntax" &&
       !badDepth.ok && badDepth.code === "syntax" &&
-      !badNodes.ok && badNodes.code === "syntax",
-    { prec, tern, esc, deepObj, deepNeq, contArr, contStr, atObj, badSyn, badTerm, badDepth, badNodes },
+      !badNodes.ok && badNodes.code === "syntax" &&
+      !badBigInt.ok && badBigInt.code === "syntax",
+    { prec, tern, esc, deepEq, contArr, contStr, atArr, emojiLen, roundHalf, strBuilt, badSyn, badTerm, badHex, badObj, badIdx, badDepth, badNodes, badBigInt },
   );
 }
 
-// Row E2: join 1024 B UTF-8 cap, quatAxisAngle, posOf, 0xff8800, NaN fallback logging, random/smooth context guards, timer props.
+// Row E2: strict CEL typing (no JS coercions!), parse-time @/arity/varOf-literal checks, nested list refusal, join cap, nameOf, random/smooth guards.
 {
   const debugEvents: any[] = [];
   const ctx: any = {
@@ -69,30 +76,43 @@ const { check, done } = suite("expr-test");
     from: "cup-1",
     time: 12.5,
     data: { speed: 7.5 },
-    posOf: (ref: string) => (ref === "ball-1" ? [1, 2, 3] : null),
+    nameOf: (id: string) => (id === "u-aaaaaaaaaaaaaaaaaaaa" ? "Rowan" : id),
     readTimer: (slug: string) => (slug === "shot-clock" ? { left: 4.5, elapsed: 5.5, running: true, progress: 0.55 } : null),
     random: () => 0.42,
     onDebug: (e: any) => debugEvents.push(e),
   };
 
-  // join 1024 B UTF-8 cap (with multi-byte emoji)
+  // Every JS coercion footgun from C5-cold-read #8 throws ExprError("type" | "math")
+  const mustThrow = (expr: string, code?: string) => {
+    try { evalExpr(expr, ctx); return false; }
+    catch (e) { return e instanceof ExprError && (!code || e.code === code); }
+  };
+  const noCoerce =
+    mustThrow("1 + '1'", "type") &&
+    mustThrow("'10' < '9'", "type") &&
+    mustThrow("null < 1", "type") &&
+    mustThrow("'5' * '2'", "type") &&
+    mustThrow("true + true", "type") &&
+    mustThrow("1 < 2 < 3", "type") &&
+    mustThrow("3 > 2 > 1", "type") &&
+    mustThrow("nosuchvar + 1", "type") &&
+    mustThrow("10 / 0", "math") &&
+    mustThrow("5 % 0", "math") &&
+    mustThrow("[[1, 2]]", "bounds");
+
+  // Parse-time checks: unknown @name, wrong arity, quoted id in varOf()
+  const badAt = validateExpr("@tiem");
+  const badClamp = validateExpr("clamp(5)");
+  const badRandArgs = validateExpr("random(1, 6)");
+  const badVarOfLit = validateExpr("varOf('e-123', 'score')");
+  const badVarOfPlaceholder = validateExpr("varOf('$q', 'n')");
+
+  // join 1024 B UTF-8 cap + timer props + nameOf
   const bigList = Array.from({ length: 400 }, () => "golf⛳");
   const joined = evalExpr("join(@data.items, ',')", { ...ctx, data: { items: bigList } });
   const joinedBytes = utf8Len(joined);
-
-  // quatAxisAngle
-  const q = evalExpr("quatAxisAngle([0, 1, 0], 1.5707963267948966)", ctx);
-  const qOk = Array.isArray(q) && q.length === 4 && Math.abs(q[1] - Math.SQRT1_2) < 1e-5 && Math.abs(q[3] - Math.SQRT1_2) < 1e-5;
-
-  // posOf + hex color + timer properties
-  const pos = evalExpr("posOf(@thing)[1] == 2", ctx);
-  const hex = evalExpr("0xff8800 == 16746496", ctx);
   const timerOk = evalExpr("shot_clock.running && shot_clock.left == 4.5 && shot_clock.progress == 0.55", ctx);
-
-  // NaN / div-by-zero fallback logs to world_debug
-  const div0 = evalExpr("10 / 0", ctx);
-  const mod0 = evalExpr("5 % 0", ctx);
-  const nanLogged = debugEvents.filter((e) => e.code === "nan").length >= 2;
+  const nameOk = evalExpr("nameOf(@by) == 'Rowan'", ctx);
 
   // random() rule-only & smooth() viewer-bind-only guards
   const randInRule = evalExpr("random()", ctx) === 0.42;
@@ -105,19 +125,13 @@ const { check, done } = suite("expr-test");
   try { evalExpr("smooth(1, 0.1)", { mode: "rule" }); } catch (e) { smoothRuleThrew = e instanceof ExprError && e.code === "mode"; }
 
   check(
-    "E2 join 1024 B cap, quatAxisAngle, posOf, 0xff8800, timer fields, NaN fallback debug log, random/smooth guards",
-    joinedBytes <= MAX_JOIN_BYTES &&
-      joinedBytes > 0 &&
-      debugEvents.some((e) => e.code === "bounds") &&
-      qOk && pos === true && hex === true && timerOk === true &&
-      div0 === 0 && mod0 === 0 && nanLogged &&
-      randInRule &&
-      !smoothInRuleVal.ok &&
-      !randInBindVal.ok &&
-      smoothInBind &&
-      randBindThrew &&
-      smoothRuleThrew,
-    { joinedBytes, qOk, pos, hex, timerOk, div0, mod0, nanLogged, randInRule, smoothInRuleVal, randInBindVal, smoothInBind, randBindThrew, smoothRuleThrew },
+    "E2 strict CEL typing (0 JS coercions), parse-time @/arity/varOf checks, nested list refusal, join cap, nameOf, random/smooth guards",
+    noCoerce &&
+      !badAt.ok && !badClamp.ok && !badRandArgs.ok && !badVarOfLit.ok && !badVarOfPlaceholder.ok &&
+      joinedBytes <= MAX_JOIN_BYTES && joinedBytes > 0 && debugEvents.some((e) => e.code === "bounds") &&
+      timerOk === true && nameOk === true &&
+      randInRule && !smoothInRuleVal.ok && !randInBindVal.ok && smoothInBind && randBindThrew && smoothRuleThrew,
+    { noCoerce, badAt, badClamp, badRandArgs, badVarOfLit, badVarOfPlaceholder, joinedBytes, timerOk, nameOk },
   );
 }
 
@@ -135,9 +149,9 @@ const { check, done } = suite("expr-test");
     },
   };
 
-  const rPart = lexicalRootOf(st, "part-a"); // climbs to "machine"
-  const rSock = lexicalRootOf(st, "in-sock"); // stops at socket -> "in-sock"
-  const rPlot = lexicalRootOf(st, "in-plot"); // stops at plot -> "in-plot"
+  const rPart = lexicalRootOf(st, "part-a");
+  const rSock = lexicalRootOf(st, "in-sock");
+  const rPlot = lexicalRootOf(st, "in-plot");
   const slugOk = identToSlug("my_score") === "my-score";
   const evalVars = evalExpr("my_score + @world.global_score", {
     mode: "rule",
@@ -193,13 +207,14 @@ const { check, done } = suite("expr-test");
   );
 }
 
-// Row B2: per-reader seenBy:"self" bound text.text evaluation for two different viewers (@viewer) in evalBindingsFor / agent-senses.
+// Row B2: per-reader seenBy:"self" bound text.text evaluation + direct play text.text override for two viewers (@viewer) in agent-senses.
 {
   const ALICE = "u-aaaaaaaaaaaaaaaaaaaa";
   const BOB = "u-bbbbbbbbbbbbbbbbbbbb";
   const play = createPlayStore();
   play.set("board-1/var:my-score", 42, { actor: ALICE, keep: "live", seenBy: "self" });
   play.set("board-1/var:my-score", 7, { actor: BOB, keep: "live", seenBy: "self" });
+  play.set("sign-1/text.text", "Rung 3 times", { actor: null, keep: "live", seenBy: "everyone" });
 
   const st = {
     entities: {
@@ -214,19 +229,24 @@ const { check, done } = suite("expr-test");
           },
         },
       },
+      "sign-1": {
+        c: { text: { text: "zero" } },
+      },
     },
   };
 
   const aliceComps = evaluateBoundComponents(st, play, "board-1", st.entities["board-1"].c, { id: ALICE });
   const bobComps = evaluateBoundComponents(st, play, "board-1", st.entities["board-1"].c, { id: BOB });
   const anonComps = evaluateBoundComponents(st, play, "board-1", st.entities["board-1"].c, { id: "u-cccccccccccccccccccc" });
+  const signComps = evaluateBoundComponents(st, play, "sign-1", st.entities["sign-1"].c, { id: ALICE });
 
   check(
-    "B2 per-reader seenBy:'self' bound text.text evaluates distinctly per @viewer in evalBindingsFor / agent-senses",
+    "B2 per-reader seenBy:'self' bound text.text + direct play text.text override in evalBindingsFor / agent-senses",
     aliceComps.text?.text === `Viewer ${ALICE}: 42` &&
       bobComps.text?.text === `Viewer ${BOB}: 7` &&
-      anonComps.text?.text === "Viewer u-cccccccccccccccccccc: 0",
-    { alice: aliceComps.text?.text, bob: bobComps.text?.text, anon: anonComps.text?.text },
+      anonComps.text?.text === "Viewer u-cccccccccccccccccccc: 0" &&
+      signComps.text?.text === "Rung 3 times",
+    { alice: aliceComps.text?.text, bob: bobComps.text?.text, anon: anonComps.text?.text, sign: signComps.text?.text },
   );
 }
 
@@ -252,13 +272,11 @@ const { check, done } = suite("expr-test");
   const holdKindOk = evalValueTrack(objKeys, 7.5) === 30;
   const flatMid = evalValueTrack(objKeys, 5) === 25;
 
-  // Loop modes
   const lpLoop = Math.abs(mapLoopTime(13, 10, "loop") - 3) < 1e-9;
   const lpPingForward = Math.abs(mapLoopTime(4, 10, "pingpong") - 4) < 1e-9;
   const lpPingBack = Math.abs(mapLoopTime(13, 10, "pingpong") - 7) < 1e-9;
   const lpHold = Math.abs(mapLoopTime(25, 10, "hold") - 10) < 1e-9;
 
-  // evalTimelineValues with pingpong clock at t = 13 s (duration 10 s -> local t = 7 s -> linear 0..100 = 70)
   const tlDef = {
     duration: 10,
     loop: "pingpong",

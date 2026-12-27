@@ -294,7 +294,7 @@ const VAR_VERBS = {
         from: ownerId,
         thing: ownerId,
         by: actor,
-        data: { name: a.name, address: addr, value: a.value, ...(targetActor ? { for: targetActor } : {}) },
+        data: { var: a.name, name: a.name, address: addr, ...(targetActor ? { for: targetActor } : {}) },
         ts: Math.floor(w.now()),
       });
     }

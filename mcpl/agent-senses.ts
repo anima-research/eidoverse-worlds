@@ -26,8 +26,9 @@ import { INSTANCES, describeInstances } from "../shared/instances.js";
 import { evalBindingsFor, applyBindingsToComponents } from "../shared/bindings.js";
 import { describeLever, readLeverValue } from "../shared/lever.js";
 
-/** Evaluate `bind:<k>` components on `entityId` for a screenless reading participant (`@viewer`)
- *  and overlay them onto `baseComps` so `look` and `inspect` read live bound `text.text` and visual state. */
+/** Evaluate direct play-overlay field overrides (`text.text`, `openable.{open,locked}`, `light.{intensity,color}`, `disabled`)
+ *  AND `bind:<k>` components on `entityId` for a screenless reading participant (`@viewer`),
+ *  overlaying them onto `baseComps` so `look` and `inspect` read live rule & bound visual state. */
 export function evaluateBoundComponents(
   st: any,
   playValues: any,
@@ -35,9 +36,23 @@ export function evaluateBoundComponents(
   baseComps: Record<string, any>,
   viewerContext: Record<string, any> = {},
 ): Record<string, any> {
-  if (!st?.entities?.[entityId]?.c) return baseComps;
+  const readPlay = typeof playValues === "function"
+    ? playValues
+    : (addr: string, actor: string | null) => playValues?.getValue?.(addr, actor);
+  let comps = baseComps;
+  if (typeof readPlay === "function") {
+    const directOverrides: Record<string, any> = {};
+    for (const f of ["text.text", "openable.open", "openable.locked", "light.intensity", "light.color", "disabled"]) {
+      const v = readPlay(`${entityId}/${f}`, null);
+      if (v !== undefined) directOverrides[f] = v;
+    }
+    if (Object.keys(directOverrides).length > 0) {
+      comps = applyBindingsToComponents(comps, directOverrides);
+    }
+  }
+  if (!st?.entities?.[entityId]?.c) return comps;
   const bound = evalBindingsFor(st, playValues, entityId, viewerContext);
-  return applyBindingsToComponents(baseComps, bound);
+  return applyBindingsToComponents(comps, bound);
 }
 import { type Effective } from "./effective.ts";
 import { recordComponents } from "../shared/protocol/view.js";
@@ -807,6 +822,21 @@ export class AgentSenses {
       { const ents = this.a.st.entities as Record<string, any>;
         for (const line of saysOf(c, { nameOf: (x: string) => ents[x]?.label ?? x, now: Date.now(), videoStates: this.a.videoStates })) aff.push(line); }
       if (c.captions) aff.push(describeCaptions(c.captions));
+      {
+        const varBits: string[] = [];
+        const myActor = this.a.actorId ?? null;
+        for (const [k, rawV] of Object.entries(rawC)) {
+          if (!k.startsWith("var:") || !rawV || typeof rawV !== "object") continue;
+          const slug = k.slice(4);
+          const per = (rawV as any).per ?? "world";
+          const seenBy = (rawV as any).seenBy ?? "everyone";
+          if (seenBy === "nobody") continue;
+          const pv = this.a.getPlayValue(`${e.id}/${k}`, per === "person" ? myActor : null);
+          const val = pv !== undefined ? pv : (rawV as any).start;
+          if (val !== undefined) varBits.push(`${slug}=${typeof val === "string" ? JSON.stringify(val) : JSON.stringify(val)}`);
+        }
+        if (varBits.length) aff.push(`values: ${varBits.join(", ")}`);
+      }
       if (c.lock) aff.push(`🔒 locked (to lift the lock: edit {id: "${this.a.handle(e.id)}", set: {"flags.lock": false}}; to change the thing anyway: edit with throughLock: true; both need the right to edit the thing and, in a world with an owner, a rank of at least builder and at least the lock setter's)`);
       if (c.hidden === true) aff.push(`hidden (not drawn; edit {id: "${this.a.handle(e.id)}", set: {"flags.hidden": false}} shows it)`);
       const copy = c["copy-of"] ? this.a.copyLine(e.id) : null;
