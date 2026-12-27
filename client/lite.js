@@ -5,7 +5,7 @@ import { makeFrame } from './lib/ui/windows.js';
 import { initChat, logChat } from './lib/ui/chat.js';
 import {
   net, connect, initIdentity, wireNet, sendTyping, sendPoseExact,
-  loginUrl,
+  loginUrl, enterAs,
 } from './lib/net.js';
 import { initBoot, markPhase, finishBoot } from './lib/boot.js';
 import * as participants from './lib/ui/participants-lite.js';
@@ -132,9 +132,44 @@ function tokenPrompt() {
   input.focus();
 }
 
+/** The server refused the name: why, and a box for another (someone signed in has a link to log in again: their name is their account's). */
+function namePrompt({ text, hint, login }) {
+  document.getElementById('lite-name')?.remove();
+  const host = document.createElement('div');
+  host.id = 'lite-name';
+  host.className = 'lite-door';
+  host.innerHTML = `
+    <form class="lite-token-card">
+      <div class="lite-token-title"></div>
+      <div class="lite-name-why" id="lite-name-why" role="alert"></div>
+      ${CONFIG.authed ? '' : `<input class="lite-token-key" type="text" maxlength="48" autocomplete="off" spellcheck="false" aria-label="name" aria-describedby="lite-name-why" aria-invalid="true">
+      <button class="lite-token-go" type="submit">enter</button>`}
+      <div class="lite-token-msg"></div>
+    </form>`;
+  host.querySelector('.lite-token-title').textContent = `step in \u2014 ${CONFIG.world}`;
+  host.querySelector('.lite-token-msg').textContent = hint;
+  if (login) {
+    const a = document.createElement('a');
+    a.className = 'lite-token-login'; a.href = login; a.textContent = 'log in again';
+    host.querySelector('.lite-token-card').appendChild(a);
+  }
+  document.body.appendChild(host);
+  host.querySelector('.lite-name-why').textContent = text;
+  const input = host.querySelector('input');
+  host.querySelector('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = input?.value.trim();
+    if (!name) { input?.focus(); return; }
+    host.remove();
+    enterAs(name);
+  });
+  if (input) { input.value = CONFIG.name; input.focus(); input.select(); } else host.querySelector('a')?.focus();
+}
+
 async function main() {
   document.documentElement.classList.add('lite');
   bus.on('bad-key', tokenPrompt);
+  bus.on('bad-name', namePrompt);
 
   initBoot({ world: CONFIG.world, name: CONFIG.name });
   markPhase('engine', 1);

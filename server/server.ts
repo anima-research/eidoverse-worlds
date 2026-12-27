@@ -290,14 +290,14 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     {
       const n = checkDisplayName(c.id, { typed: !auth });
       if (n.refused) {
-        ws.send(JSON.stringify({ type: "error", error: n.refused }));
+        ws.send(JSON.stringify({ type: "error", code: "name-unusable", error: n.refused }));
         ws.close(4004, "name has markup");
         return null;
       }
       c.id = n.name;
     }
     if (!c.id || /^(world|\*|system|sim)$/i.test(c.id) || /^script:/i.test(c.id) || /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/i.test(c.id)) {
-      ws.send(JSON.stringify({ type: "error", error: `that name is reserved for the world itself` }));
+      ws.send(JSON.stringify({ type: "error", code: "name-unusable", error: `that name is reserved for the world itself` }));
       ws.close(4004, "reserved name");
       return null;
     }
@@ -350,7 +350,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
       const reservedAs = [...at.names].find((n) => foldName(n) === foldName(c.id)) ?? null;
       if (reservedAs && account !== `agent:token:${reservedAs}`) {
         console.log(`[perm] join refused: "${c.id}" is a reserved agent name (no proof of that enrolment)`);
-        ws.send(JSON.stringify({ type: "error", error: `"${c.id}" is a reserved agent name` }));
+        ws.send(JSON.stringify({ type: "error", code: "name-taken", error: `"${c.id}" is a reserved agent name` }));
         c.ws.close?.(4004, "reserved name");
         return null;
       }

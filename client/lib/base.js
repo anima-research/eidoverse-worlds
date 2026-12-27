@@ -73,8 +73,9 @@ export const CONFIG = {
 };
 if (params.get('key')) remember('ew-key', CONFIG.token);
 remember('ew-name', CONFIG.name);
+let mintedAccount = false;   // this page made the account from the name, so nobody has been let in with it before
 { let acct = params.get('account') || remembered('ew-account') || '';
-  if (!acct && !/^guest-/.test(CONFIG.name)) acct = CONFIG.name;
+  if (!acct && !/^guest-/.test(CONFIG.name)) { acct = CONFIG.name; mintedAccount = true; }
   CONFIG.account = acct || null; if (acct) remember('ew-account', acct); }
 
 /** The name a join ack says we have, minus the transport prefix sendJoin put
@@ -91,7 +92,13 @@ export function nameFromJoinAck(you, { renderer = false, spectate = false, verif
 export function setName(name) {
   CONFIG.name = name;
   remember('ew-name', name);
-  if (!CONFIG.account && name && !/^guest-/.test(name)) { CONFIG.account = name; remember('ew-account', name); }
+  if (!CONFIG.account && name && !/^guest-/.test(name)) { CONFIG.account = name; remember('ew-account', name); mintedAccount = true; }
+}
+/** The name was refused at the door: the next one gets an account of its own. Kept, it would be one account shared by everybody who tried this name. */
+export function forgetMintedAccount() {
+  if (!mintedAccount) return;
+  mintedAccount = false; CONFIG.account = null;
+  try { store?.removeItem('ew-account'); } catch { }
 }
 export function setToken(token) {
   CONFIG.token = token;

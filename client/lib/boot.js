@@ -138,6 +138,7 @@ export function initBoot({ world, name }) {
   tipEl = el.querySelector('.sp-tip');
   el.querySelector('.sp-world').textContent = world;
   el.querySelector('.sp-name').textContent = name;
+  bus.on('renamed', (r) => { el.querySelector('.sp-name').textContent = r.name; });
   startedAt = performance.now();
 
   rotateTip();

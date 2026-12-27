@@ -6,6 +6,7 @@ import path from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { ENGINE } from "../gate/common.ts";
 import { suite } from "../gate/suite.ts";
+import { tryUntil } from "../gate/wait.ts";
 
 GlobalRegistrator.register({ url: "http://localhost/?world=t" });
 localStorage.clear();
@@ -77,6 +78,19 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
   } finally {
     console.warn = warn0;
   }
+}
+
+// ---- 2b. the join screen when the server refused the name ----
+{
+  document.getElementById("join-screen")!.innerHTML = '<div class="sheet"></div>';
+  const { openJoinScreen } = await import("../../client/lib/ui/join-screen.js");
+  let entered = "";
+  openJoinScreen({ refused: { text: '"Fox" is <taken>', hint: "" }, onEnter: ({ name }) => { entered = name; } });
+  const box = document.getElementById("d-name") as HTMLInputElement;
+  const focused = await tryUntil("the box has the focus", () => document.activeElement === box, { ms: 2000, step: 10 }), why = document.querySelector('#join-screen [role="alert"]')?.textContent;
+  box.value = "Vixen"; box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  S.ok(why === '"Fox" is <taken>' && !!focused && entered === "Vixen" && !document.querySelector("#join-screen.open"),
+    "JS1 a refused name: the reason is an alert, the box has the focus, and Enter goes in with the new name", { why, focused, entered });
 }
 
 // ---- 3. bus-events (keyhint & lantern events on module bus) ----

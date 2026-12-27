@@ -19,7 +19,7 @@ import { commandIs, gestureOf, keyLabel } from '../shared/input.js';
 import * as Win from './lib/ui/windows.js';
 import { contributeThumbnail } from './lib/avatar/avatar-thumbnail.js';
 import { updateSky, updateAutoSystems, skyArgs, setCloudQuality, hideSkyForWater } from './lib/sky/sky.js';
-import { entities, buildsPending, anyBuildsPending, avatarMounts, roleOf, worldHasOwner, componentMapOf, bags, seatSocket, socketsOn, currentTerrainArgs, terrainPending } from './lib/world.js';
+import { entities, setBodySeat, buildsPending, anyBuildsPending, avatarMounts, roleOf, worldHasOwner, componentMapOf, bags, seatSocket, socketsOn, currentTerrainArgs, terrainPending } from './lib/world.js';
 import { presence } from './lib/ui/presence.js';
 import { initWorldQuad } from './lib/xr/world-quad.js';
 import { foldParity } from './lib/debug/parity.js';
@@ -62,7 +62,7 @@ import { updateSplashes, throwWater, splashDebug } from './lib/realize/splashes.
 import { addRipple } from './lib/realize/ripples.js';
 import { myReachBag, myReachLimbs, myDefaultReachLimb, limbLabel, contactSpecsOf, myReachesAt, reachToward, releaseReachAt } from './lib/player/reach-net.js';
 import {
-  replica, net, connect, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
+  replica, net, connect, enterAs, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
   setPoseOverride, sendPuppet, sendAnim, builtIn,
 } from './lib/net.js';
 import { poseCommands } from './lib/debug/pose-commands.js';
@@ -286,6 +286,9 @@ bus.on('bad-key', () => {
     },
   }));
 });
+
+bus.on('bad-name', ({ text, hint, login }) => openJoinScreen({ refused: { text, hint }, login, onEnter: ({ name }) => enterAs(name) }));
+bus.on('renamed', ({ was, name }) => { setBodySeat(was, null); getMe()?.setName(name); });   // the plate over my head, and the seat I had under the old name
 
 function start() {
   connect();
