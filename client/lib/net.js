@@ -1,4 +1,4 @@
-import { CONFIG, report, bus, nameFromJoinAck, setName, forgetMintedAccount, LAST_WORLD_KEY, TAB_WORLD_KEY, pickWorld, rememberedWorlds, isWorldName } from './base.js';
+import { CONFIG, report, bus, nameFromJoinAck, setName, keepAccount, dropUnkeptAccount, LAST_WORLD_KEY, TAB_WORLD_KEY, pickWorld, rememberedWorlds, isWorldName } from './base.js';
 import { avatarMounts } from './player/mounts.js';
 import { hydrate as shadowHydrate, reset as shadowReset, state as shadowState, applyView } from './state.js';
 import { hear } from '../../shared/chat-window.js';
@@ -631,7 +631,9 @@ function wireSocket(ws) {
 }
 
 let joinRefusal = null, joinRefused = null;
-function noteRefusal(text, refused) { if (!net.joined && text) { joinRefusal = String(text); joinRefused = refused && typeof refused === 'object' ? refused : null; } }
+const nameRefused = (r) => /^name-(taken|unusable)$/.test(r?.code);
+// once in, an error is about a request, except one about the name: a new body joins again on the same socket
+function noteRefusal(text, refused) { if ((!net.joined || nameRefused(refused)) && text) { joinRefusal = String(text); joinRefused = refused && typeof refused === 'object' ? refused : null; } }
 
 function showRefusal(text) {
   net.status = 'rejected';
@@ -644,7 +646,6 @@ function showRefusal(text) {
 /** The last word to someone who won't be dialled again: on the splash if they never got in (a toast is under it), else a toast. */
 const sayFinal = (text) => (everJoined ? toast(text, 'warn', 60000) : showRefusal(text));
 
-const nameRefused = (r) => /^name-(taken|unusable)$/.test(r?.code);
 /** A refused name (close 4004) in a visitor's words: what's wrong, and `hint`, how the name's owner gets in. */
 function nameRefusal(code) {
   const name = `"${CONFIG.name}"`;
@@ -657,10 +658,9 @@ function nameRefusal(code) {
 }
 /** Come in under another name: the answer to 'bad-name'. */
 export function enterAs(name) {
-  const was = CONFIG.name;
+  bus.emit('renaming', { name });   // before the change: what I hold (a seat) is under the name I still have
   setName(name);
   try { const u = new URL(location.href); if (u.searchParams.has('name')) { u.searchParams.set('name', name); history.replaceState(null, '', u); } } catch { }
-  bus.emit('renamed', { was, name });
   waitBoot('');
   return connect();
 }
@@ -745,7 +745,7 @@ function onSocketClosed(ev) {
       sayFinal(`The server didn't let you in${joinRefusal ? `: ${joinRefusal}` : ''}. Reload to try again.`);
       return;
     }
-    if (!everJoined) forgetMintedAccount();
+    if (!everJoined) dropUnkeptAccount();
     waitBoot('waiting for a name');
     bus.emit('bad-name', { ...nameRefusal(joinRefused.code), login: CONFIG.authed ? loginUrl() : null });
     return;
@@ -998,7 +998,7 @@ async function handle(msg, at) {
     case 'error':
       if (/no voice relay/i.test(String(msg.error ?? ''))) window.__voiceRelayAbsent = true;
       noteRefusal(msg.error, msg.refused ?? msg);
-      if (net.joined || !nameRefused(msg)) toast(msg.refused?.code === 'consent' ? `${msg.refused.reason}. ${refusalFix(msg.refused.class, CHORD)}` : msg.error, 'warn');
+      if (!nameRefused(msg)) toast(msg.refused?.code === 'consent' ? `${msg.refused.reason}. ${refusalFix(msg.refused.class, CHORD)}` : msg.error, 'warn');
       bus.emit('verb-refused', { error: String(msg.error ?? '') });
       break;
   }
@@ -1023,6 +1023,7 @@ async function onSnapshot(msg) {
   net.joinSeq++;
   redial.reset();
   everJoined = true;
+  if (!CONFIG.authed && !CONFIG.spectate && !CONFIG.renderer) keepAccount();
   worldSaved = false;
   net.status = 'live';
   net.downSince = null;

@@ -92,78 +92,47 @@ export function liteBanner(why) {
   return card;
 }
 
-function tokenPrompt() {
-  let host = document.getElementById('lite-token');
-  if (host) { host.querySelector('.lite-token-msg').textContent = 'that join token was refused'; return; }
-
-  host = document.createElement('div');
-  host.id = 'lite-token';
-  host.innerHTML = `
-    <div class="lite-token-card">
-      <div class="lite-token-title">this world needs a join token</div>
-      <div class="lite-token-msg">enter the join token to come in</div>
-      <input class="lite-token-key" type="password" autocomplete="off" spellcheck="false"
-             placeholder="join token" aria-label="join token">
-      <button class="lite-token-go" type="button">enter</button>
-    </div>`;
-  document.body.appendChild(host);
-
-  const input = host.querySelector('.lite-token-key');
-  const msg = host.querySelector('.lite-token-msg');
-  const submit = () => {
-    const key = input.value.trim();
-    if (!key) { msg.textContent = 'a join token is needed to come in'; return; }
-    setToken(key);
-    msg.textContent = 'trying that token\u2026';
-    host.remove();
-    connect();
-  };
-  host.querySelector('.lite-token-go').addEventListener('click', submit);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
-
-  const url = loginUrl?.();
-  if (url) {
-    const a = document.createElement('a');
-    a.className = 'lite-token-login';
-    a.href = url;
-    a.textContent = 'or sign in';
-    host.querySelector('.lite-token-card').appendChild(a);
-  }
-  input.focus();
-}
-
-/** The server refused the name: why, and a box for another (someone signed in has a link to log in again: their name is their account's). */
-function namePrompt({ text, hint, login }) {
-  document.getElementById('lite-name')?.remove();
+/** The one card at the door: why, a box for the answer (none without `box`), and a link. */
+function doorCard({ title, why, box, answer, hint = '', link }) {
+  document.getElementById('lite-door')?.remove();
   const host = document.createElement('div');
-  host.id = 'lite-name';
-  host.className = 'lite-door';
+  host.id = 'lite-door';
   host.innerHTML = `
-    <form class="lite-token-card">
-      <div class="lite-token-title"></div>
-      <div class="lite-name-why" id="lite-name-why" role="alert"></div>
-      ${CONFIG.authed ? '' : `<input class="lite-token-key" type="text" maxlength="48" autocomplete="off" spellcheck="false" aria-label="name" aria-describedby="lite-name-why" aria-invalid="true">
-      <button class="lite-token-go" type="submit">enter</button>`}
-      <div class="lite-token-msg"></div>
+    <form class="lite-door-card">
+      <div class="lite-door-title"></div>
+      <div class="lite-door-why" id="lite-door-why" role="alert"></div>
+      ${box ? '<input class="lite-door-box" autocomplete="off" spellcheck="false" aria-describedby="lite-door-why"><button class="lite-door-go">enter</button>' : ''}
+      <div class="lite-door-hint"></div>
+      ${link ? '<a class="lite-door-login"></a>' : ''}
     </form>`;
-  host.querySelector('.lite-token-title').textContent = `step in \u2014 ${CONFIG.world}`;
-  host.querySelector('.lite-token-msg').textContent = hint;
-  if (login) {
-    const a = document.createElement('a');
-    a.className = 'lite-token-login'; a.href = login; a.textContent = 'log in again';
-    host.querySelector('.lite-token-card').appendChild(a);
-  }
   document.body.appendChild(host);
-  host.querySelector('.lite-name-why').textContent = text;
-  const input = host.querySelector('input');
+  const at = (c) => host.querySelector(`.lite-door-${c}`), input = at('box');
+  at('title').textContent = title; at('why').textContent = why; at('hint').textContent = hint;
+  if (link) Object.assign(at('login'), link);
+  if (input) Object.assign(input, box);
   host.querySelector('form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const name = input?.value.trim();
-    if (!name) { input?.focus(); return; }
+    const v = input?.value.trim();
+    if (!v) { if (box?.empty) at('why').textContent = box.empty; input?.focus(); return; }
     host.remove();
-    enterAs(name);
+    answer(v);
   });
-  if (input) { input.value = CONFIG.name; input.focus(); input.select(); } else host.querySelector('a')?.focus();
+  (input ?? at('login'))?.focus(); input?.select();
+}
+
+let triedToken = false;
+function tokenPrompt() {
+  const url = loginUrl();
+  doorCard({ title: 'this world needs a join token', why: triedToken ? 'that join token was refused' : 'enter the join token to come in',
+    box: { type: 'password', placeholder: 'join token', ariaLabel: 'join token', empty: 'a join token is needed to come in' },
+    answer: (key) => { triedToken = true; setToken(key); connect(); }, link: url && { href: url, textContent: 'or sign in' } });
+}
+
+/** The server refused the name. Someone signed in has no box: their name is their account's. */
+function namePrompt({ text, hint, login }) {
+  doorCard({ title: `step in \u2014 ${CONFIG.world}`, why: text, hint, answer: enterAs,
+    box: !CONFIG.authed && { type: 'text', maxLength: 48, value: CONFIG.name, ariaLabel: 'name', ariaInvalid: 'true' },
+    link: CONFIG.authed && { href: login ?? '', textContent: 'log in again' } });
 }
 
 async function main() {

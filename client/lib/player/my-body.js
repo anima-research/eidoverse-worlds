@@ -89,6 +89,7 @@ export function setMyBodyPref(patch, name = getMyAvatarName()) {
 
 export function setMe(av) {
   me = av;
+  if (av && av.id !== CONFIG.name) av.setName?.(CONFIG.name);   // the name changed while the body was loading
   applyMyBodyPrefs(av);
   if (me) {
     me.hydrateClips?.();

@@ -210,7 +210,7 @@ console.log("net.js");
 type Step = "snapshot" | "fresh" | "ground" | "spawn" | "say" | "connect" | "timers" | "authed"
   | { close: number; reason?: string } | { error: Record<string, unknown> } | { enterAs: string } | { early: string } | { summon: string } | { set: [string, string] };
 type Out = { world: string; stored: string | null; tab: string | null; reloads: number; toasts: string[]; splash: string[]; sockets: number; authedReads: number;
-  asked: string[]; joins: string[]; status: string };   // `asked`: the page asks for another name; `joins`: name/account of each join sent
+  asked: string[]; joins: string[]; status: string; account: string | null };   // `asked`: the page asks for another name; `joins`: name/account of each join sent
 function pageLoad(search: string, stored: string | null, steps: Step[], tab: string | null = null,
                   inline: { world: string; remembered: boolean } | null = null): Out {
   const L = join(ROOT, "client/lib") + "/";
@@ -267,11 +267,11 @@ function pageLoad(search: string, stored: string | null, steps: Step[], tab: str
       else if (s.summon) { CONFIG.renderer = true; CONFIG.roam = true; await net._dispatch({ type: "renderer-travel", world: s.summon }); }
       else sockets[sockets.length - 1].onclose({ code: s.close, reason: s.reason });
     }
-    console.log(JSON.stringify({ world: CONFIG.world, stored: mem.get("ew-world") ?? null, tab: smem.get("ew-world-tab") ?? null, reloads, toasts, splash, sockets: sockets.length, authedReads, asked, joins, status: net.net.status }));
+    console.log(JSON.stringify({ world: CONFIG.world, stored: mem.get("ew-world") ?? null, tab: smem.get("ew-world-tab") ?? null, reloads, toasts, splash, sockets: sockets.length, authedReads, asked, joins, status: net.net.status, account: mem.get("ew-account") ?? null }));
     process.exit(0);   // a join starts the clock's interval, which would keep this page open`;
   const r = Bun.spawnSync(["bun", "-e", code], { stdout: "pipe", stderr: "pipe" });
   try { return JSON.parse(r.stdout.toString().trim().split("\n").pop()!) as Out; }
-  catch { return { world: `ERROR ${r.stderr.toString().slice(0, 400)}`, stored: null, tab: null, reloads: 0, toasts: [], splash: [], sockets: 0, authedReads: 0, asked: [], joins: [], status: "" }; }
+  catch { return { world: `ERROR ${r.stderr.toString().slice(0, 400)}`, stored: null, tab: null, reloads: 0, toasts: [], splash: [], sockets: 0, authedReads: 0, asked: [], joins: [], status: "", account: null }; }
 }
 {
   const first = pageLoad("?world=garden", null, ["snapshot"]);
@@ -420,12 +420,16 @@ console.log("a refused name");
     ["taken", [taken, no], /^"helen" belongs to somebody else/],
     ["one nobody can use", [{ error: { code: "name-unusable", error: "that name is reserved" } }, no], /^"helen" can't be used/],
     ["taken while I was in the world", ["snapshot", { close: 1006 }, "timers", taken, no], /^"helen" now belongs/],
+    ["taken, and refused on the socket I'm in on (a new body joins again)", ["snapshot", taken, no], /^"helen" now belongs/],
+    ["that is my login's", ["authed", taken, no], /comes from the account you log in with/],
   ] as [string, Step[], RegExp][]) {
     const r = pageLoad("?world=garden", null, ["connect", ...steps, "timers"]);
-    const dials = steps.includes("snapshot") ? 2 : 1;
+    const dials = steps.includes("timers") ? 2 : 1;
     check(`a name ${what}: the dialling ends, and the page says why and asks for another`,
       r.sockets === dials && r.status === "rejected" && r.asked.length === 1 && words.test(r.asked[0]!) && !r.toasts.some((t) => /reserved/.test(t)), JSON.stringify(r));
   }
+  const kept = ([["", "snapshot"], ["", taken, no], ["&spectate", "snapshot"]] as [string, ...Step[]][]).map(([q, ...steps]) => pageLoad(`?world=garden${q}`, null, ["connect", ...steps]).account);
+  check("the browser keeps an account once it's let in under it, never a refused name's or a watcher's", JSON.stringify(kept) === '["helen",null,null]', JSON.stringify(kept));
   const other = pageLoad("?world=garden", null, ["connect", taken, no, { enterAs: "iris" }]);
   check("another name dials at once, and gets an account of its own (the refused name's would be shared by everybody who tried it)", other.sockets === 2 && other.joins.at(-1) === "iris/iris", JSON.stringify(other));
   for (const [when, q, before] of [["in this visit", "", ["connect", "snapshot", { close: 1006 }, "timers"]], ["on an earlier one", "&account=helen", ["connect"]]] as [string, string, Step[]][]) {

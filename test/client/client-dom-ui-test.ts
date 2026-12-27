@@ -19,9 +19,9 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
   const { CONFIG, setName, setToken } = await import("../../client/lib/base.js");
   check("a first visit is a guest with no account (the premise)", /^guest-/.test(CONFIG.name) && CONFIG.account == null, JSON.stringify([CONFIG.name, CONFIG.account]));
   setName("Rab");
-  check("the door's name becomes the account", CONFIG.account === "Rab" && localStorage.getItem("ew-account") === "Rab", JSON.stringify([CONFIG.account, localStorage.getItem("ew-account")]));
+  check("the door's name becomes the account, kept only once a server lets it in", CONFIG.account === "Rab" && localStorage.getItem("ew-account") === null, JSON.stringify([CONFIG.account, localStorage.getItem("ew-account")]));
   setName("Rabbit");
-  check("…and a later rename leaves the account where it is", CONFIG.name === "Rabbit" && CONFIG.account === "Rab" && localStorage.getItem("ew-account") === "Rab", JSON.stringify([CONFIG.name, CONFIG.account]));
+  check("…and a later rename leaves the account where it is", CONFIG.name === "Rabbit" && CONFIG.account === "Rab", JSON.stringify([CONFIG.name, CONFIG.account]));
 
   const realSetItem = localStorage.setItem;
   Object.defineProperty(localStorage, "setItem", { value: () => { throw new Error("QuotaExceededError"); }, configurable: true });
@@ -84,13 +84,14 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
 {
   document.getElementById("join-screen")!.innerHTML = '<div class="sheet"></div>';
   const { openJoinScreen } = await import("../../client/lib/ui/join-screen.js");
+  const { CONFIG } = await import("../../client/lib/base.js");
   let entered = "";
   openJoinScreen({ refused: { text: '"Fox" is <taken>', hint: "" }, onEnter: ({ name }) => { entered = name; } });
   const box = document.getElementById("d-name") as HTMLInputElement;
   const focused = await tryUntil("the box has the focus", () => document.activeElement === box, { ms: 2000, step: 10 }), why = document.querySelector('#join-screen [role="alert"]')?.textContent;
   box.value = "Vixen"; box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  S.ok(why === '"Fox" is <taken>' && !!focused && entered === "Vixen" && !document.querySelector("#join-screen.open"),
-    "JS1 a refused name: the reason is an alert, the box has the focus, and Enter goes in with the new name", { why, focused, entered });
+  S.ok(why === '"Fox" is <taken>' && !!focused && entered === "Vixen" && !document.querySelector("#join-screen.open") && CONFIG.name !== "Vixen",
+    "JS1 a refused name: the reason is an alert, the box has the focus, and Enter hands the new name on (net.js takes it, once the old name's seat is given up)", { why, focused, entered });
 }
 
 // ---- 3. bus-events (keyhint & lantern events on module bus) ----

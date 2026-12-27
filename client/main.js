@@ -19,7 +19,7 @@ import { commandIs, gestureOf, keyLabel } from '../shared/input.js';
 import * as Win from './lib/ui/windows.js';
 import { contributeThumbnail } from './lib/avatar/avatar-thumbnail.js';
 import { updateSky, updateAutoSystems, skyArgs, setCloudQuality, hideSkyForWater } from './lib/sky/sky.js';
-import { entities, setBodySeat, buildsPending, anyBuildsPending, avatarMounts, roleOf, worldHasOwner, componentMapOf, bags, seatSocket, socketsOn, currentTerrainArgs, terrainPending } from './lib/world.js';
+import { entities, buildsPending, anyBuildsPending, avatarMounts, roleOf, worldHasOwner, componentMapOf, bags, seatSocket, socketsOn, currentTerrainArgs, terrainPending } from './lib/world.js';
 import { presence } from './lib/ui/presence.js';
 import { initWorldQuad } from './lib/xr/world-quad.js';
 import { foldParity } from './lib/debug/parity.js';
@@ -132,7 +132,7 @@ import {
   rosterLazy, chooseAvatar, announceWorn } from './lib/player/my-body.js';
 import {
   initLocalBody, isDowned, activeRagdoll, goLimp, getUp, updateGetUp,
-  stepRagdoll, updateMountedMe, updateSeatHint, seatLeaving,
+  stepRagdoll, updateMountedMe, updateSeatHint, seatLeaving, dismountMe,
 } from './lib/player/local-body.js';
 import { posable, pushable, setPosable, setPushable } from './lib/player/consent.js';
 import { updateVoiceMouths } from './lib/audio/voice-mouths.js';
@@ -288,7 +288,7 @@ bus.on('bad-key', () => {
 });
 
 bus.on('bad-name', ({ text, hint, login }) => openJoinScreen({ refused: { text, hint }, login, onEnter: ({ name }) => enterAs(name) }));
-bus.on('renamed', ({ was, name }) => { setBodySeat(was, null); getMe()?.setName(name); });   // the plate over my head, and the seat I had under the old name
+bus.on('renaming', ({ name }) => { dismountMe('script'); getMe()?.setName(name); });
 
 function start() {
   connect();

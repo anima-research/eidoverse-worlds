@@ -26,7 +26,7 @@ export function openJoinScreen({ roster = [], needsKey = false, login = null, re
       it comes back here ready to enter</p>` : ''}
     ${refused ? '' : `<h2>avatar</h2>
     <div class="grid dense" id="d-roster"></div>`}
-    ${refused && !box && !login ? '' : '<button class="go" id="d-go">enter the world</button>'}
+    <button class="go" id="d-go">enter the world</button>
     ${refused ? refused.hint ? `<p class="sub" style="margin:12px 0 0">${escapeHtml(refused.hint)}</p>` : '' : `<p class="sub" style="margin:12px 0 0; text-align:center">
       press <kbd>${keyLabel('key:help-anywhere')}</kbd> any time for the controls</p>
     <p class="sub" data-note="consent" style="margin:8px 0 0; text-align:center">${escapeHtml(introWords(CHORD))}</p>`}
@@ -36,7 +36,6 @@ export function openJoinScreen({ roster = [], needsKey = false, login = null, re
   const grid = s.querySelector('#d-roster');
   const goBtn = s.querySelector('#d-go');
   const sayGo = () => {
-    if (!goBtn) return;
     if (refused && !box) { goBtn.textContent = 'log in again'; return; }
     const nm = box ? (s.querySelector('#d-name').value.trim() || '…') : CONFIG.name;
     goBtn.innerHTML = `enter as <b>${escapeHtml(nm)}</b>${refused ? '' : ` · ${escapeHtml(chosen)}`}`;
@@ -61,12 +60,12 @@ export function openJoinScreen({ roster = [], needsKey = false, login = null, re
   paint();
 
   const go = () => {
-    if (refused && !box) { location.href = login; return; }
+    if (refused && !box) { if (login) location.href = login; else location.reload(); return; }
     let name = CONFIG.name;
     if (box) {
       name = s.querySelector('#d-name').value.trim().slice(0, 48);
       if (!name) { s.querySelector('#d-name').focus(); return; }
-      setName(name);
+      if (!refused) setName(name);   // net.js enterAs does it, once the old name's seat is given up
     }
     localStorage.setItem('ew-name-set', '1');
     if (needsKey) setToken(s.querySelector('#d-key').value.trim());
@@ -75,7 +74,7 @@ export function openJoinScreen({ roster = [], needsKey = false, login = null, re
     closeOverlay(el.join);
     onEnter({ name, avatar: pick?.path, avatarName: pick?.name });
   };
-  if (goBtn) goBtn.onclick = go;
+  goBtn.onclick = go;
   s.querySelector('#d-name')?.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Enter') go();
@@ -84,5 +83,5 @@ export function openJoinScreen({ roster = [], needsKey = false, login = null, re
 
   if (refused) document.exitPointerLock?.();
   openOverlay(el.join);
-  setTimeout(() => { const at = s.querySelector('#d-name') ?? goBtn; at?.focus(); if (refused && box) at.select(); }, 30);
+  setTimeout(() => { const at = s.querySelector('#d-name') ?? goBtn; at.focus(); if (refused && box) at.select(); }, 30);
 }
