@@ -43,7 +43,7 @@ stub.bus.on('avatar-perf', ({ name }: { name: string }) => confirmed.push(name))
 const STATS = { tris: 70_000, draws: 40, mats: 12, alpha: 2, bones: 120, texMB: 30.5 };
 const worn = { scene: { stats: { ...STATS, extra: 9 } } };
 // the portrait half is marked done, so a wear does the stamp and no render
-const wear = (name: string, path: string) => { localStorage.setItem(`ew-thumb2-${name}`, '1'); return contributeThumbnail(name, worn, 'k3y', { path }); };
+const wear = (name: string, path: string) => { localStorage.setItem(`ew-thumb3-${name}`, '1'); return contributeThumbnail(name, worn, 'k3y', { path }); };
 const stamps = (name: string) => sentC.filter((r) => r.url.pathname === '/thumb' && r.url.searchParams.get('name') === name);
 
 await wear('bee', 'eidoverse/assets/vrms/bee.vrm?v=1700');

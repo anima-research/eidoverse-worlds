@@ -4,6 +4,7 @@ import { clipFor } from '../assets.js';
 import { beginWork, enqueue } from '../render/load-work.js';
 import { renderAside } from '../render/render.js';
 
+const refused = new Set();   // bodies whose picture the server didn't take this visit
 const thumbAuth = (token) => (token ? { authorization: `Bearer ${token}` } : {});
 
 async function stampAvatarPerf(name, vrm, token, path) {
@@ -31,10 +32,11 @@ export async function contributeThumbnail(name, vrm, token = '', { force = false
   try {
     if (!name) return false;
     try { await stampAvatarPerf(name, vrm, token, path); } catch (e) { console.warn('avatar perf stamp skipped', e); }
-    if (!force && localStorage.getItem(`ew-thumb2-${name}`)) return false;
+    // 3: until 12-27 a picture the server refused was marked here as sent
+    if (!force && (refused.has(name) || localStorage.getItem(`ew-thumb3-${name}`))) return false;
     if (!force) {
       const head = await fetch(`/thumb/${encodeURIComponent(name)}.png`, { method: 'HEAD' });
-      if (head.ok) { localStorage.setItem(`ew-thumb2-${name}`, '1'); return true; }
+      if (head.ok) { localStorage.setItem(`ew-thumb3-${name}`, '1'); return true; }
     }
 
     const size = 256;
@@ -158,8 +160,8 @@ export async function contributeThumbnail(name, vrm, token = '', { force = false
     const q = new URLSearchParams({ name, height: height.toFixed(2) });
     if (force) q.set('force', '1');
     const res = await fetch(`/thumb?${q}`, { method: 'POST', body: blob, headers: thumbAuth(token) });
-    localStorage.setItem(`ew-thumb2-${name}`, '1');
-    if (!res.ok) tee(`[thumb] ${name} refused (${res.status})`);
+    if (res.ok) localStorage.setItem(`ew-thumb3-${name}`, '1');
+    else { refused.add(name); tee(`[thumb] ${name} refused (${res.status}): trying again next visit`); }
     return res.ok;
   } catch (e) {
     console.warn('thumbnail contribution skipped', e);
