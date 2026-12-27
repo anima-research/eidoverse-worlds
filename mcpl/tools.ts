@@ -1349,6 +1349,8 @@ export const HANDLERS: Record<string, ToolHandler> = {
   },
   create: async (ag, a, ctx, name) => {
       if (a.world !== undefined) {
+        const extra = Object.keys(a).filter((k) => k !== "world" && k !== "title" && k !== "template" && a[k] !== undefined);
+        if (extra.length) return fail(`create {world} only takes world, title, and template (not ${extra.join(", ")})`);
         const wName = typeof a.world === "string" ? a.world.trim() : "";
         if (!wName) return fail('create {world} needs a world name: create {world: "my-world", title?, template?: "empty" | "outdoor"}');
         const r = await ag.worldFound({

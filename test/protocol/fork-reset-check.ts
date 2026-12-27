@@ -184,6 +184,7 @@ ok((await ann.req("set", { id: "@world", component: `roles:${bobId}`, value: { r
   const createTool = TOOLS.find((t: any) => t.name === "create");
   let sawToolArgs: any = null;
   const toolRes = await HANDLERS.create({ worldFound: async (opts: any) => { sawToolArgs = opts; return { ok: true, name: opts.name, worldId: "w-test" }; } } as any, { world: "bobs-mcp", title: "Bob's MCP", template: "outdoor" }, {}, "create");
+  const dryRefused = await HANDLERS.create({ worldFound: async () => { throw new Error("must not call worldFound on dry"); } } as any, { world: "bobs-dry", dry: true }, {}, "create");
   ok(
     eW.ground?.style === "tiles" && eW["default-role"]?.role === "builder" && eW.terrain === undefined && eW.sky === undefined && emptyLights.length === 1 &&
     rOut?.type === "world-founded" && oW.terrain?.kind === "flat" && oW.terrain?.height === 0 && Object.keys(oW.terrain).length === 2 &&
@@ -191,7 +192,7 @@ ok((await ann.req("set", { id: "@world", component: `roles:${bobId}`, value: { r
     oW["default-role"]?.role === "builder" && !stOut?.entities["key-light"] && outLights?.length === 0 &&
     rBad?.type === "error" && rBad.code === "shape" && !fs.existsSync(path.join(W, "bobs-bad-tpl")) &&
     !!ledger["bobs-place"] && !!ledger["bobs-fifth"] && !!ledger["bobs-outdoor"] && !ledger["bobs-bad-tpl"] &&
-    createTool?.annotations?.readOnlyHint === false && !toolRes.isError && sawToolArgs?.name === "bobs-mcp" && sawToolArgs?.template === "outdoor",
+    createTool?.annotations?.readOnlyHint === false && !toolRes.isError && sawToolArgs?.name === "bobs-mcp" && sawToolArgs?.template === "outdoor" && dryRefused.isError,
     "FD6 world-found defaults to 'empty' (tiles + 1 light, default-role builder), 'outdoor' writes flat terrain + 10:00 sky without key-light/ambient, invalid template refuses shape, .founders.json merges keys without quota, and MCP create {world} (readOnlyHint: false) forwards to worldFound",
     { eW: { ground: eW.ground, defaultRole: eW["default-role"], lights: emptyLights.length }, rOut, oW: { terrain: oW.terrain, sky: oW.sky, ground: oW.ground, env: oW.environment, defaultRole: oW["default-role"], lights: outLights?.length }, rBad, ledgerKeys: Object.keys(ledger), sawToolArgs, toolRes });
   // an agent: an operator-enrolled token (mcpl/tokens.json's shape) founds like a person
