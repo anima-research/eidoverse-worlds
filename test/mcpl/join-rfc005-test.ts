@@ -1268,8 +1268,8 @@ async function shut(h: { ws: WebSocket }) {
       }
       await door.stop(); await srv.close();
     }
-    if (opened) check("G10 the MCPL server answers this machine only, until HOST says otherwise", !standard, JSON.stringify({ standard, opened }));
-    else S.na("G10 the MCPL server answers this machine only", "this system has no 127.0.0.2 to ask from");
+    if (process.platform === "darwin") S.na("G10 the MCPL server answers this machine only", "a Mac has no 127.0.0.2 to ask at");
+    else check("G10 the MCPL server answers this machine only, until HOST says otherwise", opened && !standard, JSON.stringify({ standard, opened }));
     check("G11 where names are trusted, typing the owner's name makes you the owner on this machine or with the join key; from anywhere else you're a guest, in a browser and as an agent alike",
       JSON.stringify(roles) === JSON.stringify({ here: "owner / owner", elsewhere: "basic / guest", "here, with the key": "owner / owner", "elsewhere, with the key": "owner / owner" }), JSON.stringify(roles));
   }
