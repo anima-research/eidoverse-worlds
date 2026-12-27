@@ -83,8 +83,9 @@ export class PlayValues {
   }
 
   /** Load persisted `keep: "world"`, `per: "world"` entries from `<worldDir>/play.json`.
-   *  `keep: "live"` entries (such as live clocks) are never restored. */
-  loadWorld(): number {
+   *  `keep: "live"` entries (such as live clocks) are never restored.
+   *  Entries with a mismatched `schemaSig` (when `expectedSig` returns a non-null string) are discarded. */
+  loadWorld(expectedSig?: (address: string) => string | null): number {
     if (!fs.existsSync(this.worldFile)) return 0;
     let data: PersistedFile | null = null;
     try {
@@ -94,11 +95,19 @@ export class PlayValues {
     }
     if (!data || typeof data !== "object" || !data.entries || typeof data.entries !== "object") return 0;
     let loaded = 0;
+    let discarded = false;
     for (const [address, rec] of Object.entries(data.entries)) {
       const parsed = parsePlayAddress(address);
       if (!parsed || !rec || typeof rec !== "object") continue;
       // Defensive: never restore a keep: "live" entry even if manually present
-      if ((rec as any).keep === "live") continue;
+      if ((rec as any).keep === "live") { discarded = true; continue; }
+      if (expectedSig) {
+        const want = expectedSig(address);
+        if (want && rec.schemaSig !== want) {
+          discarded = true;
+          continue;
+        }
+      }
       const r = this.store.set(address, rec.value, {
         per: "world",
         keep: "world",
@@ -108,7 +117,7 @@ export class PlayValues {
       });
       if (r.ok && !r.pruned) loaded++;
     }
-    this.worldDirty = false;
+    this.worldDirty = discarded;
     return loaded;
   }
 

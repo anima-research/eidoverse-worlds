@@ -200,6 +200,7 @@ const needOf = (op) => {
   if (base === "blueprints" || GROUND.has(base)) return "build";
   if (base === "assets") return "generate";
   if (WORLD_LOOK.has(base) || base === "terrain-paint") return "editWorld";
+  if (base === "var") return op.op === "set" && op.value?.seenBy === "nobody" ? "owner" : "editWorld";
   if (base === "roles") return "grant";
   return "owner";
 };

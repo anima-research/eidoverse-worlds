@@ -931,6 +931,138 @@
   "maxKeys": 64,
   "on": "thing"
  },
+ "var": {
+  "status": "trial",
+  "perceived": true,
+  "fields": {
+   "type": "string",
+   "of": "string",
+   "start": "any",
+   "keep": "string",
+   "per": "string",
+   "seenBy": "any",
+   "changedBy": "any",
+   "min": "number",
+   "max": "number",
+   "maxLen": "int",
+   "options": "array",
+   "onRelease": "string",
+   "saveKey": "string"
+  },
+  "defaults": {
+   "keep": "live",
+   "per": "world",
+   "seenBy": "everyone",
+   "onRelease": "keep"
+  },
+  "when": [
+   {
+    "if": {
+     "keep": "local"
+    },
+    "set": {
+     "changedBy": "basic"
+    }
+   },
+   {
+    "if": {
+     "keep": "live"
+    },
+    "set": {
+     "changedBy": "rules"
+    }
+   },
+   {
+    "if": {
+     "keep": "world"
+    },
+    "set": {
+     "changedBy": "rules"
+    }
+   }
+  ],
+  "enums": {
+   "type": [
+    "number",
+    "int",
+    "bool",
+    "text",
+    "vec3",
+    "quat",
+    "color",
+    "choice",
+    "ref",
+    "person",
+    "list",
+    "json"
+   ],
+   "of": [
+    "person",
+    "ref",
+    "number",
+    "string"
+   ],
+   "keep": [
+    "live",
+    "world",
+    "local"
+   ],
+   "per": [
+    "world",
+    "person"
+   ],
+   "onRelease": [
+    "keep",
+    "reset"
+   ]
+  },
+  "ranges": {
+   "maxLen": {
+    "min": 1,
+    "max": 4096
+   },
+   "options": {
+    "maxItems": 64
+   }
+  },
+  "required": [
+   "type"
+  ],
+  "keyPattern": "^[a-z][a-z0-9-]{0,31}$",
+  "maxKeys": 64,
+  "absentMeans": {
+   "of": "untyped list, never scrubbed by forgetActor or mapRefs",
+   "start": "type zero (0, false, '', [0,0,0], [0,0,0,1], 0xffffff, options[0], null, [])",
+   "keep": "live: reset on server restart",
+   "per": "world: one shared value per world",
+   "seenBy": "everyone: visible to all viewers",
+   "changedBy": "basic when keep is local, else rules",
+   "min": "unclamped below",
+   "max": "unclamped above",
+   "maxLen": "256 for text, 4096 for json",
+   "options": "only for type choice",
+   "onRelease": "keep: value stays when holder/occupant/wearer releases",
+   "saveKey": "default <entityId>/<k> so duplicated copies stay independent"
+  },
+  "docs": {
+   "type": "value type: number | int | bool | text | vec3 | quat | color | choice | ref | person | list | json",
+   "of": "optional element type for list: person (scrubbed on forgetActor) | ref (rewritten by mapRefs) | number | string",
+   "start": "initial value matching type (refused conflict if seenBy is nobody; stripped from see viewers unless seenBy is everyone or keep is local)",
+   "keep": "persistence: live (in RAM, resets on restart) | world (persisted to play.json or players/<id>.json) | local (client-only, requires per: person and seenBy: self)",
+   "per": "scope: world (shared) | person (per-actor)",
+   "seenBy": "who may read the value: everyone | self | team | nobody | roleOrTag (self and bare team require per: person)",
+   "changedBy": "who may write via var verb: rules | holder | occupant | occupant:<socket> | wearer | roleOrTag (defaults to basic when keep is local, else rules; dynamic roles require keep: live)",
+   "min": "optional lower clamp for number/int (omitted = unclamped)",
+   "max": "optional upper clamp for number/int (omitted = unclamped)",
+   "maxLen": "maximum length/bytes for text (default 256) or json (default 4096), 1..4096",
+   "options": "1..64 allowed string choices (required when type is choice)",
+   "onRelease": "keep | reset (reverts to start when holder/occupant/wearer releases the entity)",
+   "saveKey": "optional slug key for keep: world, per: person on a thing to survive delete and recreate (default <entityId>/<k>)"
+  },
+  "keyed": true,
+  "on": "both",
+  "play": true
+ },
  "reactions": {
   "status": "trial",
   "perceived": true,

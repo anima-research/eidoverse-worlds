@@ -123,7 +123,7 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
     // Never `outcome`: the body verbs' replies already use that word
     let answered = false;
     const reply = (r: Any) => { answered = true; ws.send(JSON.stringify({ type: "reply", id: rid, verb, ok: r.ok === true, ...(typeof r?.txn === "string" ? { txn: r.txn } : {}), reply: r })); };
-    if (c.spectator && !READS.has(verb)) { reply({ ok: false, refused: { code: "spectator", reason: "spectators may read, not write", fix: "join embodied" } }); return; }
+    if (c.spectator && !READS.has(verb) && verb !== "my-world-data") { reply({ ok: false, refused: { code: "spectator", reason: "spectators may read, not write", fix: "join embodied" } }); return; }
     const metered = READS.has(verb) || args.dry === true;
     const metered_no = (no: Any) => { if (!Object.hasOwn(REPORT_VERBS, verb) && recordRefusal(c)) debugFor(w, c, "refused", { verb: verb.slice(0, 32), code: no.code, line: `${c.id}'s ${verb.slice(0, 32)} was refused (${no.code}): ${no.reason}`.slice(0, 300) }); reply({ ok: false, refused: no }); };
     if (metered) { const no = reads.check(c, Date.now()); if (no) { metered_no(no); return; } }

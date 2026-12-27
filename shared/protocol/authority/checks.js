@@ -15,6 +15,7 @@ import { Refusal, refuse } from "./refuse.js";
 import { modelOf } from "./catalogue.js";
 import { ancestors, descendants } from "./math.js";
 import { effectiveValue } from "../play.js";
+import { SLUG_KEY_RE, VAR_MAX_KEYS, validateVarValue } from "../../vars.js";
 import { toggleOf } from "./use.js";
 import { scriptCeiling } from "./scripts.js";
 import { CAPACITY_CEILING } from "./capacity.js";
@@ -154,7 +155,91 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
     if (need && v.global !== true) for (const k of need) if (v[k] === undefined) refuse("schema", `${at}: a ${v.shape} needs ${k}`, fix); }
   for (const [f, allowed] of Object.entries(COMPONENTS[comp.split(":")[0]]?.enums ?? {})) if (obj && v[f] !== undefined && !allowed.includes(v[f])) refuse("shape", `${comp}.${f} must be one of ${allowed.join(" | ")}, got ${JSON.stringify(v[f])}`, `schema {component: '${comp}'}`);
   schemaCheck(at, comp, v, { carry, guess, allowKeys: keepParticlesAt ? ["at"] : [] });
+  if (comp.startsWith("var:") && obj && !carry) varCheck(s, id, comp, v, at, wcS, roleIds);
   if (!carry && (comp.startsWith("terrain-feature:") || comp.startsWith("terrain-tile:"))) groundPieceCheck(s, at, comp, v);
+}
+const TAG_RE = /^tag:[a-z][a-z0-9:_-]{0,47}$/;
+const DYNAMIC_CHANGED_BY = new Set(["holder", "occupant", "wearer"]);
+const isDynamicChangedBy = (x) => typeof x === "string" && (DYNAMIC_CHANGED_BY.has(x) || /^occupant:[A-Za-z0-9_-]{1,32}$/.test(x));
+function varCheck(s, id, comp, v, at, wcS, roleIds) {
+  const key = comp.slice(4);
+  if (!SLUG_KEY_RE.test(key)) refuse("shape", `${at}: variable key '${key}' must match ${SLUG_KEY_RE}`, "use lowercase letters, digits, and hyphens starting with a letter (1–32 chars)");
+  const varCount = Object.keys(s.entities[id]?.c ?? {}).filter((k) => k.startsWith("var:")).length;
+  if (varCount > VAR_MAX_KEYS) refuse("bounds", `${id} has ${varCount} var:* components (max ${VAR_MAX_KEYS})`, "remove unused var:* components");
+  const keep = v.keep ?? "live";
+  const per = v.per ?? "world";
+  const seenBy = v.seenBy ?? "everyone";
+  const changedBy = v.changedBy ?? (keep === "local" ? "basic" : "rules");
+
+  if (v.of !== undefined && v.type !== "list") {
+    refuse("shape", `${at}.of applies only when type is 'list'`, "remove 'of' or set type: 'list'");
+  }
+  if (v.type === "choice") {
+    if (!Array.isArray(v.options) || v.options.length < 1 || v.options.length > 64 || !v.options.every((o) => typeof o === "string" && o.length >= 1 && o.length <= 64)) {
+      refuse("shape", `${at}: type 'choice' requires options (1–64 non-empty strings, each ≤ 64 chars)`, "e.g. {type: 'choice', options: ['a', 'b']}");
+    }
+  } else if (v.options !== undefined) {
+    refuse("shape", `${at}.options applies only when type is 'choice'`, "remove 'options' or set type: 'choice'");
+  }
+  if ((v.min !== undefined || v.max !== undefined) && v.type !== "number" && v.type !== "int") {
+    refuse("shape", `${at}: min/max apply only to 'number' or 'int' variables`, "remove min/max");
+  }
+  if (isNum(v.min) && isNum(v.max) && v.min > v.max) {
+    refuse("bounds", `${at}.min (${v.min}) cannot exceed max (${v.max})`, "set min ≤ max");
+  }
+  if (v.maxLen !== undefined && v.type !== "text" && v.type !== "json") {
+    refuse("shape", `${at}.maxLen applies only to 'text' or 'json' variables`, "remove maxLen");
+  }
+  if (keep === "local") {
+    if (per !== "person" || seenBy !== "self") {
+      refuse("shape", `${at}: keep 'local' requires per: 'person' and seenBy: 'self'`, "set per: 'person', seenBy: 'self'");
+    }
+    if (changedBy === "rules") {
+      refuse("conflict", `${at}: keep 'local' cannot use changedBy 'rules' (local vars are client-only)`, "omit changedBy (defaults to 'basic') or set a role/tag");
+    }
+  }
+  if ((seenBy === "self" || seenBy === "team") && per !== "person") {
+    refuse("shape", `${at}: seenBy '${seenBy}' requires per: 'person'`, "set per: 'person', or use seenBy: 'everyone' | 'nobody' | 'tag:team:<slug>' | <role>");
+  }
+  const checkRoleOrTag = (x, field) => {
+    if (typeof x === "string") {
+      if (TAG_RE.test(x) || R.roleDef(wcS, x)) return;
+      refuse("shape", `${at}.${field} '${x}' is not a valid role or tag (${roleIds().join(", ")}, or tag:<slug>)`, `schema {component: 'var'}`);
+    } else if (R.isWhoValue(x)) {
+      for (const r of x.roles ?? []) {
+        if (!R.roleDef(wcS, r)) refuse("shape", `${at}.${field} names unknown role '${r}'`, `roles here: ${roleIds().join(", ")}`);
+      }
+    } else {
+      refuse("shape", `${at}.${field} must be a role, tag:<slug>, or {roles|permission}`, `schema {component: 'var'}`);
+    }
+  };
+  if (!["everyone", "self", "team", "nobody"].includes(seenBy)) {
+    checkRoleOrTag(seenBy, "seenBy");
+  }
+  if (changedBy !== "rules" && !isDynamicChangedBy(changedBy)) {
+    checkRoleOrTag(changedBy, "changedBy");
+  }
+  if (isDynamicChangedBy(changedBy) && keep !== "live") {
+    refuse("shape", `${at}: changedBy '${changedBy}' requires keep: 'live'`, "set keep: 'live' or choose a non-dynamic changedBy");
+  }
+  if (v.saveKey !== undefined) {
+    if (id === "@world" || keep !== "world" || per !== "person") {
+      refuse("shape", `${at}.saveKey is only allowed on a thing with keep: 'world' and per: 'person'`, "remove saveKey or set keep: 'world', per: 'person' on a thing");
+    }
+    if (!SLUG_KEY_RE.test(v.saveKey)) {
+      refuse("shape", `${at}.saveKey '${v.saveKey}' must match ${SLUG_KEY_RE}`, "use lowercase letters, digits, and hyphens starting with a letter (1–32 chars)");
+    }
+  }
+  if (v.start !== undefined) {
+    if (seenBy === "nobody") {
+      refuse("conflict", `${at}: start cannot be authored when seenBy is 'nobody' (log would expose the secret)`, "omit start and seed the value at runtime via the var verb");
+    }
+    if (v.type === "person" && v.start !== null) {
+      refuse("shape", `${at}: type 'person' cannot have a non-null authored start`, "omit start or set start: null");
+    }
+    const res = validateVarValue(v, v.start);
+    if (!res.ok) refuse(res.code, `${at}.start: ${res.reason}`, "provide a start value matching the variable's type and constraints");
+  }
 }
 const LOOK_WORDS = ["@viewer", "@nearest"];
 const ROTATING = new Set(["pendulum", "spin"]);

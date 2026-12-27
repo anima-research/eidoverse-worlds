@@ -6,6 +6,7 @@ import { isObj } from "./is.js";
 import { sha256 } from "./hash.js";
 import { jcs, opsOf, REDACTED } from "./fold.js";
 import { baseOf, defOf, isNamespaced, mapRefs, refsOf } from "./component-spec.js";
+import { varSeen } from "../vars.js";
 import { DRAWN } from "../drafts.js";
 import { MINTED } from "./ids.js";
 
@@ -59,7 +60,7 @@ export function reactionsSeen(v) {
 /** A perceived component's value without its references to things `sees` says no to; undefined when nothing is left. */
 export function perceivedValue(k, v, sees) {
   if (v === REDACTED) return v;
-  const pv = k === "reactions" ? reactionsSeen(v) : v;
+  const pv = k === "reactions" ? reactionsSeen(v) : baseOf(k) === "var" ? varSeen(v) : v;
   if (!sees || !refsOf(k, pv).some((r) => !sees(r.id))) return pv;
   return mapRefs(k, pv, (x) => (sees(x) ? x : null)).value;
 }
@@ -110,6 +111,7 @@ const REPLY = {
   truncated: W, total: W, bounds: W, size: W, front: W, surfaces: W, models: W, blueprints: W, components: W, statuses: W, server: W, effects: W,
   src: W, name: W, effect: W, undid: W, sculpted: W, grip: W, offset: W, state: W, attempts: W, blocked: W, verbs: W, verb: W, doc: W, ephemeral: W, oneOf: W,
   args: W, example: W, held: W, target: W, operator: W, cleared: W, restored: W, canRestore: W, play: W,
+  vars: W, leaderboards: W, address: W, value: W, changed: W,
   script: NO,
   id: T, socket: T, holding: T, flying: T, carrying: T, resettles: T,
   settled: { id: T, in: T, pos: W, home: { parent: { to: T }, pos: W, q: W, scale: W } },

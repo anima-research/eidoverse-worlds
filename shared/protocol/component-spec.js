@@ -3,6 +3,7 @@ import { BODY_RANGE, bodyRangeWords } from "./phys-const.js";
 import { PERSON_ID } from "./ids.js";
 import { skyWithColor, withGradientDefaults } from "../gradient.js";
 export const YAW_LIMIT = 2 * Math.PI + 1e-3;
+export const SLUG_KEY = "^[a-z][a-z0-9-]{0,31}$";
 export const COMPONENTS = {
   // glTF's node TRS: local = T · R · S, world = parent's world × local (PROTOCOL §9.3). A negative scale mirrors;
   // physics reads |scale| (KHR_physics_rigid_bodies' rule)
@@ -125,6 +126,35 @@ export const COMPONENTS = {
                docs: { at: "a spot to stand, [x, y, z] in the thing's own frame (its y the floor there)", min: "a room's low corner (its y the floor)", max: "a room's high corner", label: "how it reads, ≤ 80 characters" },
                help: "{<name>: {at: [x, y, z]} | {min: [x, y, z], max: [x, y, z]} | null}, each with label? (how it reads, ≤ 80); nothing else: named places to walk to (move {to: '<thing>/<name>'}, or the name alone), in the thing's own frame so they move with it (on @world: world coordinates, places that belong to no thing). at is a spot to stand (its y the floor there); min/max a room (its min y its floor; look says which room you're in); null hides a place the model's own file declares (its glTF extras `building`). name_place {name} names the spot where you stand" },
   params:    { perceived: true, on: "thing", map: "number", keyPattern: "^[a-z][a-zA-Z0-9_-]{0,31}$", maxKeys: 64, help: "{<name>: number}: up to 64 named numbers this thing exposes (a name: a lowercase letter, then letters, digits, _ or -, up to 32). A socket's pose blends by one as the signal param.<name>; a script writes one with world.param(id, name, number)" },
+  var:       { perceived: true, on: "both", keyed: true, key: "instance", keyPattern: SLUG_KEY, maxKeys: 64, play: true,
+    fields: { type: "string", of: "string", start: "any", keep: "string", per: "string", seenBy: "any", changedBy: "any", min: "number", max: "number", maxLen: "int", options: "array", onRelease: "string", saveKey: "string" },
+    required: ["type"],
+    enums: { type: ["number", "int", "bool", "text", "vec3", "quat", "color", "choice", "ref", "person", "list", "json"],
+      of: ["person", "ref", "number", "string"], keep: ["live", "world", "local"], per: ["world", "person"], onRelease: ["keep", "reset"] },
+    ranges: { maxLen: { min: 1, max: 4096 }, options: { maxItems: 64 } },
+    defaults: { keep: "live", per: "world", seenBy: "everyone", onRelease: "keep" },
+    when: [{ if: { keep: "local" }, set: { changedBy: "basic" } },
+      { if: { keep: "live" }, set: { changedBy: "rules" } },
+      { if: { keep: "world" }, set: { changedBy: "rules" } }],
+    absentMeans: { of: "untyped list, never scrubbed by forgetActor or mapRefs", start: "type zero (0, false, '', [0,0,0], [0,0,0,1], 0xffffff, options[0], null, [])",
+      keep: "live: reset on server restart", per: "world: one shared value per world", seenBy: "everyone: visible to all viewers",
+      changedBy: "basic when keep is local, else rules", min: "unclamped below", max: "unclamped above", maxLen: "256 for text, 4096 for json",
+      options: "only for type choice", onRelease: "keep: value stays when holder/occupant/wearer releases",
+      saveKey: "default <entityId>/<k> so duplicated copies stay independent" },
+    docs: { type: "value type: number | int | bool | text | vec3 | quat | color | choice | ref | person | list | json",
+      of: "optional element type for list: person (scrubbed on forgetActor) | ref (rewritten by mapRefs) | number | string",
+      start: "initial value matching type (refused conflict if seenBy is nobody; stripped from see viewers unless seenBy is everyone or keep is local)",
+      keep: "persistence: live (in RAM, resets on restart) | world (persisted to play.json or players/<id>.json) | local (client-only, requires per: person and seenBy: self)",
+      per: "scope: world (shared) | person (per-actor)",
+      seenBy: "who may read the value: everyone | self | team | nobody | roleOrTag (self and bare team require per: person)",
+      changedBy: "who may write via var verb: rules | holder | occupant | occupant:<socket> | wearer | roleOrTag (defaults to basic when keep is local, else rules; dynamic roles require keep: live)",
+      min: "optional lower clamp for number/int (omitted = unclamped)",
+      max: "optional upper clamp for number/int (omitted = unclamped)",
+      maxLen: "maximum length/bytes for text (default 256) or json (default 4096), 1..4096",
+      options: "1..64 allowed string choices (required when type is choice)",
+      onRelease: "keep | reset (reverts to start when holder/occupant/wearer releases the entity)",
+      saveKey: "optional slug key for keep: world, per: person on a thing to survive delete and recreate (default <entityId>/<k>)" },
+    help: "keyed var:<slug> on @world or any thing (up to 64 keys): orthogonal typed runtime variable stored in the play overlay. {type (required), of?, start?, keep?: live|world|local (default live), per?: world|person (default world), seenBy? (default everyone), changedBy? (default basic when keep is local, else rules), min?, max?, maxLen?, options?, onRelease?: keep|reset (default keep), saveKey?}" },
   reactions: { perceived: true, refPaths: { "*.targets": "refs" }, help: "{<action>: handler}: what happens when someone uses it. Each handler may add who: a role id (who may use it: that rank or above) and fix: text (shown on refusal). The kinds are fixed: toggle, set, script, play, reset, impulse (a push that swings a pendulum; anything else is a script). An action never shares its name with a station action of the thing's own sockets.",
     handlers: {
       toggle: { args: { component: "the component to flip (default 'openable')", field: "the true/false field inside it to flip (default 'open' for openable; leave both out for an openable). A named component with no field flips its whole value. The component must be on the thing when the handler is written", unless: "a field of the same component that, when true, bars it (e.g. 'locked')" }, example: { open: { kind: "toggle", component: "openable", field: "open", unless: "locked" } } },
@@ -668,7 +698,14 @@ function expandPath(v, path, from = 0) {
   const keys = Array.isArray(o) ? o.map((_, idx) => idx) : Object.keys(o);
   return keys.flatMap((k) => expandPath(v, [...path.slice(0, i), k, ...path.slice(i + 1)], i + 1));
 }
-const concrete = (comp, v) => refFields(comp).flatMap(({ path, type }) => expandPath(v, path).map((p) => ({ path: p, type })));
+const concrete = (comp, v) => {
+  const base = refFields(comp).flatMap(({ path, type }) => expandPath(v, path).map((p) => ({ path: p, type })));
+  if (baseOf(comp) === "var" && v && typeof v === "object" && !Array.isArray(v) && "start" in v) {
+    if (v.type === "ref") base.push({ path: ["start"], type: "ref" });
+    else if (v.type === "list" && v.of === "ref") base.push({ path: ["start"], type: "refs" });
+  }
+  return base;
+};
 /** Every THING an entity's component value refers to: [{path: "story.marks[1]", id}]. People and @words aren't things. */
 export function refsOf(comp, v) {
   const out = []; const name = baseOf(comp);

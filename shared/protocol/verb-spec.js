@@ -137,6 +137,10 @@ export const VERBSPEC = {
     example: { id: "door-1", action: "open" } },
   "reset-play": { ephemeral: true, doc: "clear runtime play overrides (w.play) on one thing (and its parts) or across the whole world; spares per-person saves and leaderboards by default and keeps one restore point (restore: true)", args: { id: ref("one thing, or '@world' / omitted for the whole world"), saves: { type: "bool", doc: "true: also clear per-person saved variables (default false)" }, boards: { type: "bool", doc: "true: also clear world leaderboards (default false)" }, restore: { type: "bool", doc: "true: restore the most recent reset-play from the single RAM restore point (default false)" } },
     example: { id: "door-1" } },
+  var: { ephemeral: true, doc: "set a runtime variable (var:<k>) resolved lexically from id (or @world) into the play overlay", args: { id: ref("the entity to resolve from (default '@world')"), name: { type: "string", doc: "variable name (slug or snake_case, with or without 'var:' prefix)" }, value: { type: "any", doc: "the new value matching the variable's type and constraints" }, for: { type: "string", doc: "target person identity for per: 'person' variables (default: caller)" } }, required: ["name"],
+    example: { id: "lamp-1", name: "lit", value: true } },
+  "my-world-data": { ephemeral: true, doc: "read or erase all of your own per-person saved data (variables and leaderboard entries) in this world", args: { op: { type: "enum", values: ["read", "erase"], doc: "'read' returns your saved vars and leaderboards; 'erase' purges them immediately" } }, required: ["op"],
+    example: { op: "read" } },
 };
 // Request words held for a shape that isn't built (PROTOCOL §7a: the avatar guard rails). The authority refuses each by name
 // (`reserved`), never as an unknown verb, so nobody ships a client that sends one with a guessed shape.

@@ -121,6 +121,7 @@ export const REFUSAL_CODES = Object.freeze({
   "name-taken":     { meaning: "that socket name is taken", when: "two sockets of one host with one name" },
   "outside-link":   { meaning: "a link points outside what you publish", when: "publish of a set whose refs name things outside it" },
   "solid-field":    { meaning: "a visual-only offset or constraint cannot move a solid thing", when: "setting non-identity render.offset, a constraint, or a visual-offset binding on a solid subtree (or reparenting/enabling a solid collider under one)" },
+  "read-only-var":  { meaning: "that variable can't be written by you directly", when: "a var verb targeting a variable whose changedBy is 'rules' or doesn't admit the caller" },
 });
 export const REFUSAL_SOURCES = Object.freeze(["shared/protocol/verb-spec.js", "shared/protocol/roles.js", "shared/protocol/consent.js", "shared/protocol/script-rules.js", "shared/socket-body.js", "shared/grab.js"]);
 export const DYNAMIC_REFUSALS = Object.freeze(["code", "bad.code", "e.code", "dirty.code", "r.code", "g.code"]);

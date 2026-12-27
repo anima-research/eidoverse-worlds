@@ -25,6 +25,7 @@ import { outsideWorld } from "../../spawn.js";
 import { bareYaw, isLookAt } from "./checks.js";
 import { Admitted, admit, rateCheck, rated, writtenRoles } from "./gate.js";
 import { perceivedComp } from "../perceive.js";
+import { varSaveAddress, varSchemaSig } from "../../vars.js";
 import { applyResettle, clearRefsTo, lastTouch, opsSaid, planResettle, resettleEntries, stampMedia, stampModelHash, stampShapes, stripDry, touched, warnOrNot, warnings } from "./follow-ups.js";
 import { AXES, POSITIVE_AXES } from "../../axes.js";
 import { ratedHoursAt } from "../../forecast.js";
@@ -119,6 +120,24 @@ function commit(w, actor, verb, args, build) {
     // Clear stale play overrides on fields/components directly edited by a builder so authored edits are never masked
     for (const o of plan.ops) {
       if (o.comp === undefined || gone.has(o.id)) continue;
+      if (o.comp.startsWith("var:")) {
+        const key = o.comp.slice(4);
+        const prevDef = st.entities[o.id]?.c?.[o.comp];
+        const nextDef = after.entities[o.id]?.c?.[o.comp];
+        const clearAddr = (addr) => {
+          w.play.delete(addr, { per: "world" });
+          for (const aid of w.play.actorIds()) w.play.delete(addr, { per: "person", actorId: aid });
+        };
+        if (o.op === "delete" || !nextDef) {
+          w.play.clearComponent(o.id, o.comp);
+          if (prevDef) clearAddr(varSaveAddress(o.id, key, prevDef));
+        } else if (prevDef && (varSchemaSig(prevDef) !== varSchemaSig(nextDef) || prevDef.saveKey !== nextDef.saveKey)) {
+          w.play.clearComponent(o.id, o.comp);
+          clearAddr(varSaveAddress(o.id, key, prevDef));
+          clearAddr(varSaveAddress(o.id, key, nextDef));
+        }
+        continue;
+      }
       if (o.op === "delete") {
         w.play.clearComponent(o.id, o.comp);
       } else if (o.op === "set") {
@@ -177,7 +196,7 @@ const MOTION_AXES = AXES;
 const boundsOf = (st) => { const B = st.entities["@world"]?.c.bounds; const v3 = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
   return B && v3(B.min) && v3(B.max) ? B : null; };
 function resolve(ctx, id, comp, value, prev) {
-  const def = !comp.includes(":") || comp.startsWith("look-at:") ? defOf(comp) : undefined;
+  const def = !comp.includes(":") || comp.startsWith("look-at:") || comp.startsWith("var:") ? defOf(comp) : undefined;
   if (comp === "transform") {
     const v = { ...COMPONENTS.transform.defaults, ...(prev ?? {}), ...(value ?? {}) };
     if (value && "yaw" in value) { bareYaw(value.yaw); v.q = yawQ(value.yaw).map((n) => r3(n)); delete v.yaw; ctx.notes.push({ id, component: "transform", field: "yaw", sent: value.yaw, kept: v.q, why: "yaw (radians) is a convenience; the log stores q" }); }

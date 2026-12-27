@@ -1,4 +1,4 @@
-import { cowState, applyCow, DIALECT, VERSION, emptyState, keyOk, utf8Len } from "../fold.js";
+import { cowState, applyCow, DIALECT, VERSION, emptyState, isIdentity, keyOk, utf8Len } from "../fold.js";
 import { checkRequires, KNOWN_FEATURES, NEW_WORLD_FEATURES, OBJECT_ROOTS } from "../features.js";
 import { NEWER_ENGINE } from "../hello.js";
 import { valueCheck } from "./checks.js";
@@ -11,14 +11,14 @@ import { Refusal, refuse } from "./refuse.js";
 import { VOLATILE, createOps, delOp, nonce16, setOp } from "./storage.js";
 import { stored } from "./storage.js"; // separate from line 11 so scale-check's mutant anchor on line 11 stays verbatim
 import { SPATIAL, clockCheck, spend } from "./spatial.js";
-import { muteOf } from "./rights.js";
+import { effective, muteOf, roleOf, youHold } from "./rights.js";
+import { canWriteVar, resolveVar, validateVarValue, varSaveAddress, varSchemaSig, varStartValue } from "../../vars.js";
 import { buildPublish, buildUpdate } from "./blueprints.js";
 import { buildSculpt, buildSky, buildUndo, buildWeather } from "./undo.js";
 import { scriptCeiling, scriptDefaults, scriptMemo } from "./scripts.js";
 import { CAPACITY, CAPACITY_CEILING } from "./capacity.js";
 import { SAY_MAX, admit, lacks, needWords, rateCheck, spokenOf } from "./gate.js";
 import { descendants } from "./math.js";
-import { youHold } from "./rights.js";
 import { rigOf } from "../../default-lighting.js";
 import { NEW_WORLD_SPEECH } from "../../speech.js";
 import { requestOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, commit } from "./writes.js";
@@ -169,6 +169,126 @@ const PLAY_VERBS = {
     const ids = target !== undefined && target !== "@world" ? new Set([target, ...descendants(st, target)]) : null;
     const r = w.play.resetPlay({ ids, saves: a.saves === true, boards: a.boards === true });
     return { ok: true, cleared: r.cleared, canRestore: r.canRestore };
+  },
+  var(w, actor, a) {
+    if (!Object.hasOwn(a, "value")) refuse("missing-arg", "var needs 'value'", "var {id?, name, value, for?}");
+    const st = w.state();
+    const startId = a.id ?? "@world";
+    if (startId !== "@world" && !st.entities[startId]) {
+      refuse("not-found", `no thing called '${startId}'`, "look lists what's here", { didYouMean: UP.guessEntity(String(startId), st) });
+    }
+    const found = resolveVar(st, startId, a.name);
+    if (!found) {
+      refuse("not-found", `no variable '${a.name}' in scope from ${startId}`, "declare var:<slug> on this thing, an enclosing object-root, or @world");
+    }
+    const { entityId, key, comp, def } = found;
+    const role = roleOf(st, actor);
+    const eff = effective(st, actor);
+    const canEdit = entityId === "@world"
+      ? role === "owner"
+      : !lacks(w, st, actor, { op: "set", id: entityId, comp });
+    const allowed = canWriteVar(st, entityId, def, actor, role, {
+      holds: w.presence?.holds,
+      occupants: w.presence?.occupants,
+      wearers: w.presence?.wearers,
+      eff,
+      canEdit,
+    });
+    if (!allowed) {
+      refuse("read-only-var", `${entityId}.${comp} cannot be written directly by you (changedBy: ${JSON.stringify(def.changedBy ?? (def.keep === "local" ? "basic" : "rules"))})`, "only authorized roles, holders, occupants, wearers, or rules may change this variable");
+    }
+    const seenBy = def.seenBy ?? "everyone";
+    if (seenBy !== "self" && ["text", "list", "json"].includes(def.type)) {
+      const m = muteOf(w, actor, "chat");
+      if (m) {
+        refuse("muted", `you're muted in this world's chat${m.until !== undefined ? ` until ${new Date(m.until).toISOString()}` : ""}${m.reason ? ` (${m.reason})` : ""}`, "it ends on its own; the moderator who muted you can lift it sooner", { until: m.until ?? null });
+      }
+    }
+    const per = def.per ?? "world";
+    let targetActor = null;
+    if (per === "person") {
+      targetActor = a.for ?? actor;
+      if (!isIdentity(targetActor)) refuse("shape", `var.for must be a valid identity, got ${JSON.stringify(targetActor)}`, "omit 'for' to write your own value, or pass a person's identity");
+      if (targetActor !== actor && !canEdit && role !== "owner") {
+        refuse("rights", `writing ${entityId}.${comp} for another person requires edit rights or owner`, "omit 'for' to write your own value");
+      }
+    } else if (a.for !== undefined) {
+      refuse("shape", `${entityId}.${comp} is per: 'world' and does not take 'for'`, "omit 'for' for world-scoped variables");
+    }
+    const checked = validateVarValue(def, a.value);
+    if (!checked.ok) refuse(checked.code, `${entityId}.${comp}: ${checked.reason}`, "send a value matching the variable's type and bounds");
+    const address = varSaveAddress(entityId, key, def);
+    const schemaSig = varSchemaSig(def);
+    const defaultValue = varStartValue(def);
+    const keep = def.keep ?? "live";
+    if (!w.play) return { ok: true, id: entityId, name: key, address, value: checked.value, changed: false };
+    const r = w.play.set(address, checked.value, {
+      per,
+      keep,
+      seenBy,
+      actorId: targetActor,
+      schemaSig,
+      defaultValue,
+      by: actor,
+      ts: w.now(),
+    });
+    if (!r.ok) refuse(r.code, r.reason, "keep variable values within play store limits");
+    return { ok: true, id: entityId, name: key, address, value: checked.value, changed: r.changed };
+  },
+  "my-world-data"(w, actor, a) {
+    if (a.op === "read") {
+      const vars = {};
+      const leaderboards = {};
+      if (w.play) {
+        for (const e of w.play.entriesForActor(actor)) {
+          if (e.seenBy === "nobody") continue;
+          vars[e.address] = e.value;
+        }
+        for (const e of w.play.entriesWorld()) {
+          if (e.id === "@world" && e.base === "leaderboard" && e.field === "entries" && Array.isArray(e.value)) {
+            const idx = e.value.findIndex((row) => row && typeof row === "object" && (row.actorId === actor || row.id === actor || row.person === actor));
+            if (idx >= 0) {
+              const row = e.value[idx];
+              const boardKey = e.comp.includes(":") ? e.comp.slice(e.comp.indexOf(":") + 1) : e.comp;
+              leaderboards[boardKey] = { score: row.score ?? 0, rank: idx + 1, at: row.at ?? row.ts ?? null };
+            }
+          }
+        }
+      }
+      return { ok: true, vars, leaderboards };
+    }
+    // op === "erase"
+    let cleared = 0;
+    if (w.playValues && typeof w.playValues.forgetActor === "function") {
+      cleared += w.playValues.forgetActor(actor).ramRemoved;
+    } else if (w.play) {
+      cleared += w.play.forgetActor(actor);
+    }
+    if (w.play) {
+      const st = w.state();
+      for (const e of [...w.play.entriesWorld()]) {
+        if (e.id === "@world" && e.base === "leaderboard" && e.field === "entries" && Array.isArray(e.value)) {
+          const next = e.value.filter((row) => !(row && typeof row === "object" && (row.actorId === actor || row.id === actor || row.person === actor)));
+          if (next.length !== e.value.length) {
+            w.play.set(e.address, next, { per: "world", keep: e.keep, seenBy: e.seenBy, schemaSig: e.schemaSig });
+            cleared++;
+          }
+        } else if (e.base === "var") {
+          const def = st.entities[e.id]?.c?.[e.comp];
+          if (def?.type === "person" && e.value === actor) {
+            w.play.set(e.address, null, { per: "world", keep: e.keep, seenBy: e.seenBy, schemaSig: e.schemaSig, defaultValue: varStartValue(def) });
+            cleared++;
+          } else if (def?.type === "list" && def?.of === "person" && Array.isArray(e.value)) {
+            const next = e.value.filter((x) => x !== actor);
+            if (next.length !== e.value.length) {
+              w.play.set(e.address, next, { per: "world", keep: e.keep, seenBy: e.seenBy, schemaSig: e.schemaSig, defaultValue: varStartValue(def) });
+              cleared++;
+            }
+          }
+        }
+      }
+    }
+    return { ok: true, cleared };
   },
 };
 export { BATCH_VERBS, FOUNDING_VERBS, PLAY_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS };
