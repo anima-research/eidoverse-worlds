@@ -83,7 +83,7 @@ import { initInstances, tickInstances } from './lib/realize/instances-draft.js';
 import { initWorldEdge } from './lib/edge.js';
 import { initEditGrid } from './lib/edit/edit-grid.js';
 import { initXR, updateXR, bindXRSelf, isPresenting, withHeadShown } from './lib/xr/xr.js';
-import { initPeople, personOf, isPhone, menuAt as personMenuAt, sheetFor as personSheet, stripFor as personStrip, statusOf as personStatus, badgeHtml as personBadge } from './lib/ui/people.js';
+import { initPeople, personOf, isPhone, menuAt as personMenuAt, sheetFor as personSheet, stripFor as personStrip, statusOf as personStatus, crownHtml as personCrown } from './lib/ui/people.js';
 import { initRolesPanels, openModeration, mayDebug } from './lib/ui/roles-panels.js';
 import { tickXRMirror } from './lib/xr/xr-mirror.js';
 import { ensureXRBodyHook, bindXRBodySelf, xrAvatarYaw, xrLookPitch, xrWire, xrSimActive } from './lib/xr/xr-body.js';
@@ -181,7 +181,7 @@ const chatApi = initChat({
   send: (text) => say(text),
   typing: (to) => { sendTyping(to); getMe()?.setTyping(); },
   people,
-  person: { menuAt: personMenuAt, sheetFor: personSheet, stripFor: personStrip, badgeHtml: personBadge, muted: (n) => personOf(n).muted, presenting: () => isPresenting() },
+  person: { menuAt: personMenuAt, sheetFor: personSheet, stripFor: personStrip, crownHtml: personCrown, muted: (n) => personOf(n).muted, presenting: () => isPresenting() },
 });
 initPeople({
   mentionPerson,

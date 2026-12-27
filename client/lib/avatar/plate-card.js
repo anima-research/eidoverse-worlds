@@ -269,8 +269,8 @@ function paint() {
   const label = presenceLabel(r);
   const via = r.xrOn ? 'vr' : r.via === 'vr' ? null : r.via;   // a headset's flat browser sends no word, so an old 'vr' would stay
   const near = inEarshot(r.id);
-  const { said = [], lets = null } = d.personStatus?.(r.id) ?? {};
-  const s = [mark, label, near, ...said, lets?.touch, lets?.move, r.mic, r.hear, dist == null ? '' : Math.round(dist), via, r.declares ?? ''].join('|');
+  const { said = [], lets = null, role = null, owner = false } = d.personStatus?.(r.id) ?? {};
+  const s = [mark, label, near, role, ...said, lets?.touch, lets?.move, r.mic, r.hear, dist == null ? '' : Math.round(dist), via, r.declares ?? ''].join('|');
   if (s === sig || sig === 'strip') return;
   sig = s;
   // what they're here with and how it's set, as their own client says it; what it doesn't say is left out. Off has a slash through it: colour alone tells nobody
@@ -281,10 +281,12 @@ function paint() {
     + (typeof r.hear === 'boolean' ? icon('hear', r.hear, svg(r.hear ? 'headphones' : 'headphonesOff', 14), `headphones ${r.hear ? 'on' : 'off'}`) : '')
     + (near != null ? icon('ear', near, svg(near ? 'ear' : 'earOff', 14), heard) : '');
   const where = [esc(declaredLabel(r.declares)),
+    role && !owner ? esc(role) : null,
     near == null ? null : `<span data-k="earshot" data-on="${near}">${heard}</span>`,
     dist == null ? null : `${dist < 10 ? dist.toFixed(1) : Math.round(dist)} m`].filter(Boolean).join(' · ');
   card.innerHTML = `<div class="pc-head"><span class="pc-dot" style="background:${esc(d.colorFor?.(r.id) ?? 'var(--brand)')}"></span>`
     + `<b class="pc-name">${esc(r.id)}</b>`
+    + (owner ? icon('owner', true, svg('crown', 14), 'Owner') : '')
     + (label !== 'present' ? `<span class="pc-pres" data-presence="${esc(mark)}">${esc(label)}</span>` : '')
     + (icons ? `<span class="pc-icons">${icons}</span>` : '') + `</div>`
     + (where ? `<div class="pc-line">${where}</div>` : '')

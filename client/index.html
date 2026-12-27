@@ -1606,6 +1606,7 @@ html:not(.lite) body.photo > :not(canvas):not(video):not(audio):not(script):not(
 #platecard .pc-icons { display: flex; gap: 7px; margin-left: 5px; flex: none; }
 #platecard .pc-icon { display: flex; color: var(--dim); }
 #platecard .pc-icon[data-on="true"] { color: var(--ok); }
+#platecard .pc-icon[data-k="owner"] { color: var(--attn); }
 #platecard .pc-line { color: var(--dim); }
 #platecard .pc-line [data-on="true"] { color: var(--fg); }
 #platecard .pc-said { color: var(--attn); }
@@ -2733,9 +2734,8 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
 .who-badge[data-tone="owner"] { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 55%, transparent); background: color-mix(in srgb, var(--brand) 12%, transparent); }
 .who-badge[data-tone="mod"] { color: var(--attn); border-color: color-mix(in srgb, var(--attn) 55%, transparent); background: color-mix(in srgb, var(--attn) 12%, transparent); }
 .who-badge[data-tone="guest"] { font-style: italic; }
-/* in a narrow column the NAME keeps its room and the badge gives way first (it shrinks 4× as fast, down to its first letters) */
+.who-crown { flex: none; display: inline-flex; margin-left: -2px; color: var(--attn); }
 .chat-side-list .who-row .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: min(6ch, 50%); flex: 0 1 auto; }
-.chat-side-list .who-row .who-badge { flex: 0 6 auto; min-width: 1.4em; padding: 0 4px; }
 .chat-side-list .who-row[aria-haspopup] { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }   /* a long-press is the person menu, not text selection */
 .who-muted { flex: none; margin-left: 3px; color: var(--err); font-size: var(--fs-xs); }
 .rf-lines { max-height: 220px; overflow: auto; padding: 6px 8px; border: 1px solid var(--edge); border-radius: 6px; font-size: var(--fs-xs); overflow-wrap: anywhere; }

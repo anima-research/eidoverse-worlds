@@ -31,7 +31,7 @@ const mk = (id: string, x: number, z: number, more: object = {}) => { const root
 const remotes = new Map<string, any>();
 remotes.set("nearmute", mk("nearmute", 0, -4, { mic: false, hear: false }));
 remotes.set("nearhear", mk("nearhear", 2.5, -4, { mic: true, hear: true, presence: "busy" }));
-let status: { said: string[], lets: { touch: string, move: string } | null } = { said: [], lets: null }; const menus: unknown[][] = [];
+let status: { said: string[], lets: { touch: string, move: string } | null, role?: string, owner?: boolean } = { said: [], lets: null }; const menus: unknown[][] = [];
 let vrNow = false;
 // the game's Escape fallback (controller.js) is a window listener registered at import, before any init: it acts only if
 // the press arrives undeclined (#481). Stand-in: what a window listener registered first sees.
@@ -115,6 +115,9 @@ check("…but does after leaving and coming back", st().open && st().for === "ne
 const statusRows = () => [...card.querySelectorAll("[data-k=status], .pc-chip")].map((r) => r.textContent).join("|"), plain = statusRows(), slashed = () => [...card.querySelectorAll(".pc-chip")].map((c) => /2l20 20|3l18 18/.test(c.innerHTML)).join();
 status = { said: ["muted by you"], lets: { touch: "off", move: "on" } }; PC.updatePlates(5310); const told = [statusRows(), slashed()];
 status = { said: [], lets: { touch: "always", move: "never" } }; PC.updatePlates(5315); told.push(statusRows(), slashed()); status = { said: [], lets: null }; PC.updatePlates(5320);
+{ const seen = [["moderator", false], ["owner", true]].map(([role, owner], i) => { status = { said: [], lets: null, role: role as string, owner: owner as boolean }; PC.updatePlates(5321 + i); return `${said("owner")}/${/moderator|owner/.exec(card.textContent!)?.[0] ?? ""}`; });
+  status = { said: [], lets: null }; PC.updatePlates(5324);
+  check("…their role in a word, and an owner's as a crown", seen.join("|") === "/moderator|Owner/", seen); }
 check("who may touch and move you shows as two chips that follow a change, what's off or never has a slash, and somebody blocked has none", plain === "" && statusRows() === ""
   && JSON.stringify(told) === JSON.stringify(["muted by you|touch off|move on", "true,false", "touch always|move never", "false,true"]), [plain, told, statusRows()]);
 check("a mouse gets no buttons: it right-clicks the person", !card.querySelector("button"), card.innerHTML);
