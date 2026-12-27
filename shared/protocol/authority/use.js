@@ -101,6 +101,25 @@ function reactionCap(ctx, id, comp, action) {
   ctx.requestExtra = { capability: { reaction: action, author: lt.actor, grantedAt: lt.seq } };
   ctx.cap = { kind: "reaction", ids: [id], comps: [comp], author: lt.actor, action };
 }
+function findRuleUseClause(st, targetId, action) {
+  for (const [eid, ent] of Object.entries(st?.entities ?? {})) {
+    for (const [comp, raw] of Object.entries(ent?.c ?? {})) {
+      if (!comp.startsWith("rule:") || !raw || typeof raw !== "object" || raw.enabled === false) continue;
+      const clauses = Array.isArray(raw.when) ? raw.when : (raw.when && typeof raw.when === "object" ? [raw.when] : []);
+      for (const cl of clauses) {
+        if (!cl || typeof cl !== "object" || cl.on !== "use") continue;
+        const from = cl.from === undefined || cl.from === "self" || cl.from === "@self" ? eid : cl.from;
+        if (from !== targetId && from !== "*") continue;
+        if (action === null) {
+          if (cl.hint === false) continue;
+          return cl;
+        }
+        if (cl.action === undefined || cl.action === action) return cl;
+      }
+    }
+  }
+  return null;
+}
 /** The actions this asker is told a thing offers: all of them to a reader who inspects; else those in the thing as they
  *  perceive it (spatial.js seenAround: a hint: false handler isn't there). Asked only when no action is named, or
  *  to word a refusal: naming an action the thing has needs no list. */
@@ -120,6 +139,17 @@ function buildUse(ctx, a) {
   }
   // without an action, only what you're told it offers: a secret action (hint: false) runs only when it is named
   if (a.action == null && !told().length) {
+    const ruleUse = findRuleUseClause(ctx.st, a.id, null);
+    if (ruleUse) {
+      if (ruleUse.who !== undefined) {
+        const whoActor = ctx.asker ?? ctx.actor;
+        const ok = typeof ruleUse.who === "string" && ruleUse.who.startsWith("tag:")
+          ? matchesWho(ruleUse.who, roleOf(ctx.st, whoActor), getPersonTags(ctx.w?.play, whoActor))
+          : admits(ctx.st, whoActor, ruleUse.who);
+        if (!ok) refuse("rights", `only ${typeof ruleUse.who === "string" && ruleUse.who.startsWith("tag:") ? ruleUse.who : whoWords(ruleUse.who)} may use ${a.id}`, "ask someone who can");
+      }
+      return { eventOnly: true, action: ruleUse.action ?? "use" };
+    }
     if (Array.isArray(e.c.events?.on) && e.c.events.on.includes("use")) {
       const ew = e.c.events.who;
       if (ew !== undefined) {
@@ -132,6 +162,19 @@ function buildUse(ctx, a) {
       return { eventOnly: true, action: "use" };
     }
     refuse("no-action", `${a.id} has nothing to use: it offers no actions`, "look shows what a thing offers; a builder gives it reactions, or a seat (a socket child carrying a station)");
+  }
+  if (a.action != null && !offers.includes(a.action)) {
+    const ruleUse = findRuleUseClause(ctx.st, a.id, a.action);
+    if (ruleUse) {
+      if (ruleUse.who !== undefined) {
+        const whoActor = ctx.asker ?? ctx.actor;
+        const ok = typeof ruleUse.who === "string" && ruleUse.who.startsWith("tag:")
+          ? matchesWho(ruleUse.who, roleOf(ctx.st, whoActor), getPersonTags(ctx.w?.play, whoActor))
+          : admits(ctx.st, whoActor, ruleUse.who);
+        if (!ok) refuse("rights", `only ${typeof ruleUse.who === "string" && ruleUse.who.startsWith("tag:") ? ruleUse.who : whoWords(ruleUse.who)} may use ${a.id}`, "ask someone who can");
+      }
+      return { eventOnly: true, action: a.action };
+    }
   }
   if (a.action === "use" && !offers.includes("use") && Array.isArray(e.c.events?.on) && e.c.events.on.includes("use")) {
     const ew = e.c.events.who;

@@ -56,10 +56,31 @@ export function reactionsSeen(v) {
   return out;
 }
 
+/** A thing's `rule:<k>` as perceived: keeps only `{ on: "use", from?, action?, who? }` clauses where `hint !== false`
+ *  (and `from`, if a thing id, passes `sees`), stripping `if` passcodes, `inputs`, `do`, and `enabled: false` rules. */
+export function rulesSeen(v, sees = null) {
+  if (!isObj(v) || v.enabled === false) return undefined;
+  const clauses = Array.isArray(v.when) ? v.when : (isObj(v.when) ? [v.when] : []);
+  const kept = [];
+  for (const cl of clauses) {
+    if (!isObj(cl) || cl.on !== "use" || cl.hint === false) continue;
+    if (sees && typeof cl.from === "string" && cl.from !== "self" && !cl.from.startsWith("@") && !sees(cl.from)) continue;
+    kept.push({
+      on: "use",
+      ...(cl.from !== undefined ? { from: cl.from } : {}),
+      ...(cl.action !== undefined ? { action: cl.action } : {}),
+      ...(cl.who !== undefined ? { who: cl.who } : {}),
+    });
+  }
+  if (!kept.length) return undefined;
+  return { when: kept };
+}
+
 /** A perceived component's value without its references to things `sees` says no to; undefined when nothing is left. */
 export function perceivedValue(k, v, sees) {
   if (v === REDACTED) return v;
-  const pv = k === "reactions" ? reactionsSeen(v) : v;
+  const pv = k === "reactions" ? reactionsSeen(v) : baseOf(k) === "rule" ? rulesSeen(v, sees) : v;
+  if (pv === undefined) return undefined;
   if (!sees || !refsOf(k, pv).some((r) => !sees(r.id))) return pv;
   return mapRefs(k, pv, (x) => (sees(x) ? x : null)).value;
 }

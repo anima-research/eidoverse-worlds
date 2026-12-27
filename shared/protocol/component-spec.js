@@ -593,6 +593,23 @@ export const COMPONENTS = {
                absentMeans: { on: "listens to no custom events", emit: "emits no custom events", who: "'basic': anyone with basic rank or above" },
                docs: { on: "event names this thing listens to (up to 16)", emit: "custom event names this thing may emit (up to 16)", who: "who may trigger events on this thing: a role id, {permission}, {roles}, or 'tag:<pattern>'" },
                help: "draft (unpinned): declares wired event hooks on a thing ({on?: [names], emit?: [names], who?})" },
+  rule:      { unpinned: true, keyed: true, key: "instance", perceived: true,
+               fields: { order: "int", when: "any", inputs: "object", if: "string", do: "array", enabled: "bool" },
+               required: ["when", "do"],
+               ranges: { order: { min: -100, max: 100 }, do: { maxItems: 16 } },
+               units: { order: "rank" },
+               absentMeans: { order: "0: default rule ordering", inputs: "no named input bindings", if: "'true': always runs when triggered", enabled: "true: rule is active" },
+               docs: { order: "execution order (-100..100, ascending; ties break by entity born then rule key)", when: "event trigger clause or array of 1–8 clauses ({on, from?, action?, who?, hint?, key?, var?})", inputs: "optional map of up to 8 named input expressions or refs", if: "optional pure expression guard (default 'true')", do: "1–16 sequential rule actions (set, add, toggle, shuffle, list, draw, emit, timer, tag, tell, move, push, reset)", enabled: "false pauses this rule without deleting it" },
+               help: "keyed rule:<slug> (draft, unpinned): server-authoritative declarative rule. {order?: -100..100, when: WhenClause | WhenClause[], inputs?, if?: expr, do: [Action], enabled?: bool}" },
+  timer:     { unpinned: true, keyed: true, key: "instance", perceived: true, play: ["clock"],
+               fields: { seconds: "number", repeat: "bool", auto: "bool", keep: "string", clock: "any" },
+               required: ["seconds"],
+               enums: { keep: ["live", "world"] },
+               ranges: { seconds: { min: 0.1, max: 86400 } },
+               units: { seconds: "s" },
+               absentMeans: { repeat: "false: one-shot timer", auto: "false: starts stopped until a rule starts it", keep: "'live': cleared on restart ('world' persists)", clock: "stopped clock state in play overlay at <id>/timer:<slug>.clock" },
+               docs: { seconds: "timer duration in seconds (0.1..86400; at least 0.5 when repeat is true)", repeat: "true restarts automatically on each period with 0 ms cumulative drift", auto: "true starts automatically when the world wakes or timer is created", keep: "persistence: live (in memory) | world (persisted on disk)", clock: "live timer clock state (play overlay only: <id>/timer:<slug>.clock)" },
+               help: "keyed timer:<slug> (draft, unpinned): One-Clock-backed timer firing done {key: '<slug>'} at 0. {seconds: 0.1..86400 (>= 0.5 if repeat), repeat?, auto?, keep?: live|world}" },
 };
 
 for (const [name, what] of Object.entries({
@@ -702,6 +719,35 @@ export function refsOf(comp, v) {
     }
     return out;
   }
+  if (name === "rule" && v && typeof v === "object" && !Array.isArray(v)) {
+    const clauses = Array.isArray(v.when) ? v.when : (v.when && typeof v.when === "object" ? [v.when] : []);
+    clauses.forEach((cl, i) => {
+      if (!cl || typeof cl !== "object") return;
+      const p = parseThingRef(cl.from, "bare");
+      if (p && cl.from !== "self") out.push({ path: Array.isArray(v.when) ? `${name}.when[${i}].from` : `${name}.when.from`, id: p.id });
+    });
+    if (Array.isArray(v.do)) {
+      v.do.forEach((act, i) => {
+        if (!act || typeof act !== "object") return;
+        for (const f of ["target", "id", "to", "from", "at"]) {
+          if (f === "to" && (act.do === "set" || act.do === "draw")) continue;
+          if (f === "from" && act.do === "draw") continue;
+          const x = act[f];
+          if (typeof x !== "string" || x === "self") continue;
+          const p = parseThingRef(x, "target");
+          if (p) out.push({ path: `${name}.do[${i}].${f}`, id: p.id });
+        }
+        if (Array.isArray(act.ids)) {
+          act.ids.forEach((x, j) => {
+            if (typeof x !== "string" || x === "self") return;
+            const p = parseThingRef(x, "bare");
+            if (p) out.push({ path: `${name}.do[${i}].ids[${j}]`, id: p.id });
+          });
+        }
+      });
+    }
+    return out;
+  }
   for (const { path, type } of concrete(comp, v)) { const x = getAt(v, path); const at = `${name}.${path.join(".")}`;
     const mode = type === "prefixed" ? "prefixed" : type === "target" ? "target" : "bare";
     if (type === "ref" || type === "target" || type === "prefixed") { const p = parseThingRef(x, mode); if (p) out.push({ path: at, id: p.id }); }
@@ -728,6 +774,49 @@ export function mapRefs(comp, v, f) {
         else kept.push(p.wrap(z));
       });
       out.start = kept;
+    }
+    return { value: out, dropped };
+  }
+  if (name === "rule") {
+    const clauses = Array.isArray(out.when) ? out.when : (out.when && typeof out.when === "object" ? [out.when] : []);
+    clauses.forEach((cl, i) => {
+      if (!cl || typeof cl !== "object" || cl.from === "self") return;
+      const p = parseThingRef(cl.from, "bare");
+      if (!p) return;
+      const at = Array.isArray(out.when) ? `${name}.when[${i}].from` : `${name}.when.from`;
+      const y = f(p.id, at);
+      if (y === null) { delete cl.from; dropped.push(at); }
+      else cl.from = p.wrap(y);
+    });
+    if (Array.isArray(out.do)) {
+      out.do.forEach((act, i) => {
+        if (!act || typeof act !== "object") return;
+        for (const field of ["target", "id", "to", "from", "at"]) {
+          if (field === "to" && (act.do === "set" || act.do === "draw")) continue;
+          if (field === "from" && act.do === "draw") continue;
+          const x = act[field];
+          if (typeof x !== "string" || x === "self") continue;
+          const p = parseThingRef(x, "target");
+          if (!p) continue;
+          const at = `${name}.do[${i}].${field}`;
+          const y = f(p.id, at);
+          if (y === null) { delete act[field]; dropped.push(at); }
+          else act[field] = p.wrap(y);
+        }
+        if (Array.isArray(act.ids)) {
+          const kept = [];
+          act.ids.forEach((x, j) => {
+            if (typeof x !== "string" || x === "self") { kept.push(x); return; }
+            const p = parseThingRef(x, "bare");
+            if (!p) { kept.push(x); return; }
+            const at = `${name}.do[${i}].ids[${j}]`;
+            const z = f(p.id, at);
+            if (z === null) dropped.push(at);
+            else kept.push(p.wrap(z));
+          });
+          act.ids = kept;
+        }
+      });
     }
     return { value: out, dropped };
   }

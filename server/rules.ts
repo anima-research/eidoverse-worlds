@@ -1,0 +1,21 @@
+// server/rules.ts — server entry point for the budgeted BFS RuleEngine & world_debug helpers.
+export {
+  SLUG_KEY_RE,
+  MAX_RULES_PER_ENTITY,
+  MAX_WHEN_CLAUSES,
+  MAX_INPUTS,
+  MAX_DO_ACTIONS,
+  MAX_CASCADE_DEPTH,
+  MAX_RULE_FIRINGS,
+  MAX_WORLD_DEBUG,
+  pushWorldDebug,
+  getWorldDebug,
+  sameObject,
+  canEditThing,
+  canRuleReadVar,
+  canRuleWriteTarget,
+  resolveLexicalVar,
+  checkRuleDef,
+  checkRuleRights,
+  RuleEngine,
+} from "../shared/rules.js";

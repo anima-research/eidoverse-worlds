@@ -15,6 +15,8 @@ import { setSfuSpeechGate } from "./sfu-adapter.ts";
 import type { BodyBounds } from "../shared/contact.js";
 import { commitRelayedPose, type RangeTrack } from "./range-track.ts";
 import { TriggerEngine } from "./triggers.ts";
+import { RuleEngine } from "./rules.ts";
+import { TimerEngine } from "./timers.ts";
 export { worldDirConflict } from "./live-host.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
@@ -123,6 +125,37 @@ export class World {
   sfuMutedIds?: Set<string>;
   speechGate!: SpeechGate;
   triggers!: TriggerEngine;
+  timers!: TimerEngine;
+  rules!: RuleEngine;
+  private wirePlayEngines(): void {
+    this.timers = new TimerEngine(this.log.live);
+    this.rules = new RuleEngine(this.log.live, {
+      timers: this.timers,
+      onTell: (actorId: string, msg: unknown) => {
+        const d = JSON.stringify(msg);
+        for (const c of this.clients) {
+          if (c.actorId === actorId && !c.spectator && (c.surface ?? "world") === "world") {
+            try { c.ws.send(d); } catch { }
+          }
+        }
+      },
+    });
+    this.log.live.onEvent = (ev: any) => {
+      this.rules.onEvent(ev);
+      this.broadcastPlay();
+    };
+    this.triggers = new TriggerEngine(this.log.live);
+    this.timers.syncAuto();
+    this.triggers.emitWake();
+    this.broadcastPlay();
+  }
+  /** Advance One-Clock timers & delayed emits and broadcast play deltas. */
+  stepTimers(now = Date.now()): void {
+    if (!this.timers || !this.rules || !this.log?.live) return;
+    this.timers.step(now);
+    this.rules.stepDelayed(now);
+    this.broadcastPlay();
+  }
   /** Advance 10 Hz swept trigger zones over dirty bodies & moving things and broadcast play deltas. */
   stepTriggers(now = Date.now()): void {
     if (!this.triggers || !this.log?.live) return;
@@ -323,8 +356,7 @@ export class World {
     setSfuSpeechGate(this.name, (l, s) => this.speechGate.canHearVoice(l, s), (l, s, h) => this.speechGate.voiceRankOf(l, s, h));
     this.scripts = new WorldScripts(this.log);
     this.scripts.sync();
-    this.triggers = new TriggerEngine(this.log.live);
-    this.triggers.emitWake();
+    this.wirePlayEngines();
     console.log(`[world:${name}] loaded — ${Object.keys(this.state.entities).length} things, seq ${this.log.seq}, `
       + `${Object.keys(this.poses).length} remembered poses`);
   }
@@ -369,8 +401,7 @@ export class World {
       this.log = this.openLog(); opened = true;
       this.scripts = new WorldScripts(this.log);
       this.scripts.sync();
-      this.triggers = new TriggerEngine(this.log.live);
-      this.triggers.emitWake();
+      this.wirePlayEngines();
     } catch (e) { throw Object.assign(new Error(String((e as Error)?.message ?? e)), { resetDone: arch, opened, cause: e }); }
     return arch;
   }

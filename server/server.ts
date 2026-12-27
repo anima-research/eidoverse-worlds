@@ -216,6 +216,9 @@ registerSystem({ name: "physics", everyMs: FRAME_MS, fn: () => {
 registerSystem({ name: "triggers", everyMs: 100, fn: (now) => {
   for (const w of worlds.values()) { try { w.stepTriggers(now); } catch (err) { console.error(`[world:${w.name}] triggers`, err); } }
 } });
+registerSystem({ name: "timers", everyMs: 100, fn: (now) => {
+  for (const w of worlds.values()) { try { w.stepTimers(now); } catch (err) { console.error(`[world:${w.name}] timers`, err); } }
+} });
 registerSystem({ name: "poses", everyMs: FRAME_MS, fn: () => { for (const w of worlds.values()) w.log?.savePoses(); } });
 registerSystem({ name: "behaviors", everyMs: 1000, fn: (now) => {
   for (const w of worlds.values()) {
