@@ -44,7 +44,7 @@ import { tickDecals } from './lib/realize/decals.js';
 import { tickOpenables } from './lib/realize/openable.js';
 import {
   myState, updateMe, updateInput, updateSpectator, setCamYaw, setPosture, togglePhotoMode,
-  setRightsHook, setMeHook, setFolded, photoMode, setBoundsHook, setRespawnHooks, respawnMe, flying as flyingNow, capSpeed,
+  setRightsHook, setMeHook, setFolded, photoMode, setBoundsHook, setRespawnHooks, respawnMe, respawnAsked, flying as flyingNow, capSpeed,
   camView, setCamView,
 } from './lib/player/controller.js';
 import { initUsePrompt } from './lib/ui/use-prompt.js';
@@ -62,7 +62,7 @@ import { updateSplashes, throwWater, splashDebug } from './lib/realize/splashes.
 import { addRipple } from './lib/realize/ripples.js';
 import { myReachBag, myReachLimbs, myDefaultReachLimb, limbLabel, contactSpecsOf, myReachesAt, reachToward, releaseReachAt } from './lib/player/reach-net.js';
 import {
-  replica, net, connect, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
+  replica, net, connect, enterAs, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
   setPoseOverride, sendPuppet, sendAnim, builtIn,
 } from './lib/net.js';
 import { poseCommands } from './lib/debug/pose-commands.js';
@@ -132,7 +132,7 @@ import {
   rosterLazy, chooseAvatar, announceWorn } from './lib/player/my-body.js';
 import {
   initLocalBody, isDowned, activeRagdoll, goLimp, getUp, updateGetUp,
-  stepRagdoll, updateMountedMe, updateSeatHint, seatLeaving,
+  stepRagdoll, updateMountedMe, updateSeatHint, seatLeaving, dismountMe,
 } from './lib/player/local-body.js';
 import { posable, pushable, setPosable, setPushable } from './lib/player/consent.js';
 import { updateVoiceMouths } from './lib/audio/voice-mouths.js';
@@ -287,6 +287,9 @@ bus.on('bad-key', () => {
   }));
 });
 
+bus.on('bad-name', ({ text, hint, login }) => openJoinScreen({ refused: { text, hint }, login, onEnter: ({ name }) => enterAs(name) }));
+bus.on('renaming', ({ name }) => { dismountMe('script'); getMe()?.setName(name); });
+
 function start() {
   connect();
   initPalette();
@@ -372,6 +375,7 @@ setRespawnHooks({
   occupied: () => [...remotes.values()].map(remoteOccupied).filter(Boolean),
   liveOccupied: () => [...remotes.values()].filter((r) => !r.stalled).map(remoteOccupied).filter(Boolean),
 });
+bus.on('arrival-refused', async () => { if ((await respawnAsked()).ok) flashHint("you're back at the start: your old spot couldn't be kept"); });   // hand-actions.js lost()
 initHandActions({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => photoMode || isDowned() });
 setInputAvailable(() => net.joined && !CONFIG.renderer);

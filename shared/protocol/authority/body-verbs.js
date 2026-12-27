@@ -76,6 +76,13 @@ function returnHeld(w, actor, id, why, how, seq) {
   if (st.entities[id]) heldEvent(w, "release", id, { by: actor, how, ...(act !== undefined ? { seq: act } : {}) });
 }
 
+/** How many people's last places a world keeps (the longest gone go first), and how far from it they may come back: the
+ *  page's own memory of the spot runs a little ahead of the last move it reported. */
+const LEFT = { max: 512, near: 2 };
+/** Does `actor` arrive where they last left (`leave` kept it, from the authority's own track and never from the client's
+ *  word), with nothing solid between the two? Then it's no way past a locked room or an arrival place. */
+const whereLeft = (w, st, actor, to, size) => { const at = w.presence.left?.[actor];
+  return !!at && dist(at, to) <= LEFT.near && !pathBlocked(w, st, at, to, size); };
 const EMBODIED_VERBS = {
   move(w, actor, a) {
     if (!Array.isArray(a.to) || a.to.length !== 3 || a.to.some((n) => !Number.isFinite(n))) refuse("shape", "move needs to: [x, y, z]", "");
@@ -96,7 +103,7 @@ const EMBODIED_VERBS = {
       const mine = Object.entries(w.presence.holds).filter(([, h]) => h.by === actor).map(([id]) => id);
       if (mine.length && !fell) refuse("holding", `you're holding ${mine.join(", ")}; a teleport can't carry things`, "put it down (or walk it there) first", { at: me?.at });
       const inSolid = solidAt(w, st, to, new Set(), null, arrivalBox(st, to, size)); if (inSolid) refuse("solid", `[${to.join(", ")}] is inside ${idSaid(inSolid)}`, "arrive somewhere a body fits", { at: me?.at });
-      if (!may(st, actor, "build") && !back && !atASpawn(st, to)) { const all = spawnsOf(st);
+      if (!may(st, actor, "build") && !back && !atASpawn(st, to) && !(!me && whereLeft(w, st, actor, to, size))) { const all = spawnsOf(st);
         refuse("spawn", `this world's arrivals are within ${all.map((s) => `${s.radius} m of [${s.pos.join(", ")}]`).join(" or ")}`, "arrive there, then walk", { at: me?.at }); }
       rateCheck(w, actor);
       const act = me ? w.append(requestOf(w, actor, "move", { teleport: true, ...(fell ? { reason: FELL } : {}) })) : undefined;
@@ -346,6 +353,8 @@ const EMBODIED_VERBS = {
     for (const { id, r } of out) if (!r.ok && w.presence.holds[id]?.by === actor) returnHeld(w, actor, id, r.refused?.real ?? r.refused?.code, "left");   // the true reason (a lock), not the one line a basic holder was told
     endDrivesBy(w, w.state(), actor);
     if (CTX.isAnon(actor)) C.forgetIdentity(w.presence, actor);
+    const at = w.presence.bodies[actor]?.at, left = (w.presence.left ??= {}); delete left[actor];
+    if (at && !CTX.isAnon(actor)) { left[actor] = at; for (const who of Object.keys(left).slice(0, -LEFT.max)) delete left[who]; }
     delete w.presence.bodies[actor]; forgetReaches(w.presence, actor); clearOccupant(w, actor);
     if (w.presence.inbox) delete w.presence.inbox[actor];   // it was for the body that left: a shove from before mustn't land on arrival
     w.savePresence();

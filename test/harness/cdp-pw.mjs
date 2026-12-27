@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { findChrome, chromeArgs, evaluateHeld, reapAtExit } from '../gate/chrome.ts';
 import { killChild } from '../gate/proc-group.ts';
 import { until, tryUntil, pause, WAIT_SCALE } from '../gate/wait.ts';
+import { gpuDeath } from './gpu-noise.ts';
 
 const KEYS = {
   Enter: [13, 'Enter', '\r'], Escape: [27, 'Escape'], Tab: [9, 'Tab'], Backspace: [8, 'Backspace'], Delete: [46, 'Delete'],
@@ -120,9 +121,10 @@ export async function connectBrowser({ args = [], exe = null, headed = false, lo
   if (!bin) throw new Error("no Chromium to launch: set CHROME, or install playwright's (bun node_modules/playwright/cli.js install chromium)");
   const port = await new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cdp-pw-'));
-  const stdio = logFiles ? ['ignore', fs.openSync(logFiles.out, 'w'), fs.openSync(logFiles.err, 'w')] : 'ignore';
+  const errFile = logFiles?.err ?? path.join(profile, 'stderr.log');
+  const stdio = ['ignore', logFiles ? fs.openSync(logFiles.out, 'w') : 'ignore', fs.openSync(errFile, 'w')];
   const child = spawn(bin, [...chromeArgs({ headed, port, profile, extra: args }), 'about:blank'], { stdio, windowsHide: true });
-  if (Array.isArray(stdio)) { fs.closeSync(stdio[1]); fs.closeSync(stdio[2]); }
+  if (logFiles) fs.closeSync(stdio[1]); fs.closeSync(stdio[2]);
   const unreap = reapAtExit(child, profile);
   let doing = () => 'waiting for Chromium to answer on its debugging port'; const t0 = performance.now();
   const saying = setInterval(() => console.error(`[browser] ${((performance.now() - t0) / 1000).toFixed(0)} s since launch: ${doing()}`), sayMs); saying.unref();
@@ -165,6 +167,7 @@ export async function connectBrowser({ args = [], exe = null, headed = false, lo
   let closed = false;
   const close = async () => {
     if (closed) return; closed = true;
+    try { const died = gpuDeath(fs.readFileSync(errFile, 'utf8')); if (died) console.log(died); } catch { /* no log to read */ }
     C.send('Browser.close').catch(() => { /* it closes the socket as it goes */ });
     await killFresh();
   };
