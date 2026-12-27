@@ -2,7 +2,7 @@
  * Talk-at addressee judge (`mcpl/addressee.ts`).
  *
  * Talk-at rule:
- * - Explicit @mentions (`to: <me>` or `@name`) ALWAYS address before non-speech filtering (so `{ to: "claude", text: "👍" }`
+ * - Explicit mentions (`to: <me>`, `@name` or the bare name) ALWAYS address before non-speech filtering (so `{ to: "claude", text: "👍" }`
  *   or `"?"` reaches the agent as a mention).
  * - Non-speech (text containing no letter or digit) and acoustic self-echo (only checked on `spoken: true` turns,
  *   never typed text, and never dropping replies that quote + add substantial new text) never wake via talk-at.
