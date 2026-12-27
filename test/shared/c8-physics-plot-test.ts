@@ -8,16 +8,15 @@ import { BUILTIN_SURFACE_NAMES, resolveSurface, surfaceOf, fairDieSpin } from ".
 import { createWorld } from "../../shared/eidosim.js";
 import { clampPlotReach, sweepEmptyPlotCreators } from "../../shared/plot.js";
 import { worldT } from "../../shared/protocol/authority/math.js";
+import { suite } from "../gate/suite.ts";
 
-let passed = 0, failed = 0;
+const S = suite("c8-physics-plot");
 async function T(name: string, fn: () => void | Promise<void>) {
   try {
     await fn();
-    passed++;
-    console.log(`ok   ${name}`);
+    S.check(name, true);
   } catch (e: any) {
-    failed++;
-    console.error(`FAIL ${name}: ${e?.stack ?? e}`);
+    S.check(name, false, e?.stack ?? e);
   }
 }
 function eq(a: any, b: any, msg = "") {
@@ -415,5 +414,4 @@ await T("6. clearEmptyAfter sweeps only disconnected creators' things past the g
   ok(w.state().entities[tentB], "tentB remains in world state");
 });
 
-console.log(`[c8-physics-plot] ${passed} passed, ${failed} failed`);
-if (failed > 0) process.exit(1);
+S.done();

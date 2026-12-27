@@ -20,16 +20,15 @@ import {
   resolveLayerBit,
   entityLayerMask,
 } from "../../shared/layers.js";
+import { suite } from "../gate/suite.ts";
 
-let passed = 0, failed = 0;
+const S = suite("c9-presets-materials");
 async function T(name: string, fn: () => void | Promise<void>) {
   try {
     await fn();
-    passed++;
-    console.log(`ok   ${name}`);
+    S.check(name, true);
   } catch (e: any) {
-    failed++;
-    console.error(`FAIL ${name}: ${e?.stack ?? e}`);
+    S.check(name, false, e?.stack ?? e);
   }
 }
 function eq(a: any, b: any, msg = "") {
@@ -406,5 +405,4 @@ await T("5. @world preset edit rights: unshared @world.material-def:<k> editable
   }).ok, "EDITOR_C with editOthers edits shared @world.material-def:oak");
 });
 
-console.log(`[c9-presets-materials-test] ${passed} passed, ${failed} failed`);
-if (failed > 0) process.exit(1);
+S.done();

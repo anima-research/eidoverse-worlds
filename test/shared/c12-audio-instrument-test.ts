@@ -17,16 +17,15 @@ import {
   DEFAULT_PLAY_NOTE,
 } from "../../shared/instrument.js";
 import { RuleEngine } from "../../shared/rules.js";
+import { suite } from "../gate/suite.ts";
 
-let passed = 0, failed = 0;
+const S = suite("c12-audio-instrument");
 async function T(name: string, fn: () => void | Promise<void>) {
   try {
     await fn();
-    passed++;
-    console.log(`ok   ${name}`);
+    S.check(name, true);
   } catch (e: any) {
-    failed++;
-    console.error(`FAIL ${name}: ${e?.stack ?? e}`);
+    S.check(name, false, e?.stack ?? e);
   }
 }
 function eq(a: any, b: any, msg = "") {
@@ -411,5 +410,4 @@ await T("5. instrument: pentatonic scale snapping, VoicePool oldest-voice steali
   eq(played[0].phase, "on");
 });
 
-console.log(`\n[c12-audio-instrument-test] ${passed} passed, ${failed} failed`);
-if (failed > 0) process.exit(1);
+S.done();

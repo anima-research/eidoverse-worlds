@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, createTestWorlds, requester, ROOT } from "../harness/harness.ts";
-import { until } from "../gate/wait.ts";
+import { until, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { applyPlayMessage, getPlayValue, hasPlayValue, resetPlayValues } from "../../client/lib/play-values.js";
@@ -164,7 +164,7 @@ try {
     wren.playMsgs().find((m) => !m.full && m.values?.some((v: any) => v.addr === `${vaultId}/var:secret` && v.actor === wren.id && v.value === SECRET)),
   );
   // Give a brief window for any erroneous broadcast to arrive on Rowan/Moss.
-  await new Promise((r) => setTimeout(r, 100));
+  await pause("window for any erroneous broadcast to arrive on Rowan/Moss", 100);
   const rowanGotLiveLeak = rowan.playMsgs().slice(rowanPlayCountBefore).some((m) => JSON.stringify(m).includes(SECRET));
   const mossGotLiveLeak = moss.playMsgs().slice(mossPlayCountBefore).some((m) => JSON.stringify(m).includes(SECRET));
 
@@ -351,7 +351,7 @@ try {
   const playFile = join(WORLDS_DIR, WORLD, "play.json");
   const wrenPlayerFile = join(WORLDS_DIR, WORLD, "players", `${wren.id}.json`);
   const filesOnDisk = existsSync(playFile) && existsSync(wrenPlayerFile);
-  const modesOk = filesOnDisk && (statSync(playFile).mode & 0o777) === 0o600 && (statSync(wrenPlayerFile).mode & 0o777) === 0o600;
+  const modesOk = filesOnDisk && (process.platform === "win32" || ((statSync(playFile).mode & 0o777) === 0o600 && (statSync(wrenPlayerFile).mode & 0o777) === 0o600));
 
   // ---- 3. Server restarts: score is still 3, ephemeral is gone, Wren's secret is still Wren-only ----
   for (const c of openClients.splice(0)) c.close();

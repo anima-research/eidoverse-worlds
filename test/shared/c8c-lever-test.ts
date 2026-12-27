@@ -11,16 +11,15 @@ import {
 import { evalBindingsFor } from "../../shared/bindings.js";
 import { RuleEngine } from "../../shared/rules.js";
 import { qAxisAngle } from "../../shared/rot.js";
+import { suite } from "../gate/suite.ts";
 
-let passed = 0, failed = 0;
+const S = suite("c8c-lever");
 async function T(name: string, fn: () => void | Promise<void>) {
   try {
     await fn();
-    passed++;
-    console.log(`ok   ${name}`);
+    S.check(name, true);
   } catch (e: any) {
-    failed++;
-    console.error(`FAIL ${name}: ${e?.stack ?? e}`);
+    S.check(name, false, e?.stack ?? e);
   }
 }
 function eq(a: any, b: any, msg = "") {
@@ -319,5 +318,4 @@ await T("4. leverPoseOffset computes exact rotation (turn) and translation (slid
   near(s1.pos[2], 0.6, 1e-6, "slide value=1 pos.z = 0.6");
 });
 
-console.log(`\nc8c-lever-test: ${passed} passed, ${failed} failed`);
-if (failed > 0) process.exit(1);
+S.done();
