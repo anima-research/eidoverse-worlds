@@ -1027,7 +1027,7 @@ export function refFields(comp) {
   for (const [p, t] of Object.entries(d.refPaths ?? {})) out.push({ path: p.split("."), type: t });
   return out;
 }
-const isBareThingRef = (x) => typeof x === "string" && x !== "" && !x.startsWith("@") && !PERSON_SHAPE.test(x);
+const isBareThingRef = (x) => typeof x === "string" && x !== "" && !x.startsWith("@") && !PERSON_ID.test(x);
 /** A script's scope says "self" for the thing it is on, whatever that thing is called. */
 const itself = (type, x) => type === "scope" && x === "self";
 /** Parse a thing-reference string into `{ id, wrap }` where `wrap(newId)` restores any prefix (`camera:`, `mic:`,
@@ -1044,7 +1044,7 @@ function parseThingRef(x, mode = "bare") {
     }
     if (mode === "prefixed") return null;
   }
-  if (x.startsWith("@") || PERSON_SHAPE.test(x)) return null;
+  if (x.startsWith("@") || PERSON_ID.test(x)) return null;
   if (mode === "target") {
     const slash = x.indexOf("/");
     if (slash > 0 && slash < x.length - 1 && !x.includes("://")) {
