@@ -36,7 +36,7 @@ const ALLOWED_RULE_KEYS = new Set(["order", "when", "inputs", "if", "do", "enabl
 const ALLOWED_TIMER_KEYS = new Set(["seconds", "repeat", "auto", "keep"]);
 const ALLOWED_DO_OPS = new Set([
   "set", "add", "toggle", "shuffle", "list", "draw", "emit",
-  "timer", "start", "stop", "pause", "restart", "play", "seek",
+  "timer", "start", "stop", "pause", "restart", "play", "seek", "go",
   "tag", "untag", "clear-tags",
   "tell", "move", "push", "reset",
 ]);
@@ -328,6 +328,14 @@ export function checkDoActions(at, list, { required = false } = {}) {
     if ((act.do === "untag" || (act.do === "tag" && act.op === "remove")) && typeof act.tag === "string" && !isValidTagPattern(act.tag)) {
       return { code: "shape", reason: `${at}[${i}].tag '${act.tag}' is not a valid tag pattern`, fix: "e.g. 'it' or 'team:*'" };
     }
+    if (act.do === "go") {
+      if (act.to === undefined && act.toExpr === undefined) {
+        return { code: "shape", reason: `${at}[${i}] (go) needs 'to' (stop slug) or 'toExpr'`, fix: "e.g. {do: 'go', to: 'top'} or {do: 'go', toExpr: 'nextStop'}" };
+      }
+      if (act.to !== undefined && (typeof act.to !== "string" || !SLUG_KEY_RE.test(act.to))) {
+        return { code: "shape", reason: `${at}[${i}].to '${act.to}' must be a stop slug`, fix: "e.g. to: 'top'" };
+      }
+    }
   }
   return null;
 }
@@ -565,6 +573,7 @@ export class RuleEngine {
     this.timers = opts.timers ?? null;
     this.timelines = opts.timelines ?? null;
     this.stateMachines = opts.stateMachines ?? null;
+    this.stops = opts.stops ?? null;
     this.onTell = opts.onTell ?? null;
     this.onMoveBody = opts.onMoveBody ?? null;
     this.onPush = opts.onPush ?? null;
@@ -1144,6 +1153,20 @@ export class RuleEngine {
         } else if (this.timers) {
           const timerOp = op === "timer" ? (act.op ?? "start") : op;
           this.timers.control(targetId, rawSlug, timerOp, now);
+        }
+        continue;
+      }
+
+      if (op === "go") {
+        const targetId = resolveTargetId(act.target ?? act.id);
+        const auth = canRuleWriteTarget(this.w, st, rule.id, author, targetId);
+        if (!auth.ok) {
+          pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: targetId, reason: auth.reason });
+          continue;
+        }
+        const stopName = evalVal(act, "to", "toExpr");
+        if (typeof stopName === "string" && stopName && this.stops) {
+          this.stops.go(targetId, stopName, now, { by: ev.by ?? null });
         }
         continue;
       }

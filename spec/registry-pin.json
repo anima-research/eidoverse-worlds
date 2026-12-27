@@ -457,7 +457,9 @@
    "speed": "number",
    "duration": "number",
    "loop": "string",
-   "node": "string"
+   "node": "string",
+   "spline": "ref",
+   "speedProfile": "string"
   },
   "when": [
    {
@@ -642,7 +644,9 @@
    "loop": "loop",
    "t0": "the reader's own first look (a value from before t0 was stamped)",
    "node": "a keyed motion: the node its key's tag names (the reading before 10-16, when the key was the node's name); the door writes that down. A whole motion never has one",
-   "points": "fewer than 2 points: it stands still"
+   "points": "fewer than 2 points: it stands still",
+   "spline": "no spline: follows points linearly",
+   "speedProfile": "'constant': uniform speed along the path"
   },
   "docs": {
    "type": "pendulum | spin | orbit | oscillate | path (oscillate: back and forth along its axis, a sine)",
@@ -662,7 +666,9 @@
    "points": "the path's control points, 2–64, in its parent's frame",
    "speed": "metres a second along the path",
    "duration": "seconds for the whole path (instead of speed)",
-   "loop": "loop | pingpong | once"
+   "loop": "loop | pingpong | once",
+   "spline": "optional spline entity ref for path mode",
+   "speedProfile": "speed profile along path: 'constant' | 'gravity' | '<curveKey>'"
   },
   "units": {
    "amp": {
@@ -691,7 +697,9 @@
    "name": "string",
    "part": "string",
    "accepts": "array",
-   "radius": "number"
+   "radius": "number",
+   "locked": "bool",
+   "ghost": "bool"
   },
   "ranges": {
    "accepts": {
@@ -708,18 +716,25 @@
   "absentMeans": {
    "part": "it rides its host's root, not a moving node of the host's model",
    "accepts": "nothing snaps in by fits",
-   "radius": "0.15 m (read only with accepts)"
+   "radius": "0.15 m (read only with accepts)",
+   "locked": "false: visitors may grab from or put into this socket",
+   "ghost": "true when accepts is non-empty, false otherwise"
   },
   "docs": {
    "name": "letters, digits, - and _ (≤ 32), unique among its host's sockets: what use {args: {socket}} names",
    "part": "a node of its host's model it rides",
    "accepts": "keywords (≤ 8): a released thing whose grabbable.fits shares one snaps in",
-   "radius": "how near a released thing must be to snap in, metres"
+   "radius": "how near a released thing must be to snap in, metres",
+   "locked": "true refuses user grab/put on this socket (socket-locked)",
+   "ghost": "shows a placement ghost when a fitting thing is carried near it (default accepts.length > 0)"
   },
   "units": {
    "radius": "m"
   },
-  "on": "thing"
+  "on": "thing",
+  "play": [
+   "locked"
+  ]
  },
  "station": {
   "status": "trial",
@@ -1084,7 +1099,10 @@
    "returnAfter": "number",
    "fits": "array",
    "use": "any",
-   "prompt": "string"
+   "prompt": "string",
+   "wear": "object",
+   "slot": "int",
+   "keep": "string"
   },
   "defaults": {
    "enabled": true,
@@ -1108,6 +1126,11 @@
     "drop",
     "stay",
     "return"
+   ],
+   "keep": [
+    "log",
+    "world",
+    "live"
    ]
   },
   "ranges": {
@@ -1132,6 +1155,10 @@
    },
    "prompt": {
     "maxLen": 40
+   },
+   "slot": {
+    "min": 1,
+    "max": 6
    }
   },
   "absentMeans": {
@@ -1150,7 +1177,10 @@
    "carries": "false: what rests on it falls off when it is picked up",
    "fits": "it snaps into no socket",
    "use": "the use button does nothing while it is held",
-   "prompt": "Pick up <its label>"
+   "prompt": "Pick up <its label>",
+   "wear": "not wearable: held in hand only",
+   "slot": "no hotbar slot",
+   "keep": "'log': pose changes are written to the world log"
   },
   "docs": {
    "anim": "how a body without tracked hands holds it: a pose or clip by name (hand, carry, torch, pistol, shoulder built in); one the body doesn't know is held by size",
@@ -1159,6 +1189,9 @@
    "fits": "keywords: it snaps into a socket whose accepts shares one",
    "use": "what the use button fires while it is held: a reactions action, or {down, up}",
    "prompt": "the hover text (≤ 40)",
+   "wear": "ephemeral wear spec {bone, exclusive?, offset?: {pos?, q?}}",
+   "slot": "optional hotbar slot 1..6",
+   "keep": "pose persistence: log (world.jsonl) | world (play.json) | live (in memory)",
    "enabled": "off: nobody can pick it up for now (a loose ball can still be punted)",
    "who": "who may pick it up: a role id (this rank or above): basic (anyone), builder, owner or this world's own",
    "steal": "on: someone else can take it out of a hand; off: it stays with its holder (owners may still take it)",
@@ -1173,7 +1206,8 @@
   "units": {
    "range": "m",
    "throw": "×",
-   "returnAfter": "s"
+   "returnAfter": "s",
+   "slot": "slot"
   },
   "on": "thing",
   "reservedFields": [
@@ -1810,6 +1844,7 @@
    "mode": "string",
    "forward": "axis",
    "up": "axis",
+   "upTarget": "ref",
    "yaw": "array",
    "pitch": "array",
    "speed": "number",
@@ -1857,11 +1892,15 @@
   "required": [
    "target"
   ],
+  "absentMeans": {
+   "upTarget": "uses the fixed up axis"
+  },
   "docs": {
    "target": "what it turns to face: a thing's id, @viewer (each viewer's own eyes), @nearest (whoever is nearest within range), or a person's identity",
    "mode": "yaw (turns about its up only, stays upright) | aim (tilts too)",
    "forward": "which of its own axes points at the target, [x, y, z] (a letter x, y or z is taken and stored as its vector); [0, 0, 1] is its front",
    "up": "its up axis, [x, y, z]",
+   "upTarget": "optional thing ref whose position defines up",
    "yaw": "[min, max] radians it may turn from rest, within ±π",
    "pitch": "[min, max] radians it may tilt from rest, within ±π/2",
    "speed": "radians a second; 0 = turns at once",

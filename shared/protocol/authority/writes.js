@@ -116,6 +116,29 @@ function commit(w, actor, verb, args, build) {
   const seq = changeEntry(w, plan, act);
   const after = w.state();
   onVarDefChange(w, st, after, plan.ops);
+  // Emit `removed` once when a socketed thing leaves its socket via delete, undo, reset, or parent edit
+  {
+    const emitted = new Set();
+    for (const op of plan.ops) {
+      const id = op.id;
+      if (!id || emitted.has(id)) continue;
+      const oldSock = st.entities[id]?.c?.parent?.to;
+      if (!oldSock || !isSocketC(st.entities[oldSock]?.c)) continue;
+      const newEnt = after.entities[id];
+      const leftSocket = !newEnt || newEnt.c?.parent?.to !== oldSock;
+      if (!leftSocket) continue;
+      if (w.presence?.holds?.[id]?.removedFromSocket === oldSock) continue;
+      emitted.add(id);
+      w.emitEvent?.({
+        event: "removed",
+        from: oldSock,
+        thing: id,
+        by: actor,
+        data: { id, socket: oldSock, host: st.entities[oldSock]?.c?.parent?.to ?? null, how: verb },
+        ts: w.now(),
+      });
+    }
+  }
   applyResettle(w, settle, act, ctx.notes);
   for (const e of wakes) w.append({ ...e, cause: act });
   for (const e of lifts) w.append({ ...e, cause: act });

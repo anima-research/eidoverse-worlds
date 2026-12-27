@@ -17,6 +17,8 @@ import { lacks } from "./gate.js";
 import { isIdentity } from "../fold.js";
 import { mayRead } from "../../play.js";
 import { resolveVar, validateVarValue, varsInScope } from "../../vars.js";
+import { computeConstraintSwitchOffset, evalConstraints } from "../../constraint.js";
+import { worldT } from "./math.js";
 import { buildPublish, buildUpdate } from "./blueprints.js";
 import { buildSculpt, buildSky, buildUndo, buildWeather } from "./undo.js";
 import { scriptCeiling, scriptDefaults, scriptMemo } from "./scripts.js";
@@ -89,6 +91,44 @@ const WRITE_VERBS = {
   turn: (w, actor, a) => commit(w, actor, "turn", a, (ctx) => buildTurn(ctx, a)),
   publish: (w, actor, a) => commit(w, actor, "publish", a, (ctx) => buildPublish(ctx, a, w)),
   update: (w, actor, a) => commit(w, actor, "update", a, (ctx) => stored(buildUpdate(ctx, a, w))),
+  "constraint-switch": (w, actor, a) => commit(w, actor, "constraint-switch", a, (ctx) => {
+    const st = ctx.st;
+    const e = st.entities[a.id];
+    if (!e) refuse("not-found", `no thing called '${a.id}'`, "look lists what's here", { didYouMean: UP.guessEntity(String(a.id), st) });
+    const comp = `constraint:${a.key}`;
+    const def = e.c[comp];
+    if (!def || typeof def !== "object") refuse("not-found", `${a.id} has no ${comp}`, "check the constraint key");
+    if ((def.type ?? "follow") !== "follow" || !Array.isArray(def.follow) || !def.follow.length) {
+      refuse("doesnt-apply", `${a.id}.${comp} is not a follow constraint`, "constraint-switch only applies to follow constraints");
+    }
+    if (!Number.isInteger(a.to) || a.to < 0 || a.to >= def.follow.length) {
+      refuse("bounds", `to (${a.to}) must be an index 0..${def.follow.length - 1}`, `pick an index in ${a.id}.${comp}.follow`);
+    }
+    const resolveTarget = (spec) => {
+      if (typeof spec === "string" && st.entities[spec]) {
+        const wt = worldT(st, spec);
+        return { pos: wt.pos, q: wt.q };
+      }
+      const personId = typeof spec === "object" && spec ? spec.person : (typeof spec === "string" && /^u-/.test(spec) ? spec : null);
+      if (personId && w.presence?.bodies?.[personId]?.at) {
+        return { pos: w.presence.bodies[personId].at.slice(), q: [0, 0, 0, 1] };
+      }
+      return null;
+    };
+    const curPose = evalConstraints(st, a.id, resolveTarget);
+    const dstEntry = def.follow[a.to];
+    const dstPose = resolveTarget(dstEntry.to);
+    const nextFollow = def.follow.map((item, idx) => {
+      const next = { ...item, weight: idx === a.to ? 1 : 0 };
+      if (idx === a.to && dstPose) {
+        next.offset = computeConstraintSwitchOffset(curPose, dstPose);
+      }
+      return next;
+    });
+    const nextDef = { ...def, follow: nextFollow };
+    ctx.refs.add(a.id);
+    return [setOp(a.id, comp, nextDef)];
+  }),
 };
 const SAY_VERBS = {
   say(w, actor, a) { if (!a.text) refuse("shape", "say needs text", "");

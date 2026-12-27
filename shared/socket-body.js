@@ -233,6 +233,8 @@ export function checkSocket(v, at = 'socket') {
   let r = checkKeys(at, v, SOCKET_ENTITY_KEYS, 'a socket'); if (r) return r;
   if (!(typeof v.name === 'string' && NAME_RE.test(v.name))) return bad('shape', `${at}.name is letters, digits, - and _ (up to 32): the name use {args: {socket}} calls it by`);
   if (v.part !== undefined && !(typeof v.part === 'string' && v.part)) return bad('shape', `${at}.part names a node of its host's model`);
+  if (v.locked !== undefined && typeof v.locked !== 'boolean') return bad('shape', `${at}.locked is true or false`);
+  if (v.ghost !== undefined && typeof v.ghost !== 'boolean') return bad('shape', `${at}.ghost is true or false`);
   if ((r = checkAccepts(v, at))) return r;
   return null;
 }

@@ -24,6 +24,7 @@ import { endDrivesBy } from "./drive.js";
 import { arrivalBox, body, dist, facingOf, gripPoint, gripOf, heldQ, pathBlocked, refuseForeign, shearFree, sizeOf, solidAt } from "./physics.js";
 import { fliesIn, flyingWorld, gripHow, launch, recentRests, releasePos, returnHome, returnPlan, secondGrip, shaped, shoveGate, snapTarget, socketTaken } from "./manipulate.js";
 import { isSocketC, socketPoint } from "./sockets.js";
+import { unwearAllForActor } from "../../wear.js";
 import * as R from "../roles.js";
 const PHYSICS = new WeakMap();
 const physicsOf = (st) => { let a = PHYSICS.get(st.entities); if (!a) PHYSICS.set(st.entities, (a = physicsVolumesOf(st))); return a; };
@@ -50,6 +51,8 @@ function aimAt(w, st, id, g, a, hand) {
   if (free.length) { if (free[0].d > REACH) refuse("out-of-reach", `${host}'s ${free[0].x.name} socket is ${r3(free[0].d)} m from your hand; you can reach ${REACH} m`, "move closer first");
     return { ...free[0].x, where: { to: free[0].x.id } }; }
   const why = looked.map((y) => `${y.x.name}: ${y.no.why}`).join("; ");
+  const socketLockedAll = looked.every((y) => y.no.code === "socket-locked");
+  if (socketLockedAll) refuse("socket-locked", `${host}'s ${looked.length > 1 ? "sockets that fit are" : `${looked[0].x.name} socket is`} locked (${why})`, "unlock the socket (socket.locked: false) before putting things in it");
   const lockedAll = looked.every((y) => y.no.code === "locked");   // all locked: unlocking is the way in; else something must come out
   if (lockedAll) refuse("locked", `${host}'s ${looked.length > 1 ? "sockets that fit are" : `${looked[0].x.name} socket is`} locked (${why})`, unlockFix(w, st, looked[0].no.lock), { lock: looked[0].no.lock });
   refuse("occupied", `${host}'s ${looked.length > 1 ? "sockets that fit are all taken" : `${looked[0].x.name} socket is taken`} (${why})`, "take out what's there first, or pick another socket");
@@ -141,6 +144,10 @@ const EMBODIED_VERBS = {
     const need = g.who; const role = roleOf(st, actor); if (!admits(st, actor, need)) refuse("rights", `only ${whoWords(need)} may pick up ${a.id}`, `ask someone who can, or ask the owner to set ${g.source}.who: 'basic'`);
     if (held && !g.steal && !R.isOwner(role)) refuse("held", `${said(held.by)} is holding ${a.id}, and it can't be taken from a hand (grabbable.steal is false)`, "wait till they let go (an owner may take it)");
     for (const k of [a.id, ...ancestors(st, a.id)]) if (lockedC(st.entities[k]?.c)) refuse("locked", `${k === a.id ? `${a.id} is locked` : `${a.id} is attached to ${k}, which is locked`}, so it can't be picked up`, unlockFix(w, st, k), { lock: k });
+    const parSock = e.c.parent?.to;
+    if (parSock && isSocketC(st.entities[parSock]?.c) && (st.entities[parSock].c.socket.locked === true || w.play?.get?.(`${parSock}/socket.locked`)?.value === true)) {
+      refuse("socket-locked", `${a.id} is in locked socket ${parSock} (${st.entities[parSock].c.socket.name})`, "unlock the socket (socket.locked: false) before grabbing it");
+    }
     occupiedRefuse(w, st, a.id, actor, "picked up");
     { const mine = Object.keys(w.presence.holds).filter((k) => k !== a.id && w.presence.holds[k].by === actor);
       if (mine.length >= MAX_HELD) refuse("hold-limit", `you are already holding ${mine.length} things (${mine.join(", ")}), and ${MAX_HELD} is the most you can carry here`, `put one down first: put {id: '${mine.at(-1)}'}`); }
@@ -203,9 +210,14 @@ const EMBODIED_VERBS = {
     const hand = gripPoint(me);
     const facing = facingOf(w, actor);
     const q0 = (live && sf.sim.bodies[a.id]?.q) ? sf.sim.bodies[a.id].q.slice() : prev ? heldQ(w, prev) : t.q;
+    const fromSock = !prev && parSock && isSocketC(st.entities[parSock]?.c) ? parSock : null;
     w.presence.holds[a.id] = { by: actor, since: w.now(), pose: { pos: hand, q: q0, scale: t.scale }, ...(facing !== null ? { facing } : {}), handled, ...how };
+    if (fromSock) w.presence.holds[a.id].removedFromSocket = fromSock;
     w.savePresence();
     heldEvent(w, "grab", a.id, { by: actor, hand: how.hand, ...(how.grip ? { grip: how.grip } : {}), ...(act !== null ? { seq: act } : {}) });
+    if (fromSock) {
+      w.emitEvent?.({ event: "removed", from: fromSock, thing: a.id, by: actor, data: { id: a.id, socket: fromSock, host: st.entities[fromSock]?.c?.parent?.to ?? null, how: "grab" }, ts: w.now() });
+    }
     w.emitEvent?.({ event: "grab", from: a.id, thing: a.id, by: actor, data: { hand: how.hand, ...(how.grip ? { grip: how.grip } : {}) }, ts: w.now() });
     return { ok: true, recorded: act !== null, holding: a.id, inHandAt: hand.map(r3), ...how, ...(notes.length ? { notes } : {}) };
   },
@@ -251,6 +263,19 @@ const EMBODIED_VERBS = {
     if (!Array.isArray(pos) || pos.length !== 3 || pos.some((n) => !Number.isFinite(n))) refuse("shape", "put takes pos: [x, y, z] (or nothing: straight down)", "");
     const d = dist(gripPoint(me), pos); if (d > REACH) refuse("out-of-reach", `that's ${r3(d)} m from you; you can reach ${REACH} m`, "move closer first");
     const q = a.q ?? heldQ(w, h); const value = unitTransform({ pos, q, scale: t.scale });
+    if (g?.keep && g.keep !== "log" && w.play) {
+      w.play.set(`${a.id}/grabbable.pose`, { pos: value.pos, q: value.q, scale: value.scale }, {
+        actor: null,
+        keep: g.keep,
+        seenBy: "everyone",
+        by: actor,
+        ts: Math.floor(w.now()),
+      });
+      if (g.keep === "world") w.playValues?.markDirty?.("world", null);
+      delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: stay ? "stay" : how });
+      w.emitEvent?.({ event: "drop", from: a.id, thing: a.id, by: actor, data: { how: stay ? "stay" : how, pos, keep: g.keep }, ts: w.now() });
+      return { ok: true, recorded: false, settled: { id: a.id, pos }, keep: g.keep, handled: h.handled, ...(stay ? { release: "stay" } : {}), ...(snap.notes.length ? { notes: snap.notes } : {}) };
+    }
     const ops = [...(st.entities[a.id].c.parent ? [delOp(a.id, "parent")] : []), setOp(a.id, "transform", value)];
     const plan = admit(w, st, { actor, cap: { kind: "handle", ids: [a.id], comps: ["transform", "parent"] } }, ops);
     const bad = warnings(plan.after, [a.id], true).filter((x) => !(stay && (x.kind === "floating" || x.kind === "sunk")))
@@ -357,6 +382,7 @@ const EMBODIED_VERBS = {
     const wasLeaving = w.leaving; w.leaving = actor; let out; try { out = mine.map((id) => ({ id, r: request(w, actor, "drop", { id }) })); } finally { w.leaving = wasLeaving ?? null; }
     for (const { id, r } of out) if (!r.ok && w.presence.holds[id]?.by === actor) returnHeld(w, actor, id, r.refused?.real ?? r.refused?.code, "left");   // the true reason (a lock), not the one line a basic holder was told
     endDrivesBy(w, w.state(), actor);
+    unwearAllForActor(w, actor, { reason: "leave" });
     if (CTX.isAnon(actor)) C.forgetIdentity(w.presence, actor);
     const at = w.presence.bodies[actor]?.at, left = (w.presence.left ??= {}); delete left[actor];
     if (at && !CTX.isAnon(actor)) { left[actor] = at; for (const who of Object.keys(left).slice(0, -LEFT.max)) delete left[who]; }

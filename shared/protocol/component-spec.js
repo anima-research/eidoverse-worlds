@@ -81,23 +81,23 @@ export const COMPONENTS = {
                  { if: { type: "oscillate" }, set: { axis: [0, 1, 0], period: 4, phase: 0 } }, { if: { type: "oscillate" }, absent: ["amp"], set: { amp: 0.3 } },
                  { if: { type: "path" }, set: { loop: "loop", face: true } }, { if: { type: "path" }, absent: ["speed", "duration"], set: { speed: 1 } }],
                fields: { type: "string", axis: "axis", amp: "number", period: "number", damp: "number", maxAmp: "number", phase: "number", t0: "number", radius: "number", degPerSec: "number", pivot: "vec3",
-                 center: "vec3", face: "bool", points: "array", speed: "number", duration: "number", loop: "string", node: "string" }, required: ["type"], enums: { type: ["pendulum", "spin", "orbit", "oscillate", "path"], loop: ["loop", "pingpong", "once"] },
+                 center: "vec3", face: "bool", points: "array", speed: "number", duration: "number", loop: "string", node: "string", spline: "ref", speedProfile: "string" }, required: ["type"], enums: { type: ["pendulum", "spin", "orbit", "oscillate", "path"], loop: ["loop", "pingpong", "once"] },
                dropped: { amplitude: "the first protocol's spelling of amp (repaired to amp)", part: "a node's motion is motion:<slot> {node: <its name>} (repaired to that: the slot is shared/protocol/names.js partSlot of the name)" },
                ranges: { node: { maxLen: 256 }, period: { gt: 0, max: 3600 }, degPerSec: { min: -36000, max: 36000 }, radius: { min: 0, max: 10000 }, speed: { min: 0, max: 1000 }, duration: { gt: 0, max: 36000 } },
                units: { amp: { pendulum: "rad", oscillate: "m" }, period: "s", degPerSec: "°/s", radius: "m", speed: "m/s", duration: "s", pivot: "m", center: "m", phase: "rad", maxAmp: "rad", damp: "1/s", t0: "ms" },
                docs: { type: "pendulum | spin | orbit | oscillate | path (oscillate: back and forth along its axis, a sine)", axis: "the axis it moves about or along, a direction [x, y, z] in its own frame (x, y, z, -x, -y or -z is taken and stored as one)", amp: "how far it swings (a pendulum: radians) or travels each way from where it stands (an oscillate: metres)", period: "seconds for one swing, one turn or one lap",
                  damp: "how fast a swing dies down, 1/s; 0 swings forever", maxAmp: "the most a push may swing it, radians", phase: "where in its cycle it starts, radians", t0: "when it started, epoch ms on the authority's clock (the authority stamps it)",
                  radius: "the circle's radius, metres", degPerSec: "degrees a second (a lap of 30 s is 12°/s)", pivot: "a part's motion only: the point the part turns about, metres in the part's own frame (a whole thing turns about its pivot component)", center: "what it circles, in its parent's frame (absent: where it stands)",
-                 node: "a keyed motion only (motion:<slot>): the node of its model it moves, its name exactly as the model file spells it (any characters: data, never part of the key; the key's <slot> is a short tag of your choosing, the editors' is partSlot of the name)", face: "turns to face along the way it moves", points: "the path's control points, 2–64, in its parent's frame", speed: "metres a second along the path", duration: "seconds for the whole path (instead of speed)", loop: "loop | pingpong | once" },
+                 node: "a keyed motion only (motion:<slot>): the node of its model it moves, its name exactly as the model file spells it (any characters: data, never part of the key; the key's <slot> is a short tag of your choosing, the editors' is partSlot of the name)", face: "turns to face along the way it moves", points: "the path's control points, 2–64, in its parent's frame", speed: "metres a second along the path", duration: "seconds for the whole path (instead of speed)", loop: "loop | pingpong | once", spline: "optional spline entity ref for path mode", speedProfile: "speed profile along path: 'constant' | 'gravity' | '<curveKey>'" },
                absentMeans: { period: "pendulum: 3.5 s (an old value's reading; a swing written today carries the default, 2.4 s); spin and orbit: their degPerSec; oscillate: 4 s", damp: "0: it swings forever (an old value's reading; the default is 0.08)", amp: "pendulum 0 (still); oscillate 0.3 m", axis: "pendulum [1, 0, 0]; spin and oscillate [0, 1, 0]",
                  pivot: "a part turns about its own origin; a whole thing (which never holds one) about its pivot component, else its origin [0, 0, 0]", phase: "0", maxAmp: "1.1 rad (an old value's reading, the first protocol's push cap; the default is 0.9 rad)", degPerSec: "spin 36°/s, orbit 12°/s (when no period either)", radius: "3 m",
-                 center: "where it stands", face: "true", speed: "1 m/s (when no duration either)", duration: "speed decides", loop: "loop", t0: "the reader's own first look (a value from before t0 was stamped)", node: "a keyed motion: the node its key's tag names (the reading before 10-16, when the key was the node's name); the door writes that down. A whole motion never has one", points: "fewer than 2 points: it stands still" },
+                 center: "where it stands", face: "true", speed: "1 m/s (when no duration either)", duration: "speed decides", loop: "loop", t0: "the reader's own first look (a value from before t0 was stamped)", node: "a keyed motion: the node its key's tag names (the reading before 10-16, when the key was the node's name); the door writes that down. A whole motion never has one", points: "fewer than 2 points: it stands still", spline: "no spline: follows points linearly", speedProfile: "'constant': uniform speed along the path" },
                help: "{type, …} (the authority stamps t0, epoch ms): pendulum {axis [x,y,z] (own frame), amp (rad), period (s), damp (1/s), maxAmp, phase} swings about its pivot component (absent: its origin); spin {axis, degPerSec (degrees a second) or period (s a turn), phase} turns steadily about its pivot; orbit {radius (m), center? [x,y,z] (in its parent's frame; default where it stands), period (s a lap) or degPerSec, face? (false: keeps its own heading), phase} circles in its parent's XZ plane about +Y; oscillate {axis, amp (m), period (s), phase} moves back and forth along its axis (a sine: amp each way, one period a cycle; the default axis is up, a float); path {points [[x,y,z], …] (2–64, in its parent's frame), speed (m/s) or duration (s), loop?: loop|pingpong|once, face?} follows its points. A node of its model moves instead as motion:<slot> {node: <the node's name, as the file spells it>, …}, whose pivot? [x,y,z] (the part's own frame) is its hinge; <slot> is any short tag [a-z0-9-] (the editors write the name itself when it is one, else a sanitized form with a hash: tripo_part_3 → tripo-part-3-c9dc783a)" },
-  socket:    { perceived: true, hostFrame: { part: "a socket rides a part of its model" }, on: "thing", fields: { name: "string", part: "string", accepts: "array", radius: "number" }, required: ["name"],
+  socket:    { perceived: true, hostFrame: { part: "a socket rides a part of its model" }, on: "thing", play: ["locked"], fields: { name: "string", part: "string", accepts: "array", radius: "number", locked: "bool", ghost: "bool" }, required: ["name"],
                ranges: { accepts: { maxItems: 8 }, radius: { min: 0.02, max: 1 } }, units: { radius: "m" },
-               absentMeans: { part: "it rides its host's root, not a moving node of the host's model", accepts: "nothing snaps in by fits", radius: "0.15 m (read only with accepts)" },
+               absentMeans: { part: "it rides its host's root, not a moving node of the host's model", accepts: "nothing snaps in by fits", radius: "0.15 m (read only with accepts)", locked: "false: visitors may grab from or put into this socket", ghost: "true when accepts is non-empty, false otherwise" },
                docs: { name: "letters, digits, - and _ (≤ 32), unique among its host's sockets: what use {args: {socket}} names", part: "a node of its host's model it rides", accepts: "keywords (≤ 8): a released thing whose grabbable.fits shares one snaps in",
-                 radius: "how near a released thing must be to snap in, metres", occupancy: "it holds one thing or one body at a time", attach: "who may attach: a thing, whoever may edit that thing's parent, or whoever releases a fitting grabbable within radius; a person, by using its station (station.who)" },
+                 radius: "how near a released thing must be to snap in, metres", locked: "true refuses user grab/put on this socket (socket-locked)", ghost: "shows a placement ghost when a fitting thing is carried near it (default accepts.length > 0)", occupancy: "it holds one thing or one body at a time", attach: "who may attach: a thing, whoever may edit that thing's parent, or whoever releases a fitting grabbable within radius; a person, by using its station (station.who)" },
                help: "an attachment point on its parent (its host): {name (letters, digits, - and _, unique among the host's sockets; what use {args: {socket}} names), part? (a node of the host's model it rides), accepts? [keywords, ≤ 8] + radius? (m; absent, 0.15): a thing released within radius whose grabbable.fits shares a keyword snaps in}. Its pose is its transform (local to the host; scale 1). It holds one thing or one body at a time. A person attaches by using it when the same entity has a station. It carries nothing else but station, label, description, disabled, lock and motion. Things attach with parent {to: <its id>}" },
   station:   { perceived: true, on: "thing", fields: { action: "string", anim: "any", anchor: "string", exit: "array", leaveBy: "string", who: "any", input: "object" },
                hostFrame: { exit: "point" }, defaults: { action: "sit", anchor: "root" },
@@ -161,16 +161,17 @@ export const COMPONENTS = {
       centerOfMass: "[x, y, z] m in its own frame before scale; absent, the centroid of its stamped shape" },
     help: "how it takes part in physics: {kind (required): dynamic (it flies when thrown, dropped or punted; with no grabbable it can also be picked up) | static (a collider; what anything with a model becomes when the world runs physics) | kinematic (a collider moved only by edits and motion, never by the engine; it is never launched; what a thing with motion or openable is stamped) | none (not simulated: the engine never moves it; still solid: collision off is collider {enabled: false}), who: who may punt it (and pick it up, when it has no grabbable; default basic), shape: stamped by the authority (its measured box; you never send it)}. mass (kg; absent: density × its box's volume) and density (kg/m³; absent 1000), which a body's shove reads. Reserved until an engine reads them (refused now): surface (a surface:<name> on @world), friction, restitution (0..1), frictionCombine, restitutionCombine (average|min|multiply|max), linearDamping, angularDamping (1/s), centerOfMass [x,y,z]. Grabbable makes a thing carryable; physics makes it fall. With eidosim (gravity [0, −9.81, 0] m/s²): a thrown thing flies, tumbles, rolls if it's a sphere, and comes to rest; it knocks over dynamic things it hits unless a lock holds them (their own, or one on what they're under or what they hold)" },
   grabbable: { perceived: true, frame: { "grips.*.pos": "point", "grips.*.part": "a grip is held on a part of its model" }, on: "thing", play: ["enabled"], fields: { enabled: "bool", who: "any", steal: "bool", range: "number", priority: "int", hold: "string", anim: "string", grips: "object", twoHanded: "bool", carries: "bool",
-                 throw: "number", release: "string", returnAfter: "number", fits: "array", use: "any", prompt: "string" },
-    enums: { hold: ["auto", "press", "toggle"], release: ["drop", "stay", "return"] },
+                 throw: "number", release: "string", returnAfter: "number", fits: "array", use: "any", prompt: "string", wear: "object", slot: "int", keep: "string" },
+    enums: { hold: ["auto", "press", "toggle"], release: ["drop", "stay", "return"], keep: ["log", "world", "live"] },
     dropped: { pose: "the field is now named anim. The authority refuses a write of pose, so write anim instead. For a two-hand pose, write twoHanded: true. A stored pose is still read as anim, and an imported world is written with anim" },
     reservedFields: ["fx"],
     absentMeans: { enabled: "true: it can be picked up", who: "basic", steal: "true", range: "1.5 m", priority: "0", hold: "auto", twoHanded: "false", throw: "1 (×)", release: "drop", returnAfter: "0 s: never",
       anim: "by size: one hand under 0.5 m, both arms at or above; both hands if twoHanded", grips: "held where it was grabbed", carries: "false: what rests on it falls off when it is picked up",
-      fits: "it snaps into no socket", use: "the use button does nothing while it is held", prompt: "Pick up <its label>" },
+      fits: "it snaps into no socket", use: "the use button does nothing while it is held", prompt: "Pick up <its label>",
+      wear: "not wearable: held in hand only", slot: "no hotbar slot", keep: "'log': pose changes are written to the world log" },
     defaults: { enabled: true, who: "basic", steal: true, range: 1.5, priority: 0, hold: "auto", twoHanded: false, throw: 1, release: "drop", returnAfter: 0 },
-    ranges: { range: { min: 0.1, max: 10 }, priority: { min: -10, max: 10 }, throw: { min: 0, max: 3 }, returnAfter: { min: 0, max: 3600 }, fits: { maxItems: 8 }, prompt: { maxLen: 40 } }, units: { range: "m", throw: "×", returnAfter: "s" },
-    docs: { anim: "how a body without tracked hands holds it: a pose or clip by name (hand, carry, torch, pistol, shoulder built in); one the body doesn't know is held by size", grips: "named places the palm goes, in its own frame: {pos, q?, hand?, role?, grasp?, part?}", carries: "true: what rests on it rides with it when it is picked up", fits: "keywords: it snaps into a socket whose accepts shares one", use: "what the use button fires while it is held: a reactions action, or {down, up}", prompt: "the hover text (≤ 40)", enabled: "off: nobody can pick it up for now (a loose ball can still be punted)", who: "who may pick it up: a role id (this rank or above): basic (anyone), builder, owner or this world's own", steal: "on: someone else can take it out of a hand; off: it stays with its holder (owners may still take it)",
+    ranges: { range: { min: 0.1, max: 10 }, priority: { min: -10, max: 10 }, throw: { min: 0, max: 3 }, returnAfter: { min: 0, max: 3600 }, fits: { maxItems: 8 }, prompt: { maxLen: 40 }, slot: { min: 1, max: 6 } }, units: { range: "m", throw: "×", returnAfter: "s", slot: "slot" },
+    docs: { anim: "how a body without tracked hands holds it: a pose or clip by name (hand, carry, torch, pistol, shoulder built in); one the body doesn't know is held by size", grips: "named places the palm goes, in its own frame: {pos, q?, hand?, role?, grasp?, part?}", carries: "true: what rests on it rides with it when it is picked up", fits: "keywords: it snaps into a socket whose accepts shares one", use: "what the use button fires while it is held: a reactions action, or {down, up}", prompt: "the hover text (≤ 40)", wear: "ephemeral wear spec {bone, exclusive?, offset?: {pos?, q?}}", slot: "optional hotbar slot 1..6", keep: "pose persistence: log (world.jsonl) | world (play.json) | live (in memory)", enabled: "off: nobody can pick it up for now (a loose ball can still be punted)", who: "who may pick it up: a role id (this rank or above): basic (anyone), builder, owner or this world's own", steal: "on: someone else can take it out of a hand; off: it stays with its holder (owners may still take it)",
       range: "how far from the hand it can be picked up, metres; past arm's reach (1.5) it flies to the hand", priority: "when several things are in reach the highest wins: the key, not the table it sits on", hold: "auto (grip in VR, sticky on desktop) | press (only while gripping) | toggle (sticky everywhere: a tool)",
       twoHanded: "on: both hands may hold it at once (a rifle, a broom): the first carries, the second aims", throw: "how hard it flies when thrown: 1 is normal, 2 twice as fast, 0 can only be dropped", release: "drop (it falls or is set down) | stay (where you let go) | return (it goes home)",
       returnAfter: "left unheld this many seconds it goes home; 0 never" },
@@ -263,12 +264,13 @@ export const COMPONENTS = {
                 docs: { text: "what it says, ≤ 400 characters and ≤ 16 lines", size: "the height of a line, metres", width: "where lines wrap, metres", align: "left | center | right", color: "the letters' colour, 0xRRGGBB", outline: "an edge around the letters, so they read on any background",
                   outlineColor: "the edge's colour, 0xRRGGBB; left alone, the one that contrasts with the text colour", background: "a plate behind the words, 0xRRGGBB; absent: none", billboard: "off (flat, readable from both sides) | yaw (turns to face each viewer) | full (always faces each viewer)", lit: "self (glows, unlit) | scene (takes the scene's light)" },
                 help: "a sign: {text (≤ 400 characters, ≤ 16 lines), size? (line height, m; 0.02..2), width? (wrap width, m; 0.1..10), align?: left|center|right, color? 0xRRGGBB, outline? (a contrasting edge), background? 0xRRGGBB (a plate behind it; absent = none), billboard?: off (flat, facing +Z, readable from both sides) | yaw (turns about up toward each viewer) | full (faces each viewer, kept upright), lit?: self|scene}" },
-  "look-at":  { perceived: true, on: "thing", keyed: "optional", fields: { target: "target", mode: "string", forward: "axis", up: "axis", yaw: "array", pitch: "array", speed: "number", range: "number" },
+  "look-at":  { perceived: true, on: "thing", keyed: "optional", fields: { target: "target", mode: "string", forward: "axis", up: "axis", upTarget: "ref", yaw: "array", pitch: "array", speed: "number", range: "number" },
                 defaults: { mode: "yaw", forward: [0, 0, 1], up: [0, 1, 0], speed: 240 * Math.PI / 180, range: 12 }, required: ["target"], enums: { mode: ["yaw", "aim"] },
                 ranges: { speed: { min: 0, max: 20 * Math.PI }, range: { gt: 0, max: 100 }, yaw: { min: -Math.PI, max: Math.PI }, pitch: { min: -Math.PI / 2, max: Math.PI / 2 } },
                 units: { speed: "rad/s", range: "m", yaw: "rad", pitch: "rad" },
+                absentMeans: { upTarget: "uses the fixed up axis" },
                 docs: { target: "what it turns to face: a thing's id, @viewer (each viewer's own eyes), @nearest (whoever is nearest within range), or a person's identity", mode: "yaw (turns about its up only, stays upright) | aim (tilts too)", forward: "which of its own axes points at the target, [x, y, z] (a letter x, y or z is taken and stored as its vector); [0, 0, 1] is its front",
-                  up: "its up axis, [x, y, z]", yaw: "[min, max] radians it may turn from rest, within ±π", pitch: "[min, max] radians it may tilt from rest, within ±π/2", speed: "radians a second; 0 = turns at once", range: "a person further than this many metres: it turns back to rest" },
+                  up: "its up axis, [x, y, z]", upTarget: "optional thing ref whose position defines up", yaw: "[min, max] radians it may turn from rest, within ±π", pitch: "[min, max] radians it may tilt from rest, within ±π/2", speed: "radians a second; 0 = turns at once", range: "a person further than this many metres: it turns back to rest" },
                 help: "it turns to face something: {target (a thing's id, @viewer: each viewer's own eyes, @nearest: whoever is nearest within range, or a person's identity u-…), mode?: yaw (turns about up only, stays upright) | aim (tilts too), forward? ([x, y, z] in its own frame, default [0, 0, 1], its front; a letter x|y|z is taken and stored as its vector; a negative one is a vector, [0, 0, -1]), up? (default [0, 1, 0]), yaw? [min, max] and pitch? [min, max] (radians from rest), speed? rad/s (default 240°/s; 0 = at once), range? m (a person beyond it: back to rest)}. look-at:<part> turns one model part" },
   captions:   { perceived: true, on: "thing", fields: { session: "string", n: "int", gen: "number", title: "string", line: "object" }, required: ["session", "n", "line"],
                 ranges: { title: { maxLen: 120 } }, units: { gen: "the leg's generation" },
@@ -632,6 +634,35 @@ export const COMPONENTS = {
                absentMeans: { fps: "24: editor snap hint only (stored times are seconds)", loop: "'once': plays once and stops at duration", auto: "false: starts stopped until played", keep: "'live': cleared on restart ('world' persists without re-firing past cues)", trackRefs: "no external target refs mirrored for CAS tracks", clock: "live timeline clock state in play overlay at <id>/timeline:<slug>.clock" },
                docs: { duration: "timeline duration in seconds (0.1..86400)", fps: "editor snap hint in frames per second (1..240, default 24; stored times are seconds)", loop: "playback loop mode: once | loop | pingpong | hold", auto: "true starts automatically on world wake", keep: "persistence: live (in memory) | world (persisted on disk)", tracks: "1–64 value/emit/play tracks or 'sha256:...' CAS ref", trackRefs: "mirrored external target entity refs when tracks overflow to CAS", clock: "live timeline clock state (play overlay only: <id>/timeline:<slug>.clock)" },
                help: "keyed timeline:<slug> (draft, unpinned): One-Clock-backed keyframe & cue timeline ({duration, fps?, loop?, auto?, keep?, tracks, trackRefs?})" },
+  stops:     { unpinned: true, perceived: true, on: "thing", play: ["stop"],
+               fields: { stops: "object", start: "string", speed: "number", degPerSec: "number", ease: "string", offset: "number", stop: "any" },
+               required: ["stops"],
+               enums: { ease: ["smooth", "linear"] },
+               ranges: { speed: { min: 0.05, max: 1000 }, degPerSec: { min: 1, max: 36000 }, offset: { min: 0, max: 3600 } },
+               units: { speed: "m/s", degPerSec: "°/s", offset: "s" },
+               absentMeans: { start: "the first stop key in stops", speed: "1.5 m/s", degPerSec: "90 °/s", ease: "'smooth': cubic smoothstep", offset: "0 s", stop: "live transit state in play overlay at <id>/stops.stop" },
+               docs: { stops: "2–32 named parent-frame stops {<slug>: {pos?: vec3, q?: quat}}", start: "initial stop slug", speed: "linear speed in m/s (0.05..1000, default 1.5)", degPerSec: "angular speed in deg/s (1..36000, default 90)", ease: "interpolation curve: smooth | linear (default smooth)", offset: "optional time offset in seconds (0..3600)", stop: "live stop transit record in play overlay (<id>/stops.stop)" },
+               help: "draft (unpinned): named parent-frame stops driven by rule action do: 'go' (<id>/stops.stop in w.play, emits left & arrived {stop})" },
+  constraint: { unpinned: true, keyed: true, key: "instance", maxKeys: 4, perceived: true, on: "thing",
+               fields: { type: "string", order: "int", follow: "array", channels: "array", damping: "number", weight: "number",
+                 pos: "object", swing: "number", twist: "array", distance: "object",
+                 target: "any", rest: "number", volume: "string", min: "number", max: "number",
+                 source: "any", axis: "string", spline: "ref", at: "number", face: "bool" },
+               enums: { type: ["follow", "limit", "stretch", "path", "roll"], volume: ["none", "xz"], axis: ["x", "y", "z"] },
+               itemEnums: { channels: ["pos", "rot"] },
+               ranges: { damping: { min: 0, max: 5 }, weight: { min: 0, max: 1 }, at: { min: 0, max: 1 }, follow: { maxItems: 4 }, channels: { maxItems: 2 } },
+               units: { order: "rank", damping: "s", weight: "ratio", swing: "rad", rest: "m", min: "×", max: "×", at: "ratio" },
+               absentMeans: { type: "'follow'", order: "0", channels: "['pos', 'rot']", damping: "0 s", weight: "1", volume: "'xz'", face: "true" },
+               docs: { type: "follow | limit | stretch | path | roll (default follow)", order: "evaluation order (ascending; tie-break by key)", follow: "1–4 follow entries [{to: TargetSpec, part?, weight?: 0..1, offset?: {pos?, q?}}]", channels: "['pos', 'rot'] subset", damping: "damping time constant 0..5 s", weight: "constraint blend weight 0..1", pos: "limit: axis min/max bounds {x?, y?, z?}", swing: "limit: swing angle rad", twist: "limit: twist [min, max] rad", distance: "limit: {to: TargetSpec, max: m}", target: "stretch: TargetSpec", rest: "stretch: rest length m", volume: "stretch: none | xz", min: "stretch: min scale", max: "stretch: max scale", source: "roll: TargetSpec", axis: "roll: x | y | z", spline: "path: spline entity ref", at: "path: normalized position 0..1", face: "path: face along tangent" },
+               help: "keyed constraint:<slug> (draft, unpinned): viewer-evaluated transform constraint (refuses solid/usable subtrees with solid-field)" },
+  "live-pose": { unpinned: true, perceived: false, on: "thing", play: true,
+               fields: { by: "string", rate: "number", maxSpeed: "number" },
+               enums: { by: ["script", "holder"] },
+               ranges: { rate: { min: 1, max: 20 }, maxSpeed: { min: 0.1, max: 100 } },
+               units: { rate: "Hz", maxSpeed: "m/s" },
+               absentMeans: { by: "'script'", rate: "10 Hz", maxSpeed: "25 m/s" },
+               docs: { by: "who streams live poses: script | holder (default script)", rate: "update rate in Hz (1..20, default 10)", maxSpeed: "maximum linear speed in m/s (0.1..100, default 25)" },
+               help: "draft (unpinned): off-log live pose streaming (refuses physics.kind: 'dynamic' with conflict)" },
 };
 
 for (const [name, what] of Object.entries({
@@ -752,7 +783,7 @@ export function refsOf(comp, v) {
       v.do.forEach((act, i) => {
         if (!act || typeof act !== "object") return;
         for (const f of ["target", "id", "to", "from", "at"]) {
-          if (f === "to" && (act.do === "set" || act.do === "draw")) continue;
+          if (f === "to" && (act.do === "set" || act.do === "draw" || act.do === "go")) continue;
           if (f === "from" && act.do === "draw") continue;
           const x = act[f];
           if (typeof x !== "string" || x === "self") continue;
@@ -776,7 +807,7 @@ export function refsOf(comp, v) {
       list.forEach((act, i) => {
         if (!act || typeof act !== "object") return;
         for (const f of ["target", "id", "to", "from", "at"]) {
-          if (f === "to" && (act.do === "set" || act.do === "draw")) continue;
+          if (f === "to" && (act.do === "set" || act.do === "draw" || act.do === "go")) continue;
           if (f === "from" && act.do === "draw") continue;
           const x = act[f];
           if (typeof x !== "string" || x === "self") continue;
@@ -838,6 +869,25 @@ export function refsOf(comp, v) {
     }
     return out;
   }
+  if (name === "constraint" && v && typeof v === "object" && !Array.isArray(v)) {
+    if (Array.isArray(v.follow)) {
+      v.follow.forEach((f, i) => {
+        if (!f || typeof f !== "object" || typeof f.to !== "string") return;
+        const p = parseThingRef(f.to, "target");
+        if (p) out.push({ path: `${name}.follow[${i}].to`, id: p.id });
+      });
+    }
+    if (v.distance && typeof v.distance === "object" && typeof v.distance.to === "string") {
+      const p = parseThingRef(v.distance.to, "target");
+      if (p) out.push({ path: `${name}.distance.to`, id: p.id });
+    }
+    for (const field of ["target", "source", "spline"]) {
+      if (typeof v[field] !== "string") continue;
+      const p = parseThingRef(v[field], field === "spline" ? "bare" : "target");
+      if (p) out.push({ path: `${name}.${field}`, id: p.id });
+    }
+    return out;
+  }
   for (const { path, type } of concrete(comp, v)) { const x = getAt(v, path); const at = `${name}.${path.join(".")}`;
     const mode = type === "prefixed" ? "prefixed" : type === "target" ? "target" : "bare";
     if (type === "ref" || type === "target" || type === "prefixed") { const p = parseThingRef(x, mode); if (p) out.push({ path: at, id: p.id }); }
@@ -882,7 +932,7 @@ export function mapRefs(comp, v, f) {
       out.do.forEach((act, i) => {
         if (!act || typeof act !== "object") return;
         for (const field of ["target", "id", "to", "from", "at"]) {
-          if (field === "to" && (act.do === "set" || act.do === "draw")) continue;
+          if (field === "to" && (act.do === "set" || act.do === "draw" || act.do === "go")) continue;
           if (field === "from" && act.do === "draw") continue;
           const x = act[field];
           if (typeof x !== "string" || x === "self") continue;
@@ -916,7 +966,7 @@ export function mapRefs(comp, v, f) {
       list.forEach((act, i) => {
         if (!act || typeof act !== "object") return;
         for (const field of ["target", "id", "to", "from", "at"]) {
-          if (field === "to" && (act.do === "set" || act.do === "draw")) continue;
+          if (field === "to" && (act.do === "set" || act.do === "draw" || act.do === "go")) continue;
           if (field === "from" && act.do === "draw") continue;
           const x = act[field];
           if (typeof x !== "string" || x === "self") continue;
@@ -1005,6 +1055,39 @@ export function mapRefs(comp, v, f) {
       out.trackRefs = kept;
     }
     return { value: out, dropped };
+  }
+  if (name === "constraint") {
+    if (Array.isArray(out.follow)) {
+      const kept = [];
+      out.follow.forEach((item, i) => {
+        if (!item || typeof item !== "object" || typeof item.to !== "string") { kept.push(item); return; }
+        const p = parseThingRef(item.to, "target");
+        if (!p) { kept.push(item); return; }
+        const at = `${name}.follow[${i}].to`;
+        const y = f(p.id, at);
+        if (y === null) dropped.push(at);
+        else kept.push({ ...item, to: p.wrap(y) });
+      });
+      out.follow = kept;
+      if ((out.type ?? "follow") === "follow" && kept.length === 0) gone = true;
+    }
+    if (out.distance && typeof out.distance === "object" && typeof out.distance.to === "string") {
+      const p = parseThingRef(out.distance.to, "target");
+      if (p) {
+        const y = f(p.id, `${name}.distance.to`);
+        if (y === null) { delete out.distance; dropped.push(`${name}.distance.to`); }
+        else out.distance.to = p.wrap(y);
+      }
+    }
+    for (const field of ["target", "source", "spline"]) {
+      if (typeof out[field] !== "string") continue;
+      const p = parseThingRef(out[field], field === "spline" ? "bare" : "target");
+      if (!p) continue;
+      const y = f(p.id, `${name}.${field}`);
+      if (y === null) { delete out[field]; dropped.push(`${name}.${field}`); }
+      else out[field] = p.wrap(y);
+    }
+    return { value: gone ? undefined : out, dropped };
   }
   for (const { path, type } of concrete(comp, v)) {
     const parent = getAt(out, path.slice(0, -1)); const k = path.at(-1); if (!parent || typeof parent !== "object" || Array.isArray(parent)) continue;

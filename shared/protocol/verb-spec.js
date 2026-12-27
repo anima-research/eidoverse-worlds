@@ -139,6 +139,8 @@ export const VERBSPEC = {
     example: { id: "door-1", action: "open" } },
   var: { ephemeral: true, doc: "set a variable (var:<name>) in the play overlay (not logged). Resolves on the named thing, its object-root, or @world", args: { id: ref("the thing (or '@world') to start lookup from"), name: { type: "string", doc: "the variable name (<name> in var:<name>)" }, value: { type: "any", doc: "the new value (checked against the variable's type and bounds)" }, for: { type: "string", doc: "for per: 'person' variables: whose value to set (default: you; another person needs edit rights and must be present or known to this world)" } }, required: ["id", "name", "value"],
     example: { id: "board-1", name: "score", value: 3 } },
+  "constraint-switch": { doc: "switch a follow constraint:<key> to follow[to] with weight 1 (others 0) and compute its target-frame offset so the thing does not jump", args: { id: ref("the constrained thing"), key: { type: "string", doc: "the constraint key (<key> in constraint:<key>)" }, to: { type: "int", doc: "index into constraint.follow (0..3)" }, dry: { type: "bool" } }, required: ["id", "key", "to"],
+    example: { id: "lantern-1", key: "carry", to: 1 } },
 };
 // Request words held for a shape that isn't built (PROTOCOL §7a: the avatar guard rails). The authority refuses each by name
 // (`reserved`), never as an unknown verb, so nobody ships a client that sends one with a guessed shape.

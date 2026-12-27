@@ -4,6 +4,7 @@ import { BUILTIN_IDS, isWhoValue, isBase, whoWords, readWho } from './protocol/r
 import { isReservedAnimName } from './anim-defs.js';
 import { isRedacted } from './protocol/fold.js';
 import { isNum, isObj } from './protocol/is.js';
+import { checkWearDef } from './wear.js';
 
 export const WHO = BUILTIN_IDS;
 const isWho = isWhoValue;
@@ -83,6 +84,9 @@ function fill(v, source, home) {
   g.fits = Array.isArray(v.fits) ? v.fits.filter((x) => typeof x === 'string' && WORD_RE.test(x)).map((x) => x.toLowerCase()) : [];
   g.use = useOf(v.use);
   g.prompt = typeof v.prompt === 'string' && v.prompt ? v.prompt.slice(0, 40) : null;
+  g.wear = isObj(v.wear) && typeof v.wear.bone === 'string' ? v.wear : null;
+  g.slot = Number.isInteger(v.slot) && v.slot >= 1 && v.slot <= 6 ? v.slot : null;
+  g.keep = v.keep === 'world' || v.keep === 'live' ? v.keep : 'log';
   g.fx = null;
   return g;
 }
@@ -228,6 +232,9 @@ export function checkGrabbable(v, at = 'grabbable') {
   if (v.use !== undefined && v.use !== null && !useOf(v.use)) return bad('shape', `${at}.use names a reactions action ('light'), or {down: 'fire', up: 'cease'}`);
   if (isObj(v.use) && Object.keys(v.use).some((k) => !['down', 'up'].includes(k))) return bad('schema', `${at}.use takes down and up`);
   if (v.prompt !== undefined && !(typeof v.prompt === 'string' && v.prompt.length <= 40)) return bad('shape', `${at}.prompt is a short text (up to 40 characters)`);
+  if (v.wear !== undefined) { const wErr = checkWearDef(v.wear, `${at}.wear`); if (wErr) return wErr; }
+  if (v.slot !== undefined && !(Number.isInteger(v.slot) && v.slot >= 1 && v.slot <= 6)) return bad(Number.isInteger(v.slot) ? 'bounds' : 'shape', `${at}.slot is an integer 1..6`);
+  if (v.keep !== undefined && !['log', 'world', 'live'].includes(v.keep)) return bad('shape', `${at}.keep is log, world, or live`);
   return null;
 }
 

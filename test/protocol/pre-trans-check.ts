@@ -808,6 +808,9 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "rule.when": "other", "rule.inputs": "other", "rule.do": "other", "timer.clock": "other",
     "state-machine.states": "other", "state-machine.inputs": "other", "state-machine.state": "other",
     "bind.inputs": "other", "timeline.tracks": "other", "timeline.clock": "other",
+    "grabbable.wear": "other", "stops.stops": "other", "stops.stop": "other",
+    "constraint.follow": "other", "constraint.channels": "other", "constraint.pos": "other",
+    "constraint.twist": "other", "constraint.distance": "other", "constraint.target": "other", "constraint.source": "other",
   };
   const NO_FIELDS_ALLOWED = new Set([
     "places", "params", "reactions", "surface", "physics-joint", "joint", "imported", "imported-roles", "imported-bans",
@@ -816,7 +819,7 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
   ]);
   // a number is an angle when its pinned unit (or any mode-dependent unit) says so (PROTOCOL §9.2: angles are radians): those nine are reviewed by name
   const ANGLES: Record<string, "transform-pose" | "extent" | "other"> = { "spawn.yaw": "transform-pose", "light.angle": "extent", "light.inner": "extent", "light.angularDistance": "extent", "motion.amp": "extent", "motion.maxAmp": "extent", "openable.angle": "extent",
-    "motion.phase": "other", "sky.azimuth": "other", "grass.heading": "other" };   // sky.azimuth: the sun's compass on @world; grass.heading: the wind's
+    "motion.phase": "other", "sky.azimuth": "other", "grass.heading": "other", "constraint.swing": "extent" };   // sky.azimuth: the sun's compass on @world; grass.heading: the wind's
   const UNITLESS = "light.color decal.modulate decal.opacity environment.fogLightColor environment.ambientLightColor light.intensity light.decay grabbable.priority sound.volume sound.pitch video.volume text.color text.outlineColor text.background captions.n sky.weatherIntensity sky.ambient sky.sun sky.fill environment.ambientLightEnergy environment.ambientLightSkyContribution environment.glowIntensity environment.glowStrength environment.glowBloom environment.glowHdrThreshold environment.glowHdrScale environment.glowHdrLuminanceCap environment.autoExposureScale environment.autoExposureSpeed environment.autoExposureMinLuma environment.autoExposureMaxLuma environment.ssaoIntensity environment.ssaoPower environment.ssilIntensity environment.ssilNormalRejection gi-volume.bounces grass.density grass.wind grass.seed grass.recipe mesh.recipe structure.recipe particles.seed imported-behavior.ts roles.until access.max access.soft access.minAccountDays terrain.seed terrain.octaves terrain.frequency terrain.segments water.color water.opacity zone.priority zone.weight audio-volume.inOut audio-volume.outIn terrain-feature.order script-settings.max".split(" ");
   const hasAngleUnit = (unit: any) => (unit && typeof unit === "object" ? Object.values(unit) : [unit]).some((u) => typeof u === "string" && /^(rad|deg|°)$/.test(u));
   const audit = (comps: Record<string, any>, extra: string[] = []) => {

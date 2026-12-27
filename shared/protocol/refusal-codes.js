@@ -24,6 +24,7 @@ export const REFUSAL_CODES = Object.freeze({
   "scope":          { meaning: "outside what the script declared", when: "a script write, say, create or body effect its scope doesn't cover" },
   "barred":         { meaning: "this action is closed until another happens first", when: "a reaction handler whose `unless` holds" },
   "locked":         { meaning: "a lock covers it", when: "a write to a locked thing (or under one) without throughLock" },
+  "socket-locked":  { meaning: "that socket is locked", when: "a user grab or put on a socket whose socket.locked is true" },
   "occupied":       { meaning: "someone is on it", when: "a hand verb (grab, put, punt, throw, drop) on a thing someone sits or stands on, a seat that's taken, or a put aimed at a socket that already holds something or someone" },
   "shape":          { meaning: "the request or value isn't the right shape", when: "a wrong type, a missing part, a bad name, a bad placeholder, anything the shape rules refuse" },
   "unknown-arg":    { meaning: "the verb has no such argument", when: "an argument VERBSPEC doesn't list for the verb" },

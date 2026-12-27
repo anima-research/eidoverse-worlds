@@ -19,6 +19,7 @@ import { RuleEngine } from "./rules.ts";
 import { TimerEngine } from "./timers.ts";
 import { StateMachineEngine } from "./state-machines.ts";
 import { TimelineEngine } from "./timelines.ts";
+import { StopsEngine } from "./stops.ts";
 export { worldDirConflict } from "./live-host.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
@@ -129,15 +130,18 @@ export class World {
   triggers!: TriggerEngine;
   timers!: TimerEngine;
   timelines!: TimelineEngine;
+  stops!: StopsEngine;
   stateMachines!: StateMachineEngine;
   rules!: RuleEngine;
   private wirePlayEngines(): void {
     this.timers = new TimerEngine(this.log.live);
     this.timelines = new TimelineEngine(this.log.live);
+    this.stops = new StopsEngine(this.log.live);
     this.stateMachines = new StateMachineEngine(this.log.live);
     this.rules = new RuleEngine(this.log.live, {
       timers: this.timers,
       timelines: this.timelines,
+      stops: this.stops,
       stateMachines: this.stateMachines,
       onTell: (actorId: string, msg: unknown) => {
         const d = JSON.stringify(msg);
@@ -167,6 +171,7 @@ export class World {
     this.timers.step(now);
     this.stateMachines?.step(now);
     this.timelines?.step(now);
+    this.stops?.step(now);
     this.rules.stepDelayed(now);
     this.broadcastPlay();
   }

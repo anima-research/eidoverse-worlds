@@ -24,6 +24,8 @@ import { checkRuleDef, checkTimerDef } from "../../rules.js";
 import { checkStateMachineDef } from "../../state-machine.js";
 import { checkBindDef } from "../../bindings.js";
 import { checkTimelineDef } from "../../timeline.js";
+import { checkStopsDef } from "../../stops.js";
+import { checkConstraintDef, isPersonTarget, isSolidSubtree, isTargetSpecObj } from "../../constraint.js";
 import { isValidTag, isValidTagPattern, MAX_TAGS, MAX_TRIGGER_TAGS } from "../../tags.js";
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
@@ -168,6 +170,14 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
     const bad = checkTimelineDef(s, id, comp, v, { carry });
     if (bad) refuse(bad.code, bad.reason, bad.fix);
   }
+  if (comp === "stops") {
+    const bad = checkStopsDef(s, id, comp, v, { carry });
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (baseOf(comp) === "constraint") {
+    const bad = checkConstraintDef(s, id, comp, v, { carry });
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
   if (!carry && ["var", "timer", "timeline", "state-machine"].includes(baseOf(comp))) {
     const b = baseOf(comp), k = comp.slice(b.length + 1);
     for (const otherBase of ["var", "timer", "timeline", "state-machine"]) {
@@ -246,11 +256,15 @@ function mediaCheck(s, id, comp, v, at, obj, carry = false) {
   if (comp === "text" && obj && typeof v.text === "string" && v.text.split("\n").length > 16) refuse("bounds", `${at}.text is ${v.text.split("\n").length} lines; a sign holds at most 16`, "a longer text is a story (Inspect reads it), or several signs");
   if (isLookAt(comp) && obj) {
     const T = v.target;
-    if (typeof T === "string" && T.startsWith("@") && !LOOK_WORDS.includes(T)) refuse("shape", `${at}.target '${T}' isn't one of ${LOOK_WORDS.join(", ")}`, "@viewer: each viewer's own eyes; @nearest: whoever is nearest; or a thing's id, or a person's identity (u-…)", { didYouMean: guess(T, LOOK_WORDS) });
+    if (isTargetSpecObj(T)) { }
+    else if (typeof T === "string" && T.startsWith("@") && !LOOK_WORDS.includes(T)) refuse("shape", `${at}.target '${T}' isn't one of ${LOOK_WORDS.join(", ")}`, "@viewer: each viewer's own eyes; @nearest: whoever is nearest; or a thing's id, or a person's identity (u-…)", { didYouMean: guess(T, LOOK_WORDS) });
     else if (typeof T === "string" && T.startsWith("@")) { }
     else if (typeof T === "string" && /^u-/.test(T)) { if (!isIdentity(T)) refuse("shape", `${at}.target '${T}' isn't an identity`, "whois {name} finds a person's identity"); }
     else if (typeof T === "string") { if (!s.entities[T] || T === "@world") refuse("not-found", `${at}.target: no thing called '${T}'`, "look lists what's here", { didYouMean: guessEntity(T, s, false) });
       if (T === id || ancestors(s, T).includes(id)) refuse("loop", `${id} can't turn to face ${T === id ? "itself" : `${T}, which rides it`}`, "pick a thing outside it"); }
+    if (!carry && isPersonTarget(T) && isSolidSubtree(s, id)) {
+      refuse("solid-field", `${at}: person-targeting look-at cannot drive a solid or interactive subtree`, "set collider: {enabled: false} or move look-at to a non-solid visual child");
+    }
     for (const f of ["yaw", "pitch"]) if (v[f] !== undefined) { const lim = f === "yaw" ? Math.PI : Math.PI / 2;
       if (!(Array.isArray(v[f]) && v[f].length === 2 && v[f].every((x) => isNum(x) && Math.abs(x) <= lim + 1e-12) && v[f][0] <= v[f][1])) refuse("bounds", `${at}.${f} is [min, max] radians from rest, each within ±${f === "yaw" ? "π" : "π/2"}, min ≤ max`, `e.g. ${f}: [-0.785, 0.785] (±45°)`); }
     for (const f of ["forward", "up"]) if (typeof v[f] === "string" && !["x", "y", "z"].includes(v[f])) refuse("shape", `${at}.${f} is an axis: x|y|z or [x, y, z] (a negative one is a vector: [0, 0, -1])`, ""); }
@@ -351,6 +365,18 @@ export function zoneRules(s, ids) {
 const LAYER_ITEM = (x) => (Number.isInteger(x) && x >= 1 && x <= 32) || (typeof x === "string" && /^[a-z][a-z0-9_-]{0,39}$/.test(x));
 export function colliderRules(s, ids) {
   for (const id of ids) { const c = s.entities[id]?.c; if (!c || id === "@world") continue;
+    if (c.physics?.kind === "dynamic" && c.grabbable && typeof c.grabbable === "object" && c.grabbable.keep !== undefined && c.grabbable.keep !== "log") {
+      return { code: "conflict", reason: `${id} has grabbable.keep '${c.grabbable.keep}' and physics {kind: 'dynamic'}: off-log grabbable poses cannot be dynamic physics bodies`,
+        fix: "use grabbable.keep: 'log', or set physics {kind: 'kinematic'} or {kind: 'none'}" };
+    }
+    if (c.physics?.kind === "dynamic" && c["live-pose"] !== undefined) {
+      return { code: "conflict", reason: `${id} has live-pose and physics {kind: 'dynamic'}: off-log live poses cannot be dynamic physics bodies`,
+        fix: "remove live-pose, or set physics {kind: 'kinematic'} or {kind: 'none'}" };
+    }
+    if (Object.keys(c).some((k) => k.startsWith("constraint:")) && isSolidSubtree(s, id)) {
+      return { code: "solid-field", reason: `${id}: constraint cannot drive a solid or interactive/usable entity or subtree`,
+        fix: "set collider: {enabled: false} and remove interactive components from the constrained subtree" };
+    }
     if (c.collider?.enabled === false && c.physics?.kind === "dynamic") return { code: "shape", reason: `${id} has collider {enabled: false} and physics {kind: 'dynamic'}: a dynamic thing that collides with nothing would fall forever`,
       fix: `keep it solid (delete collider.enabled), or don't let the engine move it: physics {kind: 'kinematic'} (moved by its motion or edits) or {kind: 'none'}` };
     for (const f of ["layer", "mask"]) { const v = c.collider?.[f]; if (v === undefined) continue;

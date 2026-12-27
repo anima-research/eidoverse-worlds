@@ -19,6 +19,7 @@ import { bodyProfileForAvatarPath } from "./vrm-height.ts";
 import { standingYFromLyingRoot } from "../shared/presence-wire.js";
 import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
+import { unwearAllForActor } from "../shared/wear.js";
 import { catchUpRangeTrack } from "./range-track.ts";
 import { isWorldSaved } from "./world-log.ts";
 import { modelsOf } from "./sight.ts";
@@ -167,6 +168,7 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
       if (!c.superseded && c.actorId) {
         try {
           w.triggers?.disconnectActor(c.actorId, Date.now());
+          if (w.log?.live) unwearAllForActor(w.log.live, c.actorId, { reason });
           w.broadcastPlay();
         } catch (err) { console.error(`[world:${w.name}] trigger disconnect for ${c.id}`, err); }
         w.log?.departed(c.actorId);

@@ -15,6 +15,7 @@ import { familyOf, groundOf, groundReady, near, partsIn, spatial, spend, support
 import { backward, entryBy } from "./rights.js";
 import { admit } from "./gate.js";
 import { objectIn } from "../objects.js";
+import { lookAtLintWarnings } from "./lint.js";
 const boundsOf = (...a) => UP.boundsOf(...a);
 const changeEntry = (...a) => UP.changeEntry(...a);
 const outsideWorld = (...a) => UP.outsideWorld(...a);
@@ -197,7 +198,7 @@ function historyDiff(w, id, at, ops) {
   return Object.keys(out).length ? out : null;
 }
 const refComps = new Map();
-const holdsRefs = (k) => { let v = refComps.get(k); if (v === undefined) { v = baseOf(k) === "var" || refFields(k).length > 0; refComps.set(k, v); } return v; };
+const holdsRefs = (k) => { let v = refComps.get(k); if (v === undefined) { v = baseOf(k) === "var" || baseOf(k) === "constraint" || refFields(k).length > 0; refComps.set(k, v); } return v; };
 function withoutRefs(id, k, v, gone, cleared = [], dropped = []) {
   const r = mapRefs(k, v, (x, at) => { if (!gone.has(x)) return x; cleared.push({ from: `${id}.${at.replace(/^[^.]*/, k)}`, was: x }); return null; });
   let nv = r.value;
@@ -249,6 +250,7 @@ function warnings(st, ids, strict = false) {
   const things = [...new Set(ids.map((id) => (st.entities[id] ? objectIn(st, id) : id)))];
   try {
   for (const id of ids) out.push(...partWarnings(st, id));
+  out.push(...lookAtLintWarnings(st, ids));
   for (; k < things.length; k++) { const id = things[k];
     const recs = [id, ...partsIn(st, id)].map((p) => ix.rec.get(p)).filter((g) => g?.box);
     const b = recs.length ? objectAabb(st, id) : null; if (!b) continue;

@@ -10,13 +10,14 @@ import { shapeError } from "./shapes.js";
 import { isNum } from "./is.js";
 import { Refusal, refuse } from "./refusal.js";
 
+const isTargetObj = (x) => !!x && typeof x === "object" && !Array.isArray(x) && typeof x.person === "string" && isIdentity(x.person) && (x.bone === undefined || (typeof x.bone === "string" && x.bone.length > 0 && x.bone.length <= 64)) && Object.keys(x).every((k) => k === "person" || k === "bone");
 const TYPES = { number: isNum, int: Number.isInteger, string: (x) => typeof x === "string", bool: (x) => typeof x === "boolean", any: () => true,
   sha256: (x) => typeof x === "string" && /^sha256:[0-9a-f]{64}$/.test(x),
   vec3: (x) => Array.isArray(x) && x.length === 3 && x.every(isNum),
   axis: (x) => (Array.isArray(x) && x.length === 3 && x.every(isNum)) || x === "x" || x === "y" || x === "z",
   array: Array.isArray, object: (x) => x && typeof x === "object" && !Array.isArray(x),
   ref: (x) => isEntityId(x), refs: (x) => Array.isArray(x) && x.every((y) => isEntityId(y)), person: (x) => isIdentity(x), people: (x) => Array.isArray(x) && x.every((y) => isIdentity(y)),
-  target: (x) => typeof x === "string" && (isEntityId(x) || /^@[a-z]+$/.test(x)), scope: (x) => x === "self" || x === "subtree" || (Array.isArray(x) && x.every((y) => y === "self" || isEntityId(y))) };
+  target: (x) => (typeof x === "string" && (isEntityId(x) || /^@[a-z]+$/.test(x))) || isTargetObj(x), scope: (x) => x === "self" || x === "subtree" || (Array.isArray(x) && x.every((y) => y === "self" || isEntityId(y))) };
 
 export function guessKey(k, allowed) {
   const lev = (a, b) => { const m = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) m[0][j] = j;

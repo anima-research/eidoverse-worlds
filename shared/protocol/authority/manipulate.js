@@ -81,8 +81,9 @@ function secondGrip(w, actor, a, h, e) {
   return { ok: true, recorded: false, holding: a.id, ...how, note: `moved to your ${hand} hand` };
 }
 const fliesIn = (st, id) => !!st.entities["@world"]?.c["physics-engine"] && st.entities[id]?.c.physics?.kind === "dynamic";
-/** Why socket x can't take thing id right now (null: it can) — full, sat in or locked: the check a snap and an aimed put share. */
+/** Why socket x can't take thing id right now (null: it can) — full, sat in, socket-locked or edit-locked: the check a snap and an aimed put share. */
 function socketTaken(st, id, x, w) {
+  if (x.sock?.locked === true || w?.play?.get?.(`${x.id}/socket.locked`)?.value === true) return { code: "socket-locked", why: `${x.name} socket is locked` };
   if (Object.entries(st.entities).some(([k, y]) => k !== id && y.c.parent?.to === x.id && !w?.presence.holds[k])) return { code: "occupied", why: "something already sits in that socket" };   // a held thing keeps its parent until let go: not in it
   const sat = w ? occupantOn(w, st, x.id, null) : null; if (sat?.who) return { code: "occupied", why: `${said(sat.who)} sits in that socket` };
   const lk = [x.id, ...ancestors(st, x.id)].find((k) => lockedC(st.entities[k]?.c)); if (lk) return { code: "locked", why: CTX.seen ? "that socket can't take it right now" : `${lk} is locked`, lock: lk };   // a lock is inspection (authority.js request)
