@@ -18,7 +18,7 @@ const TIMER_PROPS = new Set(["left", "elapsed", "running", "progress"]);
 const FSM_PROPS = new Set(["state", "since"]);
 
 export const ALLOWED_AT_NAMES = new Set([
-  "@by", "@thing", "@from", "@time", "@data", "@self", "@world", "@viewer",
+  "@by", "@thing", "@from", "@time", "@data", "@self", "@world", "@viewer", "@item", "@index",
 ]);
 
 /** Builtin function arity table: [minArgs, maxArgs]. */
@@ -818,6 +818,8 @@ export function evalExpr(srcOrAst, ctx = {}) {
           case "@self": return ctx.selfId ?? null;
           case "@world": return "@world";
           case "@viewer": return ctx.viewer ?? null;
+          case "@item": return ctx.item ?? null;
+          case "@index": return ctx.index ?? null;
           default: throw new ExprError("syntax", `unknown reference '${n.name}'`);
         }
       }

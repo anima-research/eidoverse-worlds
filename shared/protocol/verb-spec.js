@@ -149,6 +149,8 @@ export const VERBSPEC = {
     example: { id: "lever-1", to: 0.7 } },
   note: { ephemeral: true, doc: "play or release a note on an instrument (ephemeral, unlogged; phase: 'off' always succeeds to prevent stuck notes)", args: { id: ref("the instrument thing"), note: { type: "number", doc: "MIDI note number (0..127; snapped to instrument.scale on phase: 'on')" }, velocity: { type: "number", doc: "note velocity 0..1 (default 0.8)" }, phase: { type: "enum", values: ["on", "off"], doc: "'on' starts a note; 'off' releases it (always permitted)" } }, required: ["id", "note", "phase"],
     example: { id: "piano-1", note: 60, velocity: 0.8, phase: "on" } },
+  "ui-act": { ephemeral: true, doc: "activate a control on a ui-canvas (ephemeral, unlogged; fires a 'ui' event)", args: { id: ref("the entity or @world hosting the ui-canvas"), canvas: { type: "string", doc: "optional keyed ui-canvas:<k> slug (omit for unkeyed ui-canvas)" }, node: { type: "string", doc: "UiNode id being activated" }, action: { type: "string", doc: "optional action name (defaults to node.action)" }, value: { type: "any", doc: "optional control value (e.g. text-input string, slider number, toggle bool)" } }, required: ["id", "node"],
+    example: { id: "board-1", node: "reset-btn", action: "reset" } },
 };
 // Request words held for a shape that isn't built (PROTOCOL §7a: the avatar guard rails). The authority refuses each by name
 // (`reserved`), never as an unknown verb, so nobody ships a client that sends one with a guessed shape.

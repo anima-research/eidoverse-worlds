@@ -822,6 +822,7 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "audio-volume.effects": "other", "audio-volume.who": "other",
     "voice-relay.effects": "other",
     "instrument.synth": "other", "instrument.keys": "other", "instrument.effects": "other", "instrument.who": "other",
+    "ui-canvas.doc": "other", "ui-canvas.who": "other", "ui-canvas.size": "other", "ui-canvas.arcDeg": "other",
   };
   const NO_FIELDS_ALLOWED = new Set([
     "places", "params", "reactions", "physics-joint", "joint", "imported", "imported-roles", "imported-bans",

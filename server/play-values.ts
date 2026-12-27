@@ -116,6 +116,15 @@ export class PlayValues {
           ts: Number.isFinite(rec.ts) ? Math.floor(rec.ts) : 0,
           silent: true,
         });
+      } else if (scopeActor === null && p.comp.startsWith("leaderboard:") && p.field === "entries" && defRaw && typeof defRaw === "object" && Array.isArray(rec.value)) {
+        this.store.set(addr, rec.value, {
+          actor: null,
+          keep: "world",
+          seenBy: "everyone",
+          by: typeof rec.by === "string" ? rec.by : null,
+          ts: Number.isFinite(rec.ts) ? Math.floor(rec.ts) : 0,
+          silent: true,
+        });
       } else if (scopeActor === null && defRaw && typeof defRaw === "object" && defRaw.keep === "world") {
         if (
           (p.comp.startsWith("state-machine:") && p.field === "state" && rec.value && typeof rec.value === "object" && typeof rec.value.state === "string" && Object.hasOwn(defRaw.states ?? {}, rec.value.state)) ||

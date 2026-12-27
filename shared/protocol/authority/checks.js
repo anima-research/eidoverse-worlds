@@ -18,6 +18,8 @@ import { checkGradientDef, checkCurveDef, checkMaterialDef } from "../../presets
 import { checkLayerDef, checkRenderLayersDef } from "../../layers.js";
 import { checkMaterialPbrFields } from "../../material.js";
 import { detectCanvasCycle } from "../../texture-source.js";
+import { checkLeaderboardDef } from "../../leaderboard.js";
+import { checkUiCanvasDef } from "../../ui-canvas.js";
 import { colorProblem } from "../../gradient.js";
 import { guessKey, mediaValueCheck, nearMiss, schemaCheck, schemaRefusal, unknownKeys } from "../schema-check.js";
 import { CTX, UP } from "./ctx.js";
@@ -236,6 +238,19 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
     const bad = checkInstrumentDef(s, id, comp, v);
     if (bad) refuse(bad.code, bad.reason, bad.fix);
     if (obj && v.who !== undefined && !(typeof v.who === "string" && v.who.startsWith("tag:"))) whoOk(v.who, at);
+  }
+  if (comp.startsWith("leaderboard:")) {
+    const bad = checkLeaderboardDef(at, v, comp);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "ui-canvas" || comp.startsWith("ui-canvas:")) {
+    const inPlot = id !== "@world" && !!s?.entities?.[id]?.c?.plot;
+    const bad = checkUiCanvasDef(at, v, { entityId: id, comp, inPlot });
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+    if (obj && v.who !== undefined && !(typeof v.who === "string" && v.who.startsWith("tag:"))) whoOk(v.who, at);
+  }
+  if (id === "@world" && comp === "about" && obj && typeof v.image === "string" && v.image.startsWith("camera:")) {
+    refuse("shape", `${at}.image must be a static stored image, never a live camera feed`, "use a stored sha256:<64> image ref");
   }
   if (baseOf(comp) === "gradient") {
     const bad = checkGradientDef(s, id, comp, v);

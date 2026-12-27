@@ -705,7 +705,7 @@ function makeRuleWorld() {
     !badFieldWrite.ok &&
       runtimeErrR.ok && !wakeThrew && mathLogged &&
       !badExprInput.ok &&
-      budgetRes.capped && budgetRes.work === MAX_RULE_EVALS &&
+      budgetRes.capped && budgetRes.work >= MAX_RULE_EVALS &&
       !spyListenRef.ok && !starRef.ok && !forgeReservedRef.ok && !forgeCrossRef.ok &&
       phantomVal === null &&
       untrustedTagBlocked &&
@@ -822,10 +822,11 @@ function makeRuleWorld() {
   const unknownWhenLogged = dbgG.some((d: any) => d.code === "unknown-when-key");
   const unknownActLogged = dbgG.some((d: any) => d.code === "unknown-action");
 
-  // 2a: Work budget counts writes per recipient (60 present bodies x 10 actions = 600 writes -> capped at 256!)
+  // 2a: Work budget scales with present bodies (256 + 4*present): 63 present -> budget = 508; 10*63 = 630 writes -> capped at 508!
   for (let i = 0; i < 60; i++) {
     w.presence.bodies[`u-${String(i).padStart(20, "a")}`] = { at: [i, 0, 0] };
   }
+  const expectedCrowdBudget = MAX_RULE_EVALS + 4 * Object.keys(w.presence.bodies).length;
   const crowdId = request(w, FOUNDER, "create", {
     at: [1, 1, 0],
     components: {
@@ -938,22 +939,54 @@ function makeRuleWorld() {
   const intHalfAway = w.play.getValue(`${convId}/var:num`, null) === -3;
   const noArrLength = evalExpr("[1, 2].length") === null;
 
+  // 3rd-look additions: list (push/set/remove/clear), emit data+dataExpr map, and Law-1 local src refs
+  const listBoxCr = request(w, FOUNDER, "create", {
+    at: [2, 1, 0],
+    components: {
+      label: "ListBox",
+      picture: { src: "eidoverse/assets/init.png" },
+      "var:scores": { type: "list", of: "int", start: [0, 0, 0] },
+      "var:got-hole": { type: "int", start: -1 },
+      "rule:lops": {
+        when: { on: "use", action: "l" },
+        do: [
+          { do: "list", var: "scores", op: "set", index: 1, value: 3 },
+          { do: "list", var: "scores", op: "push", value: 9 },
+          { do: "list", var: "scores", op: "remove", value: 9 },
+          { do: "set", field: "picture.src", to: "eidoverse/assets/flag.png" },
+          { do: "emit", event: "hole-done", data: { hole: 1 }, dataExpr: { strokes: "at(scores, 1)" } },
+        ],
+      },
+      "rule:heard": {
+        when: { on: "hole-done" },
+        do: [{ do: "set", var: "got-hole", toExpr: "@data.hole * 10 + @data.strokes" }],
+      },
+    },
+  });
+  const listBox = listBoxCr.refs?.[0]?.id;
+  if (listBox) request(w, PLAYER1, "use", { id: listBox, action: "l" });
+  const listOk = listBox ? JSON.stringify(w.play.getValue(`${listBox}/var:scores`, null)) === "[0,3,0]" : false;
+  const emitMapOk = listBox ? w.play.getValue(`${listBox}/var:got-hole`, null) === 13 : false;
+  const law1SrcOk = listBox ? w.play.getValue(`${listBox}/picture.src`, null) === "eidoverse/assets/flag.png" : false;
+
   check(
-    "H3 second-read hardening: fail-closed unknown when/action, work budget per write, unified stops/FSM queue, use.js trusted tags, Law-1 picture.src, strict tell & rounding",
+    "H3 second- & third-read hardening: fail-closed unknown when/action, scaled work budget, unified stops/FSM queue, use.js trusted tags, Law-1 picture.src, list ops & emit data+dataExpr",
     fcHit === 0 && unknownWhenLogged && unknownActLogged &&
-      crowdRes.capped && crowdRes.work === MAX_RULE_EVALS &&
+      crowdRes.capped && crowdRes.work === expectedCrowdBudget &&
       liftRes.capped && liftBounces <= 8 &&
       !badFsmListen.ok && fsmWon &&
       !useVipDoor.ok && useVipDoor.refused?.code === "rights" &&
       evilSrcBlocked && hugeLightBlocked &&
-      nonStringTellBlocked && intHalfAway && noArrLength,
+      nonStringTellBlocked && intHalfAway && noArrLength &&
+      listOk && emitMapOk && law1SrcOk,
     {
       fcHit, unknownWhenLogged, unknownActLogged,
-      crowdRes, liftRes, liftBounces,
+      crowdRes, expectedCrowdBudget, liftRes, liftBounces,
       badFsmListen: badFsmListen.ok, fsmWon,
       useVipDoor: useVipDoor.refused?.code,
       evilSrcBlocked, hugeLightBlocked,
       nonStringTellBlocked, intHalfAway, noArrLength,
+      listOk, emitMapOk, law1SrcOk,
     },
   );
 }

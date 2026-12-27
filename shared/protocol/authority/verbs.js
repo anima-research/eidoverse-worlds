@@ -27,6 +27,7 @@ import { matchesWho } from "../../tags.js";
 import { getTrustedTagsFor } from "../../rules.js";
 import { leverConfig, quantizeLeverValue, stepLeverNext, readLeverValue, allowLeverChangedEvent } from "../../lever.js";
 import { instrumentConfig, snapNoteToScale, checkNoteRate, trackNoteOn, trackNoteOff } from "../../instrument.js";
+import { findUiNode, DEFAULT_UI_MAX_RANGE } from "../../ui-canvas.js";
 import { buildPublish, buildUpdate } from "./blueprints.js";
 import { buildSculpt, buildSky, buildUndo, buildWeather } from "./undo.js";
 import { scriptCeiling, scriptDefaults, scriptMemo } from "./scripts.js";
@@ -507,6 +508,53 @@ const VAR_VERBS = {
     });
     w.onNote?.({ id: a.id, note: snapped, velocity, phase: "on", by: actor, ts: now });
     return { ok: true, id: a.id, note: snapped, velocity, phase: "on" };
+  },
+  "ui-act"(w, actor, a) {
+    const st = w.state();
+    const now = Math.floor(w.now());
+    const e = st.entities[a.id];
+    if (!e) refuse("not-found", `no thing called '${a.id}'`, "look lists what's here", { didYouMean: UP.guessEntity(String(a.id), st) });
+    if (a.id !== "@world" && offChain(st, a.id)) refuse("disabled", `${a.id} is switched off`, "enable the thing first");
+    const compName = typeof a.canvas === "string" && a.canvas ? `ui-canvas:${a.canvas}` : "ui-canvas";
+    const def = e.c?.[compName];
+    if (!def || typeof def !== "object") {
+      refuse("doesnt-apply", `${a.id} has no '${compName}' component`, "ui-act requires a ui-canvas component");
+    }
+    const who = def.who ?? "basic";
+    const allowed = typeof who === "string" && who.startsWith("tag:")
+      ? matchesWho(who, roleOf(st, actor), getTrustedTagsFor(w, st, actor, a.id))
+      : admits(st, actor, who);
+    if (!allowed) {
+      refuse("rights", `you are not permitted to use ${a.id}.${compName}; ${youHold(st, actor)}`, `ui-canvas.who requires ${JSON.stringify(who)}`);
+    }
+    const space = def.space ?? (a.id === "@world" ? "hud" : "world");
+    if (space === "world" && a.id !== "@world") {
+      const me = w.presence?.bodies?.[actor];
+      if (!me || !Array.isArray(me.at)) refuse("not-here", "your body isn't in the world yet", "move {to: [x, y, z]} first");
+      const wt = worldT(st, a.id);
+      const maxRange = typeof def.maxRange === "number" ? def.maxRange : DEFAULT_UI_MAX_RANGE;
+      const d = Math.min(dist(me.at, wt.pos), dist(gripPoint(me), wt.pos));
+      if (d > maxRange + 1e-9) {
+        refuse("out-of-reach", `${a.id} is ${r3(d)} m away; its ui-canvas.maxRange is ${maxRange} m`, "move closer first");
+      }
+    }
+    const node = def.doc && typeof def.doc === "object" ? findUiNode(def.doc, a.node) : null;
+    if (def.doc && typeof def.doc === "object" && !node) {
+      refuse("not-found", `no UiNode '${a.node}' on ${a.id}.${compName}`, "check node id");
+    }
+    if (node?.kind === "text-input" && muteOf(w, actor)) {
+      refuse("muted", "you are muted and cannot submit text-input", "wait for your mute to end");
+    }
+    const action = typeof a.action === "string" ? a.action : (node?.action ?? a.node);
+    w.emitEvent?.({
+      event: "ui",
+      from: a.id,
+      thing: a.id === "@world" ? null : a.id,
+      by: actor,
+      data: { canvas: a.canvas ?? null, node: a.node, action, ...(a.value !== undefined ? { value: a.value } : {}) },
+      ts: now,
+    });
+    return { ok: true, id: a.id, node: a.node, action };
   },
 };
 export { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, VAR_VERBS, WRITE_VERBS };

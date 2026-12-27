@@ -23,6 +23,7 @@ import {
 } from "./expr.js";
 import { readLeverValue } from "./lever.js";
 import { instrumentConfig, snapNoteToScale, DEFAULT_PLAY_NOTE } from "./instrument.js";
+import { recordScore } from "./leaderboard.js";
 
 export const SLUG_KEY_RE = /^[a-z][a-z0-9-]{0,31}$/;
 export const MAX_RULES_PER_ENTITY = 64;
@@ -39,7 +40,7 @@ export const MAX_TELLS_PER_SEC = 5;
 export const RESERVED_EVENTS = new Set([
   "use", "enter", "leave", "first-enter", "last-leave", "done", "changed",
   "sit", "stand", "grab", "drop", "punt", "throw", "join", "gone", "wake",
-  "state", "left", "arrived", "after",
+  "state", "left", "arrived", "after", "ui",
 ]);
 
 const ALLOWED_RULE_KEYS = new Set(["order", "when", "inputs", "if", "do", "else", "enabled"]);
@@ -64,6 +65,8 @@ const ACTION_ALLOWED_KEYS = Object.freeze({
   untag: new Set(["do", "tag", "tagExpr", "for", "forExpr"]),
   "clear-tags": new Set(["do", "for", "forExpr"]),
   tell: new Set(["do", "text", "textExpr", "for", "forExpr"]),
+  score: new Set(["do", "board", "value", "valueExpr", "for", "forExpr"]),
+  list: new Set(["do", "id", "var", "op", "value", "valueExpr", "index", "indexExpr", "for", "forExpr"]),
 });
 
 const ALLOWED_DO_OPS = new Set(Object.keys(ACTION_ALLOWED_KEYS));
@@ -78,6 +81,8 @@ const EXPR_PAIR_FIELDS = [
   ["at", "atExpr"],
   ["note", "noteExpr"],
   ["velocity", "velocityExpr"],
+  ["value", "valueExpr"],
+  ["index", "indexExpr"],
 ];
 
 /** Components whose play fields are managed by dedicated actions/engines and cannot be written via raw `set field`. */
@@ -121,7 +126,7 @@ export function checkPlayFieldSpec(field, { requireBool = false } = {}) {
   return { ok: true, base, comp, prop, type };
 }
 
-const LOCAL_ASSET_REF_RE = /^(sha256:[0-9a-f]{64}|eido\/[a-zA-Z0-9/_.-]+)$/;
+const LOCAL_ASSET_REF_RE = /^(sha256:[0-9a-f]{64}(\.[a-z0-9]{1,8})?|(eido|eidoverse)\/[a-zA-Z0-9/_.-]+|camera:[a-zA-Z0-9_-]+)$/;
 
 /** Validate a runtime value against a play field spec (type, ranges, enums, and Law-1 no-external-URL on *.src).
  *  Returns null if valid, or error string. */
@@ -552,6 +557,33 @@ export function checkDoActions(at, list, { required = false } = {}) {
       return { code: "shape", reason: `${at}[${i}].id must be an entity id, '@self', '@thing', or '@world'`, fix: "use '@self' or an entity id" };
     }
     for (const [litKey, exprKey] of EXPR_PAIR_FIELDS) {
+      // `emit` explicitly allows `data` (static fields) and `dataExpr` (map of key -> expr) side by side!
+      if (act.do === "emit" && litKey === "data" && exprKey === "dataExpr") {
+        if (act.data !== undefined && (!act.data || typeof act.data !== "object" || Array.isArray(act.data))) {
+          return { code: "shape", reason: `${at}[${i}].data must be a plain object`, fix: "e.g. data: { hole: 0 }" };
+        }
+        if (act.dataExpr !== undefined) {
+          if (typeof act.dataExpr === "string") {
+            const res = validateExpr(act.dataExpr, { mode: "rule" });
+            if (!res.ok) return { code: res.code, reason: `${at}[${i}].dataExpr: ${res.reason}`, fix: res.fix };
+          } else if (act.dataExpr && typeof act.dataExpr === "object" && !Array.isArray(act.dataExpr)) {
+            const entries = Object.entries(act.dataExpr);
+            if (entries.length > 16) {
+              return { code: "bounds", reason: `${at}[${i}].dataExpr map may have at most 16 entries`, fix: "reduce keys in dataExpr" };
+            }
+            for (const [dk, dv] of entries) {
+              if (typeof dv !== "string") {
+                return { code: "shape", reason: `${at}[${i}].dataExpr.${dk} must be an expression string`, fix: "pass an expression string" };
+              }
+              const res = validateExpr(dv, { mode: "rule" });
+              if (!res.ok) return { code: res.code, reason: `${at}[${i}].dataExpr.${dk}: ${res.reason}`, fix: res.fix };
+            }
+          } else {
+            return { code: "shape", reason: `${at}[${i}].dataExpr must be an expression string or { key: expr } map`, fix: "e.g. dataExpr: { speed: '@data.speed' }" };
+          }
+        }
+        continue;
+      }
       if (act[litKey] !== undefined && act[exprKey] !== undefined) {
         return { code: "conflict", reason: `${at}[${i}]: cannot set both '${litKey}' and '${exprKey}'`, fix: `use either '${litKey}' (literal) or '${exprKey}' (expression)` };
       }
@@ -662,6 +694,32 @@ export function checkDoActions(at, list, { required = false } = {}) {
           return { code: "bounds", reason: `${at}[${i}].text exceeds ${MAX_TEXT_BYTES} bytes`, fix: "shorten the message" };
         }
       }
+    } else if (act.do === "score") {
+      if (typeof act.board !== "string" || !SLUG_KEY_RE.test(act.board)) {
+        return { code: "shape", reason: `${at}[${i}] (score) requires 'board' matching SLUG_KEY`, fix: "e.g. {do: 'score', board: 'golf-par', valueExpr: 'strokes'}" };
+      }
+      if (act.value === undefined && act.valueExpr === undefined) {
+        return { code: "shape", reason: `${at}[${i}] (score) requires 'value' or 'valueExpr'`, fix: "pass value or valueExpr" };
+      }
+      if (act.value !== undefined && (typeof act.value !== "number" || !Number.isFinite(act.value))) {
+        return { code: "shape", reason: `${at}[${i}].value must be a finite number`, fix: "pass a finite number" };
+      }
+    } else if (act.do === "list") {
+      if (typeof act.var !== "string" || !SLUG_KEY_RE.test(act.var)) {
+        return { code: "shape", reason: `${at}[${i}] (list) requires 'var' slug`, fix: "e.g. {do: 'list', var: 'queue', op: 'push', valueExpr: '@by'}" };
+      }
+      if (!["push", "remove", "set", "clear"].includes(act.op)) {
+        return { code: "shape", reason: `${at}[${i}] (list).op must be 'push', 'remove', 'set', or 'clear'`, fix: "use push, remove, set, or clear" };
+      }
+      if ((act.op === "push" || act.op === "set") && act.value === undefined && act.valueExpr === undefined) {
+        return { code: "shape", reason: `${at}[${i}] (list ${act.op}) requires 'value' or 'valueExpr'`, fix: "pass value or valueExpr" };
+      }
+      if (act.op === "set" && act.index === undefined && act.indexExpr === undefined) {
+        return { code: "shape", reason: `${at}[${i}] (list set) requires 'index' or 'indexExpr'`, fix: "pass index or indexExpr" };
+      }
+      if (act.op === "remove" && act.value === undefined && act.valueExpr === undefined && act.index === undefined && act.indexExpr === undefined) {
+        return { code: "shape", reason: `${at}[${i}] (list remove) requires 'value'/'valueExpr' or 'index'/'indexExpr'`, fix: "pass value/valueExpr or index/indexExpr" };
+      }
     }
   }
   return null;
@@ -732,6 +790,11 @@ export function checkExprAndActionsRights(w, st, id, at, author, { when = null, 
       if (typeof act[exprKey] === "string") {
         const bad = checkExprStatic(act[exprKey]);
         if (bad) return bad;
+      } else if (exprKey === "dataExpr" && act.dataExpr && typeof act.dataExpr === "object" && !Array.isArray(act.dataExpr)) {
+        for (const dv of Object.values(act.dataExpr)) {
+          const bad = checkExprStatic(dv);
+          if (bad) return bad;
+        }
       }
     }
     const tSpec = act.id;
@@ -747,7 +810,7 @@ export function checkExprAndActionsRights(w, st, id, at, author, { when = null, 
     }
 
     const targets = explicitTarget ? [explicitTarget] : [];
-    if ((act.do === "set" || act.do === "add" || act.do === "toggle") && typeof act.var === "string" && targets.length === 0) {
+    if ((act.do === "set" || act.do === "add" || act.do === "toggle" || act.do === "list") && typeof act.var === "string" && targets.length === 0) {
       const resolved = resolveLexicalVar(st, id, act.var);
       if (resolved && resolved.ownerId !== id) targets.push(resolved.ownerId);
     }
@@ -1414,15 +1477,27 @@ export class RuleEngine {
           pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: targetId, reason: auth.reason });
           continue;
         }
-        const data = act.data !== undefined || act.dataExpr !== undefined
-          ? evalVal(act, "data", "dataExpr")
-          : {};
+        let data = {};
+        if (act.data && typeof act.data === "object" && !Array.isArray(act.data)) {
+          data = { ...act.data };
+        }
+        if (act.dataExpr !== undefined) {
+          if (typeof act.dataExpr === "string") {
+            const evData = this._eval(act.dataExpr, ctx);
+            if (evData && typeof evData === "object" && !Array.isArray(evData)) data = { ...data, ...evData };
+            else data = { ...data, value: evData };
+          } else if (act.dataExpr && typeof act.dataExpr === "object" && !Array.isArray(act.dataExpr)) {
+            for (const [dk, dv] of Object.entries(act.dataExpr)) {
+              data[dk] = this._eval(dv, ctx);
+            }
+          }
+        }
         cascaded.push({
           event: act.event,
           from: targetId,
           thing: targetId === "@world" ? null : targetId,
           by: ev.by ?? null,
-          data: data && typeof data === "object" ? data : { value: data },
+          data,
           ts: now,
         });
         continue;
@@ -1537,6 +1612,105 @@ export class RuleEngine {
         if (halted) break;
         continue;
       }
+
+      if (op === "score") {
+        const boardSlug = typeof act.board === "string" ? identToSlug(act.board) : null;
+        const boardDef = boardSlug ? st.entities?.["@world"]?.c?.[`leaderboard:${boardSlug}`] : null;
+        if (!boardSlug || !boardDef) {
+          pushWorldDebug(this.w, { code: "not-found", entity: rule.id, rule: rule.key, reason: `no @world.leaderboard:${boardSlug ?? ""}` });
+          continue;
+        }
+        const auth = canRuleWriteTarget(this.w, st, rule.id, author, "@world");
+        if (!auth.ok) {
+          pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: "@world", reason: auth.reason });
+          continue;
+        }
+        const val = evalVal(act, "value", "valueExpr");
+        if (typeof val !== "number" || !Number.isFinite(val)) {
+          throw new ExprError("type", `score value must be a finite number, got ${typeof val}`);
+        }
+        const recipients = this._resolveRecipients(st, ev, act, ctx, { gateEntityId: rule.id });
+        let halted = false;
+        for (const actorId of recipients) {
+          if (!chargeWork()) { halted = true; break; }
+          const sr = recordScore(this.w?.play, boardSlug, boardDef, actorId, val, now);
+          if (sr.changed) this.w?.playValues?.markDirty?.("world", null);
+        }
+        if (halted) break;
+        continue;
+      }
+
+      if (op === "list") {
+        const slug = typeof act.var === "string" ? identToSlug(act.var) : null;
+        if (!slug) continue;
+        let ownerId, def;
+        if (act.id !== undefined) {
+          ownerId = resolveTargetId(act.id);
+          def = readVarDef(st.entities?.[ownerId]?.c?.[`var:${slug}`]);
+        } else {
+          const resolved = resolveLexicalVar(st, rule.id, slug);
+          ownerId = resolved?.ownerId ?? null;
+          def = resolved?.def ?? null;
+        }
+        if (!ownerId || !def || def.type !== "list") {
+          pushWorldDebug(this.w, { code: "not-found", entity: rule.id, rule: rule.key, var: slug, reason: `no list variable 'var:${slug}' in scope` });
+          continue;
+        }
+        const auth = canRuleWriteTarget(this.w, st, rule.id, author, ownerId);
+        if (!auth.ok) {
+          pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: ownerId, var: slug, reason: auth.reason });
+          continue;
+        }
+        const actors = def.per === "person"
+          ? this._resolveRecipients(st, ev, act, ctx, { allowSaved: def.keep === "world", gateEntityId: rule.id })
+          : [null];
+        let halted = false;
+        for (const scopeActor of actors) {
+          if (!chargeWork()) { halted = true; break; }
+          const cur = this._readVarValue(st, ownerId, slug, def, scopeActor);
+          const arr = Array.isArray(cur) ? [...cur] : [];
+          if (act.op === "clear") {
+            arr.length = 0;
+          } else if (act.op === "push") {
+            const val = evalVal(act, "value", "valueExpr");
+            if (arr.length >= 64) {
+              pushWorldDebug(this.w, { code: "bounds", entity: rule.id, rule: rule.key, var: slug, reason: "list push exceeds 64 items" });
+              continue;
+            }
+            arr.push(val);
+          } else if (act.op === "set") {
+            const idx = evalVal(act, "index", "indexExpr");
+            const val = evalVal(act, "value", "valueExpr");
+            if (!Number.isInteger(idx) || idx < 0 || idx >= arr.length) {
+              pushWorldDebug(this.w, { code: "bounds", entity: rule.id, rule: rule.key, var: slug, reason: `list set index ${idx} out of range (0..${arr.length - 1})` });
+              continue;
+            }
+            arr[idx] = val;
+          } else if (act.op === "remove") {
+            if (act.index !== undefined || act.indexExpr !== undefined) {
+              const idx = evalVal(act, "index", "indexExpr");
+              if (Number.isInteger(idx) && idx >= 0 && idx < arr.length) arr.splice(idx, 1);
+            } else {
+              const val = evalVal(act, "value", "valueExpr");
+              const i = arr.indexOf(val);
+              if (i >= 0) arr.splice(i, 1);
+            }
+          }
+          const wr = this._writeVarValue(st, ownerId, slug, def, arr, { scopeActor, by: ev.by ?? null, now, rule });
+          if (wr.changed) {
+            cascaded.push({
+              event: "changed",
+              from: ownerId,
+              thing: ownerId,
+              by: ev.by ?? null,
+              data: { var: slug, name: slug, ...(scopeActor ? { actor: scopeActor } : {}) },
+              ts: now,
+            });
+          }
+        }
+        if (halted) break;
+        continue;
+      }
     }
 
     return { ran: true, cascaded };
@@ -1590,7 +1764,8 @@ export class RuleEngine {
 
     this._running = true;
     const queue = [{ ev: rootEv, depth: 0 }];
-    const budget = { used: 0, max: MAX_RULE_EVALS, capped: false };
+    const presentCount = Object.keys(this.w?.presence?.bodies ?? {}).length;
+    const budget = { used: 0, max: MAX_RULE_EVALS + 4 * presentCount, capped: false };
     this._activeQueue = queue;
     this._activeDepth = 0;
     this._activeBudget = budget;
