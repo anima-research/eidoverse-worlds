@@ -333,14 +333,23 @@ try {
         rec.ok(past < 0.05 && apart < 0.05 && !/^arrived/.test(t), "AS17 walking in beside the post: the feet stay where the world has the body, and the walk doesn't say it arrived", { past, apart, t }); }
       // AS8
       { const rec = R.AS8;
+        // AS17 leaves the body where this crate goes: it steps clear first. A crate made on top of it pushes it out sideways, and the walk
+        // to [8, 0] may then find the crate unmoveable before anything is locked
+        const m0 = await call("move", { to: [8, 0] }); rec.ok(!m0.isError, "(AS8 setup) the agent stands south of where the crate goes", T(m0));
         const r = await crate("late2", "test/tallcrate.glb", [8, 0, 2], {}, 30); rec.ok(r.ok, "(AS8 setup) a light tall crate", r);
         await shaped(["late2"]); await fitted(["late2"]);
-        const m0 = await call("move", { to: [8, 0] }); rec.ok(!m0.isError, "(AS8 setup) the agent stands south of it", T(m0));
+        // planned through the crate, and its first step isn't asked for until the agent has seen the lock: the order is held, not raced
+        const send = ag.request; let release; const seen = new Promise((go) => { release = go; });
+        ag.request = async (verb, args, ...rest) => { if (verb === "move") await seen; return send(verb, args, ...rest); };
         const wA = call("move", { to: [8, 5] });
         await tryUntil("the walk has a target", () => ag.target, { ms: 1000, step: 10 });
+        const through = !!ag.target && !!ag.walkPlan?.passable.has(N("late2"));
         const lk = await ann.req("set", { id: "late2", component: "lock", value: true });
-        await tryUntil("the re-planned walk is under way", () => /late2 was in the way/.test(ag.lastWalkNote ?? ""), { ms: 4000, step: 10 });
-        rec.ok(lk.ok && /late2 was in the way/.test(ag.lastWalkNote ?? ""), "(AS8 setup) locked mid-walk: the re-planned walk is under way", { lk, note: ag.lastWalkNote });
+        await tryUntil("the agent sees the lock", () => ag.replica?.st?.entities?.[N("late2")]?.c?.lock, { ms: 4000, step: 10 });
+        ag.request = send; release();
+        const replanned = () => !!ag.walkDone && !!ag.walkPlan?.replanned && /late2 was in the way/.test(ag.lastWalkNote ?? "");
+        await tryUntil("the re-planned walk is under way", replanned, { ms: 4000, step: 10 });
+        rec.ok(through && lk.ok && replanned(), "(AS8 setup) locked mid-walk: the re-planned walk is under way", { through, lk, note: ag.lastWalkNote, walking: !!ag.walkDone, at: ag.pos });
         const wB = call("move", { to: [14, 0] });
         await tryUntil("the new move is the walk under way", () => ag.walkPlan?.x === 14 && ag.walkPlan?.z === 0, { ms: 2000, step: 5 });
         const state = { lastWalkRefusal: ag.lastWalkRefusal, walkStopReason: ag.walkStopReason };
