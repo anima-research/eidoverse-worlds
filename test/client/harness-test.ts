@@ -469,6 +469,30 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
   finally { await b.close(); console.error = real; }
   check('cdp-pw: a suite waiting on the page says so as it goes, naming the call that never answered', said.some((l) => /^\[browser\] \d+ s since launch: \d+ calls answered, waiting \d+ s for Runtime\.evaluate new Promise.*hung import/.test(l)), JSON.stringify(said.slice(-2)));
 }
+{ // a browser that stops answering before any page is loaded is a launch that failed: said, and started afresh once. The browser
+  // here is a fake: it answers `takes` calls of its nth launch, then nothing
+  const name = 'cdp-pw: a browser that stops answering at its first page is named, killed and started afresh, once';
+  if (process.platform === 'win32') na(name, 'the fake browser is a script with a #! line');
+  else {
+    const { connectBrowser } = await import('../harness/cdp-pw.mjs');
+    const dir = mkdtempSync(join(tmpdir(), 'fake-browser-')), exe = join(dir, 'chrome'), pids = join(dir, 'pids');
+    writeFileSync(exe, `#!${process.execPath}
+const fs = require('fs'), port = +process.argv.map((a) => /debugging-port=(.*)/.exec(a)?.[1]).find(Boolean);
+fs.appendFileSync(${JSON.stringify(pids)}, process.pid + '\\n'); let left = JSON.parse(process.env.FAKE_TAKES)[fs.readFileSync(${JSON.stringify(pids)}, 'utf8').trim().split('\\n').length - 1];
+Bun.serve({ port, hostname: '127.0.0.1', fetch: (r, s) => s.upgrade(r) ? undefined : Response.json({ webSocketDebuggerUrl: 'ws://127.0.0.1:' + port + '/' }),
+  websocket: { message(ws, m) { const { id, method } = JSON.parse(m); if (left-- <= 0) return; ws.send(JSON.stringify({ id, result: { browserContextId: 'c', targetId: 't', sessionId: 's' } })); if (method === 'Browser.close') setTimeout(() => process.exit(0), 20); } } });
+`, { mode: 0o755 });
+    const run = async (takes: number[]) => {
+      rmSync(pids, { force: true }); process.env.FAKE_TAKES = JSON.stringify(takes); const said: string[] = [], real = console.log; console.log = (l) => { said.push(String(l)); };
+      let threw = ''; try { const b = await connectBrowser({ exe, firstMs: 1500 }); try { await b.page(); } finally { await b.close(); } } catch (e) { threw = String(e); } finally { console.log = real; delete process.env.FAKE_TAKES; }
+      const all = readFileSync(pids, 'utf8').trim().split('\n').map(Number), alive = all.filter((p) => { try { process.kill(p, 0); return true; } catch { return false; } }).length;
+      return { launches: all.length, alive, threw, flaky: said.filter((l) => l.startsWith('FLAKY browser-launch: ') && /Emulation\.setDeviceMetricsOverride: timed out/.test(l)).length };
+    };
+    const good = await run([999]), once = await run([7, 999]), twice = await run([7, 7]); rmSync(dir, { recursive: true, force: true });
+    check(name, good.launches === 1 && !good.threw && good.flaky === 0 && once.launches === 2 && !once.threw && once.flaky === 1 && once.alive === 0
+      && twice.launches === 2 && twice.flaky === 1 && /stopped answering before any page was loaded/.test(twice.threw) && twice.alive === 0, JSON.stringify({ good, once, twice }));
+  }
+}
 { // Windows' random local ports lose about 1 connection in 16,000 (chrome.ts WIN_FEATURES): with them off, each new connection
   // takes the next port up. Red if a Chromium renames the feature, which nothing else here would notice
   const name = 'chromeArgs: on Windows a page\'s new connections take one local port after another';
