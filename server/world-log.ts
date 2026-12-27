@@ -39,6 +39,8 @@ export type LogHost = {
   broadcast(msg: unknown): void;
   /** Per-client gated log broadcast (#67): filters says through SpeechGate and carries `after` + `speech` per listener. */
   broadcastEntries?(from: number, entries: Any[], names: Record<string, string> | null): void;
+  /** Per-client mayRead-filtered play overlay delta broadcast. */
+  broadcastPlay?(): void;
   rightsChanged(): void;
   speechChanged?(): void;
   debug(kind: string, detail: Record<string, unknown>): void;
@@ -110,6 +112,7 @@ export class WorldLog {
       sayIsPrivate: (actor: string) => (this.host?.sayIsPrivate ? this.host.sayIsPrivate(actor) : false),
       bodyProfileOf: (actor: string) => (this.host?.bodyProfileOf ? this.host.bodyProfileOf(actor) : null),
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.host?.clearIncomingReaches?.(target, from, limb) ?? null,
+      knownActor: (id: string) => this.knownIds().has(id),
       ...(STATE_CACHE_EVERY > 0 ? { stateCache: { every: STATE_CACHE_EVERY, onRefold: () => { this.stale = true; for (const a of this.live.actors()) this.actors.add(a); this.host?.resync?.("the world was refolded from its log"); } } } : {}),
       ...(SIM_CHECKPOINT_EVERY > 0 ? { simCheckpoint: { every: SIM_CHECKPOINT_EVERY } } : {}) });
     for (const a of this.live.actors()) this.actors.add(a);
@@ -146,6 +149,10 @@ export class WorldLog {
     this.record(line);
   }
   saveStateCache() { if (!this.retired) this.live.saveCache?.(); }
+  flushPlay() { if (!this.retired) this.live.playValues?.flush?.(this.live.state()); }
+  playSnapshotFor(actor: string | null, anon = false) {
+    return this.live.play.snapshotFor(actor, this.live.state(), anon);
+  }
   /** A clean shutdown: a sim checkpoint when the engine's tail is a tenth of SIM_CHECKPOINT_EVERY or more (so the next boot
    *  replays little), before saveStateCache (which then covers it). Never throws: the log is already whole without it. */
   checkpointSim() {
@@ -199,6 +206,8 @@ export class WorldLog {
     try { if (this.holdsKey() !== held) this.host?.broadcast({ type: "holds", world: this.name, holds: this.holds() }); this.forwardInbox(); }
     catch (err) { console.error(`[world:${this.name}] holds/inbox after a request failed`, err); }
     try { this.host?.regateReaches?.(); } catch (err) { console.error(`[world:${this.name}] re-gating reaches after a request failed`, err); }
+    try { this.live.playValues?.flush?.(this.live.state()); } catch (err) { console.error(`[world:${this.name}] flushing play values failed`, err); }
+    try { this.host?.broadcastPlay?.(); } catch (err) { console.error(`[world:${this.name}] broadcasting play values failed`, err); }
   }
   /** A server operator's recorded repair (authority.js operatorRepair: @world's roles/access/default-role/role-defs, unban;
    *  recorded as the operator's act with operator: true). Only server/request-wire.ts's operator-repair reaches it, behind

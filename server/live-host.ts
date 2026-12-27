@@ -18,6 +18,7 @@ import { cloneState } from "../shared/protocol/fold.js";
 import { seedPurgedSeqs } from "../shared/protocol/authority/storage.js";
 import { offClock } from "../shared/protocol/authority/ctx.js";
 import { foldWorldName } from "../shared/world-name.js";
+import { PlayValues } from "./play-values.ts";
 
 type Any = any;
 
@@ -48,7 +49,8 @@ export type LiveOpts = { /** the act rate (server/config.ts RATE_POLICY); defaul
   /** a sim checkpoint once `every` entries follow the last one (authority checkpointSim; server policy SIM_CHECKPOINT_EVERY); none: only after launches */ simCheckpoint?: { every: number };
   /** the derived fold cache (server/state-cache.ts): written every `every` entries; onRefold after a re-derive disagreed */ stateCache?: { every: number; onRefold?: () => void };
   /** read the whole log even when the fold cache would let the boot read only its tail (the fallback; the suites' control) */ eager?: boolean;
-  /** a reader's open (info, a dry run): the torn tail is left for the writer to cut, purged leftovers are left in place */ readOnly?: boolean };
+  /** a reader's open (info, a dry run): the torn tail is left for the writer to cut, purged leftovers are left in place */ readOnly?: boolean;
+  /** whether this world already knows `id` (server/world-log.ts knownIds) */ knownActor?: (id: string) => boolean };
 
 /** If any entry in `dir` matches `name` ignoring letter case (exact match or case-only variant), return that entry's
  *  spelling; else null. Prefers any case-variant (`e !== name`, sorted) over an exact match so callers checking
@@ -122,9 +124,11 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   const custodyFile = opts.custodyFile ?? custodyFileIn(path.dirname(dir));
   const cv = custodyVerdict(custodyFile, entries, from0);
   if (!cv.ok) console.warn(`[world:${name}] read-only: ${cv.why} (expected ${cv.expected}, held ${cv.held ?? "none"}); no key is minted`);
+  const playValues = new PlayValues(dir);
   const w: Any = worldOf({
     name, entries, getBlob, putBlob, now, pace, catalogue: opts.catalogue, rate: opts.rate, workClockMs: opts.workClockMs, scriptWallMs: opts.scriptWallMs,
     scripts: opts.scripts === undefined ? SANDBOX : opts.scripts, present: opts.present, sayFloor: opts.sayFloor, sayAudible: opts.sayAudible, scriptHearsSay: opts.scriptHearsSay, sayIsPrivate: opts.sayIsPrivate, bodyProfileOf: opts.bodyProfileOf, clearIncomingReaches: opts.clearIncomingReaches,
+    play: playValues.store, playValues, knownActor: opts.knownActor,
     writeLine: (line: string) => appendDurable(logPath, line),
     presence: { bodies: {}, holds: {}, ...loadConsent(dir) }, savePresence: saveConsent(dir),
     custody: cv.ok ? custodyAt(custodyFile) : readOnlyCustody(custodyFile, cv.why), provenance: serverProvenance,
@@ -155,6 +159,7 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   const resumed = hit ? resumeFold(hit, entries, refused, ckpt && ckpt.seq >= hit.coversIndex ? ckpt.seq : undefined) : null;
   if (lazy && !resumed) return openLive(dir, name, { ...opts, eager: true, [RETRY]: true } as LiveOpts);
   let st = resumed?.st ?? fold(entries);
+  if (st.status === "ok") playValues.loadWorld(st);
   let cachedAt = resumed ? hit!.coversIndex : -1;
   const useCk = ckpt && !simCover ? ckpt : null;
   const ckptSt = useCk ? (resumed?.snap ?? atCover ?? (lazy?.prefix.loadAll(), fold(entries, { until: useCk.seq }))) : null;

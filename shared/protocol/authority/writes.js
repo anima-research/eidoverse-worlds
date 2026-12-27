@@ -28,6 +28,7 @@ import { perceivedComp } from "../perceive.js";
 import { applyResettle, clearRefsTo, lastTouch, opsSaid, planResettle, resettleEntries, stampMedia, stampModelHash, stampShapes, stripDry, touched, warnOrNot, warnings } from "./follow-ups.js";
 import { AXES, POSITIVE_AXES } from "../../axes.js";
 import { ratedHoursAt } from "../../forecast.js";
+import { onVarDefChange } from "../../vars.js";
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
 
@@ -113,6 +114,7 @@ function commit(w, actor, verb, args, build) {
   const act = w.append(actE);
   const seq = changeEntry(w, plan, act);
   const after = w.state();
+  onVarDefChange(w, st, after, plan.ops);
   applyResettle(w, settle, act, ctx.notes);
   for (const e of wakes) w.append({ ...e, cause: act });
   for (const e of lifts) w.append({ ...e, cause: act });

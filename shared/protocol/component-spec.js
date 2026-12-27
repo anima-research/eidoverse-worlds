@@ -568,6 +568,15 @@ export const COMPONENTS = {
                               budget: "this server's current default (schema reports it)", cpu: "this server's current default (schema reports it)" },
                docs: { run: "false stops every script here", max: "how many scripts this world may hold", budget: "script entries per hour, each sponsor a fair share", cpu: "ms of the authority's time each sponsor's scripts may use a minute (the world 3×)" },
                help: "on @world (owner): {run? (false stops every script), max? (how many scripts), budget? (script entries per hour; each sponsor gets a fair share), cpu? (ms of the authority's time per sponsor per minute; the world 3×)}. Each absent field is this server's current default, and none may go above the server's ceiling (schema reports both). Who may install a script is the role's scripts permission (role-defs)" },
+  var:       { unpinned: true, keyed: true, key: "instance",
+               fields: { type: "string", of: "string", keep: "string", per: "string", seenBy: "string", changedBy: "string", start: "any", min: "number", max: "number", options: "array", maxLen: "int" },
+               required: ["type"],
+               enums: { type: ["number", "int", "bool", "text", "choice", "person", "ref", "list"], of: ["number", "int", "bool", "text", "choice", "person", "ref"], keep: ["live", "world"], per: ["world", "person"] },
+               ranges: { min: { min: -1e9, max: 1e9 }, max: { min: -1e9, max: 1e9 }, maxLen: { min: 1, max: 1024 } },
+               units: { min: "value", max: "value", maxLen: "bytes" },
+               absentMeans: { of: "not a list (required when type is 'list')", keep: "'live': held in memory and cleared on restart ('world' persists on disk)", per: "'world': one shared value ('person' gives each person their own)", seenBy: "'everyone': all visitors see the value ('self', 'nobody', or a role id)", changedBy: "'rules': only whoever may edit the thing (or future rules) may set it (or a role id)", start: "the type's zero value (0, false, '', first option, null, or [])", min: "no lower bound beyond ±1e9", max: "no upper bound beyond ±1e9", options: "not a choice (required when type or of is 'choice')", maxLen: "1024 UTF-8 bytes for text, or 64 items for list" },
+               docs: { type: "value type: number | int | bool | text | choice | person | ref | list", of: "item type when type is 'list': number | int | bool | text | choice | person | ref", keep: "persistence: live (in memory) | world (persisted on disk)", per: "scope: world (one shared value) | person (one value per person)", seenBy: "who may read the value: everyone | self | nobody | a role id", changedBy: "who may write the value: rules (editors of the thing) | a role id", start: "initial value before any write (must fit type, min, max, maxLen and options; refused with seenBy: 'nobody')", min: "minimum value for number/int (or list of those)", max: "maximum value for number/int (or list of those)", options: "allowed string choices when type or of is 'choice' (1–64 unique strings)", maxLen: "maximum UTF-8 byte length for text (1–1024) or maximum items for list (1–64)" },
+               help: "keyed var:<name> (draft, unpinned): a typed variable stored in the play overlay. {type: number|int|bool|text|choice|person|ref|list, of?, keep?: live|world, per?: world|person, seenBy?: everyone|self|nobody|<role>, changedBy?: rules|<role>, start?, min?, max?, options?, maxLen?}. Defaults are computed on read and never written into the definition" },
 };
 
 for (const [name, what] of Object.entries({
@@ -671,6 +680,13 @@ const concrete = (comp, v) => refFields(comp).flatMap(({ path, type }) => expand
 /** Every THING an entity's component value refers to: [{path: "story.marks[1]", id}]. People and @words aren't things. */
 export function refsOf(comp, v) {
   const out = []; const name = baseOf(comp);
+  if (name === "var" && v && typeof v === "object" && !Array.isArray(v) && v.start !== undefined) {
+    if (v.type === "ref") { const p = parseThingRef(v.start, "bare"); if (p) out.push({ path: `${name}.start`, id: p.id }); }
+    else if (v.type === "list" && v.of === "ref" && Array.isArray(v.start)) {
+      v.start.forEach((y, i) => { const p = parseThingRef(y, "bare"); if (p) out.push({ path: `${name}.start[${i}]`, id: p.id }); });
+    }
+    return out;
+  }
   for (const { path, type } of concrete(comp, v)) { const x = getAt(v, path); const at = `${name}.${path.join(".")}`;
     const mode = type === "prefixed" ? "prefixed" : type === "target" ? "target" : "bare";
     if (type === "ref" || type === "target" || type === "prefixed") { const p = parseThingRef(x, mode); if (p) out.push({ path: at, id: p.id }); }
@@ -683,6 +699,23 @@ export function refsOf(comp, v) {
 export function mapRefs(comp, v, f) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return { value: v, dropped: [] };
   const out = copy(v), dropped = []; const d = defOf(comp); const name = baseOf(comp); let gone = false;
+  if (name === "var" && out.start !== undefined) {
+    if (out.type === "ref") {
+      const p = parseThingRef(out.start, "bare");
+      if (p) { const y = f(p.id, `${name}.start`); if (y === null) { delete out.start; dropped.push(`${name}.start`); } else out.start = p.wrap(y); }
+    } else if (out.type === "list" && out.of === "ref" && Array.isArray(out.start)) {
+      const kept = [];
+      out.start.forEach((y, i) => {
+        const p = parseThingRef(y, "bare");
+        if (!p) { kept.push(y); return; }
+        const z = f(p.id, `${name}.start[${i}]`);
+        if (z === null) dropped.push(`${name}.start[${i}]`);
+        else kept.push(p.wrap(z));
+      });
+      out.start = kept;
+    }
+    return { value: out, dropped };
+  }
   for (const { path, type } of concrete(comp, v)) {
     const parent = getAt(out, path.slice(0, -1)); const k = path.at(-1); if (!parent || typeof parent !== "object" || Array.isArray(parent)) continue;
     const x = parent[k]; const at = `${name}.${path.join(".")}`;
@@ -759,6 +792,7 @@ export const defaultsOf = (name) => { const d = COMPONENTS[name]; return Object.
 export function pinOf() {
   const out = {};
   for (const [name, d] of Object.entries(COMPONENTS)) {
+    if (d.unpinned) continue;
     // whether every visitor is sent it (perceive.js): the most consequential fact the registry holds, so it is pinned
     const p = { status: d.status ?? "trial", perceived: d.perceived === true };
     if (d.type) p.type = d.type;

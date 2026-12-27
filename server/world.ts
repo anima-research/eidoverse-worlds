@@ -121,6 +121,28 @@ export class World {
   modStateKey?: string;
   sfuMutedIds?: Set<string>;
   speechGate!: SpeechGate;
+  /** Send pending play-overlay deltas to each connected client, filtered by mayRead. */
+  broadcastPlay(): void {
+    const play = this.log?.live?.play;
+    if (!play?.hasPending?.()) return;
+    const pending = play.takePending();
+    const st = this.log.live.state();
+    for (const c of this.clients) {
+      if ((c.surface ?? "world") !== "world") continue;
+      const values = play.filterPendingFor(pending, c.actorId ?? null, st, !!c.anonymous);
+      if (values.length > 0) {
+        try { c.ws.send(JSON.stringify({ type: "play", values })); } catch { }
+      }
+    }
+  }
+  /** Re-send full mayRead-filtered play snapshot to all connected clients after role/rights changes. */
+  resyncPlay(): void {
+    if (!this.log?.live?.play) return;
+    for (const c of this.clients) {
+      if ((c.surface ?? "world") !== "world") continue;
+      try { c.ws.send(JSON.stringify(this.log.playSnapshotFor(c.actorId ?? null, !!c.anonymous))); } catch { }
+    }
+  }
   /** What each connection may perceive of this world, on the wire (server/sight.ts). */
   sight = new Sight(this);
   /** Per-speaker monotonic caption rate buckets (#33), keyed by actorId ?? id so reconnects and voice legs share one budget. */
@@ -247,7 +269,8 @@ export class World {
       broadcast: (msg: unknown) => this.broadcast(msg),
       broadcastEntries: (from: number, entries: any[], names: Record<string, string> | null) =>
         this.speechGate.broadcastEntries(from, entries, names, this.sight.prepare(entries)),
-      rightsChanged: () => { onRightsChanged(this); this.speechGate.onWorldRightsChanged(); },
+      broadcastPlay: () => this.broadcastPlay(),
+      rightsChanged: () => { onRightsChanged(this); this.speechGate.onWorldRightsChanged(); this.resyncPlay(); },
       speechChanged: () => this.speechGate.onWorldSpeechChanged(),
       debug: (kind: string, detail: Record<string, unknown>) => this.debug(kind, detail),
       present: () => [...this.clients].filter((c) => !c.spectator && c.actorId && (c.surface ?? "world") === "world").map((c) => ({ id: c.actorId!, at: Array.isArray(c.lastPose?.p) ? c.lastPose!.p! : null, ...(Number.isFinite(c.lastPose?.yaw) ? { yaw: c.lastPose!.yaw as number } : {}) })),
