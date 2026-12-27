@@ -11,7 +11,7 @@ import { UNDO_DEPTH } from "../shared/requests.js";
 import { purgedSeqs, txnOutcome, txnRefusal, wedgedOf } from "../shared/protocol/authority/storage.js";
 import { LIMITS as SCRIPT_LIMITS } from "../shared/protocol/script-rules.js";
 import { DISK } from "../shared/protocol/authority/ctx.js";
-import { clientSnapshotOf, spokenOf } from "../shared/protocol/replica.js";
+import { clientSnapshotOf, langOf, spokenOf } from "../shared/protocol/replica.js";
 import { viewState, idOut } from "../shared/protocol/view.js";
 import { holdWire } from "../shared/grab.js";
 import { hear } from "../shared/chat-window.js";
@@ -22,7 +22,7 @@ import { ENGINE_CATALOGUE, warm, modelsIn } from "./model-catalogue.ts";
 type Any = any;
 /** One chat line as this server's readers hold it (the chat window, history pages, the attest lookup): a say entry
  *  numbered by its log seq, its actor a display name. */
-export type ChatLine = { seq: number; ts: number; actor: string; by?: string; verb: "say"; args: { text: string; to?: string; spoken?: boolean; utt?: number; t0?: number } };
+export type ChatLine = { seq: number; ts: number; actor: string; by?: string; verb: "say"; args: { text: string; to?: string; lang?: string; spoken?: boolean; utt?: number; t0?: number } };
 export type WorldView = { entities: Record<string, Any>; terrain: Any; terrainFeatures: Record<string, Any>; terrainTiles: Record<string, number[]>; grass: Any; sky: Any; assets: Any[]; recentChat: Any[]; chatTotal: number; roles: Record<string, Any>; bans: Record<string, Any> };
 
 /** An entry as clients are sent it: without the chain fields (world, head, sig) and an act/say body's salt, which nothing
@@ -63,6 +63,8 @@ export type LogHost = {
   /** after a request: every standing pose that carries a reach is held to the tables as they are now, so a hand a consent
    *  no longer allows leaves at once */
   regateReaches?(): void;
+  /** somebody turned touch off, before the reaches are judged again */
+  saidStop?(actor: string): void;
   /** the state was replaced under everyone (a fold cache's re-derive disagreed): every client takes a fresh snapshot */
   resync?(why: string): void;
 };
@@ -138,11 +140,11 @@ export class WorldLog {
   }
   private sayLine(e: Any): ChatLine {
     const who = (x: string) => directoryFor(WORLDS_DIR).nameOf(x) ?? idOut(x);
-    return { seq: e.seq, ts: e.ts, actor: who(String(e.actor)), by: String(e.actor), verb: "say", args: { text: String(e.body?.text ?? ""), ...(e.body?.to ? { to: who(String(e.body.to)) } : {}), ...spokenOf(e.body) } } as ChatLine;
+    return { seq: e.seq, ts: e.ts, actor: who(String(e.actor)), by: String(e.actor), verb: "say", args: { text: String(e.body?.text ?? ""), ...(e.body?.to ? { to: who(String(e.body.to)) } : {}), ...langOf(e.body), ...spokenOf(e.body) } } as ChatLine;
   }
   private hearSay(e: Any) {
     const line = this.sayLine(e);
-    hear(this._state, { actor: line.actor, text: (line.args as Any).text, ts: line.ts, seq: line.seq });
+    hear(this._state, { actor: line.actor, text: (line.args as Any).text, ts: line.ts, seq: line.seq, lang: line.args.lang });
     this.record(line);
   }
   saveStateCache() { if (!this.retired) this.live.saveCache?.(); }
@@ -181,7 +183,7 @@ export class WorldLog {
     const live = this.live;
     const from = live.entries.length; const held = this.holdsKey(); const wedgedBefore = wedgedOf(live);
     const t0 = performance.now(), disk0 = DISK.ms; let r: Any = null; let threw: unknown = null;
-    try { r = authorityRequest(live, actor, verb, args); }
+    try { r = authorityRequest(live, actor, verb, args); if (verb === "consent" && args?.touch === false && r?.ok) this.host?.saidStop?.(actor); }
     catch (err) { threw = err ?? new Error("the authority threw"); }
     finally { this.publish(from, held); }
     const o = txnOutcome(live, from, { threw: threw !== null, error: threw, refused: !!r && typeof r === "object" && r.ok === false, wedgedBefore });
@@ -223,7 +225,7 @@ export class WorldLog {
   }
   /** The relay's per-packet question for a reach descriptor aimed at another body (authority.js reachAdmits): presence only,
    *  never a request (nothing appended). The relay tells the reacher (reach-gate.ts). */
-  reachAdmits(from: string, to: string, cls: string, extra: { quiet?: boolean } = {}) {
+  reachAdmits(from: string, to: string, cls: string, extra: { quiet?: boolean; meets?: boolean } = {}) {
     return this.retired ? { ok: false, code: "reset", reason: "this world was reset" } : reachAdmits(this.live, from, to, cls, extra);
   }
   /** The relay refused a presence act on `to`'s body (server/messages.ts bodyRefusal): recorded for `to` to read and counted
@@ -453,8 +455,8 @@ export function foundRefusal(name: string, exists: (n: string) => boolean): stri
   return null;
 }
 /** Found `name` for `actor` (its owner), recording it in the ledger. Built aside, renamed into place: nothing half-made. */
-export function foundOwnedWorld(name: string, actor: string, account: string, title?: string, exists: (n: string) => boolean = (n) => worldDirConflict(WORLDS_DIR, n) !== null, now = Date.now()):
-  { ok: true; worldId: string } | { ok: false; err: string } {
+export function foundOwnedWorld(name: string, actor: string, account: string, title?: string, exists: (n: string) => boolean = (n) => worldDirConflict(WORLDS_DIR, n) !== null, now = Date.now(), template?: unknown):
+  { ok: true; worldId: string } | { ok: false; err: string; code?: string } {
   const why = foundRefusal(name, (n) => exists(n) || worldDirConflict(WORLDS_DIR, n) !== null); if (why) return { ok: false, err: why };
   let L: ReturnType<typeof foundersLedger>;
   try { L = foundersLedger(); } catch (e: Any) {
@@ -467,8 +469,11 @@ export function foundOwnedWorld(name: string, actor: string, account: string, ti
   try {
     fs.mkdirSync(tmp, { recursive: true });
     const w = openLive(tmp, name, { catalogue: ENGINE_CATALOGUE });
-    const r = authorityRequest(w, actor, "create-world", { title: String(title || name).slice(0, 80) });
-    if (!r.ok) throw new Error(`the authority refused the founding: ${r.refused?.reason}`);
+    const r = authorityRequest(w, actor, "create-world", { title: String(title || name).slice(0, 80), ...(template !== undefined ? { template } : {}) });
+    if (!r.ok) {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      return { ok: false, ...(r.refused?.code ? { code: r.refused.code } : {}), err: `the authority refused the founding: ${r.refused?.reason}` };
+    }
     if (fs.existsSync(dest) || worldDirConflict(WORLDS_DIR, name) !== null) throw new Error(`"${name}" isn't available — pick another name`);
     replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;
     fs.renameSync(tmp, dest); renamed = true;

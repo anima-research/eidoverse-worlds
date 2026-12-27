@@ -55,8 +55,8 @@ check("an arrival is the world's notice, with no sender facet",
   const named = eventTags("say", { declares: "agent", mention: true });
   check("speech that names you is addressed, neither ambient nor a notice",
     has(named, CHAT.mention) && has(named, CHAT.addressed) && !has(named, CHAT.ambient) && !has(named, CHAT.system), show(named));
-  check("...and says an agent spoke it", has(named, CHAT.fromAgent), show(named));
-  check("a declared word other than \"agent\" is no kind", !has(eventTags("say", { declares: "bot" }), CHAT.fromAgent));
+  check("...and says an AI spoke it", has(named, CHAT.fromAgent), show(named));
+  check("a declared word that isn't an AI's is no kind", !has(eventTags("say", { declares: "bot" }), CHAT.fromAgent));
 }
 
 // ---------------------------------------------------------------- the ground reshaped near a body (mcpl/ground-words.ts)
@@ -126,9 +126,10 @@ check("an arrival is the world's notice, with no sender facet",
   const intTags = interruptNoticeTags();
   check("interruption notice carries chat:ambient + chat:system", has(intTags, CHAT.ambient) && has(intTags, CHAT.system), show(intTags));
 
-  check("facing you, a person cuts you off and an AI doesn't; an AI saying the bare name doesn't, an @mention does whoever says it",
-    cutsMeOff({ addressedBy: "talk-at" }) && cutsMeOff({ addressedBy: "talk-at" }, "human") && !cutsMeOff({ addressedBy: "talk-at" }, "agent")
-    && cutsMeOff({ mention: true }, "human") && !cutsMeOff({ mention: true }, "agent") && cutsMeOff({ mention: true, at: true }, "agent") && !cutsMeOff({ addressedBy: "wake-on-say" }));
+  check("facing you or saying your bare name, somebody cuts you off unless they've said they're an AI; an @mention does whoever says it",
+    cutsMeOff({ addressedBy: "talk-at" }) && cutsMeOff({ addressedBy: "talk-at" }, "human") && cutsMeOff({ mention: true }) && cutsMeOff({ mention: true }, "human")
+    && ["agent", "ai"].every((w) => !cutsMeOff({ addressedBy: "talk-at" }, w) && !cutsMeOff({ mention: true }, w) && cutsMeOff({ mention: true, at: true }, w))
+    && !cutsMeOff({ addressedBy: "wake-on-say" }));
 
   const sp = (yaw: number, pos: [number, number, number] = [0, 0, 0]) => ({ id: "Rab", pos, yaw });
   const ag = (id: string, pos: [number, number, number]) => ({ id, pos, yaw: 0 });

@@ -8,6 +8,7 @@ import { makeDwell, DWELL_MS } from '../ui/dwell.js';
 import { escapeHtml as esc } from '../ui/markup.js';
 import { inEarshot } from '../earshot.js';
 import { presenceMark, presenceLabel } from '../../../shared/presence-wire.js';
+import { declaredLabel } from '../../../shared/declares.js';
 
 export const HOVER_MS = DWELL_MS;
 const LEAVE_MS = 250;
@@ -279,7 +280,7 @@ function paint() {
     + (typeof r.mic === 'boolean' ? icon('mic', r.mic, svg(r.mic ? 'mic' : 'micOff', 14), `mic ${r.mic ? 'on' : 'off'}`) : '')
     + (typeof r.hear === 'boolean' ? icon('hear', r.hear, svg(r.hear ? 'headphones' : 'headphonesOff', 14), `headphones ${r.hear ? 'on' : 'off'}`) : '')
     + (near != null ? icon('ear', near, svg(near ? 'ear' : 'earOff', 14), heard) : '');
-  const where = [typeof r.declares === 'string' && r.declares ? esc(r.declares) : null,
+  const where = [esc(declaredLabel(r.declares)),
     near == null ? null : `<span data-k="earshot" data-on="${near}">${heard}</span>`,
     dist == null ? null : `${dist < 10 ? dist.toFixed(1) : Math.round(dist)} m`].filter(Boolean).join(' · ');
   card.innerHTML = `<div class="pc-head"><span class="pc-dot" style="background:${esc(d.colorFor?.(r.id) ?? 'var(--brand)')}"></span>`

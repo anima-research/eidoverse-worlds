@@ -56,6 +56,7 @@ import { diffView } from "../shared/view-diff.js";
 import { emptyView, idOut } from "../shared/protocol/view.js";
 import { hear } from "../shared/chat-window.js";
 import { makeHidden, plainPose } from "../shared/hidden.js";
+import { reachTargetsWho } from "../shared/reach-wire.js";
 import * as OP from "../shared/requests.js";
 import { localizePoint, prepareRouteLocal, ROUTE_STEP_METRES } from "../shared/structure.js";
 import { effectiveWorldTransform, type Effective } from "./effective.ts";
@@ -83,7 +84,7 @@ export const DEFAULT_WORLD_URL = "ws://127.0.0.1:8940/ws";
 const PERMIT_STEP = TRACK.cap / 2, PERMIT_AHEAD = 1;
 const SHOVE_TRIES = 5, SHOVE_WAIT_MS = 2500, SHOVE_SETTLE_MS = 800;
 type Blocker = { id: string; ref: any; phase: "approach" | "pushed"; until: number };
-type WalkGate = { mode: "sync" | "tracked" | "open"; permit: number[] | null; busy: boolean; blocker?: Blocker | null; shoves?: number; slow?: number; waitUntil?: number; hold?: number; retrackAt?: number };
+type WalkGate = { mode: "sync" | "tracked" | "open"; permit: number[] | null; busy: boolean; blocker?: Blocker | null; shoves?: number; slow?: number; waitUntil?: number; hold?: number; retrackAt?: number; shoved?: Set<string> };
 const STATURE_FALLBACK = MOVER.body.height;
 const COLLIDE_SUBSTEP = NAV_SUBSTEP;
 const STALL_PROGRESS = 0.2, STALL_TICKS = 15;
@@ -156,9 +157,9 @@ type WalkReceipt = { refusal: string | null; replaced?: string };
 export class WorldAgent {
   url: string; name: string; displayName: string; world: string; avatar: string; agentToken = "";
   private dropMentionQualifiers: boolean;
-  /** The status this body declares at join (PROTOCOL §6a): "agent" unless told otherwise (AGENT_DECLARES; "" declares
+  /** The status this body declares at join (PROTOCOL §6a): "ai" unless told otherwise (AGENT_DECLARES; "" declares
    *  nothing). The harness chooses it; the server relays it and never sets it from the credential. */
-  declares: string | null = "agent";
+  declares: string | null = "ai";
   ws: WebSocket | null = null;
   joined = false;
   pos = { x: 0, y: 0, z: 0 };
@@ -432,6 +433,7 @@ export class WorldAgent {
   }
   private pendingRequests = new Map<string, (m: any) => void>();
   private pendingDebug = new Map<string, (m: any) => void>();
+  private pendingFound: Array<(m: any) => void> = [];
   private histId = 0;
 
   isMe(who: unknown): boolean { return typeof who === "string" && !!who && (who === this.name || who === this.actorIds.get(this.name)); }
@@ -457,7 +459,7 @@ export class WorldAgent {
     this.world = opts.world ?? process.env.WORLD_NAME ?? "commons";
     this.avatar = opts.avatar ?? process.env.AGENT_AVATAR ?? DEFAULT_BODY;
     this.agentToken = opts.agentToken ?? process.env.AGENT_TOKEN ?? "";
-    { const d = opts.declares !== undefined ? opts.declares : process.env.AGENT_DECLARES ?? "agent"; this.declares = d || null; }
+    { const d = opts.declares !== undefined ? opts.declares : process.env.AGENT_DECLARES?.toLowerCase() ?? "ai"; this.declares = d || null; }
   }
 
   /** A guest the MCPL server carries: the address they dialled from, and the join key they brought. Bans and limits on guests go
@@ -509,6 +511,7 @@ export class WorldAgent {
   close(opts?: { code?: number; reason?: string }) {
     this.closed = true;
     if (this.pendingLeft) { const fn = this.pendingLeft; this.pendingLeft = null; fn(); }
+    while (this.pendingFound.length) this.pendingFound.shift()!({ ok: false, error: "disconnected before the server answered" });
     ++this.bodyEpoch;
     if (this.flight) this.endFlight("closed");
     this.briefing = null;
@@ -639,6 +642,10 @@ export class WorldAgent {
         if (this.hidden.drops(msg)) return;
         switch (msg.type) {
           case "error":
+            if (msg.about === "world-found" && this.pendingFound.length) {
+              this.pendingFound.shift()!({ ok: false, error: String(msg.error ?? "refused"), ...(typeof msg.code === "string" ? { code: msg.code } : {}) });
+              break;
+            }
             if (typeof msg.until === "number") this.removedUntil = msg.until;
             if (!this.joined) {
               const said = String(msg.error ?? "").trim().replace(/\.+$/, "");
@@ -711,6 +718,7 @@ export class WorldAgent {
             // every attest must echo it or the receipt is refused.
             if (typeof msg.gen === "number") this.surfaceGen = msg.gen;
             if (msg.yourRights) this.flying.acceptEffectiveRights(msg.yourRights, "world");
+            this.reaching.linkLost();   // before the poses and answers that follow it
             this.entities.clear(); this.people.clear(); this.mounts.clear(); this.bodySeats.clear();
             forgetAllSourceStates(this.videoStates);
             { const h = (msg as any).holds; this.holdsNow = h && typeof h === "object" ? h : {}; }
@@ -738,7 +746,7 @@ export class WorldAgent {
             this.briefing = resolveBriefing(msg.briefing, this.resolveRelative ? this.httpBase + "/" : null);
             this.st.recentChat = structuredClone(msg.chat?.recentChat ?? []);
             this.st.chatTotal = msg.chat?.chatTotal ?? 0;
-            for (const m of this.st.recentChat) this.senses.hearSay({ seq: m.seq ?? -1, ts: m.ts, actor: m.actor, verb: "say", args: { text: m.text } }, false);
+            for (const m of this.st.recentChat) this.senses.hearSay({ seq: m.seq ?? -1, ts: m.ts, actor: m.actor, verb: "say", args: { text: m.text, ...(m.lang ? { lang: m.lang } : {}) } }, false);
             const sGen = ++this.settleGen;
             this.feetSettling = true;
             await this.applyView(false, null, null);
@@ -753,7 +761,7 @@ export class WorldAgent {
             void this.ground.supportReady(10_000).then(() => { if (this.settleGen === sGen) this.feetSettling = false; });
             if (typeof msg.throughSeq === "number") this.lastSeq = Math.max(this.lastSeq, msg.throughSeq);
             this.joined = true; this.redial.reset();
-            this.poseGate.reset(); this.reaching.linkLost();
+            this.poseGate.reset();
             this.speechState = null;
             if (this.hidden.list().length) this.sendUnheard();
             if (this.maxHearingRadius != null && this.ws?.readyState === 1) {
@@ -859,10 +867,10 @@ export class WorldAgent {
             const r = this.replica.ingest((msg as any).entries ?? [], (msg as any).from ?? -1, (msg as any).names, (msg as any).after, (msg as any).speech);
             if (r.resync) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(this.joinMsg())); break; }
             for (const x of r.says) {
-              const e = { seq: x.seq, ts: x.ts, actor: x.actor, by: x.by, verb: "say", args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(typeof x.loudness === "number" ? { loudness: x.loudness } : {}), ...(typeof x.distance === "number" ? { distance: x.distance } : {}) } };
+              const e = { seq: x.seq, ts: x.ts, actor: x.actor, by: x.by, verb: "say", args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.lang ? { lang: x.lang } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(typeof x.loudness === "number" ? { loudness: x.loudness } : {}), ...(typeof x.distance === "number" ? { distance: x.distance } : {}) } };
               this.lastSeq = Math.max(this.lastSeq, e.seq);
               this.senses.noteOwnSay(e);
-              hear(this.st, { actor: e.actor, text: x.text, ts: e.ts, seq: e.seq });
+              hear(this.st, { actor: e.actor, text: x.text, ts: e.ts, seq: e.seq, lang: x.lang });
               this.senses.hearSay(e, true);
             }
             if (r.sky) this.senses.skyStamp = r.sky;
@@ -892,11 +900,18 @@ export class WorldAgent {
             if (p) { this.pendingDebug.delete(msg.reqId); p(msg); }
             break;
           }
+          case "world-founded": {
+            if (this.pendingFound.length) {
+              this.pendingFound.shift()!({ ok: true, name: String(msg.name ?? ""), worldId: String(msg.worldId ?? "") });
+            }
+            break;
+          }
           case "body-inbox": {
             this.bodyInbox(msg.messages);
             break;
           }
           case "arrive":
+            this.reaching.theirHands(msg.id, this.people.get(msg.id)?.pose, null);
             this.rememberBody(msg.id, msg.avatar, null, msg.declares);
             if (this.met(msg)) this.sendUnheard();
             if (!this.hidden.isHidden(msg.id)) this.gate.presence(msg.id, "arrive");
@@ -908,6 +923,7 @@ export class WorldAgent {
             this.joined = false;
             this.poseGate.reset(); this.reaching.linkLost();
             if (this.pendingLeft) { const fn = this.pendingLeft; this.pendingLeft = null; fn(); }
+            while (this.pendingFound.length) this.pendingFound.shift()!({ ok: false, error: "left the world before the server answered" });
             break;
           case "avatar-updated":
             this.invalidateBodyAsset(msg.name, msg.path, msg.v);
@@ -1030,7 +1046,7 @@ export class WorldAgent {
   }
 
   /** What this participant DECLARED at its door (PROTOCOL §6a rule 3), exactly as relayed in the join snapshot
-   *  (`present[].declares`) and `arrive`, or null (undeclared). Passed on as data; no kind is read from it. */
+   *  (`present[].declares`) and `arrive`, or null (undeclared). Passed on as said. */
   declaresOf(who: string): string | null {
     return this.people.get(who)?.declares ?? null;
   }
@@ -1422,7 +1438,7 @@ export class WorldAgent {
       if (this.feetSettling || g?.mode === "sync") room = 0;
       else if (g?.mode === "tracked") {
         // what is left of the permit AHEAD, under a millimetre being the wire's rounding: a plain distance grows again once the feet are past it, and lets them walk on
-        const dx = T.x - this.pos.x, dz = T.z - this.pos.z, left = g.permit ? ((g.permit[0] - this.pos.x) * dx + (g.permit[2] - this.pos.z) * dz) / (Math.hypot(dx, dz) || 1) : 0;
+        const left = this.permitLeft(g, T);
         room = left > 1e-3 || (left > 0 && this.permitAtTarget(g)) ? left : 0;
         if (!g.busy && !(g.hold! > 0) && room < PERMIT_AHEAD && !this.permitAtTarget(g) && !this.blockerHolds(g)) this.extendPermit(g);
       }
@@ -1506,7 +1522,7 @@ export class WorldAgent {
     if (this.landWaits.length && (!this.aloft() || this.held())) { if (this.held()) this.abandonWalk(FALL_TAKEN); else this.landed(); }
     if (this.flight && !this.simTicker) this.flying.flightTick(dt);
     if (!this.myOccupancy && !this.draggedBy && !this.respawning && belowWorld(this.replica?.st, [this.pos.x, this.killzY(), this.pos.z])) void this.respawnFell();
-    if (this.reaches.size && ++this.reaching.reachTicks % 5 === 0) this.reaching.reachTick();
+    if (this.reaches.size && (this.clip === "ragdoll" || ++this.reaching.reachTicks % 5 === 0)) this.reaching.reachTick();
     this.selfObservedAt = Date.now();
     this.noteClipClock();
     this.sendPoseNow();
@@ -1536,7 +1552,7 @@ export class WorldAgent {
     this.pendingAnim = null;
   }
 
-  private bodyNotice(who: string, text: string) {
+  bodyNotice(who: string, text: string) {
     const ts = Date.now(); this.inbox.push({ ts, kind: "act", who, text }); this.onEvent?.({ ts, kind: "act", who, text });
   }
   knockDown(by: string, lean: number[] | null, notice: string) {
@@ -2297,6 +2313,10 @@ export class WorldAgent {
     }
     return { ok: false, refused: r?.refused ?? { code: "no-answer", reason: "the authority didn't answer" } };
   }
+  private permitLeft(g: WalkGate, T: Vec2): number {
+    const dx = T.x - this.pos.x, dz = T.z - this.pos.z;
+    return g.permit ? ((g.permit[0] - this.pos.x) * dx + (g.permit[2] - this.pos.z) * dz) / (Math.hypot(dx, dz) || 1) : 0;
+  }
   private permitAtTarget(g: { permit: number[] | null }): boolean {
     return !!(g.permit && this.target && Math.hypot(g.permit[0] - this.target.x, g.permit[2] - this.target.z) < 1e-6);
   }
@@ -2362,6 +2382,12 @@ export class WorldAgent {
     const go = this.shover.step({ st, feet: [this.pos.x, this.pos.y, this.pos.z], vel: [dx / d * sp, dz / d * sp], r: cap.r, tall: cap.tall, now: Date.now(),
       rank, holds: this.holdsNow, mounted, bodies, skip: (id: string) => !!canon.sim.bodies?.[id] });
     for (const p of go) { this.walkCap = { v: p.kept, until: Date.now() + p.keepMs }; void this.shoveNow(g, p.id, p.v); }
+    // the feet are up against it, it stands still, and this tick sent no shove: none is coming
+    const b = g.blocker;
+    if (b?.phase === "approach" && !(g.hold! > 0) && this.permitLeft(g, this.target) <= 1e-3 && !canon.sim.bodies?.[b.id]) this.giveUpOn(g, b);
+  }
+  private giveUpOn(g: WalkGate, b: Blocker) {
+    queueMicrotask(() => { if (this.walkGate === g && g.blocker === b) this.refuseWalk(b.ref); });
   }
   private async shoveNow(g: WalkGate, id: string, v: number[]) {
     const here = [r3(this.pos.x), r3(this.pos.y), r3(this.pos.z)], box = footprint(this.replica?.st, id), at = this.trackAt;
@@ -2374,7 +2400,8 @@ export class WorldAgent {
       if (this.walkGate !== g) return;
       r = await this.request("punt", { id, v, contact: true });
     } finally { if (hold) g.hold = Math.max(0, (g.hold ?? 1) - 1); }
-    if (!r?.ok) { this.shover.refused(id, Date.now(), r?.refused?.code); if (r?.refused?.code === "unknown-arg") this.shoveOff = true; }
+    if (r?.ok) (g.shoved ??= new Set()).add(id);
+    else { this.shover.refused(id, Date.now(), r?.refused?.code); if (r?.refused?.code === "unknown-arg") this.shoveOff = true; }
     if (this.walkGate !== g || g.blocker?.id !== id) return;
     if (r?.ok) { g.blocker.phase = "pushed"; g.blocker.until = Date.now() + SHOVE_SETTLE_MS; }
     else this.refuseWalk(g.blocker.ref);
@@ -2404,7 +2431,7 @@ export class WorldAgent {
   private blockerHolds(g: WalkGate): boolean {
     const now = Date.now(); if (now < (g.waitUntil ?? 0)) return true;
     const b = g.blocker; if (!b) return false;
-    if (b.phase === "approach") { if (now > b.until) queueMicrotask(() => { if (this.walkGate === g && g.blocker === b) this.refuseWalk(b.ref); }); return true; }
+    if (b.phase === "approach") { if (now > b.until) this.giveUpOn(g, b); return true; }
     const body = this.replica?.sim?.sim?.bodies?.[b.id];
     if (now < b.until || (body && !body.resting)) return true;
     g.blocker = null; return false;
@@ -2414,15 +2441,15 @@ export class WorldAgent {
     if (!plan || plan.replanned || !plan.passable.has(id) || !this.walkDone || !box) return false;
     this.misjudged.set(id, { at: [(box.min[0] + box.max[0]) / 2, (box.min[2] + box.max[2]) / 2], sig: this.shoveState(id) });
     if (Array.isArray(ref?.at)) this.trackAt = ref.at;
-    const done = this.walkDone; this.walkDone = null;
+    const done = this.walkDone, shoved = !!this.walkGate?.shoved?.has(id); this.walkDone = null;
     this.abandonWalk(); this.clip = "idle";
     const ticket = this.walkTicket;
-    const note = `${this.refName(id)} wouldn't move for your shove: you walked round it`;
+    const note = `${this.refName(id)} ${shoved ? "wouldn't move for your shove" : "was in the way"}: you walked round it`;
     this.lastWalkNote = note;
     void this.walkNow(plan.x, plan.z, plan.run, plan.timeoutMs, plan.tolerance, plan.y, plan.near, true).then((arrived) => {
       if (!arrived && this.walkTicket === ticket && !this.lastWalkRefusal && !this.walkStall && !this.walkStopReason) {
         if (ref) this.lastWalkRefusal = { code: String(ref.code), reason: String(ref.reason ?? ""), ...(ref.fix ? { fix: String(ref.fix) } : {}) };
-        else this.walkStopReason = `${this.refName(id)} is in the way and wouldn't move for your shove, and no route round it: ${this.walkRefusal ?? "none found"}`;
+        else this.walkStopReason = `${this.refName(id)} is in the way${shoved ? " and wouldn't move for your shove" : ""}, and no route round it: ${this.walkRefusal ?? "none found"}`;
         if (this.lastWalkNote === note) this.lastWalkNote = null;
       }
       done(arrived);
@@ -2512,6 +2539,7 @@ export class WorldAgent {
     if (what === "hide" && on) {
       this.pings = this.pings.filter((p) => p.who !== name);
       const p = this.people.get(name); if (p?.pose) p.pose = plainPose(p.pose);
+      for (const [limb, e] of this.reaches) if (reachTargetsWho(e, name)) this.reaches.delete(limb);
       if (this.draggedBy === name) { this.ws?.send(JSON.stringify({ type: "bodydrag", target: name, end: true })); this.dragAt = 0; }   // the next tick settles me where I am
       this.letGoOfPoses(this.hidden.isHidden, "you blocked them");
     }
@@ -2583,14 +2611,14 @@ export class WorldAgent {
     return null;
   }
 
-  say(text: string, extra?: { spoken?: boolean; utt?: number; t0?: number; to?: string }): Promise<any> {
-    const args: Record<string, unknown> = { text, ...(typeof extra?.to === "string" && extra.to ? { to: extra.to } : {}) };
+  say(text: string, extra?: { spoken?: boolean; utt?: number; t0?: number; to?: string; lang?: string }): Promise<any> {
+    const args: Record<string, unknown> = { text, ...(typeof extra?.to === "string" && extra.to ? { to: extra.to } : {}), ...(extra?.lang !== undefined ? { lang: extra.lang } : {}) };
     if (extra?.spoken === true && Number.isSafeInteger(extra.utt) && (extra.utt as number) >= 0) {
       args.spoken = true;
       args.utt = extra.utt;
       if (Number.isFinite(extra.t0)) args.t0 = extra.t0;
     }
-    return this.request("say", { text: args.text, ...(args.to ? { to: args.to } : {}), ...(args.spoken ? { spoken: true, utt: args.utt, ...(args.t0 !== undefined ? { t0: args.t0 } : {}) } : {}) }).then((r: any) => { if (r && !r.ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`); return r; });
+    return this.request("say", args).then((r: any) => { if (r && !r.ok) console.warn(`[agent] say refused: ${r.refused?.reason ?? r.refused?.code}`); return r; });
   }
 
   private hostStalled = false;
@@ -2697,7 +2725,7 @@ export class WorldAgent {
    *  with the new path and every client rebuilds this remote. Position, held
    *  pose, and identity all carry over; only the body changes. */
   setAvatar(path: string) {
-    if (path !== this.avatar) this.foldReleaseUnsaid = false;
+    if (path !== this.avatar) { this.foldReleaseUnsaid = false; this.reaching.bodyChanges(path); }
     this.avatar = path;
     this.bodyBoneNames = null;
     this.bodyBonesFor = null;
@@ -2767,6 +2795,27 @@ export class WorldAgent {
         resolve({ events: m.events ?? [], ...(m.status ? { status: m.status } : {}) });
       });
       this.ws!.send(JSON.stringify({ type: "debug", reqId, ...opts }));
+    });
+  }
+
+  /** Found a new world on this server (owned by this signed-in account). */
+  worldFound(opts: { name: string; title?: string; template?: unknown }):
+      Promise<{ ok: true; name: string; worldId: string } | { ok: false; error: string; code?: string }> {
+    if (!this.joined || this.ws?.readyState !== 1) return Promise.resolve({ ok: false, error: "not joined to a world" });
+    return new Promise((resolve) => {
+      const fn = (m: any) => { clearTimeout(t); resolve(m); };
+      const t = setTimeout(() => {
+        const i = this.pendingFound.indexOf(fn);
+        if (i >= 0) this.pendingFound.splice(i, 1);
+        resolve({ ok: false, error: "the world server didn't answer within 8 s" });
+      }, 8000);
+      this.pendingFound.push(fn);
+      this.ws!.send(JSON.stringify({
+        type: "world-found",
+        name: opts.name,
+        ...(opts.title !== undefined ? { title: opts.title } : {}),
+        ...(opts.template !== undefined ? { template: opts.template } : {}),
+      }));
     });
   }
 

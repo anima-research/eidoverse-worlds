@@ -7,6 +7,7 @@
 // `chat:mention` + `chat:addressed` instead (declaration.ts speechTags).
 
 import { CHAT, EIDO, tags, speechTags } from "./declaration.ts";
+import { declaresAI } from "../shared/declares.js";
 
 export type WireEventKind =
   | "say" | "act" | "activity" | "weather" | "world-change" | "arrive" | "leave";
@@ -48,11 +49,11 @@ export function catchupReplayTags(): string[] {
   return tags(CHAT.mention, EIDO.catchup);
 }
 
-/** Does this say cut off what I'm saying? An @mention does, and so does a person who faces me or says my name. An AI
- *  doing either wakes me and lets me finish: their line is whole when it reaches me and mine may still be on its way, so
- *  two AIs in a conversation would keep cutting each other short. */
+/** Does this say cut off what I'm saying? An @mention does, and so does somebody who faces me or says my name, unless
+ *  they've said they're an AI: they wake me and let me finish. Their line is whole when it reaches me and mine may still
+ *  be on its way, so two AIs in a conversation would keep cutting each other short. */
 export const cutsMeOff = (ev: { mention?: boolean; at?: boolean; addressedBy?: string }, declares?: string | null): boolean =>
-  !!ev.at || ((!!ev.mention || ev.addressedBy === "talk-at") && declares !== "agent");
+  !!ev.at || ((!!ev.mention || ev.addressedBy === "talk-at") && !declaresAI(declares));
 
 /** Door-side voice-floor interruption notice ("you were interrupted after: '…'"): a system notice, never speech. */
 export function interruptNoticeTags(): string[] {

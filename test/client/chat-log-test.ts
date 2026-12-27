@@ -496,6 +496,16 @@ console.log('CHAT — People Here swaps sides');
   check('the pane lists who is here', /2 others here/.test(realSide.querySelector(':scope > .chat-side-head')!.textContent!) && realSide.querySelectorAll('.who-row').length === 2,
     `${realSide.querySelector(':scope > .chat-side-head')!.textContent} / ${realSide.querySelectorAll('.who-row').length} rows`);
 
+  // a declared word on a line (index.html draws AI as a ◈: parity-check P8) and beside an @name: "AI" from older and newer software, any other as said, nothing for nothing
+  roster = [{ id: 'keir', declares: 'agent' }, { id: 'wren', declares: 'ai' }, { id: 'zed', declares: 'fox' }, { id: 'rab' }];
+  const onLine = roster.map((p: any) => { say(p.id, 'hello'); return (mdRows().at(-1)!.querySelector('.who') as HTMLElement).dataset.declares ?? ''; });
+  check('a chat line carries what its speaker declared', onLine.join() === 'AI,AI,fox,', onLine.join());
+  const typing = document.querySelector('#chatline') as HTMLInputElement;
+  typing.value = '@'; typing.setSelectionRange(1, 1); typing.dispatchEvent(new Event('input', { bubbles: true }));
+  const hints = [...document.querySelectorAll('#chat-ac .ac-h')].map((h) => h.textContent).join();
+  typing.value = ''; typing.dispatchEvent(new Event('input', { bubbles: true }));
+  check('…and the names offered after an @', hints === 'AI,AI,fox,here', hints);
+
   // S1/F4: a mod's markup INSIDE the real .chat-side. Reachable: a local mod is an in-page ES module with full
   // access to the page (mods.js header), so it can mount into this very body. Planted FIRST so an unbounded lookup
   // finds it before the real head: the captures must address the nodes initChat wrote, not the first match by class.
