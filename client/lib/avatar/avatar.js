@@ -1404,6 +1404,7 @@ export class Avatar {
     if (!this.vrm.lookAt && !this._limp && this.face?._hasGaze && this.face.gazeGoal) {
       const gazeNode = this.tagNode('gaze') ?? this.tagNode('head');
       if (gazeNode) {
+        this._composeBegin(gazeNode);   // from the clip's pose, never from last frame's look
         this.root.updateMatrixWorld(true);
         const inv = this.root.matrixWorld.clone().invert();
         const origin = gazeNode.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv).toArray();

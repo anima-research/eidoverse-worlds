@@ -286,6 +286,11 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
           setOk, status,
           contact: mittenDot ? { how: mittenDot.how, node: mittenDot.node?.name } : null,
         }));
+      // a head no clip moves, looking at somebody: each frame turned it on from where the last one had left it, and it never settled
+      const goal = headNode.position.clone().set(1.5, 1.5, 1.5), faced = [];
+      av.clearReach(); av.setGazeTarget(goal);
+      for (let i = 0; i < 12; i++) { av.update(0.016, 1000 + 16 * i); faced.push(headNode.position.clone().set(0, 0, 1).applyQuaternion(headNode.quaternion).dot(goal.clone().sub(headNode.position).normalize())); }
+      check('A-45 a body with no humanoid looks at you and goes on looking', faced.every((d) => d > 0.999), JSON.stringify(faced.map((d) => +d.toFixed(2))));
     } finally {
       av.dispose();
     }

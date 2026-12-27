@@ -3,7 +3,7 @@
 // thumbs/meta.json (a height stamp and a perf stamp never erase each other), and the roster (/avatars) shows the rank
 // only while `v` is the body's current version (a re-export withholds it). Real route(), temp dirs. The client half:
 // test/client/avatar-stamp-test.ts.
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, utimesSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { suite } from "../gate/suite.ts";
@@ -56,7 +56,7 @@ check("roster: after a re-export the old stamp is withheld", entry()?.perf === n
 await post({ perf: JSON.stringify({ ...good, tris: 20_000 }), v: vNow() });
 check("…and a fresh stamp for the new version shows", entry()?.perf?.tris === 20_000, entry()?.perf);
 // 4. the store is bounded: past THUMBS_MAX distinct names a new name is refused; a name already held still updates
-{ const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+{ const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 1, 0, 0, 0, 1, 0]);
   const put = (name: string, q: Record<string, string> = {}) => route(new Request(`http://x/thumb?${new URLSearchParams({ name, ...q })}`, { method: "POST", headers: { authorization: "Bearer t0k" }, body: png }), {} as any);
   const was = thumbLimits.max; thumbLimits.max = 3;   // bee holds one already
   const a = await put("t-one"), b = await put("t-two"), c = await put("t-three"), cm = await put("t-four", { height: "1.5" });
@@ -82,6 +82,23 @@ check("…and a fresh stamp for the new version shows", entry()?.perf?.tris === 
   const both = [(await ra).status, (await rb).status].sort();
   check("T2 two new names posted at once with one name left under THUMBS_MAX: one is kept, the other refused 507 at the write", both[0] === 200 && both[1] === 507 && names().size === thumbLimits.max, { both, names: names().size, max: thumbLimits.max });
   thumbLimits.max = was; }
+
+// 5. somebody signed in, with no join key, sends both: on a server where people sign in, nobody's portrait or stamp was ever kept
+{ const { identitySessions } = await import("../../server/auth.ts"), sid = "a".repeat(64), png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 1, 0, 0, 0, 1, 0]);
+  const signIn = (...scopes: string[]) => identitySessions.set(sid, { sub: "human:u_test", name: "tester", scopes, exp: Date.now() + 60_000 } as any);
+  const kept = (name: string) => [existsSync(join(root, "opt", "thumbs", `${name}.png`)), meta()[name]?.perf?.tris ?? null];
+  const send = async (name: string, site = "same-origin", picture: BodyInit = png) => { const headers = { cookie: `ew_sess=${sid}`, "sec-fetch-site": site }, at = (q: Record<string, string>) => `http://x/thumb?${new URLSearchParams({ name, ...q })}`;
+    const stamp = await route(new Request(at({ perf: JSON.stringify(good), v: "1" }), { method: "POST", headers }), {} as any), portrait = await route(new Request(at({}), { method: "POST", headers, body: picture }), {} as any);
+    return [stamp.status, portrait.status, ...kept(name)]; };
+  const got: Record<string, unknown> = {};
+  signIn("worlds:join"); got.signedIn = await send("in"); got.elsewhere = await send("other-site", "same-site");
+  got.replacing = (await route(new Request("http://x/thumb?name=in&force=1", { method: "POST", headers: { cookie: `ew_sess=${sid}`, "sec-fetch-site": "same-origin" }, body: png }), {} as any)).status;
+  signIn("worlds:spectate"); got.watching = await send("watching");
+  signIn("worlds:join"); got.leaving = await send("leaving", "same-origin", new ReadableStream({ pull(c) { identitySessions.delete(sid); c.enqueue(png); c.close(); } }, { highWaterMark: 0 }));
+  signIn("worlds:join"); const huge = png.slice(); huge.set([0, 0, 255, 255, 0, 0, 255, 255], 16); got.huge = await send("huge", "same-origin", huge);
+  identitySessions.delete(sid); got.guest = await send("guest");
+  check("P1 somebody signed in to join sends their portrait and stamp; a watcher, a guest and another site send neither, replacing one takes the join key, a picture still on its way at sign-out isn't kept, and neither is a small file that unpacks to 65,535 px", JSON.stringify(got) === JSON.stringify({
+    signedIn: [200, 200, true, 70_000], elsewhere: [401, 401, false, null], replacing: 403, watching: [401, 401, false, null], leaving: [200, 401, false, 70_000], huge: [200, 413, false, 70_000], guest: [401, 401, false, null] }), got); }
 
 // the client half (the stamp, the cards) is test/client/avatar-stamp-test.ts
 S.done();
