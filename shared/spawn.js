@@ -52,7 +52,16 @@ export function spawnsOf(st) {
   for (const id of Object.keys(st?.entities ?? {}).sort()) {
     const p = st.entities[id].c["spawn-point"]; if (id === "@world" || !p || typeof p !== "object" || offChain(st, id)) continue;
     const t = worldPose(st, id); if (!t || !v3(t.pos)) continue;
-    out.push({ id, pos: [...t.pos], yaw: qHeading(t.q ?? [0, 0, 0, 1]), radius: MOVER.track.spawnR, ...Object.fromEntries(["title", "team", "group"].filter((k) => typeof p[k] === "string").map((k) => [k, p[k]])) });
+    out.push({
+      id,
+      pos: [...t.pos],
+      yaw: qHeading(t.q ?? [0, 0, 0, 1]),
+      radius: Number.isFinite(p.radius) ? p.radius : MOVER.track.spawnR,
+      ...(Number.isInteger(p.priority) ? { priority: p.priority } : {}),
+      ...(p.who !== undefined ? { who: p.who } : {}),
+      ...(p.checkpoint === true ? { checkpoint: true } : {}),
+      ...Object.fromEntries(["title", "team", "group"].filter((k) => typeof p[k] === "string").map((k) => [k, p[k]])),
+    });
   }
   return out;
 }

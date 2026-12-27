@@ -638,3 +638,6 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
   - roles.reserved: vocabulary ["banned","guest","member","owner"] → ["banned","everyone","guest","holder","member","nobody","occupant","owner","rules","self","team","wearer"]
 - 2026-12-27: Promote tags from reserved to trial for Components C-4
   - tags: status reserved → trial
+- 2026-12-27: Promote link from reserved to trial for Components C-7b
+  - link: status reserved → trial
+  - link: inspection → perception (every visitor is now sent it)

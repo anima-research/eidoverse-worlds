@@ -150,6 +150,9 @@ const REPLY = {
   src: W, name: W, effect: W, undid: W, sculpted: W, grip: W, offset: W, state: W, attempts: W, blocked: W, verbs: W, verb: W, doc: W, ephemeral: W, oneOf: W,
   args: W, example: W, held: W, target: W, operator: W,
   address: W, changed: W, value: TOLD, action: W, hit: { point: W, normal: W, uv: W },
+  teleport: { pos: W, yaw: W, transition: W },
+  doorCard: { world: W, server: W, spawn: W, url: W, title: W, confirmRequired: W },
+  itemHash: W, itemJson: TOLD, noteJson: TOLD, parts: W, inlinedPresets: W,
   script: NO,
   id: T, foundOn: T, socket: T, holding: T, flying: T, carrying: T, resettles: T,
   for: A,
@@ -176,8 +179,8 @@ const REPLY = {
     .map((o) => ("value" in o ? { ...o, value: perceivedValue(o.comp, o.value, sees) } : o)) : v), [{ id: T, value: TOLD, op: W, comp: W }]) };
 /** Where a refusal to such a reader names things and people, and its words; the same rule (U for a field not listed). */
 const REFUSED = { code: W, reason: W, fix: W, needs: W, example: W, pose: W, at: W, class: W, until: W, offers: W, stripped: W, features: W, verb: W,
-  component: W, act: W, acts: W, cause: W, status: W, index: W, limit: W, name: W, version: W,
-  id: T, thing: T, by: A, didYouMean: S, blocker: S,
+  component: W, act: W, acts: W, cause: W, status: W, index: W, limit: W, name: W, version: W, missingBlobs: [W],
+  id: T, thing: T, blockedBy: T, by: A, didYouMean: S, blocker: S,
   skipped: [NAMES], problems: [NAMES], ops: [{ id: T, index: W, op: W, component: W, lift: W }] };
 /** Who a script acting from a thing the reader can't perceive is to them: @world's own (actorSeen). */
 export const WORLD_SCRIPT = "script:@world";

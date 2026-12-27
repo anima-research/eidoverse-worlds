@@ -2958,7 +2958,11 @@
   "fields": {
    "title": "string",
    "team": "string",
-   "group": "string"
+   "group": "string",
+   "radius": "number",
+   "priority": "int",
+   "who": "any",
+   "checkpoint": "bool"
   },
   "ranges": {
    "title": {
@@ -2969,17 +2973,37 @@
    },
    "group": {
     "maxLen": 80
+   },
+   "radius": {
+    "min": 0,
+    "max": 100
+   },
+   "priority": {
+    "min": -100,
+    "max": 100
    }
   },
   "absentMeans": {
    "title": "untitled",
    "team": "any team's",
-   "group": "no group"
+   "group": "no group",
+   "radius": "2 m (MOVER.track.spawnR)",
+   "priority": "0",
+   "who": "'basic': anyone with basic rank or above",
+   "checkpoint": "false: not a checkpoint"
   },
   "docs": {
    "title": "its name, as a menu lists it (≤ 80)",
    "team": "the team that arrives here (≤ 80; OMI_spawn_point team)",
-   "group": "a group of spawn points chosen among together (≤ 80; OMI_spawn_point group)"
+   "group": "a group of spawn points chosen among together (≤ 80; OMI_spawn_point group)",
+   "radius": "arrival / checkpoint radius in metres (0..100; absent 2 m)",
+   "priority": "selection priority (-100..100, higher wins; absent 0)",
+   "who": "who may use this spawn/checkpoint: a role id, {permission}, {roles}, or 'tag:<pattern>' (absent 'basic')",
+   "checkpoint": "true: entering radius updates the visitor's live checkpoint target (@person:<id>/checkpoint.id)"
+  },
+  "units": {
+   "radius": "m",
+   "priority": "rank"
   },
   "on": "thing"
  },
@@ -3851,6 +3875,58 @@
   "type": "array",
   "on": "thing"
  },
+ "link": {
+  "status": "trial",
+  "perceived": true,
+  "fields": {
+   "world": "string",
+   "server": "string",
+   "spawn": "string",
+   "url": "string",
+   "title": "string",
+   "on": "string"
+  },
+  "enums": {
+   "on": [
+    "use",
+    "enter"
+   ]
+  },
+  "ranges": {
+   "world": {
+    "maxLen": 80
+   },
+   "server": {
+    "maxLen": 512
+   },
+   "spawn": {
+    "maxLen": 80
+   },
+   "url": {
+    "maxLen": 512
+   },
+   "title": {
+    "maxLen": 80
+   }
+  },
+  "absentMeans": {
+   "world": "no target world",
+   "server": "this server",
+   "spawn": "default arrival",
+   "url": "no external web page",
+   "title": "the thing's label or destination",
+   "on": "'use': activated on explicit use"
+  },
+  "docs": {
+   "world": "target world name (≤ 80)",
+   "server": "target server https:// URL (≤ 512)",
+   "spawn": "optional target spawn-point name (≤ 80)",
+   "url": "external https:// web URL (≤ 512; requires on: 'use')",
+   "title": "Door-Card display title (≤ 80)",
+   "on": "trigger mode: use | enter (default use; external url requires use)"
+  },
+  "on": "thing"
+ },
  "anim-pose": {
   "status": "reserved",
   "perceived": false
@@ -3868,10 +3944,6 @@
   "perceived": false
  },
  "spring-joint": {
-  "status": "reserved",
-  "perceived": false
- },
- "link": {
   "status": "reserved",
   "perceived": false
  },

@@ -26,6 +26,7 @@ import { checkBindDef } from "../../bindings.js";
 import { checkTimelineDef } from "../../timeline.js";
 import { checkStopsDef } from "../../stops.js";
 import { checkConstraintDef, isPersonTarget, isSolidSubtree, isTargetSpecObj } from "../../constraint.js";
+import { checkLicenseDef, checkLinkDef } from "../../teleporter.js";
 import { isValidTag, isValidTagPattern, MAX_TAGS, MAX_TRIGGER_TAGS } from "../../tags.js";
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
@@ -177,6 +178,21 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
   if (baseOf(comp) === "constraint") {
     const bad = checkConstraintDef(s, id, comp, v, { carry });
     if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "link") {
+    const bad = checkLinkDef(s, id, comp, v, { carry });
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "license") {
+    const bad = checkLicenseDef(s, id, comp, v, { carry });
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if ((comp === "teleporter" || comp === "spawn-point") && obj && v.who !== undefined) {
+    if (typeof v.who === "string" && v.who.startsWith("tag:")) {
+      if (!isValidTagPattern(v.who.slice(4))) refuse("shape", `${at}.who: invalid tag pattern ${JSON.stringify(v.who)}`, "e.g. 'tag:team:red' or 'tag:team:*'");
+    } else {
+      whoOk(v.who, at);
+    }
   }
   if (!carry && ["var", "timer", "timeline", "state-machine"].includes(baseOf(comp))) {
     const b = baseOf(comp), k = comp.slice(b.length + 1);

@@ -20,6 +20,7 @@ import { TimerEngine } from "./timers.ts";
 import { StateMachineEngine } from "./state-machines.ts";
 import { TimelineEngine } from "./timelines.ts";
 import { StopsEngine } from "./stops.ts";
+import { sweepCheckpointsAndTeleporters } from "../shared/teleporter.js";
 export { worldDirConflict } from "./live-host.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
@@ -187,6 +188,15 @@ export class World {
       }
     }
     this.triggers.sweepWorld(now, bodies);
+    const { teleports } = sweepCheckpointsAndTeleporters(this.log.live, now, bodies);
+    if (teleports.length > 0) {
+      for (const tp of teleports) {
+        for (const c of this.clients) {
+          if (c.actorId !== tp.actorId || (c.surface ?? "world") !== "world") continue;
+          try { c.ws.send(JSON.stringify({ type: "teleport", ...tp.teleport, teleporter: tp.teleporterId })); } catch { }
+        }
+      }
+    }
     this.broadcastPlay();
   }
   /** Send pending play-overlay deltas to each connected client, filtered by mayRead. */

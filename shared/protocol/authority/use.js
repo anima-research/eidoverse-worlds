@@ -15,6 +15,7 @@ import { objectIn } from "../objects.js";
 import { admits, roleOf } from "./rights.js";
 import { whoWords } from "../roles.js";
 import { getPersonTags, matchesWho } from "../../tags.js";
+import { actorMeetsWho, buildDoorCard, fireTeleporter } from "../../teleporter.js";
 const ABSENT_MAX_AMP = 1.1;
 const HIT_AABB_MARGIN = 0.25;
 
@@ -160,6 +161,16 @@ function buildUse(ctx, a) {
         if (!ok) refuse("rights", `only ${typeof ew === "string" && ew.startsWith("tag:") ? ew : whoWords(ew)} may use ${a.id}`, "ask someone who can");
       }
       return { eventOnly: true, action: "use" };
+    }
+    if (e.c.teleporter && (e.c.teleporter.on ?? "use") === "use") {
+      const tw = e.c.teleporter.who;
+      if (tw !== undefined && !actorMeetsWho(ctx.st, ctx.w?.play, ctx.asker ?? ctx.actor, tw)) {
+        refuse("rights", `only ${typeof tw === "string" && tw.startsWith("tag:") ? tw : whoWords(tw)} may use ${a.id}`, "ask someone who can");
+      }
+      return { teleporter: true, action: "use" };
+    }
+    if (e.c.link && (e.c.link.on ?? "use") === "use") {
+      return { link: true, doorCard: buildDoorCard(ctx.st, a.id), action: "use" };
     }
     refuse("no-action", `${a.id} has nothing to use: it offers no actions`, "look shows what a thing offers; a builder gives it reactions, or a seat (a socket child carrying a station)");
   }
@@ -329,6 +340,17 @@ const USE_VERBS = {
     const hit = validateUseHit(w.state(), rawId, a.args);
     const hitFields = { ...(rawId !== a.id ? { part: rawId } : {}), ...hit };
     const probe = buildUse({ st: w.state(), actor, w, notes: [], refs: new Set() }, a);
+    if (probe.teleporter) {
+      const res = fireTeleporter(w, actor, a.id, { now: w.now(), checkWho: false, dry: !!a.dry });
+      if (!res.ok) {
+        if (res.latched) return { ok: true, recorded: false, note: res.reason };
+        refuse(res.code ?? "no-target", res.reason, "set teleporter.to or teleporter.place to a valid destination");
+      }
+      return { ok: true, recorded: false, ...(a.dry ? { dry: true } : {}), teleport: res.teleport };
+    }
+    if (probe.link) {
+      return { ok: true, recorded: false, ...(a.dry ? { dry: true } : {}), doorCard: probe.doorCard };
+    }
     if (probe.eventOnly) {
       if (!a.dry) {
         w.emitEvent?.({

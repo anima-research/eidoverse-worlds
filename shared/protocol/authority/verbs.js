@@ -18,6 +18,7 @@ import { isIdentity } from "../fold.js";
 import { mayRead } from "../../play.js";
 import { resolveVar, validateVarValue, varsInScope } from "../../vars.js";
 import { computeConstraintSwitchOffset, evalConstraints } from "../../constraint.js";
+import { buildItemPlace, saveItem } from "../../item-bundle.js";
 import { worldT } from "./math.js";
 import { buildPublish, buildUpdate } from "./blueprints.js";
 import { buildSculpt, buildSky, buildUndo, buildWeather } from "./undo.js";
@@ -91,6 +92,7 @@ const WRITE_VERBS = {
   turn: (w, actor, a) => commit(w, actor, "turn", a, (ctx) => buildTurn(ctx, a)),
   publish: (w, actor, a) => commit(w, actor, "publish", a, (ctx) => buildPublish(ctx, a, w)),
   update: (w, actor, a) => commit(w, actor, "update", a, (ctx) => stored(buildUpdate(ctx, a, w))),
+  "item-place": (w, actor, a) => commit(w, actor, "item-place", a, (ctx) => buildItemPlace(ctx, a, w)),
   "constraint-switch": (w, actor, a) => commit(w, actor, "constraint-switch", a, (ctx) => {
     const st = ctx.st;
     const e = st.entities[a.id];
@@ -233,6 +235,9 @@ function isKnownToWorld(w, st, actorId) {
   return false;
 }
 const VAR_VERBS = {
+  "item-save"(w, actor, a) {
+    return saveItem(w, actor, a);
+  },
   var(w, actor, a) {
     const st = w.state();
     if (!st.entities[a.id]) refuse("not-found", `no thing called '${a.id}'`, "look lists what's here", { didYouMean: UP.guessEntity(String(a.id), st) });

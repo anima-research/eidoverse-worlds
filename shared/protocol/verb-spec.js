@@ -141,6 +141,10 @@ export const VERBSPEC = {
     example: { id: "board-1", name: "score", value: 3 } },
   "constraint-switch": { doc: "switch a follow constraint:<key> to follow[to] with weight 1 (others 0) and compute its target-frame offset so the thing does not jump", args: { id: ref("the constrained thing"), key: { type: "string", doc: "the constraint key (<key> in constraint:<key>)" }, to: { type: "int", doc: "index into constraint.follow (0..3)" }, dry: { type: "bool" } }, required: ["id", "key", "to"],
     example: { id: "lantern-1", key: "carry", to: 1 } },
+  "item-save": { ephemeral: true, doc: "export a thing and its subtree (<= 512 parts) into a portable content-addressed item bundle (0 actorIds, deterministic itemHash)", args: { id: ref("the root thing to save"), name: { type: "string", doc: "optional display name stored in note.json (not hashed)" } }, required: ["id"],
+    example: { id: "chair-1", name: "Oak Chair" } },
+  "item-place": { doc: "unpack a portable item bundle into this world with copy-of provenance, ref rebinding, and preset copy-inlining", args: { item: { type: "any", doc: "itemJson object or sha256:<64> blob hash" }, pos: { type: "any", doc: "optional [x, y, z] placement position" }, yaw: { type: "number", doc: "optional placement yaw in radians" }, parent: { type: "id", doc: "optional parent entity id" }, keepScripts: { type: "bool", doc: "keep script:* components (requires scripts permission; default false strips them)" }, keepWorldRules: { type: "bool", doc: "keep @world rules (requires editWorld permission; default false strips them)" }, dry: { type: "bool" } }, required: ["item"],
+    example: { item: "sha256:...", pos: [0, 0, 0] } },
 };
 // Request words held for a shape that isn't built (PROTOCOL §7a: the avatar guard rails). The authority refuses each by name
 // (`reserved`), never as an unknown verb, so nobody ships a client that sends one with a guessed shape.
