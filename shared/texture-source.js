@@ -15,13 +15,15 @@ export const LIVE_TEXTURE_SCHEMES = Object.freeze([
   "audio",
 ]);
 
+import { WORLD_CREATE_RE } from "./world-name.js";
+
 const LIVE_SCHEME_SET = new Set(LIVE_TEXTURE_SCHEMES);
 const SHA256_CANON_RE = /^sha256:([0-9a-f]{64})(\.[a-z0-9]{1,8})?$/i;
 const EIDO_SHA256_RE = /^eido[:/]sha256\/([0-9a-f]{64})(\.[a-z0-9]{1,8})?$/i;
 const STORE_SHA256_RE = /^store\/(?:images\/)?([0-9a-f]{64})(\.[a-z0-9]{1,8})?$/i;
 const LIVE_RE = /^([a-z][a-z0-9-]*):(.+)$/;
 const LIVE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
-const PAINT_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const PAINT_KEY_RE = WORLD_CREATE_RE;
 
 /** Normalize legacy static texture references to canonical `"sha256:<64>[.ext]"`:
  *  - `"eido/sha256/<64>[.ext]"` / `"eido:sha256/<64>[.ext]"` -> `"sha256:<64>[.ext]"`

@@ -31,6 +31,7 @@ import { reachTo, massOf, shoveCap, feetOn, sweptCovers } from "../shove.js";
 import { r3, noNeg0, unNegZero } from "./round.js";
 import { shapeError, isBoxShape } from "./shapes.js";
 import { CTX, UP } from "./authority/ctx.js";
+import { lookAtLintWarnings } from "./authority/lint.js";
 import { SOCKETS_PER_HOST, isSocketC, socketRules, actionRules, socketsOf, allSockets, socketPoint, socketRole } from "./authority/sockets.js";
 import { Refusal, notRun, refuse, said } from "./authority/refuse.js";
 import { NO_CATALOGUE, modelOf, geomOf, boxOfM, geomE, withCatalogue, meshShape } from "./authority/catalogue.js";

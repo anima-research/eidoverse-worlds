@@ -32,7 +32,7 @@ const v1 = (...rest: any[]) => [{ seq: 0, ts: 1, actor: 'world', verb: 'genesis'
 // ===================================================================== light: +decay, −shadows, day → daytime, on thing
 await tryRow('LI', async () => {
   const L = COMPONENTS.light;
-  check('LI1 light: on thing; fields kind, color, intensity, range, angle, inner, cookie, decay, important, daytime, shadows, size, bakeMode, skyMode, atmosphere, angularDistance (no day)', L.on === 'thing' && keys(L.fields) === keys({ kind: 1, color: 1, intensity: 1, range: 1, angle: 1, inner: 1, cookie: 1, decay: 1, important: 1, daytime: 1, shadows: 1, size: 1, bakeMode: 1, skyMode: 1, atmosphere: 1, angularDistance: 1 }), [L.on, Object.keys(L.fields)]);
+  check('LI1 light: on thing; fields kind, color, intensity, range, angle, inner, cookie, decay, important, daytime, shadows, size, width, height, volumetric, on, bakeMode, skyMode, atmosphere, angularDistance (no day)', L.on === 'thing' && keys(L.fields) === keys({ kind: 1, color: 1, intensity: 1, range: 1, angle: 1, inner: 1, cookie: 1, decay: 1, important: 1, daytime: 1, shadows: 1, size: 1, width: 1, height: 1, volumetric: 1, on: 1, bakeMode: 1, skyMode: 1, atmosphere: 1, angularDistance: 1 }), [L.on, Object.keys(L.fields)]);
   check('LI1 …shadows is a bool with no default (absent = no shadows: a new light stores none), its meaning written, and no longer dropped', L.fields.shadows === 'bool' && !('shadows' in (L.defaults ?? {})) && !!L.absentMeans?.shadows && !!L.docs?.shadows && /shadows/.test(L.help ?? '') && !('shadows' in (L.dropped ?? {})), [L.defaults, L.absentMeans?.shadows, L.docs?.shadows, L.dropped]);
   check('LI1 …decay default 2 (inverse square: glTF, Godot), 0..4; daytime dim | full, default dim; what an older value without them meant is written', materialize('light', {}).value.decay === 2 && L.ranges?.decay?.min === 0 && L.ranges?.decay?.max === 4 && JSON.stringify(L.enums?.daytime) === '["dim","full"]' && materialize('light', {}).value.daytime === 'dim' && /1\.7/.test(L.absentMeans?.decay ?? '') && !!L.absentMeans?.daytime, [L.defaults, L.enums, L.absentMeans]);
   const W = scratchWorld('w2r-light').seed({ lamp: { pos: [0, 2, 0] }, porch: { pos: [3, 2, 0] } });
@@ -176,7 +176,7 @@ await tryRow('AD', async () => {
 // ===================================================================== particles: an Essential by its name (an address stored before 10-17 still reads), legacy list dropped, on thing
 await tryRow('PT', async () => {
   const P = COMPONENTS.particles;
-  check('PT1 particles: on thing; its fields are the instance only (the ten first-protocol fields and retired at are gone from the registry)', P.on === 'thing' && keys(P.fields) === keys({ effect: 1, part: 1, seed: 1, playing: 1, scale: 1, params: 1 }) && !P.legacy && typeof P.dropped?.at === 'string', [P.on, Object.keys(P.fields), P.legacy, P.dropped]);
+  check('PT1 particles: on thing; its fields are the instance only (the ten first-protocol fields and retired at are gone from the registry)', P.on === 'thing' && keys(P.fields) === keys({ effect: 1, part: 1, seed: 1, playing: 1, scale: 1, t0: 1, params: 1 }) && !P.legacy && typeof P.dropped?.at === 'string', [P.on, Object.keys(P.fields), P.legacy, P.dropped]);
   const fire = PE.essentialAddress?.('fire');
   check('PT2 each Essential has a content address (eido:sha256/<hash of its canonical document>), pinned in code', /^eido:sha256\/[0-9a-f]{64}$/.test(fire ?? '') && PE.ESSENTIAL_NAMES.every((k) => PE.essentialAddress(k) === `eido:sha256/${PE.effectAddress(PE.ESSENTIALS[k]).slice(7)}` && PE.ESSENTIAL_ADDRESSES?.[k] === PE.essentialAddress(k)), [fire, PE.ESSENTIAL_ADDRESSES]);
   check('PT3 an Essential\'s address reads as that Essential (its document, its name)', PE.effectFor(fire) === PE.ESSENTIALS.fire && PE.essentialNameOf?.(fire) === 'fire', '');
@@ -227,7 +227,7 @@ await tryRow('GR', async () => {
 // ===================================================================== picture: −part −flip (to material)
 await tryRow('PI', () => {
   const P = COMPONENTS.picture;
-  check('PI1 picture is {src, width, description, lit}', keys(P.fields) === keys({ src: 1, width: 1, description: 1, lit: 1 }) && !('flip' in (P.defaults ?? {})), [Object.keys(P.fields), P.defaults]);
+  check('PI1 picture is {src, width, description, lit, sheet}', keys(P.fields) === keys({ src: 1, width: 1, description: 1, lit: 1, sheet: 1 }) && !('flip' in (P.defaults ?? {})), [Object.keys(P.fields), P.defaults]);
   const W = scratchWorld('w2r-picture').seed({ frame: { model: 'crate', pos: [0, 0, 0] } });
   const r = W.call('set', { id: 'frame', component: 'picture', value: { src: 'store/images/0123456789abcdef.png', part: 'canvas' } });
   check('PI2 part (and flip) are refused, saying an image on a model\'s node is material\'s', code(r) === 'schema' && /material/.test(`${r.refused?.reason} ${r.refused?.fix}`), r.refused);
@@ -264,13 +264,13 @@ await tryRow('DS', async () => {
 // ===================================================================== material: an image on a named node of a model (R 10-27)
 await tryRow('MA', async () => {
   const M = COMPONENTS.material;
-  check('MA1 material: trial, on thing, {node, texture, description?, lit?}, node and texture required, lit scene | self', statusOf('material') === 'trial' && M.on === 'thing' && keys(M.fields) === keys({ node: 1, texture: 1, description: 1, lit: 1 }) && keys(M.required) === keys({ 0: 1, 1: 1 }) && M.required.includes('node') && M.required.includes('texture') && JSON.stringify(M.enums?.lit) === '["scene","self"]' && M.ranges?.description?.maxLen === 200, [M.status, M.fields, M.required]);
+  check('MA1 material: trial, on thing, carries node/texture/description/lit plus C-9 PBR fields, lit scene | self', statusOf('material') === 'trial' && M.on === 'thing' && ['node', 'texture', 'description', 'lit', 'use', 'slot', 'baseColor', 'metallic', 'roughness', 'normalTexture'].every((k) => k in M.fields) && JSON.stringify(M.enums?.lit) === '["scene","self"]' && M.ranges?.description?.maxLen === 200, [M.status, M.fields, M.required]);
   const W = scratchWorld('ma-door').seed({ tv: { model: 'crate', pos: [0, 0, 0] } });
   const r1 = W.call('set', { id: 'tv', component: 'material', value: { node: 'screen', texture: 'store/images/0123456789abcdef.png', description: 'static', lit: 'self' } });
   check('MA2 the door takes a material on a node', r1.ok && W.state().entities.tv.c.material?.node === 'screen' && W.state().entities.tv.c.material?.description === 'static', r1.refused);
   const r2 = W.call('set', { id: 'tv', component: 'material', value: { node: 'screen', texture: 'http://example.com/x.png' } });
   const r3 = W.call('set', { id: 'tv', component: 'material', value: { texture: 'store/images/0123456789abcdef.png' } });
-  check('MA2 …refuses a texture nobody may fetch (the picture rule) and a missing node', code(r2) === 'shape' && /texture/.test(r2.refused?.reason ?? '') && code(r3) === 'schema' && /material needs node/.test(r3.refused?.reason ?? ''), [r2.refused, r3.refused]);
+  check('MA2 …refuses a texture nobody may fetch (the picture rule) and accepts a whole-mesh material without node', code(r2) === 'shape' && /texture/.test(r2.refused?.reason ?? '') && r3.ok, [r2.refused, r3.refused]);
   const Ma = await import('../../shared/material.js'), { saysOf } = await import('../../shared/says.js');
   check('MA3 look reads it: what the author said, on which node', Ma.describeMaterial({ node: 'screen', texture: 'store/images/a.png', description: 'static' }) === 'an image on its screen: «static»' && saysOf({ material: { node: 'screen', texture: 'store/images/a.png' } }).includes('an image on its screen (a.png)'), saysOf({ material: { node: 'screen', texture: 'store/images/a.png' } }));
   const host = read('client/lib/realize/material.js');

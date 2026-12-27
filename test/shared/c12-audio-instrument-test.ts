@@ -373,9 +373,9 @@ await T("5. instrument: pentatonic scale snapping, VoicePool oldest-voice steali
   const v3 = pool.noteOn({ note: 67, actor: GUEST_A, now: 300 });
   eq(v3.stolen, null);
   eq(pool.size, 3);
-  const v4 = pool.noteOn({ note: 72, actor: GUEST_A, now: 400 });
-  ok(v4.stolen !== null, "4th voice must steal oldest");
-  eq(v4.stolen!.note, 60, "oldest voice (60) was stolen");
+  const voice4 = pool.noteOn({ note: 72, actor: GUEST_A, now: 400 });
+  ok(voice4.stolen !== null, "4th voice must steal oldest");
+  eq(voice4.stolen!.note, 60, "oldest voice (60) was stolen");
   eq(pool.size, 3);
   eq(pool.active().map((v) => v.note), [64, 67, 72], "active voices after steal");
 

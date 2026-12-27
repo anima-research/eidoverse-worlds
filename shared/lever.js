@@ -4,6 +4,7 @@
 // Pure JS: zero Node/DOM dependencies.
 
 import { qAxisAngle } from "./rot.js";
+import { noNeg0 } from "./protocol/round.js";
 import { isValidTagPattern } from "./tags.js";
 
 export const LEVER_TYPES = Object.freeze(["turn", "slide"]);
@@ -27,7 +28,6 @@ const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const v3 = (x) => Array.isArray(x) && x.length === 3 && x.every(fin);
 const q4 = (x) => Array.isArray(x) && x.length === 4 && x.every(fin) && Math.hypot(...x) > 1e-6;
 const clamp01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x);
-const noNeg0 = (n) => (Object.is(n, -0) ? 0 : n);
 
 /** Default normalized start value: `clamp(-min / (max - min), 0, 1)` when `min < 0 < max`, else `0`. */
 export function defaultLeverStart(def) {
