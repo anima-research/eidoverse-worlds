@@ -496,7 +496,18 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   ag.hearSay({ seq: 5000, ts: 1, actor: "Bea", args: { text: "Hello there", to: "me" } }, true);
   ag.hearSay({ seq: 6000, ts: 2, actor: "Bea", args: { text: "Hello there", to: "Ann" } }, true);
   const says = ev.filter((e) => e.kind === "say");
-  ok(says.length === 2 && says[0].mention === true && says[1].mention === false, "106 say {to: me} is a mention; say {to: someone else} is not", says); }
+  ok(says.length === 2 && says[0].mention === true && says[1].mention === false, "106 say {to: me} is a mention; say {to: someone else} is not", says);
+  ag.hearSay({ seq: 7000, ts: 3, actor: "Bea", args: { text: "I saw me by the lake" } }, true);
+  ag.hearSay({ seq: 8000, ts: 4, actor: "Bea", args: { text: "@me look" } }, true);
+  const [to, , bare, at] = ev.filter((e) => e.kind === "say");
+  ok(bare.mention === true && bare.at === false && at.at === true && to.at === true, "a bare name said in passing is a mention, told apart from an @", { to, bare, at });
+  const saved: any[] = [], before = textOf(await handleTool(ctxOf(ag), "activity", {}));
+  const after = textOf(await handleTool({ ...ctxOf(ag), rememberActivity: (c: any) => saved.push(c) }, "activity", { wake_on_name: false })); ev.length = 0;
+  ag.hearSay({ seq: 9000, ts: 5, actor: "Bea", args: { text: "I saw me by the lake" } }, true);
+  ag.hearSay({ seq: 10000, ts: 6, actor: "Bea", args: { text: "@me look" } }, true);
+  const heard = ev.filter((e) => e.kind === "say").map((e) => e.mention);
+  ok(/Wake-on-name: on/.test(before) && /Wake-on-name: off/.test(after) && saved[0]?.wakeOnName === false && String(heard) === "false,true",
+    "activity {wake_on_name: false}: only an @ is a mention, and it's remembered", { before, after, saved, heard }); }
 
 
 // bot #458: land {to: [null, 2]} is refused (Number(null) is 0, which used to pass)

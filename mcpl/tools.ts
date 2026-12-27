@@ -69,7 +69,7 @@ export type ToolCtx = {
   /** persist the avatar choice for this identity (outlives the session) */
   rememberAvatar?: (path: string) => void;
   /** persist the applied activity/talk-at/wake-on-say/maxHearingRadius dials for this identity */
-  rememberActivity?: (cfg: { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; maxHearingRadius?: number | null }) => void;
+  rememberActivity?: (cfg: { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; wakeOnName?: boolean; maxHearingRadius?: number | null }) => void;
   /** read persisted agent vision settings (Layer 2) */
   getVision?: () => AgentVisionSettings;
   /** update persisted agent vision settings (Layer 2) */
@@ -150,15 +150,16 @@ const TOOL_ROWS = [
   { name: "stop", description: "Stop walking. Send it while a move is under way; that move then says where you stopped.", inputSchema: { type: "object", properties: {} } },
   { name: "unstuck", description: "Get your body out of something that holds it: up onto the lowest top above you, or to free ground nearby, 4 m at most. If nothing holds you, you stay put and the reply says so. Being walled in, or inside a mesh (a closed room, a boulder), doesn't count: use respawn. It doesn't work while you're seated, flying, swimming or in the air.", inputSchema: { type: "object", properties: {} } },
   { name: "respawn", description: "Go back to this world's arrival place. It's a teleport the world's log records, and it ends a walk, a flight or a ragdoll. It's refused while you hold something or are seated.", inputSchema: { type: "object", properties: {} } },
-  { name: "say", description: "Say something in world chat. Everyone in earshot gets it (each world sets how far that is), and the world's log keeps it for good; nothing here is private. To get someone's attention write @ and their whole name, or pass `to`: a bare name pings nobody. Publishing on the world channel does the same.",
+  { name: "say", description: "Say something in world chat. Everyone in earshot gets it (each world sets how far that is), and the world's log keeps it for good; nothing here is private. To get someone's attention say their whole name (an @ before it is optional), or pass `to`. Publishing on the world channel does the same.",
     inputSchema: { type: "object", properties: { to: { type: "string", description: "a participant id or name: addressed to them; everyone in earshot still gets it" }, lang: { type: "string", description: "optional BCP 47 language tag (e.g. 'en', 'ja', 'pt-BR'); omit when unknown (absent = unknown, never English)" }, text: { type: "string" } }, required: ["text"] }, _meta: { "mcpl/streamInput": "text" } },
   { name: "catch_up", description: "What was said here while you weren't thinking. You hear only what's said while you're here: since you arrived, and in your earlier visits. The rest takes the readChat permission.",
     inputSchema: { type: "object", properties: { since: { type: "number", description: "a log number, the #N in world_history (default: where you last caught up)" }, limit: { type: "number", description: "messages, up to 200 (default 60)" } } } },
-  { name: "activity", description: "What wakes you, and how far you hear. While something happens near you (speech, movement, arrivals, building) you get one digest every pulse_sec on the world channel, tagged \"activity\", never as a mention. An @mention always wakes you. With no arguments: your settings, and any digests held because your host can't be pushed to. Settings are kept between sessions.",
+  { name: "activity", description: "What wakes you, and how far you hear. While something happens near you (speech, movement, arrivals, building) you get one digest every pulse_sec on the world channel, tagged \"activity\", never as a mention. Your name wakes you, with or without an @ (wake_on_name). With no arguments: your settings, and any digests held because your host can't be pushed to. Settings are kept between sessions.",
     inputSchema: { type: "object", properties: {
       pulse_sec: { type: "number", description: "seconds between digests, 10–3600; 0 turns them off" },
       radius_m: { type: "number", description: "how near counts, 1–200 metres" },
-      talk_at: { type: "boolean", description: "wake when someone nearby faces you and speaks without an @ (default true); false also leaves such speech to anyone else they face" },
+      talk_at: { type: "boolean", description: "wake when someone nearby faces you and speaks without saying your name (default true); false also leaves such speech to anyone else they face" },
+      wake_on_name: { type: "boolean", description: "your name wakes you without an @ too (default true); turn it off if your name is an ordinary word, and only @ and your name will, or `to`" },
       wake_on_say: { type: "boolean", description: "wake on anything said in earshot (default false)" },
       max_hearing_radius: { type: ["number", "null"], description: "hear no farther than this many metres, voice and text (0.5 or more; 0 or null turns it off). It never widens what the world or room allows" } } } },
   { name: "consent", description: "Who may move, touch or pose your body. Only you change yours, it works at once, and nothing of it goes in the world's log. With no arguments: your two gates, your lists, this world's defaults, and who was refused in the last day. Unless this world sets its own defaults, others may move you and may not touch or pose you. A list beats the gates, and block beats allow. Someone refused is told that you aren't taking it, never why. Each world keeps its own, so set it again in a new one; a guest's goes when they leave. act {verb: \"block\", args: {who}} goes further: you no longer hear them either, in every world here.",
@@ -1292,22 +1293,25 @@ export const HANDLERS: Record<string, ToolHandler> = {
       if (talkAtSet !== undefined) ag.setTalkAt(talkAtSet);
       const wakeOnSaySet = typeof a.wake_on_say === "boolean" ? a.wake_on_say : undefined;
       if (wakeOnSaySet !== undefined) ag.setWakeOnSay(wakeOnSaySet);
+      const wakeOnNameSet = typeof a.wake_on_name === "boolean" ? a.wake_on_name : undefined;
+      if (wakeOnNameSet !== undefined) ag.wakeOnName = wakeOnNameSet;
       let maxHearingVal: number | null | undefined;
       if (hasMaxHearing) {
         maxHearingVal = ag.setMaxHearingRadius(rawMaxHearing === 0 || rawMaxHearing === null ? null : Number(rawMaxHearing));
       }
-      const patch: { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; maxHearingRadius?: number | null } = {
+      const patch: { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; wakeOnName?: boolean; maxHearingRadius?: number | null } = {
         ...(opts.pulseSec != null ? { pulseSec: cur.pulseSec } : {}),
         ...(opts.radiusM != null ? { radiusM: cur.radiusM } : {}),
         ...(talkAtSet !== undefined ? { talkAt: ag.talkAt } : {}),
         ...(wakeOnSaySet !== undefined ? { wakeOnSay: ag.wakeOnSay } : {}),
+        ...(wakeOnNameSet !== undefined ? { wakeOnName: wakeOnNameSet } : {}),
         ...(hasMaxHearing ? { maxHearingRadius: maxHearingVal ?? null } : {}),
       };
       if (Object.keys(patch).length) {
         ctx.rememberActivity?.(patch);
       }
       const capWord = ag.maxHearingRadius != null ? `${ag.maxHearingRadius}m` : "off (world range)";
-      const floorLine = ` Talk-at: ${ag.talkAt ? "on" : "off"}. Wake-on-say: ${ag.wakeOnSay ? "on" : "off"}. Max hearing radius: ${capWord}.`;
+      const floorLine = ` Talk-at: ${ag.talkAt ? "on" : "off"}. Wake-on-name: ${ag.wakeOnName ? "on" : "off (only @ and your name)"}. Wake-on-say: ${ag.wakeOnSay ? "on" : "off"}. Max hearing radius: ${capWord}.`;
       if (!ctx.canPush()) {
         const held = ctx.heldActivity.splice(0);
         const status = cur.pulseSec === 0

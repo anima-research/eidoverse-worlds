@@ -313,7 +313,8 @@ export class AgentSenses {
       const pp = this.a.people.get(actor)?.pose;
       if (!pp || Math.hypot(pp.p[0] - this.a.pos.x, pp.p[2] - this.a.pos.z) <= this.a.activityRadiusM)
         this.act30.says.set(actor, (this.act30.says.get(actor) ?? 0) + 1);
-      const explicitMention = this.a.mentionsMe(String(args.text)) || this.a.isMe(args.to);
+      const at = this.a.isMe(args.to) || this.a.mentionsMe(String(args.text), true);
+      const explicitMention = at || this.a.mentionsMe(String(args.text));
       const speaker = this.bodyPoseOf(actor, pp);
       const mePlace = this.myPlace();
       const selfPose: BodyPose | null = mePlace
@@ -343,7 +344,7 @@ export class AgentSenses {
       });
       const mention = decision.by === "mention";
       if (mention) this.a.ping({ ts, kind: "mention", who: actor, text: args.text });
-      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, mention, addressed: decision.addressed, addressedBy: decision.by,
+      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, mention, at, addressed: decision.addressed, addressedBy: decision.by,
         ...(typeof args.loudness === "number" ? { loudness: args.loudness } : {}),
         ...(typeof args.distance === "number" ? { distance: args.distance } : {}) });
     }

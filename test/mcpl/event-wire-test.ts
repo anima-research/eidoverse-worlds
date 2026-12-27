@@ -126,9 +126,10 @@ check("an arrival is the world's notice, with no sender facet",
   const intTags = interruptNoticeTags();
   check("interruption notice carries chat:ambient + chat:system", has(intTags, CHAT.ambient) && has(intTags, CHAT.system), show(intTags));
 
-  check("facing you, somebody cuts you off unless they've said they're an AI; an @mention does whoever says it",
-    cutsMeOff({ addressedBy: "talk-at" }) && cutsMeOff({ addressedBy: "talk-at" }, "human") && ["agent", "ai"].every((w) => !cutsMeOff({ addressedBy: "talk-at" }, w))
-    && cutsMeOff({ mention: true }, "agent") && !cutsMeOff({ addressedBy: "wake-on-say" }));
+  check("facing you or saying your bare name, somebody cuts you off unless they've said they're an AI; an @mention does whoever says it",
+    cutsMeOff({ addressedBy: "talk-at" }) && cutsMeOff({ addressedBy: "talk-at" }, "human") && cutsMeOff({ mention: true }) && cutsMeOff({ mention: true }, "human")
+    && ["agent", "ai"].every((w) => !cutsMeOff({ addressedBy: "talk-at" }, w) && !cutsMeOff({ mention: true }, w) && cutsMeOff({ mention: true, at: true }, w))
+    && !cutsMeOff({ addressedBy: "wake-on-say" }));
 
   const sp = (yaw: number, pos: [number, number, number] = [0, 0, 0]) => ({ id: "Rab", pos, yaw });
   const ag = (id: string, pos: [number, number, number]) => ({ id, pos, yaw: 0 });

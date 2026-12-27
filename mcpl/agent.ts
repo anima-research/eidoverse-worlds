@@ -348,7 +348,7 @@ export class WorldAgent {
   pings: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }[] = [];
   onPing: ((p: { ts: number; kind: string; who: string; text?: string }) => void) | null = null;
   /** live world events (say, act, arrive, leave, activity, weather, world-change) — the channel fan-out hook */
-  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; reason?: string; mention?: boolean; addressed?: boolean; addressedBy?: "mention" | "talk-at" | "wake-on-say" | "none"; part?: "ground" }) => void) | null = null;
+  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; reason?: string; mention?: boolean; at?: boolean; addressed?: boolean; addressedBy?: "mention" | "talk-at" | "wake-on-say" | "none"; part?: "ground" }) => void) | null = null;
   /** MEDIA seam. The SFU's publish path is gated to the embodied primary, which
    *  for an agent is this server, so the door relays the media-signalling frames
    *  between the world and a local voice sidecar. The door never synthesizes,
@@ -412,6 +412,8 @@ export class WorldAgent {
   talkAt = true;
   /** Opt-in: wake on every heard `say` (humans or agents) within hearing range. Off by default. */
   wakeOnSay = false;
+  /** Whether my bare name is a mention. Off for a name that is an ordinary word: then only `@name` or `to` is. */
+  wakeOnName = true;
   worldInfo: Record<string, unknown> = {};
   speechState: any = null;
   maxHearingRadius: number | null = null;
@@ -435,8 +437,8 @@ export class WorldAgent {
   private histId = 0;
 
   isMe(who: unknown): boolean { return typeof who === "string" && !!who && (who === this.name || who === this.actorIds.get(this.name)); }
-  mentionsMe(text: string): boolean {
-    return !!mentionRegexFor([this.name, this.displayName], { dropQualifiers: this.dropMentionQualifiers })?.test(text);
+  mentionsMe(text: string, atOnly = !this.wakeOnName): boolean {
+    return !!mentionRegexFor([this.name, this.displayName], { dropQualifiers: this.dropMentionQualifiers, atOnly })?.test(text);
   }
 
   /** Server-issued directory actorId for this agent (populated on snapshot; keys local chat cache). */
