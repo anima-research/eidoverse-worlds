@@ -166,6 +166,7 @@ const SHAPE_OK: [string, string, string][] = [
   ["shared/protocol/authority/writes.js", "ixb.rec.get(g)", "a delete reads each deleted entity's surfaces, parts among them"],
   ["shared/protocol/authority/writes.js", "const q = ix.rec.get(id).q", "the place search walks what the index filed"],
   ["shared/protocol/authority/drive.js", "geoOf(st, k)", "a hull sweeps what the index filed"],
+  ["shared/protocol/authority/use.js", "geomE(e) ?? objectGeom(st, rawId)", "validateUseHit clamps raycast hit point against the clicked target's own local AABB"],
 ];
 const shapeFiles = ["shared/protocol/authority.js", ...filesIn("shared/protocol/authority", /\.js$/)];
 const strayShape = unexplained(shapeFiles, /\b(ownAabb|ownObbs|ownSurfaces|ownSolids|ownHits|geomE|geoOf)\(|\.rec\.get\(/, SHAPE_OK);

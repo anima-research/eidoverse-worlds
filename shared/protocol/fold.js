@@ -368,7 +368,10 @@ export function applyInPlace(s, ops, seq = Infinity, redacted = null, batch = fa
   const shaped = ops.map((o, i) => { const op = shapeOne(o.op, o, true, "system"), by = redacted?.get(`${seq}:${batch ? i : "-"}`);
     if ((o?.stripped || op.stripped) && by === undefined) bad("commitment-unredacted", `${op.id}.${op.comp}`);
     return [op, by]; });
-  for (const [op, by] of shaped) applyOp(s, seq, op, by, d);
+  for (const [op, by] of shaped) {
+    if (op.comp === "voice-relay") s.hasVoiceRelay = true;
+    applyOp(s, seq, op, by, d);
+  }
   return s;
 }
 /** every redaction in a log, as the strict fold reads them: `${seq}:${op index, or - for a whole entry}` → the redaction's seq.

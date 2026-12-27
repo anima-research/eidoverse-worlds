@@ -23,7 +23,7 @@ tryRow('ST', () => {
   const C = (id: string) => W.state().entities[id]?.c;
   const mk = (id: string, socket: any, extra: any = {}) => W.call('create', { id, components: { parent: { to: 'bench' }, transform: { pos: [0, 0.5, 0] }, socket, ...extra } });
 
-  check('ST1 the registry: socket is {name, part?, accepts?, radius?} (no body)', JSON.stringify(Object.keys(COMPONENTS.socket.fields)) === '["name","part","accepts","radius"]', COMPONENTS.socket.fields);
+  check('ST1 the registry: socket is {name, part?, accepts?, radius?, locked?, ghost?} (no body)', JSON.stringify(Object.keys(COMPONENTS.socket.fields)) === '["name","part","accepts","radius","locked","ghost"]', COMPONENTS.socket.fields);
   check('ST1 …station is its own component, core {action, anim, anchor, exit, leaveBy, who, input} (R 10-17: anim was pose; input opened for the drive helm, step 3b)', JSON.stringify(Object.keys(COMPONENTS.station?.fields ?? {})) === '["action","anim","anchor","exit","leaveBy","who","input"]', COMPONENTS.station);
   check('ST1 …sockets (the old map) is no name: the registry holds no entry for it', !Object.hasOwn(COMPONENTS, 'sockets'));
 
@@ -137,7 +137,7 @@ tryRow('MS', () => {
   check('LK1 lock true is taken and stored as true (recut B2: its strength is its setter\'s rank, read at check time)', k.ok && W.state().entities.box.c.lock === true, [k.refused, W.state().entities.box.c.lock]);
   check('LK2 lock is on things only', COMPONENTS.lock.on === 'thing');
   check('FA1 hidden, disabled, clickthrough, openable say false reads as absent', ['hidden', 'disabled', 'clickthrough'].every((n) => /false reads (the same )?as absent/i.test(COMPONENTS[n].help)) && /false reads (the same )?as absent/i.test(COMPONENTS.openable.docs.open + COMPONENTS.openable.docs.locked));
-  const RES = ['anim-clip', 'anim-states', 'camera', 'spring-joint'];   // video (10-21), tags, and link (C-7b) were promoted to trial
+  const RES = ['anim-clip', 'anim-states', 'spring-joint'];   // video (10-21), tags, link (C-7b), and camera (C-10) were promoted to trial
   // R 10-27: material left the held names (trial: {node, texture, description?, lit?}; shape-render-test MA rows)
   check('RN1 the held names are registered reserved', RES.every((n) => statusOf(n) === 'reserved'), RES.map((n) => [n, statusOf(n)]));
   check('RN2 …and a write of one is refused as reserved', RES.every((n) => code(W.call('set', { id: 'box', component: n, value: {} })) === 'reserved'));

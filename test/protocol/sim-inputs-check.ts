@@ -31,7 +31,7 @@ const ENTRIES = ["shared/sim.js", "shared/protocol/sim-layer.js"];
 const CLOSURE = [
   "shared/eidosim.js", "shared/mover.js", "shared/protocol/features.js", "shared/protocol/fold.js", "shared/protocol/hash.js",
   "shared/protocol/is.js", "shared/protocol/old-roles.js", "shared/protocol/provenance.js", "shared/protocol/round.js", "shared/protocol/shapes.js", "shared/protocol/sim-layer.js", "shared/rot.js", "shared/scale3.js",
-  "shared/sha256.js", "shared/sim.js", "shared/sim-math.js", "shared/terrain-math.js", "shared/terrain-shape.js",
+  "shared/sha256.js", "shared/sim.js", "shared/sim-math.js", "shared/surface.js", "shared/terrain-math.js", "shared/terrain-shape.js",
 ];
 const OUTSIDE = /export function set\w*(?:Loader|Fetcher|Source)\b|\bfetch\s*\(|readFileSync|readFile\s*\(|XMLHttpRequest|localStorage|indexedDB|\bimport\s*\(/;
 const importsOf = (src) => [...src.matchAll(/^\s*(?:import|export)\s[^;]*?\sfrom\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm)].map((m) => m[1] ?? m[2]);

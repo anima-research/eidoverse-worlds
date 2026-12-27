@@ -116,16 +116,16 @@ await tryRow('MO', async () => {
 await tryRow('PH', () => {
   // deviation from the audit, by evidence: mass and density are READ (shared/shove.js massOf, the body shove's cap), so they
   // stay open fields; the other eight have no reader and are reserved
-  const P = COMPONENTS.physics; const RES = ['surface', 'friction', 'restitution', 'frictionCombine', 'restitutionCombine', 'linearDamping', 'angularDamping', 'centerOfMass'];
+  const P = COMPONENTS.physics; const RES = ['friction', 'restitution', 'frictionCombine', 'restitutionCombine', 'linearDamping', 'angularDamping', 'centerOfMass'];
   check('PH1 physics.kind is required, with no default', (P.required ?? []).includes('kind') && !P.defaults?.kind, [P.required, P.defaults]);
-  check('PH1 …its fields are kind, who, shape, mass, density (the shove reads the last two); the eight unread properties are reserved fields (names held)', JSON.stringify(Object.keys(P.fields)) === '["kind","who","shape","mass","density"]' && JSON.stringify(P.reservedFields) === JSON.stringify(RES) && JSON.stringify(pinOf().physics.reservedFields) === JSON.stringify(RES), [Object.keys(P.fields), P.reservedFields]);
-  check('PH1 …material is renamed surface; layers, mask, ccd are cut', !('material' in P.fields) && RES.includes('surface') && !['layers', 'mask', 'ccd'].some((k) => k in P.fields || RES.includes(k)), '');
+  check('PH1 …its fields are kind, who, shape, mass, density, surface, random (C-8); the seven unread properties are reserved fields (names held)', JSON.stringify(Object.keys(P.fields)) === '["kind","who","shape","mass","density","surface","random"]' && JSON.stringify(P.reservedFields) === JSON.stringify(RES) && JSON.stringify(pinOf().physics.reservedFields) === JSON.stringify(RES), [Object.keys(P.fields), P.reservedFields]);
+  check('PH1 …material is renamed surface; layers, mask, ccd are cut', !('material' in P.fields) && 'surface' in P.fields && !['layers', 'mask', 'ccd'].some((k) => k in P.fields || RES.includes(k)), '');
   const W = scratchWorld('w2p-physics').seed({ ball: { model: 'crate', pos: [0, 0, 0] } });
   check('PH2 physics {} is refused: kind is required', code(W.call('set', { id: 'ball', component: 'physics', value: {} })) === 'schema');
   const ok = W.call('set', { id: 'ball', component: 'physics', value: { kind: 'dynamic' } });
   check('PH2 …{kind: dynamic} is taken, who materialized', ok.ok && W.state().entities.ball.c.physics.who === 'basic', [ok.refused, W.state().entities.ball.c.physics]);
   check('PH3 …mass is taken (the shove reads it)', W.call('set', { id: 'ball', component: 'physics', value: { kind: 'dynamic', mass: 2 } }).ok);
-  check('PH3 a reserved field is refused as reserved: friction, surface, centerOfMass', ['centerOfMass', 'friction', 'surface'].every((k) => code(W.call('set', { id: 'ball', component: 'physics', value: { kind: 'dynamic', [k]: k === 'surface' ? 'ice' : k === 'centerOfMass' ? [0, 0, 0] : 1 } })) === 'reserved'));
+  check('PH3 a reserved field is refused as reserved: friction, centerOfMass', ['centerOfMass', 'friction'].every((k) => code(W.call('set', { id: 'ball', component: 'physics', value: { kind: 'dynamic', [k]: k === 'centerOfMass' ? [0, 0, 0] : 1 } })) === 'reserved'));
   check('PH4 layers, mask, ccd are refused (cut)', ['layers', 'mask', 'ccd'].every((k) => code(W.call('set', { id: 'ball', component: 'physics', value: { kind: 'dynamic', [k]: k === 'ccd' ? true : 1 } })) === 'schema'));
   const mat = W.call('set', { id: 'ball', component: 'physics', value: { kind: 'dynamic', material: 'ice' } });
   check('PH5 material says it is renamed surface', code(mat) === 'schema' && (mat.refused?.didYouMean ?? []).includes('surface'), mat.refused);
@@ -174,10 +174,10 @@ await tryRow('SR', () => {
 });
 await tryRow('SU', () => {
   const U = COMPONENTS.surface;
-  check('SU1 surface is reserved, and no shape is pinned for it until a world needs one (the house\'s view, #260 10-20): its name only', statusOf('surface') === 'reserved' && !U.fields && !U.absentMeans && !U.ranges, U);
-  check('SU2 the sketch it was reserved with is kept in docs, KHR\'s combine reversal included', /KHR/.test(read('docs/reference/RESERVED-SHAPES.md')) && /RESERVED-SHAPES/.test(U.help), '');
+  check('SU1 surface is trial (C-8), carrying friction, bounce, density, sound', statusOf('surface') === 'trial' && !!U.fields?.friction && !!U.fields?.bounce && !!U.absentMeans && !!U.ranges, U);
+  check('SU2 the sketch it was reserved with is kept in docs, KHR\'s combine reversal included', /KHR/.test(read('docs/reference/RESERVED-SHAPES.md')), '');
   const W = scratchWorld('w2p-surface');
-  check('SU3 a surface write is refused as reserved', code(W.call('set', { id: '@world', component: 'surface:ice', value: { friction: 0.02 } })) === 'reserved');
+  check('SU3 a surface write is admitted on @world', W.call('set', { id: '@world', component: 'surface:ice', value: { friction: 0.02 } }).ok);
 });
 await tryRow('SG', () => {
   const G = COMPONENTS.stage;

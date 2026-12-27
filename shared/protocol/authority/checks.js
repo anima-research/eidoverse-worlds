@@ -600,19 +600,21 @@ export function zoneRules(s, ids) {
     const g = globalWater(id, c); if (g) return g;
     if (c.zone.shape !== "box" && c.zone.global !== true) return { code: "shape", reason: `${id}.${has[0]} reads a box zone (shape '${c.zone.shape}' isn't read by water yet)`, fix: zoneFix(id, has[0]) }; }
   // Also enforce voice-relay invariants when any referenced `from` entity's zone or audio-volume is mutated
-  const touchedSet = new Set(ids);
-  for (const [rid, rent] of Object.entries(s.entities)) {
-    if (rid === "@world" || !rent?.c?.["voice-relay"]) continue;
-    const fromId = rent.c["voice-relay"].from;
-    if (!touchedSet.has(fromId)) continue;
-    const fromEnt = s.entities[fromId];
-    const fromZone = fromEnt?.c?.zone;
-    if (!fromEnt || !fromZone || fromZone.global === true) {
-      return { code: "needs", reason: `${rid}.voice-relay.from ('${fromId}') requires a non-global zone`, fix: `keep a bounded zone on '${fromId}' or remove ${rid}.voice-relay first` };
-    }
-    const fromAv = fromEnt.c?.["audio-volume"];
-    if (fromAv && typeof fromAv === "object" && isNum(fromAv.inOut) && fromAv.inOut < 1) {
-      return { code: "conflict", reason: `${rid}.voice-relay.from ('${fromId}') cannot have audio-volume.inOut (${fromAv.inOut}) < 1`, fix: `remove ${rid}.voice-relay before setting audio-volume.inOut < 1 on '${fromId}'` };
+  if (s.hasVoiceRelay) {
+    const touchedSet = new Set(ids);
+    for (const [rid, rent] of Object.entries(s.entities)) {
+      if (rid === "@world" || !rent?.c?.["voice-relay"]) continue;
+      const fromId = rent.c["voice-relay"].from;
+      if (!touchedSet.has(fromId)) continue;
+      const fromEnt = s.entities[fromId];
+      const fromZone = fromEnt?.c?.zone;
+      if (!fromEnt || !fromZone || fromZone.global === true) {
+        return { code: "needs", reason: `${rid}.voice-relay.from ('${fromId}') requires a non-global zone`, fix: `keep a bounded zone on '${fromId}' or remove ${rid}.voice-relay first` };
+      }
+      const fromAv = fromEnt.c?.["audio-volume"];
+      if (fromAv && typeof fromAv === "object" && isNum(fromAv.inOut) && fromAv.inOut < 1) {
+        return { code: "conflict", reason: `${rid}.voice-relay.from ('${fromId}') cannot have audio-volume.inOut (${fromAv.inOut}) < 1`, fix: `remove ${rid}.voice-relay before setting audio-volume.inOut < 1 on '${fromId}'` };
+      }
     }
   }
   return null;

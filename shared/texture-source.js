@@ -59,7 +59,7 @@ export function parseTextureSource(raw) {
     return {
       ok: false,
       code: "shape",
-      reason: `texture source exceeds ${MAX_TEXTURE_SOURCE_LEN} characters`,
+      reason: `texture source is ${src.length} characters; at most ${MAX_TEXTURE_SOURCE_LEN}`,
       fix: "use a shorter texture source",
     };
   }

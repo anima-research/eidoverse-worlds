@@ -63,10 +63,10 @@ const ph = CS.COMPONENTS?.physics ?? {};
 // shape audit 10-16 (physics-motion §5): of the ten physical properties, the eight in NEW are RESERVED fields (named,
 // unit-ed, their absence written down, refused until an engine reads them); material is renamed surface; ccd, layers,
 // mask are cut; mass and density stay open fields (the body shove reads them, shared/shove.js massOf)
-const NEW = ["surface", "friction", "restitution", "frictionCombine", "restitutionCombine", "linearDamping", "angularDamping", "centerOfMass"];
-ok("PH1", ph.fields?.mass === "number" && ph.fields?.density === "number" && NEW.every((f) => (ph.reservedFields ?? []).includes(f) && !ph.fields?.[f]) && NEW.every((f) => typeof ph.absentMeans?.[f] === "string" && ph.absentMeans[f].length > 10) && typeof ph.absentMeans?.shape === "string"
+const NEW = ["friction", "restitution", "frictionCombine", "restitutionCombine", "linearDamping", "angularDamping", "centerOfMass"];
+ok("PH1", ph.fields?.mass === "number" && ph.fields?.density === "number" && ph.fields?.surface === "string" && NEW.every((f) => (ph.reservedFields ?? []).includes(f) && !ph.fields?.[f]) && NEW.every((f) => typeof ph.absentMeans?.[f] === "string" && ph.absentMeans[f].length > 10) && typeof ph.absentMeans?.shape === "string"
   && ["ccd", "layers", "mask", "material"].every((f) => !ph.fields?.[f] && !(ph.reservedFields ?? []).includes(f)),
-  "physics keeps mass and density (the shove reads them) and holds surface, friction, restitution, damping, centerOfMass, friction/restitution combine modes as reserved fields, each with its meaning of absence (ccd, layers, mask cut; material renamed surface)", { fields: ph.fields, reserved: ph.reservedFields, absentMeans: ph.absentMeans && Object.keys(ph.absentMeans) });
+  "physics keeps mass, density, and surface (C-8) and holds friction, restitution, damping, centerOfMass, friction/restitution combine modes as reserved fields, each with its meaning of absence (ccd, layers, mask cut; material renamed surface)", { fields: ph.fields, reserved: ph.reservedFields, absentMeans: ph.absentMeans && Object.keys(ph.absentMeans) });
 ok("PH2", [...NEW, "mass", "density"].every((f) => !(f in (CS.defaultsOf?.("physics") ?? {}))) && /kg\/m³/.test(ph.absentMeans?.density ?? "") && /density/.test(ph.absentMeans?.mass ?? "") && /volume/.test(ph.absentMeans?.mass ?? ""),
   "none of them is a materialized constant (a pinned mass: 1 would be wrong for every crate); mass absent = density × volume", ph.absentMeans);
 const held = NEW.map((f) => ({ [f]: f === "surface" || f.endsWith("Combine") ? "min" : f === "centerOfMass" ? [0, 0.1, 0] : 0.5 }));
@@ -75,8 +75,8 @@ ok("PH3", sr({ kind: "dynamic" }) === null && sr({ kind: "dynamic", mass: 2.5, d
   "the authority takes a mass and a density in range, refuses a reserved property as reserved, a cut one as gone, and a physics with no kind", { held: held.map((b) => sr({ kind: "dynamic", ...b })), cut: cut.map((b) => sr({ kind: "dynamic", ...b })), none: sr({}) });
 const sf = CS.COMPONENTS?.surface;
 const physPin = (CS.pinOf?.() ?? {}).physics;
-ok("PH4", sf?.status === "reserved" && sf?.on === "world" && sf?.keyed && !sf.fields && !(physPin?.reservedShape) && /friction/.test(fs.readFileSync(new URL("../../docs/reference/RESERVED-SHAPES.md", import.meta.url), "utf8")),
-  "a world's surfaces: @world surface:<name> is reserved by name, with no shape pinned (nor physics' reserved fields' shapes) until a world needs one; the sketch is docs/reference/RESERVED-SHAPES.md", sf);
+ok("PH4", CS.statusOf("surface") === "trial" && sf?.on === "world" && sf?.keyed && !!sf.fields?.friction && !!sf.fields?.bounce && !(physPin?.reservedShape) && /friction/.test(fs.readFileSync(new URL("../../docs/reference/RESERVED-SHAPES.md", import.meta.url), "utf8")),
+  "a world's surfaces: @world surface:<name> is trial (C-8), carrying friction, bounce, density, sound", sf);
 ok("PH5", (ph.enums?.kind ?? []).includes("kinematic") && ["dynamic", "static", "none"].every((k) => ph.enums.kind.includes(k)), "physics.kind adds kinematic (moved by authority or motion, never by the engine)", ph.enums);
 ok("PH6", CS.statusOf("physics-joint") === "reserved" && CS.COMPONENTS["physics-joint"].keyed && !CS.COMPONENTS["physics-joint"].fields && CS.statusOf("joint") === "reserved" && /skeleton/.test(CS.COMPONENTS.joint.help),
   "physics-joint:<name> is the reserved constraint (no fields pinned: one anchor can't carry two frames; PHYSICS §3.3 sketches the shape); joint is the reserved skeleton node", [CS.COMPONENTS["physics-joint"], CS.COMPONENTS.joint]);
@@ -108,10 +108,10 @@ function playground() {
   ok("PH8", k.ok && kp?.kind === "kinematic" && Array.isArray(kp.shape) && call("rowan", "punt", { id: "lift" }).refused?.code === "not-dynamic",
     "a kinematic thing is admitted, gets its measured shape (a collider), and is never launched", [k.refused, kp]);
   // shape audit 10-16: surfaces and the properties are reserved until an engine reads them (writes closed, names held)
-  const s = call("rowan", "set", { id: "@world", component: "surface:oak", value: { friction: 0.6, restitution: 0.1, density: 700 } });
+  const s = call("rowan", "set", { id: "@world", component: "surface:oak", value: { friction: 0.6, bounce: 0.1, density: 700 } });
   const m = call("rowan", "set", { id: "ball", component: "physics", value: { kind: "dynamic", surface: "oak" } });
   const ms = call("rowan", "set", { id: "ball", component: "physics", value: { kind: "dynamic", mass: 0.4 } });
-  ok("PH9", s.refused?.code === "reserved" && m.refused?.code === "reserved" && !w.state().entities["@world"].c["surface:oak"] && ms.ok && w.state().entities.ball.c.physics.mass === 0.4, "a surface on @world and a thing naming it are refused as reserved (nothing reads them yet); a mass is admitted (the shove reads it)", [s.refused, m.refused, ms.refused]);
+  ok("PH9", s.ok && m.ok && w.state().entities["@world"].c["surface:oak"]?.friction === 0.6 && ms.ok && w.state().entities.ball.c.physics.mass === 0.4, "a surface on @world and a thing naming it are admitted (C-8); a mass is admitted (the shove reads it)", [s.refused, m.refused, ms.refused]);
   const mm = call("rowan", "set", { id: "ball", component: "physics", value: { kind: "dynamic", material: "teak" } });
   ok("PH10", !mm.ok && mm.refused?.code === "schema" && (mm.refused?.didYouMean ?? []).includes("surface"), "physics.material is refused with where it went (renamed surface)", mm.refused ?? mm);
 }

@@ -642,14 +642,14 @@ export const COMPONENTS = {
                  affects: "which channels this volume affects: ['bodies'], ['things'], or ['bodies', 'things'] (default both)",
                  speed: "× a body's own speed inside (0.05..4; absent 1)",
                  jump: "× jump height inside (0..4; 0 disables jumping; absent 1)",
-                 modes: "movement modes touched by speed: walk, swim, fly, climb (absent: every mode)",
+                 modes: "a list of the movement modes touched by speed (walk, swim, fly, climb; absent: every mode). For now, only walk and swim change a body's speed. fly and climb are accepted; nothing slows or boosts them",
                  gravity: "gravity scale (-4..4 × g; 0 = 0-G; > 0 pulls inward on point/axis)",
                  gravityMode: "down (-Y) | dir (along gravityDir) | point (toward volume center) | axis (toward line through center along gravityDir)",
                  gravityDir: "direction/axis vector [x, y, z] in the volume's frame (default [0, -1, 0])",
                  alignUp: "true: aligns body up-axis opposite to local gravity",
                  launch: "launch pad velocity vector [x, y, z] m/s in volume's frame (||v|| <= 60)",
                  fly: "true grants flight inside the volume; false disables flight inside" },
-               help: "on a thing with a 4-shape or global zone: {affects?: ['bodies'|'things'], speed?: 0.05..4, jump?: 0..4, modes?, gravity?: -4..4, gravityMode?: down|dir|point|axis, gravityDir?: vec3, alignUp?: bool, launch?: vec3 (||v||<=60), fly?: bool}. Legacy {kind: 'speed', factor} still works" },
+               help: "on a thing with a 4-shape or global zone: {affects?: ['bodies'|'things'], speed?: 0.05..4, jump?: 0..4, modes? (a list of walk | swim | fly | climb, e.g. ['swim']; For now, only walk and swim change a body's speed. fly and climb are accepted; nothing slows or boosts them), gravity?: -4..4, gravityMode?: down|dir|point|axis, gravityDir?: vec3, alignUp?: bool, launch?: vec3 (||v||<=60), fly?: bool}. Legacy {kind: 'speed', factor} still works" },
   // a zone effect: the world's baked diffuse bounce inside it, an irradiance probe volume (three's LightProbeGrid; Godot LightmapGI's
   // probes, Bevy's irradiance volumes, Unity's probe volume); look only
   "gi-volume": { perceived: true, on: "thing", fields: { energy: "number", spacing: "number", bounces: "int", bake: "string" }, grammar: { bake: "sha256" },

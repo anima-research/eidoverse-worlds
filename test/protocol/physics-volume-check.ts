@@ -85,7 +85,7 @@ await C("A1", "the door: physics-volume needs a sibling box (or global) zone, ki
     kind: mk("c", { ...PVOL(2), "physics-volume": { kind: "wind" } }), zero: mk("d", PVOL(0)), huge: mk("e", PVOL(20)),
     box: mk("f", PVOL(0.5)), global: mk("g", PVOL(1.5, { shape: "box", size: [1, 1, 1], global: true })), plain: mk("h", { ...PVOL(1), "physics-volume": { kind: "speed" } }) };
   r.unzone = s.call("delete", { id: "f", component: "zone" });
-  return [!r.bare.ok && r.bare.refused?.code === "needs" && !r.ball.ok && !r.kind.ok && !r.zero.ok && !r.huge.ok && r.box.ok && r.global.ok && r.plain.ok && !r.unzone.ok,
+  return [!r.bare.ok && r.bare.refused?.code === "needs" && r.ball.ok && !r.kind.ok && !r.zero.ok && !r.huge.ok && r.box.ok && r.global.ok && r.plain.ok && !r.unzone.ok,
     Object.fromEntries(Object.entries(r).map(([k, v]) => [k, show(v)]))]; });
 
 await C("A2", "shared/zone.js: inside a box volume its factor, outside 1; the higher priority wins where two overlap; a turned, scaled box is read in its own frame; a global volume is everywhere; a switched-off one is nothing", () => {
