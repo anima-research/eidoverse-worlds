@@ -253,7 +253,7 @@ const zoneFix = (id, what) => `${what} on a thing needs a sibling zone {shape, s
 export function zoneRules(s, ids) {
   let checkStaticDescendants = false;
   for (const id of ids) { const c = s.entities[id]?.c; if (!c || id === "@world") continue;
-    if (hasMotionOrOpenable(c) || c.parent !== undefined) checkStaticDescendants = true;
+    if (hasMotionOrOpenable(c) || (c.parent !== undefined && ancestors(s, id).some((k) => hasMotionOrOpenable(s.entities[k]?.c)))) checkStaticDescendants = true;
     const staticK = STATIC_ZONES.find((k) => c[k] !== undefined);
     if (staticK) {
       const mover = [id, ...ancestors(s, id)].find((k) => hasMotionOrOpenable(s.entities[k]?.c));

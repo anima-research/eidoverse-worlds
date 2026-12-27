@@ -25,12 +25,12 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the track never widens", "protocol/authority/body-verbs.js", "tokensAfter(me.tokens, now - (me.ts ?? now), k)", "tokensAfter(me.tokens, now - (me.ts ?? now))", ["A4", "A5"]],
   ["the track narrows in mud", "mover.js", "k = Math.max(1, volumeFactor(factor));", "k = volumeFactor(factor);", ["A4"]],
   ["the lowest priority wins", "zone.js", "for (let i = (volumes?.length ?? 0) - 1; i >= 0; i--) { const a = volumes[i];", "for (let i = 0; i < (volumes?.length ?? 0); i++) { const a = volumes[i];", ["A2"]],
-  ["any zone holds a volume", "protocol/authority/checks.js", "if (c[\"physics-volume\"] !== undefined && !(c.zone?.shape === \"box\" || c.zone?.global === true)) return", "if (false) return", ["A1"]],
+  ["any zone holds a volume", "protocol/authority/checks.js", "if (c[\"physics-volume\"] !== undefined && c.zone === undefined) return", "if (false) return", ["A1"]],
   ["modes are ignored", "zone.js", "if (a.kind !== \"speed\" || (mode && a.modes && !a.modes.includes(mode))) continue;", "if (a.kind !== \"speed\") continue;", ["A6"]],
   ["the walk asks no mode", "mover.js", "env.speedAt(pos, st0?.swimming ? \"swim\" : \"walk\")", "env.speedAt(pos)", ["A6"]],
   ["any modes pass the door", "protocol/authority/checks.js", "if (pa?.modes !== undefined && !(Array.isArray(pa.modes) && pa.modes.length && pa.modes.every((m) => VOLUME_MODES.includes(m)))) {", "if (false) {", ["A7"]],
   ["the old name gets no pointer", "protocol/schema-check.js", "name === \"physics-area\" ? [\"physics-volume\"] :", "false ? [] :", ["A10"]],
-  ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", "export function  zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", []],
+  ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf, now = Date.now() } = {}) {", "export function  zonesOf(st, { poseOf, now = Date.now() } = {}) {", []],
 ];
 if (argv.includes("--mutants")) await runMutants("physics-volume-check", MUTANTS, {
   base: "shared",
