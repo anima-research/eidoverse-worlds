@@ -88,6 +88,8 @@ ok(sanePose({ ...good, pins: wide }) === null, "a container wider than MAX_KEYS 
   ok(v && !("mic" in v) && !("hear" in v), "non-boolean mic/hear dropped (the pose itself kept)");
   const b = sanePose({ ...good, mic: true, hear: false })!;
   ok(b?.mic === true && b?.hear === false, "boolean mic/hear kept");
+  const via = ["desktop", "phone", "vr", "mcp", "toaster", 3].map((w) => sanePose({ ...good, via: w })?.via ?? null);
+  ok(JSON.stringify(via) === '["desktop","phone","vr","mcp",null,null]', `what somebody is here with: the four words pass, anything else is dropped (got ${JSON.stringify(via)})`);
   const c = sanePose({ ...good, scale: 9, plateY: -4 })!;
   ok(c?.scale === 2 && c?.plateY === -0.3, `scale/plateY clamped to 0.5–2 / −0.3…+0.8 (got ${c?.scale} / ${c?.plateY})`);
   const d = sanePose({ ...good, scale: 0.01, plateY: 0.5 })!;

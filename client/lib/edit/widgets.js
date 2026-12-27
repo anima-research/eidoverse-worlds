@@ -281,6 +281,7 @@ export const WIDGETS = {
       const cancel = () => { over(); gone = true; sl.value = from; paint(); num.update(numOf(from)); edit(f.k, from, null, { live: true, end: true }); };
       sl.onpointerdown = () => { gone = false; from = +sl.value; };
       sl.onpointerup = () => setTimeout(() => { if (unlisten) (f.mixed ? sl.onchange : cancel)(); }, 0);   // back where it began: the browser says no change. Several that differ all show it, so it is one
+      sl.onpointercancel = () => { if (unlisten) cancel(); else gone = true; };
       sl.oninput = () => { if (gone) { sl.value = from; return; } unlisten ??= onEscape(cancel); face(); edit(f.k, +sl.value, null, { live: true }); };
       sl.onchange = () => { over(); if (gone) return; face(); edit(f.k, +sl.value); };
       row.update = (nf, other) => { setLabel(nf); sl.disabled = num.num.disabled = !!nf.disabled; if (unlisten) return;

@@ -12,6 +12,7 @@ import { presenceMark, presenceLabel } from '../../../shared/presence-wire.js';
 export const HOVER_MS = DWELL_MS;
 const LEAVE_MS = 250;
 const HEAD_R = 0.14;
+const VIA = { desktop: [fsvg('monitor', 14), 'desktop'], phone: [svg('smartphone', 14), 'phone'], vr: [fsvg('virtual-reality', 14), 'VR'], mcp: [svg('plug', 14), 'MCP'] };
 const XR_RAD_PER_PX = 0.002, XR_RASTER = 2.5, XR_GAP_PX = 10;
 
 let d = null;
@@ -35,11 +36,11 @@ export function initPlates(deps) {
   card.addEventListener('click', (e) => {
     const b = e.target.closest?.('button[data-act]');
     if (!b || !cardFor) return;
-    if (b.dataset.act === 'mention') { const who = cardFor; close(); d.mentionPerson?.(who); }
     if (b.dataset.act === 'more') { const who = cardFor; e.stopPropagation();
       if (vr) { let s = card.querySelector('.pm-strip'); if (s) { s.remove(); sig = ''; return; } s = document.createElement('div'); card.append(s); d.personStrip?.(who, s); sig = 'strip'; return; }
       const r = b.getBoundingClientRect(); d.personMenu?.(who, r.left, r.bottom + 4); }
   });
+  card.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!cardFor) return; const who = cardFor; close(); d.personMenu?.(who, e.clientX, e.clientY); });
   addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse') return;
     ptr = e.target === d.canvas && !document.pointerLockElement ? { x: e.clientX, y: e.clientY } : null;
@@ -234,6 +235,11 @@ function hitAt(x, y) {
   }
   return best;
 }
+/** Whose name tag (or head) is at this point of the window, as { id, distance }, or null. */
+export function plateAt(x, y) {
+  const id = hitAt(x, y), lab = id && d.remotes.get(id)?.avatar.label;
+  return lab ? { id, distance: lab.getWorldPosition(_v).distanceTo(d.camera.getWorldPosition(_h)) } : null;
+}
 
 function open(id, how) {
   if (!d.remotes.get(id)) return;
@@ -252,6 +258,7 @@ export function close() {
 }
 
 
+const chip = (k, glyph, s) => `<span class="pc-chip" data-k="${k}" data-s="${s}">${svg(s === 'off' || s === 'never' ? `${glyph}Off` : glyph, 13)}<span>${k} <b>${s}</b></span></span>`;
 function paint() {
   const r = d.remotes.get(cardFor);
   if (!r) return;
@@ -259,31 +266,32 @@ function paint() {
   const dist = me && r.avatar?.root ? r.avatar.root.position.distanceTo(me) : null;
   const mark = presenceMark(r);
   const label = presenceLabel(r);
-  const known = typeof r.mic === 'boolean' || typeof r.hear === 'boolean';
+  const via = r.xrOn ? 'vr' : r.via === 'vr' ? null : r.via;   // a headset's flat browser sends no word, so an old 'vr' would stay
   const near = inEarshot(r.id);
-  const s = [mark, label, near, r.mic, r.hear, dist == null ? '' : Math.round(dist), !!r.xrOn, r.declares ?? ''].join('|');
+  const { said = [], lets = null } = d.personStatus?.(r.id) ?? {};
+  const s = [mark, label, near, ...said, lets?.touch, lets?.move, r.mic, r.hear, dist == null ? '' : Math.round(dist), via, r.declares ?? ''].join('|');
   if (s === sig || sig === 'strip') return;
   sig = s;
-  const rows = [];
-  if (near != null) rows.push(`<div class="pc-row" data-k="earshot" data-on="${near}">${svg('ear', 14)}<span>${near ? 'in earshot' : 'out of earshot'}</span></div>`);
-  if (known) {
-    rows.push(`<div class="pc-row" data-k="mic" data-on="${r.mic === true}">${svg(r.mic === true ? 'mic' : 'micOff', 14)}<span>${
-      r.mic === true ? 'mic on' : r.mic === false ? 'mic off' : 'mic: not shared'}</span></div>`);
-    rows.push(`<div class="pc-row" data-k="hear" data-on="${r.hear === true}">${svg(r.hear === false ? 'headphonesOff' : 'headphones', 14)}<span>${
-      r.hear === true ? 'headphones on' : r.hear === false ? 'headphones off' : 'headphones: not shared'}</span></div>`);
-  } else {
-    rows.push(`<div class="pc-row" data-k="voice"><span>voice state not shared</span></div>`);
-  }
-  rows.push(`<div class="pc-row" data-k="xr" data-on="${!!r.xrOn}">${fsvg('virtual-reality', 14)}<span>${r.xrOn ? 'in VR' : 'not in VR'}</span></div>`);
-  const where = [typeof r.declares === 'string' && r.declares ? r.declares : null,
+  // what they're here with and how it's set, as their own client says it; what it doesn't say is left out. Off has a slash through it: colour alone tells nobody
+  const icon = (k, on, glyph, says) => `<span class="pc-icon" data-k="${k}" data-on="${on}" role="img" aria-label="${says}" title="${says}">${glyph}</span>`;
+  const heard = near ? 'in earshot' : 'out of earshot';
+  const icons = (VIA[via] ? icon('via', true, ...VIA[via]) : '')
+    + (typeof r.mic === 'boolean' ? icon('mic', r.mic, svg(r.mic ? 'mic' : 'micOff', 14), `mic ${r.mic ? 'on' : 'off'}`) : '')
+    + (typeof r.hear === 'boolean' ? icon('hear', r.hear, svg(r.hear ? 'headphones' : 'headphonesOff', 14), `headphones ${r.hear ? 'on' : 'off'}`) : '')
+    + (near != null ? icon('ear', near, svg(near ? 'ear' : 'earOff', 14), heard) : '');
+  const where = [typeof r.declares === 'string' && r.declares ? esc(r.declares) : null,
+    near == null ? null : `<span data-k="earshot" data-on="${near}">${heard}</span>`,
     dist == null ? null : `${dist < 10 ? dist.toFixed(1) : Math.round(dist)} m`].filter(Boolean).join(' · ');
   card.innerHTML = `<div class="pc-head"><span class="pc-dot" style="background:${esc(d.colorFor?.(r.id) ?? 'var(--brand)')}"></span>`
     + `<b class="pc-name">${esc(r.id)}</b>`
     + (label !== 'present' ? `<span class="pc-pres" data-presence="${esc(mark)}">${esc(label)}</span>` : '')
-    + (where ? `<span class="pc-where">${esc(where)}</span>` : '') + `</div>`
-    + rows.join('')
-    + `<div class="pc-btns"><button type="button" data-act="mention">mention</button>${d.personMenu ? '<button type="button" class="pc-more" data-act="more" aria-haspopup="menu" title="more">⋯</button>' : ''}</div>`;
-  card.setAttribute('aria-label', `${r.id} — voice and actions`);
+    + (icons ? `<span class="pc-icons">${icons}</span>` : '') + `</div>`
+    + (where ? `<div class="pc-line">${where}</div>` : '')
+    + (said.length ? `<div class="pc-line pc-said" data-k="status">${esc(said.join(' · '))}</div>` : '')
+    + (lets ? `<div class="pc-lets" role="group" aria-label="you let them"><span class="pc-line">you let them</span>${chip('touch', 'hand', lets.touch)}${chip('move', 'move', lets.move)}</div>` : '')
+    // a mouse right-clicks the person for the same menu
+    + (d.personMenu && (vr || openedBy === 'tap') ? '<div class="pc-btns"><button type="button" class="pc-more" data-act="more" aria-haspopup="menu" title="more">⋯</button></div>' : '');
+  card.setAttribute('aria-label', `About ${r.id}`);
 }
 
 function follow() {

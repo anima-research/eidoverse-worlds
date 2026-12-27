@@ -32,6 +32,15 @@ function menuFor(display) {
   if (hiddenByMe) return [...items, { id: 'hidden-line', dim: true, label: `${display} can't touch or move you while blocked` }];
   return [...items, ...reachItems(display), { id: 'consent-head', dim: true, label: `Let ${display} touch and move you:` }, ...consentItems(them.id)];
 }
+/** What this person may do to you now (`lets`: on|off by your own switches, always|never when you listed them; null once
+ *  blocked, which covers it), and in words who has muted or blocked them (`said`). Never what they have set for you: a card
+ *  that showed it would tell people who has blocked them. */
+export function statusOf(display) {
+  const them = personOf(display); if (!them.id || them.me) return { said: [], lets: null };
+  if (isHidden(them.id)) return { said: ['blocked by you'], lets: null };
+  const listed = { allow: 'always', block: 'never' }[listOf(them.id)], now = (g) => listed ?? (gate(g) ? 'on' : 'off');
+  return { said: [isMuted(them.id) && 'muted by you', them.muted && 'muted by a moderator'].filter(Boolean), lets: { touch: now('touch'), move: now('move') } };
+}
 export const badgeHtml = (display, esc) => { const b = R.badgeOf(personOf(display));
   return b ? `<span class="who-badge" data-tone="${b.tone}">${esc(b.text)}</span>` : ''; };
 export const isPhone = () => (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches) || innerWidth <= 600;

@@ -6,6 +6,7 @@ import { refusalText } from '../../shared/protocol/refusal.js';
 import { helloOf, refusalWords, NEWER_ENGINE } from '../../shared/protocol/hello.js';
 import { pending, P } from './render/scheduler.js';
 import { wingFoldPresence } from '../../shared/wing-presence.js';
+import { standaloneUA } from './xr/xr-layer-choice.js';
 import { presenceWire, voiceWire, bodyWire, floorStillUnder, leavePhrase, leaveReasonOf, applyPresenceWire, applyStalledWire } from '../../shared/presence-wire.js';
 import { createPoseIdleGate } from '../../shared/pose-idle.js';
 import { serverNow, localNow, noteRoundTrip, clockRtt, noteServerFloor, onClockDoubt } from './server-clock.js';
@@ -383,6 +384,7 @@ export const setPoseOverride = (fn) => { poseOverride = fn; };
 // spec/PHYSICS.md §5.1: each pose sample carries its capture time on the authority's clock (once a round trip has
 // measured it) and this sender's own count; the clock is re-measured every CLOCK_MS
 let poseSeq = 0, clockTimer = null;
+const coarse = globalThis.matchMedia?.('(pointer: coarse)')?.matches ?? false, headset = standaloneUA(globalThis.navigator?.userAgent ?? '');
 const CLOCK_MS = 10_000;
 function askClock() { if (net.ws?.readyState === 1) net.ws.send(JSON.stringify({ type: 'clock', t0: localNow() })); }
 onClockDoubt(askClock);
@@ -399,6 +401,7 @@ export function sendPose(now) {
     ...(s.bodyMode ? { bodyMode: s.bodyMode } : {}),
     ...presenceWire(presence()),
     ...voiceWire(hooks.myVoice()),
+    ...(ov?.xr ? { via: 'vr' } : headset ? {} : { via: coarse ? 'phone' : 'desktop' }),   // a headset's flat browser is neither
   };
   const avatar = hooks.me();
   Object.assign(pose, bodyWire({ scale: avatar.userScale, plateY: avatar.plateY }));

@@ -47,13 +47,13 @@ const EMITTER_COALESCE_MS = Number(process.env.EW_EMITTER_COALESCE_SEC ?? 4) * 1
  *  docs/reference/POSE-WIRE.md). The headphones gate spoken voice only (mics and synthesized speech, an agent's included); chat
  *  text always arrives. Absent = the client didn't say: no claim is made. */
 export function voiceNote(pose: unknown): string {
-  const v = (pose ?? {}) as { mic?: unknown; hear?: unknown; xr?: unknown };
+  const v = (pose ?? {}) as { mic?: unknown; hear?: unknown; xr?: unknown; via?: unknown };
   const parts: string[] = [];
   if (v.hear === false) parts.push("headphones off: they won't hear anything spoken aloud, yours included, but they still see chat text");
   else if (v.hear === true) parts.push("headphones on: they hear spoken voices");
   if (v.mic === true) parts.push("mic on: they may be talking aloud");
   else if (v.mic === false) parts.push("mic off");
-  if (v.xr) parts.push("in VR");
+  if (v.xr || v.via === "vr") parts.push("in VR"); else if (v.via === "phone") parts.push("on a phone");
   return parts.length ? `; ${parts.join("; ")}` : "";
 }
 

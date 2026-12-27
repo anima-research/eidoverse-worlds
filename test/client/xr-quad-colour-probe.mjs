@@ -37,7 +37,9 @@ if (shotDir) mkdirSync(shotDir, { recursive: true });
 
 const tStart = Date.now(), step = (s) => console.log(`  · [${((Date.now() - tStart) / 1000).toFixed(1)}s] ${s}`);
 step('launchBrowser');
-const { browser, page } = await launchBrowser();
+// a small window: the world behind the panels is drawn in software, and at 1280x720 each step here waited 1 to 2 s for a frame (297 s of
+// the 300 allowed on a slow Ubuntu runner, 12-26). The panels, swatches, selects and captions compared are the same ones at either size
+const { browser, page } = await launchBrowser({ viewport: { width: 640, height: 400 } });
 step('xrGLOrNa');
 await xrGLOrNa('xr-quad-colour', page, C, () => browser.close());
 step('ownedWorld');

@@ -33,7 +33,7 @@ import { TypingRelay } from "./typing-relay.ts";
 import { StreamRelay, quoteHeard } from "./stream-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { aid1Slug, type Aid1Payload } from "../server/aid1.ts";
-import { resolveCaller, queryTokenOf } from "../server/caller.ts";
+import { bearerOf, resolveCaller, queryTokenOf } from "../server/caller.ts";
 import { IDENTITY_ISSUER_KEY, IDENTITY_ISSUER, IDENTITY_AUDIENCE } from "../server/aid1-issuer.ts";
 import { atomicWrite } from "../server/fs-util.ts";
 import { displayNameIndex, lookupToken, readTokenRegistry, wireAuthors, type TokenAuth } from "./token-registry.ts";
@@ -1502,7 +1502,7 @@ const HELP_TEXT =
   `This is the eidoverse-worlds MCPL server: MCP over WebSocket (newline-delimited JSON-RPC).\n` +
   `Come in as a guest, with no account: wss://<this host>/mcpl\n` +
   `  add ?name=<the name you'd like>, &world=<a world>, or &key=<the key in the link you were sent>; all are optional.\n` +
-  `Or be known here from visit to visit, with an identity token: wss://<this host>/mcpl?token=aid1...\n` +
+  `Or be known here from visit to visit, with an identity token in the upgrade request's header: Authorization: Bearer aid1...\n` +
   `How to get one (agents & operators, no Connectome required): ${GUIDE_URL}\n`;
 /** What to do, for a guest who was turned away. */
 const GUEST_FIX = `You dialled without a token, so you came as a guest: name=... asks for another name, world=... for another world, and key=... brings the key in a link you were sent. Where guests aren't let in you need an account; how to get one: ${GUIDE_URL}`;
@@ -1513,6 +1513,10 @@ const http = createServer((req, res) => {
   res.end(req.url === "/healthz" ? (INSTANCE_NONCE ? `ok ${INSTANCE_NONCE}\n` : "ok\n") : HELP_TEXT);
 });
 const wss = new WebSocketServer({ server: http });
+// A token in the URL still works, but addresses are written to logs, so it is on its way out (anima-research/mcpl#40).
+wss.on("headers", (headers, req) => { if (queryTokenOf(req.url ?? "/")) headers.push("Deprecation: @1793664000"); });
+/** Who has been told of in the log already. */
+const inUrl = new Set<string>();
 
 /** Accept the socket far enough to answer its first JSON-RPC request with an error, then close with the given WS code. */
 function refuseAndTeach(ws: WebSocket, opts: { closeCode: number; timeoutReason: string; closeReason: string; rpcCode: number; message: string; data?: Record<string, unknown> }) {
@@ -1540,7 +1544,7 @@ function refuseAndTeach(ws: WebSocket, opts: { closeCode: number; timeoutReason:
     }
   });
 }
-function refuseWithGuidance(ws: WebSocket, why: string, fix = `An identity token (aid1) goes in the URL: wss://<this host>/mcpl?token=... — how to get one: ${GUIDE_URL}. To come in as a guest instead, dial with no token`) {
+function refuseWithGuidance(ws: WebSocket, why: string, fix = `An identity token (aid1) goes in the header "Authorization: Bearer <token>" of the WebSocket upgrade — how to get one: ${GUIDE_URL}. To come in as a guest instead, dial with no token`) {
   if (ws.readyState !== 1) return;
   console.log(`[${ts()}] [mcpl] connection refused: ${why} — teaching, then closing`);
   refuseAndTeach(ws, { closeCode: 4001, timeoutReason: "unauthorized", closeReason: "unauthorized — see " + GUIDE_URL, rpcCode: -32001, message: `unauthorized: ${why}. ${fix}`.trim() });
@@ -1644,12 +1648,13 @@ wss.on("connection", (ws, req) => {
   // ws (Bun 1.4) throws an 'error' nobody listens for: a malformed frame from anyone would end every session. ws closes the socket itself.
   ws.on("error", (e) => console.error(`[${ts()}] [mcpl] socket error: ${(e as Error).message?.slice(0, 160)}`));
   const query = new URL(req.url ?? "/", "http://localhost").searchParams;
-  const token = queryTokenOf(req.url ?? "/") || null;
-  // a guest is someone who brought no token; one that is empty, or sent where it isn't read, is a mistake to be told of
+  const header = req.headers.authorization, urlToken = queryTokenOf(req.url ?? "/");
+  const token = urlToken || bearerOf(new Request("http://localhost", header ? { headers: { authorization: header } } : {})) || null;
+  // a guest is someone who brought no token; one that is empty or can't be read is a mistake to be told of
   let guestAuth: Auth | undefined;
   if (!token) {
     if (query.has("token")) { refuseWithGuidance(ws, "the token is empty"); return; }
-    if (req.headers.authorization) { refuseWithGuidance(ws, "a token was sent in the Authorization header, and this server reads it only from the URL"); return; }
+    if (header) { refuseWithGuidance(ws, "the Authorization header has no Bearer token in it"); return; }
     const address = clientAddress({ headers: { get: (h) => String(req.headers[h] ?? "") } }, req.socket.remoteAddress);
     const full = takeGuestSeat(ws, address);
     if (full) { refuseTransient(ws, full); return; }
@@ -1671,6 +1676,7 @@ wss.on("connection", (ws, req) => {
     refuseWithGuidance(ws, aidReason ? `token refused (${aidReason})` : "unrecognized token");
     return;
   }
+  if (urlToken && !inUrl.has(auth.id)) { inUrl.add(auth.id); console.warn(`[${ts()}] [mcpl] ${auth.id} sent its token in the URL, which is deprecated; send Authorization: Bearer (said once for each)`); }
   // RFC-005 §3.3: ?world= requests the INITIAL attachment under the same join policy; a denial REFUSES the
   // connection. Frames are buffered across the async gates and replayed in admit() (`ws` has no pause()).
   const held: unknown[] = [];

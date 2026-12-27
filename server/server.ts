@@ -92,10 +92,10 @@ function sfuPrimaryFor(w: World, c: Client): Client | null {
 
 function settledPose(pose: unknown): Record<string, unknown> | null {
   if (!pose) return null;
-  // mic/hear are a live reading re-sent every packet; remembered, a client would replay a voice state its new session
+  // mic/hear/via are a live reading re-sent every packet; remembered, a client would replay a voice state its new session
   // never had
   // t/seq: a sample's capture time and count (spec/PHYSICS.md §5.1) belong to that one sample, never to a remembered body
-  const { mic: _mic, hear: _hear, t: _t, seq: _seq, ...still } = withoutOnceAnim(pose as Record<string, unknown>);
+  const { mic: _mic, hear: _hear, via: _via, t: _t, seq: _seq, ...still } = withoutOnceAnim(pose as Record<string, unknown>);
   if (still.clip === "ragdoll") {
     still.clip = "idle"; delete still.pose; delete still.reach;
     const p = still.p as number[] | undefined;

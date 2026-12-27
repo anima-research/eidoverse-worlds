@@ -335,7 +335,16 @@ console.log("\nCHAT — a mod's markup carrying the public classes is never mist
   const type = (text: string, inputType = "insertText") => { box.value = text; box.setSelectionRange(text.length, text.length); box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType })); return box.value; };
   const cases = [["hi :+1:", "hi 👍"], [":tada:", "🎉"], ["at 10:100:", "at 10:100:"], ["`a :x:", "`a :x:"], ["x[:-1:]", "x[:-1:]"], [":nothing:", ":nothing:"]], got = cases.map(([t]) => type(t));
   check("a shortcode typed in the chat box becomes its emoji, and nothing else does", got.join("|") === cases.map((c) => c[1]).join("|") && type("hi :+1:", "historyUndo") === "hi :+1:", got.join("|"));
-  box.value = "";
+  // …and from its second letter there is a list to pick from
+  const rows = () => [...document.querySelectorAll("#chat-ac .ac-row .ac-l")].map((r) => r.textContent), open = () => (document.querySelector("#chat-ac") as HTMLElement).style.display !== "none";
+  type("look :sun"); const listed = rows(), shown = open();
+  box.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  const picked = box.value, none = [":s", "10:sun", "`:sun", ":nothing", "a: sun"].filter((t) => { type(t); return open(); });
+  check("`:sun` offers names that begin with it first, Enter puts the picked one in, and other colons open no list",
+    shown && listed.join("|") === "☀️ :sunny:|🌻 :sunflower:|😎 :sunglasses:" && picked === "look 🌻 " && !none.length && !open(), JSON.stringify({ shown, listed, picked, none }));
+  type(":thinking"); const once = rows().join("|"); type(":heart"); const heart = rows()[0]; type(":art");
+  check("an emoji with two names is listed once, and `:art` offers 🎨 before all the hearts, `:heart` ❤️ before 😍", once === "🤔 :thinking:" && heart === "❤️ :heart:" && rows()[0] === "🎨 :art:", `${once} / ${heart} / ${rows().join("|")}`);
+  type(""); box.value = "";
 }
 {
   const w = window as any;

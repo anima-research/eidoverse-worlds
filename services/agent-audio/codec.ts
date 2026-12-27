@@ -9,9 +9,10 @@
  *     monotonically sequenced RTP packets (payloadType 111, 960 samples/frame).
  *
  * Inbound (optional `--hear`):
- *   - `FfmpegOpusDecoder`: lazy per-speaker ffmpeg RTP->PCM16LE decoder on loopback UDP
- *     (reaped on speaker silence/departure) so STT / Live API consumers receive clean mono
- *     PCM16LE at their chosen sample rate (default 16 kHz) without linking native C++ Opus.
+ *   - `FfmpegOpusDecoder`: lazy per-speaker ffmpeg Ogg/Opus->PCM16LE decoder fed directly over
+ *     stdin (zero loopback UDP ports; reaped on speaker silence/departure) so STT / Live API
+ *     consumers receive clean mono PCM16LE at their chosen sample rate (default 16 kHz) without
+ *     linking native C++ Opus.
  */
 import { createSocket, type Socket } from "node:dgram";
 import { existsSync } from "node:fs";
@@ -231,15 +232,62 @@ export class FfmpegOpusEncoder implements OpusEncoder {
   }
 }
 
-/** Decode incoming Opus RTP packets for one remote speaker into mono PCM16LE at `outRate` Hz via ffmpeg. */
+// Ogg (RFC 3533) + OggOpus (RFC 7845) framing for feeding raw Opus RTP payloads directly to ffmpeg's stdin.
+const OGG_CRC_TABLE = new Uint32Array(256).map((_, i) => {
+  let r = i << 24;
+  for (let k = 0; k < 8; k++) r = (r & 0x80000000) ? ((r << 1) ^ 0x04c11db7) : (r << 1);
+  return r >>> 0;
+});
+
+function oggCrc(buf: Uint8Array): number {
+  let c = 0;
+  for (let i = 0; i < buf.length; i++) c = ((c << 8) ^ OGG_CRC_TABLE[((c >>> 24) ^ buf[i]!) & 0xff]!) >>> 0;
+  return c;
+}
+
+function oggPage(seq: number, data: Uint8Array, granule: bigint, flags = 0): Buffer {
+  const segs: number[] = [];
+  let n = data.length;
+  while (n >= 255) { segs.push(255); n -= 255; }
+  segs.push(n);
+  const hdr = Buffer.alloc(27 + segs.length);
+  hdr.write("OggS", 0);
+  hdr[5] = flags;
+  hdr.writeBigUInt64LE(granule, 6);
+  hdr.writeUInt32LE(1, 14); // stream serial
+  hdr.writeUInt32LE(seq >>> 0, 18);
+  hdr[26] = segs.length;
+  hdr.set(segs, 27);
+  const page = Buffer.concat([hdr, data]);
+  page.writeUInt32LE(oggCrc(page), 22);
+  return page;
+}
+
+const OPUS_HEAD = (() => {
+  const b = Buffer.alloc(19);
+  b.write("OpusHead", 0);
+  b[8] = 1; // version
+  b[9] = 2; // channels (Opus frames self-describe mono/stereo; ffmpeg downmixes to -ac 1)
+  b.writeUInt16LE(0, 10); // pre-skip
+  b.writeUInt32LE(48000, 12); // input sample rate
+  return b;
+})();
+
+const OPUS_TAGS = Buffer.concat([Buffer.from("OpusTags"), Buffer.from([1, 0, 0, 0, 101, 0, 0, 0, 0])]);
+
+/** Decode incoming Opus RTP packets for one remote speaker into mono PCM16LE at `outRate` Hz via ffmpeg stdin (Ogg). */
 export class FfmpegOpusDecoder {
-  private sender: Socket | null = null;
   private proc: Bun.Subprocess<"pipe", "pipe", "pipe"> | null = null;
-  private rtpPort = 0;
   private closed = false;
-  private started = false;
-  private pendingRtp: Buffer[] = [];
-  private ready: Promise<void>;
+  private oggSeq = 0;
+  private granule = 0n;
+  private lastSsrc: number | null = null;
+  private lastSeq: number | null = null;
+  private lastTs: number | null = null;
+  private badSeq: number | null = null;
+  private badPkt: { seq: number; ts: number; payload: Uint8Array } | null = null;
+  private reorder = new Map<number, { seq: number; ts: number; payload: Uint8Array }>();
+  private reorderTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly bin: string;
 
   constructor(
@@ -249,58 +297,67 @@ export class FfmpegOpusDecoder {
   ) {
     this.bin = resolveFfmpegBin(opts.ffmpegBin);
     const onErr = opts.onError ?? ((m) => console.warn("[agent-audio:dec]", m));
-    this.ready = this.start(onErr, opts.onExit).catch((e) => {
-      if (!this.closed) onErr(`decoder startup failed: ${(e as Error).message}`);
-    });
+    this.start(onErr, opts.onExit);
   }
 
-  private async start(onError: (msg: string) => void, onExit?: () => void): Promise<void> {
-    // Pick a free UDP port on loopback, close the probe socket, and hand that port to ffmpeg's SDP input.
-    const probe = createSocket("udp4");
-    this.rtpPort = await new Promise<number>((res, rej) => {
-      probe.once("error", rej);
-      probe.bind(0, "127.0.0.1", () => {
-        const p = (probe.address() as { port: number }).port;
-        probe.close(() => res(p));
-      });
-    });
-    if (this.closed) return;
-    const sdp = [
-      "v=0",
-      "o=- 0 0 IN IP4 127.0.0.1",
-      "s=eido-in",
-      "c=IN IP4 127.0.0.1",
-      "t=0 0",
-      `m=audio ${this.rtpPort} RTP/AVP 111`,
-      "a=rtpmap:111 opus/48000/2",
-      "",
-    ].join("\r\n");
+  private writeOgg(data: Uint8Array, granule: bigint, flags = 0): void {
+    const p = this.proc;
+    if (this.closed || !p || p.exitCode !== null) return;
+    try {
+      const r = p.stdin.write(oggPage(this.oggSeq++, data, granule, flags));
+      if (r instanceof Promise) r.catch(() => {});
+      const f = p.stdin.flush();
+      if (f instanceof Promise) f.catch(() => {});
+    } catch {}
+  }
+
+  private emitFrame(seq: number, ts: number, payload: Uint8Array): void {
+    const tsDelta = this.lastTs === null ? OPUS_FRAME_SAMPLES : ((ts - this.lastTs) >>> 0);
+    const step = tsDelta > 0 && tsDelta <= 480000 ? tsDelta : OPUS_FRAME_SAMPLES;
+    this.lastSeq = seq;
+    this.lastTs = ts;
+    this.granule += BigInt(step);
+    this.writeOgg(payload, this.granule, 0);
+  }
+
+  private drainConsecutive(): void {
+    while (this.lastSeq !== null) {
+      const next = (this.lastSeq + 1) & 0xffff;
+      const hit = this.reorder.get(next);
+      if (!hit) break;
+      this.reorder.delete(next);
+      this.emitFrame(hit.seq, hit.ts, hit.payload);
+    }
+    if (this.reorder.size === 0 && this.reorderTimer) {
+      clearTimeout(this.reorderTimer);
+      this.reorderTimer = null;
+    }
+  }
+
+  private flushReorder(): void {
+    if (this.reorderTimer) { clearTimeout(this.reorderTimer); this.reorderTimer = null; }
+    if (this.closed || this.reorder.size === 0) { this.reorder.clear(); return; }
+    const base = this.lastSeq ?? 0;
+    const items = [...this.reorder.values()].sort((a, b) => ((a.seq - base) & 0xffff) - ((b.seq - base) & 0xffff));
+    this.reorder.clear();
+    for (const it of items) this.emitFrame(it.seq, it.ts, it.payload);
+  }
+
+  private start(onError: (msg: string) => void, onExit?: () => void): void {
     const p = Bun.spawn({
       cmd: [
         this.bin, "-hide_banner", "-loglevel", "error",
-        "-protocol_whitelist", "pipe,udp,rtp",
-        "-listen_timeout", "86400",
-        "-f", "sdp", "-i", "pipe:0",
-        "-f", "s16le", "-ar", String(this.outRate), "-ac", "1", "pipe:1",
+        "-fflags", "nobuffer", "-probesize", "32", "-analyzeduration", "0",
+        "-f", "ogg", "-i", "pipe:0",
+        "-f", "s16le", "-ar", String(this.outRate), "-ac", "1", "-flush_packets", "1", "pipe:1",
       ],
       stdin: "pipe", stdout: "pipe", stderr: "pipe",
     });
     this.proc = p;
-    void p.exited.then(() => {
-      if (this.proc === p) this.proc = null;
-      if (!this.closed) {
-        this.closed = true;
-        this.pendingRtp.length = 0;
-        if (this.sender) { try { this.sender.close(); } catch {} this.sender = null; }
-        onExit?.();
-      }
-    }).catch(() => {});
-    try {
-      p.stdin.write(sdp);
-      p.stdin.end();
-    } catch {}
-    this.sender = createSocket("udp4");
-    this.sender.on("error", () => {});
+    const stderrDone = new Response(p.stderr).text().catch(() => "");
+    this.writeOgg(OPUS_HEAD, 0n, 2); // BOS
+    this.writeOgg(OPUS_TAGS, 0n, 0);
+
     void (async () => {
       const reader = p.stdout.getReader();
       try {
@@ -311,41 +368,95 @@ export class FfmpegOpusDecoder {
         }
       } catch {}
     })();
-    void new Response(p.stderr).text().then((t) => {
-      if (t.trim() && !this.closed) onError(t.trim().slice(0, 300));
+
+    void p.exited.then(async () => {
+      if (this.proc === p) this.proc = null;
+      const errText = (await stderrDone).trim().slice(0, 300);
+      if (errText && !this.closed) onError(errText);
+      if (!this.closed) {
+        this.closed = true;
+        if (this.reorderTimer) { clearTimeout(this.reorderTimer); this.reorderTimer = null; }
+        this.reorder.clear();
+        onExit?.();
+      }
     }).catch(() => {});
-    // Give ffmpeg a brief moment to bind the SDP UDP port so opening syllables aren't dropped.
-    await new Promise((r) => setTimeout(r, 45));
-    if (this.closed) return;
-    this.started = true;
-    for (const buf of this.pendingRtp.splice(0)) {
-      try { this.sender?.send(buf, this.rtpPort, "127.0.0.1"); } catch {}
-    }
   }
 
   feedRtp(rtp: RtpPacket): void {
-    if (this.closed) return;
-    const buf = rtp.serialize();
-    // Normalize payload type to 111 to match the local SDP header.
-    if (buf.length >= 2) buf[1] = (buf[1] & 0x80) | 111;
-    if (!this.started) {
-      if (this.pendingRtp.length < 50) this.pendingRtp.push(buf);
-      void this.ready;
+    if (this.closed || !this.proc) return;
+    const payload = rtp.payload;
+    if (!payload.byteLength || payload.byteLength > 65025) return;
+    const { ssrc, sequenceNumber: seq, timestamp: ts } = rtp.header;
+    if (this.lastSsrc !== null && ssrc !== this.lastSsrc) {
+      this.flushReorder();
+      this.lastSeq = null;
+      this.lastTs = null;
+      this.badSeq = null;
+      this.badPkt = null;
+    }
+    this.lastSsrc = ssrc;
+
+    if (this.lastSeq === null) {
+      this.emitFrame(seq, ts, payload);
       return;
     }
-    if (this.sender && this.rtpPort) {
-      try { this.sender.send(buf, this.rtpPort, "127.0.0.1"); } catch {}
+
+    const seqDelta = (seq - this.lastSeq) & 0xffff;
+    if (seqDelta === 0) return; // exact duplicate
+
+    // Outside normal forward window (late packet or sender sequence restart under the same SSRC):
+    // RFC 3550 two-consecutive-packet resync prevents permanent deafness after an encoder restart.
+    if (seqDelta > 3000) {
+      if (this.badSeq !== null && seq === ((this.badSeq + 1) & 0xffff)) {
+        const first = this.badPkt;
+        this.badSeq = null;
+        this.badPkt = null;
+        this.flushReorder();
+        this.lastSeq = null;
+        this.lastTs = null;
+        if (first) this.emitFrame(first.seq, first.ts, first.payload);
+        this.emitFrame(seq, ts, payload);
+        return;
+      }
+      this.badSeq = seq;
+      this.badPkt = { seq, ts, payload };
+      return;
     }
+
+    this.badSeq = null;
+    this.badPkt = null;
+
+    if (seqDelta === 1) {
+      this.emitFrame(seq, ts, payload);
+      this.drainConsecutive();
+      return;
+    }
+
+    // Small forward gap (2..8): hold briefly (25 ms) so a swapped neighbor can arrive in order.
+    if (seqDelta <= 8 && this.reorder.size < 8) {
+      if (!this.reorder.has(seq)) this.reorder.set(seq, { seq, ts, payload });
+      if (!this.reorderTimer) {
+        this.reorderTimer = setTimeout(() => { this.reorderTimer = null; this.flushReorder(); }, 25);
+      }
+      return;
+    }
+
+    this.flushReorder();
+    this.emitFrame(seq, ts, payload);
   }
 
   isAlive(): boolean {
-    return !this.closed && (this.proc === null ? !this.started : this.proc.exitCode === null);
+    return !this.closed && this.proc !== null && this.proc.exitCode === null;
   }
 
   close(): void {
     this.closed = true;
-    this.pendingRtp.length = 0;
-    if (this.sender) { try { this.sender.close(); } catch {} this.sender = null; }
-    if (this.proc) { try { this.proc.kill("SIGKILL"); } catch {} this.proc = null; }
+    if (this.reorderTimer) { clearTimeout(this.reorderTimer); this.reorderTimer = null; }
+    this.reorder.clear();
+    if (this.proc) {
+      try { this.proc.stdin.end(); } catch {}
+      try { this.proc.kill("SIGKILL"); } catch {}
+      this.proc = null;
+    }
   }
 }
