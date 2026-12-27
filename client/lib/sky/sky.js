@@ -620,7 +620,7 @@ async function renderEidoverse(a) {
     try { await building; } finally { building = null; }
   }
   applyLive(a);
-  if (fresh) firstLight();   // after applyLive: the hour's and the weather's colours
+  if (fresh) unlit = skyApi;   // lit in updateSky: the weather writes its colours once a frame
   if (fresh && (holdLiveDomes(skyApi, 'until the real sky is ready') || liveDomesHeld())) {
     interimFor = skyApi;
     showInterimSky(skyInner?.uniforms);
@@ -680,10 +680,12 @@ function standInColours() {
   const own = skyColorOn() && skyInner?.state?.palette, top = own ? own.zen : skyInner?.uniforms?.zenith?.value?.toArray?.(), horizon = own ? own.hor : skyInner?.uniforms?.horizon?.value?.toArray?.();
   return top && horizon ? { top, horizon, below: horizon.map((v) => v * 0.55) } : null;
 }
+let unlit = null;   // the sky that hasn't lit the world yet
 /** The world's light from this sky until its bake has drawn it (ensureSkyBake), seconds after people are in: without it they arrive in
  *  a world the sky does not light, and see it come on. `painted` is not set: this is the detailed sky's light, not a paint to clear. */
 function firstLight() {
-  const c = standInColours(); if (c) paintEnvironment(c.top, c.horizon, c.below);
+  if (unlit !== skyApi) return;
+  unlit = null; const c = standInColours(); if (c) paintEnvironment(c.top, c.horizon, c.below);
 }
 /** No bake is coming, so what stands in for this sky is what its metal reflects. */
 function reflectStandIn() {
@@ -1000,7 +1002,7 @@ async function ensureSkyBake() {
       lastBakeAt = performance.now();
       if (bakeGeneration() === gen) {
         api.enableReflections?.({});
-        adoptEnvironment();   // the engine just pointed scene.environment at its target: copy it into the persistent texture
+        unlit = null; adoptEnvironment();   // the engine just pointed scene.environment at its target: copy it into the persistent texture
       }
     }
     if (bakeGeneration() !== gen || skyApi !== api) return;
@@ -1318,6 +1320,7 @@ export function updateSky(nowMs, t) {
       else updateFailures = 0;
     } catch (e) { noteSkyFailure(e); }
     dressed?.();
+    firstLight();
     // the sun/ambient sliders: the engine rewrites sun/hemi intensity every frame inside update(t), so a multiplier
     // applied after it neither fights nor compounds
     const a = clock?.args;
