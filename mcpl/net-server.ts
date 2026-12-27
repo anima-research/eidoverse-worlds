@@ -90,8 +90,8 @@ if (seqMigrated) {
   }
 }
 const chosenAvatar: Record<string, string> = (_state.__avatar as Record<string, string>) ?? {};
-const activityCfg: Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; maxHearingRadius?: number | null; earmuffs?: number | null }> =
-  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; maxHearingRadius?: number | null; earmuffs?: number | null }>) ?? {};
+const activityCfg: Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; wakeOnName?: boolean; maxHearingRadius?: number | null; earmuffs?: number | null }> =
+  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; wakeOnName?: boolean; maxHearingRadius?: number | null; earmuffs?: number | null }>) ?? {};
 const visionCfg: Record<string, AgentVisionSettings> =
   (_state.__vision as Record<string, AgentVisionSettings>) ?? {};
 const hiddenBy: Record<string, Record<string, unknown>> = (_state.__hidden as Record<string, Record<string, unknown>>) ?? {};
@@ -378,6 +378,7 @@ class Session {
     if (saved) ag.setActivity(saved);
     ag.setTalkAt(saved?.talkAt ?? this.auth.talkAt ?? true);
     ag.setWakeOnSay(saved?.wakeOnSay ?? this.auth.wakeOnSay ?? false);
+    ag.wakeOnName = saved?.wakeOnName ?? true;
     if (saved && (Object.hasOwn(saved, "maxHearingRadius") || Object.hasOwn(saved, "earmuffs"))) ag.setMaxHearingRadius(saved.maxHearingRadius ?? saved.earmuffs ?? null);
   }
 

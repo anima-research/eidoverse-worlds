@@ -411,6 +411,8 @@ export class WorldAgent {
   talkAt = true;
   /** Opt-in: wake on every heard `say` (humans or agents) within hearing range. Off by default. */
   wakeOnSay = false;
+  /** Whether my bare name is a mention. Off for a name that is an ordinary word: then only `@name` or `to` is. */
+  wakeOnName = true;
   worldInfo: Record<string, unknown> = {};
   speechState: any = null;
   maxHearingRadius: number | null = null;
@@ -433,7 +435,7 @@ export class WorldAgent {
   private histId = 0;
 
   isMe(who: unknown): boolean { return typeof who === "string" && !!who && (who === this.name || who === this.actorIds.get(this.name)); }
-  mentionsMe(text: string, atOnly = false): boolean {
+  mentionsMe(text: string, atOnly = !this.wakeOnName): boolean {
     return !!mentionRegexFor([this.name, this.displayName], { dropQualifiers: this.dropMentionQualifiers, atOnly })?.test(text);
   }
 

@@ -36,7 +36,7 @@ const sentHistory = [];
 let historyIdx = -1;
 
 export function mentionsMe(text) {
-  return mentionRx(CONFIG.name).test(String(text ?? ''));
+  return mentionRx(CONFIG.name, atOnly).test(String(text ?? ''));
 }
 
 const MD_RX = /(\*\*([^*\n]+)\*\*)|(`([^`\n]+)`)|((?<![\w*])\*([^*\n]+)\*(?![\w*]))|((?<!\w)_([^_\n]+)_(?!\w))/g;
@@ -71,6 +71,8 @@ function renderBody(text, names, { links = true } = {}) {
       a.className = 'lnk';
       frag.append(a);
       if (trail) frag.append(document.createTextNode(trail));
+    } else if (atOnly && m[2].toLowerCase() === CONFIG.name.toLowerCase()) {
+      frag.append(document.createTextNode(m[2]));
     } else {
       const s = document.createElement('span');
       const bare = m[2].replace(/^@/, '');
@@ -994,6 +996,9 @@ let chatFs = 14;
 const CMD_LS = 'ew-chat-md';
 let chatMd = true;
 try { chatMd = localStorage.getItem(CMD_LS) !== '0' } catch {}
+const CAT_LS = 'ew-chat-at-only';   // my bare name is no mention, for a name that is an ordinary word
+let atOnly = false;
+try { atOnly = localStorage.getItem(CAT_LS) === '1' } catch {}
 export const chatMarkdownOn = () => chatMd;
 try { chatFs = Math.min(20, Math.max(11, parseFloat(localStorage.getItem(CFS_LS)) || 14)) } catch {}
 function initChatGear() {
@@ -1021,6 +1026,9 @@ function initChatGear() {
       <div class="gp-row"><span>markdown</span>
         <button data-md="1" class="${chatMd ? 'on' : ''}">on</button>
         <button data-md="0" class="${!chatMd ? 'on' : ''}">off</button></div>
+      <div class="gp-row"><span>mentions</span>
+        <button data-at="0" class="${!atOnly ? 'on' : ''}" title="your name, with or without an @">my name</button>
+        <button data-at="1" class="${atOnly ? 'on' : ''}" title="for a name that is an ordinary word">only @name</button></div>
       <div class="gp-row"><span>People Here</span>
         <button data-side="left" class="${sideSt.pos === 'left' ? 'on' : ''}">left</button>
         <button data-side="right" class="${sideSt.pos !== 'left' ? 'on' : ''}">right</button></div>`;
@@ -1028,10 +1036,13 @@ function initChatGear() {
     placeGear();
   };
   pop.onclick = (e) => {
-    const fs = e.target?.dataset?.fs, sd = e.target?.dataset?.side, md = e.target?.dataset?.md;
+    const fs = e.target?.dataset?.fs, sd = e.target?.dataset?.side, md = e.target?.dataset?.md, at = e.target?.dataset?.at;
     if (md != null) {
       chatMd = md === '1';
       try { localStorage.setItem(CMD_LS, md) } catch {}
+    } else if (at != null) {
+      atOnly = at === '1';
+      try { localStorage.setItem(CAT_LS, at) } catch {}
     } else if (fs) {
       chatFs = Math.min(20, Math.max(11, chatFs + Number(fs)));
       try { localStorage.setItem(CFS_LS, String(chatFs)) } catch {}

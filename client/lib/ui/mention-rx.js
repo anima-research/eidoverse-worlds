@@ -3,9 +3,9 @@ export const escapeRx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const OPEN = '(?<![\\w@-])';
 const CLOSE = '(?![\\w-])';
 
-/** @name, or the bare name, with the MCPL server's boundary (mcpl/mention.ts). */
-export function mentionRx(name) {
-  return new RegExp(`${OPEN}@?${escapeRx(name)}${CLOSE}`, 'i');
+/** @name, or the bare name unless atOnly, with the MCPL server's boundary (mcpl/mention.ts). */
+export function mentionRx(name, atOnly = false) {
+  return new RegExp(`${OPEN}@${atOnly ? '' : '?'}${escapeRx(name)}${CLOSE}`, 'i');
 }
 
 /** The pattern a chat line renders with: group 1 is a link, group 2 a mention of one of `names`. Longer names are tried

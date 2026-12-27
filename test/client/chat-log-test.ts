@@ -419,7 +419,12 @@ console.log('CHAT MARKDOWN — **bold** / *i* / _i_ / `code` become elements');
   const b = say('rab', '**still literal** <b>and still no element</b>');
   check('off: markdown stays literal AND markup stays literal', b.children.length === 0 && b.textContent === '**still literal** <b>and still no element</b>', b.innerHTML);
   pop.onclick!({ target: pop.querySelector('[data-md="1"]') } as any);
-  check('back on', chatMarkdownOn() === true && say('rab', '**b**').querySelector('b')?.textContent === 'b'); }
+  check('back on', chatMarkdownOn() === true && say('rab', '**b**').querySelector('b')?.textContent === 'b');
+  // the gear's mentions choice, for a name that is an ordinary word
+  const named = () => ['a tester by trade', 'hey @tester'].map((t) => { const l = say('rab', t).closest('.line') as HTMLElement; return `${l.dataset.kind}${l.querySelector('.mention.me') ? ' lit' : ''}`; }).join();
+  const both = named(); pop.onclick!({ target: pop.querySelector('[data-at="1"]') } as any); const only = named(), kept = localStorage.getItem('ew-chat-at-only');
+  pop.onclick!({ target: pop.querySelector('[data-at="0"]') } as any);
+  check('"only @name": my bare name is no mention and isn\'t lit, @ still is, and the choice is kept', both === 'mention lit,mention lit' && only === 'chat,mention lit' && kept === '1' && named() === both, `${both} | ${only} | ${kept}`); }
 
 console.log('CHAT — the VR quad\'s recent tail');
 reset();
