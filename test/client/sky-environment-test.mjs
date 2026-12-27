@@ -30,6 +30,7 @@ import { COMPONENTS } from '../../shared/protocol/component-spec.js';
 GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
 
 let FOG_REWRITE = null;   // the detailed sky's per-frame fog colour, a hex (null: the fake update() leaves it alone)
+let WEATHER = null;   // the detailed sky's per-frame horizon and zenith, as the weather writes them (null: left alone)
 let HEMI_REWRITE = 0;   // the detailed sky's per-frame hemisphere value (0: the fake update() leaves it alone)
 const TS = 50;
 const realST = globalThis.setTimeout.bind(globalThis), realCT = globalThis.clearTimeout.bind(globalThis);
@@ -43,8 +44,9 @@ const THREE = await import('three');
 
 // core.js's rest (the construct's scene, what clearSky puts back): restScene's lights, fog and exposure as core.js writes them
 const coreSun = new THREE.DirectionalLight(), coreHemi = new THREE.HemisphereLight();
+const lit = [];   // what paints the world's light, in order
 const { log, reports, scene, renderer } = skyNeighbours({ THREE, renderer: { toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1 },   // as core.js builds the real one
-  mocks: { 'core.js': { sun: coreSun, hemi: coreHemi, restScene() { scene.fog.density = REST.fog; coreHemi.intensity = REST.hemi[2]; coreSun.intensity = REST.sun[1]; renderer.toneMappingExposure = 1; } } } });
+  mocks: { 'sky/sky-baked.js': { paintEnvironment: (...c) => lit.push(c) }, 'core.js': { sun: coreSun, hemi: coreHemi, restScene() { scene.fog.density = REST.fog; coreHemi.intensity = REST.hemi[2]; coreSun.intensity = REST.sun[1]; renderer.toneMappingExposure = 1; } } } });
 scene.fog = new THREE.FogExp2(0x0b0f12, 0.018);   // core.js's: the fog every world has
 
 // ---- the Skye module: makeSky + makeSkySystem ----
@@ -57,8 +59,9 @@ mock.module(lib('assets.js'), () => ({
     globalThis.makeSkySystem = (args) => fakeSystem(args);   // through sky.js's setter, as sky_system's eval assigns it
     globalThis.makeSky = async (o = {}) => {
       BAKE.builds++; BAKE.audio = o.audio;
-      const sys = await globalThis.makeSkySystem({ opts: {} });
-      return { _internals: { sky: sys }, bakeEnv: (o) => sys.bakeEnv(o), enableReflections() {}, update() { FOG_REWRITE != null && scene.fog.color.setHex(FOG_REWRITE); HEMI_REWRITE && (globalThis.__hemi.intensity = HEMI_REWRITE); },
+      const sys = await globalThis.makeSkySystem({ opts: {} }), col = (v) => ({ zenith: { value: { toArray: () => [v, v, v] } }, horizon: { value: { toArray: () => [v, v, v] } } });
+      if (WEATHER) Object.assign(sys.uniforms, col(1));   // a clear day's, until the first frame
+      return { _internals: { sky: sys }, bakeEnv: (o) => sys.bakeEnv(o), enableReflections() {}, update() { WEATHER && Object.assign(sys.uniforms, col(WEATHER)); FOG_REWRITE != null && scene.fog.color.setHex(FOG_REWRITE); HEMI_REWRITE && (globalThis.__hemi.intensity = HEMI_REWRITE); },
         transitionTo() {}, setWeather() {}, setTime() {}, setColors() {}, setClouds() {}, dispose() {} };
     };
   },
@@ -234,6 +237,11 @@ try {
     check('EV20 the viewer\'s brightness multiplies the exposure live, in stops (+1: × 2, −½: × 0.707, ±2: × 4 and × ¼), on top of tonemapExposure; a value off its steps is refused; back to normal is the world\'s exposure again',
       Math.abs(e1 / e0 - 2) < 1e-9 && Math.abs(e2 / e0 - 2 ** -0.5) < 1e-9 && e3 === e2 && Math.abs(e5 / e0 - 4) < 1e-9 && Math.abs(e6 / e0 - 0.25) < 1e-9 && e4 === e0, { e0, e1, e2, e3, e4, e5, e6 });
   }
+  // people arrive seconds before the sky's own picture is drawn: what lights them until then is that sky's colours, with the weather in them
+  { await sky.clearSky(); await settle(); WEATHER = 0.3; let open; BAKE.gate = new Promise((r) => { open = r; }); lit.length = 0;
+    const going = sky.applySky({ system: 'eidoverse', world: 'earth', clouds: 'cumulus', weather: 'rain', hours: 12, rate: 0, ts: ++T }); await settle(); frames();
+    const seen = lit.slice(); frames(); const after = lit.length; open(); BAKE.gate = null; WEATHER = null; await going; await settle();
+    check("FL1 a sky lights the world before its own picture is drawn, once, in the colours its weather gives it and not a clear day's", seen.at(-1)?.[0]?.[0] === 0.3 && !seen.some((c) => c[0][0] === 1) && after === seen.length, { seen, after }); }
   check('no reported errors', reports.length === 0, reports.slice(0, 3));
 { const { sunAir } = await import(lib('render/sun-air.js')), up = (deg) => sunAir(Math.sin(deg * Math.PI / 180));
   check('SA1 a sun coloured by the air: itself when high, orange when low, and once set no light at all is left (its strength, so no shadows and no lit water)', up(90).left === 1 && up(5).tint[2] < 0.3 && up(5).left > 0.4 && up(-5).left === 0 && up(-5).tint.every(Number.isFinite), [up(90), up(5), up(-5)]); }
