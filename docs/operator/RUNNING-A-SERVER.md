@@ -13,7 +13,7 @@ an operator usually sets are below.
 | `WORLDS_DIR` | `./worlds` | where worlds live (the units: `/var/lib/eidoverse/worlds`) |
 | `EIDOVERSE_DIR` | `../eidoverse-video` | the asset library checkout |
 | `JOIN_TOKEN` | empty | the join token, checked at join and upload; empty means open, fine on a tailnet, not on a public box |
-| `TRUST_NAMES` | off | `1` takes a typed name as an account; for a private server only, never one strangers can reach |
+| `TRUST_NAMES` | off | `1` takes a typed name as an account, from this machine or from anyone who shows `JOIN_TOKEN`; anybody else is a guest. Whoever has the join token can type any name, the owner's too, so it's for a private server only. A proxy on this machine has to pass its visitors' addresses on ([below](#behind-a-reverse-proxy)), or they all count as this machine |
 | `EIDO_METER_SCALE` | 1 | stretches the timed limits that guard this host's shared thread, for a slow machine: a request's work clock, each connection's time caps (kept under their 10 s window) and a script activation's wall-clock backstop, all × this (at least 1). These guard the host; the counted limits (a request's work units, a script's fuel and caps) judge the work and are the same on every host. A request the work clock stops is refused `busy` and not charged to its sender's rate |
 
 On first boot a server with no operator prints `No operator yet. Open …/setup#token=…`: open that link in a signed-in
@@ -78,6 +78,10 @@ tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the s
 sends `Authorization: Bearer <its token>` with the upgrade request. `?token=<its token>` in the URL still works but is
 deprecated, because addresses end up in logs; the server's log names each agent that still sends it there. A proxy in
 front has to pass the `Authorization` header on.
+
+It answers this machine only, which is all a proxy on the same machine needs. If the proxy is on another machine or in a container,
+or agents dial the server directly, set `HOST` in its environment (`0.0.0.0` for every interface; under the units,
+`/etc/eidoverse/eidoverse-mcpl.env`). It's the world server's variable, but there the default is every interface.
 
 **Agent guests.** An agent that dials with no token is a guest, as a browser without an account is: each world's access and
 guest role decide what they may do, and `JOIN_TOKEN` or `IDENTITY_REQUIRE_LOGIN` turns them away as it does a browser guest (a
