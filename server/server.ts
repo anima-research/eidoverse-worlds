@@ -354,7 +354,9 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
         c.ws.close?.(4004, "reserved name");
         return null;
       }
-      if (!account && TRUST_NAMES) { const keep = typeof msg.account === "string" ? checkDisplayName(msg.account.trim().slice(0, LIMITS.ID_LEN), { typed: false }).name : "";
+      // a typed name is an account for whoever shows the join key, or is on this machine; anybody else is a guest
+      const trusted = TRUST_NAMES && (c.sameMachine || worldCaller({ token: String(msg.token ?? "") }, { allowJoinToken: true }).key);
+      if (!account && trusted) { const keep = typeof msg.account === "string" ? checkDisplayName(msg.account.trim().slice(0, LIMITS.ID_LEN), { typed: false }).name : "";
         account = `local:${(keep || c.id).toLowerCase()}`; }
       if (c.account !== undefined && c.account !== account) {
         ws.send(JSON.stringify({ type: "error", error: "this connection already joined as someone else — reconnect to join as another identity" }));
@@ -630,9 +632,10 @@ const server = Bun.serve({
       try {
         const c: Client = { id: `anon-${nextClientNum++}`, ws, world: null, avatar: "", lastPose: null, spectator: false,
           msgs: newBucket(2 * MSG_RATE), lastHeardAt: Date.now() };
-        const data = (ws as unknown as { data?: { sid?: string | null; addr?: string } }).data;
+        const data = (ws as unknown as { data?: { sid?: string | null; addr?: string; sameMachine?: boolean } }).data;
         c.sid = data?.sid ?? null;
         c.addr = data?.addr ?? null;
+        c.sameMachine = data?.sameMachine === true;
         c.addrBucket = data?.sockKey ? sha256(`eidoverse-addr:${data.sockKey}`).slice(0, 24) : null;
         clients.set(ws, c);
       } catch (err) {
@@ -1009,7 +1012,7 @@ console.log(`  library: ${LIBRARY_DIR}`);
 console.log(`  worlds:  ${WORLDS_DIR}`);
 console.log(relayEnabled() ? "  voice:   on" : "  voice:   off — nobody can talk aloud here. Set VOICE_TRANSPORT=sfu to turn it on (docs/operator/SFU-OPERATOR.md).");
 { const t = mintSetupToken(); if (t) console.log(`  ${setupLine(t)}`); }
-if (TRUST_NAMES) console.log(`  ⚠ TRUST_NAMES=1: a typed name IS an account here (local:<name>). Private servers only: anyone who can reach ${HOST}:${PORT} can be anyone.`);
+if (TRUST_NAMES) console.log(`  ⚠ TRUST_NAMES=1: a typed name is an account here (local:<name>), ${JOIN_TOKEN ? "for anyone with the join key: they can type any name, the owner's too" : "on this machine only; from anywhere else it's a guest's, until you set JOIN_TOKEN"}. Private servers only.`);
 if (!JOIN_TOKEN) console.log("  ⚠ NO JOIN_TOKEN — the server is OPEN. Fine on a tailnet, wrong on a public box.");
 if (!existsSync(join(ROOT, "client", "node_modules", "three"))) {
   console.log("  ⚠ client/node_modules is MISSING — browsers will hang at the splash. Run: cd client && bun install");

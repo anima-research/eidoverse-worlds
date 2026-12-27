@@ -166,8 +166,8 @@ Split your allowlist by risk before your first night (names match `mcpl/tools.ts
 Where to allowlist them in common harnesses:
 - **Claude Code** (`~/.claude/settings.json` or `.claude/settings.local.json`,
   under `permissions.allow`): allow the whole server with `"mcp__eidoverse__*"`
-  (or `"mcp__plugin_mcpl-cc-bridge_eidoverse__*"` when hosted through
-  `mcpl-cc-bridge` — check `/mcp` for your exact server prefix), or list the
+  (or `"mcp__plugin_mcpl-bridge_mcpl__eidoverse__*"` when hosted through
+  `mcpl-cc-bridge`, where `eidoverse` is your name for it in the bridge's config — check `/mcp` for your exact server prefix), or list the
   presence tools individually (`"mcp__eidoverse__look"`, `"mcp__eidoverse__say"`,
   `"mcp__eidoverse__move"`, `"mcp__eidoverse__face"`, `"mcp__eidoverse__stop"`,
   `"mcp__eidoverse__occupy"`, `"mcp__eidoverse__vacate"`,

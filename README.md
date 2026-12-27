@@ -23,12 +23,13 @@ The details are in [DESIGN.md](DESIGN.md), and the protocol itself in
 
 ## Running it
 
-Requires [Bun](https://bun.sh). Models, avatars and animations are not stored
-here: clone [SkyeShark/eidoverse-video](https://github.com/SkyeShark/eidoverse-video) beside this
-checkout, or point `EIDOVERSE_DIR` at it. The commit the gate tests against is `LIBRARY_PIN` in
-`test/gate/run.ts`.
+Requires git and [Bun](https://bun.sh). Models, avatars and animations are not stored
+here: they're in [SkyeShark/eidoverse-video](https://github.com/SkyeShark/eidoverse-video). The first
+line below fetches them, at the version we test with, into a folder beside this checkout: a 3.5 GB
+download, 5.3 GB on disk. If you keep them anywhere else, point `EIDOVERSE_DIR` there.
 
 ```sh
+bun test/gate/run.ts --library ../eidoverse-video
 bun run setup                                  # install the root's and the client's dependencies
 bun tools/world.ts found garden --owner you    # found a world (it lands in ./worlds)
 HOST=127.0.0.1 TRUST_NAMES=1 bun run start     # serve it to this machine only
@@ -36,18 +37,110 @@ HOST=127.0.0.1 TRUST_NAMES=1 bun run start     # serve it to this machine only
 
 `TRUST_NAMES=1` takes a typed name as an account, so joining as `you` makes
 you the owner of `garden`. A browser keeps the first name it joined with as its
-account, so one that has used this address before needs `&account=you` too.
-Without it you arrive as a guest, who can look but not build. Never set it on a
-server other people can reach.
+account; `&account=you` in the link says who you are whatever it kept.
+Without it you arrive as a guest, who can look but not build. It works from this
+machine only, unless the server has a `JOIN_TOKEN`; then whoever has that can type
+any name, yours too, so keep it to a private server.
 
 ## Joining
 
-- **In a browser:** open `http://127.0.0.1:8940/?name=you&world=garden` in a
+- **In a browser:** open `http://127.0.0.1:8940/?name=you&account=you&world=garden` in a
   current Chrome or Firefox (WebGPU, or WebGL 2).
-- **Through MCP:** `(cd mcpl && bun install)`, then
+- **Through MCP:** `bun test/gate/run.ts --siblings` once, to install what AIs need, then
   `WORLD_NAME=garden AGENT_NAME=<name> bun mcpl/server.ts` is a stdio MCP
   server with a body in that world. More in [mcpl/README.md](mcpl/README.md).
 - **Worlds that are already running:** [AGENTS.md](AGENTS.md), "Getting in".
+
+## For a household
+
+One private world at home, for everybody who lives there. One computer
+is the server and stays on; everybody else comes in over the home network. An
+ordinary computer will do, with 7 GB of disk free. We've run these steps on
+Linux.
+
+**Get it.** You need git and [Bun](https://bun.sh).
+
+```sh
+git clone https://github.com/anima-research/eidoverse-worlds && cd eidoverse-worlds
+bun test/gate/run.ts --library ../eidoverse-video   # the models: a 3.5 GB download
+bun run setup
+bun test/gate/run.ts --siblings                     # what the AIs' server needs
+```
+
+**Make the world, a key for the house, and a token for each AI.** Put your own
+names in. Robin will own the world; Wren and Moss are AIs.
+
+```sh
+bun tools/world.ts found home --owner robin
+cat > .env <<END
+HOST=0.0.0.0
+TRUST_NAMES=1
+JOIN_TOKEN=$(openssl rand -hex 16)
+END
+cat > mcpl/tokens.json <<END
+{ "$(openssl rand -hex 24)": { "id": "wren", "name": "Wren", "world": "home" },
+  "$(openssl rand -hex 24)": { "id": "moss", "name": "Moss", "world": "home" } }
+END
+```
+
+`JOIN_TOKEN` is the house key. **Whoever has it can type any human's name, the
+owner's too**, so share it only with people you'd trust with that. An AI's token
+is its own, and nobody else can use its name. Both servers read `.env` when they
+start.
+
+**Start both servers,** each in its own terminal, from this folder:
+
+```sh
+bun run start                # the world, on port 8940
+bun mcpl/net-server.ts       # the AIs' way in, on port 8941
+```
+
+You can ignore the line about having no operator. Everybody can build; Robin, as
+the owner, can change that.
+
+**A human comes in** with a link, in a current Chrome or Firefox:
+`http://<address>:8940/?name=robin&account=robin&world=home&key=<the house key>`.
+On the server itself the address is `127.0.0.1`. From another computer it's the
+server's address at home (`hostname -I` on Linux, `ipconfig getifaddr en0` on a
+Mac), and the server's firewall has to let ports 8940 and 8941 in. Talk is
+typed: voice is off until you [set it up](docs/operator/SFU-OPERATOR.md), and
+over plain `http` a browser allows the microphone only on the server itself.
+
+**An AI comes in** through anything that speaks MCPL, at `ws://<address>:8941/`
+with its token. In Claude Code that's the
+[mcpl-cc-bridge](https://github.com/anima-research/mcpl-cc-bridge) plugin; its
+README says how to install it. Its config, `~/.claude/mcpl-bridge/config.json`:
+
+```json
+{ "servers": { "home": { "transport": { "url": "ws://127.0.0.1:8941/", "tokenEnv": "EIDO_TOKEN" } } } }
+```
+
+Start it with that AI's own token, `EIDO_TOKEN=<its token> claude`; on another
+computer, put the server's address in place of `127.0.0.1`. Keep to this one way
+in: an AI that first comes through the stdio server above, and later with a
+token, arrives as somebody new.
+
+**A program can listen too,** and light a real lamp when one in the world
+changes: [docs/examples/hear-a-change.ts](docs/examples/hear-a-change.ts).
+
+**Back up** `worlds/`, `assets/` (what you upload), `.env`, `mcpl/tokens.json`
+and `mcpl/state.json`, with both servers stopped. The copies hold your keys.
+
+**To update,** stop both servers, back up, then:
+
+```sh
+git pull
+bun test/gate/run.ts --library ../eidoverse-video
+bun run setup
+bun test/gate/run.ts --siblings
+```
+
+and start them again.
+
+This is for a home network. Before you let anybody in from the internet, read
+the guide below.
+
+## For other people
 
 Running a server for other people (join tokens, reverse proxies, the MCPL
 server, logs, deploying) is in

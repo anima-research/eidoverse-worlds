@@ -1246,6 +1246,34 @@ async function shut(h: { ws: WebSocket }) {
     await door.stop(); await srv.close();
   }
 
+  // a private server (TRUST_NAMES): who a typed name makes you, through either door
+  {
+    const reach = (port: number) => fetch(`http://127.0.0.2:${port}/healthz`).then((r) => r.ok, () => false);   // this machine by another address, as a neighbour would find it
+    const dir = join(runDir, "worlds-private"); createTestWorlds(dir, ["commons"], "robin");
+    const roles: Record<string, string> = {}; let standard = true, opened = false;
+    for (const key of ["", "the-key"]) {
+      const srv = await startServer({ ...process.env, ...scratchState(), WORLDS_DIR: dir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath, HN_SESSIONS_FILE: join(runDir, "sessions-private.json"), TRUST_NAMES: "1", JOIN_TOKEN: key }, logDir, { ms: 20_000, tag: `world-private${key && "-keyed"}` });
+      const door = await startExtraDoor({ WORLD_URL: `ws://127.0.0.1:${srv.port}/ws`, HOST: key ? "0.0.0.0" : "" }, `private${key && "-keyed"}`);
+      if (key) opened = await reach(door.port); else standard = await reach(door.port);
+      for (const [where, from] of [["here", undefined], ["elsewhere", "203.0.113.20"]] as const) {
+        const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`, from ? { headers: { "x-real-ip": from } } as any : undefined);
+        const role = await new Promise<string>((res) => { ws.onopen = () => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "robin", token: key, replica: true }));
+          ws.onmessage = (ev) => { const m = JSON.parse(String(ev.data)); if (m.type === "snapshot") res(m.yourRights?.role); else if (m.type === "error") res(m.error); }; });
+        ws.close(); await new Promise((res) => { ws.onclose = res; });
+        const agent = await connectHost(null, `&name=robin&key=${key}`, "accept", door.port, from);
+        const me = /You are "([^"]+)"/.exec(txt(await agent.request("tools/call", { name: "look", arguments: {} })))?.[1];
+        const who = txt(await agent.request("tools/call", { name: "whois", arguments: { name: me } }));
+        await shut(agent);
+        roles[`${where}${key && ", with the key"}`] = `${role} / ${/\bowner\b/.test(who) ? "owner" : /\bguest\b/.test(who) ? "guest" : who}`;
+      }
+      await door.stop(); await srv.close();
+    }
+    if (process.platform === "darwin") S.na("G10 the MCPL server answers this machine only", "a Mac has no 127.0.0.2 to ask at");
+    else check("G10 the MCPL server answers this machine only, until HOST says otherwise", opened && !standard, JSON.stringify({ standard, opened }));
+    check("G11 where names are trusted, typing the owner's name makes you the owner on this machine or with the join key; from anywhere else you're a guest, in a browser and as an agent alike",
+      JSON.stringify(roles) === JSON.stringify({ here: "owner / owner", elsewhere: "basic / guest", "here, with the key": "owner / owner", "elsewhere, with the key": "owner / owner" }), JSON.stringify(roles));
+  }
+
   // ── 5. world server down → travel refused before detaching; connection kept ─
   // (last: it kills the sequencer)
   const victim = await connectHost("roamer-token");

@@ -18,6 +18,8 @@ export function clientAddress(req: { headers: { get(h: string): string | null } 
   }
   return peer || "?";
 }
+/** Whether an address (clientAddress) is this machine's own. A proxy here has to pass its visitors' address on, or they all are. */
+export const onThisMachine = (address: string) => LOOPBACK.has(address);
 /** The headers our agent server sends to pass a guest's address on, as a proxy does; believed only from a trusted proxy (above).
  *  Both are sent, since the world server reads whichever PROXY_ADDRESS_HEADER names. */
 export const addressHeaders = (address: string): Record<string, string> => address && address !== "?" ? { "x-real-ip": address, "x-forwarded-for": address } : {};

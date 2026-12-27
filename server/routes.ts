@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, readdirSync, mkdirSync, appendFileSync } from "node:fs";
-import { addressOf } from "./client-address.ts";
+import { addressOf, onThisMachine } from "./client-address.ts";
 import { sfuDiag } from "./sfu-adapter.ts";
 import { join, normalize, dirname, basename, sep } from "node:path";
 import { hexOfLibRel } from "../shared/eido.js";
@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { agentGuideResponse } from "./briefing.ts";
 import { creditsFor } from "../shared/lib-credits.js";
 import { libraryCredits } from "./model-catalogue.ts";
-import { ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, PATCH_DIR, LADDER, JOIN_TOKEN, STORE_MIN, WS_PER_ADDRESS, RECORD } from "./config.ts";
+import { ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, PATCH_DIR, LADDER, JOIN_TOKEN, RENDERER_TOKEN, STORE_MIN, WS_PER_ADDRESS, RECORD } from "./config.ts";
 import { isExtrasLayout, libraryDiskPath, listLibraryFiles } from "./extras-layout.ts";
 import { framesStatus } from "./frames.ts";
 import { socketKeyOf, takeSocket, releaseSocket } from "./ws-count.ts";
@@ -345,7 +345,7 @@ const ROUTES: Route[] = [
       const addr = hashedAddress(req, srv);
       const sockKey = socketKeyOf(addressOf(req, srv));
       if (!takeSocket(sockKey, WS_PER_ADDRESS)) return new Response(`your address holds too many connections: the limit is ${WS_PER_ADDRESS}`, { status: 429, headers: { "retry-after": "10" } });
-      if (srv.upgrade(req, { data: { sid: live ? sid : null, addr, sockKey } })) return undefined as unknown as Response;
+      if (srv.upgrade(req, { data: { sid: live ? sid : null, addr, sockKey, sameMachine: onThisMachine(addressOf(req, srv)) } })) return undefined as unknown as Response;
       releaseSocket(sockKey);
       return new Response("expected websocket", { status: 400 });
     },
@@ -605,6 +605,7 @@ const ROUTES: Route[] = [
       const coalesceMs = /^\d+$/.test(rawCoalesce) ? Number(rawCoalesce) : undefined;
       const r = await screenshots.request(w, follow, q.get("view") ?? "first", q.get("renderer") ?? "auto", frame, at, callerBudget, req.signal,
         { width, height, format, mode, coalesceMs });
+      if (!r.ok && r.status === 503 && !RENDERER_TOKEN) return new Response("this server has no renderer, the browser that takes the pictures: its operator would have to run one and set RENDERER_TOKEN, docs/operator/REMOTE-SCREENSHOTS.md", { status: 501, headers: { "cache-control": "no-store" } });
       if (!r.ok) return new Response(r.err, { status: r.status, headers: { "cache-control": "no-store",
         ...(r.retryAfter ? { "retry-after": String(r.retryAfter) } : {}) } });
       return new Response(r.bytes, { headers: {
