@@ -453,8 +453,8 @@ export function foundRefusal(name: string, exists: (n: string) => boolean): stri
   return null;
 }
 /** Found `name` for `actor` (its owner), recording it in the ledger. Built aside, renamed into place: nothing half-made. */
-export function foundOwnedWorld(name: string, actor: string, account: string, title?: string, exists: (n: string) => boolean = (n) => worldDirConflict(WORLDS_DIR, n) !== null, now = Date.now()):
-  { ok: true; worldId: string } | { ok: false; err: string } {
+export function foundOwnedWorld(name: string, actor: string, account: string, title?: string, exists: (n: string) => boolean = (n) => worldDirConflict(WORLDS_DIR, n) !== null, now = Date.now(), template?: unknown):
+  { ok: true; worldId: string } | { ok: false; err: string; code?: string } {
   const why = foundRefusal(name, (n) => exists(n) || worldDirConflict(WORLDS_DIR, n) !== null); if (why) return { ok: false, err: why };
   let L: ReturnType<typeof foundersLedger>;
   try { L = foundersLedger(); } catch (e: Any) {
@@ -467,8 +467,11 @@ export function foundOwnedWorld(name: string, actor: string, account: string, ti
   try {
     fs.mkdirSync(tmp, { recursive: true });
     const w = openLive(tmp, name, { catalogue: ENGINE_CATALOGUE });
-    const r = authorityRequest(w, actor, "create-world", { title: String(title || name).slice(0, 80) });
-    if (!r.ok) throw new Error(`the authority refused the founding: ${r.refused?.reason}`);
+    const r = authorityRequest(w, actor, "create-world", { title: String(title || name).slice(0, 80), ...(template !== undefined ? { template } : {}) });
+    if (!r.ok) {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      return { ok: false, ...(r.refused?.code ? { code: r.refused.code } : {}), err: `the authority refused the founding: ${r.refused?.reason}` };
+    }
     if (fs.existsSync(dest) || worldDirConflict(WORLDS_DIR, name) !== null) throw new Error(`"${name}" isn't available — pick another name`);
     replaceDurable(foundersPath(), JSON.stringify({ ...L, [name]: { account, actor, ts: now } }, null, 1)); rowWritten = true;
     fs.renameSync(tmp, dest); renamed = true;

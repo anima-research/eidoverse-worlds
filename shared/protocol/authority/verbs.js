@@ -25,7 +25,10 @@ import { requestOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, c
 const FOUNDING_VERBS = {
   "create-world"(w, actor, a) {
     if (w.exists) refuse("exists", `world '${w.name}' exists`, "you're in it already: look shows what's here; help shows your role");
-    if (a.dry) return { ok: true, dry: true, would: { found: w.name, you: "owner", title: a.title ?? w.name } };
+    const template = a.template ?? "empty";
+    if (template !== "empty" && template !== "outdoor")
+      refuse("shape", `'template' should be one of empty | outdoor, got ${JSON.stringify(a.template)}`, "leave template out for 'empty', or pass 'outdoor'");
+    if (a.dry) return { ok: true, dry: true, would: { found: w.name, you: "owner", title: a.title ?? w.name, ...(a.template !== undefined ? { template } : {}) } };
     // a fork or a reset names the world it came from, so its shape is checked. A FORK names its parent with the seq it was
     // copied at ({world, seq, head}): that's genesis.parent, part of the new world's id, the merge base a later merge folds
     // from (PROTOCOL §13). A reset names its predecessor without a seq: provenance in the founding act only (no merge base)
@@ -49,12 +52,14 @@ const FOUNDING_VERBS = {
       setOp("@world", "default-role", { role: "builder" }),
       setOp("@world", "role-defs", { moderator: { can: { readChat: true } } }),
       setOp("@world", "speech", { ...NEW_WORLD_SPEECH }),
-      // a new world's tone curve is Neutral (absent stays ACES for every world before it) and its floor the tiles (absent
-      // stays the plain one); a fork copies its parent's. And it is founded with a light of its own (shared/default-lighting.js): a
-      // directional light thing anyone may move or delete, and an ambient colour, which puts the scene's plain lights out.
-      // The light is part of the founding, so nobody's undo takes away one they never made
-      ...(a.from?.seq === undefined ? [setOp("@world", "environment", { tonemapMode: "neutral", ...rig.environment }), setOp("@world", "ground", { style: "tiles" }),
-        ...createOps(rig.id, { ...rig.components, ...(requires.includes(OBJECT_ROOTS) ? { "object-root": {} } : {}) })] : [])];
+      // a new world's tone curve is Neutral (absent stays ACES for every world before it). "empty" (default) gets tiled ground
+      // and a directional light thing + ambient colour (shared/default-lighting.js). "outdoor" replaces ground with flat terrain
+      // at y=0, adds a 10:00 sky (rate 0), and omits key-light + dark-construct ambient so the sky's sun illuminates directly.
+      // A fork copies its parent's state instead.
+      ...(a.from?.seq === undefined ? (template === "outdoor"
+        ? [setOp("@world", "environment", { tonemapMode: "neutral" }), setOp("@world", "terrain", { size: 120, amplitude: 0, seed: 1, layers: [{ color: 0x769454 }] }), setOp("@world", "sky", { hours: 10, rate: 0 })]
+        : [setOp("@world", "environment", { tonemapMode: "neutral", ...rig.environment }), setOp("@world", "ground", { style: "tiles" }),
+          ...createOps(rig.id, { ...rig.components, ...(requires.includes(OBJECT_ROOTS) ? { "object-root": {} } : {}) })]) : [])];
     for (const op of ops) if (op.op === "set") valueCheck(emptyState(), op, { now: w.now() });
     w.append({ kind: "genesis", actor: "system", body: { dialect: DIALECT, v: VERSION, nonce: nonce16(w), owners: [a.ownerKey ? [a.ownerKey] : [], [cu.operator()]], sequencer: cu.sequencer(),
       ...(a.from?.seq !== undefined ? { parent: { world: a.from.world, seq: a.from.seq, head: a.from.head } } : {}),

@@ -217,6 +217,9 @@ const TOOL_ROWS = [
       from: { type: "string", description: "a thing to duplicate, or a blueprint: sha256:… (a unique prefix will do)" },
       at: { anyOf: [{ type: "array", items: { type: "number" }, minItems: 2, maxItems: 3 }, { type: "object", properties: { pos: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, rot: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "degrees about X, Y, Z, in XYZ order, as edit's rot.x/y/z; [0, 90, 0] faces +X" }, rot_rad: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "the same in radians" }, q: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4, description: "or a quaternion [x, y, z, w]" }, scale: { anyOf: [{ type: "number" }, { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }] } } }], description: "metres: [x, z] on the ground, [x, y, z] exactly, or {pos, and one of rot, rot_rad, q}. A copy with no at goes beside its source; its [x, z] keeps the height, and if its source has a parent, the point is in the parent's frame" },
       place: { type: "object", description: "instead of at: the place tool's arguments, without id" },
+      world: { type: "string", description: "make a new world you own with this slug (3–32 lowercase letters, digits, hyphens) instead of making a thing" },
+      title: { type: "string", description: "with world: display title (default: the slug)" },
+      template: { type: "string", enum: ["empty", "outdoor"], description: "with world: 'empty' (default dark construct) or 'outdoor' (sunlit flat terrain)" },
       dry: { type: "boolean", description: "check it without making it" } } } },
   { name: "place", description: "Put a thing somewhere by saying where it goes. The world works out the numbers and says where it went. Give one of on, beside, hang, against, near or at.",
     inputSchema: { type: "object", properties: {
@@ -1347,6 +1350,19 @@ export const HANDLERS: Record<string, ToolHandler> = {
 
   },
   create: async (ag, a, ctx, name) => {
+      if (a.world !== undefined) {
+        const extra = Object.keys(a).filter((k) => k !== "world" && k !== "title" && k !== "template" && a[k] !== undefined);
+        if (extra.length) return fail(`create {world} only takes world, title, and template (not ${extra.join(", ")})`);
+        const wName = typeof a.world === "string" ? a.world.trim() : "";
+        if (!wName) return fail('create {world} needs a world name: create {world: "my-world", title?, template?: "empty" | "outdoor"}');
+        const r = await ag.worldFound({
+          name: wName,
+          ...(typeof a.title === "string" ? { title: a.title } : {}),
+          ...(a.template !== undefined ? { template: a.template } : {}),
+        });
+        if (!r.ok) return fail(`create {world} refused${r.code ? ` (${r.code})` : ""}: ${r.error}`);
+        return text(`Made world "${r.name}" (${r.worldId}). Use travel {world: "${r.name}"} to enter it.`);
+      }
       if (a.id !== undefined && a.id !== null && (typeof a.id !== "string" || !a.id.trim()))
         return { content: [{ type: "text", text: "create's id, when given, is a placeholder ('$lamp'); omit it (or pass null) and the authority mints one" }], isError: true };
       const args: Record<string, unknown> = { ...a }; if (a.id == null) delete args.id;
@@ -1476,7 +1492,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         return `- ${w.name}${here ? " ←" : ""}${accessLabel ? ` (${accessLabel})` : ""}: ${occupancy}${may ? ` — ${may}` : ""}`;
       });
       const foot = pol
-        ? "`travel` goes to worlds that exist: joining never founds one here (founding a world is a browser action today; no MCPL tool does it)."
+        ? "`travel` goes to worlds that exist: joining never founds one here (use `create {world: \"my-world\"}` to make a new world)."
         : ctx.travel ? "" : "This server fronts a single world; there is no travel from here.";
       return text(`Worlds on this server (${list.length}):\n${lines.join("\n")}${foot ? `\n${foot}` : ""}`);
   },

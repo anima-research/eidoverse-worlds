@@ -100,6 +100,7 @@ export const VERBSPEC = {
     example: { who: "u-…", point: "shoulder_l" } },
   inbox: { doc: "what reached your body since you last asked (acts done to it, revocations, your refused reaches, a seat let go), then empty", args: {} },
   "create-world": { doc: "found this world (you become its owner)", args: { title: { type: "any", doc: "its name" }, text: { type: "any", doc: "a line about it" },
+      template: { type: "enum", values: ["empty", "outdoor"], doc: "starting scene: 'empty' (default: dark construct with tiled ground and key light) or 'outdoor' (flat terrain and morning sky)" },
       from: { type: "any", doc: "a fork or reset: {world: sha256:…, head, seq?, name?}" }, ownerKey: { type: "any", doc: "your own governance key, ed25519:<base64url> (PROTOCOL §13)" }, requires: { type: "any", doc: "the feature ids a reader must implement to read it (sorted namespace:name@major; PROTOCOL §13 genesis). When the list is left out, a new world has object roots (eidoverse:object-root@1). When the list is empty, it has no features" }, dry: { type: "bool" } }, example: { title: "the meadow" } },
   help: { doc: "what the authority answers: every verb, or one verb's arguments with examples", args: { verb: { type: "string", doc: "one verb" } }, example: { verb: "place" } },
   look: { doc: "what's here: the things (a tree, the first `limit`), and the bodies (your own consent table and who touches you; of others, where they are)", args: { limit: { type: "number", doc: "things shown (default 40, at most 500)" } } },
