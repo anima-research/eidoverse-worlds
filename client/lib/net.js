@@ -644,7 +644,7 @@ function showRefusal(text) {
 /** The last word to someone who won't be dialled again: on the splash if they never got in (a toast is under it), else a toast. */
 const sayFinal = (text) => (everJoined ? toast(text, 'warn', 60000) : showRefusal(text));
 
-const NAME_CODES = new Set(['name-taken', 'name-unusable']);
+const nameRefused = (r) => /^name-(taken|unusable)$/.test(r?.code);
 /** A refused name (close 4004) in a visitor's words: what's wrong, and `hint`, how the name's owner gets in. */
 function nameRefusal(code) {
   const name = `"${CONFIG.name}"`;
@@ -741,7 +741,7 @@ function onSocketClosed(ev) {
     net.status = 'rejected';
     bus.emit('net', net);
     failSays();
-    if (!NAME_CODES.has(joinRefused?.code) || CONFIG.spectate || CONFIG.renderer) {
+    if (!nameRefused(joinRefused) || CONFIG.spectate || CONFIG.renderer) {
       sayFinal(`The server didn't let you in${joinRefusal ? `: ${joinRefusal}` : ''}. Reload to try again.`);
       return;
     }
@@ -998,7 +998,7 @@ async function handle(msg, at) {
     case 'error':
       if (/no voice relay/i.test(String(msg.error ?? ''))) window.__voiceRelayAbsent = true;
       noteRefusal(msg.error, msg.refused ?? msg);
-      if (net.joined || !NAME_CODES.has(msg.code)) toast(msg.refused?.code === 'consent' ? `${msg.refused.reason}. ${refusalFix(msg.refused.class, CHORD)}` : msg.error, 'warn');
+      if (net.joined || !nameRefused(msg)) toast(msg.refused?.code === 'consent' ? `${msg.refused.reason}. ${refusalFix(msg.refused.class, CHORD)}` : msg.error, 'warn');
       bus.emit('verb-refused', { error: String(msg.error ?? '') });
       break;
   }
