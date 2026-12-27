@@ -111,11 +111,13 @@ export function reachHitsOf(c: Client, pose: Record<string, unknown> | null | un
   return out;
 }
 
-/** Is `h` a hand that's held out to `c`'s `limb`? Reaching for somebody's hand says yes to that hand. */
+/** Is `h` a hand that's held out to `c`'s `limb`? Reaching for somebody's hand says yes to that hand, until they turn touch off:
+ *  then only a hand held out anew does. */
 function heldOut(c: Client, limb: string, t: any, h: Hit): boolean {
   if (h.cls !== "touch" || h.point === null) return false;
   const limbAt = (who: string, point: string) => limbEnd(point, (who === c.id ? c : h.tc).contacts ?? CONTACT_POINTS);
-  return !!meetingLimb(c.id, limb, t, (_who: string, theirs: string) => (h.tc.lastPose as any)?.reach?.[theirs]?.t, limbAt);
+  return !!meetingLimb(c.id, limb, t, (_who: string, theirs: string) =>
+    h.tc.stopped?.has(theirs) && h.tc.stopped.get(theirs) === h.tc.reachTold?.get(theirs)?.aim ? undefined : (h.tc.lastPose as any)?.reach?.[theirs]?.t, limbAt);
 }
 
 /** Why the relay may not show `limb` resting on `h`, or null when it may. Range comes before consent, so an answer out of
@@ -153,7 +155,8 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
   const world = c.world, log = world?.log, aimed = new Set<string>(), rawLimbs = new Set<string>(), news: Record<string, unknown>[] = [];
   const before = c.reachTold, told: Map<string, ReachTold> = quiet && before ? before : new Map();
   const finish = () => {
-    if (!quiet) { c.reachTold = told; world?.pruneReachBarriers?.(c, rawLimbs); }
+    if (!quiet) { c.reachTold = told; world?.pruneReachBarriers?.(c, rawLimbs);
+      for (const [limb, aim] of c.stopped ?? []) if (told.get(limb)?.aim !== aim) c.stopped!.delete(limb); }
     if (log && c.actorId && !quiet) log.reachLetGo(c.actorId, aimed);
     if (news.length) try { c.ws.send(JSON.stringify({ type: "body-inbox", world: world?.name, messages: news })); } catch { /* gone */ }
   };
