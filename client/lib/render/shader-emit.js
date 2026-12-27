@@ -22,6 +22,9 @@ export function shaderFunctions(T) {
       return T.mix(vec3(1), T.clamp(T.abs(T.fract(vec3(h).add(vec3(1, 2 / 3, 1 / 3))).mul(6).sub(3)).sub(1), 0, 1), s).mul(v); },
     rotate: ([p, a]) => { const c = T.cos(a), s = T.sin(a); return vec2(p.x.mul(c).sub(p.y.mul(s)), p.x.mul(s).add(p.y.mul(c))); },
     fresnel: ([power]) => T.pow(float(1).sub(T.saturate(T.dot(T.normalView, T.positionViewDirection))), power ?? 5),
+    behindColor: ([uv]) => (uv ? vec3(uv.x.mul(0), uv.y.mul(0), 0) : vec3(0, 0, 0)),
+    behindDepth: ([uv]) => (uv ? float(1).add(uv.x.mul(0)) : float(1)),
+    last: ([uv]) => (uv ? vec4(uv.x.mul(0), uv.y.mul(0), 0, 1) : vec4(0, 0, 0, 1)),
   };
 }
 

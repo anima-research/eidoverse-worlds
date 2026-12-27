@@ -157,6 +157,7 @@ Where a function takes "a value", it takes a float or a vector and answers in ki
 - **Colour**: `hsv(h, s, v)` or `hsv(vec3)` to RGB (hue 0…1 round the wheel); `luminance(rgb)`
 - **The rim**: `fresnel()` or `fresnel(power)`: 0 facing the eye, 1 edge-on, sharpened by the power (5 when left out)
 - **Per-pixel slopes** (colour code only): `dFdx(x)` `dFdy(x)` `fwidth(x)`
+- **Behind and previous frame** (colour code only): `behindColor()` or `behindColor(uv)` (the scene behind a see-through surface, vec3), `behindDepth()` or `behindDepth(uv)` (depth behind it, float), `last()` or `last(uv)` (the previous frame on a feedback surface, vec4)
 
 ## Recipes
 
