@@ -155,11 +155,17 @@ const regUnit = (key: string, path: string, type?: string) => { const u = COMPON
 {
   const pin = JSON.parse(readFileSync(join(ROOT, "spec/registry-pin.json"), "utf8"));
   const badShape: string[] = [];
+  const badField: string[] = [];
   const perceivedDrift: string[] = [];
   for (const [name, d] of Object.entries<any>(COMPONENTS)) {
     for (const k of ["looks", "play"]) {
       if (d[k] !== undefined && d[k] !== true && !(Array.isArray(d[k]) && d[k].length > 0 && d[k].every((s: any) => typeof s === "string"))) {
         badShape.push(`${name}.${k}`);
+      } else if (Array.isArray(d[k])) {
+        for (const s of d[k]) {
+          const root = s.split(".")[0];
+          if (!Object.hasOwn(d.fields ?? {}, root)) badField.push(`${name}.${k}:${s}`);
+        }
       }
     }
     if (pin[name] && pin[name].perceived !== (d.perceived === true)) {
@@ -168,7 +174,7 @@ const regUnit = (key: string, path: string, type?: string) => { const u = COMPON
   }
   const spotsOk =
     Array.isArray(COMPONENTS.light.looks) && COMPONENTS.light.looks.includes("intensity") &&
-    Array.isArray(COMPONENTS.light.play) && COMPONENTS.light.play.includes("on") &&
+    Array.isArray(COMPONENTS.light.play) && COMPONENTS.light.play.includes("intensity") &&
     COMPONENTS.disabled.play === true &&
     Array.isArray(COMPONENTS.openable.play) && COMPONENTS.openable.play.includes("open") &&
     COMPONENTS.transform.looks === undefined && COMPONENTS.transform.play === undefined &&
@@ -210,9 +216,9 @@ const regUnit = (key: string, path: string, type?: string) => { const u = COMPON
   }
 
   check(
-    "SL1 looks/play shapes, perceived parity, and ephemeral: true verbs (validate/verbHelp/BUILD_VERBS/countRefused)",
-    !badShape.length && !perceivedDrift.length && spotsOk && ephemeralOk,
-    j({ badShape, perceivedDrift, spotsOk, ephDetail }),
+    "SL1 looks/play shapes (every entry names a real field), perceived parity, and ephemeral: true verbs (validate/verbHelp/BUILD_VERBS/countRefused)",
+    !badShape.length && !badField.length && !perceivedDrift.length && spotsOk && ephemeralOk,
+    j({ badShape, badField, perceivedDrift, spotsOk, ephDetail }),
   );
 }
 

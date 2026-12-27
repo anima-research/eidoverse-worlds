@@ -375,18 +375,13 @@
   },
   "on": "thing",
   "looks": [
-   "on",
    "color",
    "intensity",
    "range",
    "angle",
-   "inner",
-   "width",
-   "height",
-   "volumetric"
+   "inner"
   ],
   "play": [
-   "on",
    "intensity",
    "color"
   ]
@@ -724,10 +719,7 @@
   "units": {
    "radius": "m"
   },
-  "on": "thing",
-  "play": [
-   "locked"
-  ]
+  "on": "thing"
  },
  "station": {
   "status": "trial",
@@ -1188,8 +1180,7 @@
    "fx"
   ],
   "play": [
-   "enabled",
-   "pose"
+   "enabled"
   ]
  },
  "ground": {
@@ -1327,14 +1318,7 @@
   "status": "reserved",
   "perceived": false,
   "keyed": true,
-  "on": "thing",
-  "looks": [
-   "motor.*"
-  ],
-  "play": [
-   "broken",
-   "motor.*"
-  ]
+  "on": "thing"
  },
  "joint": {
   "status": "reserved",
@@ -1440,7 +1424,7 @@
    "pitch"
   ],
   "play": [
-   "clock",
+   "playing",
    "src"
   ]
  },
@@ -1492,13 +1476,10 @@
   },
   "on": "thing",
   "looks": [
-   "width",
-   "clip",
-   "flipX"
+   "width"
   ],
   "play": [
-   "src",
-   "clip"
+   "src"
   ]
  },
  "material": {
@@ -1544,27 +1525,7 @@
    "lit": "scene (takes the scene's light) | self (a screen, unlit)"
   },
   "on": "thing",
-  "looks": [
-   "baseColor",
-   "metallic",
-   "roughness",
-   "emissive",
-   "emissiveStrength",
-   "opacity",
-   "uvScale",
-   "uvOffset",
-   "diffuseTransmission",
-   "transmission",
-   "ior",
-   "thickness",
-   "clearcoat",
-   "clearcoatRoughness",
-   "sheen",
-   "sheenColor",
-   "sheenRoughness"
-  ],
   "play": [
-   "use",
    "texture"
   ]
  },
@@ -1625,11 +1586,7 @@
   },
   "on": "thing",
   "looks": [
-   "opacity",
-   "roughness",
-   "emissive",
-   "emissiveStrength",
-   "normalScale"
+   "opacity"
   ]
  },
  "video": {
@@ -1707,9 +1664,12 @@
    "source": "source-id"
   },
   "on": "thing",
+  "looks": [
+   "volume"
+  ],
   "play": [
-   "clock",
-   "src"
+   "source",
+   "volume"
   ]
  },
  "story": {
@@ -1836,7 +1796,6 @@
    "color",
    "outlineColor",
    "background",
-   "backgroundOpacity",
    "size"
   ],
   "play": [
@@ -2099,13 +2058,7 @@
    "sun",
    "fill",
    "weatherIntensity",
-   "sunSize",
-   "colors.*",
-   "moon.phase",
-   "moon.size",
-   "stars.intensity",
-   "stars.q",
-   "cloudParams.*"
+   "colors.*"
   ],
   "play": [
    "hours",
@@ -2386,11 +2339,7 @@
    "fogLightColor",
    "fogDensity",
    "glowIntensity",
-   "tonemapExposure",
-   "lens.*"
-  ],
-  "play": [
-   "precipitation"
+   "tonemapExposure"
   ]
  },
  "grass": {
@@ -2627,15 +2576,12 @@
   ],
   "looks": [
    "playing",
-   "rate",
-   "size",
-   "opacity",
-   "speed",
-   "color",
+   "scale",
    "params.*"
   ],
   "play": [
-   "clock"
+   "playing",
+   "scale"
   ]
  },
  "imported-behavior": {
@@ -3105,10 +3051,7 @@
    "climbRate": "m/s",
    "response": "s"
   },
-  "on": "thing",
-  "play": [
-   "pose"
-  ]
+  "on": "thing"
  },
  "terrain": {
   "status": "trial",
@@ -3321,8 +3264,7 @@
   },
   "looks": [
    "color",
-   "opacity",
-   "ripples.intensity"
+   "opacity"
   ],
   "play": [
    "level"
@@ -3521,12 +3463,7 @@
   "status": "trial",
   "perceived": true,
   "fields": {},
-  "on": "thing",
-  "looks": [
-   "mix",
-   "fresnel",
-   "tint"
-  ]
+  "on": "thing"
  },
  "audio-volume": {
   "status": "trial",
@@ -3883,14 +3820,7 @@
  },
  "camera": {
   "status": "reserved",
-  "perceived": false,
-  "looks": [
-   "fov",
-   "orthoHeight",
-   "lens.*",
-   "rig.distance",
-   "rig.height"
-  ]
+  "perceived": false
  },
  "spring-joint": {
   "status": "reserved",
