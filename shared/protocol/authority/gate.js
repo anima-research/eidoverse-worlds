@@ -11,7 +11,9 @@ import { FOLLOW_UP, IMPORTED_ONLY, carryRoots, copiedPrevOf, isE, lockedC, markC
 import { featureOfOp, undeclared, worldDeclares } from "../features.js";
 import { ancestors } from "./math.js";
 import { socketRules, actionRules } from "./sockets.js";
-import { RANK, admits, backward, creatorOf, effective, lastSetterOf, lockStrength, may, ownersOf, rankOf, roleOf, wcOf } from "./rights.js";
+import { RANK, admits, backward, creatorOf, effective, lastSetterOf, lockStrength, may, muteOf, ownersOf, rankOf, roleOf, wcOf } from "./rights.js";
+import { PLOT_CHAT_MUTED_COMPS, entityFitsPlot, plotAllowsComponent, plotConfig, plotOfEntity, plotsOf } from "../../plot.js";
+import { descendants } from "./math.js";
 import { whoWords } from "../roles.js";
 import { installCheck, particlesCheck, pauseOnly, pausedBy, scriptRights, sponsorOf } from "./scripts.js";
 import { vacateWhy, vacatesFor } from "./occupants.js";
@@ -98,6 +100,22 @@ function admitAll(w, st, who, ops) {
   let s = cowState(st); const norm = []; const made = new Set();
   const prevOf = new Map();
   const fuOps = new Set();
+  const plannedParent = new Map();
+  for (const raw of ops) {
+    if (raw.op === "set" && raw.comp === "parent" && raw.value && typeof raw.value === "object" && typeof raw.value.to === "string") {
+      plannedParent.set(raw.id, raw.value.to);
+    }
+  }
+  const plannedPlotOf = (state, id) => {
+    const direct = plotOfEntity(state, id);
+    if (direct) return direct;
+    let p = plannedParent.get(id), n = 0;
+    while (p && n++ < 33) {
+      if (state.entities[p]?.c?.plot && typeof state.entities[p].c.plot === "object") return p;
+      p = state.entities[p]?.c?.parent?.to ?? plannedParent.get(p);
+    }
+    return null;
+  };
   ops.forEach((raw, i) => {
     const { op: word, ...rest } = raw; const op = { op: word, ...shapeOneOrRefuse(word, rest, i) };
     const fu = raw[FOLLOW_UP] === true; if (fu) fuOps.add(op);
@@ -120,7 +138,7 @@ function admitAll(w, st, who, ops) {
     if (op.op === "set" && statusOf(op.comp) === "reserved" && !CTX.forking) { const b = canonicalName(baseOf(op.comp));
       refuse("reserved", `${at}: '${b}' is a reserved name: it is held for a shape that isn't settled yet, and nothing may write it`, COMPONENTS[b].instead ?? `schema {component: '${b}'} says what it is held for`, { status: "reserved" }); }
     const pause = op.op === "set" && op.comp.startsWith("script:") && pauseOnly(op.value, s.entities[op.id]?.c[op.comp]);
-    if (!fu && !operatorRepairs(who, op)) { rights(w, st, s, who, role, op, at, made, pause);
+    if (!fu && !operatorRepairs(who, op)) { rights(w, st, s, who, role, op, at, made, pause, plannedPlotOf);
       keyRights(w, st, s, who, op, at, keysMade, pause);
       seniority(w, st, who, op); }
     if (op.op === "delete" && op.comp === undefined && e) for (const c of Object.keys(e.c)) keyRights(w, st, s, who, { op: "delete", id: op.id, comp: c }, `${op.id}.${c}`, keysMade);
@@ -147,6 +165,7 @@ function admitAll(w, st, who, ops) {
   if (!CTX.forking) { const bad = actionRules(s, new Set(norm.map((o) => o.id))); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); } }
   if (!CTX.forking) { const bad = zoneRules(s, new Set(norm.map((o) => o.id))); if (bad) refuse(bad.code, bad.reason, bad.fix); }
   if (!CTX.forking) { const bad = colliderRules(s, new Set(norm.map((o) => o.id))); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (!CTX.forking && !cap) plotSandboxCheck(w, st, s, actor, norm, made);
   rolesCheck(st, s, norm);
   for (const op of norm) if (op.op === "set" && op.comp.startsWith("script:") && !pauseOnly(op.value, prevOf.get(op))) installCheck(w, st, s, who, op);
   if (!CTX.forking) {
@@ -231,8 +250,17 @@ function lacks(w, st, holder, op, made, { viaCap = false } = {}) {
   const c = creatorOf(w, op.id); return c && c.rights === holder ? null : "editOthers";
 }
 const needWords = (n) => (n === "owner" ? "owner" : n === "build" ? "builder" : n === "grantRoles" ? "owner or grantRoles" : `the ${n} permission`);
-function rights(w, st, s, who, role, op, at, made, pause) {
+function rights(w, st, s, who, role, op, at, made, pause, plannedPlotOf = null) {
   const { actor, cap } = who;
+  // Only world owners may create, edit, or delete a `plot` component or delete an entity carrying `plot` (spec §5.8).
+  if (!CTX.forking && !["rest", "system"].includes(cap?.kind)) {
+    const holder = cap?.kind === "reaction" ? cap.author : cap?.kind === "script" ? cap.sponsor : actor;
+    const touchesPlotComp = op.comp === "plot";
+    const deletesPlotEntity = op.op === "delete" && op.comp === undefined && !!st.entities[op.id]?.c?.plot;
+    if ((touchesPlotComp || deletesPlotEntity) && roleOf(st, holder) !== "owner") {
+      refuse("rights", `only a world owner may ${op.op === "delete" ? "delete" : "create or edit"} a plot (${at}); you hold ${R.roleWords(wcOf(st), role)}`, "ask the world's owner", { needs: "owner" });
+    }
+  }
   if (!cap && op.op === "set" && !R.isOwner(role) && IMPORTED_ONLY(op.comp)) refuse("imported", `${at} is an imported world's record, carried as it was; it isn't written by hand`, "what it meant lives elsewhere now: lock for a guard, the moderator log for bans (ban/unban), script:<name> for a behaviour");
   if (op.op === "set" && cap && ["reaction", "script"].includes(cap.kind) && defOf(op.comp)?.writtenBy === "server") serverWritten(at);
   if (!cap && op.comp === "captions" && op.op === "set" && !R.isOwner(role)) refuse("caption-only", `${at} is written by the caption request, one line at a time`, "caption {id, session, n, t0, t1, text, speaker?, title?} (or {id, session, end: true}); who may is the screen's captioners {ids}");
@@ -243,6 +271,26 @@ function rights(w, st, s, who, role, op, at, made, pause) {
   if (!cap) {
     if (pause && may(st, actor, "pauseScripts")) return;
     const n = lacks(w, st, actor, op, made); if (!n) { if (needOf(op) === "grant") grantCheck(w, st, s, actor, op, at); return; }
+    // Guest plot sandbox gate (spec §5.8): non-builders admitted by plot.who may create/edit their own entities inside a plot.
+    if (n === "build" && op.id !== "@world") {
+      const plotId = plannedPlotOf ? (plannedPlotOf(s, op.id) ?? plannedPlotOf(st, op.id)) : (plotOfEntity(s, op.id) ?? plotOfEntity(st, op.id));
+      if (plotId && op.id !== plotId) {
+        const plotDef = plotConfig(st.entities[plotId]?.c?.plot);
+        if (!admits(st, actor, plotDef.who)) {
+          refuse("rights", `plot '${plotId}' only allows ${whoWords(plotDef.who)} to build; you hold ${R.roleWords(wcOf(st), role)}`, "ask the world's owner", { needs: "build" });
+        }
+        if (op.op === "create" || made.has(op.id)) return;
+        const c = creatorOf(w, op.id);
+        if (c && c.rights === actor) return;
+        refuse("rights", `${op.id} inside plot '${plotId}' was made by ${c?.rights ? said(c.rights) : "someone else"}; you may only edit or delete your own things here`, "edit your own things inside the plot, or ask an owner", { needs: "editOthers" });
+      }
+      if (!plotId && op.op === "create") {
+        const openPlot = plotsOf(st).find((p) => admits(st, actor, p.plot.who));
+        if (openPlot) {
+          refuse("outside-plot", `that position lies outside every guest plot you can build in (nearest plot: '${openPlot.id}')`, `create inside plot '${openPlot.id}'s zone`);
+        }
+      }
+    }
     refuse("rights", `changing ${at} needs ${needWords(n)}; you hold ${R.roleWords(wcOf(st), role)}`, n === "owner" ? "ask the world's owner; help shows your role and permissions; say {text, to: <owner>} reaches them" : `ask a moderator or an owner for ${n}; help shows your role and permissions`, { needs: n });
   }
   if (cap.kind === "script") {
@@ -328,5 +376,51 @@ function rolesCheck(st, s, ops) {
   const v = wc1["role-defs"] === undefined ? {} : wc1["role-defs"];
   const bad = R.checkRoleDefs(v, R.defsOf(wc0), held);
   if (bad) refuse(bad.code, `@world.role-defs: ${bad.reason}`, bad.fix, bad.didYouMean ? { didYouMean: bad.didYouMean } : undefined);
+}
+function plotSandboxCheck(w, st, s, actor, norm, made) {
+  if (effective(st, actor)?.can?.build) return;
+  const mutedChat = !!muteOf(w, actor, "chat");
+  const plotsTouched = new Set();
+  const checkedFit = new Set();
+  for (const op of norm) {
+    if (op.id === "@world") continue;
+    const beforePlot = plotOfEntity(st, op.id);
+    const afterPlot = s.entities[op.id] ? plotOfEntity(s, op.id) : null;
+    if (beforePlot && s.entities[op.id] && afterPlot !== beforePlot) {
+      refuse("outside-plot", `${op.id} cannot be moved outside plot '${beforePlot}'`, "keep your entity parented inside its plot");
+    }
+    const plotId = afterPlot ?? beforePlot;
+    if (!plotId || !s.entities[op.id]) continue;
+    plotsTouched.add(plotId);
+    const plotDef = st.entities[plotId]?.c?.plot ?? s.entities[plotId]?.c?.plot;
+    if (op.op === "set") {
+      if (mutedChat && PLOT_CHAT_MUTED_COMPS.has(op.comp)) {
+        refuse("muted", `${said(actor)} is chat-muted and may not write ${op.comp} inside plot '${plotId}'`, "wait for the mute to expire or ask a moderator");
+      }
+      const badComp = plotAllowsComponent(plotDef, op.comp, op.value);
+      if (badComp) refuse(badComp.code, badComp.reason, badComp.fix);
+    }
+    if (!checkedFit.has(op.id)) {
+      checkedFit.add(op.id);
+      const fit = entityFitsPlot(s, plotId, op.id);
+      if (!fit.ok) refuse("outside-plot", fit.reason, `keep ${op.id} and its geometry inside plot '${plotId}'`);
+    }
+  }
+  if (made.size) {
+    for (const plotId of plotsTouched) {
+      const cfg = plotConfig(s.entities[plotId]?.c?.plot);
+      const kids = descendants(s, plotId);
+      if (kids.length > cfg.maxThings) {
+        refuse("full", `plot '${plotId}' holds ${kids.length} entities, past its limit of ${cfg.maxThings} (plot.maxThings)`, "delete something in the plot first", { limit: cfg.maxThings });
+      }
+      let mine = 0;
+      for (const k of kids) {
+        if (made.has(k) || creatorOf(w, k)?.rights === actor) mine++;
+      }
+      if (mine > cfg.maxPerPerson) {
+        refuse("full", `you would have ${mine} entities in plot '${plotId}', past its per-person limit of ${cfg.maxPerPerson} (plot.maxPerPerson)`, "delete one of your things in this plot first", { limit: cfg.maxPerPerson });
+      }
+    }
+  }
 }
 export { Admitted, SAY_MAX, admit, countRefused, writtenRoles, lacks, lockCheck, needWords, rateCheck, rated, spokenOf };

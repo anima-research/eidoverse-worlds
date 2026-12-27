@@ -6,6 +6,7 @@ import { r3, r2 } from "./round.js";
 import { composePose } from "../rot.js";
 import { scale3 } from "../scale3.js";
 import { groundArgs } from "../terrain-shape.js";
+import { surfaceOf } from "../surface.js";
 
 export const ENGINES = { [eidosim.SIM_ID]: { module: eidosim, rotates: true, maxSpeed: 20,
   about: "eidosim: rigid boxes and spheres that tumble and roll, soft contacts (after Box3D), swept against what rests, terrain; free dynamic things at rest can be knocked" } };
@@ -105,7 +106,9 @@ function engineEntity(st, id, models = {}, fixed = null) {
   if (offChain(st, id)) return null;
   const t = worldPose(st, id);
   const sh = e.c.physics?.shape;
+  const surf = surfaceOf(st, id);
   return { pos: t.pos, yaw: yawOf(t.q), q: t.q, model: libOf(e), scale: t.scale[1], scale3: t.scale, ...(sh && !isBoxShape(sh) ? { shape: sh } : {}),
+    ...(surf ? { material: { friction: surf.friction, restitution: surf.bounce } } : {}),
     ...(e.c.physics?.kind === "dynamic" && !(fixed ?? fixedSet(st)).has(id) ? { kind: "dynamic" } : {}) };
 }
 export function engineViewM(st, models = {}) {

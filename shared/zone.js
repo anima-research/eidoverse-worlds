@@ -42,18 +42,46 @@ export function zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {
   return { bodies: bodies.sort(cmp), exclusions: exclusions.sort(cmp) };
 }
 
-/** The physics volumes (componentspec physics-volume on a box or global zone; Godot Area3D's overrides) in world space, in the
- *  order they apply (cmp: the last one a point is in wins): [{id, global, priority, kind, factor, modes, toLocal, size}]
- *  (a global one has no toLocal or size; modes null = every mode). */
+/** The physics volumes (componentspec physics-volume on a 4-shape or global zone; Godot Area3D's overrides) in world space,
+ *  in the order they apply (cmp: the last one a point is in wins). Supports legacy `{ kind: "speed", factor }` as `{ speed: factor }`. */
 export function physicsVolumesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {
   const out = [];
   for (const id of Object.keys(st?.entities ?? {})) {
-    const c = st.entities[id]?.c ?? {}, a = c["physics-volume"];
-    if (id === "@world" || !a || typeof a !== "object" || !c.zone || offChain(st, id)) continue;
-    const priority = Number.isInteger(c.zone.priority) ? c.zone.priority : 0, factor = fin(a.factor) && a.factor > 0 ? a.factor : 1;
+    const c = st.entities[id]?.c ?? {}, a = c["physics-volume"], z = c.zone;
+    if (id === "@world" || !a || typeof a !== "object" || !z || offChain(st, id)) continue;
+    const priority = Number.isInteger(z.priority) ? z.priority : 0;
+    const speed = fin(a.speed) && a.speed > 0 ? a.speed : (fin(a.factor) && a.factor > 0 ? a.factor : undefined);
+    const factor = speed ?? 1;
     const modes = Array.isArray(a.modes) && a.modes.length ? a.modes : null;
-    if (c.zone.global === true) { out.push({ id, global: true, priority, kind: a.kind, factor, modes }); continue; }
-    const box = boxZoneOf(st, id, poseOf); if (box) out.push({ id, global: false, priority, kind: a.kind, factor, modes, size: box.size, toLocal: box.toLocal });
+    const affects = Array.isArray(a.affects) && a.affects.length ? a.affects : ["bodies", "things"];
+    const jump = fin(a.jump) ? a.jump : undefined;
+    const gravity = fin(a.gravity) ? a.gravity : undefined;
+    const gravityMode = typeof a.gravityMode === "string" ? a.gravityMode : undefined;
+    const gravityDir = v3(a.gravityDir) ? [...a.gravityDir] : undefined;
+    const alignUp = a.alignUp === true;
+    const launch = v3(a.launch) ? [...a.launch] : undefined;
+    const fly = typeof a.fly === "boolean" ? a.fly : undefined;
+    const base = { id, priority, kind: a.kind, factor, speed, modes, affects, jump, gravity, gravityMode, gravityDir, alignUp, launch, fly };
+    if (z.global === true) {
+      out.push({ ...base, global: true, shape: "global", center: [0, 0, 0], q: [0, 0, 0, 1] });
+      continue;
+    }
+    const shape = z.shape;
+    if (!["box", "sphere", "capsule", "cylinder"].includes(shape)) continue;
+    if (shape === "box" && !v3(z.size)) continue;
+    if ((shape === "sphere" || shape === "capsule" || shape === "cylinder") && !(fin(z.radius) && z.radius > 0)) continue;
+    if ((shape === "capsule" || shape === "cylinder") && !(fin(z.height) && z.height > 0)) continue;
+    const pose = poseOf(id); if (!pose) continue;
+    const scale = v3(pose.scale) ? pose.scale.map(Math.abs) : [1, 1, 1];
+    const q = Array.isArray(pose.q) && pose.q.length === 4 && pose.q.every(fin) ? [...pose.q] : [0, 0, 0, 1];
+    const center = [...pose.pos];
+    const toLocal = (p) => qRotate(qConj(q), [p[0] - center[0], p[1] - center[1], p[2] - center[2]]);
+    const geom = shape === "box"
+      ? { shape, size: z.size.map((x, i) => Math.abs(x) * scale[i]) }
+      : shape === "sphere"
+        ? { shape, radius: z.radius * Math.max(scale[0], scale[1], scale[2]) }
+        : { shape, radius: z.radius * Math.max(scale[0], scale[2]), height: z.height * scale[1] };
+    out.push({ ...base, global: false, center, q, toLocal, ...geom });
   }
   return out.sort(cmp);
 }
@@ -75,12 +103,94 @@ export function reflectionProbesOf(st, { poseOf = (id) => worldPose(st, id) } = 
 /** A room-sized box [x, y, z] m: what the editor places as a GI volume's zone (Create ▸ GI volume, Add Component). */
 export const ROOM_BOX = Object.freeze([6, 3, 6]);
 export const VOLUME_MODES = Object.freeze(["walk", "swim", "fly", "climb"]);
-/** × a body's own speed at p (physics-volume kind speed) in movement `mode` (absent: any): the highest-priority speed volume
- *  holding p that touches that mode decides; none: 1. */
-export function speedFactorAt(volumes, p, mode) {
-  for (let i = (volumes?.length ?? 0) - 1; i >= 0; i--) { const a = volumes[i]; if (a.kind !== "speed" || (mode && a.modes && !a.modes.includes(mode))) continue;
-    if (a.global) return a.factor; const l = a.toLocal(p); if (l.every((v, k) => Math.abs(v) <= a.size[k] / 2)) return a.factor; }
+export const VOLUME_AFFECTS = Object.freeze(["bodies", "things"]);
+export const GRAVITY_MODES = Object.freeze(["down", "dir", "point", "axis"]);
+export const LAUNCH_MAX_SPEED = 60;
+const BASE_G = Object.freeze({ bodies: 16, things: 9.81 });
+
+/** × a body's own speed at p (physics-volume speed / legacy kind speed) in movement `mode` (absent: any):
+ *  the highest-priority speed volume holding p that touches that mode decides; none: 1. */
+export function speedFactorAt(volumes, p, mode, channel = "bodies") {
+  for (let i = (volumes?.length ?? 0) - 1; i >= 0; i--) {
+    const a = volumes[i];
+    if (a.speed === undefined && a.kind !== "speed") continue;
+    if (channel && Array.isArray(a.affects) && !a.affects.includes(channel)) continue;
+    if (mode && a.modes && !a.modes.includes(mode)) continue;
+    if (inZoneShape(p, a)) return a.speed ?? a.factor;
+  }
   return 1;
+}
+
+/** Pure gravity & movement-override evaluator at world point `pos` for `channel` ("bodies" | "things").
+ *  `gravity > 0` pulls inward on `point` and `axis` modes.
+ *  Returns `{ vec: [gx, gy, gz], scale, mode, alignUp, jump, speed, fly, volumeId }`. */
+export function gravityAt(st, pos, channel = "things", now = 0, { poseOf = (id) => worldPose(st, id), volumes = null, baseG = null } = {}) {
+  const list = volumes ?? physicsVolumesOf(st, { poseOf });
+  const g0 = fin(baseG) ? baseG : (BASE_G[channel] ?? 9.81);
+  let gravVol = null, jump = 1, speed = 1, fly = null;
+  let gotJump = false, gotSpeed = false, gotFly = false;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const v = list[i];
+    if (channel && !v.affects.includes(channel)) continue;
+    if (!inZoneShape(pos, v)) continue;
+    if (!gravVol && (v.gravity !== undefined || v.gravityMode !== undefined || v.gravityDir !== undefined || v.alignUp)) gravVol = v;
+    if (!gotJump && v.jump !== undefined) { jump = v.jump; gotJump = true; }
+    if (!gotSpeed && (v.speed !== undefined || v.kind === "speed")) { speed = v.speed ?? v.factor; gotSpeed = true; }
+    if (!gotFly && v.fly !== undefined) { fly = v.fly; gotFly = true; }
+  }
+  if (!gravVol) {
+    return { vec: [0, -g0, 0], scale: 1, mode: "down", alignUp: false, jump, speed, fly, volumeId: null };
+  }
+  const scale = gravVol.gravity ?? 1;
+  const mode = gravVol.gravityMode ?? "down";
+  const mag = scale * g0;
+  let vec = [0, -mag, 0];
+  if (mode === "down") {
+    vec = [0, -mag, 0];
+  } else if (mode === "dir") {
+    const raw = gravVol.gravityDir ?? [0, -1, 0];
+    const wd = gravVol.global ? raw : qRotate(gravVol.q, raw);
+    const l = Math.hypot(wd[0], wd[1], wd[2]);
+    vec = l > 1e-6 ? [(wd[0] / l) * mag, (wd[1] / l) * mag, (wd[2] / l) * mag] : [0, 0, 0];
+  } else if (mode === "point") {
+    // gravity > 0 pulls INWARD toward gravVol.center
+    const dx = gravVol.center[0] - pos[0], dy = gravVol.center[1] - pos[1], dz = gravVol.center[2] - pos[2];
+    const l = Math.hypot(dx, dy, dz);
+    vec = l > 1e-6 ? [(dx / l) * mag, (dy / l) * mag, (dz / l) * mag] : [0, 0, 0];
+  } else if (mode === "axis") {
+    // gravity > 0 pulls INWARD toward the line through gravVol.center along gravityDir
+    const raw = gravVol.gravityDir ?? [0, 1, 0];
+    const wd = gravVol.global ? raw : qRotate(gravVol.q, raw);
+    const al = Math.hypot(wd[0], wd[1], wd[2]);
+    if (al > 1e-6) {
+      const ax = [wd[0] / al, wd[1] / al, wd[2] / al];
+      const rx = pos[0] - gravVol.center[0], ry = pos[1] - gravVol.center[1], rz = pos[2] - gravVol.center[2];
+      const proj = rx * ax[0] + ry * ax[1] + rz * ax[2];
+      const tx = proj * ax[0] - rx, ty = proj * ax[1] - ry, tz = proj * ax[2] - rz;
+      const tl = Math.hypot(tx, ty, tz);
+      vec = tl > 1e-6 ? [(tx / tl) * mag, (ty / tl) * mag, (tz / tl) * mag] : [0, 0, 0];
+    } else {
+      vec = [0, 0, 0];
+    }
+  }
+  return { vec, scale, mode, alignUp: !!gravVol.alignUp, jump, speed, fly, volumeId: gravVol.id };
+}
+
+/** Pure launch-pad evaluator at world point `pos`.
+ *  Returns `{ velocity: [vx, vy, vz], local: [lx, ly, lz], volumeId }` or `null`. */
+export function launchAt(st, pos, now = 0, { channel = "bodies", poseOf = (id) => worldPose(st, id), volumes = null } = {}) {
+  const list = volumes ?? physicsVolumesOf(st, { poseOf });
+  for (let i = list.length - 1; i >= 0; i--) {
+    const v = list[i];
+    if (!v.launch) continue;
+    if (channel && !v.affects.includes(channel)) continue;
+    if (!inZoneShape(pos, v)) continue;
+    const worldV = v.global ? [...v.launch] : qRotate(v.q, v.launch);
+    const spd = Math.hypot(worldV[0], worldV[1], worldV[2]);
+    const clamped = spd > LAUNCH_MAX_SPEED ? worldV.map((c) => (c * LAUNCH_MAX_SPEED) / spd) : worldV;
+    return { velocity: clamped, local: [...v.launch], volumeId: v.id };
+  }
+  return null;
 }
 
 /** KHR_materials_volume's attenuation as the per-metre absorption σ shared/water.js reads: σ = −ln(c) / d (absent → undefined). */
@@ -142,7 +252,7 @@ export function fogSlots({ waters = [], airs = [] } = {}, { maxWater = MAX_WATER
 }
 
 /** Does world point `p` lie inside an oriented zone `{shape, size?, radius?, height?, toLocal}`? */
-function inZoneShape(p, z) {
+export function inZoneShape(p, z) {
   if (!z || !p) return false;
   if (z.global === true) return true;
   const l = z.toLocal(p);
@@ -204,7 +314,7 @@ export function audioVolumeAt(volumes, p) {
   return audioVolumesAt(volumes, p)[0] ?? null;
 }
 
-const READS = new Set(["zone", "water", "water-exclusion", "physics-volume", "audio-volume", "disabled"]);
+const READS = new Set(["zone", "water", "water-exclusion", "physics-volume", "audio-volume", "wind", "plot", "disabled"]);
 /** Does a world change touch what zonesOf read? `entities`: the view's (state.st.entities); `owners`: the ids that held a body
  *  or an exclusion at the last build (a removed one still counts). */
 export function zoneChangeTouches(ev, entities, owners) {

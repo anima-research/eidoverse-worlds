@@ -81,7 +81,8 @@
    "enabled": "bool",
    "blocks": "array",
    "layer": "array",
-   "mask": "array"
+   "mask": "array",
+   "surface": "string"
   },
   "enums": {
    "shape": [
@@ -99,6 +100,9 @@
    },
    "mask": {
     "maxItems": 32
+   },
+   "surface": {
+    "maxLen": 32
    }
   },
   "itemEnums": {
@@ -113,14 +117,16 @@
    "enabled": "true: it is solid",
    "blocks": "everything: bodies, hulls and things",
    "layer": "[1] (Godot's default): every mover that scans the default layer (bodies and things always; a hull by its own mask)",
-   "mask": "[1] (Godot's default)"
+   "mask": "[1] (Godot's default)",
+   "surface": "no named surface: uses the engine's default friction and bounce"
   },
   "docs": {
    "shape": "mesh = its triangles (to walk on; physics collides a mesh as its box, PhysX's rule for a dynamic body, and eidosim carries boxes), box = its bounding box, sphere = a ball (rolls, under an engine that carries spheres); remove the component to let its size decide",
    "enabled": "false: not solid. Nothing collides with it, stands on it or bumps into it (walkers, agents, the authority's track, the physics engine); it still moves as its physics.kind and motion say, and is still drawn, clicked and grabbed",
    "blocks": "what it stops, a list of layers: bodies (anyone walking or swimming), hulls (driven vehicles: the authority's hull sweep), things (loose things in the physics engine). What it leaves out passes through it: [\"hulls\"] with hidden is an invisible wall only vehicles meet",
    "layer": "the collision layers it is IN (Godot's collision_layer): a list of layer numbers 1..32 or names (a lowercase letter, then letters, digits, - or _; ≤ 40), each once. A mover meets it only when the mover's mask scans one of them (Godot: \"Object A can detect a contact with object B only if object B is in any of the layers that object A scans\")",
-   "mask": "the collision layers it SCANS when it moves (Godot's collision_mask), same items as layer: read for a hull (the authority's hull sweep meets only what is in a layer its mask scans). Anyone walking or swimming, and loose things in the physics engine, scan [1] (eidosim carries no layers between things); a still thing's mask is unread"
+   "mask": "the collision layers it SCANS when it moves (Godot's collision_mask), same items as layer: read for a hull (the authority's hull sweep meets only what is in a layer its mask scans). Anyone walking or swimming, and loose things in the physics engine, scan [1] (eidosim carries no layers between things); a still thing's mask is unread",
+   "surface": "a surface name (one of the 10 built-in presets or @world.surface:<name>) giving friction, bounce, density and footstep sound"
   },
   "on": "thing",
   "play": [
@@ -1008,7 +1014,9 @@
    "who": "any",
    "shape": "any",
    "mass": "number",
-   "density": "number"
+   "density": "number",
+   "surface": "string",
+   "random": "bool"
   },
   "when": [
    {
@@ -1036,6 +1044,9 @@
    "density": {
     "gt": 0,
     "max": 100000
+   },
+   "surface": {
+    "maxLen": 32
    }
   },
   "required": [
@@ -1045,7 +1056,8 @@
    "shape": "no measured shape: the thing is no body to the engine (it neither flies nor collides)",
    "mass": "kg; absent, density × the volume of its stamped shape at its scale (shapes.js shapeVolume; shared/shove.js massOf). Today that shape is its measured bounding box, so a chair weighs as a solid box of its density; eidosim's flight computes the same (shared/sim.js: 1000 kg/m³ × its box) and reads no mass yet. Never a constant",
    "density": "kg/m³; absent, its surface's density, else 1000 kg/m³ (water: eidosim's, shared/sim.js DENSITY)",
-   "surface": "a surface:<name> on @world; absent (or naming no surface there now), friction and restitution are its own fields', else the engine's own law",
+   "surface": "a surface:<name> on @world or built-in preset; absent (or naming no surface), friction and restitution use the engine's own law",
+   "random": "false: launches with exact sent spin (no random die tumble)",
    "friction": "≥ 0, one coefficient (static = dynamic); absent, its surface's, else the engine's own law (eidosim: its fixed constants)",
    "restitution": "0..1; absent, its surface's, else the engine's own law (eidosim: its fixed bounce)",
    "frictionCombine": "average|min|multiply|max, how its friction meets another's (the later in that list wins, PhysX's priority); absent, its surface's, else average",
@@ -1059,7 +1071,9 @@
    "who": "who may punt it (and pick it up when it has no grabbable): a role id, this rank or above",
    "shape": "its collision shape, measured from its model by the authority (you never send it)",
    "mass": "how heavy it is, kg (a body's shove reads it; eidosim's flight doesn't yet); blank: its density × its size",
-   "density": "kg/m³; blank: water's (1000)"
+   "density": "kg/m³; blank: water's (1000)",
+   "surface": "a surface name (one of the 10 built-in presets or @world.surface:<name>) giving friction, bounce, density and sound",
+   "random": "true: fair-die tumble — adds a small deterministic seeded random spin on launch"
   },
   "units": {
    "mass": "kg",
@@ -1070,7 +1084,6 @@
   },
   "on": "thing",
   "reservedFields": [
-   "surface",
    "friction",
    "restitution",
    "frictionCombine",
@@ -1343,8 +1356,44 @@
   "on": "world"
  },
  "surface": {
-  "status": "reserved",
-  "perceived": false,
+  "status": "trial",
+  "perceived": true,
+  "fields": {
+   "friction": "number",
+   "bounce": "number",
+   "density": "number",
+   "sound": "any"
+  },
+  "ranges": {
+   "friction": {
+    "min": 0,
+    "max": 2
+   },
+   "bounce": {
+    "min": 0,
+    "max": 1
+   },
+   "density": {
+    "min": 10,
+    "max": 20000
+   }
+  },
+  "maxKeys": 64,
+  "absentMeans": {
+   "friction": "0.6: wood-like friction",
+   "bounce": "0.2: moderate restitution",
+   "density": "600 kg/m³: wood density",
+   "sound": "'wood': default surface audio preset"
+  },
+  "docs": {
+   "friction": "surface friction coefficient (0..2, default 0.6)",
+   "bounce": "restitution / bounciness (0..1, default 0.2)",
+   "density": "material density in kg/m³ (10..20000, default 600)",
+   "sound": "footstep/impact sound preset name (≤ 80) or {step: [1–16 names], land?: name}"
+  },
+  "units": {
+   "density": "kg/m³"
+  },
   "keyed": true,
   "on": "world"
  },
@@ -3436,33 +3485,89 @@
   "fields": {
    "kind": "string",
    "factor": "number",
-   "modes": "array"
+   "modes": "array",
+   "affects": "array",
+   "speed": "number",
+   "jump": "number",
+   "gravity": "number",
+   "gravityMode": "string",
+   "gravityDir": "vec3",
+   "alignUp": "bool",
+   "launch": "vec3",
+   "fly": "bool"
   },
   "enums": {
    "kind": [
     "speed"
+   ],
+   "gravityMode": [
+    "down",
+    "dir",
+    "point",
+    "axis"
    ]
   },
   "ranges": {
    "factor": {
     "min": 0.05,
     "max": 10
+   },
+   "speed": {
+    "min": 0.05,
+    "max": 4
+   },
+   "jump": {
+    "min": 0,
+    "max": 4
+   },
+   "gravity": {
+    "min": -4,
+    "max": 4
+   },
+   "affects": {
+    "maxItems": 2
    }
   },
-  "required": [
-   "kind"
-  ],
+  "itemEnums": {
+   "affects": [
+    "bodies",
+    "things"
+   ]
+  },
   "absentMeans": {
-   "factor": "1: no change",
-   "modes": "every mode"
+   "kind": "optional: widened physics-volume fields (gravity, speed, jump, launch, fly) work without kind",
+   "factor": "1: no change (legacy spelling of speed)",
+   "speed": "1: no change",
+   "jump": "1: normal jump height",
+   "modes": "every mode",
+   "affects": "['bodies', 'things']: affects both bodies and loose things",
+   "gravity": "1: normal gravity",
+   "gravityMode": "'down': standard -Y gravity",
+   "gravityDir": "[0, -1, 0]: downward direction",
+   "alignUp": "false: body stays world-upright",
+   "launch": "no launch pad impulse",
+   "fly": "unchanged: does not grant or revoke flight"
   },
   "docs": {
-   "kind": "what it does to bodies inside its zone: speed (× their own speed); direction, point and vortex are planned, not open",
-   "factor": "speed: × a body's own speed inside (walking, running, wading, swimming): < 1 slows (mud, deep snow), > 1 boosts; 0.05..10. The authority's track widens inside a boost, never narrows",
-   "modes": "a list of the movement modes that this volume touches: walk, swim, fly and climb, for example ['swim']. These modes are Unreal's per-mode settings. Without a list, the volume touches every mode. For now, only walk and swim change a body's speed. fly and climb are accepted, and nothing slows or boosts them. Main's slow water translates to ['swim']"
+   "kind": "legacy field ('speed'): optional when using widened fields",
+   "factor": "legacy speed multiplier (0.05..10; translated as speed when speed is absent)",
+   "affects": "which channels this volume affects: ['bodies'], ['things'], or ['bodies', 'things'] (default both)",
+   "speed": "× a body's own speed inside (0.05..4; absent 1)",
+   "jump": "× jump height inside (0..4; 0 disables jumping; absent 1)",
+   "modes": "movement modes touched by speed: walk, swim, fly, climb (absent: every mode)",
+   "gravity": "gravity scale (-4..4 × g; 0 = 0-G; > 0 pulls inward on point/axis)",
+   "gravityMode": "down (-Y) | dir (along gravityDir) | point (toward volume center) | axis (toward line through center along gravityDir)",
+   "gravityDir": "direction/axis vector [x, y, z] in the volume's frame (default [0, -1, 0])",
+   "alignUp": "true: aligns body up-axis opposite to local gravity",
+   "launch": "launch pad velocity vector [x, y, z] m/s in volume's frame (||v|| <= 60)",
+   "fly": "true grants flight inside the volume; false disables flight inside"
   },
   "units": {
-   "factor": "×"
+   "factor": "×",
+   "speed": "×",
+   "jump": "×",
+   "gravity": "×",
+   "launch": "m/s"
   },
   "on": "thing"
  },

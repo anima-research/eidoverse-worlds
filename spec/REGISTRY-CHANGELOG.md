@@ -641,3 +641,12 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
 - 2026-12-27: Promote link from reserved to trial for Components C-7b
   - link: status reserved → trial
   - link: inspection → perception (every visitor is now sent it)
+- 2026-12-27: C-8: promote surface from reserved to trial; widen physics-volume, physics.surface/random, collider.surface
+  - physics.surface: its meaning of absence "a surface:<name> on @world; absent (or naming no surface there now), friction and restitution are its own fields', else the engine's own law" → "a surface:<name> on @world or built-in preset; absent (or naming no surface), friction and restitution use the engine's own law"
+  - surface: status reserved → trial
+  - surface: inspection → perception (every visitor is now sent it)
+  - surface: maxKeys none → 64
+  - physics-volume.factor: its meaning of absence "1: no change" → "1: no change (legacy spelling of speed)"
+  - physics-volume.kind: its meaning "what it does to bodies inside its zone: speed (× their own speed); direction, point and vortex are planned, not open" → "legacy field ('speed'): optional when using widened fields"
+  - physics-volume.factor: its meaning "speed: × a body's own speed inside (walking, running, wading, swimming): < 1 slows (mud, deep snow), > 1 boosts; 0.05..10. The authority's track widens inside a boost, never narrows" → "legacy speed multiplier (0.05..10; translated as speed when speed is absent)"
+  - physics-volume.modes: its meaning "a list of the movement modes that this volume touches: walk, swim, fly and climb, for example ['swim']. These modes are Unreal's per-mode settings. Without a list, the volume touches every mode. For now, only walk and swim change a body's speed. fly and climb are accepted, and nothing slows or boosts them. Main's slow water translates to ['swim']" → "movement modes touched by speed: walk, swim, fly, climb (absent: every mode)"

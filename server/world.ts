@@ -21,6 +21,7 @@ import { StateMachineEngine } from "./state-machines.ts";
 import { TimelineEngine } from "./timelines.ts";
 import { StopsEngine } from "./stops.ts";
 import { sweepCheckpointsAndTeleporters } from "../shared/teleporter.js";
+import { plotsOf, sweepEmptyPlotCreators } from "../shared/plot.js";
 export { worldDirConflict } from "./live-host.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
@@ -189,6 +190,13 @@ export class World {
     }
     this.triggers.sweepWorld(now, bodies);
     const { teleports } = sweepCheckpointsAndTeleporters(this.log.live, now, bodies);
+    const onlineActors = new Set<string>();
+    for (const c of this.clients) if (c.actorId) onlineActors.add(c.actorId);
+    for (const p of plotsOf(this.log.live.state())) {
+      if (p.plot.clearEmptyAfter > 0) {
+        try { sweepEmptyPlotCreators(this.log.live, p.id, now, onlineActors); } catch { }
+      }
+    }
     if (teleports.length > 0) {
       for (const tp of teleports) {
         for (const c of this.clients) {

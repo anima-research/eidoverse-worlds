@@ -7,7 +7,10 @@ import { isAdmittedSource, admittedSources } from "../../video.js";
 import { instanceProblem, ESSENTIAL_NAMES, LEGACY_FIELDS, unchangedStoredAt } from "../../particle-effects.js";
 import { LAYER_DEFAULT, scans, worldPose } from "../sim-layer.js";
 import { trustRefusal } from "../../drafts.js";
-import { VOLUME_MODES } from "../../zone.js";
+import { VOLUME_MODES, VOLUME_AFFECTS, LAUNCH_MAX_SPEED } from "../../zone.js";
+import { checkWindDef } from "../../wind.js";
+import { checkSurfaceDef, SURFACE_SLUG } from "../../surface.js";
+import { checkPlotDef } from "../../plot.js";
 import { colorProblem } from "../../gradient.js";
 import { guessKey, mediaValueCheck, nearMiss, schemaCheck, schemaRefusal, unknownKeys } from "../schema-check.js";
 import { CTX, UP } from "./ctx.js";
@@ -187,6 +190,44 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
     const bad = checkLicenseDef(s, id, comp, v, { carry });
     if (bad) refuse(bad.code, bad.reason, bad.fix);
   }
+  if (baseOf(comp) === "surface") {
+    const bad = checkSurfaceDef(s, id, comp, v, { carry });
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "wind") {
+    const bad = checkWindDef(s, id, comp, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "plot") {
+    const bad = checkPlotDef(s, id, comp, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+    if (obj && v.who !== undefined && !(typeof v.who === "string" && v.who.startsWith("tag:"))) whoOk(v.who, at);
+  }
+  if ((comp === "physics" || comp === "collider") && obj && v.surface !== undefined) {
+    if (typeof v.surface !== "string" || !SURFACE_SLUG.test(v.surface)) {
+      refuse("shape", `${at}.surface must be a surface slug (e.g. 'wood', 'rubber', or a @world.surface:<slug>)`, "use one of the 10 built-in presets or a custom @world.surface:<slug>");
+    }
+  }
+  if (comp === "physics-volume" && obj) {
+    if (v.affects !== undefined) {
+      if (!Array.isArray(v.affects) || v.affects.length === 0 || new Set(v.affects).size !== v.affects.length || v.affects.some((x) => !VOLUME_AFFECTS.includes(x))) {
+        refuse("shape", `${at}.affects must be a non-empty list of unique channels (${VOLUME_AFFECTS.join(" | ")})`, "e.g. ['bodies'], ['things'], or ['bodies', 'things']");
+      }
+    }
+    if (v.gravityDir !== undefined) {
+      if (!nums(v.gravityDir, 3, 1e4) || Math.hypot(...v.gravityDir) < 1e-6) {
+        refuse("shape", `${at}.gravityDir must be a non-zero [x, y, z] vector`, "e.g. [0, -1, 0]");
+      }
+    }
+    if (v.launch !== undefined) {
+      if (!nums(v.launch, 3, LAUNCH_MAX_SPEED)) {
+        refuse("bounds", `${at}.launch must be [x, y, z] m/s with ||v|| <= ${LAUNCH_MAX_SPEED}`, `keep launch speed at or below ${LAUNCH_MAX_SPEED} m/s`);
+      }
+      if (Math.hypot(...v.launch) > LAUNCH_MAX_SPEED + 1e-9) {
+        refuse("bounds", `${at}.launch speed ${Math.hypot(...v.launch).toFixed(2)} m/s exceeds max ${LAUNCH_MAX_SPEED} m/s`, `keep ||launch|| <= ${LAUNCH_MAX_SPEED} m/s`);
+      }
+    }
+  }
   if ((comp === "teleporter" || comp === "spawn-point") && obj && v.who !== undefined) {
     if (typeof v.who === "string" && v.who.startsWith("tag:")) {
       if (!isValidTagPattern(v.who.slice(4))) refuse("shape", `${at}.who: invalid tag pattern ${JSON.stringify(v.who)}`, "e.g. 'tag:team:red' or 'tag:team:*'");
@@ -360,7 +401,9 @@ export function zoneRules(s, ids) {
         const off = Array.isArray(pa.modes) ? pa.modes.filter((m) => !VOLUME_MODES.includes(m)) : [];
         return { code: "shape", reason: `${id}.physics-volume.modes is ${JSON.stringify(off.length ? off : pa.modes)}${off.length ? ", not a mode" : ""}: a non-empty list of ${VOLUME_MODES.join(" | ")}`,
           fix: `modes: any of ${VOLUME_MODES.join(", ")}, or leave it out for every mode` }; } }
-    if (c["physics-volume"] !== undefined && !(c.zone?.shape === "box" || c.zone?.global === true)) return { code: c.zone === undefined ? "needs" : "shape", reason: `${id}.physics-volume: ${c.zone === undefined ? "a physics-volume on a thing needs a sibling zone {shape, size} (its extent)" : `it reads a box zone or a global one (shape '${c.zone.shape}' isn't read yet)`}`, fix: zoneFix(id, "a physics-volume") };
+    if (c["physics-volume"] !== undefined && !(c.zone?.global === true || ["box", "sphere", "capsule", "cylinder"].includes(c.zone?.shape))) return { code: c.zone === undefined ? "needs" : "shape", reason: `${id}.physics-volume: ${c.zone === undefined ? "a physics-volume on a thing needs a sibling zone {shape, ...} (its extent)" : `it reads a box, sphere, capsule, cylinder or global zone (shape '${c.zone.shape}' isn't read)`}`, fix: zoneFix(id, "a physics-volume") };
+    if (c.wind !== undefined && !(c.zone?.global === true || ["box", "sphere", "capsule", "cylinder"].includes(c.zone?.shape))) return { code: c.zone === undefined ? "needs" : "shape", reason: `${id}.wind: ${c.zone === undefined ? "wind on a thing needs a sibling zone {shape, ...} (or put world wind on @world)" : `it reads a box, sphere, capsule, cylinder or global zone (shape '${c.zone.shape}' isn't read)`}`, fix: zoneFix(id, "wind") };
+    if (c.plot !== undefined && !(c.zone?.shape === "box" && c.zone.global !== true)) return { code: c.zone === undefined ? "needs" : "shape", reason: `${id}.plot: ${c.zone === undefined ? "a plot on a thing needs a sibling box zone {shape: 'box', size}" : c.zone.global === true ? "a plot cannot use a global zone" : `a plot requires a box zone (got '${c.zone.shape}')`}`, fix: zoneFix(id, "a plot") };
     // gi-volume and reflection-probe read a box zone, never a global one: a grid, and a room's picture, need an extent (client/lib/render/gi.js, shared/zone.js reflectionProbesOf)
     for (const k of ["gi-volume", "reflection-probe"])
       if (c[k] !== undefined && !(c.zone?.shape === "box" && c.zone.global !== true)) return { code: c.zone === undefined ? "needs" : "shape", reason: `${id}.${k}: ${c.zone === undefined ? `a ${k} on a thing needs a sibling zone {shape: 'box', size} (its extent)` : c.zone.global === true ? "it reads its zone's box, and a global zone has none" : `it reads a box zone (shape '${c.zone.shape}' isn't read)`}`, fix: zoneFix(id, `a ${k}`) };

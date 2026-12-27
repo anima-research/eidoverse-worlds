@@ -73,6 +73,7 @@ import { requestEntry, requestOf, boundsOf, buildCreate, buildDelete, buildPlace
 import { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, VAR_VERBS, WRITE_VERBS } from "./authority/verbs.js";
 import { objectIn } from "./objects.js";
 import { inspects, perceivable, perceivedReply } from "./perceive.js";
+import { plotOfEntity, plotsOf } from "../plot.js";
 
 
 function wire(args) {
@@ -178,12 +179,23 @@ export function inboxSeen(w, actor, messages) { const sees = readerSees(w, actor
   return sees ? perceivedReply({ ok: true, messages }, w.state(), sees).messages ?? [] : messages; }
 /** The verbs that change how the world is made: refused `rights` to a reader without inspect before anything named is read (PROTOCOL §7). */
 export const BUILD_VERBS = new Set(["create", "set", "delete", "place", "turn", "publish", "update", "batch", "adopt", "sculpt", "sky", "weather", "upload", "force"]);
-/** Does this request need inspect (BUILD_VERBS, a script's dry run), short of the one write without it (withoutBuild)? */
-const changesTheWorld = (verb, a) => (BUILD_VERBS.has(verb) || (verb === "scripts" && a?.test !== undefined)) && !withoutBuild(verb, a);
+/** Does this request need inspect (BUILD_VERBS, a script's dry run), short of writes allowed without it (withoutBuild / plot)? */
+const changesTheWorld = (verb, a) => (BUILD_VERBS.has(verb) || (verb === "scripts" && a?.test !== undefined)) && !withoutBuild(verb, a) && !plotEligible(CTX.mintW, verb, a);
 /** The one write a reader without inspect may still make, read as usual: a role on @world (grantRoles; @world is the
  *  room, perceived by all), one at a time (a batch is a build verb: its requests are never read for such a reader).
  *  A pause is a set on a thing: a reader without inspect is refused it with the build verbs. */
 const withoutBuild = (verb, a) => (verb === "set" || verb === "delete") && a?.id === "@world" && String(a.component ?? "").startsWith("roles:");
+/** Guest plot writes: allow create/set/delete/turn/place to enter gate.js when the world has an active plot
+ *  (for create) or the target entity lives inside a plot (for set/delete/turn/place). gate.js enforces all plot rights. */
+function plotEligible(w, verb, a) {
+  if (!w?.exists) return false;
+  const st = w.state();
+  if (verb === "create") return plotsOf(st).length > 0;
+  if (["set", "delete", "turn", "place"].includes(verb) && typeof a?.id === "string") {
+    return plotOfEntity(st, a.id) !== null || !!st.entities?.[a.id]?.c?.plot;
+  }
+  return false;
+}
 /** Every thing id a request names in an argument the verb spec types as one, and in expect, for a reader without
  *  inspect: each one they can't perceive is swapped, in `args`, for a fresh id that names nothing, so the verb answers
  *  exactly as for a thing that isn't there. The map (fresh → named) is how the answer, guess and the request's own

@@ -124,6 +124,8 @@ export const REFUSAL_CODES = Object.freeze({
   "duplicate-bind": { meaning: "two bindings can't drive the same target field", when: "a bind:<k> targeting a field already bound by another bind:<k> on the same entity" },
   "name-taken":     { meaning: "that socket name is taken", when: "two sockets of one host with one name" },
   "outside-link":   { meaning: "a link points outside what you publish", when: "publish of a set whose refs name things outside it" },
+  "outside-plot":   { meaning: "that lies outside the guest plot", when: "a guest create or edit whose position or geometry extends outside plot.zone" },
+  "plot-restricted": { meaning: "that component or field isn't allowed inside this plot", when: "a write inside a plot of a component outside plot.allow or a restricted field" },
 });
 export const REFUSAL_SOURCES = Object.freeze(["shared/protocol/verb-spec.js", "shared/protocol/roles.js", "shared/protocol/consent.js", "shared/protocol/script-rules.js", "shared/socket-body.js", "shared/grab.js"]);
 export const DYNAMIC_REFUSALS = Object.freeze(["code", "bad.code", "e.code", "dirty.code", "r.code", "g.code"]);

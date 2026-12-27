@@ -14,7 +14,8 @@ import { CHANGE, clone, createOps, delOp, followUp, lockedC, nonce16, qr3, scrat
 import { NONE, ancestors, descendants, localFrom, qYaw, qinv, qmul, qrot, inRect, worldT, yawQ } from "./math.js";
 import { familyOf, groundReady, hitsIx, near, spatial, spend, supportBelow, objectAabb, objectGeom, objectHits, objectObbs, objectSurfaces } from "./spatial.js";
 import { isSocketC } from "./sockets.js";
-import { madeBy, roleOf } from "./rights.js";
+import { madeBy, roleOf, effective, admits } from "./rights.js";
+import { plotContainingPoint } from "../../plot.js";
 import { inboxPush } from "./body-consent.js";
 import { buildCreateFrom, checkAtObject } from "./blueprints.js";
 import { heldEvent } from "./script-run.js";
@@ -277,6 +278,16 @@ function buildCreate(ctx, a) {
   const out = {};
   for (const [k, v] of Object.entries(comps)) out[k] = resolve(ctx, id, k, v);
   if (!out.transform) out.transform = resolve(ctx, id, "transform", {});
+  // Guest plot auto-parenting (spec §5.8): top-level create by a non-builder whose `at` falls inside a plot
+  // matching admits(plot.who) auto-parents to plotId and converts world transform into plotId's local frame.
+  if (!out.parent && !effective(ctx.st, ctx.actor)?.can?.build) {
+    const p = plotContainingPoint(ctx.st, out.transform.pos);
+    if (p && admits(ctx.st, ctx.actor, p.plot.who)) {
+      out.parent = { to: p.id };
+      out.transform = localFrom(ctx.st, p.id, out.transform);
+      ctx.notes.push({ id, component: "parent", kept: { to: p.id }, why: `auto-parented to plot '${p.id}' (world coordinates converted into plot's local frame)` });
+    }
+  }
   if (a.part !== true && out["object-root"] === undefined && out.socket === undefined && objectsOn(ctx.w)) out["object-root"] = {};   // what is made is an object (objects.js), unless asked for a part; a socket is never one
   ctx.refs.add(id);
   const made = createOps(id, out);

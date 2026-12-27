@@ -50,7 +50,14 @@ const originOf = (c, q, off) => { const r = qrot(q, off); return [c[0] - r[0], c
 const quatOf = (ent) => (quatOk(ent?.q) ? ent.q.slice() : [0, sinT((ent?.yaw ?? 0) / 2), 0, cosT((ent?.yaw ?? 0) / 2)]);
 
 function nextUid(sim) { const u = sim.e2.nextUid; sim.e2.nextUid = u + 1; return u; }
-function material(ent) { const m = ent?.material ?? {}; return { friction: Number.isFinite(m.friction) ? m.friction : FRICTION, frictionCombine: typeof m.frictionCombine === 'string' ? m.frictionCombine : 'average' }; }
+function material(ent) {
+  const m = ent?.material ?? {};
+  return {
+    friction: Number.isFinite(m.friction) ? m.friction : FRICTION,
+    frictionCombine: typeof m.frictionCombine === 'string' ? m.frictionCombine : 'average',
+    ...(Number.isFinite(m.restitution) && m.restitution > 0 ? { restitution: m.restitution, restitutionCombine: typeof m.restitutionCombine === 'string' ? m.restitutionCombine : 'max' } : {}),
+  };
+}
 
 function setStatic(sim, id, ent) {
   const col = ent ? collider(sim, ent) : null;
@@ -129,11 +136,11 @@ function reachBox(b, dt, slack) {
 function hydrate(sim, keep = null) {
   const rows = [];
   for (const id of Object.keys(sim.statics)) { const s = sim.statics[id]; if (keep && !keep.has(id)) continue;
-    rows.push({ spec: { uid: s.uid, shape: s.shape ?? 'box', half: s.half, radius: s.radius, ...(s.shape === 'sphere' ? { rollingResistance: ROLLING } : {}), pos: s.c, rot: s.q, ...(s.dyn ? { ccd: true } : { static: true }), friction: s.friction, frictionCombine: s.frictionCombine },
+    rows.push({ spec: { uid: s.uid, shape: s.shape ?? 'box', half: s.half, radius: s.radius, ...(s.shape === 'sphere' ? { rollingResistance: ROLLING } : {}), pos: s.c, rot: s.q, ...(s.dyn ? { ccd: true } : { static: true }), friction: s.friction, frictionCombine: s.frictionCombine, ...(s.restitution > 0 ? { restitution: s.restitution, restitutionCombine: s.restitutionCombine } : {}) },
       p: s.c, q: s.q, v: [0, 0, 0], w: [0, 0, 0], awake: false, sleepTime: 0, sleepTag: s.dyn ? `s${s.uid}` : null }); }
   const ids = [];
   for (const id of Object.keys(sim.bodies)) { const b = sim.bodies[id]; if (b.resting) continue; ids.push(id);
-    rows.push({ spec: { uid: b.uid, shape: b.shape ?? 'box', half: b.half, radius: b.radius, ...(b.shape === 'sphere' ? { rollingResistance: ROLLING } : {}), pos: b.c, rot: b.q, ccd: true, friction: b.friction, frictionCombine: b.frictionCombine },
+    rows.push({ spec: { uid: b.uid, shape: b.shape ?? 'box', half: b.half, radius: b.radius, ...(b.shape === 'sphere' ? { rollingResistance: ROLLING } : {}), pos: b.c, rot: b.q, ccd: true, friction: b.friction, frictionCombine: b.frictionCombine, ...(b.restitution > 0 ? { restitution: b.restitution, restitutionCombine: b.restitutionCombine } : {}) },
       p: b.c, q: b.q, v: b.v, w: b.w, awake: b.awake, sleepTime: b.sleepTime, sleepTag: b.sleepTag }); }
   rows.sort((x, y) => x.spec.uid - y.spec.uid);
   const W = createWorld({ gravity: GRAVITY, substeps: SUBSTEPS, friction: FRICTION, density: DENSITY, ground: groundOf(sim) },

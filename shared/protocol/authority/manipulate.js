@@ -5,6 +5,7 @@ import { ENGINES, carried, lostPlace, offChain } from "../sim-layer.js";
 import { planLaunch } from "../launch-plan.js";
 import { REACH, SHOVE } from "../phys-const.js";
 import { reachTo, massOf, shoveCap, sweptCovers } from "../../shove.js";
+import { fairDieSpin } from "../../surface.js";
 import { r3, noNeg0 } from "../round.js";
 import { shapeError, isBoxShape } from "../shapes.js";
 import { CTX, UP } from "./ctx.js";
@@ -220,10 +221,14 @@ function launch(w, actor, a, verb, g = null) {
   const relPos = a.pos !== undefined ? releasePos(me, a.pos) : h.pose.pos;
   { const st = w.state(); const t = worldT(st, a.id);
     admit(w, st, { actor, cap: { kind: "handle", ids: [a.id], comps: ["transform", "parent"] } }, [...(st.entities[a.id].c.parent ? [delOp(a.id, "parent")] : []), setOp(a.id, "transform", { pos: relPos.map(r3), q: t.q, scale: t.scale })]); }
-  const L = planLaunch({ id: a.id, p: relPos, q: h.pose.q, v: a.v, ...(a.w !== undefined ? { w: a.w } : {}) }, g, ENGINES[spec.engine].maxSpeed, verb); const { v, notes } = L;
+  const stForDie = w.state();
+  const useRandomDie = stForDie.entities[a.id]?.c?.physics?.random === true;
+  const dieW = useRandomDie ? fairDieSpin(`${w.entries.length}:${a.id}:${actor}:${w.now()}`) : null;
+  const effW = dieW ? (Array.isArray(a.w) ? [a.w[0] + dieW[0], a.w[1] + dieW[1], a.w[2] + dieW[2]] : dieW) : a.w;
+  const L = planLaunch({ id: a.id, p: relPos, q: h.pose.q, v: a.v, ...(effW !== undefined ? { w: effW } : {}) }, g, ENGINES[spec.engine].maxSpeed, verb); const { v, notes } = L;
   h.pose.pos = relPos;
   const act = w.append(requestOf(w, actor, verb, a, { handled: h.handled }));
-  const seq = w.append({ kind: "physics", actor, cause: act, verb: "launch", body: { id: a.id, p: L.p, yaw: qYaw(h.pose.q), ...(ENGINES[spec.engine].rotates ? { q: L.q } : {}), v, ...(a.w !== undefined ? { w: L.w } : {}), handled: h.handled } });
+  const seq = w.append({ kind: "physics", actor, cause: act, verb: "launch", body: { id: a.id, p: L.p, yaw: qYaw(h.pose.q), ...(ENGINES[spec.engine].rotates ? { q: L.q } : {}), v, ...(effW !== undefined ? { w: L.w } : {}), handled: h.handled } });
   const occupants = []; { const st = w.state(); const t = worldT(st, a.id);
     const at = scratch(st, [...(st.entities[a.id].c.parent ? [delOp(a.id, "parent")] : []), setOp(a.id, "transform", { pos: h.pose.pos.slice(), q: h.pose.q ?? t.q, scale: t.scale })]);
     const sp = Math.hypot(...v), wv = Array.isArray(a.w) ? a.w : [0, 0, 0], o = h.pose.pos;

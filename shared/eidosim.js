@@ -51,7 +51,9 @@ function makeBody(spec, index, density) {
   const st = !!spec.static;
   const b = { index, uid: spec.uid ?? index, shape: spec.shape, half: spec.half, radius: spec.radius, static: st, noSleep: !!spec.noSleep, ccd: !!spec.ccd,
     p: spec.pos.slice(), q: qnorm(spec.rot ?? [0, 0, 0, 1]), v: (spec.vel ?? [0, 0, 0]).slice(), w: (spec.angVel ?? [0, 0, 0]).slice(),
-    friction: spec.friction, combine: spec.frictionCombine ?? "average", rolling: spec.rollingResistance ?? 0, invMass: 0, invIl: [0, 0, 0], sleepTime: 0, awake: !st };
+    friction: spec.friction, combine: spec.frictionCombine ?? "average",
+    restitution: spec.restitution ?? 0, restitutionCombine: spec.restitutionCombine ?? "max",
+    rolling: spec.rollingResistance ?? 0, invMass: 0, invIl: [0, 0, 0], sleepTime: 0, awake: !st };
   if (!st) {
     let m, I;
     if (b.shape === "sphere") { const r = b.radius; m = spec.mass || density * (4 / 3) * PI * r * r * r; const i = 0.4 * m * r * r; I = [i, i, i]; }
@@ -244,7 +246,7 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
   const WORLD = { index: -1, static: true, invMass: 0, invIl: [0, 0, 0], iw: [0, 0, 0, 0, 0, 0, 0, 0, 0], p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0], w: [0, 0, 0], awake: false, dR: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
   const simBody = (i) => (i < 0 ? WORLD : bodies[i]);
   const GROUND = ground ? { uid: -2, index: -2, shape: "field", height: ground.height, static: true, rolling: ground.rollingResistance ?? 0, invMass: 0, invIl: [0, 0, 0], iw: [0, 0, 0, 0, 0, 0, 0, 0, 0],
-    p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0], w: [0, 0, 0], awake: false, dR: [1, 0, 0, 0, 1, 0, 0, 0, 1], p0: [0, 0, 0], q0c: [0, 0, 0, 1], ext: 0, half: [0, 0, 0], friction: ground.friction ?? friction, combine: ground.frictionCombine ?? "average" } : null;
+    p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0], w: [0, 0, 0], awake: false, dR: [1, 0, 0, 0, 1, 0, 0, 0, 1], p0: [0, 0, 0], q0c: [0, 0, 0, 1], ext: 0, half: [0, 0, 0], friction: ground.friction ?? friction, combine: ground.frictionCombine ?? "average", restitution: ground.restitution ?? 0, restitutionCombine: ground.restitutionCombine ?? "max" } : null;
   let manifolds = [], prevImpulses = new Map(), prevManifold = new Map(), prevByPair = new Map();
   const W = {
     bodies,
@@ -324,7 +326,7 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
     }
     const build = (A, B, m) => {
       const n = m.n, t1 = Math.abs(n[0]) < 0.57735 ? scl(crs(n, [1, 0, 0]), 1 / len(crs(n, [1, 0, 0]))) : scl(crs(n, [0, 1, 0]), 1 / len(crs(n, [0, 1, 0]))), t2 = crs(n, t1);
-      const mu = combineFriction(A, B), points = [];
+      const mu = combineFriction(A, B), eRest = combineRestitution(A, B), points = [];
       for (const c of m.pts) {
         const rA = sub(sub(c.p, scl(n, 0.5 * c.s)), A.p), rB = sub(add(c.p, scl(n, 0.5 * c.s)), B.p);
         const kOf = (d) => { const ra = crs(rA, d), rb = crs(rB, d); return A.invMass + B.invMass + dot(ra, invI(A, ra)) + dot(rb, invI(B, rb)); };
@@ -334,7 +336,8 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
           let best = WARM_MATCH * WARM_MATCH;
           for (const o of prevByPair.get(`${A.uid}:${B.uid}`) ?? []) { const d = sub(o.local, local), dd = dot(d, d); if (dd < best) { best = dd; prev = o.ln; } }
         }
-        points.push({ key, rA, rB, local, s0: c.s, base: c.s - dot(sub(rB, rA), n), nm: 1 / kOf(n), ln: prev ?? 0 });
+        const vn0 = eRest > 0 ? dot(sub(add(B.v, crs(B.w, rB)), add(A.v, crs(A.w, rA))), n) : 0;
+        points.push({ key, rA, rB, local, s0: c.s, base: c.s - dot(sub(rB, rA), n), nm: 1 / kOf(n), ln: prev ?? 0, vn0 });
       }
       let cA = [0, 0, 0], cB = [0, 0, 0], wsum = 0;
       for (const p of points) { const wgt = Math.max(MIN_FRICTION_WEIGHT, Math.min(1, 2 - p.s0 / SPECULATIVE)); cA = add(cA, scl(p.rA, wgt)); cB = add(cB, scl(p.rB, wgt)); wsum += wgt; }
@@ -345,7 +348,7 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
       const k12 = dot(rtA1, invI(A, rtA2)) + dot(rtB1, invI(B, rtB2)), det = k11 * k22 - k12 * k12, id = det !== 0 ? 1 / det : 0;
       const tw = dot(n, add(invI(A, n), invI(B, n))), mkey = `${A.uid}:${B.uid}`, pm = prevManifold.get(mkey);
       const rr = Math.max(A.rolling, B.rolling) * Math.max(A.shape === "sphere" ? A.radius : 0, B.shape === "sphere" ? B.radius : 0);
-      manifolds.push({ A, B, n, t1, t2, mu, points, soft: A.static || B.static ? softStatic : soft, key: mkey,
+      manifolds.push({ A, B, n, t1, t2, mu, eRest, points, soft: A.static || B.static ? softStatic : soft, key: mkey,
         cA, cB, tm: [k22 * id, -k12 * id, k11 * id], twm: tw > 0 ? 1 / tw : 0,
         f1: pm ? dot(pm.f, t1) : 0, f2: pm ? dot(pm.f, t2) : 0, twist: pm ? pm.twist : 0,
         rr, ...(rr > 0 ? { rm: inv3(A.iw.map((x, k) => x + B.iw[k])), roll: pm?.roll ? pm.roll.slice() : [0, 0, 0] } : {}),
@@ -437,7 +440,8 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
         let bias, ms, is;
         if (sep > 0) { bias = sep / h; ms = 1; is = 0; } else { bias = Math.max(m.soft.massScale * m.soft.biasRate * sep, -CONTACT_SPEED); ms = m.soft.massScale; is = m.soft.impulseScale; }
         const vn = relv(m, p.rA, p.rB, m.n);
-        const nl = Math.max(p.ln - p.nm * (ms * vn + bias) - is * p.ln, 0), d = nl - p.ln; p.ln = nl;
+        const restBias = m.eRest > 0 && p.vn0 < -1.0 && sep <= 0 ? m.eRest * p.vn0 : 0;
+        const nl = Math.max(p.ln - p.nm * (ms * vn + bias + restBias) - is * p.ln, 0), d = nl - p.ln; p.ln = nl;
         imp(m.A, -1, d, m.n, p.rA); imp(m.B, 1, d, m.n, p.rB);
       }
       for (const b of bodies) if (live(b)) {
@@ -450,7 +454,8 @@ export function createWorld({ gravity = [0, -9.81, 0], substeps = 4, friction = 
         let total = 0, twistLimit = 0;
         for (let k = 0, np = m.points.length; k < np; k++) { const p = m.points[rev ? np - 1 - k : k];
           const sep = sepOf(m, p), vn = relv(m, p.rA, p.rB, m.n);
-          const nl = Math.max(p.ln - p.nm * (vn + (sep > 0 ? sep / h : 0)), 0), d = nl - p.ln; p.ln = nl; total += nl; twistLimit += p.lever * nl;
+          const rb = sep > 0 ? sep / h : (m.eRest > 0 && p.vn0 < -1.0 ? m.eRest * p.vn0 : 0);
+          const nl = Math.max(p.ln - p.nm * (vn + rb), 0), d = nl - p.ln; p.ln = nl; total += nl; twistLimit += p.lever * nl;
           imp(m.A, -1, d, m.n, p.rA); imp(m.B, 1, d, m.n, p.rB);
         }
         { const ts = dot(m.n, sub(m.B.w, m.A.w)), lim = m.mu * twistLimit;
@@ -518,6 +523,13 @@ const COMBINE_RANK = { average: 0, min: 1, multiply: 2, max: 3 };
 function combineFriction(A, B) {
   const ra = COMBINE_RANK[A.combine] ?? 0, rb = COMBINE_RANK[B.combine] ?? 0, mode = ra >= rb ? A.combine : B.combine, a = A.friction, b = B.friction;
   return mode === "min" ? Math.min(a, b) : mode === "multiply" ? a * b : mode === "max" ? Math.max(a, b) : (a + b) * 0.5;
+}
+function combineRestitution(A, B) {
+  const a = A.restitution ?? 0, b = B.restitution ?? 0;
+  if (a === 0 && b === 0) return 0;
+  const ra = COMBINE_RANK[A.restitutionCombine] ?? 3, rb = COMBINE_RANK[B.restitutionCombine] ?? 3;
+  const mode = ra >= rb ? (A.restitutionCombine ?? "max") : (B.restitutionCombine ?? "max");
+  return mode === "min" ? Math.min(a, b) : mode === "multiply" ? a * b : mode === "average" ? (a + b) * 0.5 : Math.max(a, b);
 }
 const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 const dot4 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
