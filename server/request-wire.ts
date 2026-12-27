@@ -220,13 +220,13 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
     }).catch((e) => { console.error(`[world:${w.name}] copy → "${to}" by ${c.id} failed server-side:`, e); err("that copy failed server-side — it has been logged"); });
   },
   "world-found": ({ c, ws }, msg) => {
-    const err = (e: string) => ws.send(JSON.stringify({ type: "error", error: e, about: "world-found" }));
+    const err = (e: string, code?: string) => ws.send(JSON.stringify({ type: "error", error: e, ...(code ? { code } : {}), about: "world-found" }));
     if (!c.world) return err("join a world first");
     if (c.spectator) return err("spectators can't found worlds — join embodied");
     if (c.anonymous || !c.account) return err("founding a world needs a signed-in account (a guest's world would have no one to own it)");
     const name = String(msg.name ?? "").trim().slice(0, 64);
-    const r = foundOwnedWorld(name, actorOf(c), c.account, typeof msg.title === "string" ? msg.title : undefined, worldExists);
-    if (!r.ok) return err(r.err);
+    const r = foundOwnedWorld(name, actorOf(c), c.account, typeof msg.title === "string" ? msg.title : undefined, worldExists, Date.now(), msg.template);
+    if (!r.ok) return err(r.err, r.code);
     console.log(`[world:${name}] founded by ${c.id} (${c.account}) from ${c.world.name}`);
     ws.send(JSON.stringify({ type: "world-founded", name, worldId: r.worldId }));
   },

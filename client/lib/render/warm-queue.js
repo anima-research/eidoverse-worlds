@@ -94,6 +94,9 @@ const SHADOW_SIDE = {
 let warmMat = null;
 let baseColorNode = null;
 let scratchRT = null;
+let compileInto = null;
+/** shader-prewarm.js hands its compileInto over as it loads: it imports this module, so this one is told. */
+export const setCompileInto = (f) => { compileInto = f; };
 let depthWarmBroken = new URLSearchParams(globalThis.location?.search ?? '').has('nodepthwarm');
 
 function ensureDepthWarm() {
@@ -145,20 +148,16 @@ function configureFor(m) {
   warmMat.needsUpdate = true;
 }
 
+// three writes a shader some tasks after it was asked for, for whatever is being drawn into then. Not told the shadow map (one channel),
+// it wrote every one for the canvas, and the map's first draw made them all again inside its frame.
 async function compileDepthRound(mesh, material) {
   configureFor(material);
-  const prevOverride = scene.overrideMaterial;
-  const prevTarget = renderer.getRenderTarget();
-  scene.overrideMaterial = warmMat;
-  renderer.setRenderTarget(warmTarget());
-  let compiled;
-  try {
-    compiled = asIf(mesh, { visible: true, frustumCulled: false }, () => renderer.compileAsync(mesh, sun.shadow.camera, scene));   // projectObject skips what is invisible or out of the frustum
-  } finally {
-    renderer.setRenderTarget(prevTarget);
-    scene.overrideMaterial = prevOverride;
-  }
-  await (compiled?.catch(() => {}) ?? Promise.resolve());
+  const target = warmTarget(), into = { target, mrt: null, shading: renderer.contextNode, main: true, context: renderer._renderContexts.get(target, null) };
+  await compileInto(into, () => {
+    const prevOverride = scene.overrideMaterial; scene.overrideMaterial = warmMat;
+    try { return asIf(mesh, { visible: true, frustumCulled: false }, () => renderer.compileAsync(mesh, sun.shadow.camera, scene)); }   // projectObject skips what is invisible or out of the frustum
+    finally { scene.overrideMaterial = prevOverride; }
+  }, (o, sc) => o === mesh && sc === scene && !renderer._currentRenderContext).catch(() => {});
 }
 
 /** Warm the lit pipelines a body needs once it receives shadows: receiveShadow is in the render-object cache key, so

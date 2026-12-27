@@ -1299,7 +1299,7 @@ const cases: Case[] = [
       return { rank: RL.RANK, builtin: RL.BUILTIN_IDS, reserved: [...(RL.RESERVED_IDS ?? [])].sort(), freeV: RL.isRoleId?.("visitor"), freeN: RL.isRoleId?.("none"),
         custom: show(set(s, "olive", "role-defs", { visitor: { name: "Visitor", rank: 5 } })) }; },
     good: (o) => o.rank?.basic === 0 && !("member" in (o.rank ?? {})) && !("visitor" in (o.rank ?? {})) && !("none" in (o.rank ?? {})) && JSON.stringify(o.builtin) === '["basic","builder","moderator","owner"]'
-      && JSON.stringify(o.reserved) === '["banned","guest","member","owner"]' && o.freeV === true && o.freeN === true && o.custom === "ok" },
+      && JSON.stringify(o.reserved) === '["banned","everyone","guest","holder","member","nobody","occupant","owner","rules","self","team","wearer"]' && o.freeV === true && o.freeN === true && o.custom === "ok" },
   { id: "PL2", what: "a NEW world's newcomers are builders (founding writes default-role builder: starter config); a guest there holds the basic role; an owner demotes one person by hand with a grant of basic", run(s) {
       s.call("olive", "create-world", { title: s.name }); s.call("olive", "create", { id: "crate", model: "crate", place: { at: [0, 0] } });
       const dr = s.w().state().entities["@world"].c["default-role"]; const zed = eff(s, "zed")?.role, guest = eff(s, "guest-1")?.role;

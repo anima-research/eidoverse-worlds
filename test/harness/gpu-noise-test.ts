@@ -2,7 +2,7 @@
 // every other text is kept, a page that can't answer counts as live, and no list at all is red (#380 review). Pure.
 //
 //   bun test/harness/gpu-noise-test.ts
-import { realErrors, beyondGpuNoise, askGpuGone, lostVerdict, lostOptional, GPU_GONE_EXPR, NO_LIST } from "./gpu-noise.ts";
+import { realErrors, beyondGpuNoise, askGpuGone, lostVerdict, lostOptional, gpuDeath, GPU_GONE_EXPR, NO_LIST } from "./gpu-noise.ts";
 import { wp5Verdict } from "../water/wp5-verdict.ts";
 import { pixelVerdict, liveVerdict, unseen } from "../client/render-real-verdict.ts";
 import { suite } from "../gate/suite.ts";
@@ -68,12 +68,16 @@ check("G11 askGpuGone: only a plain true is gone", (await askGpuGone(async () =>
 let askedGone = 0; const goneSays = (v: unknown) => async () => { askedGone++; return v as boolean; };
 const pass = await lostVerdict(true, goneSays(true)), passAsked = askedGone;
 check("G12 lost(): ok is a pass, and gone() is not asked", pass === "pass" && passAsked === 0, { pass, passAsked });
-check("G13 lost(): failed and the precondition+device say gone: n/a", (await lostVerdict(false, goneSays(true))) === "n/a");
+check("G13 lost(): failed and the precondition+device say gone: n/a on Windows, red anywhere else", (await lostVerdict(false, goneSays(true), true)) === "n/a" && (await lostVerdict(false, goneSays(true), false)) === "fail");
 check("G14 lost(): failed on a live device (or a precondition that holds), or gone() can't answer: red",
-  (await lostVerdict(false, goneSays(false))) === "fail" && (await lostVerdict(null, goneSays("true"))) === "fail"
-  && (await lostVerdict(false, () => Promise.reject(new Error("no page")))) === "fail");
+  (await lostVerdict(false, goneSays(false), true)) === "fail" && (await lostVerdict(null, goneSays("true"), true)) === "fail"
+  && (await lostVerdict(false, () => Promise.reject(new Error("no page")), true)) === "fail");
 const opt = lostOptional("/x/test/client/cap-notice-probe.mjs", "…past the mic/ear glyphs", "the page lost its graphics device: {}");
 check("G15 lostOptional: one OPTIONAL line run.ts reads, id = probe + row, one token", /^OPTIONAL cap-notice-probe-past-the-mic-ear-glyphs: not checked, because the page lost/.test(opt), opt);
+
+{ const said = "[1227/050904.847168:ERROR:content/browser/gpu/gpu_process_host.cc:1035] GPU process exited unexpectedly: exit_code=9\n[1227/050904.847246:WARNING:content/browser/gpu/gpu_process_host.cc:1479] The GPU process has crashed 1 time(s)";
+  check("G16 a GPU process that died is named from Chrome's own words, with its exit code; other GPU messages are not a death",
+    /GPU process died once .*exit code 9\b/.test(gpuDeath(said) ?? "") && /died 2 times/.test(gpuDeath(said + "\n" + said) ?? "") && gpuDeath("gl_utils.cc:430] GL Driver Message: GPU stall due to ReadPixels") === null, gpuDeath(said)); }
 
 // ---- wp5-verdict (folded from wp5-verdict) ----
 {

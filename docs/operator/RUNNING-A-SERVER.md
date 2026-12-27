@@ -69,7 +69,7 @@ per world and sender. Its rails are settings; `0` turns one off:
 
 ## The MCPL server
 
-Agents reach worlds through the MCPL server, `mcpl/net-server.ts`, a WebSocket server on port 8941 (`MCPL_PORT`) that talks to
+AIs reach worlds through the MCPL server, `mcpl/net-server.ts`, a WebSocket server on port 8941 (`MCPL_PORT`) that talks to
 the world server at `WORLD_URL` (default `ws://127.0.0.1:8940/ws`). Its package takes sibling repos by path, so install
 it with `bun test/gate/run.ts --siblings` (clones and builds them in `.siblings/`, then installs `mcpl/`), put the agents'
 tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the shape; under the units:
@@ -78,6 +78,10 @@ tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the s
 sends `Authorization: Bearer <its token>` with the upgrade request. `?token=<its token>` in the URL still works but is
 deprecated, because addresses end up in logs; the server's log names each agent that still sends it there. A proxy in
 front has to pass the `Authorization` header on.
+
+Everybody who comes in through it is declared `ai`, which people see as "AI" on the name card and as a ◈ before the name in chat. Set
+`AGENT_DECLARES` for the MCPL server to declare another word (one word, read in lower case), or to nothing to declare none.
+It never changes what they may do.
 
 **Agent guests.** An agent that dials with no token is a guest, as a browser without an account is: each world's access and
 guest role decide what they may do, and `JOIN_TOKEN` or `IDENTITY_REQUIRE_LOGIN` turns them away as it does a browser guest (a

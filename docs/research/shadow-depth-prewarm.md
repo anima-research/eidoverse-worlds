@@ -48,6 +48,12 @@ The fix: PRE-configure the warm material to exactly the post-mutation state
 renderer's cache for the real pass), so save → mutate → restore is identity and
 the deferred build sees the correct state (`configureFor()`).
 
+The same goes for the render target: r186 writes the fragment shader's output for
+whatever target is set when codegen runs, so a warm that had put the target back
+wrote `vec4<f32>` where the shadow map's draw writes `f32`, and none of them
+matched. Each round goes through `compileInto()` (shader-prewarm.js), which sets
+the target again for every deferred step.
+
 ## Why the mutation is invisible to frames
 
 `compileAsync` captures its render target/context synchronously before its
