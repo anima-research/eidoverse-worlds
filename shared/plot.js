@@ -35,7 +35,7 @@ export const PLOT_CATEGORIES = Object.freeze({
   props: new Set([
     "collider", "physics", "grabbable", "home", "openable", "motion", "socket",
     "station", "places", "climb", "water", "wind", "stops", "timeline", "bind",
-    "look-at", "constraint",
+    "look-at", "constraint", "instrument",
   ]),
   interactive: new Set([
     "reactions", "events", "trigger", "var", "rule", "timer", "state-machine",
@@ -44,7 +44,7 @@ export const PLOT_CATEGORIES = Object.freeze({
 });
 
 export const PLOT_ALWAYS_FORBIDDEN = new Set([
-  "plot", "spawn-point", "script", "live-pose", "lock",
+  "plot", "spawn-point", "script", "live-pose", "lock", "voice-relay",
 ]);
 
 export const PLOT_CHAT_MUTED_COMPS = new Set([

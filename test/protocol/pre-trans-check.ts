@@ -818,6 +818,10 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "material.uvScale": "other", "material.uvOffset": "other",
     "material-def.uvScale": "other", "material-def.uvOffset": "other",
     "gradient.stops": "other", "curve.keys": "other",
+    "sound.duck": "other", "sound.effects": "other", "sound.clock": "other",
+    "audio-volume.effects": "other", "audio-volume.who": "other",
+    "voice-relay.effects": "other",
+    "instrument.synth": "other", "instrument.keys": "other", "instrument.effects": "other", "instrument.who": "other",
   };
   const NO_FIELDS_ALLOWED = new Set([
     "places", "params", "reactions", "physics-joint", "joint", "imported", "imported-roles", "imported-bans",

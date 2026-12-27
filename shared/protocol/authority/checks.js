@@ -12,6 +12,8 @@ import { checkWindDef } from "../../wind.js";
 import { checkSurfaceDef, SURFACE_SLUG } from "../../surface.js";
 import { checkPlotDef } from "../../plot.js";
 import { checkLeverDef } from "../../lever.js";
+import { checkSoundExtras, checkAudioVolumeExtras, checkVoiceRelayDef, checkAudioEffects } from "../../audio-fx.js";
+import { checkInstrumentDef } from "../../instrument.js";
 import { checkGradientDef, checkCurveDef, checkMaterialDef } from "../../presets.js";
 import { checkLayerDef, checkRenderLayersDef } from "../../layers.js";
 import { checkMaterialPbrFields } from "../../material.js";
@@ -153,6 +155,10 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
     for (const k of geo) if (need && v[k] !== undefined && !need.includes(k)) refuse("shape", `${at}: a ${v.shape} takes ${need.join(" and ")}, not ${k}`, fix);
     if (need && v.global !== true) for (const k of need) if (v[k] === undefined) refuse("schema", `${at}: a ${v.shape} needs ${k}`, fix); }
   for (const [f, allowed] of Object.entries(COMPONENTS[comp.split(":")[0]]?.enums ?? {})) if (obj && v[f] !== undefined && !allowed.includes(v[f])) refuse("shape", `${comp}.${f} must be one of ${allowed.join(" | ")}, got ${JSON.stringify(v[f])}`, `schema {component: '${comp}'}`);
+  if (obj && (comp === "sound" || comp === "audio-volume" || comp === "voice-relay" || comp === "instrument") && v.effects !== undefined) {
+    const badFx = checkAudioEffects(v.effects, `${at}.effects`);
+    if (badFx) refuse(badFx.code, badFx.reason, badFx.fix);
+  }
   schemaCheck(at, comp, v, { carry, guess, allowKeys: keepParticlesAt ? ["at"] : [] });
   if (!carry && (comp.startsWith("terrain-feature:") || comp.startsWith("terrain-tile:"))) groundPieceCheck(s, at, comp, v);
   if (baseOf(comp) === "var") {
@@ -210,6 +216,24 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
   }
   if (comp === "lever") {
     const bad = checkLeverDef(s, id, comp, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+    if (obj && v.who !== undefined && !(typeof v.who === "string" && v.who.startsWith("tag:"))) whoOk(v.who, at);
+  }
+  if (comp === "sound" && obj) {
+    const bad = checkSoundExtras(s, id, comp, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "audio-volume" && obj) {
+    const bad = checkAudioVolumeExtras(s, id, comp, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+    if (v.who !== undefined && !(typeof v.who === "string" && v.who.startsWith("tag:"))) whoOk(v.who, at);
+  }
+  if (comp === "voice-relay") {
+    const bad = checkVoiceRelayDef(s, id, comp, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "instrument") {
+    const bad = checkInstrumentDef(s, id, comp, v);
     if (bad) refuse(bad.code, bad.reason, bad.fix);
     if (obj && v.who !== undefined && !(typeof v.who === "string" && v.who.startsWith("tag:"))) whoOk(v.who, at);
   }
@@ -456,11 +480,39 @@ export function zoneRules(s, ids) {
       if (!c.zone) return { code: "needs", reason: `${id}.audio-volume: an audio-volume on a thing needs a sibling zone {shape, ...} (its extent)`, fix: zoneFix(id, "an audio-volume") };
       if (c.zone.global === true) return { code: "shape", reason: `${id}.audio-volume cannot use a global zone: world-wide speech range goes on @world.speech`, fix: "use a bounded zone (box, sphere, capsule or cylinder), or set @world.speech for world-wide range" };
     }
+    if (c["voice-relay"] !== undefined) {
+      const fromId = c["voice-relay"]?.from;
+      const fromEnt = typeof fromId === "string" ? s.entities[fromId] : null;
+      const fromZone = fromEnt?.c?.zone;
+      if (!fromEnt || !fromZone || fromZone.global === true) {
+        return { code: "needs", reason: `${id}.voice-relay.from ('${fromId}') needs a non-global zone`, fix: "point voice-relay.from at a thing with a bounded zone {shape, ...}" };
+      }
+      const fromAv = fromEnt.c?.["audio-volume"];
+      if (fromAv && typeof fromAv === "object" && isNum(fromAv.inOut) && fromAv.inOut < 1) {
+        return { code: "conflict", reason: `${id}.voice-relay.from ('${fromId}') has audio-volume.inOut (${fromAv.inOut}) < 1: a voice-relay cannot tap a private or attenuated room`, fix: "set audio-volume.inOut to 1 (or remove audio-volume) on the source stage, or pick another from entity" };
+      }
+    }
     const has = ZONED.filter((k) => c[k] !== undefined); if (!has.length) continue;
     if (has.length > 1) return { code: "shape", reason: `${id} has both water and water-exclusion: a thing is a water body or a dry pocket, not both`, fix: "put the dry pocket on a child thing with its own zone" };
     if (c.zone === undefined) return { code: "needs", reason: `${id}.${has[0]}: ${has[0]} on a thing needs a sibling zone {shape, size} (its extent)`, fix: zoneFix(id, has[0]) };
     const g = globalWater(id, c); if (g) return g;
     if (c.zone.shape !== "box" && c.zone.global !== true) return { code: "shape", reason: `${id}.${has[0]} reads a box zone (shape '${c.zone.shape}' isn't read by water yet)`, fix: zoneFix(id, has[0]) }; }
+  // Also enforce voice-relay invariants when any referenced `from` entity's zone or audio-volume is mutated
+  const touchedSet = new Set(ids);
+  for (const [rid, rent] of Object.entries(s.entities)) {
+    if (rid === "@world" || !rent?.c?.["voice-relay"]) continue;
+    const fromId = rent.c["voice-relay"].from;
+    if (!touchedSet.has(fromId)) continue;
+    const fromEnt = s.entities[fromId];
+    const fromZone = fromEnt?.c?.zone;
+    if (!fromEnt || !fromZone || fromZone.global === true) {
+      return { code: "needs", reason: `${rid}.voice-relay.from ('${fromId}') requires a non-global zone`, fix: `keep a bounded zone on '${fromId}' or remove ${rid}.voice-relay first` };
+    }
+    const fromAv = fromEnt.c?.["audio-volume"];
+    if (fromAv && typeof fromAv === "object" && isNum(fromAv.inOut) && fromAv.inOut < 1) {
+      return { code: "conflict", reason: `${rid}.voice-relay.from ('${fromId}') cannot have audio-volume.inOut (${fromAv.inOut}) < 1`, fix: `remove ${rid}.voice-relay before setting audio-volume.inOut < 1 on '${fromId}'` };
+    }
+  }
   return null;
 }
 // a collision layer (componentspec collider.layer, Godot's 32 numbered layers plus names)

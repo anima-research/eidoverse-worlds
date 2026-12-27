@@ -9,7 +9,7 @@ export const SOUND_DESCRIPTION_MAX = 200;
 export const SOUND_DESCRIPTION_HINT = 'Describes what is playing in words, for people who can\'t hear it and for agents';
 export const SOUND_MAX_RADIUS = 200;
 export const SOUND_DEFAULTS = Object.freeze({ playing: true, loop: true, volume: 0.8, pitch: 1, near: 1.5, radius: 12, spatial: true });
-const KNOWN_KEYS = new Set(['src', 'playing', 'loop', 'volume', 'pitch', 'near', 'radius', 'spatial', 't0', 'description']);
+const KNOWN_KEYS = new Set(['src', 'playing', 'loop', 'volume', 'pitch', 'near', 'radius', 'spatial', 't0', 'description', 'label', 'group', 'sync', 'duck', 'polyphony', 'occlude', 'offset', 'effects']);
 
 /** Is `src` an allowed sound source? Same rule as pictures (shared/picture.js): library-relative under one of
  *  SOUND_DIRS, an audio extension, no scheme, no leading slash, no dot segments, no percent-encoding, and the parsed

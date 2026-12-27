@@ -154,6 +154,13 @@ export class World {
         }
       },
     });
+    this.log.live.onNote = (msg: Record<string, unknown>) => {
+      const d = JSON.stringify({ type: "note", ...msg });
+      for (const c of this.clients) {
+        if ((c.surface ?? "world") !== "world") continue;
+        try { c.ws.send(d); } catch { }
+      }
+    };
     this.stateMachines.rules = this.rules;
     this.log.live.onEvent = (ev: any) => {
       this.stateMachines.onEvent(ev);

@@ -1452,7 +1452,16 @@
    "radius": "number",
    "spatial": "bool",
    "t0": "number",
-   "description": "string"
+   "description": "string",
+   "label": "string",
+   "group": "string",
+   "sync": "string",
+   "duck": "object",
+   "polyphony": "int",
+   "occlude": "bool",
+   "offset": "number",
+   "effects": "array",
+   "clock": "any"
   },
   "defaults": {
    "playing": true,
@@ -1462,6 +1471,17 @@
    "near": 1.5,
    "radius": 12,
    "spatial": true
+  },
+  "enums": {
+   "group": [
+    "music",
+    "effects",
+    "ambience"
+   ],
+   "sync": [
+    "local",
+    "clock"
+   ]
   },
   "ranges": {
    "volume": {
@@ -1485,6 +1505,20 @@
    },
    "description": {
     "maxLen": 200
+   },
+   "label": {
+    "maxLen": 40
+   },
+   "polyphony": {
+    "min": 1,
+    "max": 16
+   },
+   "offset": {
+    "min": 0,
+    "max": 86400
+   },
+   "effects": {
+    "maxItems": 4
    }
   },
   "required": [
@@ -1492,7 +1526,16 @@
   ],
   "absentMeans": {
    "description": "no description: a reader gets the file name",
-   "law": "gain = min(1, near / distance) (inverse distance, full volume inside near clamped to 95% of radius), then a (1−t)² taper over the last 5% of radius to exactly 0 at radius: shared/sound.js gainAt"
+   "law": "gain = min(1, near / distance) (inverse distance, full volume inside near clamped to 95% of radius), then a (1−t)² taper over the last 5% of radius to exactly 0 at radius: shared/sound.js gainAt",
+   "label": "no short caption: falls back to description then nothing",
+   "group": "'effects': routed to the effects listener bus",
+   "sync": "'local': independent client playhead ('clock' syncs on One Clock via <id>/sound.clock)",
+   "duck": "no ducking of other buses",
+   "polyphony": "1: single active voice",
+   "occlude": "false: no geometry occlusion",
+   "offset": "0 s: starts at the beginning of the clip",
+   "effects": "no audio effects chain",
+   "clock": "no clock-sync playhead state in play overlay (<id>/sound.clock)"
   },
   "docs": {
    "src": "the sound file: store/audio/…, eidoverse/assets/…, or an https link",
@@ -1504,12 +1547,23 @@
    "radius": "silent at and beyond this many metres: nobody further hears it at all",
    "spatial": "positional; off: heard evenly everywhere inside its radius (room tone, music in a hall)",
    "t0": "when it started, epoch ms (the authority stamps it)",
-   "description": "what is playing, in words: for people who can't hear it and for agents"
+   "description": "what is playing, in words: for people who can't hear it and for agents",
+   "label": "short caption (<= 40 chars, e.g. 'fire crackling'); absent falls back to description then nothing",
+   "group": "listener bus: music | effects | ambience (default effects)",
+   "sync": "playhead sync: local | clock (clock syncs via <id>/sound.clock)",
+   "duck": "ducking config {by: 1..24 dB, release?: 0.1..3 s}",
+   "polyphony": "maximum simultaneous overlapping voices (1..16, default 1)",
+   "occlude": "true enables geometry occlusion attenuation (default false)",
+   "offset": "start offset in seconds (0..86400, default 0)",
+   "effects": "up to 4 AudioEffect entries (filter, delay, distortion, chorus, compressor)",
+   "clock": "live One Clock playback state in play overlay (<id>/sound.clock)"
   },
   "units": {
    "near": "m",
    "radius": "m",
-   "t0": "ms"
+   "t0": "ms",
+   "offset": "s",
+   "polyphony": "voices"
   },
   "on": "thing",
   "looks": [
@@ -1518,7 +1572,8 @@
   ],
   "play": [
    "playing",
-   "src"
+   "src",
+   "clock"
   ]
  },
  "picture": {
@@ -3874,11 +3929,27 @@
    "inOut": "number",
    "outIn": "number",
    "near": "number",
-   "radius": "number"
+   "radius": "number",
+   "reverb": "string",
+   "reverbMix": "number",
+   "portals": "refs",
+   "effects": "array",
+   "who": "any"
   },
   "defaults": {
    "inOut": 1,
    "outIn": 1
+  },
+  "enums": {
+   "reverb": [
+    "none",
+    "room",
+    "hall",
+    "cathedral",
+    "cave",
+    "booth",
+    "forest"
+   ]
   },
   "ranges": {
    "label": {
@@ -3899,6 +3970,16 @@
    "radius": {
     "min": 1,
     "max": 200
+   },
+   "reverbMix": {
+    "min": 0,
+    "max": 1
+   },
+   "portals": {
+    "maxItems": 8
+   },
+   "effects": {
+    "maxItems": 4
    }
   },
   "absentMeans": {
@@ -3906,18 +3987,29 @@
    "inOut": "1: speech inside carries outside normally",
    "outIn": "1: speech outside carries inside normally",
    "near": "the world's @world.speech.near",
-   "radius": "the world's @world.speech.radius"
+   "radius": "the world's @world.speech.radius",
+   "reverb": "'none': no acoustic room reverb preset",
+   "reverbMix": "0.3: default wet reverb mix when reverb is active",
+   "portals": "no door portals: inOut/outIn stay constant",
+   "effects": "no room audio effects chain",
+   "who": "everyone: no speaker role/tag filter for stage carry"
   },
   "docs": {
    "label": "human-readable room or zone name shown on entry and in look()",
    "inOut": "gain multiplier 0..1 for speech inside heard outside (0 = private booth: voice and text stay inside, honest entry notice tells occupants that owners can still read the log)",
    "outIn": "gain multiplier 0..1 for speech outside heard inside (0 = soundproof inward; 1 = one-way room that hears outside)",
    "near": "full voice volume distance (m) for speakers inside this volume (clamped to 95% of radius; the outer 5% fades smoothly to silence)",
-   "radius": "silence edge and text cutoff (m, 1..200) for speakers inside this volume (may widen a stage or narrow a nook)"
+   "radius": "silence edge and text cutoff (m, 1..200) for speakers inside this volume (may widen a stage or narrow a nook)",
+   "reverb": "acoustic character preset: none | room | hall | cathedral | cave | booth | forest (character name, never a file path)",
+   "reverbMix": "wet reverb mix 0..1 (default 0.3)",
+   "portals": "up to 8 openable door entity refs: opening a portal linearly blends effective inOut/outIn toward 1.0 and clears private-booth status",
+   "effects": "up to 4 AudioEffect entries applied to the room",
+   "who": "optional role or tag filter for stage carry"
   },
   "units": {
    "near": "m",
-   "radius": "m"
+   "radius": "m",
+   "reverbMix": "ratio"
   },
   "on": "thing"
  },

@@ -153,6 +153,7 @@ const REPLY = {
   teleport: { pos: W, yaw: W, transition: W },
   doorCard: { world: W, server: W, spawn: W, url: W, title: W, confirmRequired: W },
   itemHash: W, itemJson: TOLD, noteJson: TOLD, parts: W, inlinedPresets: W,
+  velocity: W, phase: W, released: W, releasedNotes: [{ id: T, note: W }],
   script: NO,
   id: T, foundOn: T, socket: T, holding: T, flying: T, carrying: T, resettles: T,
   for: A,

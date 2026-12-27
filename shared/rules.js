@@ -21,6 +21,7 @@ import {
   deepEqual, identToSlug, lexicalRootOf, parseExpr, validateExpr, evalExpr,
 } from "./expr.js";
 import { readLeverValue } from "./lever.js";
+import { instrumentConfig, snapNoteToScale, DEFAULT_PLAY_NOTE } from "./instrument.js";
 
 export const SLUG_KEY_RE = /^[a-z][a-z0-9-]{0,31}$/;
 export const MAX_RULES_PER_ENTITY = 64;
@@ -54,6 +55,7 @@ const EXPR_PAIR_FIELDS = [
   ["fromFor", "fromForExpr"],
   ["tag", "tagExpr"],
   ["at", "atExpr"],
+  ["note", "noteExpr"],
 ];
 
 // ── world_debug ring buffer (<= 64 entries) ──────────────────────────────────
@@ -576,6 +578,7 @@ export class RuleEngine {
     this.stateMachines = opts.stateMachines ?? null;
     this.stops = opts.stops ?? null;
     this.onTell = opts.onTell ?? null;
+    this.onNote = opts.onNote ?? null;
     this.onMoveBody = opts.onMoveBody ?? null;
     this.onPush = opts.onPush ?? null;
     this.random = opts.random ?? null;
@@ -1142,7 +1145,29 @@ export class RuleEngine {
         const targetId = resolveTargetId(act.target ?? act.id);
         const tlSlug = typeof act.timeline === "string" ? identToSlug(act.timeline) : null;
         const rawSlug = tlSlug ?? (typeof (act.clock ?? act.timer) === "string" ? identToSlug(act.clock ?? act.timer) : null);
-        if (!rawSlug) continue;
+        if (!rawSlug) {
+          if (op === "play" && st.entities?.[targetId]?.c?.instrument) {
+            const auth = canRuleWriteTarget(this.w, st, rule.id, author, targetId);
+            if (!auth.ok) {
+              pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: targetId, reason: auth.reason });
+              continue;
+            }
+            const instCfg = instrumentConfig(st.entities[targetId].c.instrument);
+            const rawNote = (act.note !== undefined || act.noteExpr !== undefined)
+              ? evalVal(act, "note", "noteExpr")
+              : DEFAULT_PLAY_NOTE;
+            const noteNum = typeof rawNote === "number" && Number.isFinite(rawNote) ? rawNote : DEFAULT_PLAY_NOTE;
+            const snapped = snapNoteToScale(noteNum, instCfg.scale, instCfg.rootNote);
+            const rawVel = (act.velocity !== undefined || act.velocityExpr !== undefined)
+              ? evalVal(act, "velocity", "velocityExpr")
+              : 0.8;
+            const velocity = typeof rawVel === "number" && Number.isFinite(rawVel) ? Math.max(0, Math.min(1, rawVel)) : 0.8;
+            const payload = { id: targetId, note: snapped, velocity, phase: "on", by: ev.by ?? null, from: rule.id, rule: rule.key, ts: Math.floor(now) };
+            if (typeof this.onNote === "function") this.onNote(payload);
+            this.w?.onNote?.(payload);
+          }
+          continue;
+        }
         const auth = canRuleWriteTarget(this.w, st, rule.id, author, targetId);
         if (!auth.ok) {
           pushWorldDebug(this.w, { code: "rights", entity: rule.id, rule: rule.key, target: targetId, reason: auth.reason });

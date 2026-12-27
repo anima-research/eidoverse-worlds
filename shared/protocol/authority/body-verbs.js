@@ -26,6 +26,7 @@ import { fliesIn, flyingWorld, gripHow, launch, recentRests, releasePos, returnH
 import { isSocketC, socketPoint } from "./sockets.js";
 import { unwearAllForActor } from "../../wear.js";
 import { releaseLeversForActor } from "../../lever.js";
+import { releaseNotesForActor } from "../../instrument.js";
 import * as R from "../roles.js";
 const PHYSICS = new WeakMap();
 const physicsOf = (st) => { let a = PHYSICS.get(st.entities); if (!a) PHYSICS.set(st.entities, (a = physicsVolumesOf(st))); return a; };
@@ -385,13 +386,14 @@ const EMBODIED_VERBS = {
     endDrivesBy(w, w.state(), actor);
     unwearAllForActor(w, actor, { reason: "leave" });
     releaseLeversForActor(w, actor);
+    const releasedNotes = releaseNotesForActor(w, actor, Math.floor(w.now()));
     if (CTX.isAnon(actor)) C.forgetIdentity(w.presence, actor);
     const at = w.presence.bodies[actor]?.at, left = (w.presence.left ??= {}); delete left[actor];
     if (at && !CTX.isAnon(actor)) { left[actor] = at; for (const who of Object.keys(left).slice(0, -LEFT.max)) delete left[who]; }
     delete w.presence.bodies[actor]; forgetReaches(w.presence, actor); clearOccupant(w, actor);
     if (w.presence.inbox) delete w.presence.inbox[actor];   // it was for the body that left: a shove from before mustn't land on arrival
     w.savePresence();
-    return { ok: true, left: true, dropped: out.map(({ id, r }) => ({ id, ok: r.ok, ...(r.refused ? { refused: r.refused.reason } : {}) })) };
+    return { ok: true, left: true, dropped: out.map(({ id, r }) => ({ id, ok: r.ok, ...(r.refused ? { refused: r.refused.reason } : {}) })), ...(releasedNotes.length ? { releasedNotes } : {}) };
   },
   vacate(w, actor, a = {}) {
     if (a.socket !== undefined && (typeof a.socket !== "string" || !a.socket)) refuse("shape", "vacate's socket is the socket id you are leaving", "vacate {socket: '<socket id>'}");

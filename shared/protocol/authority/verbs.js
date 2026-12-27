@@ -25,6 +25,7 @@ import { r3 } from "../round.js";
 import { dist, gripPoint } from "./physics.js";
 import { getPersonTags, matchesWho } from "../../tags.js";
 import { leverConfig, quantizeLeverValue, stepLeverNext, readLeverValue, allowLeverChangedEvent } from "../../lever.js";
+import { instrumentConfig, snapNoteToScale, checkNoteRate, trackNoteOn, trackNoteOff } from "../../instrument.js";
 import { buildPublish, buildUpdate } from "./blueprints.js";
 import { buildSculpt, buildSky, buildUndo, buildWeather } from "./undo.js";
 import { scriptCeiling, scriptDefaults, scriptMemo } from "./scripts.js";
@@ -432,6 +433,79 @@ const VAR_VERBS = {
       });
     }
     return { ok: true, id: a.id, value: nextVal, changed: valueChanged, held: true };
+  },
+  note(w, actor, a) {
+    if (typeof a.note !== "number" || !Number.isFinite(a.note) || a.note < 0 || a.note > 127) {
+      refuse("shape", "note.note must be a finite MIDI note number 0..127", "e.g. note {id: 'piano-1', note: 60, phase: 'on'}");
+    }
+    if (a.velocity !== undefined && (typeof a.velocity !== "number" || !Number.isFinite(a.velocity) || a.velocity < 0 || a.velocity > 1)) {
+      refuse("bounds", "note.velocity must be 0..1", "e.g. velocity: 0.8");
+    }
+    const now = Math.floor(w.now());
+    const st = w.state();
+    // phase: "off" is ALWAYS permitted (bypasses who, maxRange/dist, rate, disabled) so stuck notes can always be released!
+    if (a.phase === "off") {
+      const midi = Math.max(0, Math.min(127, Math.round(a.note)));
+      const released = trackNoteOff(w, actor, a.id, midi);
+      const rawInst = st.entities[a.id]?.c?.instrument;
+      let snappedReleased = false;
+      if (!released && rawInst && typeof rawInst === "object") {
+        const cfg = instrumentConfig(rawInst);
+        const snapped = snapNoteToScale(midi, cfg.scale, cfg.rootNote);
+        if (snapped !== midi) snappedReleased = trackNoteOff(w, actor, a.id, snapped);
+      }
+      w.emitEvent?.({
+        event: "note",
+        from: a.id,
+        thing: a.id,
+        by: actor,
+        data: { id: a.id, note: midi, velocity: 0, phase: "off" },
+        ts: now,
+      });
+      w.onNote?.({ id: a.id, note: midi, velocity: 0, phase: "off", by: actor, ts: now });
+      return { ok: true, id: a.id, note: midi, phase: "off", released: released || snappedReleased };
+    }
+    // phase: "on"
+    const e = st.entities[a.id];
+    if (!e) refuse("not-found", `no thing called '${a.id}'`, "look lists what's here", { didYouMean: UP.guessEntity(String(a.id), st) });
+    if (offChain(st, a.id)) refuse("disabled", `${a.id} is switched off`, "enable the thing before playing it");
+    const rawInst = e.c.instrument;
+    if (!rawInst || typeof rawInst !== "object") {
+      refuse("doesnt-apply", `${a.id} has no instrument component`, "note only applies to things with an instrument component");
+    }
+    const cfg = instrumentConfig(rawInst);
+    const allowed = typeof cfg.who === "string" && cfg.who.startsWith("tag:")
+      ? matchesWho(cfg.who, roleOf(st, actor), getPersonTags(w.play, actor))
+      : admits(st, actor, cfg.who);
+    if (!allowed) {
+      refuse("rights", `you are not permitted to play ${a.id}; ${youHold(st, actor)}`, `instrument.who requires ${JSON.stringify(cfg.who)}`);
+    }
+    const me = w.presence?.bodies?.[actor];
+    if (!me || !Array.isArray(me.at)) {
+      refuse("not-here", "your body isn't in the world yet", "move {to: [x, y, z]} first");
+    }
+    const wt = worldT(st, a.id);
+    const d = Math.min(dist(me.at, wt.pos), dist(gripPoint(me), wt.pos));
+    if (d > cfg.maxRange + 1e-9) {
+      refuse("too-far", `${a.id} is ${r3(d)} m away; its instrument.maxRange is ${cfg.maxRange} m`, "move closer to the instrument first");
+    }
+    const rc = checkNoteRate(w, actor, now);
+    if (!rc.ok) {
+      refuse("rate", `note rate limit exceeded (${rc.limit}/s ${rc.scope})`, "slow down note-on rate");
+    }
+    const snapped = snapNoteToScale(a.note, cfg.scale, cfg.rootNote);
+    const velocity = a.velocity !== undefined ? a.velocity : 0.8;
+    trackNoteOn(w, actor, a.id, snapped, velocity, now);
+    w.emitEvent?.({
+      event: "note",
+      from: a.id,
+      thing: a.id,
+      by: actor,
+      data: { id: a.id, note: snapped, velocity, phase: "on" },
+      ts: now,
+    });
+    w.onNote?.({ id: a.id, note: snapped, velocity, phase: "on", by: actor, ts: now });
+    return { ok: true, id: a.id, note: snapped, velocity, phase: "on" };
   },
 };
 export { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, VAR_VERBS, WRITE_VERBS };

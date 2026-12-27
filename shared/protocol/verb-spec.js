@@ -147,6 +147,8 @@ export const VERBSPEC = {
     example: { item: "sha256:...", pos: [0, 0, 0] } },
   pull: { ephemeral: true, doc: "pull or release a lever, dial, slider, drawer, or wheel (live state in w.play, not logged)", args: { id: ref("the lever thing"), to: { type: "any", doc: "target normalized value 0..1 (clamped and snapped to steps), 'next' (advance one step), or 'release' (let go; snaps to start if release: 'return')" } }, required: ["id", "to"],
     example: { id: "lever-1", to: 0.7 } },
+  note: { ephemeral: true, doc: "play or release a note on an instrument (ephemeral, unlogged; phase: 'off' always succeeds to prevent stuck notes)", args: { id: ref("the instrument thing"), note: { type: "number", doc: "MIDI note number (0..127; snapped to instrument.scale on phase: 'on')" }, velocity: { type: "number", doc: "note velocity 0..1 (default 0.8)" }, phase: { type: "enum", values: ["on", "off"], doc: "'on' starts a note; 'off' releases it (always permitted)" } }, required: ["id", "note", "phase"],
+    example: { id: "piano-1", note: 60, velocity: 0.8, phase: "on" } },
 };
 // Request words held for a shape that isn't built (PROTOCOL §7a: the avatar guard rails). The authority refuses each by name
 // (`reserved`), never as an unknown verb, so nobody ships a client that sends one with a guessed shape.
