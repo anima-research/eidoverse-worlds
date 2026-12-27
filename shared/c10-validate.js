@@ -248,7 +248,7 @@ function validAtRow(r) {
   return true;
 }
 
-/** Normalize `instances` writes so object `at` rows without `color` store as canonical numeric tuples and `each.use: true` stores as `{}`. */
+/** Normalize `instances` writes so object `at` rows without `color` or non-uniform `scale` store as canonical numeric tuples and `each.use: true` stores as `{}`. */
 export function normalizeInstancesWrite(v) {
   if (!isPlainObject(v)) return v;
   let out = v;
@@ -256,6 +256,7 @@ export function normalizeInstancesWrite(v) {
     let changed = false;
     const rows = out.at.map((r) => {
       if (!isPlainObject(r) || !isVec3(r.pos) || r.color !== undefined) return r;
+      if (isVec3(r.scale) && !(r.scale[0] === r.scale[1] && r.scale[1] === r.scale[2])) return r;
       changed = true;
       const [x, y, z] = r.pos;
       const sc = isFiniteNum(r.scale) ? r.scale : (isVec3(r.scale) ? r.scale[0] : undefined);

@@ -36,13 +36,13 @@ const ROPE_KEYS = new Set([
   "from", "to", "points", "length", "radius", "segments", "stiffness", "damping", "slack", "sag", "color", "material", "gravity", "lit", "soft",
 ]);
 const LINE_KEYS = new Set([
-  "points", "from", "to", "width", "radius", "color", "opacity", "closed", "dashed", "dashSize", "gapSize", "space", "lit",
+  "points", "from", "to", "width", "color", "opacity", "closed", "dashed", "dashSize", "gapSize", "space", "lit",
 ]);
 const TRAIL_KEYS = new Set([
-  "lifetime", "trailSeconds", "width", "radius", "minStep", "maxPoints", "color", "endColor", "opacity", "taper", "emitting", "localOffset", "lit",
+  "lifetime", "width", "minStep", "maxPoints", "color", "endColor", "opacity", "taper", "emitting", "localOffset", "lit",
 ]);
 const CLOTH_KEYS = new Set([
-  "pinned", "stiffness", "stretch", "bendStiffness", "bend", "damping", "wind", "gravity", "mass", "substeps", "colliders", "size", "mesh", "soft",
+  "pinned", "stiffness", "bendStiffness", "damping", "wind", "gravity", "mass", "substeps", "colliders", "size", "mesh", "soft",
 ]);
 export function parseColorInt(x) {
   if (Number.isInteger(x) && x >= 0 && x <= 0xffffff) return x;
@@ -58,7 +58,7 @@ const isColorVal = (x) => parseColorInt(x) !== null;
 const isLitVal = (x) => typeof x === "boolean" || x === "scene" || x === "self";
 const normLit = (x) => (x === true ? "scene" : x === false ? "self" : x);
 
-/** Normalize C-14 soft-body writes to ONE canonical stored shape (colors as 24-bit ints, canonical field names). */
+/** Normalize C-14 soft-body writes to ONE canonical stored shape (colors as 24-bit ints, lit as 'scene'|'self'). */
 export function normalizeSoftWrite(comp, v) {
   if (!isPlainObj(v)) return v;
   const out = { ...v };
@@ -71,28 +71,6 @@ export function normalizeSoftWrite(comp, v) {
     if (ci !== null) out.endColor = ci;
   }
   if (out.lit !== undefined) out.lit = normLit(out.lit);
-  if (comp === "rope" && out.sag !== undefined) {
-    if (out.slack === undefined) out.slack = out.sag;
-    delete out.sag;
-  }
-  if ((comp === "line" || comp === "trail") && out.radius !== undefined) {
-    if (out.width === undefined && fin(out.radius)) out.width = out.radius * 2;
-    delete out.radius;
-  }
-  if (comp === "trail" && out.trailSeconds !== undefined) {
-    if (out.lifetime === undefined) out.lifetime = out.trailSeconds;
-    delete out.trailSeconds;
-  }
-  if (comp === "cloth") {
-    if (out.stretch !== undefined) {
-      if (out.stiffness === undefined) out.stiffness = out.stretch;
-      delete out.stretch;
-    }
-    if (out.bend !== undefined) {
-      if (out.bendStiffness === undefined) out.bendStiffness = out.bend;
-      delete out.bend;
-    }
-  }
   return out;
 }
 const CAMERA_KEYS = new Set([
@@ -450,6 +428,9 @@ export function checkLineDef(at, v) {
     return { code: "shape", reason: `${at} must be an object`, fix: "e.g. { points: [[0,0,0], [1,1,0]], width: 0.02 }" };
   }
   for (const k of Object.keys(v)) {
+    if (k === "radius") {
+      return { code: "schema", reason: `${at}: use 'width' (ribbon diameter, 2× radius), not 'radius'`, fix: "set width (0.001..2 m)" };
+    }
     if (!LINE_KEYS.has(k)) {
       return { code: "schema", reason: `${at}: unknown key '${k}'`, fix: `allowed keys: ${[...LINE_KEYS].join(", ")}` };
     }
@@ -472,9 +453,6 @@ export function checkLineDef(at, v) {
   }
   if (v.width !== undefined && (!fin(v.width) || v.width < 0.001 || v.width > 2)) {
     return { code: "bounds", reason: `${at}.width must be in 0.001..2`, fix: "set width between 0.001 and 2 m" };
-  }
-  if (v.radius !== undefined && (!fin(v.radius) || v.radius < 0.001 || v.radius > 2)) {
-    return { code: "bounds", reason: `${at}.radius must be in 0.001..2`, fix: "set radius between 0.001 and 2 m" };
   }
   if (v.color !== undefined && !isColorVal(v.color)) {
     return { code: "shape", reason: `${at}.color must be a 0xRRGGBB integer or non-empty color string`, fix: "e.g. 0xffffff or '#ffffff'" };
@@ -509,6 +487,12 @@ export function checkTrailDef(at, v) {
     return { code: "shape", reason: `${at} must be an object`, fix: "e.g. { lifetime: 1.0, width: 0.05 }" };
   }
   for (const k of Object.keys(v)) {
+    if (k === "radius") {
+      return { code: "schema", reason: `${at}: use 'width' (ribbon diameter, 2× radius), not 'radius'`, fix: "set width (0.001..5 m)" };
+    }
+    if (k === "trailSeconds") {
+      return { code: "schema", reason: `${at}: use 'lifetime' (seconds), not 'trailSeconds'`, fix: "set lifetime (0.05..30 s)" };
+    }
     if (!TRAIL_KEYS.has(k)) {
       return { code: "schema", reason: `${at}: unknown key '${k}'`, fix: `allowed keys: ${[...TRAIL_KEYS].join(", ")}` };
     }
@@ -516,14 +500,8 @@ export function checkTrailDef(at, v) {
   if (v.lifetime !== undefined && (!fin(v.lifetime) || v.lifetime < 0.05 || v.lifetime > 30)) {
     return { code: "bounds", reason: `${at}.lifetime must be in 0.05..30`, fix: "set lifetime between 0.05 and 30 seconds" };
   }
-  if (v.trailSeconds !== undefined && (!fin(v.trailSeconds) || v.trailSeconds < 0.05 || v.trailSeconds > 30)) {
-    return { code: "bounds", reason: `${at}.trailSeconds must be in 0.05..30`, fix: "set trailSeconds between 0.05 and 30 seconds" };
-  }
   if (v.width !== undefined && (!fin(v.width) || v.width < 0.001 || v.width > 5)) {
     return { code: "bounds", reason: `${at}.width must be in 0.001..5`, fix: "set width between 0.001 and 5 m" };
-  }
-  if (v.radius !== undefined && (!fin(v.radius) || v.radius < 0.001 || v.radius > 5)) {
-    return { code: "bounds", reason: `${at}.radius must be in 0.001..5`, fix: "set radius between 0.001 and 5 m" };
   }
   if (v.minStep !== undefined && (!fin(v.minStep) || v.minStep < 0.001 || v.minStep > 5)) {
     return { code: "bounds", reason: `${at}.minStep must be in 0.001..5`, fix: "set minStep between 0.001 and 5 m" };
@@ -561,6 +539,12 @@ export function checkClothDef(at, v) {
     return { code: "shape", reason: `${at} must be an object`, fix: "e.g. { pinned: 'top', stiffness: 0.8 }" };
   }
   for (const k of Object.keys(v)) {
+    if (k === "stretch") {
+      return { code: "schema", reason: `${at}: use 'stiffness' (0..1, higher = stiffer), not 'stretch'`, fix: "set stiffness (0..1)" };
+    }
+    if (k === "bend") {
+      return { code: "schema", reason: `${at}: use 'bendStiffness' (0..1, higher = stiffer), not 'bend'`, fix: "set bendStiffness (0..1)" };
+    }
     if (!CLOTH_KEYS.has(k)) {
       return { code: "schema", reason: `${at}: unknown key '${k}'`, fix: `allowed keys: ${[...CLOTH_KEYS].join(", ")}` };
     }
@@ -579,14 +563,8 @@ export function checkClothDef(at, v) {
   if (v.stiffness !== undefined && (!fin(v.stiffness) || v.stiffness < 0 || v.stiffness > 1)) {
     return { code: "bounds", reason: `${at}.stiffness must be in 0..1`, fix: "set stiffness between 0 and 1" };
   }
-  if (v.stretch !== undefined && (!fin(v.stretch) || v.stretch < 0 || v.stretch > 1)) {
-    return { code: "bounds", reason: `${at}.stretch must be in 0..1`, fix: "set stretch between 0 and 1" };
-  }
   if (v.bendStiffness !== undefined && (!fin(v.bendStiffness) || v.bendStiffness < 0 || v.bendStiffness > 1)) {
     return { code: "bounds", reason: `${at}.bendStiffness must be in 0..1`, fix: "set bendStiffness between 0 and 1" };
-  }
-  if (v.bend !== undefined && (!fin(v.bend) || v.bend < 0 || v.bend > 1)) {
-    return { code: "bounds", reason: `${at}.bend must be in 0..1`, fix: "set bend between 0 and 1" };
   }
   if (v.soft !== undefined && typeof v.soft !== "boolean") {
     return { code: "shape", reason: `${at}.soft must be a boolean`, fix: "set soft to true or false" };
