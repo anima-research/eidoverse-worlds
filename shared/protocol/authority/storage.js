@@ -6,6 +6,7 @@ import { r3 } from "../round.js";
 import { refuse } from "./refuse.js";
 import { offClock } from "./ctx.js";
 import { migratePresence } from "../consent.js";
+import { createPlayStore } from "../play.js";
 const VOLATILE = new WeakSet();
 const CHANGE = Symbol("admitted change write");
 export const posAt = (e, i) => { if (e && typeof e === "object") Object.defineProperty(e, "seq", { value: i, enumerable: false, configurable: true }); return e; };
@@ -44,6 +45,7 @@ export function worldOf(io) {
   w.workClockMs = io.workClockMs ?? null;
   w.scriptWallMs = io.scriptWallMs ?? null;
   w.presence = io.presence ?? { bodies: {}, holds: {} };
+  w.play = io.play ?? createPlayStore();
   if (w.presence.seats && !w.presence.occupants) w.presence.occupants = w.presence.seats;
   delete w.presence.seats;
   if (migratePresence(w.presence)) w.presenceDirty = true;

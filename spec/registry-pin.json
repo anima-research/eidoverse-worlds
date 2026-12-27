@@ -171,6 +171,46 @@
   "on": "thing",
   "play": true
  },
+ "render": {
+  "status": "trial",
+  "perceived": true,
+  "fields": {
+   "visible": "bool",
+   "opacity": "number",
+   "offset": "object"
+  },
+  "defaults": {
+   "visible": true,
+   "opacity": 1
+  },
+  "ranges": {
+   "opacity": {
+    "min": 0,
+    "max": 1
+   }
+  },
+  "absentMeans": {
+   "visible": "true: its visual outputs (mesh, model, sibling light, particles, text, picture, decal) are drawn",
+   "opacity": "1: fully opaque",
+   "offset": "no visual offset (identity transform around its pivot)"
+  },
+  "docs": {
+   "visible": "false hides all visual outputs on this thing (mesh, model, sibling light, particles, text, picture, decal) while keeping colliders, triggers and rules active",
+   "opacity": "overall visual opacity, 0 (invisible) to 1 (opaque)",
+   "offset": "visual-only offset {pos?, q?, scale?} applied around pivot; refused on solid subtrees (solid-field) and bounded to 1.0 m on non-solid interactive props"
+  },
+  "on": "thing",
+  "looks": [
+   "visible",
+   "opacity",
+   "offset.pos",
+   "offset.q",
+   "offset.scale"
+  ],
+  "play": [
+   "visible"
+  ]
+ },
  "pivot": {
   "status": "trial",
   "perceived": true,

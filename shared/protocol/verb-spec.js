@@ -135,6 +135,8 @@ export const VERBSPEC = {
   "fork-copy": { doc: "a fork's copy of its parent's state (the server's own, while forking; never a person's request)", args: { requests: { type: "any" } } },
   use: { doc: "do something to a thing (inspect shows what it offers you). While you hold it, use {id} with no action fires its grabbable.use (its down; args {phase: 'up'} its up)", args: { id: ref("the thing"), action: { type: "string" }, args: { type: "object" }, dry: { type: "bool", doc: "preview only: what it would write (a script runs dry); nothing is logged" } }, required: ["id"],
     example: { id: "door-1", action: "open" } },
+  "reset-play": { ephemeral: true, doc: "clear runtime play overrides (w.play) on one thing (and its parts) or across the whole world; spares per-person saves and leaderboards by default and keeps one restore point (restore: true)", args: { id: ref("one thing, or '@world' / omitted for the whole world"), saves: { type: "bool", doc: "true: also clear per-person saved variables (default false)" }, boards: { type: "bool", doc: "true: also clear world leaderboards (default false)" }, restore: { type: "bool", doc: "true: restore the most recent reset-play from the single RAM restore point (default false)" } },
+    example: { id: "door-1" } },
 };
 // Request words held for a shape that isn't built (PROTOCOL §7a: the avatar guard rails). The authority refuses each by name
 // (`reserved`), never as an unknown verb, so nobody ships a client that sends one with a guessed shape.

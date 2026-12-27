@@ -7,6 +7,7 @@ import { latestRead } from "../../client/lib/edit/latest-read.js";
 import { backoff } from "../../client/lib/edit/backoff.js";
 import { suite } from "../gate/suite.ts";
 import { withFakeClock } from "../harness/fake-clock.ts";
+import { makeClock, playhead, pauseClock, resumeClock, seekClock, setClockSpeed, isClock } from "../../shared/play-clock.js";
 
 const S = suite("clock-pure", { cap: Infinity });
 const { check, done } = S;
@@ -117,6 +118,47 @@ await withFakeClock({ perf: true }, async (clk) => {
   { const b = backoff(2000, 30000); const w = [b.next(), b.next(), b.next(), b.next(), b.next(), b.next(), b.next()];
     check("B1 refusals back off: 2, 4, 8, 16 s, then held at 30 s", JSON.stringify(w) === "[2000,4000,8000,16000,30000,30000,30000]", w);
     b.reset(); check("B2 …and a success (or another thing) starts over at 2 s", b.next() === 2000); }
+}
+
+// ---- 4. One Clock (shared/play-clock.js pause/resume & speed-change continuity < 1e-6 s) ----
+{
+  const t0 = 1_700_000_000_000;
+  let c = makeClock({ t0, offset: 1.25, playing: true, speed: 1 });
+  const tPause = t0 + 3_456;
+  const beforePause = playhead(c, tPause);
+  c = pauseClock(c, tPause);
+  const atPause = playhead(c, tPause);
+  const laterWhilePaused = playhead(c, tPause + 60_000);
+  const tResume = tPause + 60_000;
+  c = resumeClock(c, tResume);
+  const atResume = playhead(c, tResume);
+  const afterResume = playhead(c, tResume + 2_500);
+  const jumpPause = Math.abs(atPause - beforePause);
+  const driftPaused = Math.abs(laterWhilePaused - atPause);
+  const jumpResume = Math.abs(atResume - laterWhilePaused);
+  const errAdvance = Math.abs(afterResume - (atResume + 2.5));
+  check("OC1 One Clock pause/resume holds playhead frozen while paused and jumps < 1e-6 s at every transition",
+    isClock(c) && jumpPause < 1e-6 && driftPaused < 1e-6 && jumpResume < 1e-6 && errAdvance < 1e-6,
+    { jumpPause, driftPaused, jumpResume, errAdvance });
+}
+{
+  const t0 = 1_700_000_100_000;
+  let c = makeClock({ t0, offset: 0, playing: true, speed: 1 });
+  let maxJump = 0;
+  for (const [now, nextSpeed] of [[t0 + 2_000, 2.5], [t0 + 5_200, -0.5], [t0 + 9_000, 0], [t0 + 12_000, 1.75]] as [number, number][]) {
+    const before = playhead(c, now);
+    c = setClockSpeed(c, nextSpeed, now);
+    const after = playhead(c, now);
+    maxJump = Math.max(maxJump, Math.abs(after - before));
+  }
+  const tSeek = t0 + 15_000;
+  c = seekClock(c, 42.0, tSeek);
+  const atSeek = playhead(c, tSeek);
+  const afterSeek = playhead(c, tSeek + 4_000);
+  const seekErr = Math.abs(atSeek - 42.0) + Math.abs(afterSeek - 49.0);
+  check("OC2 One Clock speed changes (1 -> 2.5 -> -0.5 -> 0 -> 1.75) and seek re-stamp { offset, t0 } with < 1e-6 s jump",
+    maxJump < 1e-6 && seekErr < 1e-6,
+    { maxJump, seekErr, atSeek, afterSeek });
 }
 
 done();

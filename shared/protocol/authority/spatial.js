@@ -6,6 +6,7 @@ import { boxToObb, inRect, overlap, ownAabb, ownObbs, ownSurfaces, qinv, qrot, r
 import { objectIn, partsOf } from "../objects.js";
 import { ROOTS, VOLATILE, isRoot } from "./storage.js";
 import { perceivedAround } from "../perceive.js";
+import { effectiveEntity } from "../play.js";
 import { terrainParams, makeHeightField } from "../../terrain-math.js";
 import { groundArgs, shapeParams, shapeReady, waterParams, worldWater } from "../../terrain-shape.js";
 export const WORK_BUDGET = { units: 350000, ms: 150 };
@@ -46,6 +47,116 @@ const cellsOf = (g) => { if (g.cells !== undefined) return g.cells;
   if (![x0, x1, z0, z1].every(inGrid) || (x1 - x0 + 1) * (z1 - z0 + 1) > BIG) return (g.cells = null);
   const out = []; for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) out.push(cellKey(x, z)); return (g.cells = out); };
 const LASTIX = new WeakMap();
+const LASTIX_PLAY = new WeakMap();
+export const playIndexStats = { rebuilds: 0, incrementalUpdates: 0, lastDirtyCount: 0 };
+
+function removeFromIx(ix, id, cloned) {
+  const old = ix.rec.get(id);
+  if (!old) return;
+  ix.rec.delete(id);
+  const cs = cellsOf(old);
+  if (cs) {
+    for (const k of cs) {
+      const a = ix.grid.get(k);
+      if (!a) continue;
+      const b = a.filter((x) => x !== id);
+      if (b.length) ix.grid.set(k, b);
+      else ix.grid.delete(k);
+      cloned?.add(k);
+    }
+  } else {
+    const idx = ix.big.indexOf(id);
+    if (idx >= 0) ix.big.splice(idx, 1);
+  }
+}
+
+function unindexedEff(st, play, id) {
+  const e = effectiveEntity(st, play, id);
+  if (!e) return true;
+  if (e.c.disabled === true) return true;
+  for (let p = e.c.parent?.to, n = 0; p && n < 33; p = st.entities[p]?.c.parent?.to, n++) {
+    const pe = effectiveEntity(st, play, p);
+    if (pe?.c.disabled === true) return true;
+  }
+  return solidOff(e.c, "bodies");
+}
+
+/** Incremental play spatial index (`LASTIX_PLAY`): updates only `play.dirtySolidIds` in O(|dirty|)
+ *  rather than rebuilding the authored spatial index. */
+export function spatialPlay(st, play) {
+  if (!play || play.sharedCount === 0 && play.dirtySolidIds.size === 0) return spatial(st);
+  const base = spatial(st);
+  const prev = LASTIX_PLAY.get(play);
+  if (prev && prev.base === base && prev.solidRev === play.solidRev) return prev.ix;
+
+  if (prev && prev.base === base) {
+    const dirty = play.drainDirtySolidIds();
+    const ix = prev.ix;
+    const kids = kidsOfIx(base, st.entities);
+    const touched = new Set();
+    const todo = [...dirty];
+    while (todo.length) {
+      const t = todo.pop();
+      if (touched.has(t)) continue;
+      touched.add(t);
+      for (const k of kids.get(t) ?? []) if (!touched.has(k)) todo.push(k);
+    }
+    for (const id of touched) {
+      removeFromIx(ix, id, null);
+      if (st.entities[id] === undefined || unindexedEff(st, play, id)) continue;
+      const g = geoOf(st, id);
+      if (!g?.q) continue;
+      ix.rec.set(id, g);
+      fileIx(ix, id, g, null);
+    }
+    prev.solidRev = play.solidRev;
+    playIndexStats.incrementalUpdates++;
+    playIndexStats.lastDirtyCount = touched.size;
+    return ix;
+  }
+
+  // First build on this base: shallow-clone base index and apply only active spatial overrides
+  play.drainDirtySolidIds();
+  const ix = {
+    cat: base.cat,
+    ver: base.ver,
+    ents: base.ents,
+    order: base.order,
+    next: base.next,
+    rec: new Map(base.rec),
+    grid: new Map(base.grid),
+    big: base.big.slice(),
+    kids: base.kids,
+    memo: new Map(),
+    roots: base.roots,
+  };
+  const cloned = new Set();
+  const activeIds = new Set();
+  for (const entry of play.entriesWorld()) {
+    if (st.entities[entry.id]) activeIds.add(entry.id);
+  }
+  const kids = kidsOfIx(base, st.entities);
+  const touched = new Set();
+  const todo = [...activeIds];
+  while (todo.length) {
+    const t = todo.pop();
+    if (touched.has(t)) continue;
+    touched.add(t);
+    for (const k of kids.get(t) ?? []) if (!touched.has(k)) todo.push(k);
+  }
+  for (const id of touched) {
+    removeFromIx(ix, id, cloned);
+    if (unindexedEff(st, play, id)) continue;
+    const g = geoOf(st, id);
+    if (!g?.q) continue;
+    ix.rec.set(id, g);
+    fileIx(ix, id, g, cloned);
+  }
+  LASTIX_PLAY.set(play, { base, solidRev: play.solidRev, ix });
+  playIndexStats.rebuilds++;
+  playIndexStats.lastDirtyCount = touched.size;
+  return ix;
+}
 function spatial(st) { const ix = spatialIx(st); ROOTS.set(st.entities, ix.roots); return ix; }
 function spatialIx(st) {
   const ver = CTX.cat.version ?? 0; let ix = SPATIAL.get(st);
@@ -229,4 +340,4 @@ function seenAround(st, ids) {
   if (!CTX.seen) return st;
   const s = perceivedAround(st, ids, (k) => kidsMap(st).get(k)); VOLATILE.add(s.entities); return s;
 }
-export { seenAround, GEO, LASTIX, SPATIAL, buildIx, groundOf, groundReady, terrainAt, cellKey, cellOf, cellsOf, clockCheck, clockMs, deriveIx, familyOf, fileIx, geoOf, hitsIx, hullOnly, kidsMap, kidsOfIx, near, partsIn, spatial, spend, supportBelow, supportUnder, objectAabb, objectGeom, objectHits, objectObbs, objectSurfaces, objectSurfsIx };
+export { seenAround, GEO, LASTIX, LASTIX_PLAY, SPATIAL, buildIx, groundOf, groundReady, terrainAt, cellKey, cellOf, cellsOf, clockCheck, clockMs, deriveIx, familyOf, fileIx, geoOf, hitsIx, hullOnly, kidsMap, kidsOfIx, near, partsIn, spatial, spend, supportBelow, supportUnder, objectAabb, objectGeom, objectHits, objectObbs, objectSurfaces, objectSurfsIx };

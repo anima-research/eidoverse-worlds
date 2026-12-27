@@ -70,7 +70,7 @@ export { keyKind, seniorOwnerOf } from "./authority/gate.js";
 import { clearRefsTo, danglingRefs, historyDiff, holdsRefs, lastTouch, opsTouching, stampMedia, stampModelHash, stampShapes, touched, touchedOf, warnOrNot, warnings, withoutRefs } from "./authority/follow-ups.js";
 export { TOUCH_HORIZON } from "./authority/follow-ups.js";
 import { requestEntry, requestOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needEntity, refuseSocket, offRefuse, outsideWorld, resolve, serverWritten } from "./authority/writes.js";
-import { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS } from "./authority/verbs.js";
+import { BATCH_VERBS, FOUNDING_VERBS, PLAY_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS } from "./authority/verbs.js";
 import { objectIn } from "./objects.js";
 import { inspects, perceivable, perceivedReply } from "./perceive.js";
 
@@ -336,6 +336,7 @@ const VERBS = {
   ...SAY_VERBS,
   ...SCRIPT_VERBS,
   ...BATCH_VERBS,
+  ...PLAY_VERBS,
 };
 /** Every verb the authority answers (VERBSPEC must have a row for each: scars-check's verb-row check). */
 export const VERB_NAMES = Object.freeze(Object.keys(VERBS));

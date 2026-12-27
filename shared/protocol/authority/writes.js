@@ -113,6 +113,23 @@ function commit(w, actor, verb, args, build) {
   const act = w.append(actE);
   const seq = changeEntry(w, plan, act);
   const after = w.state();
+  if (w.play) {
+    const gone = new Set(plan.ops.filter((o) => o.op === "delete" && o.comp === undefined && !after.entities[o.id]).map((o) => o.id));
+    if (gone.size) w.play.clearEntities(gone);
+    // Clear stale play overrides on fields/components directly edited by a builder so authored edits are never masked
+    for (const o of plan.ops) {
+      if (o.comp === undefined || gone.has(o.id)) continue;
+      if (o.op === "delete") {
+        w.play.clearComponent(o.id, o.comp);
+      } else if (o.op === "set") {
+        if (verb === "set" && args?.merge === true && args.value && typeof args.value === "object" && !Array.isArray(args.value) && o.id === args.id && o.comp === args.component) {
+          for (const f of Object.keys(args.value)) w.play.clearField(o.id, o.comp, f);
+        } else {
+          w.play.clearComponent(o.id, o.comp);
+        }
+      }
+    }
+  }
   applyResettle(w, settle, act, ctx.notes);
   for (const e of wakes) w.append({ ...e, cause: act });
   for (const e of lifts) w.append({ ...e, cause: act });

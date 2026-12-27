@@ -21,6 +21,7 @@ import { shieldOf } from "./body-consent.js";
 import { actionsOf, offersFor, pivotOf } from "./use.js";
 import { BLUEPRINTS } from "./blueprints.js";
 import { baseKinds, entryFor, hasLevel, kindFor, levelFor, perceivable } from "../perceive.js";
+import { mayRead } from "../play.js";
 const danglingRefs = (...a) => UP.danglingRefs(...a);
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
@@ -104,9 +105,12 @@ const READ_VERBS = {
     if (!hasLevel(lvl, "inspect")) return inspection(a.id, "inspect");
     const piv = e.c.motion?.type === "pendulum" ? pivotOf(st, a.id) : undefined;
     const keys = Object.keys(e.c).filter((k) => !k.startsWith("terrain-tile:")), said = Object.fromEntries(Object.entries(e.c).map(([k, v]) => [k, tileSaid(k, v)]));
-    return { ok: true, ...describe(st, a.id, enginePoses(w.sim()), w.presence.holds, { full: true, w, canInspect: true }), born: e.born, components: said, versions: Object.fromEntries(keys.map((k) => [k, versionOf(w, lastTouch(w, a.id, k)?.seq)])), touched: touchedOf(w, a.id, keys), world: worldT(st, a.id),
+    const role = roleOf(st, actor);
+    const playEntries = w.play ? w.play.entriesForEntity(a.id).filter((pe) => mayRead(pe, actor, role, null)) : [];
+    const playMap = playEntries.length ? Object.fromEntries(playEntries.map((pe) => [pe.per === "person" ? `${pe.address}@${pe.actorId}` : pe.address, pe.value])) : null;
+    return { ok: true, ...describe(st, a.id, enginePoses(w.sim()), w.presence.holds, { full: true, w, canInspect: true }), born: e.born, components: said, ...(playMap ? { play: playMap } : {}), versions: Object.fromEntries(keys.map((k) => [k, versionOf(w, lastTouch(w, a.id, k)?.seq)])), touched: touchedOf(w, a.id, keys), world: worldT(st, a.id),
       derived: { madeBy: madeBy(w, a.id), ...(piv !== undefined ? { pivot: piv } : {}), ...(modelOf(e.c.model)?.credits ? { asset: modelOf(e.c.model).credits } : {}) },
-      children: Object.keys(st.entities).filter((k) => st.entities[k].c.parent?.to === a.id), ...offersFor(st, a.id, actor), yourRole: roleOf(st, actor) };
+      children: Object.keys(st.entities).filter((k) => st.entities[k].c.parent?.to === a.id), ...offersFor(st, a.id, actor), yourRole: role };
   },
   measure(w, actor, a) {
     const st = seenAround(w.state(), [a.id]);   // a reader without inspect measures what they perceive of it

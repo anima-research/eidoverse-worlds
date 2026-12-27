@@ -2,7 +2,8 @@ import { bodyOf } from "../../components.js";
 import { inOccupyReach, OCCUPY_REACH } from "../../socket-body.js";
 import { grabOf } from "../../grab.js";
 import { REDACTED } from "../fold.js";
-import { COMPONENTS, PENDULUM, unitTransform } from "../component-spec.js";
+import { COMPONENTS, PENDULUM, defOf, unitTransform } from "../component-spec.js";
+import { effectiveValue, formatPlayAddress } from "../play.js";
 import { r3 } from "../round.js";
 import { CTX, UP } from "./ctx.js";
 import { Refusal, cantRun, idSaid, refuse, said, unseen } from "./refuse.js";
@@ -145,29 +146,51 @@ function buildUse(ctx, a) {
   }
   if ((h?.kind === "set" && h.field !== undefined) || (h?.kind === "toggle" && toggleOf(h).field !== undefined)) { const comp = h.kind === "set" ? h.component : toggleOf(h).comp;
     if (!(e.c[comp] && typeof e.c[comp] === "object" && !Array.isArray(e.c[comp]))) refuse("no-handler", `${a.id} has no ${comp} any more, so '${action}' has nothing to change`, "someone who may edit it can add it back, or set its reactions again"); }
-  if (h?.kind === "set") { const comp = h.component; reactionCap(ctx, a.id, comp, action); ctx.refs.add(a.id);
+  if (h?.kind === "set") {
+    const comp = h.component;
+    if (ctx.w?.play && isPlayField(comp, h.field)) {
+      const field = h.field ?? "value";
+      return { playWrite: { address: formatPlayAddress(a.id, comp, field), value: h.value } };
+    }
+    reactionCap(ctx, a.id, comp, action); ctx.refs.add(a.id);
     const v = h.field === undefined ? h.value : { ...objOf(e.c[comp]), [h.field]: h.value };
-    return [setOp(a.id, comp, comp === "transform" ? unitTransform(v) : v)]; }
+    return [setOp(a.id, comp, comp === "transform" ? unitTransform(v) : v)];
+  }
   if (h?.kind === "play") { const cur = e.c.sound;
     if (!cur || typeof cur !== "object" || Array.isArray(cur)) refuse("no-sound", `${a.id} has no sound to play`, `give it one: set {id: '${a.id}', component: 'sound', value: {src}}`);
     reactionCap(ctx, a.id, "sound", action); ctx.refs.add(a.id);
     const { t0, ...rest } = cur; return [setOp(a.id, "sound", { ...rest, playing: true })]; }
   if (h?.kind === "toggle") {
     const { comp, field } = toggleOf(h); ctx.refs.add(a.id);
-    if (barredBy(e, h)) refuse("barred", `${a.id} is ${h.unless}`, h.fix ?? (h === IMPLICIT_OPEN ? unlockFix(e, a.id) : `someone who may use it can 'use' another of its actions first`));
+    if (barredBy(ctx.st, ctx.w?.play, a.id, e, h)) refuse("barred", `${a.id} is ${h.unless}`, h.fix ?? (h === IMPLICIT_OPEN ? unlockFix(e, a.id) : `someone who may use it can 'use' another of its actions first`));
+    if (ctx.w?.play && isPlayField(comp, field)) {
+      const f = field ?? "value";
+      const cur = effectiveValue(ctx.st, ctx.w.play, a.id, comp, f);
+      return { playWrite: { address: formatPlayAddress(a.id, comp, f), value: !cur } };
+    }
     reactionCap(ctx, a.id, comp, action);
     return [setOp(a.id, comp, field === undefined ? !e.c[comp] : { ...objOf(e.c[comp]), [field]: !objOf(e.c[comp])[field] })];
   }
   refuse("no-handler", `${a.id} declares '${action}' but its handler kind isn't one this engine runs`, `handler kinds: ${Object.keys(COMPONENTS.reactions.handlers).join(", ")} (schema {component: 'reactions'})`);
 }
+const isPlayField = (comp, field) => {
+  const p = defOf(comp)?.play;
+  if (p === true) return field === undefined || field === "value";
+  return Array.isArray(p) && typeof field === "string" && p.includes(field);
+};
 const objOf = (v) => (v && typeof v === "object" && !Array.isArray(v) && v !== REDACTED ? v : {});
-const barredBy = (e, h) => !!h?.unless && objOf(e.c[toggleOf(h).comp])[h.unless] === true;
+const barredBy = (st, play, id, e, h) => {
+  if (!h?.unless) return false;
+  const comp = toggleOf(h).comp;
+  if (play && isPlayField(comp, h.unless)) return effectiveValue(st, play, id, comp, h.unless) === true;
+  return objOf(e.c[comp])[h.unless] === true;
+};
 const bodySockets = (st, id) => { const e = st.entities[id]; const host = isSocketC(e?.c) ? e.c.parent?.to : id;
   return socketsOf(st, host).filter((x) => (host === id || x.id === id) && !unseen(x.id)).map((x) => ({ ...x, slot: x.name, body: bodyOf(x.station) })).filter((x) => x.body); };
 const IMPLICIT_OPEN = Object.freeze({ kind: "toggle", component: "openable", field: "open", unless: "locked" });
 function unlockFix(e, id) {
   const q = (x) => JSON.stringify(String(x));
-  const unlocks = (h) => (h?.kind === "toggle" && toggleOf(h).comp === "openable" && toggleOf(h).field === "locked" && !barredBy(e, h))
+  const unlocks = (h) => (h?.kind === "toggle" && toggleOf(h).comp === "openable" && toggleOf(h).field === "locked" && !barredBy(null, null, id, e, h))
     || (h?.kind === "set" && h.component === "openable" && (h.field === "locked" ? h.value !== true
       : h.field === undefined && !!h.value && typeof h.value === "object" && !Array.isArray(h.value) && h.value.locked !== true));
   // a hint: false key, to a reader without inspect, is a key the door doesn't have (perceive.js reactionsSeen)
@@ -189,7 +212,7 @@ function offersFor(st, id, actor) {
     const may = (who) => !who || admits(st, actor, who);
     const who = h ? h.who : socks.length && !socks.some((x) => may(x.body.who)) ? socks[0].body.who : undefined;
     if (who && !may(who)) notForYou.push({ action: act, why: `only ${whoWords(who)}` });
-    else if (h?.kind === "toggle" && barredBy(e, h)) notForYou.push({ action: act, why: `it is ${h.unless}` });
+    else if (h?.kind === "toggle" && barredBy(st, null, id, e, h)) notForYou.push({ action: act, why: `it is ${h.unless}` });
     else can.push(act); }
   return { canDo: can, ...(notForYou.length ? { notForYou } : {}) };
 }
@@ -209,6 +232,13 @@ const USE_VERBS = {
         a = { ...a, action }; }
     }
     const probe = buildUse({ st: w.state(), actor, w, notes: [], refs: new Set() }, a);
+    if (probe.playWrite) {
+      const { address, value } = probe.playWrite;
+      if (a.dry) return { ok: true, dry: true, recorded: false, play: [[address, value]] };
+      const r = w.play.set(address, value, { state: w.state(), by: actor, ts: w.now() });
+      if (!r.ok) refuse(r.code, r.reason, "");
+      return { ok: true, recorded: false, play: [[address, r.pruned ? null : value]] };
+    }
     if (probe.presence) {
       if (probe.attach?.to && !a.dry) setOccupant(w, actor, probe.attach.to, probe.near);
       return { ok: true, recorded: false, ...(a.dry ? { dry: true } : {}), ...(probe.attach ? { attach: probe.attach } : {}), note: probe.note };

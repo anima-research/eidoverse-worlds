@@ -16,7 +16,9 @@ import { buildPublish, buildUpdate } from "./blueprints.js";
 import { buildSculpt, buildSky, buildUndo, buildWeather } from "./undo.js";
 import { scriptCeiling, scriptDefaults, scriptMemo } from "./scripts.js";
 import { CAPACITY, CAPACITY_CEILING } from "./capacity.js";
-import { SAY_MAX, admit, rateCheck, spokenOf } from "./gate.js";
+import { SAY_MAX, admit, lacks, needWords, rateCheck, spokenOf } from "./gate.js";
+import { descendants } from "./math.js";
+import { youHold } from "./rights.js";
 import { rigOf } from "../../default-lighting.js";
 import { NEW_WORLD_SPEECH } from "../../speech.js";
 import { requestOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, commit } from "./writes.js";
@@ -147,4 +149,26 @@ function buildBatch(ctx, a, w) { {
       });
       return all;
 } }
-export { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS };
+const PLAY_VERBS = {
+  "reset-play"(w, actor, a) {
+    const st = w.state();
+    const target = a.id;
+    if (target !== undefined && target !== "@world") {
+      if (!st.entities[target]) refuse("not-found", `no thing called '${target}'`, "look lists what's here", { didYouMean: UP.guessEntity(String(target), st) });
+      const miss = lacks(w, st, actor, { op: "set", id: target, comp: "transform" });
+      if (miss) refuse("rights", `reset-play on ${target} needs ${needWords(miss)}; ${youHold(st, actor)}`, "ask someone who may edit this thing", { needs: miss });
+    } else {
+      const miss = lacks(w, st, actor, { op: "set", id: "@world", comp: "about" });
+      if (miss) refuse("rights", `reset-play across the world needs ${needWords(miss)}; ${youHold(st, actor)}`, "ask an owner or someone with editWorld", { needs: miss });
+    }
+    if (!w.play) return { ok: true, cleared: 0, canRestore: false };
+    if (a.restore === true) {
+      const r = w.play.undoResetPlay();
+      return { ok: true, restored: r.restored };
+    }
+    const ids = target !== undefined && target !== "@world" ? new Set([target, ...descendants(st, target)]) : null;
+    const r = w.play.resetPlay({ ids, saves: a.saves === true, boards: a.boards === true });
+    return { ok: true, cleared: r.cleared, canRestore: r.canRestore };
+  },
+};
+export { BATCH_VERBS, FOUNDING_VERBS, PLAY_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS };

@@ -109,7 +109,7 @@ const REPLY = {
   next: W, more: W, floored: W, left: W, vacated: W, pose: W, driver: W, consent: W, outcome: W, delivered: W, class: W, table: W, now: W, channels: W, until: W, logged: W,
   truncated: W, total: W, bounds: W, size: W, front: W, surfaces: W, models: W, blueprints: W, components: W, statuses: W, server: W, effects: W,
   src: W, name: W, effect: W, undid: W, sculpted: W, grip: W, offset: W, state: W, attempts: W, blocked: W, verbs: W, verb: W, doc: W, ephemeral: W, oneOf: W,
-  args: W, example: W, held: W, target: W, operator: W,
+  args: W, example: W, held: W, target: W, operator: W, cleared: W, restored: W, canRestore: W, play: W,
   script: NO,
   id: T, socket: T, holding: T, flying: T, carrying: T, resettles: T,
   settled: { id: T, in: T, pos: W, home: { parent: { to: T }, pos: W, q: W, scale: W } },

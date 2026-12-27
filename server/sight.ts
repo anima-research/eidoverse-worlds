@@ -6,6 +6,7 @@
 import { enc } from "../shared/protocol/names.js";
 import { opsOf } from "../shared/protocol/fold.js";
 import { actorSeen, baseKinds, entryFor, flipsBetween, inspects, kindFor, levelFor, physicsFor, touchesSight, wireStateFor } from "../shared/protocol/perceive.js";
+import { effectiveState } from "../shared/protocol/play.js";
 import type { Client, World } from "./world.ts";
 import { wireEntry } from "./world-log.ts";
 
@@ -39,7 +40,20 @@ export class Sight {
   /** Does this connection inspect? An identity's resolved inspect permission here (perceive.js inspects); a
    *  connection with no identity never does. */
   inspects(c: Client): boolean { return !!c.actorId && inspects(this.w.log.rightsOf(c.actorId)); }
-  private kinds(): Map<string, string> { return (this.base ??= baseKinds(this.w.log.live.state())); }
+  private effectiveNow() { return effectiveState(this.w.log.live.state(), this.w.log.live.play ?? null); }
+  private kinds(): Map<string, string> { return (this.base ??= baseKinds(this.effectiveNow())); }
+
+  /** Refresh `Sight.base` when an off-log `w.play` write flips `disabled` or `collider.enabled`,
+   *  and queue a fresh `view` cut (`66 ms` coalesce) for non-inspecting connections if visibility flipped. */
+  onPlaySolidFlip(_id?: string): number {
+    const before = this.kinds();
+    const after = (this.base = baseKinds(this.effectiveNow()));
+    const flips = flipsBetween(before, after);
+    if (flips.length) {
+      for (const c of this.w.clients) if (c.sightAll === false) this.owe(c);
+    }
+    return flips.length;
+  }
 
   /** The join snapshot (server/world-log.ts clientSnapshot) as this connection is sent it: its fold, and its physics
    *  snapshot (perceive.js physicsFor), through the same rule as the log. */

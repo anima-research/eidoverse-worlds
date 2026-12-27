@@ -16,7 +16,7 @@ import { whoWords } from "../roles.js";
 import { installCheck, particlesCheck, pauseOnly, pausedBy, scriptRights, sponsorOf } from "./scripts.js";
 import { vacateWhy, vacatesFor } from "./occupants.js";
 import { capacityCheck } from "./capacity.js";
-import { colliderRules, restCheck, valueCheck, writtenRoles, zoneRules } from "./checks.js";
+import { colliderRules, renderRules, restCheck, valueCheck, writtenRoles, zoneRules } from "./checks.js";
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
 const occupyRights = (...a) => UP.occupyRights(...a);
@@ -145,6 +145,7 @@ function admitAll(w, st, who, ops) {
   if (!CTX.forking) { const bad = actionRules(s, new Set(norm.map((o) => o.id))); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); } }
   if (!CTX.forking) { const bad = zoneRules(s, new Set(norm.map((o) => o.id))); if (bad) refuse(bad.code, bad.reason, bad.fix); }
   if (!CTX.forking) { const bad = colliderRules(s, new Set(norm.map((o) => o.id))); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (!CTX.forking) { const bad = renderRules(s, new Set(norm.map((o) => o.id)), w.play ?? null); if (bad) refuse(bad.code, bad.reason, bad.fix); }
   rolesCheck(st, s, norm);
   for (const op of norm) if (op.op === "set" && op.comp.startsWith("script:") && !pauseOnly(op.value, prevOf.get(op))) installCheck(w, st, s, who, op);
   if (!CTX.forking) for (const op of norm) if (op.op === "set") particlesCheck(w, op);

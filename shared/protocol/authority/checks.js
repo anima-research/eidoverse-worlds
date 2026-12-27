@@ -13,7 +13,8 @@ import { guessKey, mediaValueCheck, nearMiss, schemaCheck, schemaRefusal, unknow
 import { CTX, UP } from "./ctx.js";
 import { Refusal, refuse } from "./refuse.js";
 import { modelOf } from "./catalogue.js";
-import { ancestors } from "./math.js";
+import { ancestors, descendants } from "./math.js";
+import { effectiveValue } from "../play.js";
 import { toggleOf } from "./use.js";
 import { scriptCeiling } from "./scripts.js";
 import { CAPACITY_CEILING } from "./capacity.js";
@@ -81,6 +82,22 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
     if (ancestors(s, id).length >= 32) refuse("deep", `${id} is already 32 deep; a parent chain stops there`, "attach it higher up, or flatten part of the chain", { depth: ancestors(s, id).length }); }
   if (comp === "model" && !modelOf(v)) refuse("shape", `no model called '${v}'`, "find {kind: 'model', query} lists models", { didYouMean: guess(String(v), CTX.cat.list(String(v).split("/").pop().replace(/\.[a-z0-9]+$/i, "").slice(0, 12)).map(([k]) => k).slice(0, 200)) });
   if (comp === "pivot" && (!obj || !nums(v.pos, 3, 1e4) || Object.keys(v).some((k) => k !== "pos"))) refuse("shape", `${at} must be {pos: [x,y,z]} in its own frame (metres, before scale)`, "e.g. {pos: [0, 0.5, 0]}; delete it to turn about the origin again");
+  if (comp === "render" && obj && v.offset !== undefined) {
+    const o = v.offset;
+    if (!o || typeof o !== "object" || Array.isArray(o)) refuse("shape", `${at}.offset must be {pos?, q?, scale?}`, "e.g. {pos: [0, 0.1, 0]}");
+    for (const k of Object.keys(o)) if (!["pos", "q", "scale"].includes(k)) refuse("schema", `${at}.offset: unknown key '${k}'`, "render.offset takes pos, q, and scale");
+    if (o.pos !== undefined) {
+      if (!nums(o.pos, 3, 1e4)) refuse("shape", `${at}.offset.pos must be [x, y, z] finite metres`, "e.g. [0, 0.2, 0]");
+      if (Math.hypot(...o.pos) > 1.0 + 1e-9) refuse("bounds", `${at}.offset.pos magnitude (${Math.hypot(...o.pos).toFixed(3)} m) exceeds 1.0 m`, "keep visual render.offset.pos within 1.0 m of origin");
+    }
+    if (o.q !== undefined) {
+      if (!nums(o.q, 4, 1.0001) || Math.hypot(...o.q) < 1e-6) refuse("shape", `${at}.offset.q must be a unit quaternion [x, y, z, w]`, "no rotation is [0, 0, 0, 1]");
+    }
+    if (o.scale !== undefined) {
+      if (!nums(o.scale, 3, 1e3)) refuse("shape", `${at}.offset.scale must be [x, y, z] finite numbers`, "e.g. [1, 1, 1]");
+      if (o.scale.some((x) => x < 0.5 - 1e-9 || x > 2.0 + 1e-9)) refuse("bounds", `${at}.offset.scale must be within [0.5, 2.0] on each axis`, "keep visual render.offset.scale within [0.5, 2.0]");
+    }
+  }
   if (comp === "lock" && v !== true)
     refuse("shape", `${at} is true; to unlock, delete it${obj && v.rank !== undefined ? " (a lock has no level any more: its strength is your rank)" : ""}`, `set {id: '${id}', component: 'lock', value: true} or delete {id: '${id}', component: 'lock'}`);
   if (comp === "openable" && obj) {
@@ -278,5 +295,54 @@ function bareYaw(yaw) {
   if (Math.abs(yaw) <= YAW_LIMIT) return;
   const within = (r) => +Math.atan2(Math.sin(r), Math.cos(r)).toFixed(4) || 0;
   refuse("shape", `yaw ${yaw} is past ±2π: a yaw is radians about +Y, not degrees`, `as degrees, ${yaw}° is yaw ${within(yaw * Math.PI / 180)}; as radians, the same heading is yaw ${within(yaw)}`);
+}
+const SOLID_MESH_COMPS = ["model", "mesh", "structure", "spline-mesh", "sculpt-mesh"];
+/** Law 2: is `id` itself a solid node under state `st` and optional `play` overlay? */
+export function isSolidNode(st, play, id) {
+  const c = st?.entities?.[id]?.c;
+  if (!c || id === "@world") return false;
+  const colliderEnabled = play ? effectiveValue(st, play, id, "collider", "enabled") : (c.collider?.enabled !== false);
+  if (SOLID_MESH_COMPS.some((k) => c[k] !== undefined) && colliderEnabled !== false) return true;
+  if (c.physics?.kind === "dynamic" || c.physics?.kind === "kinematic") return true;
+  if (c.openable !== undefined || c.motion !== undefined || c.drive !== undefined || c.station !== undefined || c.climb !== undefined) return true;
+  if (Object.keys(c).some((k) => k.startsWith("motion:"))) return true;
+  return false;
+}
+/** Law 2: does the subtree rooted at `id` contain any solid node? */
+export function isSolidSubtree(st, play, id) {
+  if (isSolidNode(st, play, id)) return true;
+  for (const d of descendants(st, id)) if (isSolidNode(st, play, d)) return true;
+  return false;
+}
+/** Does `offset` differ from the identity transform? */
+export function isNonIdentityOffset(offset) {
+  if (!offset || typeof offset !== "object") return false;
+  if (Array.isArray(offset.pos) && offset.pos.some((x) => Math.abs(x) > 1e-9)) return true;
+  if (Array.isArray(offset.scale) && offset.scale.some((x) => Math.abs(x - 1) > 1e-9)) return true;
+  if (Array.isArray(offset.q) && offset.q.length === 4) {
+    const len = Math.hypot(...offset.q) || 1;
+    if (Math.abs(Math.abs(offset.q[3] / len) - 1) > 1e-6) return true;
+  }
+  return false;
+}
+/** Law 2 post-state check: any subtree containing a solid node refuses non-identity render.offset with `solid-field`. */
+export function renderRules(s, ids, play = null) {
+  const checkIds = new Set();
+  for (const id of ids) {
+    if (!id || id === "@world" || !s.entities[id]) continue;
+    checkIds.add(id);
+    for (const anc of ancestors(s, id)) checkIds.add(anc);
+  }
+  for (const id of checkIds) {
+    const off = s.entities[id]?.c?.render?.offset;
+    if (isNonIdentityOffset(off) && isSolidSubtree(s, play, id)) {
+      return {
+        code: "solid-field",
+        reason: `${id} has a non-identity render.offset on a solid subtree (visual offsets cannot move solid colliders)`,
+        fix: `set collider {enabled: false} on solid parts in ${id}'s subtree, or remove render.offset and move transform instead`,
+      };
+    }
+  }
+  return null;
 }
 export { bareYaw, isLookAt, isNum, nearMiss, restCheck, schemaRefusal, unknownKeys, valueCheck, writtenRoles };
