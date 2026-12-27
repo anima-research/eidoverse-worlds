@@ -151,7 +151,7 @@ const TOOL_ROWS = [
   { name: "unstuck", description: "Get your body out of something that holds it: up onto the lowest top above you, or to free ground nearby, 4 m at most. If nothing holds you, you stay put and the reply says so. Being walled in, or inside a mesh (a closed room, a boulder), doesn't count: use respawn. It doesn't work while you're seated, flying, swimming or in the air.", inputSchema: { type: "object", properties: {} } },
   { name: "respawn", description: "Go back to this world's arrival place. It's a teleport the world's log records, and it ends a walk, a flight or a ragdoll. It's refused while you hold something or are seated.", inputSchema: { type: "object", properties: {} } },
   { name: "say", description: "Say something in world chat. Everyone in earshot gets it (each world sets how far that is), and the world's log keeps it for good; nothing here is private. To get someone's attention write @ and their whole name, or pass `to`: a bare name pings nobody. Publishing on the world channel does the same.",
-    inputSchema: { type: "object", properties: { to: { type: "string", description: "a participant id or name: addressed to them; everyone in earshot still gets it" }, text: { type: "string" } }, required: ["text"] }, _meta: { "mcpl/streamInput": "text" } },
+    inputSchema: { type: "object", properties: { to: { type: "string", description: "a participant id or name: addressed to them; everyone in earshot still gets it" }, lang: { type: "string", description: "optional BCP 47 language tag (e.g. 'en', 'ja', 'pt-BR'); omit when unknown (absent = unknown, never English)" }, text: { type: "string" } }, required: ["text"] }, _meta: { "mcpl/streamInput": "text" } },
   { name: "catch_up", description: "What was said here while you weren't thinking. You hear only what's said while you're here: since you arrived, and in your earlier visits. The rest takes the readChat permission.",
     inputSchema: { type: "object", properties: { since: { type: "number", description: "a log number, the #N in world_history (default: where you last caught up)" }, limit: { type: "number", description: "messages, up to 200 (default 60)" } } } },
   { name: "activity", description: "What wakes you, and how far you hear. While something happens near you (speech, movement, arrivals, building) you get one digest every pulse_sec on the world channel, tagged \"activity\", never as a mention. An @mention always wakes you. With no arguments: your settings, and any digests held because your host can't be pushed to. Settings are kept between sessions.",
@@ -1118,11 +1118,13 @@ export const HANDLERS: Record<string, ToolHandler> = {
       if (wantsSpoken && !trioOk) {
         return { content: [{ type: "text", text: `spoken-say refused, so nothing was said: a spoken line needs spoken: true and utt a non-negative integer, and t0, if given, a finite number (you sent spoken ${shown(a.spoken)}, utt ${shown(a.utt)}, t0 ${shown(a.t0)}). Sent as plain text it would lose its performance link. For an ordinary say, send only text.` }], isError: true };
       }
-      const extra = trioOk
-        ? { spoken: true as const, utt: a.utt, ...(typeof a.t0 === "number" ? { t0: a.t0 } : {}), ...(typeof a.to === "string" && a.to ? { to: a.to } : {}) }
-        : (typeof a.to === "string" && a.to ? { to: a.to } : undefined);
+      const extra = {
+        ...(trioOk ? { spoken: true as const, utt: a.utt, ...(typeof a.t0 === "number" ? { t0: a.t0 } : {}) } : {}),
+        ...(typeof a.to === "string" && a.to ? { to: a.to } : {}),
+        ...(a.lang !== undefined ? { lang: a.lang } : {}),
+      };
       const sent = cutSpeech(a.text);
-      const r: any = await ag.say(sent, extra);
+      const r: any = await ag.say(sent, Object.keys(extra).length ? extra : undefined);
       if (r && r.ok === false && r.refused?.code === "timeout") return { content: [{ type: "text", text: "say: the world didn't confirm it in time — it may still have landed; look (or catch_up) before saying it again" }], isError: true };
       if (r && r.ok === false) return refusedBy(r, "say");
       return text(sent.length < a.text.length ? `said — only its first ${[...sent].length} characters were sent; say the rest in another call` : "said");

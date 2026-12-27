@@ -37,6 +37,7 @@ export function handleLiveCause(entry) {
     case 'say': {
       logChat(actor, args.text, '', {
         seq: entry.seq, ts: entry.ts,
+        ...(typeof args.lang === 'string' && args.lang ? { lang: args.lang } : {}),
         // spoken-say protocol only: display metadata for a voice that already performed as captions (the server
         // sanitizes; this guards against old/foreign servers)
         ...(args.spoken === true && Number.isSafeInteger(args.utt)

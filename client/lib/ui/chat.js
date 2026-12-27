@@ -517,7 +517,7 @@ function account(line, { who, text, merged, newlyPinged, wasAtBottom, tell = fal
   if (newlyPinged) bus.emit('pinged', { who, text });
 }
 
-function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, links = true } = {}) {
+function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, links = true, lang = '' } = {}) {
   const sys = who === '*';
   const mine = who === CONFIG.name;
   const pinged = !sys && !mine && mentionsMe(text);
@@ -554,6 +554,7 @@ function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, 
 
   const b = document.createElement('span');
   b.className = 'body';
+  if (typeof lang === 'string' && lang) b.lang = lang;
   b.append(renderBody(text, namesForHighlight(), { links, bare: sys }));
 
   line.append(t, w, b);

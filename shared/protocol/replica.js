@@ -6,6 +6,10 @@ import { simInputsMissing } from "./sim-inputs.js";
 import { effectiveClock } from "../forecast.js";
 
 export const spokenOf = (b) => (b?.spoken === true && Number.isSafeInteger(b.utt) ? { spoken: true, utt: b.utt, ...(Number.isFinite(b.t0) ? { t0: b.t0 } : {}) } : {});
+/** ASCII BCP 47 language tag (RFC 5646 structural check, <= 35 chars, Intl-free for cross-runtime determinism). Absent = unknown, never English. */
+export const LANG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z]{3}){0,3}(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?(?:-(?:[A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3}))*$/;
+export const isValidLang = (v) => typeof v === "string" && v.length > 0 && v.length <= 35 && LANG_RE.test(v);
+export const langOf = (b) => (isValidLang(b?.lang) ? { lang: b.lang } : {});
 
 /** The fold ON THE WIRE (server side): {id: {born, c: {comp: {v: value} | {redacted: true}}}}, the digest's own wrapping
  *  (§2.4), so a redacted value can't be mistaken for a value. Not a view: view.js viewState is what readers draw from. */
@@ -133,7 +137,7 @@ export function makeReplica({ freeze = true } = {}) {
       if (e?.kind === "say" && typeof e.body?.text === "string") {
         const sp = speech?.[seq] ?? speech?.[String(seq)];
         says.push({ seq, ts: e.ts, actor: v.nameOf(e.actor), by: String(e.actor), text: String(e.body?.text ?? ""),
-          ...(e.body?.to ? { to: v.nameOf(e.body.to) } : {}), ...spokenOf(e.body),
+          ...(e.body?.to ? { to: v.nameOf(e.body.to) } : {}), ...langOf(e.body), ...spokenOf(e.body),
           ...(sp && typeof sp.loudness === "number" ? { loudness: sp.loudness } : {}),
           ...(sp && typeof sp.distance === "number" ? { distance: sp.distance } : {}) });
       }
