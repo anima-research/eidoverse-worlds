@@ -92,11 +92,12 @@ check("…and a fresh stamp for the new version shows", entry()?.perf?.tris === 
     return [stamp.status, portrait.status, ...kept(name)]; };
   const got: Record<string, unknown> = {};
   signIn("worlds:join"); got.signedIn = await send("in"); got.elsewhere = await send("other-site", "same-site");
+  got.replacing = (await route(new Request("http://x/thumb?name=in&force=1", { method: "POST", headers: { cookie: `ew_sess=${sid}`, "sec-fetch-site": "same-origin" }, body: png }), {} as any)).status;
   signIn("worlds:spectate"); got.watching = await send("watching");
   signIn("worlds:join"); got.leaving = await send("leaving", "same-origin", new ReadableStream({ pull(c) { identitySessions.delete(sid); c.enqueue(png); c.close(); } }, { highWaterMark: 0 }));
   got.guest = await send("guest");
-  check("P1 somebody signed in to join sends their portrait and stamp; a watcher, a guest and another site send neither, and a picture still on its way at sign-out isn't kept", JSON.stringify(got) === JSON.stringify({
-    signedIn: [200, 200, true, 70_000], elsewhere: [401, 401, false, null], watching: [401, 401, false, null], leaving: [200, 401, false, 70_000], guest: [401, 401, false, null] }), got); }
+  check("P1 somebody signed in to join sends their portrait and stamp; a watcher, a guest and another site send neither, replacing one takes the join key, and a picture still on its way at sign-out isn't kept", JSON.stringify(got) === JSON.stringify({
+    signedIn: [200, 200, true, 70_000], elsewhere: [401, 401, false, null], replacing: 403, watching: [401, 401, false, null], leaving: [200, 401, false, 70_000], guest: [401, 401, false, null] }), got); }
 
 // the client half (the stamp, the cards) is test/client/avatar-stamp-test.ts
 S.done();

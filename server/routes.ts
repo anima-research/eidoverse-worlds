@@ -884,6 +884,7 @@ const ROUTES: Route[] = [
         atomicWrite(metaPath, JSON.stringify(meta));
       }
       const force = url.searchParams.get("force") === "1";
+      if (force && JOIN_TOKEN && !first.key) return new Response("replacing a portrait takes the join key", { status: 403 });
       if (existsSync(dest) && !force) return new Response(JSON.stringify({ ok: true, existed: true, perf: !!perf }),
         { headers: { "content-type": "application/json" } });
       const body = await readCappedBytes(req, 400_000);
