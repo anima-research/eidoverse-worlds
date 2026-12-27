@@ -1234,7 +1234,8 @@
   "status": "trial",
   "perceived": true,
   "fields": {
-   "style": "string"
+   "style": "string",
+   "material": "string"
   },
   "enums": {
    "style": [
@@ -1242,11 +1243,20 @@
     "tiles"
    ]
   },
+  "ranges": {
+   "material": {
+    "maxLen": 32
+   }
+  },
   "required": [
    "style"
   ],
+  "absentMeans": {
+   "material": "no custom material preset: uses ground.style's built-in surface"
+  },
   "docs": {
-   "style": "plain (blue-grey with a 2 m grid, the ground every world had before the tiles) | tiles (dark, in faint metre tiles)"
+   "style": "plain (blue-grey with a 2 m grid, the ground every world had before the tiles) | tiles (dark, in faint metre tiles)",
+   "material": "optional @world.material-def:<slug> preset applied to the default ground"
   },
   "on": "world"
  },
@@ -1572,7 +1582,38 @@
    "node": "string",
    "texture": "string",
    "description": "string",
-   "lit": "string"
+   "lit": "string",
+   "use": "string",
+   "slot": "string",
+   "baseColor": "int",
+   "metallic": "number",
+   "roughness": "number",
+   "normalTexture": "string",
+   "normalScale": "number",
+   "ormTexture": "string",
+   "emissive": "int",
+   "emissiveTexture": "string",
+   "emissiveStrength": "number",
+   "opacity": "number",
+   "alphaMode": "string",
+   "alphaCutoff": "number",
+   "doubleSided": "bool",
+   "diffuseTransmission": "number",
+   "diffuseTransmissionColor": "int",
+   "transmission": "number",
+   "ior": "number",
+   "thickness": "number",
+   "attenuationColor": "int",
+   "attenuationDistance": "number",
+   "clearcoat": "number",
+   "clearcoatRoughness": "number",
+   "sheen": "number",
+   "sheenColor": "int",
+   "sheenRoughness": "number",
+   "uvScale": "array",
+   "uvOffset": "array",
+   "triplanar": "bool",
+   "shading": "string"
   },
   "defaults": {
    "lit": "scene"
@@ -1581,6 +1622,15 @@
    "lit": [
     "scene",
     "self"
+   ],
+   "alphaMode": [
+    "opaque",
+    "cutout",
+    "blend"
+   ],
+   "shading": [
+    "pbr",
+    "toon"
    ]
   },
   "ranges": {
@@ -1592,23 +1642,206 @@
    },
    "description": {
     "maxLen": 200
+   },
+   "use": {
+    "maxLen": 32
+   },
+   "slot": {
+    "maxLen": 128
+   },
+   "baseColor": {
+    "min": 0,
+    "max": 16777215
+   },
+   "metallic": {
+    "min": 0,
+    "max": 1
+   },
+   "roughness": {
+    "min": 0,
+    "max": 1
+   },
+   "normalTexture": {
+    "maxLen": 2048
+   },
+   "normalScale": {
+    "min": 0,
+    "max": 4
+   },
+   "ormTexture": {
+    "maxLen": 2048
+   },
+   "emissive": {
+    "min": 0,
+    "max": 16777215
+   },
+   "emissiveTexture": {
+    "maxLen": 2048
+   },
+   "emissiveStrength": {
+    "min": 0,
+    "max": 20
+   },
+   "opacity": {
+    "min": 0,
+    "max": 1
+   },
+   "alphaCutoff": {
+    "min": 0,
+    "max": 1
+   },
+   "diffuseTransmission": {
+    "min": 0,
+    "max": 1
+   },
+   "diffuseTransmissionColor": {
+    "min": 0,
+    "max": 16777215
+   },
+   "transmission": {
+    "min": 0,
+    "max": 1
+   },
+   "ior": {
+    "min": 1,
+    "max": 2.4
+   },
+   "thickness": {
+    "min": 0,
+    "max": 10
+   },
+   "attenuationColor": {
+    "min": 0,
+    "max": 16777215
+   },
+   "attenuationDistance": {
+    "min": 0.01,
+    "max": 1000
+   },
+   "clearcoat": {
+    "min": 0,
+    "max": 1
+   },
+   "clearcoatRoughness": {
+    "min": 0,
+    "max": 1
+   },
+   "sheen": {
+    "min": 0,
+    "max": 1
+   },
+   "sheenColor": {
+    "min": 0,
+    "max": 16777215
+   },
+   "sheenRoughness": {
+    "min": 0,
+    "max": 1
+   },
+   "uvScale": {
+    "maxItems": 2
+   },
+   "uvOffset": {
+    "maxItems": 2
    }
   },
-  "required": [
-   "node",
-   "texture"
-  ],
   "absentMeans": {
-   "description": "no description: a reader gets the file name"
+   "description": "no description: a reader gets the file name",
+   "use": "no material-def preset referenced",
+   "slot": "applies to the whole thing or the slot named by the component key",
+   "baseColor": "keeps the underlying model's base colour (or white)",
+   "metallic": "keeps the underlying model's metallic factor (or 0)",
+   "roughness": "keeps the underlying model's roughness factor (or 1)",
+   "normalTexture": "no normal map override",
+   "normalScale": "1",
+   "ormTexture": "no ORM (R=AO, G=roughness, B=metallic) map override",
+   "emissive": "0x000000: no emissive tint",
+   "emissiveTexture": "no emissive texture",
+   "emissiveStrength": "1",
+   "opacity": "1: fully opaque",
+   "alphaMode": "'opaque' when opacity is 1, else 'blend'",
+   "alphaCutoff": "0.5",
+   "doubleSided": "false: back-face culled",
+   "diffuseTransmission": "0: no backlit diffuse transmission",
+   "diffuseTransmissionColor": "uses baseColor",
+   "transmission": "0: no refractive glass transmission",
+   "ior": "1.5: glass index of refraction",
+   "thickness": "0 m",
+   "attenuationColor": "0xffffff",
+   "attenuationDistance": "Infinity: no distance attenuation",
+   "clearcoat": "0: no clearcoat layer",
+   "clearcoatRoughness": "0.03",
+   "sheen": "0: no fabric sheen",
+   "sheenColor": "0xffffff",
+   "sheenRoughness": "0.5",
+   "uvScale": "[1, 1]",
+   "uvOffset": "[0, 0]",
+   "triplanar": "false: standard mesh UVs",
+   "shading": "'pbr': standard PBR shading"
   },
   "docs": {
    "node": "the node of its model the image goes on, its name as the file spells it (measure lists them)",
    "texture": "the image: store/images/…, eidoverse/assets/…, or an https link (as a picture's src)",
    "description": "what it shows, in words: for people who can't see it and for agents",
-   "lit": "scene (takes the scene's light) | self (a screen, unlit)"
+   "lit": "scene (takes the scene's light) | self (a screen, unlit)",
+   "use": "lexical material-def:<slug> preset name whose PBR fields this material inherits",
+   "slot": "optional explicit model material slot name (1–128 chars)",
+   "baseColor": "albedo tint 0xRRGGBB (legacy alias: color)",
+   "metallic": "metallic factor 0..1 (legacy alias: metalness)",
+   "roughness": "roughness factor 0..1",
+   "normalTexture": "tangent-space +Y MikkTSpace normal map TextureSource",
+   "normalScale": "normal map strength 0..4 (default 1)",
+   "ormTexture": "packed ORM TextureSource (R=AO, G=roughness, B=metallic)",
+   "emissive": "emissive color 0xRRGGBB",
+   "emissiveTexture": "emissive map TextureSource",
+   "emissiveStrength": "emissive multiplier 0..20 (default 1)",
+   "opacity": "opacity 0..1 (default 1)",
+   "alphaMode": "opaque | cutout | blend",
+   "alphaCutoff": "alpha cutout threshold 0..1 (default 0.5)",
+   "doubleSided": "render both front and back faces",
+   "diffuseTransmission": "backlit diffuse transmission 0..1 (default 0)",
+   "diffuseTransmissionColor": "diffuse transmission tint 0xRRGGBB",
+   "transmission": "scalar glTF refractive glass transmission 0..1 (default 0)",
+   "ior": "index of refraction 1..2.4 (default 1.5)",
+   "thickness": "refractive volume thickness 0..10 m (default 0)",
+   "attenuationColor": "volume absorption tint 0xRRGGBB (default 0xffffff)",
+   "attenuationDistance": "volume absorption distance 0.01..1000 m (absent = Infinity)",
+   "clearcoat": "scalar glTF clearcoat layer 0..1 (default 0)",
+   "clearcoatRoughness": "clearcoat roughness 0..1 (default 0.03)",
+   "sheen": "scalar glTF fabric sheen 0..1 (default 0)",
+   "sheenColor": "sheen tint 0xRRGGBB (default 0xffffff)",
+   "sheenRoughness": "sheen roughness 0..1 (default 0.5)",
+   "uvScale": "UV tiling scale [u, v] (default [1, 1])",
+   "uvOffset": "UV offset [u, v] (default [0, 0])",
+   "triplanar": "world-space triplanar UV projection (default false)",
+   "shading": "pbr | toon (default pbr)"
   },
+  "units": {
+   "baseColor": "rgb24",
+   "metallic": "ratio",
+   "roughness": "ratio",
+   "normalScale": "×",
+   "emissive": "rgb24",
+   "emissiveStrength": "×",
+   "opacity": "ratio",
+   "alphaCutoff": "ratio",
+   "diffuseTransmission": "ratio",
+   "diffuseTransmissionColor": "rgb24",
+   "transmission": "ratio",
+   "ior": "ratio",
+   "thickness": "m",
+   "attenuationColor": "rgb24",
+   "attenuationDistance": "m",
+   "clearcoat": "ratio",
+   "clearcoatRoughness": "ratio",
+   "sheen": "ratio",
+   "sheenColor": "rgb24",
+   "sheenRoughness": "ratio"
+  },
+  "keyed": "optional",
   "on": "thing",
   "play": [
+   "use",
    "texture"
   ]
  },

@@ -5,6 +5,7 @@
 import { jcs, utf8Len } from "./protocol/fold.js";
 import { qAxisAngle } from "./rot.js";
 import { worldPose } from "./protocol/sim-layer.js";
+import { resolvePreset, sampleGradient, sampleCurve } from "./presets.js";
 
 export const MAX_EXPR_BYTES = 2048;
 export const MAX_AST_DEPTH = 32;
@@ -721,6 +722,40 @@ export function evalExpr(srcOrAst, ctx = {}) {
         if (typeof ctx.readVarOf === "function") return ctx.readVarOf(ref, slug);
         if (typeof ctx.readVar === "function") return ctx.readVar(ref, slug);
         return null;
+      }
+      case "gradient": {
+        const [pal, tRaw] = args;
+        const t = numOrZero(tRaw, "gradient()");
+        let def = null;
+        if (pal && typeof pal === "object" && Array.isArray(pal.stops)) {
+          def = pal;
+        } else if (typeof pal === "string" && pal) {
+          if (typeof ctx.readGradient === "function") def = ctx.readGradient(pal);
+          if (!def && ctx.state) {
+            def = resolvePreset(ctx.state, ctx.selfId, "gradient", pal)?.value
+              ?? resolvePreset(ctx.state, ctx.selfId, "gradient", identToSlug(pal))?.value
+              ?? null;
+          }
+        }
+        if (!def) return null;
+        return sampleGradient(def, t).color;
+      }
+      case "curve": {
+        const [cName, tRaw] = args;
+        const t = numOrZero(tRaw, "curve()");
+        let def = null;
+        if (cName && typeof cName === "object" && Array.isArray(cName.keys)) {
+          def = cName;
+        } else if (typeof cName === "string" && cName) {
+          if (typeof ctx.readCurve === "function") def = ctx.readCurve(cName);
+          if (!def && ctx.state) {
+            def = resolvePreset(ctx.state, ctx.selfId, "curve", cName)?.value
+              ?? resolvePreset(ctx.state, ctx.selfId, "curve", identToSlug(cName))?.value
+              ?? null;
+          }
+        }
+        if (!def) return null;
+        return numOrZero(sampleCurve(def, t), "curve()");
       }
       case "random": {
         if (mode !== "rule") {

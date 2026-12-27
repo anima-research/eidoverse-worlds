@@ -31,6 +31,9 @@ import { AXES, POSITIVE_AXES } from "../../axes.js";
 import { ratedHoursAt } from "../../forecast.js";
 import { onVarDefChange } from "../../vars.js";
 import { normalizeBindField } from "../../bindings.js";
+import { normalizeMaterialWrite } from "../../material.js";
+import { normalizeTextureSource } from "../../texture-source.js";
+import { planMaterialDefDeleteInlines } from "../../presets.js";
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
 
@@ -97,8 +100,17 @@ function commit(w, actor, verb, args, build) {
   const st = w.state();
   const ctx = { st, actor, w, notes: [], refs: new Set() };
   const ops = verb === "fork-copy" ? build(ctx) : stampModelHash(ctx, stampMedia(ctx, stampResetHomes(ctx, stampHomes(ctx, stampShapes(ctx, carryOldSkyLook(ctx, dropImportedShadows(ctx, build(ctx), verb), verb))))));
-  if (ops.some((o) => o.op === "delete" && o.comp === undefined)) { const after = scratch(st, ops); const gone = new Set(ops.filter((o) => o.op === "delete" && o.comp === undefined && !after.entities[o.id]).map((o) => o.id));
-    if (gone.size) ops.push(...clearRefsTo({ ...ctx, st: after }, gone)); }
+  if (ops.some((o) => o.op === "delete" && (o.comp === undefined || o.comp.startsWith("material-def:")))) {
+    const after = scratch(st, ops);
+    const inlines = planMaterialDefDeleteInlines(st, after, ops);
+    for (const inl of inlines) {
+      ops.push(followUp(setOp(inl.id, inl.comp, inl.value)));
+      ctx.notes.push({ id: inl.id, component: inl.comp, why: `material-def:${inl.slug} was deleted; its fields were copied inline so ${inl.id} keeps its appearance` });
+      ctx.refs.add(inl.id);
+    }
+    const gone = new Set(ops.filter((o) => o.op === "delete" && o.comp === undefined && !after.entities[o.id]).map((o) => o.id));
+    if (gone.size) ops.push(...clearRefsTo({ ...ctx, st: after }, gone));
+  }
   const plan = admit(w, st, { actor, cap: ctx.cap, restores: ctx.restores }, ops); ctx.notes.push(...plan.notes);
   const settle = planResettle(w, actor, plan.ops, st, plan.after);
   if (args.dry) { const woke = (ctx.launches ?? []).filter((b) => plan.after.entities[b.id]).map((b) => b.id);
@@ -226,6 +238,13 @@ function resolve(ctx, id, comp, value, prev) {
     const m = materialize(comp, value), v = filled(m.value, m.filled), was = ctx.st.entities[id]?.c?.light;
     const cone = spotConeRefusal(v, was); if (cone) refuse("bounds", `${id}.light: ${cone}`, "set light with inner below angle (both radians: a spot's cone half-angle and where its edge starts to soften)");
     return v;
+  }
+  if ((comp === "material" || comp.startsWith("material:") || comp.startsWith("material-def:")) && value && typeof value === "object" && !Array.isArray(value)) {
+    value = normalizeMaterialWrite(value);
+  }
+  if (comp === "decal" && value && typeof value === "object" && !Array.isArray(value) && typeof value.texture === "string") {
+    const norm = normalizeTextureSource(value.texture);
+    if (norm !== value.texture) value = { ...value, texture: norm };
   }
   if (comp.startsWith("bind:") && value && typeof value === "object" && !Array.isArray(value) && typeof value.field === "string") {
     const norm = normalizeBindField(value.field);

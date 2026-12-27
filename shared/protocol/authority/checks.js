@@ -12,6 +12,10 @@ import { checkWindDef } from "../../wind.js";
 import { checkSurfaceDef, SURFACE_SLUG } from "../../surface.js";
 import { checkPlotDef } from "../../plot.js";
 import { checkLeverDef } from "../../lever.js";
+import { checkGradientDef, checkCurveDef, checkMaterialDef } from "../../presets.js";
+import { checkLayerDef, checkRenderLayersDef } from "../../layers.js";
+import { checkMaterialPbrFields } from "../../material.js";
+import { detectCanvasCycle } from "../../texture-source.js";
 import { colorProblem } from "../../gradient.js";
 import { guessKey, mediaValueCheck, nearMiss, schemaCheck, schemaRefusal, unknownKeys } from "../schema-check.js";
 import { CTX, UP } from "./ctx.js";
@@ -24,7 +28,7 @@ import { CAPACITY_CEILING } from "./capacity.js";
 import { isNum } from "../is.js";
 import { featureOf, shapeable, tileIndex, tileOf, MAX_NAMED, MAX_TILES, SCULPT } from "../../terrain-shape.js";
 import { checkVarDef } from "../../vars.js";
-import { checkRuleDef, checkTimerDef } from "../../rules.js";
+import { checkRuleDef, checkTimerDef, SLUG_KEY_RE } from "../../rules.js";
 import { checkStateMachineDef } from "../../state-machine.js";
 import { checkBindDef } from "../../bindings.js";
 import { checkTimelineDef } from "../../timeline.js";
@@ -208,6 +212,39 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
     const bad = checkLeverDef(s, id, comp, v);
     if (bad) refuse(bad.code, bad.reason, bad.fix);
     if (obj && v.who !== undefined && !(typeof v.who === "string" && v.who.startsWith("tag:"))) whoOk(v.who, at);
+  }
+  if (baseOf(comp) === "gradient") {
+    const bad = checkGradientDef(s, id, comp, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (baseOf(comp) === "curve") {
+    const bad = checkCurveDef(s, id, comp, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (baseOf(comp) === "material-def") {
+    const bad = checkMaterialDef(s, id, comp, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (baseOf(comp) === "material" && obj) {
+    const bad = checkMaterialPbrFields(s, id, comp, v, { isDef: false });
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "decal" && obj && typeof v.texture === "string") {
+    const cyc = detectCanvasCycle(s, id, v.texture);
+    if (cyc) refuse(cyc.code, cyc.reason, cyc.fix);
+  }
+  if (comp === "layer") {
+    const bad = checkLayerDef(s, id, comp, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "render-layers") {
+    const bad = checkRenderLayersDef(s, id, comp, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "ground" && obj && v.material !== undefined) {
+    if (typeof v.material !== "string" || !SLUG_KEY_RE.test(v.material)) {
+      refuse("shape", `${at}.material must be a material-def slug (a-z, 0-9, '-')`, "e.g. material: 'grass-mat'");
+    }
   }
   if ((comp === "physics" || comp === "collider") && obj && v.surface !== undefined) {
     if (typeof v.surface !== "string" || !SURFACE_SLUG.test(v.surface)) {

@@ -21,6 +21,7 @@ import { capacityCheck } from "./capacity.js";
 import { colliderRules, restCheck, valueCheck, writtenRoles, zoneRules } from "./checks.js";
 import { checkRuleRights } from "../../rules.js";
 import { checkStateMachineRights } from "../../state-machine.js";
+import { isWorldPresetSharedWithOthers, PRESET_KINDS } from "../../presets.js";
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
 const occupyRights = (...a) => UP.occupyRights(...a);
@@ -225,11 +226,13 @@ function shapeOneOrRefuse(verb, op, i) {
   const out = { id: op.id }; if (op.comp !== undefined) out.comp = op.comp; if (verb === "set" && "value" in op) out.value = op.value;
   return out;
 }
-const WORLD_LOOK = new Set(["about", "sky", "environment", "ground", "terrain-grid", "grass", "water", "bounds", "spawn"]);
+const WORLD_LOOK = new Set(["about", "sky", "environment", "ground", "terrain-grid", "grass", "water", "bounds", "spawn", "render-layers"]);
+const WORLD_PRESETS = new Set(PRESET_KINDS);
 const GROUND = new Set(["terrain", "terrain-feature", "terrain-tile"]);
 const needOf = (op) => {
   if (op.id !== "@world") return "thing";
   const base = String(op.comp ?? "").split(":")[0];
+  if (WORLD_PRESETS.has(base)) return "preset";
   if (base === "blueprints" || GROUND.has(base)) return "build";
   if (base === "assets") return "generate";
   if (WORLD_LOOK.has(base) || base === "terrain-paint") return "editWorld";
@@ -242,6 +245,14 @@ const needOf = (op) => {
 function lacks(w, st, holder, op, made, { viaCap = false } = {}) {
   if (roleOf(st, holder) === "owner") return null;
   const n = needOf(op); const eff = effective(st, holder);
+  if (n === "preset") {
+    if (!eff.can.build) return "build";
+    const present = op.comp in (st.entities["@world"]?.c ?? {});
+    if (!present && op.op === "set") return null;
+    if (eff.can.editOthers || eff.can.editWorld) return null;
+    if (isWorldPresetSharedWithOthers(w, st, op.comp, holder, creatorOf)) return "editOthers";
+    return null;
+  }
   if (n === "owner" || (n === "grant" && viaCap)) return "owner";
   if (n === "grant") return eff.can.grantRoles ? null : "grantRoles";
   if (n !== "thing") return eff.can[n] ? null : n;

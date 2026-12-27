@@ -5,6 +5,7 @@ import { isEntityId, isIdentity } from "./fold.js";
 import { COMPONENTS, registered, baseOf, isNamespaced, materialize, outOfRange, rangeWords } from "./component-spec.js";
 import { graphemes, cleanText } from "../text.js";
 import { mediaTier } from "../media-src.js";
+import { checkTextureSource } from "../texture-source.js";
 import { sourceIdProblem } from "../video.js";
 import { shapeError } from "./shapes.js";
 import { isNum } from "./is.js";
@@ -86,9 +87,10 @@ function lev(a, b) { const d = Array.from({ length: b.length + 1 }, (_, j) => j)
 export const nearMiss = (name) => name === "physics-area" ? ["physics-volume"] : Object.keys(COMPONENTS).filter((k) => k !== name && Math.abs(k.length - name.length) <= 2 && lev(k, name) <= (k.length > 4 ? 2 : 1));
 
 export function mediaValueCheck(comp, v, at, obj) {
+  const base = baseOf(comp);
   if ((comp === "picture" || comp === "sound") && obj && v.src !== undefined) { const t = mediaTier(v.src, comp === "picture" ? "image" : "audio");
     if (t.tier === "bad") refuse("shape", `${at}.src: ${t.why}`, t.fix); }
-  if ((comp === "material" || comp === "decal") && obj && v.texture !== undefined) { const t = mediaTier(v.texture, "image"); if (t.tier === "bad") refuse("shape", `${at}.texture: ${t.why}`, t.fix); }
+  if ((base === "material" || comp === "decal") && obj && v.texture !== undefined) { const bad = checkTextureSource(v.texture, `${at}.texture`); if (bad) refuse(bad.code, bad.reason, bad.fix); }
   if (comp === "light" && obj && v.cookie !== undefined) { const t = mediaTier(v.cookie, "image"); if (t.tier === "bad") refuse("shape", `${at}.cookie: ${t.why}`, t.fix); }
   if (comp === "video" && obj && v.source !== undefined) { const bad = sourceIdProblem(v.source);
     if (bad) refuse("shape", `${at}.source: ${bad}`, "schema {component: 'video'}"); }

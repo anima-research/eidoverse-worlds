@@ -815,11 +815,14 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "physics-volume.affects": "other", "physics-volume.gravityDir": "other", "physics-volume.launch": "other",
     "surface.sound": "other", "wind.direction": "other", "plot.who": "other", "plot.allow": "other",
     "lever.axis": "other", "lever.grip": "other", "lever.who": "other",
+    "material.uvScale": "other", "material.uvOffset": "other",
+    "material-def.uvScale": "other", "material-def.uvOffset": "other",
+    "gradient.stops": "other", "curve.keys": "other",
   };
   const NO_FIELDS_ALLOWED = new Set([
     "places", "params", "reactions", "physics-joint", "joint", "imported", "imported-roles", "imported-bans",
     "role-defs", "terrain-grid", "schemas", "blueprints", "terrain-paint", "anim-pose", "anim-clip", "anim-states",
-    "camera", "spring-joint", "tags", "body-owner", "edit-grant", "avatar-deny",
+    "camera", "spring-joint", "tags", "body-owner", "edit-grant", "avatar-deny", "layer", "render-layers",
   ]);
   // a number is an angle when its pinned unit (or any mode-dependent unit) says so (PROTOCOL §9.2: angles are radians): those nine are reviewed by name
   const ANGLES: Record<string, "transform-pose" | "extent" | "other"> = { "spawn.yaw": "transform-pose", "light.angle": "extent", "light.inner": "extent", "light.angularDistance": "extent", "motion.amp": "extent", "motion.maxAmp": "extent", "openable.angle": "extent",
