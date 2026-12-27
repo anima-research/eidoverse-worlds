@@ -620,6 +620,7 @@ async function renderEidoverse(a) {
     try { await building; } finally { building = null; }
   }
   applyLive(a);
+  if (fresh) firstLight();   // after applyLive: the hour's and the weather's colours
   if (fresh && (holdLiveDomes(skyApi, 'until the real sky is ready') || liveDomesHeld())) {
     interimFor = skyApi;
     showInterimSky(skyInner?.uniforms);
@@ -674,10 +675,20 @@ async function finishSky(api) {
   if (!BAKED_TIERS[cloudQuality] && capPrebuiltFor !== api) prebuildCapBakeWhenHeadset(api);
 }
 
-/** No bake is coming, so what stands in for this sky is what its metal reflects, dimmed underfoot as it is drawn (sky-interim.js). */
-function reflectStandIn() {
+/** This sky's own colours before (or without) a bake, dimmed underfoot as the gradient that stands in for it is drawn (sky-interim.js); null until it has them. */
+function standInColours() {
   const own = skyColorOn() && skyInner?.state?.palette, top = own ? own.zen : skyInner?.uniforms?.zenith?.value?.toArray?.(), horizon = own ? own.hor : skyInner?.uniforms?.horizon?.value?.toArray?.();
-  if (top && horizon) reflectSky('stand-in', `refused ${skyColorKey()}`, standInReflected(top, horizon), { below: horizon.map((v) => v * 0.55) });
+  return top && horizon ? { top, horizon, below: horizon.map((v) => v * 0.55) } : null;
+}
+/** The world's light from this sky until its bake has drawn it (ensureSkyBake), seconds after people are in: without it they arrive in
+ *  a world the sky does not light, and see it come on. `painted` is not set: this is the detailed sky's light, not a paint to clear. */
+function firstLight() {
+  const c = standInColours(); if (c) paintEnvironment(c.top, c.horizon, c.below);
+}
+/** No bake is coming, so what stands in for this sky is what its metal reflects. */
+function reflectStandIn() {
+  const c = standInColours();
+  if (c) reflectSky('stand-in', `refused ${skyColorKey()}`, standInReflected(c.top, c.horizon), { below: c.below });
 }
 function keepRefusedRung(api) {
   if (refusedRung !== 'gradient' || skyApi !== api) return;
