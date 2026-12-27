@@ -1602,15 +1602,15 @@ html:not(.lite) body.photo > :not(canvas):not(video):not(audio):not(script):not(
 #platecard .pc-pres { font-size: var(--fs-xs); color: var(--dim); flex: none; }
 #platecard .pc-pres[data-presence="away"] { color: var(--attn); }
 #platecard .pc-pres[data-presence="busy"] { color: var(--err); }
-#platecard .pc-icons { display: flex; gap: 7px; margin-left: auto; padding-left: 14px; flex: none; }
+#platecard .pc-icons { display: flex; gap: 7px; margin-left: 5px; flex: none; }
 #platecard .pc-icon { display: flex; color: var(--dim); }
 #platecard .pc-icon[data-on="true"] { color: var(--ok); }
 #platecard .pc-line { color: var(--dim); }
 #platecard .pc-line [data-on="true"] { color: var(--fg); }
 #platecard .pc-said { color: var(--attn); }
 /* what they may do to you: an outline is your own switches, a filled one is set for this person */
-#platecard .pc-lets { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 3px; font-size: var(--fs-xs); }
-#platecard .pc-lets > .pc-line { flex-basis: 100%; }
+#platecard .pc-lets { display: grid; grid-template-columns: repeat(2, max-content); gap: 4px 6px; margin-top: 3px; font-size: var(--fs-xs); }
+#platecard .pc-lets > .pc-line { grid-column: 1 / -1; }
 #platecard .pc-chip { display: flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--edge-hi); color: var(--dim); }
 #platecard .pc-chip b { font-weight: 600; }
 #platecard .pc-chip[data-s="on"] { border-color: var(--ok); color: var(--ok); }
