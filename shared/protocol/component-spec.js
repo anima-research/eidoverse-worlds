@@ -637,40 +637,44 @@ const isBareThingRef = (x) => typeof x === "string" && x !== "" && !x.startsWith
 /** A script's scope says "self" for the thing it is on, whatever that thing is called. */
 const itself = (type, x) => type === "scope" && x === "self";
 /** Parse a thing-reference string into `{ id, wrap }` where `wrap(newId)` restores any prefix (`camera:`, `mic:`,
- *  `inside:`, …) or `<id>/<place>` suffix, or `null` for non-thing values (`{ person, bone }`, `@words`, `u-…` person IDs). */
-function parseThingRef(x, prefixedOnly = false) {
+ *  `inside:`, …) or `<id>/<place>` suffix (only on `"prefixed"` / `"target"` fields, never plain `"ref"` fields like
+ *  `home.parent.to`), or `null` for non-thing values (`{ person, bone }`, `@words`, `u-…` person IDs). */
+function parseThingRef(x, mode = "bare") {
   if (typeof x !== "string" || x === "") return null;
-  const pm = REF_PREFIX.exec(x);
-  if (pm) {
-    const [, prefix, rest] = pm;
-    if (!isBareThingRef(rest)) return null;
-    return { id: rest, wrap: (y) => `${prefix}:${y}` };
+  if (mode === "prefixed" || mode === "target") {
+    const pm = REF_PREFIX.exec(x);
+    if (pm) {
+      const [, prefix, rest] = pm;
+      if (!isBareThingRef(rest)) return null;
+      return { id: rest, wrap: (y) => `${prefix}:${y}` };
+    }
+    if (mode === "prefixed") return null;
   }
-  if (prefixedOnly) return null;
   if (x.startsWith("@") || PERSON_SHAPE.test(x)) return null;
-  const slash = x.indexOf("/");
-  if (slash > 0 && slash < x.length - 1 && !x.includes("://")) {
-    const bare = x.slice(0, slash), suffix = x.slice(slash);
-    if (!isBareThingRef(bare)) return null;
-    return { id: bare, wrap: (y) => `${y}${suffix}` };
+  if (mode === "target") {
+    const slash = x.indexOf("/");
+    if (slash > 0 && slash < x.length - 1 && !x.includes("://")) {
+      const bare = x.slice(0, slash), suffix = x.slice(slash);
+      if (!isBareThingRef(bare)) return null;
+      return { id: bare, wrap: (y) => `${y}${suffix}` };
+    }
   }
   return { id: x, wrap: (y) => y };
 }
-const getAt = (v, path) => path.reduce((o, k) => (o && typeof o === "object" ? o[k] : undefined), v);
+const getAt = (v, path) => path.reduce((o, k) => (o && typeof o === "object" && !Array.isArray(o) ? o[k] : undefined), v);
 function expandPath(v, path, from = 0) {
   const i = path.indexOf("*", from); if (i < 0) return [path];
-  const o = getAt(v, path.slice(0, i)); if (!o || typeof o !== "object") return [];
-  const keys = Array.isArray(o) ? o.map((_, idx) => idx) : Object.keys(o);
-  return keys.flatMap((k) => expandPath(v, [...path.slice(0, i), k, ...path.slice(i + 1)], i + 1));
+  const o = getAt(v, path.slice(0, i)); if (!o || typeof o !== "object" || Array.isArray(o)) return [];
+  return Object.keys(o).flatMap((k) => expandPath(v, [...path.slice(0, i), k, ...path.slice(i + 1)], i + 1));
 }
 const concrete = (comp, v) => refFields(comp).flatMap(({ path, type }) => expandPath(v, path).map((p) => ({ path: p, type })));
 /** Every THING an entity's component value refers to: [{path: "story.marks[1]", id}]. People and @words aren't things. */
 export function refsOf(comp, v) {
   const out = []; const name = baseOf(comp);
   for (const { path, type } of concrete(comp, v)) { const x = getAt(v, path); const at = `${name}.${path.join(".")}`;
-    const prefixedOnly = type === "prefixed";
-    if (type === "ref" || type === "target" || prefixedOnly) { const p = parseThingRef(x, prefixedOnly); if (p) out.push({ path: at, id: p.id }); }
-    else if ((type === "refs" || type === "scope") && Array.isArray(x)) x.forEach((y, i) => { if (itself(type, y)) return; const p = parseThingRef(y, false); if (p) out.push({ path: `${at}[${i}]`, id: p.id }); }); }
+    const mode = type === "prefixed" ? "prefixed" : type === "target" ? "target" : "bare";
+    if (type === "ref" || type === "target" || type === "prefixed") { const p = parseThingRef(x, mode); if (p) out.push({ path: at, id: p.id }); }
+    else if ((type === "refs" || type === "scope") && Array.isArray(x)) x.forEach((y, i) => { if (itself(type, y)) return; const p = parseThingRef(y, "bare"); if (p) out.push({ path: `${at}[${i}]`, id: p.id }); }); }
   return out;
 }
 /** The value with each thing reference x replaced by f(x, path); f returning null drops it (a list entry is removed; a
@@ -682,12 +686,12 @@ export function mapRefs(comp, v, f) {
   for (const { path, type } of concrete(comp, v)) {
     const parent = getAt(out, path.slice(0, -1)); const k = path.at(-1); if (!parent || typeof parent !== "object" || Array.isArray(parent)) continue;
     const x = parent[k]; const at = `${name}.${path.join(".")}`;
-    const prefixedOnly = type === "prefixed";
-    if (type === "ref" || type === "target" || prefixedOnly) { const p = parseThingRef(x, prefixedOnly); if (!p) continue; const y = f(p.id, at);
+    const mode = type === "prefixed" ? "prefixed" : type === "target" ? "target" : "bare";
+    if (type === "ref" || type === "target" || type === "prefixed") { const p = parseThingRef(x, mode); if (!p) continue; const y = f(p.id, at);
       if (y === null) { delete parent[k]; dropped.push(at); if (path.length === 1 && (d?.required ?? []).includes(k)) gone = true; if (comp === "parent" || baseOf(comp) === "parent") gone = true; }
       else parent[k] = p.wrap(y); }
     else if ((type === "refs" || type === "scope") && Array.isArray(x)) {
-      const kept = []; x.forEach((y, i) => { if (itself(type, y)) { kept.push(y); return; } const p = parseThingRef(y, false); if (!p) { kept.push(y); return; } const z = f(p.id, `${at}[${i}]`); if (z === null) dropped.push(`${at}[${i}]`); else kept.push(p.wrap(z)); });
+      const kept = []; x.forEach((y, i) => { if (itself(type, y)) { kept.push(y); return; } const p = parseThingRef(y, "bare"); if (!p) { kept.push(y); return; } const z = f(p.id, `${at}[${i}]`); if (z === null) dropped.push(`${at}[${i}]`); else kept.push(p.wrap(z)); });
       parent[k] = kept; }
   }
   return { value: gone ? undefined : out, dropped };

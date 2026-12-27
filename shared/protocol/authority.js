@@ -178,7 +178,7 @@ export function inboxSeen(w, actor, messages) { const sees = readerSees(w, actor
 /** The verbs that change how the world is made: refused `rights` to a reader without inspect before anything named is read (PROTOCOL §7). */
 export const BUILD_VERBS = new Set(["create", "set", "delete", "place", "turn", "publish", "update", "batch", "adopt", "sculpt", "sky", "weather", "upload", "force"]);
 /** Does this request need inspect (BUILD_VERBS, a script's dry run), short of the one write without it (withoutBuild)? */
-const changesTheWorld = (verb, a) => !isEphemeralVerb(verb) && (BUILD_VERBS.has(verb) || (verb === "scripts" && a?.test !== undefined)) && !withoutBuild(verb, a);
+const changesTheWorld = (verb, a) => (BUILD_VERBS.has(verb) || (verb === "scripts" && a?.test !== undefined)) && !withoutBuild(verb, a);
 /** The one write a reader without inspect may still make, read as usual: a role on @world (grantRoles; @world is the
  *  room, perceived by all), one at a time (a batch is a build verb: its requests are never read for such a reader).
  *  A pause is a set on a thing: a reader without inspect is refused it with the build verbs. */
@@ -239,41 +239,14 @@ function placeholders(w, verb, args) {
     if (Array.isArray(v)) return v.map((x) => (typeof x === "string" && REF_LISTS.has(key) ? sub(x, "id") : sub(x, key)));
     if (v && typeof v === "object") { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = sub(x, k); return o; }
     return v; };
-  const subComp = (comp, val) => {
-    const mapped = typeof comp === "string" && val && typeof val === "object" && !Array.isArray(val) && defOf(comp)
-      ? mapRefs(comp, val, (id) => resolveRef(id)).value
-      : val;
-    return sub(mapped, null);
-  };
-  const subReq = (vVerb, vArgs) => {
-    if (!vArgs || typeof vArgs !== "object" || Array.isArray(vArgs)) return sub(vArgs, null);
-    if (vVerb === "batch" && Array.isArray(vArgs.requests)) {
-      const o = {};
-      for (const [k, x] of Object.entries(vArgs)) o[k] = k === "requests"
-        ? x.map((r) => {
-            if (!r || typeof r !== "object" || Array.isArray(r)) return sub(r, null);
-            const ro = {};
-            for (const [rk, rv] of Object.entries(r)) ro[rk] = rk === "args" ? subReq(r.verb, rv) : sub(rv, rk);
-            return ro;
-          })
-        : sub(x, k);
-      return o;
-    }
-    if (vVerb === "create" && vArgs.components && typeof vArgs.components === "object" && !Array.isArray(vArgs.components)) {
-      const o = {};
-      for (const [k, x] of Object.entries(vArgs)) o[k] = k === "components"
-        ? Object.fromEntries(Object.entries(x).map(([c, v]) => [c, subComp(c, v)]))
-        : sub(x, k);
-      return o;
-    }
-    if (vVerb === "set" && typeof vArgs.component === "string" && "value" in vArgs) {
-      const o = {};
-      for (const [k, x] of Object.entries(vArgs)) o[k] = k === "value" ? subComp(vArgs.component, x) : sub(x, k);
-      return o;
-    }
-    return sub(vArgs, null);
-  };
-  const out = subReq(verb, args);
+  const out = sub(args, null);
+  const mapComp = (c, v) => (typeof c === "string" && v && typeof v === "object" && !Array.isArray(v) && defOf(c) ? mapRefs(c, v, resolveRef).value : v);
+  for (const r of verb === "batch" && Array.isArray(out?.requests) ? out.requests : [{ verb, args: out }]) {
+    if (r?.verb === "create" && r.args?.components && typeof r.args.components === "object" && !Array.isArray(r.args.components))
+      for (const c of Object.keys(r.args.components)) r.args.components[c] = mapComp(c, r.args.components[c]);
+    else if (r?.verb === "set" && typeof r.args?.component === "string" && "value" in r.args)
+      r.args.value = mapComp(r.args.component, r.args.value);
+  }
   return Object.keys(ids).length ? { args: out, ids } : null;
 }
 
@@ -286,7 +259,7 @@ const PRESENCE_VERBS = new Set(["move", "drive", "body", "reach", "consent", "in
 function noteRefusal(w, actor, verb, args, code) {
   try {
     if (!w.exists || !(Object.hasOwn(VERBS, verb) || /^[a-z][a-z0-9-]{0,31}$/.test(String(verb))) || READ_ONLY.has(verb) || args?.dry === true || !isIdentity(actor) || RESERVED.has(actor)) return;
-    if (isEphemeralVerb(verb) || PRESENCE_VERBS.has(verb) || (verb === "grab" && String(args?.id ?? "").startsWith("body:")) || (verb === "punt" && args?.contact === true) || UNCOUNTED.has(code)) return;
+    if (PRESENCE_VERBS.has(verb) || (verb === "grab" && String(args?.id ?? "").startsWith("body:")) || (verb === "punt" && args?.contact === true) || UNCOUNTED.has(code) || isEphemeralVerb(verb)) return;
     countRefused(w, actor);
   } catch { }
 }

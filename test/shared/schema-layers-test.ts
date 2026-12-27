@@ -285,6 +285,8 @@ const regUnit = (key: string, path: string, type?: string) => { const u = COMPON
   const atOut = mapRefs("look-at", atWord, spy);
   const pidOut = mapRefs("look-at", personId, spy);
 
+  const homeSlashRefs = refsOf("home", { parent: { to: "lamp/top" } });
+
   const sw = scratchWorld("sl3-batch");
   const batchRes = sw.call("batch", {
     requests: [
@@ -295,15 +297,24 @@ const regUnit = (key: string, path: string, type?: string) => { const u = COMPON
   const deskId = batchRes.ids?.["$desk"];
   const lampId = batchRes.ids?.["$lamp"];
   const lampC = lampId ? sw.state().entities[lampId]?.c : null;
+  // Prefixed/suffixed placeholder inside batch: proves placeholders() runs mapRefs (without it, '$desk/north' stays literal '$desk/north')
+  const suffixedBatch = sw.call("batch", {
+    requests: [
+      { verb: "create", args: { id: "$desk", model: "crate" } },
+      { verb: "create", args: { id: "$lamp", model: "crate", components: { "look-at": { target: "$desk/north" } } } },
+    ],
+  });
+  const suffixedRewrote = !suffixedBatch.ok && /'[a-z2-7]{26}\/north'/.test(suffixedBatch.refused?.reason ?? "");
 
   check(
-    "SL3 refsOf/mapRefs strip & re-wrap prefixed/suffixed refs, rewrite TargetSpec & $desk batch placeholders, leave non-things untouched",
+    "SL3 refsOf/mapRefs strip & re-wrap opted-in prefixed/suffixed refs (never plain ref), rewrite $desk/north in batch, leave non-things untouched",
     picRefs.length === 1 && picRefs[0].id === "c1" && picMapped.value?.src === "camera:c2" &&
       picAsset.length === 0 && picUrl.length === 0 &&
       sndRefs.length === 1 && sndRefs[0].id === "s1" && sndMapped.value?.src === "mic:s2" &&
       sndDropped.value === undefined && sndDropped.dropped.includes("sound.src") &&
       insideRefs.length === 1 && insideRefs[0].id === "z1" && insideMapped.value?.target === "inside:z2" &&
       placeRefs.length === 1 && placeRefs[0].id === "p1" && placeMapped.value?.target === "p2/north" &&
+      homeSlashRefs.length === 1 && homeSlashRefs[0].id === "lamp/top" &&
       phRefs.length === 1 && phRefs[0].id === "$desk" && phMapped.value?.target === "desk-minted" &&
       phPrefixed.value?.src === "camera:desk-minted" && phSuffixed.value?.target === "desk-minted/north" &&
       touched.length === 0 &&
@@ -312,12 +323,14 @@ const regUnit = (key: string, path: string, type?: string) => { const u = COMPON
       pidOut.value?.target === "u-abcdefg234567abcdefg" &&
       batchRes.ok && !!deskId && !!lampId &&
       lampC?.["look-at"]?.target === deskId &&
-      j(lampC?.story?.marks) === j([deskId]),
+      j(lampC?.story?.marks) === j([deskId]) &&
+      suffixedRewrote,
     j({
       picRefs, picMapped: picMapped.value, picAsset, picUrl,
       sndRefs, sndMapped: sndMapped.value, sndDropped,
-      insideMapped: insideMapped.value, placeMapped: placeMapped.value, phMapped: phMapped.value,
+      insideMapped: insideMapped.value, placeMapped: placeMapped.value, homeSlashRefs, phMapped: phMapped.value,
       touched, batchOk: batchRes.ok, batchRefused: batchRes.refused, deskId, lampLookAt: lampC?.["look-at"], lampStory: lampC?.story,
+      suffixedRewrote, suffixedReason: suffixedBatch.refused?.reason,
     }),
   );
 }
