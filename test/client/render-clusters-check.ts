@@ -157,6 +157,7 @@ try {
   check(`SA1 no program samples more than ${UNITS} textures (ultra: every shadow the tier draws, and the grid)`, top <= UNITS && failed === 0 && pbr.ns.length > 0, `most ${top}; ${failed} failed to link; per kind ${JSON.stringify(table)}`);
 
   // ---- a picture a spot shines through (cookies.js), turned about its beam, in a world of its own: it takes a texture unit in every program
+  const errs: string[] = await js("return globalThis.__errs;");   // this page's, before the next one replaces it
   await size(480, 270); await open("&slots=4&tier=ultra", PICTURE_WORLD); await settle("the second world");
   await js(`globalThis.__m.cookies.setCookieSource(async () => { const v = document.createElement('canvas'); v.width = v.height = 64; const g = v.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(8, 8, 20, 48); g.fillStyle = '#f00'; g.fillRect(28, 8, 28, 16); return v; });
     const { rig } = globalThis.__m;   // two shadowed spots, one with the picture
@@ -166,8 +167,8 @@ try {
   const under: number[] = await js(`return globalThis.__samplers(${full});`), any: number[] = await js("return globalThis.__samplers(0);");
   const still = await js("return globalThis.__m.rig.rigDebug().shadows.wantsShadows.every((w) => w.casting);");
   check(`SA3 with a picture on a lamp a fully mapped mesh still samples no more than ${UNITS}, and the lamps go on casting`, still === true && under.length > 0 && Math.max(...any) <= UNITS && Math.min(...any) >= 0, `mesh ${JSON.stringify(under)}; most ${Math.max(...any)}`);
-  const errs: string[] = await js("return globalThis.__errs;");
-  check("SA2 no page error while the shadowed room was built", errs.length === 0, errs.slice(0, 3).join(" | "));
+  errs.push(...await js("return globalThis.__errs;"));
+  check("SA2 no page error in either world", errs.length === 0, errs.slice(0, 3).join(" | "));
 
 } catch (e) { check("the check ran to its end", false, String((e as Error)?.stack ?? e).slice(0, 600)); }
 console.log(`[render-clusters-check] ${tally.passed} passed, ${tally.failed} failed${tally.note()}`);
