@@ -39,7 +39,7 @@ export const PLOT_CATEGORIES = Object.freeze({
   ]),
   interactive: new Set([
     "reactions", "events", "trigger", "var", "rule", "timer", "state-machine",
-    "params", "teleporter", "link", "license",
+    "params", "teleporter", "link", "license", "lever",
   ]),
 });
 

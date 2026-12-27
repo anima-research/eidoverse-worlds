@@ -440,8 +440,8 @@ export function collectExprRefs(ast) {
           worldVars.add(identToSlug(n.prop));
           return;
         }
-        if (n.object?.type === "ident" && (TIMER_PROPS.has(n.prop) || FSM_PROPS.has(n.prop))) {
-          // Could be timer/fsm slug or bare var
+        if (n.object?.type === "ident" && (TIMER_PROPS.has(n.prop) || FSM_PROPS.has(n.prop) || (n.object.name === "lever" && n.prop === "value"))) {
+          // Could be timer/fsm/lever prop or bare var
           return;
         }
         walk(n.object);
@@ -711,6 +711,12 @@ export function evalExpr(srcOrAst, ctx = {}) {
       case "varOf": {
         const [ref, varName] = args;
         if (typeof varName !== "string") return null;
+        if (varName === "lever.value") {
+          const targetId = ref === "@self" || ref === "self" ? ctx.selfId : ref;
+          if (typeof ctx.readLever === "function") return ctx.readLever(targetId);
+          if (typeof ctx.readPlay === "function") return ctx.readPlay(`${targetId}/lever.value`, null) ?? null;
+          return null;
+        }
         const slug = identToSlug(varName);
         if (typeof ctx.readVarOf === "function") return ctx.readVarOf(ref, slug);
         if (typeof ctx.readVar === "function") return ctx.readVar(ref, slug);
@@ -779,10 +785,18 @@ export function evalExpr(srcOrAst, ctx = {}) {
         if (n.object.type === "at" && n.object.name === "@self") {
           if (n.prop === "pos") return ctx.selfPos ?? resolvePos("@self");
           if (n.prop === "speed") return ctx.selfSpeed ?? 0;
+          if (n.prop === "lever") {
+            if (typeof ctx.readLever === "function") return { value: ctx.readLever(ctx.selfId) };
+            if (typeof ctx.readPlay === "function") return { value: ctx.readPlay(`${ctx.selfId}/lever.value`, null) ?? null };
+          }
           if (ctx.selfObj && typeof ctx.selfObj === "object" && Object.hasOwn(ctx.selfObj, n.prop)) {
             return ctx.selfObj[n.prop];
           }
           return null;
+        }
+        if (n.object.type === "ident" && n.object.name === "lever" && n.prop === "value") {
+          if (typeof ctx.readLever === "function") return ctx.readLever(ctx.selfId);
+          if (typeof ctx.readPlay === "function") return ctx.readPlay(`${ctx.selfId}/lever.value`, null) ?? null;
         }
         if (n.object.type === "ident" && TIMER_PROPS.has(n.prop) && typeof ctx.readTimer === "function") {
           const t = ctx.readTimer(identToSlug(n.object.name));

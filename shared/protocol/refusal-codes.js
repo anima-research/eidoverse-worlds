@@ -91,6 +91,7 @@ export const REFUSAL_CODES = Object.freeze({
   "out-of-bounds":  { meaning: "outside this world", when: "a move or position past @world.bounds" },
   "too-fast":       { meaning: "faster than a body (or a throw) may go", when: "a step past the speed track, a throw or shove over its cap" },
   "out-of-reach":   { meaning: "too far away", when: "a hand or body act beyond its reach" },
+  "too-far":        { meaning: "too far away", when: "a pull or interaction beyond the thing's range" },
   "holding":        { meaning: "a teleport can't carry things", when: "a teleport while holding something" },
   "hold-limit":     { meaning: "you are holding as many things as you may", when: "a grab past MAX_HELD" },
   "not-holding":    { meaning: "you aren't holding that", when: "put, throw or drop of a thing not in your hand" },

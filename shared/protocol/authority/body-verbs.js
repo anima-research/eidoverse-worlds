@@ -25,6 +25,7 @@ import { arrivalBox, body, dist, facingOf, gripPoint, gripOf, heldQ, pathBlocked
 import { fliesIn, flyingWorld, gripHow, launch, recentRests, releasePos, returnHome, returnPlan, secondGrip, shaped, shoveGate, snapTarget, socketTaken } from "./manipulate.js";
 import { isSocketC, socketPoint } from "./sockets.js";
 import { unwearAllForActor } from "../../wear.js";
+import { releaseLeversForActor } from "../../lever.js";
 import * as R from "../roles.js";
 const PHYSICS = new WeakMap();
 const physicsOf = (st) => { let a = PHYSICS.get(st.entities); if (!a) PHYSICS.set(st.entities, (a = physicsVolumesOf(st))); return a; };
@@ -383,6 +384,7 @@ const EMBODIED_VERBS = {
     for (const { id, r } of out) if (!r.ok && w.presence.holds[id]?.by === actor) returnHeld(w, actor, id, r.refused?.real ?? r.refused?.code, "left");   // the true reason (a lock), not the one line a basic holder was told
     endDrivesBy(w, w.state(), actor);
     unwearAllForActor(w, actor, { reason: "leave" });
+    releaseLeversForActor(w, actor);
     if (CTX.isAnon(actor)) C.forgetIdentity(w.presence, actor);
     const at = w.presence.bodies[actor]?.at, left = (w.presence.left ??= {}); delete left[actor];
     if (at && !CTX.isAnon(actor)) { left[actor] = at; for (const who of Object.keys(left).slice(0, -LEFT.max)) delete left[who]; }

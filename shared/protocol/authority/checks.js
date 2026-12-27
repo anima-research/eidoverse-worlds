@@ -11,6 +11,7 @@ import { VOLUME_MODES, VOLUME_AFFECTS, LAUNCH_MAX_SPEED } from "../../zone.js";
 import { checkWindDef } from "../../wind.js";
 import { checkSurfaceDef, SURFACE_SLUG } from "../../surface.js";
 import { checkPlotDef } from "../../plot.js";
+import { checkLeverDef } from "../../lever.js";
 import { colorProblem } from "../../gradient.js";
 import { guessKey, mediaValueCheck, nearMiss, schemaCheck, schemaRefusal, unknownKeys } from "../schema-check.js";
 import { CTX, UP } from "./ctx.js";
@@ -200,6 +201,11 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
   }
   if (comp === "plot") {
     const bad = checkPlotDef(s, id, comp, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+    if (obj && v.who !== undefined && !(typeof v.who === "string" && v.who.startsWith("tag:"))) whoOk(v.who, at);
+  }
+  if (comp === "lever") {
+    const bad = checkLeverDef(s, id, comp, v);
     if (bad) refuse(bad.code, bad.reason, bad.fix);
     if (obj && v.who !== undefined && !(typeof v.who === "string" && v.who.startsWith("tag:"))) whoOk(v.who, at);
   }

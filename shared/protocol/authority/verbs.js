@@ -7,7 +7,7 @@ import { normalizeCaptionArgs, captionRefusal, foldCaption } from "../../caption
 import { effectFor, ESSENTIAL_NAMES } from "../../particle-effects.js";
 import { CTX, UP } from "./ctx.js";
 import { BATCH_OPS, validate } from "../verb-spec.js";
-import { Refusal, refuse } from "./refuse.js";
+import { Refusal, refuse, said } from "./refuse.js";
 import { VOLATILE, createOps, delOp, nonce16, setOp } from "./storage.js";
 import { stored } from "./storage.js"; // separate from line 11 so scale-check's mutant anchor on line 11 stays verbatim
 import { SPATIAL, clockCheck, spend } from "./spatial.js";
@@ -19,7 +19,12 @@ import { mayRead } from "../../play.js";
 import { resolveVar, validateVarValue, varsInScope } from "../../vars.js";
 import { computeConstraintSwitchOffset, evalConstraints } from "../../constraint.js";
 import { buildItemPlace, saveItem } from "../../item-bundle.js";
-import { worldT } from "./math.js";
+import { worldT, qrot } from "./math.js";
+import { offChain } from "../sim-layer.js";
+import { r3 } from "../round.js";
+import { dist, gripPoint } from "./physics.js";
+import { getPersonTags, matchesWho } from "../../tags.js";
+import { leverConfig, quantizeLeverValue, stepLeverNext, readLeverValue, allowLeverChangedEvent } from "../../lever.js";
 import { buildPublish, buildUpdate } from "./blueprints.js";
 import { buildSculpt, buildSky, buildUndo, buildWeather } from "./undo.js";
 import { scriptCeiling, scriptDefaults, scriptMemo } from "./scripts.js";
@@ -302,6 +307,131 @@ const VAR_VERBS = {
       ...(targetActor ? { for: targetActor } : {}),
       ...(canRead ? { value: a.value, changed } : {}),
     };
+  },
+  pull(w, actor, a) {
+    const isNumTo = typeof a.to === "number" && Number.isFinite(a.to);
+    if (!isNumTo && a.to !== "next" && a.to !== "release") {
+      refuse("shape", "pull.to must be a finite number (0..1), 'next', or 'release'", "e.g. pull {id: 'lever-1', to: 0.7}");
+    }
+    const st = w.state();
+    const e = st.entities[a.id];
+    if (!e) refuse("not-found", `no thing called '${a.id}'`, "look lists what's here", { didYouMean: UP.guessEntity(String(a.id), st) });
+    if (offChain(st, a.id)) refuse("disabled", `${a.id} is switched off`, "enable the thing before pulling it");
+    const rawLever = e.c.lever;
+    if (!rawLever || typeof rawLever !== "object") {
+      refuse("doesnt-apply", `${a.id} has no lever component`, "pull only applies to things with a lever component");
+    }
+    const cfg = leverConfig(rawLever);
+    // Permission check (role or tag)
+    const allowed = typeof cfg.who === "string" && cfg.who.startsWith("tag:")
+      ? matchesWho(cfg.who, roleOf(st, actor), getPersonTags(w.play, actor))
+      : admits(st, actor, cfg.who);
+    if (!allowed) {
+      refuse("rights", `you are not permitted to pull ${a.id}; ${youHold(st, actor)}`, `lever.who requires ${JSON.stringify(cfg.who)}`);
+    }
+    // Distance check (<= lever.range)
+    const me = w.presence?.bodies?.[actor];
+    if (!me || !Array.isArray(me.at)) {
+      refuse("not-here", "your body isn't in the world yet", "move {to: [x, y, z]} first");
+    }
+    const wt = worldT(st, a.id);
+    let targetPos = wt.pos;
+    if (Array.isArray(cfg.grip?.pos) && cfg.grip.pos.length === 3) {
+      const gp = qrot(wt.q, [cfg.grip.pos[0] * wt.scale[0], cfg.grip.pos[1] * wt.scale[1], cfg.grip.pos[2] * wt.scale[2]]);
+      targetPos = [wt.pos[0] + gp[0], wt.pos[1] + gp[1], wt.pos[2] + gp[2]];
+    }
+    const d = Math.min(dist(me.at, targetPos), dist(gripPoint(me), targetPos));
+    if (d > cfg.range + 1e-9) {
+      refuse("too-far", `${a.id} is ${r3(d)} m away; its lever.range is ${cfg.range} m`, "move closer to the lever first");
+    }
+    // Single-holder steal gate
+    const holds = (w.presence.leverHolds ??= Object.create(null));
+    const holder = holds[a.id] ?? null;
+    if (holder && holder.by !== actor && !cfg.steal) {
+      refuse("busy", `${said(holder.by)} is currently holding ${a.id} (lever.steal is false)`, "wait until they release it");
+    }
+    const now = Math.floor(w.now());
+    const addr = `${a.id}/lever.value`;
+    const prevVal = readLeverValue(st, w.play, a.id) ?? cfg.start;
+    let nextVal;
+    if (a.to === "release") {
+      nextVal = cfg.release === "return" ? cfg.start : prevVal;
+    } else if (a.to === "next") {
+      nextVal = stepLeverNext(cfg, prevVal);
+    } else {
+      nextVal = quantizeLeverValue(cfg, a.to);
+    }
+    const valueChanged = Math.abs(nextVal - prevVal) > 1e-12;
+    if (w.play) {
+      w.play.set(addr, nextVal, {
+        actor: null,
+        keep: "world",
+        seenBy: "everyone",
+        by: actor,
+        ts: now,
+      });
+      w.playValues?.markDirty?.("world", null);
+    }
+    if (a.to === "release") {
+      const prevHolder = holder?.by ?? actor;
+      if (holder) {
+        delete holds[a.id];
+        w.presenceDirty = true;
+      }
+      if (valueChanged && allowLeverChangedEvent(w, a.id, now)) {
+        w.emitEvent?.({
+          event: "changed",
+          from: a.id,
+          thing: a.id,
+          by: actor,
+          data: { field: "lever.value", value: nextVal, prev: prevVal },
+          ts: now,
+        });
+      }
+      w.emitEvent?.({
+        event: "drop",
+        from: a.id,
+        thing: a.id,
+        by: prevHolder,
+        data: { value: nextVal, release: cfg.release },
+        ts: now,
+      });
+      return { ok: true, id: a.id, value: nextVal, changed: valueChanged, release: cfg.release };
+    }
+    const isNewGrab = !holder || holder.by !== actor;
+    if (holder && holder.by !== actor) {
+      w.emitEvent?.({
+        event: "drop",
+        from: a.id,
+        thing: a.id,
+        by: holder.by,
+        data: { value: prevVal, stolenBy: actor },
+        ts: now,
+      });
+    }
+    holds[a.id] = { by: actor, since: now };
+    w.presenceDirty = true;
+    if (isNewGrab) {
+      w.emitEvent?.({
+        event: "grab",
+        from: a.id,
+        thing: a.id,
+        by: actor,
+        data: { value: nextVal },
+        ts: now,
+      });
+    }
+    if (valueChanged && allowLeverChangedEvent(w, a.id, now)) {
+      w.emitEvent?.({
+        event: "changed",
+        from: a.id,
+        thing: a.id,
+        by: actor,
+        data: { field: "lever.value", value: nextVal, prev: prevVal },
+        ts: now,
+      });
+    }
+    return { ok: true, id: a.id, value: nextVal, changed: valueChanged, held: true };
   },
 };
 export { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, VAR_VERBS, WRITE_VERBS };

@@ -8,6 +8,7 @@ import { readVarDef, defaultStartOf } from "./vars.js";
 import { clockElapsed, clockRemaining, clockProgress } from "./play-clock.js";
 import { identToSlug, lexicalRootOf, validateExpr, evalExpr } from "./expr.js";
 import { SLUG_KEY_RE, resolveLexicalVar } from "./rules.js";
+import { readLeverValue } from "./lever.js";
 
 export const MAX_BINDS_PER_ENTITY = 32;
 export const MAX_BIND_INPUTS = 16;
@@ -54,7 +55,7 @@ export function isSolidEntity(st, id) {
     if (c.physics.kind !== "static" || !colliderOff) return true;
   }
   if ((c.model !== undefined || c.mesh !== undefined || c.structure !== undefined) && !colliderOff) return true;
-  if (c.socket !== undefined || c.trigger !== undefined || c.grabbable !== undefined || c.openable !== undefined || c.reactions !== undefined) return true;
+  if (c.socket !== undefined || c.trigger !== undefined || c.grabbable !== undefined || c.openable !== undefined || c.reactions !== undefined || c.lever !== undefined) return true;
   return false;
 }
 
@@ -497,6 +498,9 @@ export function evalBindingsFor(st, playValues, entityId, viewerContext = {}) {
     }
 
     // 3. Play overlay value or authored component field (`<comp>.<path>`)
+    if (normField === "lever.value" && targetEnt.c.lever) {
+      return readLeverValue(st, readPlay, targetId);
+    }
     const playVal = readPlay(`${targetId}/${normField}`, null);
     if (playVal !== undefined) return playVal;
 
@@ -536,6 +540,7 @@ export function evalBindingsFor(st, playValues, entityId, viewerContext = {}) {
       readWorldComp: (compName) => st?.entities?.["@world"]?.c?.[compName] ?? null,
       readTimer: (slug) => readTimerForViewer(eid, slug),
       readFsm: (slug) => readFsmForViewer(eid, slug),
+      readLever: (targetId) => readLeverValue(st, readPlay, targetId),
       selfPos: viewerContext.selfPos ?? (eid !== "@world" ? worldPose(st, eid)?.pos?.slice() ?? null : null),
       selfSpeed: viewerContext.selfSpeed ?? 0,
       smooth: viewerContext.smooth,

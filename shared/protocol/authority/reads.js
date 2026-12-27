@@ -22,6 +22,7 @@ import { actionsOf, offersFor, pivotOf } from "./use.js";
 import { BLUEPRINTS } from "./blueprints.js";
 import { baseKinds, entryFor, hasLevel, kindFor, levelFor, perceivable } from "../perceive.js";
 import { mayRead } from "../../play.js";
+import { describeLever, readLeverValue } from "../../lever.js";
 const danglingRefs = (...a) => UP.danglingRefs(...a);
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
@@ -44,9 +45,13 @@ const surfaceSize = (s) => (s.rect ? { size: [r3(2 * s.rect.hx), r3(2 * s.rect.h
 function describe(st, id, live = {}, holds = {}, { full = false, w = null, actor = null, real = st, canInspect = false } = {}) {
   const e = st.entities[id]; const t = worldT(st, id); const g = grabOf(e.c); const name = nameIn(st, id); const asset = canInspect ? assetIn(st, id) : null;
   const ax = readOut(e.c, { name, heldBy: holds[id] ? said(holds[id].by) : null, sockets: socketsOf(st, id) });
+  const state = [...ax.state];
+  if (e.c.lever && typeof e.c.lever === "object") {
+    state.push(describeLever(e.c.lever, readLeverValue(real, w?.play, id)));
+  }
   const desc = ax.description == null ? null : full || graphemes(ax.description) <= 200 ? ax.description : `${[...ax.description].slice(0, 200).join("")}…${st === real ? " (inspect for all)" : ""}`;
   const acts = actionsOf(st, id);
-  return { id, name, ...(asset ? { asset } : {}), ...(desc ? { description: desc } : {}), ...(ax.can.length ? { can: ax.can } : {}), ...(ax.state.length ? { state: ax.state } : {}), at: t.pos.map((n) => Math.round(n * 100) / 100),
+  return { id, name, ...(asset ? { asset } : {}), ...(desc ? { description: desc } : {}), ...(ax.can.length ? { can: ax.can } : {}), ...(state.length ? { state } : {}), at: t.pos.map((n) => Math.round(n * 100) / 100),
     ...(live[id] && !live[id].resting ? { moving: live[id] } : {}),
     ...(live[id]?.resting ? { at: live[id].pos.map((n) => Math.round(n * 100) / 100), atRest: "where it came to rest; not yet on the record" } : {}), ...(holds[id] ? { heldBy: holds[id].by, heldAt: holds[id].pose.pos.map((n) => Math.round(n * 100) / 100), ...(holds[id].hand ? { heldIn: holds[id].hand } : {}) } : {}),
     ...(g ? { grab: describeGrab(g, typeof name === "string" ? name : id) } : {}),

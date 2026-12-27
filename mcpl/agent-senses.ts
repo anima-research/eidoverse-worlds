@@ -24,6 +24,7 @@ import { judgeAddressee, type BodyPose, type RecentOwnSay } from "./addressee.ts
 import { describeStructure, describeHere, localizePoint } from "../shared/structure.js";
 import { INSTANCES, describeInstances } from "../shared/instances.js";
 import { evalBindingsFor, applyBindingsToComponents } from "../shared/bindings.js";
+import { describeLever, readLeverValue } from "../shared/lever.js";
 
 /** Evaluate `bind:<k>` components on `entityId` for a screenless reading participant (`@viewer`)
  *  and overlay them onto `baseComps` so `look` and `inspect` read live bound `text.text` and visual state. */
@@ -776,6 +777,14 @@ export class AgentSenses {
       if (typeof c.description === "string" && c.description.trim()) aff.push(quoted(c.description, 200));
       if (c.openable && typeof c.openable === "object") { const ax = readOut({ openable: c.openable, reactions: c.reactions });
         const open = openAction(c); aff.push(`${ax.can[0]}: ${ax.state[0]}${open ? ` — act {verb: "use", args: {id: "${this.a.handle(e.id)}", action: "${open}"}}` : ""}`); }
+      if (c.lever && typeof c.lever === "object") {
+        const lv = readLeverValue(
+          this.a.replica?.st ?? { entities: { [e.id]: { c } } },
+          (addr: string, actor: string | null) => this.a.getPlayValue(addr, actor),
+          e.id,
+        );
+        aff.push(`${describeLever(c.lever, lv)} — act {verb: "pull", args: {id: "${this.a.handle(e.id)}", to: "next"}}`);
+      }
       const lit = lightOf((this.a.st.entities as Record<string, any>)[e.id]);
       if (lit) aff.push(`light: #${lit.color.toString(16).padStart(6, "0")}, brightness ${+lit.intensity.toFixed(2)}, reaches ${+lit.range.toFixed(2)}m${lit.important ? ", important (always casts)" : ""}${lit.daytime === "full" ? ", burns at noon" : ""}`);
       const col = c.collider && typeof c.collider === "object" && !Array.isArray(c.collider) ? c.collider.shape : undefined;
@@ -805,7 +814,7 @@ export class AgentSenses {
       if (c.structure) { try { aff.push(describeStructure(c.structure)); } catch { } }
       const many = describeInstances(c[INSTANCES]);
       if (many) aff.push(`${many} (the copies are drawn only: not solid)`);
-      const spoken = ["model", "parent", "object-root", "sockets", "socket", "reactions", "motion", "particles", "picture", "decal", "material", "captions", "sound", "video", "lock", "structure", "label", "hidden", "disabled", "description", "openable", "story", "text", "look-at"];
+      const spoken = ["model", "parent", "object-root", "sockets", "socket", "reactions", "motion", "particles", "picture", "decal", "material", "captions", "sound", "video", "lock", "structure", "label", "hidden", "disabled", "description", "openable", "lever", "story", "text", "look-at"];
       if (copy) spoken.push("copy-of");
       if (many) spoken.push(INSTANCES);
       if (lit) spoken.push("light");

@@ -20,6 +20,7 @@ import {
 import {
   deepEqual, identToSlug, lexicalRootOf, parseExpr, validateExpr, evalExpr,
 } from "./expr.js";
+import { readLeverValue } from "./lever.js";
 
 export const SLUG_KEY_RE = /^[a-z][a-z0-9-]{0,31}$/;
 export const MAX_RULES_PER_ENTITY = 64;
@@ -799,6 +800,7 @@ export class RuleEngine {
       readVarOf,
       readTimer: (slug) => this.timers?.readTimer(selfId, slug, now) ?? null,
       readFsm: (slug) => this.stateMachines?.readFsm(selfId, slug) ?? null,
+      readLever: (targetId) => readLeverValue(st, this.w?.play, targetId),
       posOf: (ref) => {
         const tid = ref === "@self" ? selfId : ref;
         if (typeof tid === "string" && this.w?.presence?.bodies?.[tid]?.at) {

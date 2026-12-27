@@ -145,6 +145,8 @@ export const VERBSPEC = {
     example: { id: "chair-1", name: "Oak Chair" } },
   "item-place": { doc: "unpack a portable item bundle into this world with copy-of provenance, ref rebinding, and preset copy-inlining", args: { item: { type: "any", doc: "itemJson object or sha256:<64> blob hash" }, pos: { type: "any", doc: "optional [x, y, z] placement position" }, yaw: { type: "number", doc: "optional placement yaw in radians" }, parent: { type: "id", doc: "optional parent entity id" }, keepScripts: { type: "bool", doc: "keep script:* components (requires scripts permission; default false strips them)" }, keepWorldRules: { type: "bool", doc: "keep @world rules (requires editWorld permission; default false strips them)" }, dry: { type: "bool" } }, required: ["item"],
     example: { item: "sha256:...", pos: [0, 0, 0] } },
+  pull: { ephemeral: true, doc: "pull or release a lever, dial, slider, drawer, or wheel (live state in w.play, not logged)", args: { id: ref("the lever thing"), to: { type: "any", doc: "target normalized value 0..1 (clamped and snapped to steps), 'next' (advance one step), or 'release' (let go; snaps to start if release: 'return')" } }, required: ["id", "to"],
+    example: { id: "lever-1", to: 0.7 } },
 };
 // Request words held for a shape that isn't built (PROTOCOL §7a: the avatar guard rails). The authority refuses each by name
 // (`reserved`), never as an unknown verb, so nobody ships a client that sends one with a guessed shape.
