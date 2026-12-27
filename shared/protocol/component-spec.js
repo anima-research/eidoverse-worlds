@@ -642,7 +642,7 @@ export const COMPONENTS = {
                  affects: "which channels this volume affects: ['bodies'], ['things'], or ['bodies', 'things'] (default both)",
                  speed: "× a body's own speed inside (0.05..4; absent 1)",
                  jump: "× jump height inside (0..4; 0 disables jumping; absent 1)",
-                 modes: "a list of the movement modes touched by speed (walk, swim, fly, climb; absent: every mode). For now, only walk and swim change a body's speed. fly and climb are accepted; nothing slows or boosts them",
+                 modes: "a list of the movement modes that this volume touches: walk, swim, fly and climb, for example ['swim']. These modes are Unreal's per-mode settings. Without a list, the volume touches every mode. For now, only walk and swim change a body's speed. fly and climb are accepted, and nothing slows or boosts them. Main's slow water translates to ['swim']",
                  gravity: "gravity scale (-4..4 × g; 0 = 0-G; > 0 pulls inward on point/axis)",
                  gravityMode: "down (-Y) | dir (along gravityDir) | point (toward volume center) | axis (toward line through center along gravityDir)",
                  gravityDir: "direction/axis vector [x, y, z] in the volume's frame (default [0, -1, 0])",
