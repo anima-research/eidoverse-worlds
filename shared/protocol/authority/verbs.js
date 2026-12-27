@@ -17,6 +17,7 @@ import { buildSculpt, buildSky, buildUndo, buildWeather } from "./undo.js";
 import { scriptCeiling, scriptDefaults, scriptMemo } from "./scripts.js";
 import { CAPACITY, CAPACITY_CEILING } from "./capacity.js";
 import { SAY_MAX, admit, rateCheck, spokenOf } from "./gate.js";
+import { isValidLang } from "../replica.js";
 import { rigOf } from "../../default-lighting.js";
 import { NEW_WORLD_SPEECH } from "../../speech.js";
 import { requestOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, commit } from "./writes.js";
@@ -85,7 +86,8 @@ const SAY_VERBS = {
       refuse("muted", `you're muted in this world's chat${m.until !== undefined ? ` until ${new Date(m.until).toISOString()}` : ""}${m.reason ? ` (${m.reason})` : ""}`, "it ends on its own; the moderator who muted you can lift it sooner", { until: m.until ?? null }); }
     if (typeof a.text !== "string" || a.text.length > SAY_MAX) refuse("too-big", `a say is at most ${SAY_MAX} characters (this one is ${String(a.text).length})`, "split it, or put a long text in a blob");
     if (a.to !== undefined && (typeof a.to !== "string" || a.to.length > 64)) refuse("shape", "say.to names one person: a string of at most 64 characters", "say {text, to: '<identity>'}");
-    const body = { text: a.text, ...(a.to ? { to: a.to } : {}), ...spokenOf(a, w.now()) };
+    if (a.lang !== undefined && !isValidLang(a.lang)) refuse("shape", "say.lang must be a BCP 47 language tag (at most 35 ASCII characters, e.g. 'en', 'ja', 'pt-BR')", "say {text, lang: 'en'} — or omit lang when unknown");
+    const body = { text: a.text, ...(a.to ? { to: a.to } : {}), ...(a.lang !== undefined ? { lang: a.lang } : {}), ...spokenOf(a, w.now()) };
     rateCheck(w, actor, "say", utf8Len(JSON.stringify(body))); const seq = w.append({ kind: "say", actor, body }); (w.sayQ ??= []).push(seq); return { ok: true, seq }; },
   undo: (w, actor, a) => commit(w, actor, "undo", a, (ctx) => stored(buildUndo(ctx, a, w))),
   caption: (w, actor, a) => commit(w, actor, "caption", a, (ctx) => {

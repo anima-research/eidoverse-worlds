@@ -119,7 +119,10 @@ diagnostics, never in the world. Why each word: `docs/decisions/LOG-VOCABULARY.m
 - **`physics`** — a physics event (a launch, a lift, a catch, the engine's
   digest or checkpoint); read only by readers that carry the world's engine
   (`PHYSICS.md`).
-- **`say`** — chat: `body {text, to?, spoken?, utt?, t0?}`. Never world state.
+- **`say`** — chat: `body {text, to?, lang?, spoken?, utt?, t0?}`. Never world state.
+  `lang` is an optional ASCII BCP 47 language tag (at most 35 characters, e.g.
+  `"en"`, `"ja"`, `"pt-BR"`); absent means unknown, never English (neither
+  the authority nor any client detects or defaults it).
   The spoken trio (`spoken: true`, an utterance counter `utt`, a start `t0`
   the authority clamps) is display metadata: the words were voice-performed
   and already shown as captions. Any participant may mark a say this way

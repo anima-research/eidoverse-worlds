@@ -11,7 +11,7 @@ import { UNDO_DEPTH } from "../shared/requests.js";
 import { purgedSeqs, txnOutcome, txnRefusal, wedgedOf } from "../shared/protocol/authority/storage.js";
 import { LIMITS as SCRIPT_LIMITS } from "../shared/protocol/script-rules.js";
 import { DISK } from "../shared/protocol/authority/ctx.js";
-import { clientSnapshotOf, spokenOf } from "../shared/protocol/replica.js";
+import { clientSnapshotOf, langOf, spokenOf } from "../shared/protocol/replica.js";
 import { viewState, idOut } from "../shared/protocol/view.js";
 import { holdWire } from "../shared/grab.js";
 import { hear } from "../shared/chat-window.js";
@@ -22,7 +22,7 @@ import { ENGINE_CATALOGUE, warm, modelsIn } from "./model-catalogue.ts";
 type Any = any;
 /** One chat line as this server's readers hold it (the chat window, history pages, the attest lookup): a say entry
  *  numbered by its log seq, its actor a display name. */
-export type ChatLine = { seq: number; ts: number; actor: string; by?: string; verb: "say"; args: { text: string; to?: string; spoken?: boolean; utt?: number; t0?: number } };
+export type ChatLine = { seq: number; ts: number; actor: string; by?: string; verb: "say"; args: { text: string; to?: string; lang?: string; spoken?: boolean; utt?: number; t0?: number } };
 export type WorldView = { entities: Record<string, Any>; terrain: Any; terrainFeatures: Record<string, Any>; terrainTiles: Record<string, number[]>; grass: Any; sky: Any; assets: Any[]; recentChat: Any[]; chatTotal: number; roles: Record<string, Any>; bans: Record<string, Any> };
 
 /** An entry as clients are sent it: without the chain fields (world, head, sig) and an act/say body's salt, which nothing
@@ -138,11 +138,11 @@ export class WorldLog {
   }
   private sayLine(e: Any): ChatLine {
     const who = (x: string) => directoryFor(WORLDS_DIR).nameOf(x) ?? idOut(x);
-    return { seq: e.seq, ts: e.ts, actor: who(String(e.actor)), by: String(e.actor), verb: "say", args: { text: String(e.body?.text ?? ""), ...(e.body?.to ? { to: who(String(e.body.to)) } : {}), ...spokenOf(e.body) } } as ChatLine;
+    return { seq: e.seq, ts: e.ts, actor: who(String(e.actor)), by: String(e.actor), verb: "say", args: { text: String(e.body?.text ?? ""), ...(e.body?.to ? { to: who(String(e.body.to)) } : {}), ...langOf(e.body), ...spokenOf(e.body) } } as ChatLine;
   }
   private hearSay(e: Any) {
     const line = this.sayLine(e);
-    hear(this._state, { actor: line.actor, text: (line.args as Any).text, ts: line.ts, seq: line.seq });
+    hear(this._state, { actor: line.actor, text: (line.args as Any).text, ts: line.ts, seq: line.seq, lang: line.args.lang });
     this.record(line);
   }
   saveStateCache() { if (!this.retired) this.live.saveCache?.(); }
