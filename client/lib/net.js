@@ -1,4 +1,4 @@
-import { CONFIG, report, bus, nameFromJoinAck, LAST_WORLD_KEY, TAB_WORLD_KEY, pickWorld, rememberedWorlds, isWorldName } from './base.js';
+import { CONFIG, report, bus, nameFromJoinAck, setName, keepAccount, dropUnkeptAccount, LAST_WORLD_KEY, TAB_WORLD_KEY, pickWorld, rememberedWorlds, isWorldName } from './base.js';
 import { avatarMounts } from './player/mounts.js';
 import { hydrate as shadowHydrate, reset as shadowReset, state as shadowState, applyView } from './state.js';
 import { hear } from '../../shared/chat-window.js';
@@ -603,7 +603,7 @@ export async function connect() {
       net.status = 'connecting';
       for (const raw of early.buffered) {
         let msg; try { msg = JSON.parse(raw); } catch { continue; }
-        if (msg?.type === 'error') noteRefusal(msg.error, msg.refused);
+        if (msg?.type === 'error') noteRefusal(msg.error, msg.refused ?? msg);
         if (msg?.type === 'refused') noteRefusal(refusalWords(msg), { code: msg.code });
       }
       onSocketClosed(early.closeInfo);
@@ -632,7 +632,9 @@ function wireSocket(ws) {
 }
 
 let joinRefusal = null, joinRefused = null;
-function noteRefusal(text, refused) { if (!net.joined && text) { joinRefusal = String(text); joinRefused = refused && typeof refused === 'object' ? refused : null; } }
+const nameRefused = (r) => /^name-(taken|unusable)$/.test(r?.code);
+// once in, an error is about a request, except one about the name: a new body joins again on the same socket
+function noteRefusal(text, refused) { if ((!net.joined || nameRefused(refused)) && text) { joinRefusal = String(text); joinRefused = refused && typeof refused === 'object' ? refused : null; } }
 
 function showRefusal(text) {
   net.status = 'rejected';
@@ -644,6 +646,25 @@ function showRefusal(text) {
 
 /** The last word to someone who won't be dialled again: on the splash if they never got in (a toast is under it), else a toast. */
 const sayFinal = (text) => (everJoined ? toast(text, 'warn', 60000) : showRefusal(text));
+
+/** A refused name (close 4004) in a visitor's words: what's wrong, and `hint`, how the name's owner gets in. */
+function nameRefusal(code) {
+  const name = `"${CONFIG.name}"`;
+  const next = CONFIG.authed ? 'Your name comes from the account you log in with, so change it there and then log in again.'
+    : everJoined ? 'To come back in, pick another name.' : 'Pick another name.';
+  if (code === 'name-taken') return {
+    text: `${name} ${everJoined ? 'now belongs' : 'belongs'} to somebody else on this server. ${next}`,
+    hint: 'If the name is yours, you can join with your token through your agent tools, but not from this page.' };
+  return { text: `${/[<>"]/.test(CONFIG.name) ? 'A name can\'t have < > or " in it.' : `${name} can't be used as a name here.`} ${next}`, hint: '' };
+}
+/** Come in under another name: the answer to 'bad-name'. */
+export function enterAs(name) {
+  bus.emit('renaming', { name });   // before the change: what I hold (a seat) is under the name I still have
+  setName(name);
+  try { const u = new URL(location.href); if (u.searchParams.has('name')) { u.searchParams.set('name', name); history.replaceState(null, '', u); } } catch { }
+  waitBoot('');
+  return connect();
+}
 
 function onSocketClosed(ev) {
   const sock = ev?.target ?? null;
@@ -715,6 +736,19 @@ function onSocketClosed(ev) {
       if (bounceToLogin()) return;
     }
     bus.emit('bad-key');
+    return;
+  }
+  if (ev.code === 4004) {   // who you are was refused, and would be again: never redialled
+    net.status = 'rejected';
+    bus.emit('net', net);
+    failSays();
+    if (!nameRefused(joinRefused) || CONFIG.spectate || CONFIG.renderer) {
+      sayFinal(`The server didn't let you in${joinRefusal ? `: ${joinRefusal}` : ''}. Reload to try again.`);
+      return;
+    }
+    if (!everJoined) dropUnkeptAccount();
+    waitBoot('waiting for a name');
+    bus.emit('bad-name', { ...nameRefusal(joinRefused.code), login: CONFIG.authed ? loginUrl() : null });
     return;
   }
   net.status = 'retrying';
@@ -964,8 +998,8 @@ async function handle(msg, at) {
 
     case 'error':
       if (/no voice relay/i.test(String(msg.error ?? ''))) window.__voiceRelayAbsent = true;
-      noteRefusal(msg.error, msg.refused);
-      toast(msg.refused?.code === 'consent' ? `${msg.refused.reason}. ${refusalFix(msg.refused.class, CHORD)}` : msg.error, 'warn');
+      noteRefusal(msg.error, msg.refused ?? msg);
+      if (!nameRefused(msg)) toast(msg.refused?.code === 'consent' ? `${msg.refused.reason}. ${refusalFix(msg.refused.class, CHORD)}` : msg.error, 'warn');
       bus.emit('verb-refused', { error: String(msg.error ?? '') });
       break;
   }
@@ -990,6 +1024,7 @@ async function onSnapshot(msg) {
   net.joinSeq++;
   redial.reset();
   everJoined = true;
+  if (!CONFIG.authed && !CONFIG.spectate && !CONFIG.renderer) keepAccount();
   worldSaved = false;
   net.status = 'live';
   net.downSince = null;

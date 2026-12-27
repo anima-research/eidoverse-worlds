@@ -62,7 +62,7 @@ import { updateSplashes, throwWater, splashDebug } from './lib/realize/splashes.
 import { addRipple } from './lib/realize/ripples.js';
 import { myReachBag, myReachLimbs, myDefaultReachLimb, limbLabel, contactSpecsOf, myReachesAt, reachToward, releaseReachAt } from './lib/player/reach-net.js';
 import {
-  replica, net, connect, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
+  replica, net, connect, enterAs, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
   setPoseOverride, sendPuppet, sendAnim, builtIn,
 } from './lib/net.js';
 import { poseCommands } from './lib/debug/pose-commands.js';
@@ -132,7 +132,7 @@ import {
   rosterLazy, chooseAvatar, announceWorn } from './lib/player/my-body.js';
 import {
   initLocalBody, isDowned, activeRagdoll, goLimp, getUp, updateGetUp,
-  stepRagdoll, updateMountedMe, updateSeatHint, seatLeaving,
+  stepRagdoll, updateMountedMe, updateSeatHint, seatLeaving, dismountMe,
 } from './lib/player/local-body.js';
 import { posable, pushable, setPosable, setPushable } from './lib/player/consent.js';
 import { updateVoiceMouths } from './lib/audio/voice-mouths.js';
@@ -286,6 +286,9 @@ bus.on('bad-key', () => {
     },
   }));
 });
+
+bus.on('bad-name', ({ text, hint, login }) => openJoinScreen({ refused: { text, hint }, login, onEnter: ({ name }) => enterAs(name) }));
+bus.on('renaming', ({ name }) => { dismountMe('script'); getMe()?.setName(name); });
 
 function start() {
   connect();

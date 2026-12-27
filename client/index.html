@@ -1443,6 +1443,7 @@ body.altgrab .frame:active { cursor: grabbing; }
 #join-screen .sheet h2 { margin: 16px 0 8px; }
 #join-screen .sheet h2:first-child { margin-top: 0; }
 #join-screen .sheet label { margin-bottom: 4px; }
+#join-screen .sheet .refused { margin: 0; font-size: var(--fs); line-height: 1.5; overflow-wrap: anywhere; }
 #join-screen .sheet label input::placeholder { color: color-mix(in srgb, var(--dim) 70%, transparent); }
 #join-screen .sheet label input { background: var(--well); border: 1px solid var(--edge); border-radius: 7px; color: var(--fg); }
 #join-screen .sheet label input:focus { outline: none; border-color: color-mix(in srgb, var(--brand) 60%, var(--edge)); }
@@ -2917,31 +2918,32 @@ html.lite #lite-action-host #menu-button.emark svg { width: 30px; height: 30px; 
 
 /* The token prompt. A first-time token-gated participant has no other way in, and the full
    client is not an option for the device this exists for. */
-#lite-token {
-  position: fixed; inset: 0; z-index: 90;
+#lite-door {
+  position: fixed; inset: 0; z-index: 96;   /* over the lite banner (.capnotice), which would cover its top on a short screen */
   display: flex; align-items: center; justify-content: center;
   padding: 16px; background: rgb(0 0 0 / .72);
 }
-.lite-token-card {
+.lite-door-card {
   display: flex; flex-direction: column; gap: 10px;
   width: 100%; max-width: 320px; padding: 18px;
   background: var(--panel); border: 1px solid var(--edge-hi);
   border-radius: 12px; box-shadow: var(--rim);
 }
-.lite-token-title { color: var(--fg); font-size: 16px; font-weight: 600; }
-.lite-token-msg { color: var(--dim); font-size: var(--fs-sm, 12px); line-height: 1.4; }
-.lite-token-key {
-  min-height: 44px; padding: 8px 10px; font-size: 16px;   /* 16px: iOS zooms a smaller field */
+.lite-door-title { color: var(--fg); font-size: 16px; font-weight: 600; }
+.lite-door-hint { color: var(--dim); font-size: var(--fs-sm, 12px); line-height: 1.4; }
+.lite-door-why { color: var(--fg); font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.lite-door-card .lite-door-box {
+  min-height: 44px; padding: 8px 10px; font-size: 16px;   /* 16px: iOS zooms a smaller field; two classes, to outrank the page's text-box rule */
   background: var(--well); color: var(--fg);
   border: 1px solid var(--edge); border-radius: 8px;
 }
-.lite-token-key:focus { outline: none; border-color: var(--brand); }
-.lite-token-go {
+.lite-door-card .lite-door-box:focus { outline: none; border-color: var(--brand); }
+.lite-door-go {
   min-height: 44px; font-size: 15px; cursor: pointer;
   background: var(--brand-deep); color: var(--bg);
   border: 1px solid var(--brand); border-radius: 8px; font-weight: 600;
 }
-.lite-token-login { color: var(--brand); font-size: var(--fs-sm, 12px); text-align: center; }
+.lite-door-login { color: var(--brand); font-size: var(--fs-sm, 12px); text-align: center; }
 
 /* The chat frame is the whole view here: no world behind it to leave room for. */
 html.lite .frame.panel { max-width: 100%; }
