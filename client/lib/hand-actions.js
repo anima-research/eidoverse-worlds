@@ -148,6 +148,9 @@ async function sendRequest(verb, args, { noTeleport = false } = {}) {   // noTel
   return (await track(true, { noTeleport })) ? rawSend(verb, args) : r;
 }
 export { sendRequest as requestWithBody };
+/** I came back to a spot the authority won't have me on, so it doesn't know my body and I could pick nothing up: main.js
+ *  takes me to the start, once; if that fails too, the refusal is said. */
+const lost = (r) => { if (arriveFails === 1 && ['spawn', 'solid'].includes(r.refused.code)) bus.emit('arrival-refused', r); else refused('move', r); };
 async function track(force = false, { noTeleport = false } = {}) {
   if (!replica.active || !net.joined) return false;
   if (hooks?.seated?.()) return arrived;
@@ -163,8 +166,8 @@ async function track(force = false, { noTeleport = false } = {}) {
         lastTeleport = performance.now();
         const t = await sendRequest('move', { to: to.map(r3), teleport: true }); lastMove = { arrive: true, teleport: true, ok: !!t?.ok, refused: t?.refused?.code };
         if (t?.ok) { arrived = true; arriveFails = 0; stuck = null; trackedAt = t.at ?? to; return true; }
-        if (t?.refused) refused('move', t);
-      } else if (r?.refused) refused('move', r);
+        if (t?.refused) lost(t);
+      } else if (r?.refused) lost(r);
       return false;
     }
     const d = trackedAt ? Math.hypot(to[0] - trackedAt[0], to[1] - trackedAt[1], to[2] - trackedAt[2]) : Infinity;

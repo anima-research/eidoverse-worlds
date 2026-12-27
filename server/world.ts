@@ -33,7 +33,7 @@ export type Client = {
   drags?: Map<number, { by: number; at: number }>;
   avatar: string;
   spectator: boolean;
-  declares?: string;   // a status the participant declared at join (PROTOCOL §6a: its own word, e.g. "agent" or "ai"); absent = undeclared. Never inferred
+  declares?: string;   // a status the participant declared at join (PROTOCOL §6a: its own word, e.g. "ai"); absent = undeclared. Never inferred
   sid?: string | null;
   sub?: string;
   superseded?: boolean;
@@ -81,6 +81,8 @@ export type Client = {
   reachLimbs?: Set<string> | null;
   /** What this leg was last told about each limb it reaches with (reach-gate.ts). */
   reachTold?: Map<string, ReachTold>;
+  /** The tries its limbs were at when it turned touch off (limb → ReachTold.aim): a hand out since before that is no yes. */
+  stopped?: Map<string, string>;
   reachPoints?: number[];   // when it was last answered about a bare point (reach-gate.ts)
   /** Server-derived connection liveness (#530): wall-clock ms of last inbound WS frame, probe timestamp, and stalled state. */
   lastHeardAt?: number;
@@ -197,6 +199,11 @@ export class World {
     }
     return cleared;
   }
+  /** Somebody turned touch off: the hands they hold out now stop being a yes (reach-gate.ts heldOut). Their page may go on
+   *  sending them until it hears. */
+  saidStop(actor: string): void {
+    for (const c of this.clients) if (c.actorId === actor && c.reachTold?.size) c.stopped = new Map([...c.reachTold].map(([limb, told]) => [limb, told.aim]));
+  }
   regateReaches(): void {
     this.gcBarriers();
     for (const c of this.clients) {
@@ -268,6 +275,7 @@ export class World {
         return null;
       },
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.clearIncomingReaches(target, from, limb),
+      saidStop: (actor: string) => this.saidStop(actor),
       regateReaches: () => this.regateReaches(),
       resync: (why: string) => { for (const c of this.clients) try { c.ws.close?.(1012, why); } catch { } },
     };

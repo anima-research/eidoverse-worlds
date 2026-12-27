@@ -55,7 +55,7 @@ const SOURCES: { name: string; args: any; steps: (ag: any, door: any) => Promise
   { name: "manual override lands, then expires", args: fc, steps: async (ag, door) => {
     ag.checkSky(T0 + 1000);
     const tO = T0 + 20 * MIN, seg = segmentAt(normalizePolicy(ag.senses.skyState.forecast)!, tO);
-    const wr = await door.act("weather", { weather: "storm", weatherK: 1.1 }, { who: "digi", at: tO });
+    const wr = await door.act("weather", { weather: "storm", weatherIntensity: 1.1 }, { who: "digi", at: tO });
     check("the door takes the weather override", wr.ok, JSON.stringify(wr.refused));
     return [["override lands, with the logged actor", tO + 1000, 1, /storm.*olive/], ["re-check", tO + 2000, 0],
       ["expiry resumes the forecast", seg.endMs + 1000, 1, /forecast/], ["re-check", seg.endMs + 2000, 0]];

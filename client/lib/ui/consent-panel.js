@@ -130,8 +130,10 @@ export function initConsentPanel() {
 
 function paintIncoming(box) {
   if (!box) return;
-  const rows = incomingReaches(CONFIG.name, remotes);
-  box.textContent = '';
+  const rows = incomingReaches(CONFIG.name, remotes), now = JSON.stringify(rows);
+  clearTimeout(box.again); if (rows.length) box.again = setTimeout(() => paintIncoming(box), 1000);   // a hand arrives, or leaves with its body, between events
+  if (box.shown === now) return;
+  box.shown = now; box.textContent = '';
   if (!rows.length) return;
   const head = document.createElement('div'); head.className = 'row wide';
   const hnm = document.createElement('span'); hnm.className = 'nm'; hnm.textContent = 'Incoming reaches'; hnm.title = 'Clear ends a reach now without changing consent; set them to Never allow to keep them off.';

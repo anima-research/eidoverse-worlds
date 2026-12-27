@@ -97,7 +97,7 @@ function settledPose(pose: unknown): Record<string, unknown> | null {
   // t/seq: a sample's capture time and count (spec/PHYSICS.md §5.1) belong to that one sample, never to a remembered body
   const { mic: _mic, hear: _hear, via: _via, t: _t, seq: _seq, ...still } = withoutOnceAnim(pose as Record<string, unknown>);
   if (still.clip === "ragdoll") {
-    still.clip = "idle"; delete still.pose;
+    still.clip = "idle"; delete still.pose; delete still.reach;
     const p = still.p as number[] | undefined;
     if (Array.isArray(p) && p.length === 3 && still.bodyMode !== "fall")
       still.p = [p[0], standingYFromLyingRoot(p[1], { floor: still.floor, scale: still.scale }), p[2]];
@@ -151,14 +151,14 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
     if (c.spectator) retireRelayLeg(w, c.id);
   }
   if (wasIn && !c.spectator) {
-    if (!sameIdTakeover) {
-      try {
-        if (c.lastPose && c.actorId && !c.anonymous) {
-          const tracked = c.rangeTrack?.at;
-          w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
-        }
+    try {
+      if (c.lastPose && c.actorId && !c.anonymous) {
+        const tracked = c.rangeTrack?.at;
+        w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
       }
-      catch (err) { console.error(`[world:${w.name}] rememberPose for ${c.id} on ${reason}`, err); }
+    }
+    catch (err) { console.error(`[world:${w.name}] rememberPose for ${c.id} on ${reason}`, err); }
+    if (!sameIdTakeover) {
       if (c.actorId && c.rangeTrack) w.saveDepartedRange(c.actorId, c.rangeTrack);
       w.dirty.delete(c.id);
       w.broadcast({ type: "leave", id: c.id, reason });
@@ -290,14 +290,14 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     {
       const n = checkDisplayName(c.id, { typed: !auth });
       if (n.refused) {
-        ws.send(JSON.stringify({ type: "error", error: n.refused }));
+        ws.send(JSON.stringify({ type: "error", code: "name-unusable", error: n.refused }));
         ws.close(4004, "name has markup");
         return null;
       }
       c.id = n.name;
     }
     if (!c.id || /^(world|\*|system|sim)$/i.test(c.id) || /^script:/i.test(c.id) || /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/i.test(c.id)) {
-      ws.send(JSON.stringify({ type: "error", error: `that name is reserved for the world itself` }));
+      ws.send(JSON.stringify({ type: "error", code: "name-unusable", error: `that name is reserved for the world itself` }));
       ws.close(4004, "reserved name");
       return null;
     }
@@ -350,7 +350,7 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
       const reservedAs = [...at.names].find((n) => foldName(n) === foldName(c.id)) ?? null;
       if (reservedAs && account !== `agent:token:${reservedAs}`) {
         console.log(`[perm] join refused: "${c.id}" is a reserved agent name (no proof of that enrolment)`);
-        ws.send(JSON.stringify({ type: "error", error: `"${c.id}" is a reserved agent name` }));
+        ws.send(JSON.stringify({ type: "error", code: "name-taken", error: `"${c.id}" is a reserved agent name` }));
         c.ws.close?.(4004, "reserved name");
         return null;
       }

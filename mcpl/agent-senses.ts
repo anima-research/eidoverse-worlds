@@ -30,6 +30,7 @@ import { modelWord } from "../shared/eido.js";
 import { R2D } from "../shared/euler.js";
 import { relativeBearing, facingRelation } from "../shared/facing.js";
 import { footprint } from "../shared/shove.js";
+import { declaredLabel } from "../shared/declares.js";
 
 /** Distance (m) within which look() lists things individually when a world has > LOOK_DETAIL_CAP things,
  *  and the patch size used to summarize farther things by place. */
@@ -213,6 +214,7 @@ export class AgentSenses {
   }
 
   noteLeave(id: string, reason?: string) {
+    this.a.reaching.theirHands(id, this.a.people.get(id)?.pose, null);
     this.a.people.delete(id);
     if (this.a.bodySeats.delete(id)) this.a.mounts.delete(id);
     this.a.bodyReader?.forget(id);
@@ -321,7 +323,7 @@ export class AgentSenses {
       for (const [oid, person] of this.a.people) {
         if (oid === this.a.name || oid === actor) continue;
         if (person.stalled) continue;
-        if (this.a.declaresOf(oid) === "agent" && (person.pose as { talkAt?: unknown } | null)?.talkAt === false) continue;
+        if ((person.pose as { talkAt?: unknown } | null)?.talkAt === false) continue;
         const bp = this.bodyPoseOf(oid, person.pose);
         if (bp) others.push(bp);
       }
@@ -704,7 +706,8 @@ export class AgentSenses {
       const xyz = posePosition(p.pose);
       const pres = presenceLabel({ presence: (p.pose as { presence?: unknown } | null)?.presence, stalled: p.stalled });
       const presNote = `${pres !== "present" ? `; ${pres}` : ""}${this.a.hidden.isHidden(p.id) ? "; blocked by you" : this.a.hidden.isMuted(p.id) ? "; muted for you" : ""}`;
-      if (!p.pose || !xyz) { L.push(`  - ${p.id} (just arrived, position unknown${presNote})`); continue; }
+      const word = declaredLabel(p.declares), says = word ? `${word}, ` : "";
+      if (!p.pose || !xyz) { L.push(`  - ${p.id} (${says}just arrived, position unknown${presNote})`); continue; }
       const [x, , z] = xyz;
       const dx = x - me.x, dz = z - me.z;
       const doing = { idle: "standing", walk: "walking", run: "running", sit: "sitting", sitchair: "sitting on a chair", lie: "lying down" }[p.pose.clip] ?? p.pose.clip;
@@ -724,7 +727,7 @@ export class AgentSenses {
       const facing = !occ && !lying && Number.isFinite(p.pose.yaw)
         ? `, facing ${this.bearing(Math.sin(p.pose.yaw), Math.cos(p.pose.yaw))}${faceRel ? ` (${faceRel})` : ""}`
         : "";
-      L.push(`  - ${p.id}: ${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)}${relBit} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${presNote}${winged}${occupying}${voiceNote(p.pose)}`);
+      L.push(`  - ${p.id}: ${says}${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)}${relBit} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${presNote}${winged}${occupying}${voiceNote(p.pose)}`);
     }
 
     // a part is told as part of its object; a thing I can't perceive (hidden, switched off) isn't there unless I inspect

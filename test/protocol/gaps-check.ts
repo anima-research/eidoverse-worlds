@@ -130,6 +130,14 @@ const cases = [
       return { arrive, ok8, tp, moveActs: acts.length, refusedActs: all.filter((e) => e.body?.refused).length, recorded: acts[0]?.body?.presence ?? null }; },
     // review 10-07 M3: an arrival is presence, never logged; only a teleport while present is
     baseBad: (o) => ok(o.arrive), nowGood: (o) => code(o.arrive) === "spawn" && ok(o.ok8) && code(o.tp) === "spawn" && o.moveActs === 0 && o.refusedActs === 0 && !o.recorded },
+  { id: "G2f", what: "you come back where you left, far from the spawn, and your body is known there (12-27: a visitor who came back could pick nothing up); not on the other side of a wall beside it, and nobody else at your place", run(s) { cast(s);
+      s.call("olive", "set", { id: "@world", component: "spawn", value: { pos: [0, 0, 8], radius: 2 } });
+      s.call("olive", "create", { id: "wall-s", model: "wall", components: { transform: T0([0, 0, 2], W0) } });
+      s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 4] } });
+      s.call("vic", "move", { to: [0, 0, 6.5] }); const walk = [4.7, 2.9].map((z) => s.call("vic", "move", { to: [0, 0, z] }, 500)); s.call("vic", "leave", {});
+      const other = s.call("ned", "move", { to: [0, 0, 2.9] }), through = s.call("vic", "move", { to: [0, 0, 1.1] }), back = s.call("vic", "move", { to: [0, 0, 3] });
+      return { walk, other, through, back, grab: s.call("vic", "grab", { id: "ball" }) }; },
+    baseBad: (o) => code(o.back) === "spawn", nowGood: (o) => o.walk.every(ok) && code(o.other) === "spawn" && code(o.through) === "spawn" && ok(o.back) && ok(o.grab) },
   { id: "G2d", guard: true, what: "walking at a plausible speed while carrying still works, and the put records no body position (review 10-07 M3)", run(s) { cast(s);
       s.call("olive", "create", { id: "ball", model: "ball", components: { physics: { kind: "dynamic", who: "basic" } }, place: { at: [0, 0] } });
       s.call("vic", "move", { to: [0, 0, 0.5] }); const grab = s.call("vic", "grab", { id: "ball" });

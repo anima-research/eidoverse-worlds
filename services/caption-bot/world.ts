@@ -65,7 +65,7 @@ export interface WorldOptions {
   session?: string;
   /** Test seam: called with the key just before each send. */
   onSend?: (key: string) => void;
-  /** Declare itself an agent at join (PROTOCOL §6a; default true; tests join undeclared). */
+  /** Declare itself an AI at join (PROTOCOL §6a; default true; tests join undeclared). */
   agent?: boolean;
   /** The server refused this build's hello: called with its words, and that connection is not redialed. */
   onRefused?: (why: string) => void;
@@ -127,7 +127,7 @@ export class WorldClient {
     this.ws = ws;
     let refusedWith: string | null = null;
     ws.onopen = () => {
-      ws.send(JSON.stringify({ type: 'join', world: this.opts.world, id: this.opts.actor, avatar: '', replica: true, hello: helloOf(), ...(this.opts.agent === false ? {} : { declares: 'agent' }), token: this.opts.token, ...(this.opts.agentToken ? { agentToken: this.opts.agentToken } : {}) }));
+      ws.send(JSON.stringify({ type: 'join', world: this.opts.world, id: this.opts.actor, avatar: '', replica: true, hello: helloOf(), ...(this.opts.agent === false ? {} : { declares: 'ai' }), token: this.opts.token, ...(this.opts.agentToken ? { agentToken: this.opts.agentToken } : {}) }));
     };
     ws.onclose = () => {
       this.open = false;

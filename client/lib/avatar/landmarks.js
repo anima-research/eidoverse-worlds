@@ -51,11 +51,13 @@ function localSurface(meshes, at, dir, radius) {
   return null;
 }
 
+/** Where a palm is: this far from the wrist to the middle knuckle. */
+export const PALM_ALONG = 0.55;
 /** The source contact is the palm surface, not the wrist pivot. If a rig
  * cannot supply a surface, leave the correction unavailable. */
 export function derivePalmAnchor(avatar, side) {
   const marks = deriveLandmarks(avatar, { palm: {
-    bone: side + 'Hand', toward: side + 'MiddleProximal', along: 0.55,
+    bone: side + 'Hand', toward: side + 'MiddleProximal', along: PALM_ALONG,
     extendFrom: side + 'LowerArm',
     from: [0, -1, 0], radius: 0.22, tier: 'social',
   } });
