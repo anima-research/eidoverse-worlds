@@ -60,8 +60,8 @@ export const BUILTIN = Object.freeze({
 });
 
 export const CUSTOM_ID = /^[a-z][a-z0-9-]{0,23}$/;
-/** Never a role id: member and guest say whether someone has an account, not what they may do (AGENTS.md Words). */
-export const RESERVED_IDS = Object.freeze(new Set(["owner", "banned", "member", "guest"]));
+/** Never a role id: member and guest say whether someone has an account, not what they may do (AGENTS.md Words); the 8 selector keywords are reserved for component/rule targeting. */
+export const RESERVED_IDS = Object.freeze(new Set(["owner", "banned", "member", "guest", "team", "self", "everyone", "nobody", "rules", "holder", "wearer", "occupant"]));
 /** A role-defs entry with an integer rank 1–254: a custom role's shape (a built-in's entry never carries another rank). */
 export const customShaped = (d) => isObj(d) && Number.isInteger(d.rank) && d.rank >= 1 && d.rank <= 254;
 /** Ids whose meaning changed under worlds that may have used them for their own role, each with the day it changed and
