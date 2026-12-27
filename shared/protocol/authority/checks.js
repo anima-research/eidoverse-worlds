@@ -20,6 +20,11 @@ import { checkMaterialPbrFields } from "../../material.js";
 import { detectCanvasCycle } from "../../texture-source.js";
 import { checkLeaderboardDef } from "../../leaderboard.js";
 import { checkUiCanvasDef } from "../../ui-canvas.js";
+import { checkLodGroupDef } from "../../lod-group.js";
+import { checkShaderDef, checkInstancesDef } from "../../c10-validate.js";
+import { checkPortalDef, checkFogVolumeDef } from "../../c11-validate.js";
+import { checkClipDef, checkAnimLayerDef } from "../../anim-layers.js";
+import { checkAvatarDef, checkLocomotionDef, checkFaceDef, checkControlDef, checkSpringBoneDef, checkRagdollDef, checkMorphsDef, checkRopeDef, checkLineDef, checkTrailDef, checkClothDef } from "../../c14-validate.js";
 import { colorProblem } from "../../gradient.js";
 import { guessKey, mediaValueCheck, nearMiss, schemaCheck, schemaRefusal, unknownKeys } from "../schema-check.js";
 import { CTX, UP } from "./ctx.js";
@@ -252,6 +257,51 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
   if (id === "@world" && comp === "about" && obj && typeof v.image === "string" && v.image.startsWith("camera:")) {
     refuse("shape", `${at}.image must be a static stored image, never a live camera feed`, "use a stored sha256:<64> image ref");
   }
+  // C-10: shader, instances, lod-group
+  if (comp === "shader" || comp.startsWith("shader:")) {
+    const inPlot = id !== "@world" && !!s?.entities?.[id]?.c?.plot;
+    const hasBodyOwner = id !== "@world" && !!s?.entities?.[id]?.c?.["body-owner"];
+    const bad = checkShaderDef(at, v, { inPlot, hasBodyOwner });
+    if (bad) refuse(bad.code, bad.reason ?? bad.why, bad.fix);
+  }
+  if (comp === "instances") {
+    const bad = checkInstancesDef(at, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "lod-group") {
+    const bad = checkLodGroupDef(at, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  // C-11: portal, fog-volume
+  if (comp === "portal") {
+    const bad = checkPortalDef(at, v, { entityId: id });
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "fog-volume") {
+    const hasZone = !!s?.entities?.[id]?.c?.zone;
+    const bad = checkFogVolumeDef(at, v, { hasZone });
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  // C-14: clip-def, anim-layer, morphs, avatar, locomotion, face, control, spring-bone, ragdoll, rope/line/trail/cloth
+  if (comp.startsWith("clip-def:")) {
+    const bad = checkClipDef(at, v, comp);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp.startsWith("anim-layer:")) {
+    const bad = checkAnimLayerDef(at, v, comp);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "morphs") { const bad = checkMorphsDef(at, v); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (comp === "avatar") { const bad = checkAvatarDef(at, v); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (comp === "locomotion") { const bad = checkLocomotionDef(at, v, { hasAvatar: !!s?.entities?.[id]?.c?.avatar }); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (comp.startsWith("face:")) { const bad = checkFaceDef(at, v, { hasAvatar: !!s?.entities?.[id]?.c?.avatar }); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (comp.startsWith("control:")) { const bad = checkControlDef(at, v, { hasAvatar: !!s?.entities?.[id]?.c?.avatar }); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (comp.startsWith("spring-bone:")) { const bad = checkSpringBoneDef(at, v); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (comp === "ragdoll") { const bad = checkRagdollDef(at, v, { hasAvatar: !!s?.entities?.[id]?.c?.avatar }); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (comp === "rope") { const bad = checkRopeDef(at, v); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (comp === "line") { const bad = checkLineDef(at, v); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (comp === "trail") { const bad = checkTrailDef(at, v); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (comp === "cloth") { const bad = checkClothDef(at, v); if (bad) refuse(bad.code, bad.reason, bad.fix); }
   if (baseOf(comp) === "gradient") {
     const bad = checkGradientDef(s, id, comp, v);
     if (bad) refuse(bad.code, bad.reason, bad.fix);

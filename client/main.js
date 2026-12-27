@@ -40,6 +40,7 @@ import { tickVideos } from './lib/realize/videos.js';
 import { tickMotion } from './lib/motion.js';
 import { tickLookAt } from './lib/realize/look-ats.js';
 import { tickTexts } from './lib/realize/texts.js';
+import { tickUiCanvases } from './lib/realize/ui-canvases.js';
 import { tickDecals } from './lib/realize/decals.js';
 import { tickOpenables } from './lib/realize/openable.js';
 import {
@@ -515,6 +516,7 @@ registerSystem('autos', (dt, t) => updateAutoSystems(t));
 registerSystem('motion', () => tickMotion());
 registerSystem('lookat', () => tickLookAt());
 registerSystem('texts', () => tickTexts());
+registerSystem('ui-canvases', () => tickUiCanvases());
 registerSystem('decals', (dt, t, now) => tickDecals(now));
 registerSystem('openable', () => tickOpenables());
 registerSystem('sky', (dt, t, now) => { updateSky(now, t); applyWorldLook(); });   // a directional light's sun, over the sky's (render/active-sun.js)

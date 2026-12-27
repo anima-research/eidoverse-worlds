@@ -828,6 +828,8 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "places", "params", "reactions", "physics-joint", "joint", "imported", "imported-roles", "imported-bans",
     "role-defs", "terrain-grid", "schemas", "blueprints", "terrain-paint", "anim-pose", "anim-clip", "anim-states",
     "camera", "spring-joint", "tags", "body-owner", "edit-grant", "avatar-deny", "layer", "render-layers",
+    "shader", "instances", "lod-group", "portal", "fog-volume", "clip-def", "anim-layer", "morphs",
+    "avatar", "locomotion", "face", "control", "spring-bone", "ragdoll", "rope", "line", "trail", "cloth",
   ]);
   // a number is an angle when its pinned unit (or any mode-dependent unit) says so (PROTOCOL §9.2: angles are radians): those nine are reviewed by name
   const ANGLES: Record<string, "transform-pose" | "extent" | "other"> = { "spawn.yaw": "transform-pose", "light.angle": "extent", "light.inner": "extent", "light.angularDistance": "extent", "motion.amp": "extent", "motion.maxAmp": "extent", "openable.angle": "extent",
