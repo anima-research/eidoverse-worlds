@@ -10,6 +10,7 @@
 //   WR5 (control) with a live core, fast foliage warms it
 //   WR6 two clones of one material: whichever is discarded before the warm runs, the other's core is warmed
 //   WR7 warmLit stops for a body let go mid-warm, as warmDepth does
+//   WR8 a shadow shader is written for the shadow map, though three writes it after the warm has put the renderer's target back
 // Real warm-queue.js and foliage.js over the core stub; renderer.compileAsync records what it was handed.
 //   bun test/client/warm-release-test.mjs
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
@@ -24,9 +25,12 @@ plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+(render\/)?load-work\.js$/, () => ({ path: here('../stubs/load-work-stub.mjs') }));
 } });
 const { renderer, THREE } = await import('../stubs/core-stub.mjs');
+// where shader-prewarm.js compileInto steps in, to have a program made for what it will be drawn into
+Object.assign(renderer, { _renderContexts: { get: () => ({}) }, _objects: { get() {} }, _pipelines: { getForRender() {} }, _nodes: { getForRender() {}, async getForRenderAsync(r) { return this.getForRender(r); } } });
 const compiled = []; let onCompile = null;
 renderer.compileAsync = async (o) => { compiled.push(o); onCompile?.(o); };
 const wq = await import('../../client/lib/render/warm-queue.js');
+await import('../../client/lib/render/shader-prewarm.js');   // it hands warm-queue its compileInto
 const fol = await import('../../client/lib/vegetation/foliage.js');
 const { settings } = await import('../../client/lib/settings.js');
 const setBlend = (v) => settings.set('foliage.blend', v);
@@ -96,4 +100,12 @@ for (const drop of ['first', 'second']) {
   compiled.length = 0; onCompile = (o) => { if (o.name === 'p') gone = true; };
   await wq.warmLit('lit', () => (gone ? [] : ms)); onCompile = null;
   check('WR7 a body let go during its lit warm: none of its other meshes is compiled after', compiled.map((o) => o.name).join() === 'p', compiled.map((o) => o.name)); }
+// WR8: three writes a shader, and makes its pipeline, tasks after compileAsync was called
+{ const { scene } = await import('../stubs/core-stub.mjs'), m = mesh('late'), into = [], was = { ...renderer }; let target = null;
+  Object.assign(renderer, { getRenderTarget: () => target, setRenderTarget: (t) => { target = t; }, compileAsync: async (object, _cam, sc) => {
+    const r = { context: renderer._renderContexts.get(target, null), object, scene: sc, material: sc.overrideMaterial };
+    await new Promise((f) => setTimeout(f)); await renderer._nodes.getForRenderAsync(r); renderer._pipelines.getForRender(r, []); } });
+  renderer._nodes.getForRender = renderer._pipelines.getForRender = () => { into.push(!!target?.isRenderTarget); };
+  await wq.warmDepth('late', () => [m]); Object.assign(renderer, was);
+  check('WR8 a shadow shader is written for the shadow map, and the renderer is left as it was', into.join() === 'true,true' && target === null && !scene.overrideMaterial, { into, target }); }
 done();
