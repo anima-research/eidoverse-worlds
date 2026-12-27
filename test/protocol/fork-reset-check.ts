@@ -187,7 +187,7 @@ ok((await ann.req("set", { id: "@world", component: `roles:${bobId}`, value: { r
   const dryRefused = await HANDLERS.create({ worldFound: async () => { throw new Error("must not call worldFound on dry"); } } as any, { world: "bobs-dry", dry: true }, {}, "create");
   ok(
     eW.ground?.style === "tiles" && eW["default-role"]?.role === "builder" && eW.terrain === undefined && eW.sky === undefined && emptyLights.length === 1 &&
-    rOut?.type === "world-founded" && oW.terrain?.amplitude === 0 && oW.terrain?.size === 120 && oW.terrain?.layers?.[0]?.color === 0x4a5d33 &&
+    rOut?.type === "world-founded" && oW.terrain?.amplitude === 0 && oW.terrain?.size === 120 && oW.terrain?.layers?.[0]?.color === 0x769454 &&
     oW.sky?.hours === 10 && oW.sky?.rate === 0 && oW.ground === undefined && oW.environment?.tonemapMode === "neutral" && oW.environment?.ambientLightColor === undefined &&
     oW["default-role"]?.role === "builder" && !stOut?.entities["key-light"] && outLights?.length === 0 &&
     rBad?.type === "error" && rBad.code === "shape" && !fs.existsSync(path.join(W, "bobs-bad-tpl")) &&
