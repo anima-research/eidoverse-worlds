@@ -54,8 +54,8 @@ let HV = '';   // the record's hash, "sha256:<hex>"
   const hex = HV.replace(/^sha256:/, '');
   check('publish {from, name}: one act, the record\'s hash in its notes, the blueprints entry @world blueprints:<hex> = {name, parts}', r.ok && /^sha256:[0-9a-f]{64}$/.test(HV) && J(libOf(W)[hex]) === J({ name: 'Lamp', parts: 2 }), J([r.refused, r.notes, libOf(W)]));
   const rec = W.getBlob(HV);
-  check('the record: the thing and what is attached, root at the origin (its place is the copy\'s), parts keyed, the publisher named',
-    rec.name === 'Lamp' && rec.root === 'lamp' && rec.by === 'bld' && J(rec.parts.map((p: any) => p.key)) === J(['lamp', 'bulb'])
+  check('the record: the thing and what is attached, root at the origin (its place is the copy\'s), parts keyed, zero person IDs inside the hashed blob',
+    rec.name === 'Lamp' && rec.root === 'lamp' && !('by' in rec) && J(rec.parts.map((p: any) => p.key)) === J(['lamp', 'bulb'])
     && J(rec.parts[0].components.transform.pos) === J([0, 0, 0]) && !rec.parts[0].components.parent && rec.parts[1].components.parent?.to === 'lamp'
     && near(rec.parts[1].components.transform.pos, [0, 1.2, 0], 0) && rec.parts[0].components.label === 'a lamp' && rec.parts[1].components.light.intensity === 4, J(rec));
   check('…the world is untouched by publishing (the lamp stays where it stands)', near(W.rec('lamp').pos, [7, 0, 7], 0) && W.rec('bulb').parent?.to === 'lamp');
