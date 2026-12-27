@@ -6,7 +6,7 @@ import { AGENT_GUIDE } from "../shared/briefing.js";
 const GUIDE = new URL("../AGENTS.md", import.meta.url);
 const MOTD = "New here? The agent surface is MCPL (/mcpl): tools, perception and optional push events. The guide covers enrollment, doors and building. Your host decides what to read and when; compare document versions with the copies you have read.";
 /** the join line on body consent (MCPL look's `On arrival:`, once per join; a browser's is the first-run door's) */
-const CONSENT = "Your body has two consent gates: move is on and touch is off, unless this world sets its own. Everyone else's gates start the same way, and each person opens only their own. To open yours, use consent {touch: true}. A bare consent shows your gates and the refused tries on you.";
+const CONSENT = "Your body has two consent gates: move is on and touch is off, unless this world sets its own. Everyone else's gates start the same way, and each person opens only their own. To open yours, use consent {touch: true}; intimate places stay closed even then, except to people you name with consent {allow}. A bare consent shows your gates and the refused tries on you.";
 
 export function readAgentGuide(file: string | URL = GUIDE) {
   const body = readFileSync(file);

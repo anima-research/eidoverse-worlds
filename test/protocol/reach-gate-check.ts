@@ -106,6 +106,23 @@ const head0 = w.log.seq;
   ok(out4 && !out4.reach, "RG4b a block beats Vic's touch gate on: Sly's hand is still stripped", out4);
   req(vic, "consent", { touch: false }); req(vic, "consent", { unlist: sly.actorId }); }
 
+// RG27: touch on is not a yes to intimate places. Only the allow list is, and it ends with the list
+{ const iva = person("Iva", "iv", [0, 0, -5]), jon = person("Jon", "jn", [0.5, 0, -5]);
+  const at = (point) => !!reachTo(jon, { who: "Iva", point })?.reach, verb = (point) => req(jon, "reach", { who: iva.actorId, point });
+  req(iva, "consent", { touch: true }); const k = jon.got.length;
+  const open = { shoulder: at("shoulder_l"), chest: at("chest_front"), cheek: at("cheek_l"), middle: !!reachTo(jon, { p: [0, 1.2, -5] })?.reach, verb: verb("hip_l")?.refused?.class, pose: req(jon, "body", { to: iva.actorId, kind: "pose", spec: {} })?.ok };
+  const said = refusals(jon, k).find((m) => m.class === "intimate" && m.point === "chest_front");
+  req(iva, "consent", { allow: jon.actorId }); const listed = { chest: at("chest_front"), verb: verb("hip_l")?.ok }; at("chest_front");
+  const k2 = jon.got.length; req(iva, "consent", { unlist: jon.actorId }); w.regateReaches(); const after = { standing: !!jon.lastPose?.reach, told: refusals(jon, k2).map((m) => m.class).join(), shoulder: at("shoulder_l") };
+  ok(open.shoulder && !open.chest && !open.cheek && !open.middle && open.verb === "intimate" && open.pose && /always allow/.test(said?.fix ?? "") && !/touch: true/.test(said?.fix ?? ""),
+    "RG27 with Iva's touch on, a stranger's hand rests on her shoulder and not on her chest, cheek, hip or a bare point in her middle, and is told the rule for those; posing still goes by touch", { open, said });
+  ok(listed.chest && listed.verb && !after.standing && after.told === "intimate" && after.shoulder, "RG27 …once she always allows Jon he may, and taking him off the list ends that hand at once, and only that", { listed, after });
+  // hands held out open the hand only
+  req(iva, "consent", { touch: false }); pose(iva, { p: [0, 0, -5], yaw: 0, reach: { rightHand: { t: { who: "Jon", point: "hand_l" } } } }); req(jon, "consent", { touch: true }); pose(iva, { p: [0, 0, -5], yaw: 0, reach: { rightHand: { t: { who: "Jon", point: "hand_l" } } } });
+  const hand = !!pose(jon, { p: [0.5, 0, -5], yaw: 0, reach: { leftHand: { t: { who: "Iva", point: "hand_r" } } } })?.reach, chest = !!pose(jon, { p: [0.5, 0, -5], yaw: 0, reach: { leftHand: { t: { who: "Iva", point: "chest_front" } } } })?.reach;
+  ok(hand && !chest, "RG27 …and a hand she holds out is taken by the hand as ever, and by nothing else", { hand, chest });
+  w.clients.delete(iva); w.clients.delete(jon); }
+
 // RG1b: a door can't read an answer out of silence, so every new try is answered, a yes included, and a repeat isn't
 { const ilse = person("Ilse", "il", [0, 0, 15]), max = person("Mox", "mo", [0.6, 0, 15]), hand = { who: "Ilse", point: "hand_l" };
   const send = (n) => reachTo(max, {}, { reach: { rightHand: { t: hand, n } } });
@@ -453,7 +470,7 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
   ok(same("puppet") && perPerson.puppet.error === relayNo("Mo", "pose"), "RL1 …and the relay's puppet path (posing someone: server/messages.ts bodyRefusal) says the one uniform sentence", { tierNobody, perPerson, want: relayNo("Mo", "pose") });
   ok(![tierNobody, perPerson].some((s) => /gate|never allows|block|from Lu|u-l|from you|their consent|is off/.test(JSON.stringify(s))), "RL1 …neither mentions a gate or a block", perPerson);
   const r2 = rf(req(mo, "consent", {})), why = (r) => [...(r?.attempts ?? []), ...(r?.blocked ?? [])].filter((a) => a.from === lu.actorId).map((a) => a.why);
-  ok(why(r1).length && why(r1).every((x) => /touch gate is off/.test(x)) && why(r2).length && why(r2).every((x) => /never allows/.test(x)),
+  ok(why(r1).length && why(r1).every((x) => /touch gate is off|intimate is only for people/.test(x)) && why(r1).some((x) => /touch gate is off/.test(x)) && why(r2).length && why(r2).every((x) => /never allows/.test(x)),
     "RL2 Mo's own record of tries still keeps the real cause (the latest, per row)", { r1: why(r1), r2: why(r2) }); }
 
 // RG26 (review of #260): pulling a nail (unpin) and a drag's stream are held to the target's displace consent (her move

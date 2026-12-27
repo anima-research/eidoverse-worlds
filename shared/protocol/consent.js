@@ -2,10 +2,11 @@ import { CONTACT_POINTS, canonicalPoint, MAX_CONTACT_EXTENT_M, MIN_CONTACT_Y_M, 
 export const CLASSES = ["near", "follow", "touch", "intimate", "pose", "shove", "displace", "voice"];
 export const ENFORCED = ["near", "touch", "intimate", "pose", "shove", "displace"];
 export const GATES = ["move", "touch"];
-// touch, intimate, and near share the single "touch" gate today: the wearer's gates decide admission, and a contact's
-// tier only labels the refusal class. Personal space (space: 0..1.5 m, default 0.35 m) enforces `near` around the body's
-// coarse volume for coordinate reaches; drag to 0 to turn off.
+// The "touch" gate covers near, touch, intimate and pose, but turned on it never opens intimate (LISTED_ONLY). Personal space
+// (space: 0..1.5 m, default 0.35 m; 0 is off) enforces `near` around the body's coarse volume for coordinate reaches.
 export const GATE_OF = Object.freeze({ shove: "move", displace: "move", near: "touch", touch: "touch", intimate: "touch", pose: "touch" });
+/** Classes no gate opens, a person's or a world's: only the wearer's allow list does (R 12-27). */
+export const LISTED_ONLY = Object.freeze(["intimate"]);
 export const DEFAULT_GATES = Object.freeze({ move: true, touch: false });
 export const DEFAULT_SPACE_M = 0.35;
 export const MAX_SPACE_M = 1.5;
@@ -44,7 +45,9 @@ export const refusalWords = (to, cls) => (cls === "near" ? `that's too close to 
 /** What a refused actor is told next: the general rule, the same for every cause (gate, block, world default), never the
  *  target's state, in words they could pass on (PROTOCOL §5). A browser passes its lantern key (`chord`) and is pointed at
  *  its own surfaces; without one (an agent: the server can't know the reader's keyboard) it names the verb. */
-export function refusalFix(cls, chord = "") { const g = GATE_OF[classOf(cls)] === "move" ? "move" : "touch";
+export function refusalFix(cls, chord = "") {
+  if (LISTED_ONLY.includes(cls)) return `Intimate places are only for people somebody chose to always allow. To let someone touch yours, ${chord ? "open their menu and choose Always allow" : "use `consent {allow: <who>}`"}.`;
+  const g = GATE_OF[classOf(cls)] === "move" ? "move" : "touch";
   const how = chord ? `Settings ▸ Body, or search '${g}' (${chord})` : `\`consent {${g}: true}\``;
   return g === "move" ? `Being moved is each person's own choice here. Change yours ${chord ? "in" : "with"} ${how}.` : `Touch is opt-in here. Opt in with ${how}.`; }
 function distSqToPolyline(dx, dy, dz, pts) {
@@ -152,7 +155,7 @@ export function worldGates(v) {
  *  their connection said (server/world.ts). Nothing of a hide is kept here, and nothing in the log rests on it. */
 export const blocks = (P, to, from) => listed(P.consent?.[to], "block", from) || !!P.hides?.(to, from);
 /** What `to` says about `from` doing class `cls`: { mode: allow | deny, why }. One order, every body kind:
- *  block list, or someone they hide > allow list > your gate for the class > the world's body-default for that gate > DEFAULT_GATES. `gate` is
+ *  block list, or someone they hide > allow list > (LISTED_ONLY: no) > your gate for the class > the world's body-default for that gate > DEFAULT_GATES. `gate` is
  *  the gate that answered (null: the block list). */
 export function decide(P, from, to, cls, worldDefault) {
   cls = classOf(cls); const t = P.consent?.[to];
@@ -161,6 +164,7 @@ export function decide(P, from, to, cls, worldDefault) {
   const gate = GATE_OF[cls], wd = worldDefault ?? P.bodyDefault;
   if (!gate) return t?.closed?.[cls] ? { mode: "deny", why: `${to} said no to ${cls} before the gates (kept: migratePresence)` }
     : wd === "refuse" || wd === "ask" ? { mode: "deny", why: `this world's old default (${wd}) said no to ${cls}` } : { mode: "allow", why: `no gate covers ${cls}` };
+  if (LISTED_ONLY.includes(cls)) return { mode: "deny", gate, why: `${cls} is only for people ${to} always allows` };
   if (typeof t?.[gate] === "boolean") return { mode: t[gate] ? "allow" : "deny", gate, why: `${to}'s ${gate} gate is ${t[gate] ? "on" : "off"}` };
   const w = worldGates(wd)[gate];
   const on = typeof w === "boolean" ? w : DEFAULT_GATES[gate];
