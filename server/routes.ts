@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, readdirSync, mkdirSync, appendFileSync } from "node:fs";
-import { addressOf } from "./client-address.ts";
+import { addressOf, onThisMachine } from "./client-address.ts";
 import { sfuDiag } from "./sfu-adapter.ts";
 import { join, normalize, dirname, basename, sep } from "node:path";
 import { hexOfLibRel } from "../shared/eido.js";
@@ -344,7 +344,7 @@ const ROUTES: Route[] = [
       const addr = hashedAddress(req, srv);
       const sockKey = socketKeyOf(addressOf(req, srv));
       if (!takeSocket(sockKey, WS_PER_ADDRESS)) return new Response(`your address holds too many connections: the limit is ${WS_PER_ADDRESS}`, { status: 429, headers: { "retry-after": "10" } });
-      if (srv.upgrade(req, { data: { sid: live ? sid : null, addr, sockKey } })) return undefined as unknown as Response;
+      if (srv.upgrade(req, { data: { sid: live ? sid : null, addr, sockKey, sameMachine: onThisMachine(addressOf(req, srv)) } })) return undefined as unknown as Response;
       releaseSocket(sockKey);
       return new Response("expected websocket", { status: 400 });
     },

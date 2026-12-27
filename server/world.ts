@@ -51,6 +51,7 @@ export type Client = {
   capture?: import("./screenshots.ts").CaptureCapability;
   account?: string | null;
   addr?: string | null;
+  sameMachine?: boolean;
   anonymous?: boolean;
   actorId?: string;
   replica?: boolean;

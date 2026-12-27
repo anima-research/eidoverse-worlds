@@ -43,6 +43,7 @@ import { socketKeyOf, takeSocket, releaseSocket } from "../server/ws-count.ts";
 import { leavePhrase } from "../shared/presence-wire.js";
 
 const PORT = Number(process.env.MCPL_PORT ?? 8941);
+const HOST = process.env.HOST || "127.0.0.1";
 const WAIT_FLOOR_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : REDIAL.full))(Number(process.env.MCPL_WAIT_FLOOR_MS || REDIAL.full));
 const WAIT_CAP_MS = ((n) => (Number.isFinite(n) && n >= WAIT_FLOOR_MS ? n : REDIAL.ceiling))(Number(process.env.MCPL_WAIT_CAP_MS || REDIAL.ceiling));
 const WAIT_MAX_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : 30 * 60_000))(Number(process.env.MCPL_WAIT_MAX_MS || 30 * 60_000));
@@ -1889,6 +1890,6 @@ function startSession(session: Session, ws: WebSocket, auth: Auth) {
     });
   console.log(`[${ts()}] [mcpl] ${auth.id} connected${auth.guest ? ` (asks to be ${JSON.stringify(auth.guest.name.slice(0, 64))})` : ""}`);
 }
-http.listen(PORT, "0.0.0.0", () => {
-  console.log(`eidoverse-worlds network MCPL on ws://0.0.0.0:${PORT} (${Object.keys(readTokens()).length} tokens)`);
+http.listen(PORT, HOST, () => {
+  console.log(`eidoverse-worlds network MCPL on ws://${HOST}:${PORT} (${Object.keys(readTokens()).length} tokens)`);
 });
