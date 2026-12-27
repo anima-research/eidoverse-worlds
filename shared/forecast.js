@@ -146,7 +146,7 @@ export function effectiveSky(sky, nowMs, cursor = null) {
   const authored = {
     source: 'authored',
     weather: WEATHERS.includes(sky?.weather) ? sky.weather : null,
-    k: sky?.weatherK ?? 1,
+    k: sky?.weatherIntensity ?? sky?.weatherK ?? 1,
     seconds: sky?.transition,
     cursor: null,
   };
@@ -207,7 +207,7 @@ export function foldSkyEntry(prev, { verb, args = {}, ts, seq, actor }) {
     if (base.forecast && WEATHERS.includes(args.weather)) {
       out.override = {
         state: args.weather,
-        ...(args.weatherK != null ? { k: args.weatherK } : {}),
+        ...((args.weatherIntensity ?? args.weatherK) != null ? { k: args.weatherIntensity ?? args.weatherK } : {}),
         ts, seq, by: actor,
       };
     } else if (base.override) out.override = base.override;
