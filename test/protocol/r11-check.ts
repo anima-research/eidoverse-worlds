@@ -117,12 +117,12 @@ const cases: Case[] = [
       const desc = TL.TOOLS.find((t: any) => t.name === "anim")?.description ?? "";
       return { txt: txt.slice(0, 400), detached, desc: /on a seat, vacate/.test(desc) && !/to stand up, declare bodyMode stand, or walk\)/.test(desc) }; },
     good: (o) => /still on /.test(o.txt) && /vacate/.test(o.txt) && !o.detached && o.desc },
-  { id: "B2", what: "(stern L2, §6a rule 3) the agent reads no kind from another's declaration: a ping from someone who declares `ai` carries `declares: \"ai\"` as sent, nobody gets chat:from-agent, and the agent's files hold no `declares === \"agent\"`", async run() {
+  { id: "B2", what: "(stern L2, §6a rule 3) the agent reads another's declaration through shared/declares.js only: a ping from someone who declares `ai` carries `declares: \"ai\"` as sent and chat:from-agent, one from someone who declared nothing carries neither, and the agent's files hold no `declares === \"agent\"`", async run() {
       const PW = await import(TREE + "mcpl/ping-wire.ts"); const P = (kind: string) => ({ ts: 1, kind, who: "digi", text: "touches your head_top (left hand)" });
       const a = PW.pingDelivery(P("touch"), "ai"), b = PW.pingDelivery(P("touch"), null);
       const src = fs.readdirSync(fs.existsSync(TREE + "mcpl") ? TREE + "mcpl" : ENGINE + "mcpl").filter((f) => /^agent(-[a-z]+)?\.ts$/.test(f)).map((f) => readText("mcpl/" + f)).join("\n"), net = readText("mcpl/net-server.ts");   // the agent and its pieces
       return { a: JSON.stringify(a), b: JSON.stringify(b), cmp: /declares === "agent"/.test(src), isAgent: /isAgent\(/.test(src + net), declOf: /declaresOf\(/.test(net) }; },
-    good: (o) => /"declares":"ai"/.test(o.a) && !/from-agent/.test(o.a) && !/declares/.test(o.b) && !/from-agent/.test(o.b) && !o.cmp && !o.isAgent && o.declOf },
+    good: (o) => /"declares":"ai"/.test(o.a) && /from-agent/.test(o.a) && !/declares/.test(o.b) && !/from-agent/.test(o.b) && !o.cmp && !o.isAgent && o.declOf },
   // ---------------- R: renames ----------------
   { id: "R1", what: "(stern L3, p2) renameFields: a stored grabbable.pose (or a station's) null is a removal (no anim: null the schema refuses); a grip's fingers null likewise (no grasp: null)", run() {
       const g = SR.renameFields("grabbable", { pose: null, grips: { h: { pos: [0, 0, 0], fingers: null } } }), st = SR.renameFields("station", { action: "sit", pose: null });

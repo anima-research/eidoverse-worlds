@@ -45,7 +45,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["arrive drops the declaration", "server/server.ts", "...(c.declares ? { declares: c.declares } : {}), session: presenceSession(c),", "session: presenceSession(c),", ["D3", "D4"]],
   ["present drops the declaration", "server/server.ts", "pose: w.sight.poseFor(c, settledPose(o.lastPose)), ...(o.declares ? { declares: o.declares } : {}),", "pose: w.sight.poseFor(c, settledPose(o.lastPose)),", ["D3", "D4"]],
   ["no reserved names", "server/server.ts", "if (reservedAs && account !== `agent:token:${reservedAs}`) {", "if (false) {", ["D6"]],
-  ["the agent declares nothing", "mcpl/agent.ts", "process.env.AGENT_DECLARES ?? \"agent\";", "process.env.AGENT_DECLARES ?? \"\";", ["D8"]],
+  ["the agent declares nothing", "mcpl/agent.ts", "process.env.AGENT_DECLARES?.toLowerCase() ?? \"ai\";", "process.env.AGENT_DECLARES ?? \"\";", ["D8"]],
   ["the agent reads the old key", "mcpl/agent.ts", "this.rememberBody(msg.id, msg.avatar, null, msg.declares);", "this.rememberBody(msg.id, msg.avatar, null, !!msg.agent);", ["D8"]],
   ["the browser reads the old key", "client/lib/net.js", "ensureRemote(msg.id, msg.avatar, { declares: msg.declares ?? null, authority: true });", "ensureRemote(msg.id, msg.avatar, { declares: msg.agent ? 'agent' : null, authority: true });", ["D9"]],
   ["move takes client again", "shared/protocol/verb-spec.js", "teleport: { type: \"bool\", doc: \"jump there", "client: { type: \"string\", doc: \"a presence claim\" }, teleport: { type: \"bool\", doc: \"jump there", ["M1"]],
@@ -192,11 +192,13 @@ const cases: Case[] = [
       const t = fs.readFileSync(path.join(W, "glade", "world.jsonl"), "utf8");
       return { joined: !!j.snapshot, said: said?.ok === true ? "ok" : said, logged: t.includes("d7-said-this"), declares: /declares/.test(t), agent: /"agent\\*":\s*(true|false)/.test(t) }; },
     good: (o) => o.joined && o.said === "ok" && o.logged && !o.declares && !o.agent },
-  { id: "D8", what: "the agent harness declares (\"agent\" by default, nothing when told \"\"), sends no `agent` key, and keeps others' `declares` as sent (review r11 L2: never compared to a word)", async run() {
+  { id: "D8", what: "the agent harness declares (\"ai\" by default, AGENT_DECLARES's word or none when it is set, nothing when told \"\"), sends no `agent` key, and keeps others' `declares` as sent (review r11 L2: never compared to a word)", async run() {
       const A = await import(TREE + "mcpl/agent.ts"); const a = new A.WorldAgent({ name: "x", world: "glade", declares: undefined }); const b = new A.WorldAgent({ name: "y", world: "glade", declares: "" });
-      const ja = a.joinMsg(), jb = b.joinMsg(); const src = fs.readdirSync(TREE + "mcpl").filter((f) => /^agent(-[a-z]+)?\.ts$/.test(f)).map((f) => readText("mcpl/" + f)).join("\n");   // the agent and its pieces
-      return { ja: { d: ja.declares, agent: "agent" in ja }, jb: { d: jb.declares, agent: "agent" in jb }, reads: (src.match(/rememberBody\((p|msg)\.id, (p|msg)\.avatar, [^,]+, (p|msg)\.declares\)/g) ?? []).length, cmp: /(?<!typeof )\b(\w+\.)?declares === "/.test(src), old: /!!(msg|p)\.agent\b/.test(src) }; },
-    good: (o) => o.ja.d === "agent" && !o.ja.agent && o.jb.d === undefined && !o.jb.agent && o.reads === 2 && !o.cmp && !o.old },
+      const ja = a.joinMsg(), jb = b.joinMsg(), was = process.env.AGENT_DECLARES;
+      const env = ["", "fox", "AI"].map((w) => { process.env.AGENT_DECLARES = w; return new A.WorldAgent({ name: "z", world: "glade" }).joinMsg().declares ?? null; }); if (was === undefined) delete process.env.AGENT_DECLARES; else process.env.AGENT_DECLARES = was;
+      const src = fs.readdirSync(TREE + "mcpl").filter((f) => /^agent(-[a-z]+)?\.ts$/.test(f)).map((f) => readText("mcpl/" + f)).join("\n");   // the agent and its pieces
+      return { env, ja: { d: ja.declares, agent: "agent" in ja }, jb: { d: jb.declares, agent: "agent" in jb }, reads: (src.match(/rememberBody\((p|msg)\.id, (p|msg)\.avatar, [^,]+, (p|msg)\.declares\)/g) ?? []).length, cmp: /(?<!typeof )\b(\w+\.)?declares === "/.test(src), old: /!!(msg|p)\.agent\b/.test(src) }; },
+    good: (o) => o.ja.d === "ai" && JSON.stringify(o.env) === '[null,"fox","ai"]' && !o.ja.agent && o.jb.d === undefined && !o.jb.agent && o.reads === 2 && !o.cmp && !o.old },
   { id: "D9", what: "the browser reads `declares` from arrive and present (net.js) and keeps the word as said (R 10-17 14:41: no agent boolean), never an `agent` flag", run() {
       const src = readText("client/lib/net.js"); return { arrive: /\{ declares: msg\.declares \?\? null/.test(src), present: /\{ declares: p\.declares \?\? null/.test(src), old: /(msg|p)\.agent\b/.test(src) }; },
     good: (o) => o.arrive && o.present && !o.old },
@@ -290,9 +292,9 @@ const cases: Case[] = [
       const def = await t({}), ch = await t({ kinds: ["change"] }), win = await t({ after: 4, before: 8 });
       return { def: [/#5/.test(def), /#6/.test(def), /#7/.test(def)], ch: [/#6/.test(ch), /#5/.test(ch)], win: [/#5/.test(win), /#7/.test(win), /#9/.test(win)], args: asked.map((x) => [x.after ?? null, x.before ?? null]) }; },
     good: (o) => o.def[0] && !o.def[1] && o.def[2] && o.ch[0] && !o.ch[1] && o.win[0] && o.win[1] && !o.win[2] && JSON.stringify(o.args[2]) === "[4,null]" },
-  { id: "P8", what: "decision row 10 (R 10-30): an agent is marked as on main, a small ◈ before its name in the chat log (not a trailing word); no tag on the nameplate or in People Here", async run() {
+  { id: "P8", what: "decision row 10 (R 10-30): an AI (declaring `ai`, or the older `agent`) is marked as on main, a small ◈ before its name in the chat log (not a trailing word); no tag on the nameplate or in People Here", async run() {
       const css = readText("client/index.html"), av = readText("client/lib/avatar/nameplate.js"), ch = readText("client/lib/ui/chat.js");
-      return { before: /\.who\[data-declares="agent"\]::before \{ content: '◈ '/.test(css), noWord: /\.who\[data-declares="agent"\]::after \{ content: none; \}/.test(css),
+      return { before: /\.who\[data-declares="AI"\]::before \{ content: '◈ '/.test(css), noWord: /\.who\[data-declares="AI"\]::after \{ content: none; \}/.test(css),
         plate: /· AI/.test(av) || /who-ai/.test(ch) || /who-ai/.test(css) }; },
     good: (o) => o.before && o.noWord && !o.plate },
   { id: "P3", what: "the agent's shove trims its target (main's absent()): spaces name nobody; someone not here is refused before anything is sent", async run() {
@@ -320,7 +322,7 @@ const cases: Case[] = [
       return { r: show(r), body: e?.body ?? null, doc }; },
     good: (o) => o.r === "ok" && o.body?.spoken === true && o.body?.utt === 3 && /anyone|any participant/.test(o.doc) && /TTS/.test(o.doc) && !/agent/.test(o.doc) },
   // ---------------- X: the spec and docs say it ----------------
-  { id: "X1", what: "PROTOCOL §6a \"One kind of participant\": six rules (one gate; ids carry no kind; declared never inferred, `declares`, absent undeclared; same constraints on every path; policy by kind in the open; a false declaration is moderation), rule 3 keeping the spoken trio as anyone's; §3.1 points at rule 2; §5 consent decided the same way for every kind of body (recut A2)", run() {
+  { id: "X1", what: "PROTOCOL §6a \"One kind of participant\": six rules (one gate; ids carry no kind; declared never inferred, `declares`, absent undeclared; same constraints on every path; no rule turns on it; a false declaration is moderation), rule 3 keeping the spoken trio as anyone's; §3.1 points at rule 2; §5 consent decided the same way for every kind of body (recut A2)", run() {
       const md = readText("spec/PROTOCOL.md"); const s6a = section(md, /\n## 6a\. /).replace(/[ \t]*\n[ \t]*(?!\d\. )/g, " "); const s31 = md.slice(md.indexOf("### 3.1"), md.indexOf("\n## 4. ")); const s5 = section(md, /\n## 5\. /);
       const rules = [...s6a.matchAll(/^(\d)\. \*\*/gm)].map((m) => m[1]).join("");
       return { head: /## 6a\. One kind of participant/.test(s6a), rules,
@@ -328,7 +330,7 @@ const cases: Case[] = [
         r2: /\*\*Ids carry no kind\.\*\*/.test(s6a) && /MUST NOT encode what holds it/.test(s6a),
         r3: /\*\*A declared status, never an inferred one\.\*\*/.test(s6a) && /`declares`/.test(s6a) && /absent means \*\*undeclared\*\*, and no word is assumed in its place/.test(s6a) && /MUST NOT set it for a participant from their credential/.test(s6a),
         tts: /spoken trio/.test(s6a) && /whatever voices the words/.test(s6a) && !/"person"/.test(s6a) && !/a say is a say, however it was spoken/.test(s6a),
-        r4: /\*\*The same constraints on every path\.\*\*/.test(s6a), r5: /\*\*Policy by kind is a world's choice, in the open\.\*\*/.test(s6a), r6: /\*\*A false declaration is a moderation matter\*\*/.test(s6a),
+        r4: /\*\*The same constraints on every path\.\*\*/.test(s6a), r5: /\*\*No rule turns on the declaration\.\*\*/.test(s6a), r6: /\*\*A false declaration is a moderation matter\*\*/.test(s6a),
         s31: /§6a/.test(s31) && /shape MUST NOT encode what holds it/.test(s31), s5: /the same way for every kind of\s+body/.test(s5) && /Arriving is presence/.test(s5) }; },
     good: (o) => o.head && o.rules === "123456" && o.r1 && o.r2 && o.r3 && o.tts && o.r4 && o.r5 && o.r6 && o.s31 && o.s5 },
   { id: "X2", what: "(research #18) §8, docs/guide/SCRIPTS.md and scriptaudit.js name the stand-ins by shape (minted-shaped and another valid shape), never person- or agent-shaped, and no script \"greets people and not agents\"", run() {

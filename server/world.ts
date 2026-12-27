@@ -33,7 +33,7 @@ export type Client = {
   drags?: Map<number, { by: number; at: number }>;
   avatar: string;
   spectator: boolean;
-  declares?: string;   // a status the participant declared at join (PROTOCOL §6a: its own word, e.g. "agent" or "ai"); absent = undeclared. Never inferred
+  declares?: string;   // a status the participant declared at join (PROTOCOL §6a: its own word, e.g. "ai"); absent = undeclared. Never inferred
   sid?: string | null;
   sub?: string;
   superseded?: boolean;

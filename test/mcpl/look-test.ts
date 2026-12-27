@@ -35,6 +35,13 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   check("later finite pose restores ordinary spatial perception", out.includes("apricot: 5.0m"));
   check("finite coordinates render normally", out.includes("at (3.0, -4.0)"));
 
+  for (const [declares, want] of [["ai", "AI, "], ["agent", "AI, "], ["fox", "fox, "], [null, ""]] as const) {
+    const as = (pose: unknown) => { ag.people.set("wren", { id: "wren", avatar: "", declares, pose } as any); return ag.look().split("\n").find((l) => l.includes("- wren")) ?? ""; };
+    const here = as({ p: [3, 0, -4], yaw: 0, speed: 0, clip: "idle" }), arriving = as(null);
+    check(`somebody who declared ${declares ?? "nothing"} reads that way in look`, here.includes(`- wren: ${want}5.0m`) && arriving.includes(`- wren (${want}just arrived`), [here, arriving]);
+  }
+  ag.people.delete("wren");
+
   const lineFor = (id: string, text: string) => text.split("\n").find((l) => l.includes(`- ${id}:`)) ?? "";
   const facingIs = (line: string, want: string) => new RegExp(`facing ${want}(?![A-Za-z])`).test(line);
   for (const [yaw, want] of [[0, "S"], [Math.PI / 2, "E"], [Math.PI, "N"], [-Math.PI / 2, "W"], [Math.PI / 4, "SE"]] as const) {

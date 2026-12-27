@@ -22,8 +22,8 @@ export function pingLine(p: WirePing): string {
  *   - approach / reach / touch: directed at this body but not speech: `chat:addressed` + `mentioned`.
  *   - depart: AMBIENT, not `mentioned` (being left isn't being addressed), and `chat:system` so the agent's plain
  *     speech never follows it.
- *  `declares` (PROTOCOL §6a rule 3): the sender's declared word or null, carried as data; only "agent" maps to a tag
- *  (§16.2 sender facet, declaration.ts senderFacet). */
+ *  `declares` (PROTOCOL §6a rule 3): the sender's declared word or null, carried as data; a declared AI also gets
+ *  §16.2's sender facet (declaration.ts senderFacet). */
 export function pingDelivery(p: WirePing, declares: string | null):
   { text: string; tags: string[]; mentioned?: true; declares?: string } | null {
   const d = typeof declares === "string" && declares ? { declares } : {};
