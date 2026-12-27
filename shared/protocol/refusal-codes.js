@@ -127,8 +127,25 @@ export const REFUSAL_CODES = Object.freeze({
   "outside-link":   { meaning: "a link points outside what you publish", when: "publish of a set whose refs name things outside it" },
   "outside-plot":   { meaning: "that lies outside the guest plot", when: "a guest create or edit whose position or geometry extends outside plot.zone" },
   "plot-restricted": { meaning: "that component or field isn't allowed inside this plot", when: "a write inside a plot of a component outside plot.allow or a restricted field" },
+  "shader":         { meaning: "that shader code failed validation", when: "a shader component whose code fails syntax, language, or safety validation (returns line and col)" },
 });
-export const REFUSAL_SOURCES = Object.freeze(["shared/protocol/verb-spec.js", "shared/protocol/roles.js", "shared/protocol/consent.js", "shared/protocol/script-rules.js", "shared/socket-body.js", "shared/grab.js"]);
+export const REFUSAL_SOURCES = Object.freeze([
+  "shared/protocol/verb-spec.js",
+  "shared/protocol/roles.js",
+  "shared/protocol/consent.js",
+  "shared/protocol/script-rules.js",
+  "shared/socket-body.js",
+  "shared/grab.js",
+  "shared/vars.js",
+  "shared/bindings.js",
+  "shared/plot.js",
+  "shared/audio-fx.js",
+  "shared/texture-source.js",
+  "shared/c10-validate.js",
+  "shared/c11-validate.js",
+  "shared/ui-canvas.js",
+  "shared/c14-validate.js",
+]);
 export const DYNAMIC_REFUSALS = Object.freeze(["code", "bad.code", "e.code", "dirty.code", "r.code", "g.code"]);
 export const NOT_REFUSALS = Object.freeze([]);
 export const isRefusalCode = (c) => typeof c === "string" && Object.hasOwn(REFUSAL_CODES, c);

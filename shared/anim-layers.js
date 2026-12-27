@@ -35,12 +35,12 @@ const LAYER_COMMON_KEYS = new Set([
 ]);
 const LAYER_KIND_KEYS = Object.freeze({
   clip: new Set([...LAYER_COMMON_KEYS, "clip", "loop"]),
-  states: new Set([...LAYER_COMMON_KEYS, "states", "start", "initial"]),
-  blend: new Set([...LAYER_COMMON_KEYS, "by", "byY", "blend"]),
+  states: new Set([...LAYER_COMMON_KEYS, "states", "start", "initial", "go"]),
+  blend: new Set([...LAYER_COMMON_KEYS, "by", "byY", "blend", "clips"]),
   pose: new Set([...LAYER_COMMON_KEYS, "pose"]),
 });
 const STATE_KEYS = new Set(["clip", "pose", "speed", "loop", "go"]);
-const TRANSITION_KEYS = new Set(["to", "if", "fade"]);
+const TRANSITION_KEYS = new Set(["from", "to", "if", "when", "fade"]);
 const BLEND_POINT_KEYS = new Set(["at", "clip", "speed"]);
 
 function isValidChannel(ch) {
@@ -141,15 +141,23 @@ export function checkClipDef(at, v, comp) {
       const arity = expectedKeyArity(tr.channel, hasMorph);
       let prevT = -Infinity;
       for (let j = 0; j < tr.keys.length; j++) {
-        const key = tr.keys[j];
+        const rawKey = tr.keys[j];
         const kloc = `${tloc}.keys[${j}]`;
-        if (!isPlainObj(key)) {
-          return { code: "shape", reason: `${kloc} must be an object { t, v }`, fix: "use { t: 0, v: ... }" };
-        }
-        for (const k of Object.keys(key)) {
-          if (!KEY_KEYS.has(k)) {
-            return { code: "schema", reason: `${kloc}: unknown key '${k}'`, fix: "allowed key fields: t, v, ease, interp, inTangent, outTangent" };
+        let key;
+        if (Array.isArray(rawKey)) {
+          if (rawKey.length < 2 || rawKey.length > 3) {
+            return { code: "shape", reason: `${kloc} tuple must be [t, v] or [t, v, ease]`, fix: "use [0, value] or { t: 0, v: value }" };
           }
+          key = { t: rawKey[0], v: rawKey[1], ...(rawKey[2] !== undefined ? { ease: rawKey[2] } : {}) };
+        } else if (isPlainObj(rawKey)) {
+          key = rawKey;
+          for (const k of Object.keys(key)) {
+            if (!KEY_KEYS.has(k)) {
+              return { code: "schema", reason: `${kloc}: unknown key '${k}'`, fix: "allowed key fields: t, v, ease, interp, inTangent, outTangent" };
+            }
+          }
+        } else {
+          return { code: "shape", reason: `${kloc} must be { t, v } or [t, v, ease?]`, fix: "use { t: 0, v: ... } or [0, ...]" };
         }
         if (!fin(key.t) || key.t < 0 || key.t > v.duration) {
           return { code: "bounds", reason: `${kloc}.t must be in 0..${v.duration}`, fix: "keep keyframe times within 0..duration" };
@@ -325,26 +333,61 @@ export function checkAnimLayerDef(at, v, comp) {
           const tr = sDef.go[i];
           const gloc = `${sloc}.go[${i}]`;
           if (!isPlainObj(tr)) {
-            return { code: "shape", reason: `${gloc} must be an object { to, if, fade? }`, fix: "e.g. { to: 'run', if: '@self.speed > 0.2' }" };
+            return { code: "shape", reason: `${gloc} must be an object { to, if|when, fade? }`, fix: "e.g. { to: 'run', if: '@self.speed > 0.2' }" };
           }
           for (const k of Object.keys(tr)) {
             if (!TRANSITION_KEYS.has(k)) {
-              return { code: "schema", reason: `${gloc}: unknown key '${k}'`, fix: "allowed transition keys: to, if, fade" };
+              return { code: "schema", reason: `${gloc}: unknown key '${k}'`, fix: "allowed transition keys: from, to, if, when, fade" };
             }
           }
           if (!isNonEmptyStr(tr.to) || !stateSet.has(tr.to)) {
             return { code: "shape", reason: `${gloc}.to '${tr.to}' is not a defined state`, fix: "set 'to' to a key in states" };
           }
-          if (!isNonEmptyStr(tr.if)) {
+          const cond = tr.if ?? tr.when;
+          if (!isNonEmptyStr(cond)) {
             return { code: "shape", reason: `${gloc}.if must be a viewer expression string`, fix: "e.g. '@self.speed > 0.2'" };
           }
-          const exprRes = validateExpr(tr.if, { mode: "viewer" });
+          const exprRes = validateExpr(cond, { mode: "viewer" });
           if (!exprRes.ok) {
             return { code: exprRes.code || "syntax", reason: `${gloc}.if: ${exprRes.reason}`, fix: exprRes.fix };
           }
           if (tr.fade !== undefined && (!fin(tr.fade) || tr.fade < 0 || tr.fade > 5)) {
             return { code: "bounds", reason: `${gloc}.fade must be in 0..5`, fix: "set fade between 0 and 5 seconds" };
           }
+        }
+      }
+    }
+    if (v.go !== undefined) {
+      if (!Array.isArray(v.go)) {
+        return { code: "shape", reason: `${at}.go must be an array of transitions`, fix: "e.g. [{ from: 'idle', to: 'run', if: '@self.speed > 0.2' }]" };
+      }
+      for (let i = 0; i < v.go.length; i++) {
+        const tr = v.go[i];
+        const gloc = `${at}.go[${i}]`;
+        if (!isPlainObj(tr)) {
+          return { code: "shape", reason: `${gloc} must be an object { from?, to, if|when, fade? }`, fix: "e.g. { from: 'idle', to: 'run', if: '@self.speed > 0.2' }" };
+        }
+        for (const k of Object.keys(tr)) {
+          if (!TRANSITION_KEYS.has(k)) {
+            return { code: "schema", reason: `${gloc}: unknown key '${k}'`, fix: "allowed transition keys: from, to, if, when, fade" };
+          }
+        }
+        if (tr.from !== undefined && tr.from !== "*" && (!isNonEmptyStr(tr.from) || !stateSet.has(tr.from))) {
+          return { code: "shape", reason: `${gloc}.from '${tr.from}' is not a defined state or '*'`, fix: "set 'from' to a state name or '*'" };
+        }
+        if (!isNonEmptyStr(tr.to) || !stateSet.has(tr.to)) {
+          return { code: "shape", reason: `${gloc}.to '${tr.to}' is not a defined state`, fix: "set 'to' to a key in states" };
+        }
+        const cond = tr.if ?? tr.when;
+        if (!isNonEmptyStr(cond)) {
+          return { code: "shape", reason: `${gloc}.if must be a viewer expression string`, fix: "e.g. '@self.speed > 0.2'" };
+        }
+        const exprRes = validateExpr(cond, { mode: "viewer" });
+        if (!exprRes.ok) {
+          return { code: exprRes.code || "syntax", reason: `${gloc}.if: ${exprRes.reason}`, fix: exprRes.fix };
+        }
+        if (tr.fade !== undefined && (!fin(tr.fade) || tr.fade < 0 || tr.fade > 5)) {
+          return { code: "bounds", reason: `${gloc}.fade must be in 0..5`, fix: "set fade between 0 and 5 seconds" };
         }
       }
     }
@@ -365,11 +408,12 @@ export function checkAnimLayerDef(at, v, comp) {
         return { code: byYRes.code || "syntax", reason: `${at}.byY: ${byYRes.reason}`, fix: byYRes.fix };
       }
     }
-    if (!Array.isArray(v.blend) || v.blend.length < 1 || v.blend.length > MAX_BLEND_POINTS) {
-      return { code: "bounds", reason: `${at}.blend must be an array of 1..${MAX_BLEND_POINTS} blend points`, fix: "e.g. [{ at: 0, clip: 'idle' }, { at: 1, clip: 'walk' }]" };
+    const blendPts = v.blend ?? v.clips;
+    if (!Array.isArray(blendPts) || blendPts.length < 1 || blendPts.length > MAX_BLEND_POINTS) {
+      return { code: "bounds", reason: `${at}.blend (or .clips) must be an array of 1..${MAX_BLEND_POINTS} blend points`, fix: "e.g. [{ at: 0, clip: 'idle' }, { at: 1, clip: 'walk' }]" };
     }
-    for (let i = 0; i < v.blend.length; i++) {
-      const bp = v.blend[i];
+    for (let i = 0; i < blendPts.length; i++) {
+      const bp = blendPts[i];
       const bloc = `${at}.blend[${i}]`;
       if (!isPlainObj(bp)) {
         return { code: "shape", reason: `${bloc} must be an object { at, clip, speed? }`, fix: "e.g. { at: 0, clip: 'idle' }" };

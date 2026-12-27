@@ -33,17 +33,19 @@ const SPRING_BONE_KEYS = new Set([
 ]);
 const RAGDOLL_KEYS = new Set(["enabled", "stiffness", "damping"]);
 const ROPE_KEYS = new Set([
-  "from", "to", "points", "length", "radius", "segments", "stiffness", "damping", "slack", "color", "material", "gravity",
+  "from", "to", "points", "length", "radius", "segments", "stiffness", "damping", "slack", "sag", "color", "material", "gravity", "lit", "soft",
 ]);
 const LINE_KEYS = new Set([
-  "points", "from", "to", "width", "color", "opacity", "closed", "dashed", "dashSize", "gapSize", "space",
+  "points", "from", "to", "width", "radius", "color", "opacity", "closed", "dashed", "dashSize", "gapSize", "space", "lit",
 ]);
 const TRAIL_KEYS = new Set([
-  "lifetime", "width", "minStep", "maxPoints", "color", "endColor", "opacity", "taper", "emitting", "localOffset",
+  "lifetime", "trailSeconds", "width", "radius", "minStep", "maxPoints", "color", "endColor", "opacity", "taper", "emitting", "localOffset", "lit",
 ]);
 const CLOTH_KEYS = new Set([
-  "pinned", "stiffness", "bendStiffness", "damping", "wind", "gravity", "mass", "substeps", "colliders", "size", "mesh",
+  "pinned", "stiffness", "stretch", "bendStiffness", "bend", "damping", "wind", "gravity", "mass", "substeps", "colliders", "size", "mesh", "soft",
 ]);
+const isColorVal = (x) => (Number.isInteger(x) && x >= 0 && x <= 0xffffff) || isNonEmptyStr(x);
+const isLitVal = (x) => typeof x === "boolean" || x === "scene" || x === "self";
 const CAMERA_KEYS = new Set([
   "projection", "fov", "orthoHeight", "near", "far", "layers", "lens", "view", "rig",
 ]);
@@ -372,8 +374,17 @@ export function checkRopeDef(at, v) {
   if (v.slack !== undefined && (!fin(v.slack) || v.slack < 0 || v.slack > 10)) {
     return { code: "bounds", reason: `${at}.slack must be in 0..10`, fix: "set slack between 0 and 10" };
   }
-  if (v.color !== undefined && !isNonEmptyStr(v.color)) {
-    return { code: "shape", reason: `${at}.color must be a non-empty string`, fix: "e.g. '#8b5a2b'" };
+  if (v.sag !== undefined && (!fin(v.sag) || v.sag < 0 || v.sag > 10)) {
+    return { code: "bounds", reason: `${at}.sag must be in 0..10`, fix: "set sag between 0 and 10" };
+  }
+  if (v.color !== undefined && !isColorVal(v.color)) {
+    return { code: "shape", reason: `${at}.color must be a 0xRRGGBB integer or non-empty color string`, fix: "e.g. 0x8b5a2b or '#8b5a2b'" };
+  }
+  if (v.lit !== undefined && !isLitVal(v.lit)) {
+    return { code: "shape", reason: `${at}.lit must be 'scene', 'self', or a boolean`, fix: "set lit to 'scene', 'self', true, or false" };
+  }
+  if (v.soft !== undefined && typeof v.soft !== "boolean") {
+    return { code: "shape", reason: `${at}.soft must be a boolean`, fix: "set soft to true or false" };
   }
   if (v.material !== undefined && !isNonEmptyStr(v.material)) {
     return { code: "shape", reason: `${at}.material must be a non-empty string`, fix: "pass a material preset or ref" };
@@ -413,8 +424,14 @@ export function checkLineDef(at, v) {
   if (v.width !== undefined && (!fin(v.width) || v.width < 0.001 || v.width > 2)) {
     return { code: "bounds", reason: `${at}.width must be in 0.001..2`, fix: "set width between 0.001 and 2 m" };
   }
-  if (v.color !== undefined && !isNonEmptyStr(v.color)) {
-    return { code: "shape", reason: `${at}.color must be a non-empty string`, fix: "e.g. '#ffffff'" };
+  if (v.radius !== undefined && (!fin(v.radius) || v.radius < 0.001 || v.radius > 2)) {
+    return { code: "bounds", reason: `${at}.radius must be in 0.001..2`, fix: "set radius between 0.001 and 2 m" };
+  }
+  if (v.color !== undefined && !isColorVal(v.color)) {
+    return { code: "shape", reason: `${at}.color must be a 0xRRGGBB integer or non-empty color string`, fix: "e.g. 0xffffff or '#ffffff'" };
+  }
+  if (v.lit !== undefined && !isLitVal(v.lit)) {
+    return { code: "shape", reason: `${at}.lit must be 'scene', 'self', or a boolean`, fix: "set lit to 'scene', 'self', true, or false" };
   }
   if (v.opacity !== undefined && (!fin(v.opacity) || v.opacity < 0 || v.opacity > 1)) {
     return { code: "bounds", reason: `${at}.opacity must be in 0..1`, fix: "set opacity between 0 and 1" };
@@ -450,8 +467,14 @@ export function checkTrailDef(at, v) {
   if (v.lifetime !== undefined && (!fin(v.lifetime) || v.lifetime < 0.05 || v.lifetime > 30)) {
     return { code: "bounds", reason: `${at}.lifetime must be in 0.05..30`, fix: "set lifetime between 0.05 and 30 seconds" };
   }
+  if (v.trailSeconds !== undefined && (!fin(v.trailSeconds) || v.trailSeconds < 0.05 || v.trailSeconds > 30)) {
+    return { code: "bounds", reason: `${at}.trailSeconds must be in 0.05..30`, fix: "set trailSeconds between 0.05 and 30 seconds" };
+  }
   if (v.width !== undefined && (!fin(v.width) || v.width < 0.001 || v.width > 5)) {
     return { code: "bounds", reason: `${at}.width must be in 0.001..5`, fix: "set width between 0.001 and 5 m" };
+  }
+  if (v.radius !== undefined && (!fin(v.radius) || v.radius < 0.001 || v.radius > 5)) {
+    return { code: "bounds", reason: `${at}.radius must be in 0.001..5`, fix: "set radius between 0.001 and 5 m" };
   }
   if (v.minStep !== undefined && (!fin(v.minStep) || v.minStep < 0.001 || v.minStep > 5)) {
     return { code: "bounds", reason: `${at}.minStep must be in 0.001..5`, fix: "set minStep between 0.001 and 5 m" };
@@ -459,11 +482,14 @@ export function checkTrailDef(at, v) {
   if (v.maxPoints !== undefined && (!Number.isInteger(v.maxPoints) || v.maxPoints < 2 || v.maxPoints > 256)) {
     return { code: "bounds", reason: `${at}.maxPoints must be an integer in 2..256`, fix: "set maxPoints between 2 and 256" };
   }
-  if (v.color !== undefined && !isNonEmptyStr(v.color)) {
-    return { code: "shape", reason: `${at}.color must be a non-empty string`, fix: "e.g. '#ffcc00'" };
+  if (v.color !== undefined && !isColorVal(v.color)) {
+    return { code: "shape", reason: `${at}.color must be a 0xRRGGBB integer or non-empty color string`, fix: "e.g. 0xffcc00 or '#ffcc00'" };
   }
-  if (v.endColor !== undefined && !isNonEmptyStr(v.endColor)) {
-    return { code: "shape", reason: `${at}.endColor must be a non-empty string`, fix: "e.g. '#ff0000'" };
+  if (v.endColor !== undefined && !isColorVal(v.endColor)) {
+    return { code: "shape", reason: `${at}.endColor must be a 0xRRGGBB integer or non-empty color string`, fix: "e.g. 0xff0000 or '#ff0000'" };
+  }
+  if (v.lit !== undefined && !isLitVal(v.lit)) {
+    return { code: "shape", reason: `${at}.lit must be 'scene', 'self', or a boolean`, fix: "set lit to 'scene', 'self', true, or false" };
   }
   if (v.opacity !== undefined && (!fin(v.opacity) || v.opacity < 0 || v.opacity > 1)) {
     return { code: "bounds", reason: `${at}.opacity must be in 0..1`, fix: "set opacity between 0 and 1" };
@@ -504,8 +530,17 @@ export function checkClothDef(at, v) {
   if (v.stiffness !== undefined && (!fin(v.stiffness) || v.stiffness < 0 || v.stiffness > 1)) {
     return { code: "bounds", reason: `${at}.stiffness must be in 0..1`, fix: "set stiffness between 0 and 1" };
   }
+  if (v.stretch !== undefined && (!fin(v.stretch) || v.stretch < 0 || v.stretch > 1)) {
+    return { code: "bounds", reason: `${at}.stretch must be in 0..1`, fix: "set stretch between 0 and 1" };
+  }
   if (v.bendStiffness !== undefined && (!fin(v.bendStiffness) || v.bendStiffness < 0 || v.bendStiffness > 1)) {
     return { code: "bounds", reason: `${at}.bendStiffness must be in 0..1`, fix: "set bendStiffness between 0 and 1" };
+  }
+  if (v.bend !== undefined && (!fin(v.bend) || v.bend < 0 || v.bend > 1)) {
+    return { code: "bounds", reason: `${at}.bend must be in 0..1`, fix: "set bend between 0 and 1" };
+  }
+  if (v.soft !== undefined && typeof v.soft !== "boolean") {
+    return { code: "shape", reason: `${at}.soft must be a boolean`, fix: "set soft to true or false" };
   }
   if (v.damping !== undefined && (!fin(v.damping) || v.damping < 0 || v.damping > 1)) {
     return { code: "bounds", reason: `${at}.damping must be in 0..1`, fix: "set damping between 0 and 1" };

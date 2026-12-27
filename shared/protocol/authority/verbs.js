@@ -278,8 +278,8 @@ const VAR_VERBS = {
     } else if (!admits(st, actor, resolved.changedBy)) {
       refuse("read-only-var", `${ownerId}.${comp} requires role '${resolved.changedBy}' to change; ${youHold(st, actor)}`, `ask someone with the '${resolved.changedBy}' role or above`);
     }
-    const badVal = validateVarValue(resolved, a.value, st);
-    if (badVal) refuse(badVal.code, `${ownerId}.${comp}: ${badVal.reason}`, badVal.fix);
+    const bad = validateVarValue(resolved, a.value, st);
+    if (bad) refuse(bad.code, `${ownerId}.${comp}: ${bad.reason}`, bad.fix);
     const addr = `${ownerId}/${comp}`;
     if (targetActor && resolved.keep === "world") w.playValues?.loadActor?.(targetActor, st);
     const { changed } = w.play.set(addr, a.value, {

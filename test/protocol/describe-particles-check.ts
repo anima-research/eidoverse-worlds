@@ -75,7 +75,6 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a sub-emitter's target is driven", "shared/particle-sim.js", "sim.setEmitting = (on) => { on = !!on && !sim.driven;", "sim.setEmitting = (on) => { on = !!on;", ["G11", "P13"]],
   ["a rigid parent sub-emits after its bounce", "shared/particle-sim.js", "if (arrived) subEmit(i, lx, ly, lz, 'collision');   // after the response", "void 0;   // after the response", ["G11"]],
   ["reserved names say so", "shared/particle-effects.js", "if (RESERVED_FIELDS[m]?.[k]) return reservedWhy(`${at}.${m}.${k}`, RESERVED_FIELDS[m][k]);", "", ["P7"]],
-  ["instance t0 is held", "shared/protocol/component-spec.js", 'reservedFields: ["t0"],', "", ["P7"]],
   ["an angle param shows degrees", "shared/edit-schema.js", "...(angleParam(p) ? { deg: true, ", "...(false ? { deg: true, ", ["P9"]],
   ["an Essential's former address still reads as it", "shared/particle-effects.js", "...Object.entries(ESSENTIAL_FORMER_ADDRESSES)", "...[]", ["P10"]],
   ["not emitting: the living finish, none born", "shared/particle-sim.js", "if (!sim.emitting) { kill(i); continue; }", "", ["G7"]],
@@ -221,7 +220,7 @@ const cases: Case[] = [
   // older bag is still READ by instanceOf, for the translator (X9, X10)
   { id: "K2", what: "the particles name registers the instance only; the first protocol's bag is still read (instanceOf), for the translator", run() {
       return { f: Object.keys(CS.COMPONENTS.particles?.fields ?? {}), old: PE.instanceOf?.({ preset: "fire", origin: [0, 1, 0], count: 3 }) }; },
-    good: (o) => JSON.stringify(o.f) === JSON.stringify(["effect", "part", "seed", "playing", "scale", "params"]) && o.old?.effect === "fire" && o.old?.params?.count === 3 },
+    good: (o) => JSON.stringify(o.f) === JSON.stringify(["effect", "part", "seed", "playing", "scale", "t0", "params"]) && o.old?.effect === "fire" && o.old?.params?.count === 3 },
 
   // ---------------- D: description ----------------
   { id: "D1", what: "description is registered: a plain string is taken; 501 characters, an object, or a direction override are refused", run(s) { cast(s); thing(s, "lamp");
@@ -654,13 +653,13 @@ const cases: Case[] = [
       const em0 = r.emitters?.[0]; const fetchSrc = fs.readFileSync(inTree("client/lib/realize/emitters.js", "client/lib/emitters.js"), "utf8");
       return { ok: r.ok, why: r.why, amount: em0?.spawn?.amount, blend: em0?.render?.blend, alpha: em0?.color?.alpha, noise: em0 && "noise" in em0, fetch: /readableEffect\(r\.effect\)/.test(fetchSrc), up: show(s.call("bob", "upload", { effect: future })) }; },
     good: (o) => o.ok === true && o.amount === 40 && o.blend === "add" && o.alpha === 0.5 && !o.noise && o.fetch && /^refused shape/.test(o.up) },
-  { id: "P7", what: "reserved names (render.trail; instance t0) are refused at upload / write with \"reserved: not built yet\"", run(s) { cast(s); thing(s, "torch");
+  { id: "P7", what: "reserved names (render.trail) are refused at upload with \"reserved: not built yet\"; instance t0 is now admitted (C-11)", run(s) { cast(s); thing(s, "torch");
       const e0 = doc().emitters[0];
       const tries = { "render.trail": { ...e0, render: { trail: {} } } };
       const out: any = {}; for (const [k, e] of Object.entries(tries)) { const r = s.call("bob", "upload", { effect: doc({ emitters: [e] }) }); out[k] = `${code(r)}|${r.refused?.reason}`; }
       const t0 = s.call("olive", "set", { id: "torch", component: "particles", value: { effect: "fire", t0: 1800000000000 } });
-      out.t0 = `${code(t0)}|${t0.refused?.reason}`; return out; },
-    good: (o) => Object.values(o).every((x: any) => /^reserved\|/.test(x) && /reserved: not built yet/.test(x)) },
+      out.t0Ok = t0.ok; return out; },
+    good: (o) => /^reserved\|/.test(o["render.trail"]) && /reserved: not built yet/.test(o["render.trail"]) && o.t0Ok === true },
   { id: "P8", what: "the spec, AGENTS and the effect file say in one honest sentence that the effect document format is trial and expected to grow (additions additive; a breaking change ships with a translator)", run() {
       const t = (f: string) => fs.readFileSync(TREE + f, "utf8").replace(/\s*\n\s*(\/\/\s*)?/g, " ") /* prose wraps: one line, comment marks dropped */; const re = /effect document format is (a )?trial and expected to grow/i;
       return { pe: re.test(t("shared/particle-effects.js")), spec: re.test(t("spec/PROTOCOL.md")), agents: re.test(t("AGENTS.md")), tr: /translator/.test(t("spec/PROTOCOL.md").match(/effect document format is[^.]*\.[^.]*\./i)?.[0] ?? "") }; },

@@ -22,9 +22,9 @@ import { checkLeaderboardDef } from "../../leaderboard.js";
 import { checkUiCanvasDef } from "../../ui-canvas.js";
 import { checkLodGroupDef } from "../../lod-group.js";
 import { checkShaderDef, checkInstancesDef } from "../../c10-validate.js";
-import { checkPortalDef, checkFogVolumeDef } from "../../c11-validate.js";
+import { checkPortalDef, checkFogVolumeDef, checkPictureSheetDef, checkParticleEffectKey, checkRenderExtras } from "../../c11-validate.js";
 import { checkClipDef, checkAnimLayerDef } from "../../anim-layers.js";
-import { checkAvatarDef, checkLocomotionDef, checkFaceDef, checkControlDef, checkSpringBoneDef, checkRagdollDef, checkMorphsDef, checkRopeDef, checkLineDef, checkTrailDef, checkClothDef } from "../../c14-validate.js";
+import { checkAvatarDef, checkLocomotionDef, checkFaceDef, checkControlDef, checkSpringBoneDef, checkRagdollDef, checkMorphsDef, checkRopeDef, checkLineDef, checkTrailDef, checkClothDef, checkCameraDef } from "../../c14-validate.js";
 import { colorProblem } from "../../gradient.js";
 import { guessKey, mediaValueCheck, nearMiss, schemaCheck, schemaRefusal, unknownKeys } from "../schema-check.js";
 import { CTX, UP } from "./ctx.js";
@@ -163,8 +163,8 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
     if (need && v.global !== true) for (const k of need) if (v[k] === undefined) refuse("schema", `${at}: a ${v.shape} needs ${k}`, fix); }
   for (const [f, allowed] of Object.entries(COMPONENTS[comp.split(":")[0]]?.enums ?? {})) if (obj && v[f] !== undefined && !allowed.includes(v[f])) refuse("shape", `${comp}.${f} must be one of ${allowed.join(" | ")}, got ${JSON.stringify(v[f])}`, `schema {component: '${comp}'}`);
   if (obj && (comp === "sound" || comp === "audio-volume" || comp === "voice-relay" || comp === "instrument") && v.effects !== undefined) {
-    const badFx = checkAudioEffects(v.effects, `${at}.effects`);
-    if (badFx) refuse(badFx.code, badFx.reason, badFx.fix);
+    const bad = checkAudioEffects(v.effects, `${at}.effects`);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
   }
   schemaCheck(at, comp, v, { carry, guess, allowKeys: keepParticlesAt ? ["at"] : [] });
   if (!carry && (comp.startsWith("terrain-feature:") || comp.startsWith("terrain-tile:"))) groundPieceCheck(s, at, comp, v);
@@ -272,17 +272,33 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
     const bad = checkLodGroupDef(at, v);
     if (bad) refuse(bad.code, bad.reason, bad.fix);
   }
-  // C-11: portal, fog-volume
+  // C-11: portal, fog-volume, picture.sheet, particle-effect:<k>, render
   if (comp === "portal") {
     const bad = checkPortalDef(at, v, { entityId: id });
     if (bad) refuse(bad.code, bad.reason, bad.fix);
+    if (!carry && typeof v.to === "string" && !v.to.startsWith("@") && (!s.entities?.[v.to] || v.to === "@world")) {
+      refuse("not-found", `${at}.to: no thing called '${v.to}'`, "look lists what's here", { didYouMean: guessEntity(v.to, s, false) });
+    }
   }
   if (comp === "fog-volume") {
     const hasZone = !!s?.entities?.[id]?.c?.zone;
     const bad = checkFogVolumeDef(at, v, { hasZone });
     if (bad) refuse(bad.code, bad.reason, bad.fix);
   }
-  // C-14: clip-def, anim-layer, morphs, avatar, locomotion, face, control, spring-bone, ragdoll, rope/line/trail/cloth
+  if (comp === "picture" && obj && v.sheet !== undefined) {
+    const bad = checkPictureSheetDef(`${at}.sheet`, v.sheet);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp.startsWith("particle-effect:")) {
+    const bad = checkParticleEffectKey(at, comp.slice("particle-effect:".length));
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "render") {
+    const inPlot = id !== "@world" && !!s?.entities?.[id]?.c?.plot;
+    const bad = checkRenderExtras(at, v, { inPlot });
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  // C-14: clip-def, anim-layer, morphs, avatar, locomotion, face, control, spring-bone, ragdoll, rope/line/trail/cloth, camera
   if (comp.startsWith("clip-def:")) {
     const bad = checkClipDef(at, v, comp);
     if (bad) refuse(bad.code, bad.reason, bad.fix);
@@ -298,10 +314,31 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
   if (comp.startsWith("control:")) { const bad = checkControlDef(at, v, { hasAvatar: !!s?.entities?.[id]?.c?.avatar }); if (bad) refuse(bad.code, bad.reason, bad.fix); }
   if (comp.startsWith("spring-bone:")) { const bad = checkSpringBoneDef(at, v); if (bad) refuse(bad.code, bad.reason, bad.fix); }
   if (comp === "ragdoll") { const bad = checkRagdollDef(at, v, { hasAvatar: !!s?.entities?.[id]?.c?.avatar }); if (bad) refuse(bad.code, bad.reason, bad.fix); }
-  if (comp === "rope") { const bad = checkRopeDef(at, v); if (bad) refuse(bad.code, bad.reason, bad.fix); }
-  if (comp === "line") { const bad = checkLineDef(at, v); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (comp === "rope") {
+    const bad = checkRopeDef(at, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+    if (!carry && obj) {
+      for (const end of ["from", "to"]) {
+        if (typeof v[end] === "string" && !v[end].startsWith("@") && (!s.entities?.[v[end]] || v[end] === "@world")) {
+          refuse("not-found", `${at}.${end}: no thing called '${v[end]}'`, "look lists what's here", { didYouMean: guessEntity(v[end], s, false) });
+        }
+      }
+    }
+  }
+  if (comp === "line") {
+    const bad = checkLineDef(at, v);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
+    if (!carry && obj) {
+      for (const end of ["from", "to"]) {
+        if (typeof v[end] === "string" && !v[end].startsWith("@") && (!s.entities?.[v[end]] || v[end] === "@world")) {
+          refuse("not-found", `${at}.${end}: no thing called '${v[end]}'`, "look lists what's here", { didYouMean: guessEntity(v[end], s, false) });
+        }
+      }
+    }
+  }
   if (comp === "trail") { const bad = checkTrailDef(at, v); if (bad) refuse(bad.code, bad.reason, bad.fix); }
   if (comp === "cloth") { const bad = checkClothDef(at, v); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (comp === "camera") { const bad = checkCameraDef(at, v); if (bad) refuse(bad.code, bad.reason, bad.fix); }
   if (baseOf(comp) === "gradient") {
     const bad = checkGradientDef(s, id, comp, v);
     if (bad) refuse(bad.code, bad.reason, bad.fix);
@@ -319,8 +356,8 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
     if (bad) refuse(bad.code, bad.reason, bad.fix);
   }
   if (comp === "decal" && obj && typeof v.texture === "string") {
-    const cyc = detectCanvasCycle(s, id, v.texture);
-    if (cyc) refuse(cyc.code, cyc.reason, cyc.fix);
+    const bad = detectCanvasCycle(s, id, v.texture);
+    if (bad) refuse(bad.code, bad.reason, bad.fix);
   }
   if (comp === "layer") {
     const bad = checkLayerDef(s, id, comp, v);
@@ -451,7 +488,7 @@ function mediaCheck(s, id, comp, v, at, obj, carry = false) {
     else if (typeof T === "string" && /^u-/.test(T)) { if (!isIdentity(T)) refuse("shape", `${at}.target '${T}' isn't an identity`, "whois {name} finds a person's identity"); }
     else if (typeof T === "string") { if (!s.entities[T] || T === "@world") refuse("not-found", `${at}.target: no thing called '${T}'`, "look lists what's here", { didYouMean: guessEntity(T, s, false) });
       if (T === id || ancestors(s, T).includes(id)) refuse("loop", `${id} can't turn to face ${T === id ? "itself" : `${T}, which rides it`}`, "pick a thing outside it"); }
-    if (!carry && isPersonTarget(T) && isSolidSubtree(s, id)) {
+    if (!carry && isTargetSpecObj(T) && isPersonTarget(T) && isSolidSubtree(s, id)) {
       refuse("solid-field", `${at}: person-targeting look-at cannot drive a solid or interactive subtree`, "set collider: {enabled: false} or move look-at to a non-solid visual child");
     }
     for (const f of ["yaw", "pitch"]) if (v[f] !== undefined) { const lim = f === "yaw" ? Math.PI : Math.PI / 2;

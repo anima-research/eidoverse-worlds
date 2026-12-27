@@ -241,6 +241,10 @@
    "daytime": "string",
    "shadows": "bool",
    "size": "number",
+   "width": "number",
+   "height": "number",
+   "volumetric": "bool",
+   "on": "bool",
    "bakeMode": "string",
    "skyMode": "string",
    "atmosphere": "bool",
@@ -290,7 +294,8 @@
    "kind": [
     "point",
     "spot",
-    "directional"
+    "directional",
+    "rect"
    ],
    "daytime": [
     "dim",
@@ -334,6 +339,14 @@
     "min": 0,
     "max": 10
    },
+   "width": {
+    "gt": 0,
+    "max": 50
+   },
+   "height": {
+    "gt": 0,
+    "max": 50
+   },
    "angularDistance": {
     "min": 0,
     "max": 1.5707963267948966
@@ -348,6 +361,10 @@
    "daytime": "dim: it follows the day cycle (an older value's day: false meant full)",
    "cookie": "none: it shines through nothing (what every light did before this field)",
    "size": "0: a point, whose shadows have the same edge everywhere (what every lamp did before this field; Godot's default)",
+   "width": "1 m: default area width for kind: 'rect' (unread on point/spot/directional)",
+   "height": "1 m: default area height for kind: 'rect' (unread on point/spot/directional)",
+   "volumetric": "false: no volumetric light shaft scattering in fog volumes (what every light did before this field)",
+   "on": "true: the light is switched on (what every light did before this field)",
    "angularDistance": "0: the same, for a directional light",
    "atmosphere": "false: the light is the colour that was picked, wherever it stands in the sky (what every sun did before this field)",
    "bakeMode": "dynamic: a bake takes its bounce light (what every light did before this field)",
@@ -368,6 +385,10 @@
    "shadows": "it casts shadows (Godot's shadow_enabled): the owner says which lights cast; each viewer's shadowed-lamps dial caps how many lights (point or spot) cast at once, those whose light reaches the view first",
    "cookie": "a picture a spotlight shines through, like leaf shadows or a window frame (Unity's and Resonite's cookie; Godot's Light3D.light_projector): store/images/…, eidoverse/assets/…, or an https link, as a picture's src. It fills the square round the cone, upright with the light's +Y, stretched to it. White lets the light through, black or transparent stops it, a colour tints it. The light needs no shadows for it. A viewer keeps 16 different pictures",
    "size": "how big the lamp is: its radius, metres, 0..10 (Godot's Light3D.light_size). A lamp with a size that casts shadows throws them sharp where they touch and softer further away, more so the bigger it is and the nearer it stands. Only the shadows change: its brightness, falloff and highlights stay a point's. Each viewer's Soft shadows setting, a low Quality or a WebGL 2 renderer draws them with the same edge as every other shadow, as Godot's Compatibility renderer does",
+   "width": "area width in metres (0..50) for kind: 'rect'",
+   "height": "area height in metres (0..50) for kind: 'rect'",
+   "volumetric": "true enables light shaft scattering in fog volumes (default false)",
+   "on": "switch the light on or off (play-overlaid; default true)",
    "angularDistance": "how wide the sun looks, its angular diameter, radians (Godot's Light3D.light_angular_distance, there in degrees): its shadows soften with distance by it. The real sun's is 0.0093 (0.53°). Drawn soft where size is",
    "atmosphere": "a directional light's, read when the sky draws its sun there (skyMode light-and-sky): true, and the air colours the light on its way down, as Unreal's Atmosphere Sun Light and Unity HDRP's physically based sky do. The colour and brightness stored are then the sunlight's with the sun straight up; lower, it turns orange and dims, and under the horizon it is gone",
    "bakeMode": "what a gi-volume's bake does with a point or spot light (Godot's Light3D.light_bake_mode): dynamic (its bounce light is baked; its direct light and shadows stay live) | disabled (the bake leaves it out: for a light that flickers or changes) | static (its direct light and its shadows are baked too: where a viewer is shown that bake the light costs them nothing, people and things are lit by the bake's light probes, and still flat surfaces by its lightmap; where they are not shown it, the light is drawn live as a dynamic one. A baked light gives no highlights). A light that moves is left out either way"
@@ -377,6 +398,8 @@
    "angle": "rad",
    "inner": "rad",
    "size": "m",
+   "width": "m",
+   "height": "m",
    "angularDistance": "rad"
   },
   "on": "thing",
@@ -389,7 +412,8 @@
   ],
   "play": [
    "intensity",
-   "color"
+   "color",
+   "on"
   ]
  },
  "mesh": {
@@ -1583,7 +1607,8 @@
    "src": "string",
    "width": "number",
    "description": "string",
-   "lit": "string"
+   "lit": "string",
+   "sheet": "object"
   },
   "defaults": {
    "lit": "scene",
@@ -1611,13 +1636,15 @@
    "src"
   ],
   "absentMeans": {
-   "description": "no description: a reader gets the file name"
+   "description": "no description: a reader gets the file name",
+   "sheet": "no sprite sheet: the full image is drawn as a single frame (what every picture did before this field)"
   },
   "docs": {
    "src": "the image: store/images/…, eidoverse/assets/…, or an https link",
    "width": "the quad's width, metres; its height follows the image",
    "description": "what it shows, in words: for people who can't see it and for agents",
-   "lit": "scene (takes the scene's light) | self (a screen, unlit)"
+   "lit": "scene (takes the scene's light) | self (a screen, unlit)",
+   "sheet": "optional C-11 sprite sheet grid {cols: 1..64, rows: 1..64, directions?: 1|4|8, clips: {<slug>: {from, count, fps?, loop?}}}"
   },
   "units": {
    "width": "m"
@@ -2907,6 +2934,7 @@
    "seed": "number",
    "playing": "bool",
    "scale": "number",
+   "t0": "number",
    "params": "object"
   },
   "defaults": {
@@ -2933,6 +2961,7 @@
    "seed": "derived from its id and its effect's name (hashSeed(`${id}:${name}`))",
    "playing": "playing: it emits (the component's presence was its state)",
    "scale": "1: the effect at its own size",
+   "t0": "no synced burst start instant: plays continuously from viewer join (what every emitter did before this field)",
    "params": "none: the effect's own defaults"
   },
   "docs": {
@@ -2941,15 +2970,14 @@
    "seed": "the random seed; absent: derived from its id",
    "playing": "off: no new particles; the living finish",
    "scale": "every length in the effect (positions, sizes, speeds, accelerations) × this, on top of the thing's own transform scale; 0.01..100",
+   "t0": "synced start instant (epoch ms on the authority's clock) so every viewer fires a burst together",
    "params": "the effect's own knobs {<name>: value}"
   },
   "units": {
-   "scale": "×"
+   "scale": "×",
+   "t0": "ms"
   },
   "on": "thing",
-  "reservedFields": [
-   "t0"
-  ],
   "looks": [
    "playing",
    "scale",
@@ -3918,7 +3946,31 @@
  "mirror": {
   "status": "trial",
   "perceived": true,
-  "fields": {},
+  "fields": {
+   "mix": "number",
+   "tint": "int",
+   "box": "vec3"
+  },
+  "ranges": {
+   "mix": {
+    "min": 0,
+    "max": 1
+   },
+   "tint": {
+    "min": 0,
+    "max": 16777215
+   }
+  },
+  "absentMeans": {
+   "mix": "1: pure mirror reflection (what every mirror did before this field)",
+   "tint": "0xffffff: untinted white reflection (what every mirror did before this field)",
+   "box": "none: planar mirror without parallax correction box (what every mirror did before this field)"
+  },
+  "docs": {
+   "mix": "reflection blend 0..1 (default 1 = pure mirror)",
+   "tint": "reflection tint 0xRRGGBB (default 0xffffff)",
+   "box": "optional parallax correction box [w, h, d] in metres"
+  },
   "on": "thing"
  },
  "audio-volume": {
@@ -4366,10 +4418,6 @@
   "perceived": false
  },
  "anim-states": {
-  "status": "reserved",
-  "perceived": false
- },
- "camera": {
   "status": "reserved",
   "perceived": false
  },

@@ -649,7 +649,7 @@ if (runs("LK1")) { let now = clock.t + 7300; const dir = root + "kinds/", K = LA
   const del = call("ann", "delete", { id: t53 }), undo = call("ann", "undo", {});
   let proto; try { proto = call("ann", "set", { id: spot, component: "light", value: { kind: "constructor" } }); } catch (e) { proto = { threw: String(e) }; }
   ok(merged.every((m) => m.ok) && sunOnly(t53) && sunOnly(main) && L(t53).color === 0xff0000 && dups.every((d) => d.ok) && del.ok && undo.ok && !!L(t53)
-      && !proto.ok && !proto.threw && proto.refused?.code === "shape" && /light\.kind must be one of point \| spot \| directional, got "constructor"/.test(proto.refused?.reason ?? ""),
+      && !proto.ok && !proto.threw && proto.refused?.code === "shape" && /light\.kind must be one of point \| spot \| directional \| rect, got "constructor"/.test(proto.refused?.reason ?? ""),
     "LK1 old suns (translate @53's, main's) take a colour merge (keeping only a sun's fields), a duplicate and an undo after delete; a prototype name as kind is the enum's refusal",
     { merged: merged.map((m) => m.refused ?? m.ok), t53: L(t53), main: L(main), dups: dups.map((d) => d.refused ?? d.ok), del: del.refused ?? del.ok, undo: undo.refused ?? undo.ok, proto: proto.refused ?? proto, dupIds }); }
 

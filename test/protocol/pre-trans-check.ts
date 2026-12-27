@@ -823,18 +823,19 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "voice-relay.effects": "other",
     "instrument.synth": "other", "instrument.keys": "other", "instrument.effects": "other", "instrument.who": "other",
     "ui-canvas.doc": "other", "ui-canvas.who": "other", "ui-canvas.size": "other", "ui-canvas.arcDeg": "other",
+    "picture.sheet": "other", "mirror.box": "extent",
   };
   const NO_FIELDS_ALLOWED = new Set([
     "places", "params", "reactions", "physics-joint", "joint", "imported", "imported-roles", "imported-bans",
     "role-defs", "terrain-grid", "schemas", "blueprints", "terrain-paint", "anim-pose", "anim-clip", "anim-states",
     "camera", "spring-joint", "tags", "body-owner", "edit-grant", "avatar-deny", "layer", "render-layers",
-    "shader", "instances", "lod-group", "portal", "fog-volume", "clip-def", "anim-layer", "morphs",
+    "shader", "instances", "lod-group", "portal", "fog-volume", "particle-effect", "render", "clip-def", "anim-layer", "morphs",
     "avatar", "locomotion", "face", "control", "spring-bone", "ragdoll", "rope", "line", "trail", "cloth",
   ]);
   // a number is an angle when its pinned unit (or any mode-dependent unit) says so (PROTOCOL §9.2: angles are radians): those nine are reviewed by name
   const ANGLES: Record<string, "transform-pose" | "extent" | "other"> = { "spawn.yaw": "transform-pose", "light.angle": "extent", "light.inner": "extent", "light.angularDistance": "extent", "motion.amp": "extent", "motion.maxAmp": "extent", "openable.angle": "extent",
     "motion.phase": "other", "sky.azimuth": "other", "grass.heading": "other", "constraint.swing": "extent", "lever.min": "extent", "lever.max": "extent" };   // sky.azimuth: the sun's compass on @world; grass.heading: the wind's
-  const UNITLESS = "light.color decal.modulate decal.opacity environment.fogLightColor environment.ambientLightColor light.intensity light.decay grabbable.priority sound.volume sound.pitch video.volume text.color text.outlineColor text.background captions.n sky.weatherIntensity sky.ambient sky.sun sky.fill environment.ambientLightEnergy environment.ambientLightSkyContribution environment.glowIntensity environment.glowStrength environment.glowBloom environment.glowHdrThreshold environment.glowHdrScale environment.glowHdrLuminanceCap environment.autoExposureScale environment.autoExposureSpeed environment.autoExposureMinLuma environment.autoExposureMaxLuma environment.ssaoIntensity environment.ssaoPower environment.ssilIntensity environment.ssilNormalRejection gi-volume.bounces grass.density grass.wind grass.seed grass.recipe mesh.recipe structure.recipe particles.seed imported-behavior.ts roles.until access.max access.soft access.minAccountDays terrain.seed terrain.octaves terrain.frequency terrain.segments water.color water.opacity zone.priority zone.weight audio-volume.inOut audio-volume.outIn terrain-feature.order script-settings.max surface.friction surface.bounce".split(" ");
+  const UNITLESS = "light.color decal.modulate decal.opacity environment.fogLightColor environment.ambientLightColor light.intensity light.decay grabbable.priority sound.volume sound.pitch video.volume text.color text.outlineColor text.background captions.n sky.weatherIntensity sky.ambient sky.sun sky.fill environment.ambientLightEnergy environment.ambientLightSkyContribution environment.glowIntensity environment.glowStrength environment.glowBloom environment.glowHdrThreshold environment.glowHdrScale environment.glowHdrLuminanceCap environment.autoExposureScale environment.autoExposureSpeed environment.autoExposureMinLuma environment.autoExposureMaxLuma environment.ssaoIntensity environment.ssaoPower environment.ssilIntensity environment.ssilNormalRejection gi-volume.bounces grass.density grass.wind grass.seed grass.recipe mesh.recipe structure.recipe particles.seed imported-behavior.ts roles.until access.max access.soft access.minAccountDays terrain.seed terrain.octaves terrain.frequency terrain.segments water.color water.opacity zone.priority zone.weight audio-volume.inOut audio-volume.outIn terrain-feature.order script-settings.max surface.friction surface.bounce mirror.mix mirror.tint".split(" ");
   const hasAngleUnit = (unit: any) => (unit && typeof unit === "object" ? Object.values(unit) : [unit]).some((u) => typeof u === "string" && /^(rad|deg|°)$/.test(u));
   const audit = (comps: Record<string, any>, extra: string[] = []) => {
     if (!Object.keys(comps ?? {}).length) return ["empty registry"];
@@ -1151,7 +1152,7 @@ await C("D9", "§4 explains schemas: reserved (no definition format yet), and th
 // ---- ST: status (shape audit 10-16; R: every component trial for the alpha) ----
 // + the shape audit's wave 2 (attach-interact): the names R held (15:16 LOCKED)
 // + wave 2 (physics-motion): physics-joint (the constraint, renamed from joint) and surface (closed with physics' reserved fields)
-const RESERVED_NAMES = ["joint", "physics-joint", "schemas", "terrain-grid", "terrain-paint", "anim-pose", "anim-clip", "anim-states", "camera", "spring-joint", "body-owner", "edit-grant", "avatar-deny"];   // the last three: the avatar guard rails' names (PROTOCOL §7a, R 10-17 02:45)
+const RESERVED_NAMES = ["joint", "physics-joint", "schemas", "terrain-grid", "terrain-paint", "anim-pose", "anim-clip", "anim-states", "spring-joint", "body-owner", "edit-grant", "avatar-deny"];   // the last three: the avatar guard rails' names (PROTOCOL §7a, R 10-17 02:45)
 const KSPEC = await import("../../shared/protocol/kernel-spec.js");
 await C("ST1", "every registered name has a status: the held names are reserved, the kernel's (roles, access) trial-kernel, every other one trial, none stable (v1 promises none)", () => {
   // the kernel's components are trial-kernel (kernel-check.ts guards their change): roles and access since C11b; transform, parent and model
@@ -1175,7 +1176,7 @@ await C("PN1", "the pin records each name's status, ranges and required fields",
   const p = CAT.pinOf(); return [p.light?.status === "trial" && p.joint?.status === "reserved" && p.sound?.ranges?.volume?.max === 1 && JSON.stringify(p.sound?.required) === '["src"]', [p.light?.status, p.joint?.status, p.sound?.ranges?.volume, p.sound?.required]]; });
 await C("PN2", "a break on a trial name (a narrowed range, a removed enum member, a gone name) is refused without --ack and admitted with one, the changelog line naming it and why", () => {
   const pin = CAT.pinOf(), now = CAT.pinOf();
-  now.sound.ranges.volume = { min: 0, max: 0.5 }; now.light.enums.kind = ["point", "directional"]; delete now.stage;
+  now.sound.ranges.volume = { min: 0, max: 0.5 }; now.light.enums.kind = now.light.enums.kind.filter((k: string) => k !== "spot"); delete now.stage;
   const bare = CAT.pinVerdict(pin, now, null), acked = CAT.pinVerdict(pin, now, "test: why", "2026-10-16");
   return [!bare.ok && /--ack/.test(bare.why) && bare.breaks.length === 3 && acked.ok && /^- 2026-10-16: test: why\n/.test(acked.changelog) && /sound\.volume: its range narrowed/.test(acked.changelog) && /light\.kind: "spot" is no longer allowed/.test(acked.changelog) && /stage: the name is gone/.test(acked.changelog), [bare, acked]]; });
 await C("PN3", "a stable name's break is never re-pinned, acknowledged or not; an addition or a widened range needs no acknowledgement", () => {

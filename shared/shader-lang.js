@@ -72,6 +72,9 @@ export const SHADER_FUNCTIONS = Object.freeze({
   hsv: (ts) => (ts.length === 1 && ts[0] === 'vec3' ? { ret: 'vec3', args: ts } : genN(3)(ts)?.ret === 'float' ? { ret: 'vec3', args: ts } : null),
   rotate: (ts) => (ts.length === 2 && ts[0] === 'vec2' && ts[1] === 'float' ? { ret: 'vec2', args: ts } : null),
   fresnel: (ts) => (ts.length === 0 ? { ret: 'float', args: [] } : ts.length === 1 && ts[0] === 'float' ? { ret: 'float', args: ts } : null),
+  behindColor: fragOnly((ts) => (ts.length === 0 ? { ret: 'vec3', args: [] } : ts.length === 1 && ts[0] === 'vec2' ? { ret: 'vec3', args: ts } : null)),
+  behindDepth: fragOnly((ts) => (ts.length === 0 ? { ret: 'float', args: [] } : ts.length === 1 && ts[0] === 'vec2' ? { ret: 'float', args: ts } : null)),
+  last: fragOnly((ts) => (ts.length === 0 ? { ret: 'vec4', args: [] } : ts.length === 1 && ts[0] === 'vec2' ? { ret: 'vec4', args: ts } : null)),
 });
 
 class Domain extends Error {}

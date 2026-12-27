@@ -25,6 +25,7 @@ import { describeStructure, describeHere, localizePoint } from "../shared/struct
 import { INSTANCES, describeInstances } from "../shared/instances.js";
 import { evalBindingsFor, applyBindingsToComponents } from "../shared/bindings.js";
 import { describeLever, readLeverValue } from "../shared/lever.js";
+import { evalUiCanvas, formatUiReadout } from "../shared/ui-canvas.js";
 
 /** Evaluate direct play-overlay field overrides (`text.text`, `openable.{open,locked}`, `light.{intensity,color}`, `disabled`)
  *  AND `bind:<k>` components on `entityId` for a screenless reading participant (`@viewer`),
@@ -799,6 +800,30 @@ export class AgentSenses {
           e.id,
         );
         aff.push(`${describeLever(c.lever, lv)} — act {verb: "pull", args: {id: "${this.a.handle(e.id)}", to: "next"}}`);
+      }
+      // C-13 ui-canvas readout (on this entity and on any part:true child panels so AIs can read them in `look`)
+      {
+        const uiSt = this.a.replica?.st ?? { entities: { [e.id]: { c } } };
+        const uiW = { play: { getValue: (addr: string, actor: string | null) => this.a.getPlayValue(addr, actor) }, now: () => nowMs };
+        const viewerId = this.a.actorId ?? this.a.name;
+        const panelHosts: Array<{ pid: string; comps: Record<string, any> }> = [{ pid: e.id, comps: c }];
+        for (const ch of this.a.entities.values()) {
+          if (ch.id === e.id || !this.a.isPart(ch.id) || !this.a.seesThing(ch.id)) continue;
+          const chC = recordComponents(ch);
+          if (chC?.parent?.to === e.id) panelHosts.push({ pid: ch.id, comps: chC });
+        }
+        for (const { pid, comps } of panelHosts) {
+          for (const [ck, cv] of Object.entries(comps)) {
+            if ((ck === "ui-canvas" || ck.startsWith("ui-canvas:")) && cv && typeof cv === "object") {
+              const ev = evalUiCanvas(uiW, uiSt, pid, cv, viewerId, { now: nowMs });
+              const readout = formatUiReadout(ev);
+              if (readout) {
+                const tag = pid !== e.id ? ` (${this.a.handle(pid)})` : (ck !== "ui-canvas" ? ` (${ck})` : "");
+                aff.push(`panel${tag}: ${readout.replace(/\n+/g, " | ")}`);
+              }
+            }
+          }
+        }
       }
       const lit = lightOf((this.a.st.entities as Record<string, any>)[e.id]);
       if (lit) aff.push(`light: #${lit.color.toString(16).padStart(6, "0")}, brightness ${+lit.intensity.toFixed(2)}, reaches ${+lit.range.toFixed(2)}m${lit.important ? ", important (always casts)" : ""}${lit.daytime === "full" ? ", burns at noon" : ""}`);

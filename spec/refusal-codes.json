@@ -99,6 +99,10 @@
    "meaning": "a lock covers it",
    "when": "a write to a locked thing (or under one) without throughLock"
   },
+  "socket-locked": {
+   "meaning": "that socket is locked",
+   "when": "a user grab or put on a socket whose socket.locked is true"
+  },
   "occupied": {
    "meaning": "someone is on it",
    "when": "a hand verb (grab, put, punt, throw, drop) on a thing someone sits or stands on, a seat that's taken, or a put aimed at a socket that already holds something or someone"
@@ -363,6 +367,10 @@
    "meaning": "too far away",
    "when": "a hand or body act beyond its reach"
   },
+  "too-far": {
+   "meaning": "too far away",
+   "when": "a pull or interaction beyond the thing's range"
+  },
   "holding": {
    "meaning": "a teleport can't carry things",
    "when": "a teleport while holding something"
@@ -475,6 +483,18 @@
    "meaning": "that action name is taken",
    "when": "a socket's station action that a reaction on the host already uses"
   },
+  "read-only-var": {
+   "meaning": "you may not change this variable",
+   "when": "a var write when changedBy ('rules' or a role) does not admit the caller"
+  },
+  "solid-field": {
+   "meaning": "that field affects physics or interaction and can't be driven by a viewer bind or timeline",
+   "when": "a bind:<k> or timeline value track targeting a non-looks field (such as water.level) or render.offset.* on a solid or interactive thing"
+  },
+  "duplicate-bind": {
+   "meaning": "two bindings can't drive the same target field",
+   "when": "a bind:<k> targeting a field already bound by another bind:<k> on the same entity"
+  },
   "name-taken": {
    "meaning": "that socket name is taken",
    "when": "two sockets of one host with one name"
@@ -482,6 +502,18 @@
   "outside-link": {
    "meaning": "a link points outside what you publish",
    "when": "publish of a set whose refs name things outside it"
+  },
+  "outside-plot": {
+   "meaning": "that lies outside the guest plot",
+   "when": "a guest create or edit whose position or geometry extends outside plot.zone"
+  },
+  "plot-restricted": {
+   "meaning": "that component or field isn't allowed inside this plot",
+   "when": "a write inside a plot of a component outside plot.allow or a restricted field"
+  },
+  "shader": {
+   "meaning": "that shader code failed validation",
+   "when": "a shader component whose code fails syntax, language, or safety validation (returns line and col)"
   }
  }
 }

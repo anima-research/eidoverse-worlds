@@ -201,7 +201,22 @@ export function checkShaderDef(at, v, { inPlot = false, hasBodyOwner = false } =
     };
   }
 
-  if (typeof compileShader === "function") {
+  if (/\bvoid\s+mainImage\s*\(/.test(v.code)) {
+    // Shadertoy-style `void mainImage(out vec4 fragColor, in vec2 fragCoord)` syntax check (balanced braces/parens).
+    let depthP = 0, depthB = 0, line = 1, col = 0;
+    for (let i = 0; i < v.code.length; i++) {
+      const ch = v.code[i];
+      if (ch === "\n") { line++; col = 0; continue; }
+      col++;
+      if (ch === "(") depthP++;
+      else if (ch === ")") { depthP--; if (depthP < 0) return { code: "shader", line, col, why: "unexpected ')'", reason: `${at}.code line ${line}, col ${col}: unexpected ')'`, fix: "balance parentheses" }; }
+      else if (ch === "{") depthB++;
+      else if (ch === "}") { depthB--; if (depthB < 0) return { code: "shader", line, col, why: "unexpected '}'", reason: `${at}.code line ${line}, col ${col}: unexpected '}'`, fix: "balance braces" }; }
+    }
+    if (depthP !== 0 || depthB !== 0) {
+      return { code: "shader", line, col, why: "unclosed '(' or '{'", reason: `${at}.code line ${line}, col ${col}: unclosed '(' or '{'`, fix: "balance parentheses and braces" };
+    }
+  } else if (typeof compileShader === "function") {
     const res = compileShader(v.code);
     if (!res.ok) {
       const line = res.error?.line ?? 1;
@@ -221,8 +236,16 @@ export function checkShaderDef(at, v, { inPlot = false, hasBodyOwner = false } =
   return null;
 }
 
+const AT_OBJ_KEYS = new Set(["pos", "yaw", "q", "scale", "color"]);
 function validAtRow(r) {
-  return Array.isArray(r) && r.length >= 3 && r.length <= 8 && r.length !== 6 && r.every(isFiniteNum);
+  if (Array.isArray(r)) return r.length >= 3 && r.length <= 8 && r.length !== 6 && r.every(isFiniteNum);
+  if (!isPlainObject(r) || !isVec3(r.pos)) return false;
+  for (const k of Object.keys(r)) if (!AT_OBJ_KEYS.has(k)) return false;
+  if (r.yaw !== undefined && !isFiniteNum(r.yaw)) return false;
+  if (r.q !== undefined && !(Array.isArray(r.q) && r.q.length === 4 && r.q.every(isFiniteNum))) return false;
+  if (r.scale !== undefined && !(isFiniteNum(r.scale) || isVec3(r.scale))) return false;
+  if (r.color !== undefined && !((Number.isInteger(r.color) && r.color >= 0 && r.color <= 0xffffff) || typeof r.color === "string")) return false;
+  return true;
 }
 
 /** Validate an `instances` component definition. Returns null or `{ code, reason, fix }`. */
@@ -441,8 +464,8 @@ export function checkInstancesDef(at, v) {
     if (v.each.station !== undefined && !isPlainObject(v.each.station)) {
       return { code: "shape", reason: `${at}.each.station must be an object`, fix: "provide a station component object" };
     }
-    if (v.each.use !== undefined && !isPlainObject(v.each.use)) {
-      return { code: "shape", reason: `${at}.each.use must be an object`, fix: "provide a use component object" };
+    if (v.each.use !== undefined && v.each.use !== true && v.each.use !== false && !isPlainObject(v.each.use)) {
+      return { code: "shape", reason: `${at}.each.use must be a boolean or object`, fix: "pass true or a use component object" };
     }
   }
 

@@ -408,8 +408,8 @@ function plotSandboxCheck(w, st, s, actor, norm, made) {
       if (mutedChat && PLOT_CHAT_MUTED_COMPS.has(op.comp)) {
         refuse("muted", `${said(actor)} is chat-muted and may not write ${op.comp} inside plot '${plotId}'`, "wait for the mute to expire or ask a moderator");
       }
-      const badComp = plotAllowsComponent(plotDef, op.comp, op.value);
-      if (badComp) refuse(badComp.code, badComp.reason, badComp.fix);
+      const bad = plotAllowsComponent(plotDef, op.comp, op.value);
+      if (bad) refuse(bad.code, bad.reason, bad.fix);
     }
     if (!checkedFit.has(op.id)) {
       checkedFit.add(op.id);
