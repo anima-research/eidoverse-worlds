@@ -41,7 +41,7 @@ import { worlds, getWorld, worldDirNamed, type World } from "./world.ts";
 import { inspects, perceivedState } from "../shared/protocol/perceive.js";
 import { viewState } from "../shared/protocol/view.js";
 import { screenshots, type ShotFormat } from "./screenshots.ts";
-import { handleUpload, optStatus, rebuildAsset, diskNearlyFull } from "./upload.ts";
+import { handleUpload, optStatus, rebuildAsset, diskNearlyFull, sniffImage, imageDims } from "./upload.ts";
 import { serveHeightmapExport, heightRange } from "./heightmap.ts";
 import { defsPayload, avatarDefs, animationDefs } from "./defs.ts";
 import { tickStats, registerSystem } from "./tick.ts";
@@ -891,7 +891,10 @@ const ROUTES: Route[] = [
       if (body === null) return new Response("thumb too large", { status: 413 });
       if (JOIN_TOKEN && !principalStillHolds(first, sender())) return new Response("not kept: your sign-in ended while the picture was on its way", { status: 401 });
       if (body.length === 0 && perf) return new Response(JSON.stringify({ ok: true, meta: true, perf: true }), { headers: { "content-type": "application/json" } });
-      if (body.length < 8 || body[0] !== 0x89 || body[1] !== 0x50) return new Response("not a PNG", { status: 415 });
+      // a small file can unpack to gigabytes in everybody's browser: go by the size in its header (the page sends 256)
+      const px = sniffImage(body) === "png" ? imageDims(body, "png") : null;
+      if (!px) return new Response("not a PNG", { status: 415 });
+      if (Math.max(...px) > 1024) return new Response(`a portrait is at most 1024 px on a side; this is ${px[0]}×${px[1]}`, { status: 413 });
       { const no = newNameRefused(); if (no) return no; }
       writeFileSync(dest, body);
       console.log(`[thumb] ${safe} (${(body.length / 1000).toFixed(0)}KB${force ? ", forced" : ""})`);
