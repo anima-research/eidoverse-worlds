@@ -56,7 +56,7 @@ const FOUNDING_VERBS = {
       // at y=0, adds a 10:00 sky (rate 0), and omits key-light + dark-construct ambient so the sky's sun illuminates directly.
       // A fork copies its parent's state instead.
       ...(a.from?.seq === undefined ? (template === "outdoor"
-        ? [setOp("@world", "environment", { tonemapMode: "neutral" }), setOp("@world", "terrain", { kind: "flat", height: 0 }), setOp("@world", "sky", { hours: 10, rate: 0 })]
+        ? [setOp("@world", "environment", { tonemapMode: "neutral" }), setOp("@world", "terrain", { size: 120, amplitude: 0, seed: 1, layers: [{ color: 0x4a5d33 }] }), setOp("@world", "sky", { hours: 10, rate: 0 })]
         : [setOp("@world", "environment", { tonemapMode: "neutral", ...rig.environment }), setOp("@world", "ground", { style: "tiles" }),
           ...createOps(rig.id, { ...rig.components, ...(requires.includes(OBJECT_ROOTS) ? { "object-root": {} } : {}) })]) : [])];
     for (const op of ops) if (op.op === "set") valueCheck(emptyState(), op, { now: w.now() });
