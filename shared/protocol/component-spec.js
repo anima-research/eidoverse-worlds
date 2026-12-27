@@ -1,5 +1,6 @@
 import { RANK, BUILTIN_IDS, PERMISSION_NAMES, PERMISSIONS, BUILTIN, CUSTOM_ID, RESERVED_IDS, PARENT } from "./roles.js";
 import { BODY_RANGE, bodyRangeWords } from "./phys-const.js";
+import { PERSON_ID } from "./ids.js";
 import { skyWithColor, withGradientDefaults } from "../gradient.js";
 export const YAW_LIMIT = 2 * Math.PI + 1e-3;
 export const COMPONENTS = {
@@ -15,7 +16,7 @@ export const COMPONENTS = {
   label:     { perceived: true, on: "thing", type: "string", maxLen: 80, help: "its display name, a short string (its name to every reader: the accessible name; description says what it is)" },
   description: { perceived: true, on: "thing", type: "string", maxLen: 500, cleanAs: "lines",
                help: "how it is described to anyone who reads rather than sees it, a sentence or two of plain text (≤ 500): what it is and what it looks like. Its name is label. What it can do and its state (it opens, it's locked, it can be picked up or sat on, it's playing…) are read out from its components, so don't restate them here; why it is here, as a titled placard, is story. A visible nameplate isn't a component: it's a child thing (parent {to: this}) with text {text, billboard: 'yaw'}" },
-  collider:  { sim: "client/lib/realize/models.js:480 (applyColliderPref)", on: "thing", fields: { shape: "string", enabled: "bool", blocks: "array", layer: "array", mask: "array" }, enums: { shape: ["mesh", "box", "sphere"] },
+  collider:  { sim: "client/lib/realize/models.js:480 (applyColliderPref)", on: "thing", play: ["enabled"], fields: { shape: "string", enabled: "bool", blocks: "array", layer: "array", mask: "array" }, enums: { shape: ["mesh", "box", "sphere"] },
     itemEnums: { blocks: ["bodies", "hulls", "things"] }, ranges: { blocks: { maxItems: 3 }, layer: { maxItems: 32 }, mask: { maxItems: 32 } },
     docs: { shape: "mesh = its triangles (to walk on; physics collides a mesh as its box, PhysX's rule for a dynamic body, and eidosim carries boxes), box = its bounding box, sphere = a ball (rolls, under an engine that carries spheres); remove the component to let its size decide",
       enabled: "false: not solid. Nothing collides with it, stands on it or bumps into it (walkers, agents, the authority's track, the physics engine); it still moves as its physics.kind and motion say, and is still drawn, clicked and grabbed",
@@ -30,7 +31,7 @@ export const COMPONENTS = {
   lock:      { on: "thing", type: "bool", help: "true: an edit lock (PROTOCOL §7, Locks). Nobody, its locker and owners included, may change it or anything attached to it (any component set, added or removed; a move, replacement or delete) without throughLock: true; only use (its reactions' own writes) stays open. Anyone at the rank its setter holds now, or above, may lift it or act through it. Delete it to unlock" },
   hidden:    { sim: "client/lib/realize/models.js:550 (a proxy must still be told not to draw)", on: "thing", type: "bool", help: "true: not drawn by any client, and, with what hangs under it, not there for anyone who can't inspect it: look, find and the Hierarchy leave it out, and their client is sent only what their body bumps into (its collider, volume or motion), never its label, description or scripts. It still collides. Only those who may inspect it see it is there. Delete it to show the thing again; false reads the same as absent" },
   clickthrough: { perceived: true, on: "thing", type: "bool", help: "true: a pointer click passes through it to whatever is behind (it is still drawn, collides, and can be grabbed by a hand or a tool; the editor still selects it). Delete it to make it a click target again; false reads the same as absent" },
-  disabled:  { on: "thing", type: "bool", help: "true: switched off. It stays in the record and the Hierarchy, but no client loads or draws it, it has no collider and no physics, and nothing may grab, punt, use or sit on it; what hangs under it is switched off with it. Delete it to switch the thing back on; false reads the same as absent" },
+  disabled:  { on: "thing", play: true, type: "bool", help: "true: switched off. It stays in the record and the Hierarchy, but no client loads or draws it, it has no collider and no physics, and nothing may grab, punt, use or sit on it; what hangs under it is switched off with it. Delete it to switch the thing back on; false reads the same as absent" },
   pivot:     { perceived: true, sim: "client/lib/motion.js:101 (where a moving thing turns)", on: "thing", fields: { pos: "vec3" }, required: ["pos"], units: { pos: "m" }, ranges: { pos: { min: -1e4, max: 1e4 } },
     docs: { pos: "the point it turns and scales about, [x, y, z] metres in its own frame before scale" },
     absentMeans: { pos: "it turns and scales about its origin, [0, 0, 0]" },
@@ -43,7 +44,7 @@ export const COMPONENTS = {
   // along the thing's local -Z. decay is part of the value (2 = inverse square, so intensity is candela); a light stored
   // before decay existed fell off as 1.7, which a translation writes on it (tools/import-v1) so it keeps its look.
   // intensity 25.93 = the old rig's 16 cd at decay 1.7, matched at 5 m: 16 × 5^0.3 (tools/import-v1/translate-v1.js parityIntensity)
-  light:     { perceived: true, on: "thing", fields: { kind: "string", color: "int", intensity: "number", range: "number", angle: "number", inner: "number", cookie: "string", decay: "number", important: "bool", daytime: "string", shadows: "bool", size: "number", bakeMode: "string", skyMode: "string", atmosphere: "bool", angularDistance: "number" },
+  light:     { perceived: true, on: "thing", looks: ["on", "color", "intensity", "range", "angle", "inner", "width", "height", "volumetric"], play: ["on", "intensity", "color"], fields: { kind: "string", color: "int", intensity: "number", range: "number", angle: "number", inner: "number", cookie: "string", decay: "number", important: "bool", daytime: "string", shadows: "bool", size: "number", bakeMode: "string", skyMode: "string", atmosphere: "bool", angularDistance: "number" },
     defaults: { kind: "point", color: 0xffd9a0 }, enums: { kind: ["point", "spot", "directional"], daytime: ["dim", "full"], bakeMode: ["dynamic", "disabled", "static"], skyMode: ["light-and-sky", "light-only", "sky-only"] },
     dropped: { day: "renamed daytime: 'dim' (true) | 'full' (false)", projector: "renamed cookie" },
     // by kind (LIGHT_READS): a lamp's 25.93 cd and its reach; a sun's 2.6, the sky's own noon sun on the same scale (sky.js renderSkyMesh 0.4 + 2.2), and nothing it doesn't read
@@ -92,7 +93,7 @@ export const COMPONENTS = {
                  pivot: "a part turns about its own origin; a whole thing (which never holds one) about its pivot component, else its origin [0, 0, 0]", phase: "0", maxAmp: "1.1 rad (an old value's reading, the first protocol's push cap; the default is 0.9 rad)", degPerSec: "spin 36°/s, orbit 12°/s (when no period either)", radius: "3 m",
                  center: "where it stands", face: "true", speed: "1 m/s (when no duration either)", duration: "speed decides", loop: "loop", t0: "the reader's own first look (a value from before t0 was stamped)", node: "a keyed motion: the node its key's tag names (the reading before 10-16, when the key was the node's name); the door writes that down. A whole motion never has one", points: "fewer than 2 points: it stands still" },
                help: "{type, …} (the authority stamps t0, epoch ms): pendulum {axis [x,y,z] (own frame), amp (rad), period (s), damp (1/s), maxAmp, phase} swings about its pivot component (absent: its origin); spin {axis, degPerSec (degrees a second) or period (s a turn), phase} turns steadily about its pivot; orbit {radius (m), center? [x,y,z] (in its parent's frame; default where it stands), period (s a lap) or degPerSec, face? (false: keeps its own heading), phase} circles in its parent's XZ plane about +Y; oscillate {axis, amp (m), period (s), phase} moves back and forth along its axis (a sine: amp each way, one period a cycle; the default axis is up, a float); path {points [[x,y,z], …] (2–64, in its parent's frame), speed (m/s) or duration (s), loop?: loop|pingpong|once, face?} follows its points. A node of its model moves instead as motion:<slot> {node: <the node's name, as the file spells it>, …}, whose pivot? [x,y,z] (the part's own frame) is its hinge; <slot> is any short tag [a-z0-9-] (the editors write the name itself when it is one, else a sanitized form with a hash: tripo_part_3 → tripo-part-3-c9dc783a)" },
-  socket:    { perceived: true, hostFrame: { part: "a socket rides a part of its model" }, on: "thing", fields: { name: "string", part: "string", accepts: "array", radius: "number" }, required: ["name"],
+  socket:    { perceived: true, hostFrame: { part: "a socket rides a part of its model" }, on: "thing", play: ["locked"], fields: { name: "string", part: "string", accepts: "array", radius: "number" }, required: ["name"],
                ranges: { accepts: { maxItems: 8 }, radius: { min: 0.02, max: 1 } }, units: { radius: "m" },
                absentMeans: { part: "it rides its host's root, not a moving node of the host's model", accepts: "nothing snaps in by fits", radius: "0.15 m (read only with accepts)" },
                docs: { name: "letters, digits, - and _ (≤ 32), unique among its host's sockets: what use {args: {socket}} names", part: "a node of its host's model it rides", accepts: "keywords (≤ 8): a released thing whose grabbable.fits shares one snaps in",
@@ -128,7 +129,7 @@ export const COMPONENTS = {
     },
     reservedKinds: {},
     common: { kind: "the handler kind", who: "who may use it: a role id (builtin or this world's own), that rank or above; absent, anyone who may use the thing", fix: "text shown on refusal", hint: "false: the action isn't listed to people who can't inspect (a puzzle's secret word); they can still use it if they know it. Absent or true: it is listed, like a door's open" } },
-  openable:  { perceived: true, frame: { part: "a part of its model moves" }, on: "thing", fields: { open: "bool", locked: "bool", angle: "number", axis: "axis", slide: "vec3", time: "number", part: "string" },
+  openable:  { perceived: true, frame: { part: "a part of its model moves" }, on: "thing", play: ["open", "locked"], fields: { open: "bool", locked: "bool", angle: "number", axis: "axis", slide: "vec3", time: "number", part: "string" },
                defaults: { open: false, locked: false, time: 1 }, when: [{ absent: ["slide"], set: { angle: Math.PI / 2, axis: [0, 1, 0] } }],
                ranges: { angle: { min: -Math.PI, max: Math.PI }, time: { min: 0, max: 10 }, slide: { min: -10, max: 10 } },
                units: { angle: "rad", slide: "m", time: "s" },
@@ -159,7 +160,7 @@ export const COMPONENTS = {
       angularDamping: "1/s; absent, the engine's own law (eidosim: none; it doesn't spin)",
       centerOfMass: "[x, y, z] m in its own frame before scale; absent, the centroid of its stamped shape" },
     help: "how it takes part in physics: {kind (required): dynamic (it flies when thrown, dropped or punted; with no grabbable it can also be picked up) | static (a collider; what anything with a model becomes when the world runs physics) | kinematic (a collider moved only by edits and motion, never by the engine; it is never launched; what a thing with motion or openable is stamped) | none (not simulated: the engine never moves it; still solid: collision off is collider {enabled: false}), who: who may punt it (and pick it up, when it has no grabbable; default basic), shape: stamped by the authority (its measured box; you never send it)}. mass (kg; absent: density × its box's volume) and density (kg/m³; absent 1000), which a body's shove reads. Reserved until an engine reads them (refused now): surface (a surface:<name> on @world), friction, restitution (0..1), frictionCombine, restitutionCombine (average|min|multiply|max), linearDamping, angularDamping (1/s), centerOfMass [x,y,z]. Grabbable makes a thing carryable; physics makes it fall. With eidosim (gravity [0, −9.81, 0] m/s²): a thrown thing flies, tumbles, rolls if it's a sphere, and comes to rest; it knocks over dynamic things it hits unless a lock holds them (their own, or one on what they're under or what they hold)" },
-  grabbable: { perceived: true, frame: { "grips.*.pos": "point", "grips.*.part": "a grip is held on a part of its model" }, on: "thing", fields: { enabled: "bool", who: "any", steal: "bool", range: "number", priority: "int", hold: "string", anim: "string", grips: "object", twoHanded: "bool", carries: "bool",
+  grabbable: { perceived: true, frame: { "grips.*.pos": "point", "grips.*.part": "a grip is held on a part of its model" }, on: "thing", play: ["enabled", "pose"], fields: { enabled: "bool", who: "any", steal: "bool", range: "number", priority: "int", hold: "string", anim: "string", grips: "object", twoHanded: "bool", carries: "bool",
                  throw: "number", release: "string", returnAfter: "number", fits: "array", use: "any", prompt: "string" },
     enums: { hold: ["auto", "press", "toggle"], release: ["drop", "stay", "return"] },
     dropped: { pose: "the field is now named anim. The authority refuses a write of pose, so write anim instead. For a two-hand pose, write twoHanded: true. A stored pose is still read as anim, and an imported world is written with anim" },
@@ -197,13 +198,13 @@ export const COMPONENTS = {
     help: "on @world only (owner): the physics engine this world runs: {engine: 'eidosim' or 'eidosim@1.0.0', tickMs? (ms a step, default 33)}. Name no version and the authority stamps the one it carries. Gravity is the engine's own (eidosim: [0, −9.81, 0] m/s²). Delete it to turn physics off (refused while things are in flight)" },
   surface:   { status: "reserved", instead: "nothing yet: no engine here reads surfaces (eidosim's friction and bounce are its own constants)", on: "world", keyed: true, key: "instance",
                help: "reserved (refused until an engine reads surfaces): on @world, keyed by name, a surface material things name with physics.surface; no shape is pinned until a world needs one (a sketch: docs/reference/RESERVED-SHAPES.md)" },
-  "physics-joint": { status: "reserved", instead: "parent {to} attaches rigidly; openable animates a door, lid or gate; motion swings a pendulum (PHYSICS §3.3)", on: "thing", keyed: true, key: "instance",
+  "physics-joint": { status: "reserved", instead: "parent {to} attaches rigidly; openable animates a door, lid or gate; motion swings a pendulum (PHYSICS §3.3)", on: "thing", keyed: true, key: "instance", looks: ["motor.*"], play: ["broken", "motor.*"],
                help: "reserved (refused until this world's engine carries joints): keyed by name, a physical constraint between this thing and another (OMI_physics_joint: two frames, one on each body, with limits and drives; PHYSICS §3.3 sketches the shape)" },
   joint:     { status: "reserved", instead: "nothing yet: a skeleton's nodes come with avatar entity trees", on: "thing",
                help: "reserved: a skeleton node (Maya's joint, glTF's skin joint, a VRM humanoid bone): an entity that is one bone of an articulated body, for avatar entity trees. Not the physics constraint (that is physics-joint)" },
   "copy-of": { on: "thing", fields: { from: "string", key: "string" }, required: ["from", "key"], grammar: { from: "sha256" }, writtenBy: "server",
                docs: { from: "the blueprint record it was copied from, sha256:<64 hex>", key: "which part of that record it is" }, help: "set by the server on copies (never by hand below owner): {from: the record's hash sha256:<64 hex>, key: its part key in that record}" },
-  sound:      { perceived: true, on: "thing", fields: { src: "string", playing: "bool", loop: "bool", volume: "number", pitch: "number", near: "number", radius: "number", spatial: "bool", t0: "number", description: "string" },
+  sound:      { perceived: true, on: "thing", looks: ["volume", "pitch"], play: ["clock", "src"], refPaths: { src: "prefixed" }, fields: { src: "string", playing: "bool", loop: "bool", volume: "number", pitch: "number", near: "number", radius: "number", spatial: "bool", t0: "number", description: "string" },
                 defaults: { playing: true, loop: true, volume: 0.8, pitch: 1, near: 1.5, radius: 12, spatial: true }, required: ["src"],
                 ranges: { volume: { min: 0, max: 1 }, pitch: { min: 0.5, max: 2 }, near: { gt: 0, max: 200 }, radius: { min: 1, max: 200 }, src: { maxLen: 2048 }, description: { maxLen: 200 } }, clean: { description: "line" },
                 units: { near: "m", radius: "m", t0: "ms" },
@@ -212,7 +213,7 @@ export const COMPONENTS = {
                   near: "full volume within this many metres (clamped to 95% of radius; the outer 5% fades smoothly to silence)", radius: "silent at and beyond this many metres: nobody further hears it at all", spatial: "positional; off: heard evenly everywhere inside its radius (room tone, music in a hall)", t0: "when it started, epoch ms (the authority stamps it)",
                   description: "what is playing, in words: for people who can't hear it and for agents" },
                 help: "a sound this thing plays: {src (store/audio/…, eidoverse/assets/…, or an https link: an allowlisted host's plays for everyone, any other only for viewers who allow untrusted links), playing? (default true), loop?, volume? 0..1, pitch? 0.5..2 (playback rate), near? m (full volume inside it, clamped to 95% of radius), radius? m (≤ 200: silent at and beyond it; inverse distance from near, a (1−t)² taper over the last 5% to 0 at radius), spatial? (false: heard evenly inside radius, no panning), t0? (stamped by the authority when it starts), description? (what is playing, in words: what anyone who can't hear it reads)}. A reaction {kind: 'play'} plays it again from the top" },
-  picture:    { perceived: true, on: "thing", fields: { src: "string", width: "number", description: "string", lit: "string" },
+  picture:    { perceived: true, on: "thing", looks: ["width", "clip", "flipX"], play: ["src", "clip"], refPaths: { src: "prefixed" }, fields: { src: "string", width: "number", description: "string", lit: "string" },
                 defaults: { lit: "scene", width: 1 }, required: ["src"], enums: { lit: ["scene", "self"] },
                 dropped: { part: "an image on a node of a model is the material component's (a picture is a quad of its own)", flip: "a node's image is the material component's, with its node" },
                 ranges: { width: { gt: 0, max: 20 }, src: { maxLen: 2048 }, description: { maxLen: 200 } }, clean: { description: "line" },
@@ -220,7 +221,7 @@ export const COMPONENTS = {
                 docs: { src: "the image: store/images/…, eidoverse/assets/…, or an https link", width: "the quad's width, metres; its height follows the image", description: "what it shows, in words: for people who can't see it and for agents",
                   lit: "scene (takes the scene's light) | self (a screen, unlit)" },
                 help: "an image on this thing: {src (store/images/…, eidoverse/assets/…, or an https link: see sound), width? m (the quad's, facing +Z on its origin; its height follows the image), description? (what it shows, in words: for people who can't see it and for agents), lit?: scene|self (self = a screen, unlit)}. To put an image on a node of its model: the material component" },
-  material:   { perceived: true, on: "thing", fields: { node: "string", texture: "string", description: "string", lit: "string" },
+  material:   { perceived: true, on: "thing", looks: ["baseColor", "metallic", "roughness", "emissive", "emissiveStrength", "opacity", "uvScale", "uvOffset", "diffuseTransmission", "transmission", "ior", "thickness", "clearcoat", "clearcoatRoughness", "sheen", "sheenColor", "sheenRoughness"], play: ["use", "texture"], refPaths: { texture: "prefixed" }, fields: { node: "string", texture: "string", description: "string", lit: "string" },
                 defaults: { lit: "scene" }, required: ["node", "texture"], enums: { lit: ["scene", "self"] },
                 ranges: { node: { maxLen: 64 }, texture: { maxLen: 2048 }, description: { maxLen: 200 } }, clean: { description: "line" },
                 absentMeans: { description: "no description: a reader gets the file name" },
@@ -228,14 +229,14 @@ export const COMPONENTS = {
                   description: "what it shows, in words: for people who can't see it and for agents", lit: "scene (takes the scene's light) | self (a screen, unlit)" },
                 help: "an image on one node of this thing's model (a screen, a canvas, a poster frame): {node (its name, as the model file spells it: measure lists them), texture (store/images/…, eidoverse/assets/…, or an https link: see picture), description? (what it shows, in words: for people who can't see it and for agents), lit?: scene|self (self = a screen, unlit)}. The node's own material comes back when it is removed. A standalone image is a picture" },
   // Godot's Decal, its names (texture_albedo as texture: the one picture there is). Its fades, masks and other maps have no field until something draws them
-  decal:      { perceived: true, on: "thing", fields: { texture: "string", size: "vec3", modulate: "int", opacity: "number", description: "string" },
+  decal:      { perceived: true, on: "thing", looks: ["opacity", "roughness", "emissive", "emissiveStrength", "normalScale"], refPaths: { texture: "prefixed" }, fields: { texture: "string", size: "vec3", modulate: "int", opacity: "number", description: "string" },
                 defaults: { size: [2, 2, 2] }, required: ["texture"],
                 ranges: { texture: { maxLen: 2048 }, size: { min: 0.01, max: 100 }, modulate: { min: 0, max: 0xffffff }, opacity: { min: 0, max: 1 }, description: { maxLen: 200 } }, clean: { description: "line" },
                 units: { size: "m" }, absentMeans: { modulate: "0xffffff: the picture's own colours", opacity: "1: as solid as the picture", description: "no description: a reader gets the file name" },
                 docs: { texture: "the picture: store/images/…, eidoverse/assets/…, or an https link (as a picture's src). Its transparent parts leave the surface as it is", size: "the box it is projected in, [x, y, z] metres about the thing's origin, turned and scaled with the thing (Godot's Decal.size): the picture is stretched to x by z, and y is how deep it reaches, half of it each way",
                   modulate: "a tint, 0xRRGGBB: the picture's colours are multiplied by it (Godot's Decal.modulate)", opacity: "how solid it is, 0..1 (Godot keeps it in modulate's alpha)", description: "what it shows, in words: for people who can't see it and for agents" },
                 help: "a picture laid on the solid things inside a box, like a rug stain, a poster on a curved wall or a painted arrow on the ground (Godot's Decal): {texture (store/images/…, eidoverse/assets/…, or an https link: see picture), size? [x, y, z] m (default [2, 2, 2]), modulate? (a tint, 0xRRGGBB), opacity? 0..1, description? (what it shows, in words)}. It is projected along the thing's -Y, onto what faces +Y: unturned, that is the ground below, with the picture's top toward -Z. For a wall whose front faces +Z turn the thing by q [0.7071, 0, 0, 0.7071] (its +Y then points out of the wall, and the picture stands upright). Stand its origin on the surface. It fades toward the top and bottom of the box. People, water and see-through things take none. It isn't solid" },
-  video:      { perceived: true, on: "thing", fields: { source: "string", volume: "number", near: "number", radius: "number", spatial: "bool", width: "number", lit: "string", description: "string" },
+  video:      { perceived: true, on: "thing", play: ["clock", "src"], fields: { source: "string", volume: "number", near: "number", radius: "number", spatial: "bool", width: "number", lit: "string", description: "string" },
                 defaults: { volume: 0.8, near: 1.5, radius: 12, spatial: true, width: 4, lit: "self" }, required: ["source"], enums: { lit: ["self", "scene"] },
                 grammar: { source: "source-id" },
                 ranges: { volume: { min: 0, max: 1 }, near: { gt: 0, max: 100 }, radius: { min: 1, max: 100 }, width: { gt: 0, max: 20 }, description: { maxLen: 200 } }, clean: { description: "line" },
@@ -252,7 +253,7 @@ export const COMPONENTS = {
                 ranges: { title: { maxLen: 80 }, text: { maxLen: 1000 }, marks: { maxItems: 8 } }, clean: { title: "line", text: "lines" },
                 docs: { title: "its headline, ≤ 80 characters", text: "why it is here, ≤ 1000 characters of plain text, a blank line between paragraphs", marks: "what it marks or commemorates: up to 8 things' ids" },
                 help: "why this thing is here, a museum label: {title (≤ 80), text (≤ 1000; plain text, a blank line between paragraphs), marks? [ids] (≤ 8: what it marks or commemorates)}. Shown on Inspect and in look" },
-  text:       { perceived: true, on: "thing", fields: { text: "string", size: "number", width: "number", align: "string", color: "int", outline: "bool", outlineColor: "int", background: "int", billboard: "string", lit: "string" },
+  text:       { perceived: true, on: "thing", looks: ["text", "color", "outlineColor", "background", "backgroundOpacity", "size"], play: ["text"], fields: { text: "string", size: "number", width: "number", align: "string", color: "int", outline: "bool", outlineColor: "int", background: "int", billboard: "string", lit: "string" },
                 absentMeans: { outlineColor: "the edge takes the colour that contrasts with the text colour: black behind light text, white behind dark",
                   anchor: "the block is centred on its origin in its local X–Y plane, facing +Z (horizontally by align's box of width, vertically on the middle of its lines): pinned (shape audit 10-16)" },
                 defaults: { size: 0.15, width: 2, align: "center", color: 0xffffff, outline: true, billboard: "off", lit: "self" }, required: ["text"],
@@ -275,7 +276,7 @@ export const COMPONENTS = {
                 docs: { session: "the captioning session's id", n: "the line's number in its session", gen: "the generation of the feed", title: "what is playing", line: "the line on screen now: {t0, t1 (seconds of media time), text (≤ 240), speaker? (≤ 48)}" },
                 help: "a screen's captions, written by the caption request only: {session, n, gen, title?, line: {t0, t1, text, speaker?}} (the current line; earlier ones are the earlier captions changes)" },
   captioners: { on: "thing", fields: { ids: "people" }, docs: { ids: "the identities who may caption this screen, beside anyone who may edit it" }, help: "who may caption this screen with the caption request: {ids: [<identity u-…>]}; anyone who may edit the screen may caption it too" },
-  sky:       { perceived: true, on: "world", fields: { hours: "number", rate: "number", ts: "number", tz: "string", clouds: "string", weather: "string", weatherIntensity: "number", transition: "number", azimuth: "number", ambient: "number", sun: "number", fill: "number", forecast: "object", override: "object", color: "any", system: "string", colors: "object", audio: "bool" },
+  sky:       { perceived: true, on: "world", looks: ["hours", "azimuth", "ambient", "sun", "fill", "weatherIntensity", "sunSize", "colors.*", "moon.phase", "moon.size", "stars.intensity", "stars.q", "cloudParams.*"], play: ["hours", "weather", "weatherIntensity"], fields: { hours: "number", rate: "number", ts: "number", tz: "string", clouds: "string", weather: "string", weatherIntensity: "number", transition: "number", azimuth: "number", ambient: "number", sun: "number", fill: "number", forecast: "object", override: "object", color: "any", system: "string", colors: "object", audio: "bool" },
                defaults: { hours: 12, rate: 0, clouds: "cumulus", azimuth: Math.PI, ambient: 1 },
                enums: { clouds: ["clear", "cumulus", "stratus", "cirrus"], weather: ["clear", "fair", "sunshower", "overcast", "rain", "storm", "cyclone", "darkstorm"], system: ["eidoverse", "skymesh"] },
                stamped: ["ts", "override", "forecast.epoch"],
@@ -303,7 +304,7 @@ export const COMPONENTS = {
   // bounds, sky, particles: tools/import-v1 takes it apart). The renderer applies these after the sky's own per-frame
   // update, which rewrites the hemisphere light (client/lib/sky/sky.js updateSky). Viewer settings stay a cost dial.
   // With no sky (the construct) it tunes the scene at rest (sky.js applyWorldEnvironment; Godot reads it whatever the background).
-  environment: { perceived: true, on: "world", fields: { tonemapMode: "string", tonemapExposure: "number", fogDensity: "number", fogLightColor: "int", fogHeight: "number", fogHeightDensity: "number", ambientLightColor: "int", ambientLightEnergy: "number", ambientLightSkyContribution: "number",
+  environment: { perceived: true, on: "world", looks: ["ambientLightColor", "ambientLightEnergy", "fogLightColor", "fogDensity", "glowIntensity", "tonemapExposure", "lens.*"], play: ["precipitation"], fields: { tonemapMode: "string", tonemapExposure: "number", fogDensity: "number", fogLightColor: "int", fogHeight: "number", fogHeightDensity: "number", ambientLightColor: "int", ambientLightEnergy: "number", ambientLightSkyContribution: "number",
                  glowEnabled: "bool", glowIntensity: "number", glowStrength: "number", glowBloom: "number", glowBlendMode: "string", glowHdrThreshold: "number", glowHdrScale: "number", glowHdrLuminanceCap: "number",
                  autoExposureEnabled: "bool", autoExposureScale: "number", autoExposureSpeed: "number", autoExposureMinLuma: "number", autoExposureMaxLuma: "number",
                  ssaoEnabled: "bool", ssaoRadius: "number", ssaoIntensity: "number", ssaoPower: "number",
@@ -382,7 +383,7 @@ export const COMPONENTS = {
     nestedEnums: { "levels[].apertures[][3]": ["door", "window", "arch"], "levels[].walls[][0]": [0, 1, 2, 3], "levels[].apertures[][0]": [0, 1, 2, 3], "levels[].tiles[][3]": ["A", "B"] },
     docs: { tile: "metres a cell", wallH: "wall height, floor to floor, metres", wallT: "wall thickness, metres", slabT: "floor slab thickness, metres (it sits on the level's y; the walk surface is its top)", labels: "room names by cell", levels: "the storeys: tiles, walls on cell edges, apertures (door, window, arch) in walls", recipe: "geometry recipe version (1; absent = 1, frozen for good)" },
     help: "a built structure's plan (The Sims' grid: walls on cell edges) {tile (m, default 1), wallH (m, default 2.8), wallT (m, default 0.15), slabT? (m; absent 0.10), levels: [{y, tiles: [[x, z, mat?, half?]], walls: [[axis 0..3, x, z, mat?]], apertures: [[axis, x, z, door|window|arch]]}], labels: {<cell>: name}}" },
-  particles: { perceived: true, on: "thing", fields: { effect: "string", part: "string", seed: "number", playing: "bool", scale: "number", params: "object" },
+  particles: { perceived: true, on: "thing", looks: ["playing", "rate", "size", "opacity", "speed", "color", "params.*"], play: ["clock"], fields: { effect: "string", part: "string", seed: "number", playing: "bool", scale: "number", params: "object" },
                defaults: { playing: true, scale: 1 }, required: ["effect"],
                dropped: { at: "a component never offsets itself (PROTOCOL §9.2): put an offset emitter on a child entity (parent {to}, transform {pos}). The authority refuses writes of at; an already-stored at is still drawn, and the translator lifts offset emitters to child entities" },
                reservedFields: ["t0"],
@@ -437,7 +438,7 @@ export const COMPONENTS = {
                docs: { points: "2–16 points [x, y, z] in the thing's own frame (metres before its scale), climbed in straight lines between them", reach: "how near an end a body must stand to board it, metres", speed: "how fast a climber moves along it, metres a second in its own frame",
                  face: "which way a climber faces, a direction [x, y, z] in the thing's frame (its ground-plane part is used)", ends: "which ends it may be boarded at: both, start (the first point) or end (the last)" },
                help: "a climb route on a thing (one per thing; a ladder, a rope, a hatch): {points: [[x, y, z], …] (2–16, its own frame), reach? m (0.3..3, absent 1.4: how near an end to board), speed? m/s (0.3..4, absent 1.3), face? [x, y, z] (which way the climber faces; absent, along the route's run, or the thing's +z when it runs straight up), ends?: both|start|end}. Its name is the thing's label. A climber rides it as {host, progress}: a moving host carries them" },
-  drive:     { perceived: true, on: "thing", fields: { maxSpeed: "number", turnRate: "number", climbRate: "number", response: "number", throttle: "bool" }, required: ["maxSpeed", "turnRate"],
+  drive:     { perceived: true, on: "thing", play: ["pose"], fields: { maxSpeed: "number", turnRate: "number", climbRate: "number", response: "number", throttle: "bool" }, required: ["maxSpeed", "turnRate"],
                ranges: { maxSpeed: { min: 0.1, max: 50 }, turnRate: { min: 0.1, max: 4 }, climbRate: { min: 0, max: 50 }, response: { min: 0.05, max: 10 } },
                units: { maxSpeed: "m/s", turnRate: "rad/s", climbRate: "m/s", response: "s" },
                absentMeans: { climbRate: "0: it holds its height", response: "1/1.5 s (upstream's ease)", throttle: "false: thrust is held, never set" },
@@ -459,7 +460,7 @@ export const COMPONENTS = {
                units: { size: "m", amplitude: "m", flatRadius: "m", flatHeight: "m", height: "m" },
                docs: { kind: "the base's kind: noise, or flat (level ground at height; a raster kind is reserved)", height: "a flat ground's height, metres (kind flat only)", seed: "the noise seed", size: "the ground's size, metres", amplitude: "its relief: how high the ground rises, metres", segments: "samples per side (the drawn mesh's resolution)", flatRadius: "flat within this many metres of the centre", flatHeight: "the height of that flat centre, metres", octaves: "noise octaves (1–8)", frequency: "noise frequency", layers: "its colour layers, at most 8: [{color: 0xRRGGBB (sRGB), repeat: tiles across its size}]", features: "placed shapes over the base, in order (at most 64): {type: hill|ridge|flatten, …} (shared/terrain-shape.js)", heightmap: "an uploaded grayscale grid as the base: {grid: 'store/heightmaps/<hash>.json', min, max} (m)" },
                help: "the ground's base: {kind: 'flat', height (m)} (level everywhere; nothing else), or {kind: 'noise', seed, size, amplitude, octaves, frequency, flatRadius, flatHeight, segments, layers? [{color: 0xRRGGBB, repeat}], features?, heightmap?} (absent numbers are the sim's: seed 1, size 80 m, amplitude 3 m, octaves 4, frequency 2.5, flat radius 0); a raster kind is reserved; water is its own component" },
-  water:     { perceived: true, sim: "shared/zone.js:18 (swimming)", fields: { level: "number", color: "int", opacity: "number", kind: "string", flow: "array", waves: "array", attenuationColor: "vec3", attenuationDistance: "number", scatterColor: "vec3", density: "number" },
+  water:     { perceived: true, sim: "shared/zone.js:18 (swimming)", looks: ["color", "opacity", "ripples.intensity"], play: ["level"], fields: { level: "number", color: "int", opacity: "number", kind: "string", flow: "array", waves: "array", attenuationColor: "vec3", attenuationDistance: "number", scatterColor: "vec3", density: "number" },
                enums: { kind: ["still", "river", "ocean", "lake", "pool"] },
                ranges: { level: { min: -500, max: 500 }, color: { min: 0, max: 0xffffff }, opacity: { min: 0.1, max: 1 }, waves: { maxItems: 8 }, attenuationColor: { min: 0, max: 1 }, attenuationDistance: { gt: 0, max: 1e4 },
                  scatterColor: { min: 0, max: 1 }, density: { gt: 0, max: 2e4 } },
@@ -512,7 +513,7 @@ export const COMPONENTS = {
                reservedFields: ["intensity", "interior", "boxProjection", "updateMode"],
                help: "{}: on a thing with a zone {shape: 'box', size} (not global) fitted to a room: inside it, metal, glass and polished things reflect the room instead of the sky. Each viewer's page takes the picture itself, from the middle of the box: what stands still there under the room's lamps, the sky in its windows, taken again when they change (so leave the middle of the box clear; what moves, and people, are not in it). Reflections only: how brightly a matte wall is lit does not change. Where boxes overlap the higher zone priority wins, then the smaller box, then the later id; the zone's blend (m) fades it outside the box and its weight scales it. A viewer sees the 3 nearest them" },
   // look only: a flat mirror (VRChat's VRC_MirrorReflection, Resonite's CameraPortal in Mirror mode; Godot has no node for it)
-  mirror:    { perceived: true, on: "thing", fields: {},
+  mirror:    { perceived: true, on: "thing", looks: ["mix", "fresnel", "tint"], fields: {},
                help: "{}: on a thing with a mesh of shape 'plane': its upper face (+Y, before the thing is turned) is a mirror, its underside stays the plane's own surface. Stand it up with a quarter turn about x (q [0.7071, 0, 0, 0.7071] faces +Z) with its middle at half its height. People see themselves in it, in first person too; name labels, panels and builder's outlines are not in it. A mirror seen in a mirror is plain polished metal, so two that face each other don't repeat. Each viewer chooses for themselves how it is drawn (everything, only people, or as polished metal), and draws at most the 2 nearest within 15 m, so nothing should depend on it" },
   "audio-volume": { sim: "shared/zone.js:145 and client/lib/audio/voice-sfu-bridge.js:101 (what you hear inside a booth)", on: "thing", fields: { label: "string", inOut: "number", outIn: "number", near: "number", radius: "number" },
                defaults: { inOut: 1, outIn: 1 }, clean: { label: "line" },
@@ -577,7 +578,7 @@ for (const [name, what] of Object.entries({
   "spring-joint": "a spring between two bodies",
   link: "a link a thing opens (a portal, a page)",
   tags: "labels a thing carries for search and rules",
-})) COMPONENTS[name] = { status: "reserved", instead: "nothing yet: the name is held for a shape that isn't settled. A namespaced name of your own (such as example.org/<name>) is kept and shown, though nothing here acts on it", help: `reserved: ${what}. Not written yet` };
+})) COMPONENTS[name] = { status: "reserved", ...(name === "camera" ? { looks: ["fov", "orthoHeight", "lens.*", "rig.distance", "rig.height"] } : {}), instead: "nothing yet: the name is held for a shape that isn't settled. A namespaced name of your own (such as example.org/<name>) is kept and shown, though nothing here acts on it", help: `reserved: ${what}. Not written yet` };
 COMPONENTS["body-owner"] = { status: "reserved", on: "thing", instead: "nothing yet: avatar entity trees aren't built",
   help: "reserved: on a body root, the identity that owns the body (its wearer, or the world for a lent body), stamped by the authority at wear and never set by a request; every entity under the root is that person's (PROTOCOL §7a)" };
 COMPONENTS["edit-grant"] = { status: "reserved", on: "thing", keyed: true, key: "instance", instead: "nothing yet: avatar entity trees aren't built",
@@ -622,8 +623,8 @@ export function resolveVersioned(c, base) {
   const newest = versions[versions.length - 1]; return { name: newest, value: null, def: COMPONENTS[newest] };
 }
 
-export const REF_TYPES = new Set(["ref", "refs", "person", "people", "target", "scope"]);
-const PERSON_SHAPE = /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/;
+export const REF_TYPES = new Set(["ref", "refs", "person", "people", "target", "scope", "prefixed"]);
+const REF_PREFIX = /^(camera|video|canvas|ink|audio|mic|inside):(.+)$/;
 /** [{path: ["field", …], type}] for every reference-bearing field of a name (its scope's ids included). */
 export function refFields(comp) {
   const d = defOf(comp); if (!d) return [];
@@ -632,38 +633,61 @@ export function refFields(comp) {
   for (const [p, t] of Object.entries(d.refPaths ?? {})) out.push({ path: p.split("."), type: t });
   return out;
 }
-const isThingRef = (x) => typeof x === "string" && x !== "" && !x.startsWith("@") && !PERSON_SHAPE.test(x);
+const isBareThingRef = (x) => typeof x === "string" && x !== "" && !x.startsWith("@") && !PERSON_SHAPE.test(x);
 /** A script's scope says "self" for the thing it is on, whatever that thing is called. */
 const itself = (type, x) => type === "scope" && x === "self";
-const getAt = (v, path) => path.reduce((o, k) => (o && typeof o === "object" && !Array.isArray(o) ? o[k] : undefined), v);
+/** Parse a thing-reference string into `{ id, wrap }` where `wrap(newId)` restores any prefix (`camera:`, `mic:`,
+ *  `inside:`, …) or `<id>/<place>` suffix, or `null` for non-thing values (`{ person, bone }`, `@words`, `u-…` person IDs). */
+function parseThingRef(x, prefixedOnly = false) {
+  if (typeof x !== "string" || x === "") return null;
+  const pm = REF_PREFIX.exec(x);
+  if (pm) {
+    const [, prefix, rest] = pm;
+    if (!isBareThingRef(rest)) return null;
+    return { id: rest, wrap: (y) => `${prefix}:${y}` };
+  }
+  if (prefixedOnly) return null;
+  if (x.startsWith("@") || PERSON_SHAPE.test(x)) return null;
+  const slash = x.indexOf("/");
+  if (slash > 0 && slash < x.length - 1 && !x.includes("://")) {
+    const bare = x.slice(0, slash), suffix = x.slice(slash);
+    if (!isBareThingRef(bare)) return null;
+    return { id: bare, wrap: (y) => `${y}${suffix}` };
+  }
+  return { id: x, wrap: (y) => y };
+}
+const getAt = (v, path) => path.reduce((o, k) => (o && typeof o === "object" ? o[k] : undefined), v);
 function expandPath(v, path, from = 0) {
   const i = path.indexOf("*", from); if (i < 0) return [path];
-  const o = getAt(v, path.slice(0, i)); if (!o || typeof o !== "object" || Array.isArray(o)) return [];
-  return Object.keys(o).flatMap((k) => expandPath(v, [...path.slice(0, i), k, ...path.slice(i + 1)], i + 1));
+  const o = getAt(v, path.slice(0, i)); if (!o || typeof o !== "object") return [];
+  const keys = Array.isArray(o) ? o.map((_, idx) => idx) : Object.keys(o);
+  return keys.flatMap((k) => expandPath(v, [...path.slice(0, i), k, ...path.slice(i + 1)], i + 1));
 }
 const concrete = (comp, v) => refFields(comp).flatMap(({ path, type }) => expandPath(v, path).map((p) => ({ path: p, type })));
 /** Every THING an entity's component value refers to: [{path: "story.marks[1]", id}]. People and @words aren't things. */
 export function refsOf(comp, v) {
   const out = []; const name = baseOf(comp);
   for (const { path, type } of concrete(comp, v)) { const x = getAt(v, path); const at = `${name}.${path.join(".")}`;
-    if (type === "ref" || type === "target") { if (isThingRef(x)) out.push({ path: at, id: x }); }
-    else if ((type === "refs" || type === "scope") && Array.isArray(x)) x.forEach((y, i) => { if (isThingRef(y) && !itself(type, y)) out.push({ path: `${at}[${i}]`, id: y }); }); }
+    const prefixedOnly = type === "prefixed";
+    if (type === "ref" || type === "target" || prefixedOnly) { const p = parseThingRef(x, prefixedOnly); if (p) out.push({ path: at, id: p.id }); }
+    else if ((type === "refs" || type === "scope") && Array.isArray(x)) x.forEach((y, i) => { if (itself(type, y)) return; const p = parseThingRef(y, false); if (p) out.push({ path: `${at}[${i}]`, id: p.id }); }); }
   return out;
 }
 /** The value with each thing reference x replaced by f(x, path); f returning null drops it (a list entry is removed; a
  *  single reference's field is removed, and if that field is required the whole value goes: `value` is undefined). Returns
- *  {value, dropped: [paths]}. Never touches people or @words. */
+ *  {value, dropped: [paths]}. Never touches people, @words, or TargetSpec object forms (`{ person, bone }`). */
 export function mapRefs(comp, v, f) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return { value: v, dropped: [] };
   const out = copy(v), dropped = []; const d = defOf(comp); const name = baseOf(comp); let gone = false;
   for (const { path, type } of concrete(comp, v)) {
     const parent = getAt(out, path.slice(0, -1)); const k = path.at(-1); if (!parent || typeof parent !== "object" || Array.isArray(parent)) continue;
     const x = parent[k]; const at = `${name}.${path.join(".")}`;
-    if (type === "ref" || type === "target") { if (!isThingRef(x)) continue; const y = f(x, at);
+    const prefixedOnly = type === "prefixed";
+    if (type === "ref" || type === "target" || prefixedOnly) { const p = parseThingRef(x, prefixedOnly); if (!p) continue; const y = f(p.id, at);
       if (y === null) { delete parent[k]; dropped.push(at); if (path.length === 1 && (d?.required ?? []).includes(k)) gone = true; if (comp === "parent" || baseOf(comp) === "parent") gone = true; }
-      else parent[k] = y; }
+      else parent[k] = p.wrap(y); }
     else if ((type === "refs" || type === "scope") && Array.isArray(x)) {
-      const kept = []; x.forEach((y, i) => { if (!isThingRef(y) || itself(type, y)) { kept.push(y); return; } const z = f(y, `${at}[${i}]`); if (z === null) dropped.push(`${at}[${i}]`); else kept.push(z); });
+      const kept = []; x.forEach((y, i) => { if (itself(type, y)) { kept.push(y); return; } const p = parseThingRef(y, false); if (!p) { kept.push(y); return; } const z = f(p.id, `${at}[${i}]`); if (z === null) dropped.push(`${at}[${i}]`); else kept.push(p.wrap(z)); });
       parent[k] = kept; }
   }
   return { value: gone ? undefined : out, dropped };
@@ -757,6 +781,8 @@ export function pinOf() {
     if (d.reservedKinds) p.reservedKinds = Object.keys(d.reservedKinds);
     if (d.reservedFields) p.reservedFields = [...d.reservedFields];
     if (d.nestedEnums) p.nestedEnums = copy(d.nestedEnums);
+    if (d.looks !== undefined) p.looks = d.looks === true ? true : [...d.looks];
+    if (d.play !== undefined) p.play = d.play === true ? true : [...d.play];
     out[name] = p;
   }
   return out;
@@ -803,6 +829,13 @@ export function pinBreakList(pin, now = pinOf()) {
     for (const [f, v] of Object.entries(p.vocab ?? {})) if (j(n.vocab?.[f]) !== j(v)) push(`${name}.${f}: vocabulary ${j(v)} → ${j(n.vocab?.[f]) ?? "gone"}`);
     for (const [k, args] of Object.entries(p.handlers ?? {})) { if (!n.handlers?.[k]) { push(`${name}: handler kind ${k} is gone`); continue; }
       for (const a of args) if (!n.handlers[k].includes(a)) push(`${name}.${k}: handler arg ${a} is gone`); }
+    for (const k of ["looks", "play"]) {
+      if (p[k] === undefined) continue;
+      if (n[k] === undefined) { push(`${name}: ${k} is gone (was ${j(p[k])})`); continue; }
+      if (p[k] === true) { if (n[k] !== true) push(`${name}: ${k} narrowed from true → ${j(n[k])}`); continue; }
+      if (n[k] === true) continue;
+      if (Array.isArray(p[k])) for (const f of p[k]) if (!Array.isArray(n[k]) || !n[k].includes(f)) push(`${name}.${k}: ${j(f)} is no longer allowed`);
+    }
     // PROTOCOL §4 (D11): a reserved name's promotion is its first registration with fields, so no older value lacks them
     if (p.status !== "reserved") for (const f of Object.keys(n.fields ?? {})) if (!Object.hasOwn(p.fields ?? {}, f) && !(typeof n.absentMeans?.[f] === "string" && n.absentMeans[f].trim()))
       push(`${name}.${f}: added after ${name} was first registered, with no meaning of absence (absentMeans.${f}: what an older value without it means)`);

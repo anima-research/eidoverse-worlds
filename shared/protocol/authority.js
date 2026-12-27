@@ -5,7 +5,7 @@ import { DEFAULT_WHO, grabOf, homeOf, checkGrabbable, wantsHome, fitsSocket, soc
 import { fold, opsOf, applyOps, cowState, applyCow, checkIJSON, isEntityId, isComponent, isIdentity, jcs, sha256, REDACTED, DIALECT, VERSION, keyOk } from "./fold.js";
 import { mintId, PERSON_ID, isPlaceholder } from "./ids.js";
 import { COMPONENTS, PENDULUM, defOf, registered, baseOf, isNamespaced, materialize, mapRefs, refsOf, refFields, outOfRange, rangeWords, resolveVersioned, statusOf, canonicalName, STATUSES } from "./component-spec.js";
-import { validate, verbHelp, VERBSPEC, RESERVED_VERBS, REMOVED_VERBS } from "./verb-spec.js";
+import { validate, verbHelp, isEphemeralVerb, VERBSPEC, RESERVED_VERBS, REMOVED_VERBS } from "./verb-spec.js";
 import { dec, partSlot } from "./names.js";
 import { READ_ONLY } from "./verb-classes.js";
 import { isRefusalCode } from "./refusal-codes.js";
@@ -176,9 +176,9 @@ UP.readerSees = readerSees;
 export function inboxSeen(w, actor, messages) { const sees = readerSees(w, actor);
   return sees ? perceivedReply({ ok: true, messages }, w.state(), sees).messages ?? [] : messages; }
 /** The verbs that change how the world is made: refused `rights` to a reader without inspect before anything named is read (PROTOCOL §7). */
-const BUILD_VERBS = new Set(["create", "set", "delete", "place", "turn", "publish", "update", "batch", "adopt", "sculpt", "sky", "weather", "upload", "force"]);
+export const BUILD_VERBS = new Set(["create", "set", "delete", "place", "turn", "publish", "update", "batch", "adopt", "sculpt", "sky", "weather", "upload", "force"]);
 /** Does this request need inspect (BUILD_VERBS, a script's dry run), short of the one write without it (withoutBuild)? */
-const changesTheWorld = (verb, a) => (BUILD_VERBS.has(verb) || (verb === "scripts" && a?.test !== undefined)) && !withoutBuild(verb, a);
+const changesTheWorld = (verb, a) => !isEphemeralVerb(verb) && (BUILD_VERBS.has(verb) || (verb === "scripts" && a?.test !== undefined)) && !withoutBuild(verb, a);
 /** The one write a reader without inspect may still make, read as usual: a role on @world (grantRoles; @world is the
  *  room, perceived by all), one at a time (a batch is a build verb: its requests are never read for such a reader).
  *  A pause is a set on a thing: a reader without inspect is refused it with the build verbs. */
@@ -227,6 +227,11 @@ function placeholders(w, verb, args) {
       (anyPh ? no : (r, f) => refuse("shape", r, f))( `${at(i)}a thing's id isn't chosen by the writer: the authority mints it (an id never changes, so it carries no word; what a thing is called is its label)`, `leave id out (the reply's refs name the id it gets), or write '$${word}' as a placeholder: refs to '$${word}' in the same request resolve, and the reply's ids map gives the id it became`); } }
   const st = w.state(); const ever = w.everIds?.() ?? new Set(); const fresh = new Set();
   for (const k of Object.keys(ids)) { let id; do id = mintId(); while (st.entities[id] || ever.has(id) || fresh.has(id)); fresh.add(id); ids[k] = id; }
+  const resolveRef = (id) => {
+    if (id in ids && isPlaceholder(id)) return ids[id];
+    if (isPlaceholder(id)) no(`'${id}' isn't defined in this request`, `a placeholder names a thing a create in the same request makes (create {id: '${id}', …}); a thing already here goes by its id (look lists them)`);
+    return id;
+  };
   const sub = (v, key) => {
     if (typeof v === "string") { if (v in ids && isPlaceholder(v)) return ids[v];
       if (isPlaceholder(v) && REF_KEYS.has(key)) no(`'${v}' isn't defined in this request`, `a placeholder names a thing a create in the same request makes (create {id: '${v}', …}); a thing already here goes by its id (look lists them)`);
@@ -234,7 +239,41 @@ function placeholders(w, verb, args) {
     if (Array.isArray(v)) return v.map((x) => (typeof x === "string" && REF_LISTS.has(key) ? sub(x, "id") : sub(x, key)));
     if (v && typeof v === "object") { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = sub(x, k); return o; }
     return v; };
-  const out = sub(args, null);
+  const subComp = (comp, val) => {
+    const mapped = typeof comp === "string" && val && typeof val === "object" && !Array.isArray(val) && defOf(comp)
+      ? mapRefs(comp, val, (id) => resolveRef(id)).value
+      : val;
+    return sub(mapped, null);
+  };
+  const subReq = (vVerb, vArgs) => {
+    if (!vArgs || typeof vArgs !== "object" || Array.isArray(vArgs)) return sub(vArgs, null);
+    if (vVerb === "batch" && Array.isArray(vArgs.requests)) {
+      const o = {};
+      for (const [k, x] of Object.entries(vArgs)) o[k] = k === "requests"
+        ? x.map((r) => {
+            if (!r || typeof r !== "object" || Array.isArray(r)) return sub(r, null);
+            const ro = {};
+            for (const [rk, rv] of Object.entries(r)) ro[rk] = rk === "args" ? subReq(r.verb, rv) : sub(rv, rk);
+            return ro;
+          })
+        : sub(x, k);
+      return o;
+    }
+    if (vVerb === "create" && vArgs.components && typeof vArgs.components === "object" && !Array.isArray(vArgs.components)) {
+      const o = {};
+      for (const [k, x] of Object.entries(vArgs)) o[k] = k === "components"
+        ? Object.fromEntries(Object.entries(x).map(([c, v]) => [c, subComp(c, v)]))
+        : sub(x, k);
+      return o;
+    }
+    if (vVerb === "set" && typeof vArgs.component === "string" && "value" in vArgs) {
+      const o = {};
+      for (const [k, x] of Object.entries(vArgs)) o[k] = k === "value" ? subComp(vArgs.component, x) : sub(x, k);
+      return o;
+    }
+    return sub(vArgs, null);
+  };
+  const out = subReq(verb, args);
   return Object.keys(ids).length ? { args: out, ids } : null;
 }
 
@@ -247,7 +286,7 @@ const PRESENCE_VERBS = new Set(["move", "drive", "body", "reach", "consent", "in
 function noteRefusal(w, actor, verb, args, code) {
   try {
     if (!w.exists || !(Object.hasOwn(VERBS, verb) || /^[a-z][a-z0-9-]{0,31}$/.test(String(verb))) || READ_ONLY.has(verb) || args?.dry === true || !isIdentity(actor) || RESERVED.has(actor)) return;
-    if (PRESENCE_VERBS.has(verb) || (verb === "grab" && String(args?.id ?? "").startsWith("body:")) || (verb === "punt" && args?.contact === true) || UNCOUNTED.has(code)) return;
+    if (isEphemeralVerb(verb) || PRESENCE_VERBS.has(verb) || (verb === "grab" && String(args?.id ?? "").startsWith("body:")) || (verb === "punt" && args?.contact === true) || UNCOUNTED.has(code)) return;
     countRefused(w, actor);
   } catch { }
 }
