@@ -428,8 +428,10 @@ console.log("a refused name");
   }
   const other = pageLoad("?world=garden", null, ["connect", taken, no, { enterAs: "iris" }]);
   check("another name dials at once, and gets an account of its own (the refused name's would be shared by everybody who tried it)", other.sockets === 2 && other.joins.at(-1) === "iris/iris", JSON.stringify(other));
-  const back = pageLoad("?world=garden", null, [{ set: ["ew-account", "helen"] }, "connect", "snapshot", { close: 1006 }, "timers", taken, no, { enterAs: "iris" }]);
-  check("…but somebody who was already in keeps theirs, and what they own with it", back.joins.at(-1) === "iris/helen", JSON.stringify(back));
+  for (const [when, q, before] of [["in this visit", "", ["connect", "snapshot", { close: 1006 }, "timers"]], ["on an earlier one", "&account=helen", ["connect"]]] as [string, string, Step[]][]) {
+    const back = pageLoad(`?world=garden${q}`, null, [...before, taken, no, { enterAs: "iris" }]);
+    check(`…but somebody who had been in under it, ${when}, keeps their account and what it owns`, back.joins.at(-1) === "iris/helen", JSON.stringify(back));
+  }
   const who = pageLoad("?world=garden", null, ["connect", { error: { error: "that agent credential didn't verify" } }, { close: 4004, reason: "bad agent credential" }, "timers"]);
   check("a refusal that isn't about the name is said, not dialled again, and asks for no name",
     who.sockets === 1 && who.asked.length === 0 && /didn't verify/.test(who.splash.at(-1) ?? ""), JSON.stringify(who));

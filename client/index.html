@@ -2931,6 +2931,8 @@ html.lite #lite-action-host #menu-button.emark svg { width: 30px; height: 30px; 
 }
 .lite-token-title { color: var(--fg); font-size: 16px; font-weight: 600; }
 .lite-token-msg { color: var(--dim); font-size: var(--fs-sm, 12px); line-height: 1.4; }
+.lite-door { z-index: 96; }   /* over the lite banner (.capnotice), which would cover its top on a short screen */
+.lite-door .lite-token-key { font-size: 16px; }   /* the page's text-box rule is smaller, and iOS zooms into it */
 .lite-name-why { color: var(--fg); font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
 .lite-token-key {
   min-height: 44px; padding: 8px 10px; font-size: 16px;   /* 16px: iOS zooms a smaller field */
