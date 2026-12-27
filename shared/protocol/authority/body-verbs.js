@@ -206,6 +206,7 @@ const EMBODIED_VERBS = {
     w.presence.holds[a.id] = { by: actor, since: w.now(), pose: { pos: hand, q: q0, scale: t.scale }, ...(facing !== null ? { facing } : {}), handled, ...how };
     w.savePresence();
     heldEvent(w, "grab", a.id, { by: actor, hand: how.hand, ...(how.grip ? { grip: how.grip } : {}), ...(act !== null ? { seq: act } : {}) });
+    w.emitEvent?.({ event: "grab", from: a.id, thing: a.id, by: actor, data: { hand: how.hand, ...(how.grip ? { grip: how.grip } : {}) }, ts: w.now() });
     return { ok: true, recorded: act !== null, holding: a.id, inHandAt: hand.map(r3), ...how, ...(notes.length ? { notes } : {}) };
   },
   put(w, actor, a, how = "put") {
@@ -224,6 +225,7 @@ const EMBODIED_VERBS = {
       if (ret.plan) admit(w, st, { actor, cap: { kind: "handle", ids: [a.id], comps: ["transform", "parent"] } }, ret.plan.ops);
       if (ret.plan) { rateCheck(w, actor); const act = w.append(requestOf(w, actor, "put", a, { ...facts(), release: "return" }));
         const back = returnHome(w, a.id, ret.plan, act); delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: "return", seq: act });
+        w.emitEvent?.({ event: "drop", from: a.id, thing: a.id, by: actor, data: { how: "return" }, ts: w.now() });
         return { ok: true, act, seq: back.seq, settled: { id: a.id, home: g.home }, handled: h.handled, release: "return", notes: [{ id: a.id, why: "its grabbable.release is return: it went home" }] }; }
     }
     const snap = aimed ? { to: aimed, notes: [] } : snapTarget(st, a.id, g, a.pos ?? h.pose.pos, w);
@@ -233,6 +235,7 @@ const EMBODIED_VERBS = {
       const plan = admit(w, st, { actor, cap: { kind: "handle", ids: [a.id], comps: ["transform", "parent"] } }, ops);
       const act = w.append(requestOf(w, actor, "put", a, { ...facts(), release: "snap", socket: x.where }));
       const seq = changeEntry(w, plan, act); delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: "snap", to: x.host, socket: x.name, in: x.id, seq: act });
+      w.emitEvent?.({ event: "drop", from: a.id, thing: a.id, by: actor, data: { how: "snap", to: x.host, socket: x.name, in: x.id }, ts: w.now() });
       return { ok: true, seq, act, settled: { id: a.id, in: x.id }, handled: h.handled, release: "snap", notes: [{ id: a.id, snapped: x.where, why: `it fits ${x.host}'s ${x.name} socket (accepts ${x.sock.accepts.join(", ")})` }, ...(g?.returnAfter > 0 && g.home ? [{ id: a.id, goesHome: g.returnAfter, why: `left alone, it goes home in ${g.returnAfter} s (its grabbable returnAfter)` }] : []), ...snap.notes] };
     }
     const stay = g?.release === "stay";
@@ -257,6 +260,7 @@ const EMBODIED_VERBS = {
     const act = w.append(requestOf(w, actor, "put", a, { ...facts(), ...(stay ? { release: "stay" } : {}) }));
     const seq = changeEntry(w, plan, act);
     delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: stay ? "stay" : how, seq: act });
+    w.emitEvent?.({ event: "drop", from: a.id, thing: a.id, by: actor, data: { how: stay ? "stay" : how, pos }, ts: w.now() });
     return { ok: true, seq, act, settled: { id: a.id, pos }, handled: h.handled, ...(stay ? { release: "stay" } : {}), ...(snap.notes.length ? { notes: snap.notes } : {}) };
   },
   throw(w, actor, a) {
@@ -313,6 +317,7 @@ const EMBODIED_VERBS = {
     const act = blast ? blast.act() : w.append(requestOf(w, actor, "punt", a, { ...(flying ? { volley: true } : {}) }));
     if (flying) w.append({ kind: "physics", actor, cause: act, verb: "catch", body: { id: a.id } });
     const seq = w.append({ kind: "physics", actor, cause: act, verb: "launch", body: { id: a.id, p: here.map(noNeg0), yaw: flying && !b.q ? noNeg0(b.yaw) : qYaw(flying ? b.q : t.q), ...(ENGINES[sf.spec.engine]?.rotates ? { q: (flying ? b.q : t.q).slice(), ...(flying ? { w: b.w.slice() } : {}) } : {}), v: v.map(noNeg0), handled: [actor] } });
+    w.emitEvent?.({ event: "punt", from: a.id, thing: a.id, by: actor, data: { v: v.map(r3), speed: r3(Math.hypot(...v)), ...(flying ? { volley: true } : {}) }, ts: w.now() });
     return { ok: true, seq, act, flying: a.id, from: here.map(r3), v: v.map(r3), ...(flying ? { volley: true } : {}), ...(notes.length ? { notes } : {}), next: "wait (or any request) logs where it comes to rest" };
   },
   force(w, actor, a) {
@@ -371,6 +376,7 @@ const EMBODIED_VERBS = {
     const sat = occupantOf(w, st, actor);
     const at = sat ? vacateAt(w, st, actor, sat.to) : null;
     clearOccupant(w, actor);
+    w.emitEvent?.({ event: "stand", from: cur.to, thing: cur.to, by: actor, data: { socket: cur.to }, ts: w.now() });
     return { ok: true, vacated: true, socket: cur.to, ...(at ? { at } : {}) };
   },
   wait(w) {

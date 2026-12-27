@@ -1,4 +1,4 @@
-import { isComponent, isIdentity, REDACTED } from "../fold.js";
+import { isComponent, isEntityId, isIdentity, REDACTED } from "../fold.js";
 import { COMPONENTS, defOf, baseOf, YAW_LIMIT } from "../component-spec.js";
 import { motionNode, partSlot } from "../names.js";
 import * as R from "../roles.js";
@@ -20,6 +20,7 @@ import { CAPACITY_CEILING } from "./capacity.js";
 import { isNum } from "../is.js";
 import { featureOf, shapeable, tileIndex, tileOf, MAX_NAMED, MAX_TILES, SCULPT } from "../../terrain-shape.js";
 import { checkVarDef } from "../../vars.js";
+import { isValidTag, isValidTagPattern, MAX_TAGS, MAX_TRIGGER_TAGS } from "../../tags.js";
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
 
@@ -142,6 +143,58 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
   if (baseOf(comp) === "var") {
     const bad = checkVarDef(s, id, comp, v, { carry });
     if (bad) refuse(bad.code, bad.reason, bad.fix);
+  }
+  if (comp === "tags") {
+    if (!Array.isArray(v)) refuse("shape", `${at} must be an array of up to ${MAX_TAGS} tag strings`, "e.g. ['ball', 'team:red']");
+    if (v.length > MAX_TAGS) refuse("bounds", `${at} holds ${v.length} tags (max ${MAX_TAGS})`, `keep tags to at most ${MAX_TAGS}`);
+    const seen = new Set();
+    for (const t of v) {
+      if (!isValidTag(t)) refuse("shape", `${at}: invalid tag ${JSON.stringify(t)} (lowercase a-z, 0-9, ':', '-', 1–32 chars)`, "e.g. 'ball' or 'team:red'");
+      if (seen.has(t)) refuse("shape", `${at}: duplicate tag '${t}'`, "list each tag once");
+      seen.add(t);
+    }
+  }
+  if (comp === "trigger" && obj) {
+    if (v.who !== undefined) {
+      if (typeof v.who === "string" && v.who.startsWith("tag:")) {
+        if (!isValidTagPattern(v.who.slice(4))) refuse("shape", `${at}.who: invalid tag pattern ${JSON.stringify(v.who)}`, "e.g. 'tag:team:red' or 'tag:team:*'");
+      } else {
+        whoOk(v.who, at);
+      }
+    }
+    if (v.detect !== undefined) {
+      if (!Array.isArray(v.detect) || v.detect.length === 0 || new Set(v.detect).size !== v.detect.length) {
+        refuse("shape", `${at}.detect must be a non-empty list of unique kinds ('bodies', 'things')`, "e.g. ['bodies'] or ['things']");
+      }
+    }
+    if (v.tags !== undefined) {
+      if (!Array.isArray(v.tags) || v.tags.length > MAX_TRIGGER_TAGS) refuse("bounds", `${at}.tags allows at most ${MAX_TRIGGER_TAGS} patterns`, `use at most ${MAX_TRIGGER_TAGS} tag patterns`);
+      for (const pat of v.tags) {
+        if (!isValidTagPattern(pat)) refuse("shape", `${at}.tags: invalid tag pattern ${JSON.stringify(pat)}`, "use an exact tag or 'prefix:*' (e.g. 'team:*')");
+      }
+    }
+    if (v.follow !== undefined && v.follow !== null) {
+      const f = v.follow;
+      const okStr = typeof f === "string" && (isEntityId(f) || isIdentity(f) || /^@[a-z][a-z0-9-]*$/.test(f));
+      const okObj = f && typeof f === "object" && !Array.isArray(f) && isIdentity(f.person) && (f.bone === undefined || typeof f.bone === "string");
+      if (!okStr && !okObj) refuse("shape", `${at}.follow must be a thing id, person id, @word, or {person, bone?}`, "e.g. 'ball-1', 'u-…', or {person: 'u-…', bone: 'head'}");
+    }
+  }
+  if (comp === "events" && obj) {
+    if (v.who !== undefined) {
+      if (typeof v.who === "string" && v.who.startsWith("tag:")) {
+        if (!isValidTagPattern(v.who.slice(4))) refuse("shape", `${at}.who: invalid tag pattern ${JSON.stringify(v.who)}`, "e.g. 'tag:team:red' or 'tag:team:*'");
+      } else {
+        whoOk(v.who, at);
+      }
+    }
+    for (const field of ["on", "emit"]) {
+      if (v[field] !== undefined) {
+        if (!Array.isArray(v[field]) || v[field].some((x) => typeof x !== "string" || !/^[a-z][a-z0-9-]{0,31}$/.test(x))) {
+          refuse("shape", `${at}.${field} must be an array of event names (a-z, 0-9, '-', 1–32 chars)`, "e.g. ['use', 'enter']");
+        }
+      }
+    }
   }
 }
 const LOOK_WORDS = ["@viewer", "@nearest"];

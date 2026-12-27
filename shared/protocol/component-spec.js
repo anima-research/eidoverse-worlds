@@ -577,6 +577,22 @@ export const COMPONENTS = {
                absentMeans: { of: "not a list (required when type is 'list')", keep: "'live': held in memory and cleared on restart ('world' persists on disk)", per: "'world': one shared value ('person' gives each person their own)", seenBy: "'everyone': all visitors see the value ('self', 'nobody', or a role id)", changedBy: "'rules': only whoever may edit the thing (or future rules) may set it (or a role id)", start: "the type's zero value (0, false, '', first option, null, or [])", min: "no lower bound beyond ±1e9", max: "no upper bound beyond ±1e9", options: "not a choice (required when type or of is 'choice')", maxLen: "1024 UTF-8 bytes for text, or 64 items for list" },
                docs: { type: "value type: number | int | bool | text | choice | person | ref | list", of: "item type when type is 'list': number | int | bool | text | choice | person | ref", keep: "persistence: live (in memory) | world (persisted on disk)", per: "scope: world (one shared value) | person (one value per person)", seenBy: "who may read the value: everyone | self | nobody | a role id", changedBy: "who may write the value: rules (editors of the thing) | a role id", start: "initial value before any write (must fit type, min, max, maxLen and options; refused with seenBy: 'nobody')", min: "minimum value for number/int (or list of those)", max: "maximum value for number/int (or list of those)", options: "allowed string choices when type or of is 'choice' (1–64 unique strings)", maxLen: "maximum UTF-8 byte length for text (1–1024) or maximum items for list (1–64)" },
                help: "keyed var:<name> (draft, unpinned): a typed variable stored in the play overlay. {type: number|int|bool|text|choice|person|ref|list, of?, keep?: live|world, per?: world|person, seenBy?: everyone|self|nobody|<role>, changedBy?: rules|<role>, start?, min?, max?, options?, maxLen?}. Defaults are computed on read and never written into the definition" },
+  tags:      { on: "thing", type: "array",
+               help: "labels a thing carries for search, triggers, and rules: up to 16 unique lowercase tags matching ^[a-z0-9][a-z0-9:-]{0,31}$ (e.g. ['ball', 'team:red'])" },
+  trigger:   { unpinned: true, on: "thing", play: ["count"],
+               fields: { detect: "array", who: "any", tags: "array", follow: "any", cooldown: "number", haptic: "number", count: "int" },
+               itemEnums: { detect: ["bodies", "things"] },
+               ranges: { detect: { maxItems: 2 }, tags: { maxItems: 8 }, cooldown: { min: 0, max: 3600 }, haptic: { min: 0, max: 1 }, count: { min: 0 } },
+               units: { cooldown: "s", haptic: "intensity", count: "entrants" },
+               absentMeans: { detect: "['bodies']: detects people's bodies", who: "'basic': anyone with basic rank or above", tags: "no tag filter (matches all)", follow: "stays at this thing's own transform", cooldown: "0.15 s per (trigger, entrant) pair", haptic: "0: no haptic pulse", count: "0: live occupant count written into play overlay at <id>/trigger.count" },
+               docs: { detect: "what enters this zone: ['bodies'], ['things'], or ['bodies', 'things']", who: "who may fire it: a role id, {permission}, {roles}, or 'tag:<pattern>' (e.g. 'tag:team:red')", tags: "up to 8 tag patterns (exact or 'prefix:*', e.g. 'team:*') required on entrants", follow: "optional target to follow (thing id, @word, person id, or {person, bone?}); literal person requires 'follow' consent", cooldown: "minimum seconds between enter events per (trigger, entrant) pair (0..3600)", haptic: "optional haptic pulse strength 0..1 on enter", count: "live occupant count (play overlay only: <id>/trigger.count)" },
+               help: "draft (unpinned): a swept 10 Hz trigger volume (requires a bounded zone component on the same thing). {detect?: ['bodies'|'things'], who?, tags?: [pattern], follow?, cooldown?: 0..3600, haptic?: 0..1}" },
+  events:    { unpinned: true, on: "thing",
+               fields: { on: "array", emit: "array", who: "any" },
+               ranges: { on: { maxItems: 16 }, emit: { maxItems: 16 } },
+               absentMeans: { on: "listens to no custom events", emit: "emits no custom events", who: "'basic': anyone with basic rank or above" },
+               docs: { on: "event names this thing listens to (up to 16)", emit: "custom event names this thing may emit (up to 16)", who: "who may trigger events on this thing: a role id, {permission}, {roles}, or 'tag:<pattern>'" },
+               help: "draft (unpinned): declares wired event hooks on a thing ({on?: [names], emit?: [names], who?})" },
 };
 
 for (const [name, what] of Object.entries({
@@ -586,7 +602,6 @@ for (const [name, what] of Object.entries({
   camera: "a camera a world places (a view, a screen's source)",
   "spring-joint": "a spring between two bodies",
   link: "a link a thing opens (a portal, a page)",
-  tags: "labels a thing carries for search and rules",
 })) COMPONENTS[name] = { status: "reserved", instead: "nothing yet: the name is held for a shape that isn't settled. A namespaced name of your own (such as example.org/<name>) is kept and shown, though nothing here acts on it", help: `reserved: ${what}. Not written yet` };
 COMPONENTS["body-owner"] = { status: "reserved", on: "thing", instead: "nothing yet: avatar entity trees aren't built",
   help: "reserved: on a body root, the identity that owns the body (its wearer, or the world for a lent body), stamped by the authority at wear and never set by a request; every entity under the root is that person's (PROTOCOL §7a)" };

@@ -9,11 +9,61 @@ import { Refusal, cantRun, idSaid, refuse, said, unseen } from "./refuse.js";
 import { delOp, isE, lockedC, setOp } from "./storage.js";
 import { ancestors, qrot, worldT } from "./math.js";
 import { partsIn, objectAabb, objectGeom, seenAround } from "./spatial.js";
+import { boxOfM, geomE } from "./catalogue.js";
 import { implicitOpens, isSocketC, socketsOf, toggleOf } from "./sockets.js";
 import { objectIn } from "../objects.js";
-import { admits } from "./rights.js";
+import { admits, roleOf } from "./rights.js";
 import { whoWords } from "../roles.js";
+import { getPersonTags, matchesWho } from "../../tags.js";
 const ABSENT_MAX_AMP = 1.1;
+const HIT_AABB_MARGIN = 0.25;
+
+/** Validate raycast `use` hit coordinates (`point`, `normal`, `uv`) against `rawId`'s local AABB.
+ *  Clamps `uv` to `[0, 1]^2`, normalizes `normal`, and drops forged `point` values > 0.25 m outside `rawId`'s local AABB. */
+export function validateUseHit(st, rawId, args) {
+  if (!args || typeof args !== "object") return {};
+  const src = args.hit && typeof args.hit === "object" && !Array.isArray(args.hit)
+    ? { ...args.hit, ...args }
+    : args;
+  const out = {};
+  if (Array.isArray(src.point) && src.point.length === 3 && src.point.every(Number.isFinite)) {
+    const e = st?.entities?.[rawId];
+    const g = e ? (geomE(e) ?? objectGeom(st, rawId)) : null;
+    let lo = [-0.5, -0.5, -0.5];
+    let hi = [0.5, 0.5, 0.5];
+    if (g) {
+      [lo, hi] = boxOfM(g);
+    } else if (e?.c?.zone && typeof e.c.zone === "object") {
+      const z = e.c.zone;
+      if (z.shape === "box" && Array.isArray(z.size) && z.size.length === 3) {
+        lo = [-Math.abs(z.size[0]) / 2, -Math.abs(z.size[1]) / 2, -Math.abs(z.size[2]) / 2];
+        hi = [Math.abs(z.size[0]) / 2, Math.abs(z.size[1]) / 2, Math.abs(z.size[2]) / 2];
+      } else if (Number.isFinite(z.radius) && z.radius > 0) {
+        const hy = Number.isFinite(z.height) && z.height > 0 ? z.height / 2 : z.radius;
+        lo = [-z.radius, -hy, -z.radius];
+        hi = [z.radius, hy, z.radius];
+      }
+    }
+    const p = src.point;
+    const ok = p[0] >= lo[0] - HIT_AABB_MARGIN && p[0] <= hi[0] + HIT_AABB_MARGIN
+      && p[1] >= lo[1] - HIT_AABB_MARGIN && p[1] <= hi[1] + HIT_AABB_MARGIN
+      && p[2] >= lo[2] - HIT_AABB_MARGIN && p[2] <= hi[2] + HIT_AABB_MARGIN;
+    if (ok) out.point = [r3(p[0]), r3(p[1]), r3(p[2])];
+  }
+  if (Array.isArray(src.normal) && src.normal.length === 3 && src.normal.every(Number.isFinite)) {
+    const len = Math.hypot(src.normal[0], src.normal[1], src.normal[2]);
+    if (len > 1e-6) {
+      out.normal = [r3(src.normal[0] / len), r3(src.normal[1] / len), r3(src.normal[2] / len)];
+    }
+  }
+  if (Array.isArray(src.uv) && src.uv.length === 2 && src.uv.every(Number.isFinite)) {
+    out.uv = [
+      r3(Math.max(0, Math.min(1, src.uv[0]))),
+      r3(Math.max(0, Math.min(1, src.uv[1]))),
+    ];
+  }
+  return out;
+}
 const requestOf = (...a) => UP.requestOf(...a);
 const activate = (...a) => UP.activate(...a);
 const commit = (...a) => UP.commit(...a);
@@ -69,7 +119,31 @@ function buildUse(ctx, a) {
       refuse("no-runtime", `${a.id}${a.action != null ? `'s '${a.action}'` : ""} was handled by main's behaviour '${name}', carried by translation; the authority doesn't run it`, `re-install it as script:${name} and give ${a.id} a reaction that runs it`); }
   }
   // without an action, only what you're told it offers: a secret action (hint: false) runs only when it is named
-  if (a.action == null && !told().length) refuse("no-action", `${a.id} has nothing to use: it offers no actions`, "look shows what a thing offers; a builder gives it reactions, or a seat (a socket child carrying a station)");
+  if (a.action == null && !told().length) {
+    if (Array.isArray(e.c.events?.on) && e.c.events.on.includes("use")) {
+      const ew = e.c.events.who;
+      if (ew !== undefined) {
+        const whoActor = ctx.asker ?? ctx.actor;
+        const ok = typeof ew === "string" && ew.startsWith("tag:")
+          ? matchesWho(ew, roleOf(ctx.st, whoActor), getPersonTags(ctx.w?.play, whoActor))
+          : admits(ctx.st, whoActor, ew);
+        if (!ok) refuse("rights", `only ${typeof ew === "string" && ew.startsWith("tag:") ? ew : whoWords(ew)} may use ${a.id}`, "ask someone who can");
+      }
+      return { eventOnly: true, action: "use" };
+    }
+    refuse("no-action", `${a.id} has nothing to use: it offers no actions`, "look shows what a thing offers; a builder gives it reactions, or a seat (a socket child carrying a station)");
+  }
+  if (a.action === "use" && !offers.includes("use") && Array.isArray(e.c.events?.on) && e.c.events.on.includes("use")) {
+    const ew = e.c.events.who;
+    if (ew !== undefined) {
+      const whoActor = ctx.asker ?? ctx.actor;
+      const ok = typeof ew === "string" && ew.startsWith("tag:")
+        ? matchesWho(ew, roleOf(ctx.st, whoActor), getPersonTags(ctx.w?.play, whoActor))
+        : admits(ctx.st, whoActor, ew);
+      if (!ok) refuse("rights", `only ${typeof ew === "string" && ew.startsWith("tag:") ? ew : whoWords(ew)} may use ${a.id}`, "ask someone who can");
+    }
+    return { eventOnly: true, action: "use" };
+  }
   const mine = a.action == null ? offersFor(ctx.st, a.id, ctx.actor).canDo.filter((x) => told().includes(x)) : offers;
   if (a.action == null && mine.length > 1) refuse("no-action", `${a.id} offers ${mine.length} things to do: say which`, `it offers: ${mine.join(", ")} (use {id: '${a.id}', action: '${mine[0]}'})`, { offers: mine });
   const action = a.action ?? mine[0] ?? told()[0];
@@ -208,9 +282,35 @@ const USE_VERBS = {
         if (!action) return { ok: true, recorded: false, held, note: `${a.id} does nothing on use ${phase} (its grabbable.use names no ${phase})` };
         a = { ...a, action }; }
     }
+    const rawId = CTX.rawId ?? a.id;
+    const hit = validateUseHit(w.state(), rawId, a.args);
+    const hitFields = { ...(rawId !== a.id ? { part: rawId } : {}), ...hit };
     const probe = buildUse({ st: w.state(), actor, w, notes: [], refs: new Set() }, a);
+    if (probe.eventOnly) {
+      if (!a.dry) {
+        w.emitEvent?.({
+          event: "use",
+          from: a.id,
+          thing: a.id,
+          by: actor,
+          data: { action: probe.action, ...hitFields, ...(held ? { held: true, hand: held.hand, phase: held.phase } : {}) },
+          ts: w.now(),
+        });
+      }
+      return { ok: true, recorded: false, ...(a.dry ? { dry: true } : {}), action: probe.action, ...(Object.keys(hit).length ? { hit } : {}) };
+    }
     if (probe.presence) {
       if (probe.attach?.to && !a.dry) setOccupant(w, actor, probe.attach.to, probe.near);
+      if (probe.attach?.to && !a.dry) {
+        w.emitEvent?.({
+          event: "sit",
+          from: probe.attach.host ?? a.id,
+          thing: probe.attach.host ?? a.id,
+          by: actor,
+          data: { socket: probe.attach.socket, to: probe.attach.to, action: probe.attach.action },
+          ts: w.now(),
+        });
+      }
       return { ok: true, recorded: false, ...(a.dry ? { dry: true } : {}), ...(probe.attach ? { attach: probe.attach } : {}), note: probe.note };
     }
     if (probe.script) {
@@ -225,12 +325,28 @@ const USE_VERBS = {
       if (a.dry) return { ok: true, dry: true, script: activate(w, a.id, probe.script, { ...ev, by: actor, dry: true, requester: actor }) };
       rateCheck(w, actor); const act = w.append(requestOf(w, actor, "use", sent, { runs: key, ...(held ? { held, action: probe.action } : {}) }));
       const script = activate(w, a.id, probe.script, { ...ev, by: actor, seq: act, cause: act }), world = worldHears(w, a.id, probe.action, actor, act, a.args, held, probe.script);
+      w.emitEvent?.({
+        event: "use",
+        from: a.id,
+        thing: a.id,
+        by: actor,
+        data: { action: probe.action, ...hitFields, ...(held ? { held: true, hand: held.hand, phase: held.phase } : {}) },
+        ts: w.now(),
+      });
       return { ok: true, act, recorded: true, ...(held ? { held } : {}), script, ...(world.length ? { world } : {}) };
     }
     let action = a.action;
     const r = commit(w, actor, "use", sent, (ctx) => { const ops = buildUse(ctx, a); action = ctx.action; if (held) ctx.requestExtra = { ...(ctx.requestExtra ?? {}), held, action: a.action }; return ops; });
     if (!r.ok || r.dry || r.act === undefined) return r;
     const world = worldHears(w, a.id, action, actor, r.act, a.args, held, null);
+    w.emitEvent?.({
+      event: "use",
+      from: a.id,
+      thing: a.id,
+      by: actor,
+      data: { action, ...hitFields, ...(held ? { held: true, hand: held.hand, phase: held.phase } : {}) },
+      ts: w.now(),
+    });
     return world.length ? { ...r, world } : r;
   },
 };

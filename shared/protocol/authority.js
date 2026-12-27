@@ -127,6 +127,7 @@ export function request(w, actor, verb, args = {}) {
       refuse("rights", `${verb} changes how the world is made, which needs builder; ${youHold(w.state(), actor)}`, "ask a moderator or an owner for build; help shows your role and permissions", { needs: "build" });
     if (expect !== undefined) expectCheck(w, expect);
     if (verb === "create" && args.place) { const b2 = validate("place", { ...args.place, id: "x" }); if (b2) { const { code, reason, fix, ...rest } = b2; refuse(code, `place: ${reason}`, fix, rest); } }
+    CTX.rawId = typeof args.id === "string" ? args.id : null;
     if (UP_TO_OBJECT.has(verb) && w.exists && typeof args.id === "string") { const t = objectIn(w.state(), args.id); if (t !== args.id) args = { ...args, id: t }; }   // R1: the object a part belongs to (objects.js)
     const seen = CTX.seen; let r = h(w, actor, args);
     if (seen) r = perceivedReply(r, w.state(), seen);   // the asker's own reply, ok or refused, through the projection (perceive.js)

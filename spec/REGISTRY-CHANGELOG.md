@@ -636,3 +636,5 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
   - sky.weatherK: type number → gone
   - sky.weatherK: its meaning of absence "1: full intensity" → gone
   - roles.reserved: vocabulary ["banned","guest","member","owner"] → ["banned","everyone","guest","holder","member","nobody","occupant","owner","rules","self","team","wearer"]
+- 2026-12-27: Promote tags from reserved to trial for Components C-4
+  - tags: status reserved → trial

@@ -14,6 +14,7 @@ import { Sight } from "./sight.ts";
 import { setSfuSpeechGate } from "./sfu-adapter.ts";
 import type { BodyBounds } from "../shared/contact.js";
 import { commitRelayedPose, type RangeTrack } from "./range-track.ts";
+import { TriggerEngine } from "./triggers.ts";
 export { worldDirConflict } from "./live-host.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
@@ -121,6 +122,21 @@ export class World {
   modStateKey?: string;
   sfuMutedIds?: Set<string>;
   speechGate!: SpeechGate;
+  triggers!: TriggerEngine;
+  /** Advance 10 Hz swept trigger zones over dirty bodies & moving things and broadcast play deltas. */
+  stepTriggers(now = Date.now()): void {
+    if (!this.triggers || !this.log?.live) return;
+    const bodies: { id: string; at: [number, number, number] }[] = [];
+    for (const c of this.clients) {
+      if (c.spectator || (c.surface ?? "world") !== "world" || !c.actorId) continue;
+      const p = c.rangeTrack?.at ?? c.lastPose?.p;
+      if (Array.isArray(p) && p.length === 3 && p.every(Number.isFinite)) {
+        bodies.push({ id: c.actorId, at: [p[0], p[1], p[2]] });
+      }
+    }
+    this.triggers.sweepWorld(now, bodies);
+    this.broadcastPlay();
+  }
   /** Send pending play-overlay deltas to each connected client, filtered by mayRead. */
   broadcastPlay(): void {
     const play = this.log?.live?.play;
@@ -307,6 +323,8 @@ export class World {
     setSfuSpeechGate(this.name, (l, s) => this.speechGate.canHearVoice(l, s), (l, s, h) => this.speechGate.voiceRankOf(l, s, h));
     this.scripts = new WorldScripts(this.log);
     this.scripts.sync();
+    this.triggers = new TriggerEngine(this.log.live);
+    this.triggers.emitWake();
     console.log(`[world:${name}] loaded — ${Object.keys(this.state.entities).length} things, seq ${this.log.seq}, `
       + `${Object.keys(this.poses).length} remembered poses`);
   }
@@ -351,6 +369,8 @@ export class World {
       this.log = this.openLog(); opened = true;
       this.scripts = new WorldScripts(this.log);
       this.scripts.sync();
+      this.triggers = new TriggerEngine(this.log.live);
+      this.triggers.emitWake();
     } catch (e) { throw Object.assign(new Error(String((e as Error)?.message ?? e)), { resetDone: arch, opened, cause: e }); }
     return arch;
   }

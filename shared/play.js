@@ -10,18 +10,39 @@ export const MAX_LIST_ITEMS = 64;
 export const MAX_ENTRY_BYTES = 16384;
 
 const FORBIDDEN_SEG = new Set(["..", ".", "__proto__", "constructor", "prototype"]);
+const FIELD_RE = /^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/;
 
-/** Parse and validate a play address: "<entityId>/<comp>" (e.g. "board-1/var:score" or "@world/var:score"). */
+/** Parse and validate a play address:
+ *  - "<entityId>/<comp>" (e.g. "board-1/var:score", "@world/var:score")
+ *  - "<entityId>/<comp>.<field>" (e.g. "cup-1/trigger.count")
+ *  - "@person:<actorId>/<comp>.<field>" (e.g. "@person:u-abc/tags.value") */
 export function parsePlayAddr(addr) {
   if (typeof addr !== "string" || addr.length === 0 || utf8Len(addr) > MAX_ADDR_BYTES) return null;
   if (/[\x00-\x1f\x7f]/.test(addr)) return null;
   const slash = addr.indexOf("/");
   if (slash <= 0 || slash !== addr.lastIndexOf("/")) return null;
   const id = addr.slice(0, slash);
-  const comp = addr.slice(slash + 1);
-  if (!id || !comp || FORBIDDEN_SEG.has(id) || FORBIDDEN_SEG.has(comp)) return null;
-  if (!isEntityId(id) || !isComponent(comp)) return null;
-  return { id, comp };
+  const rest = addr.slice(slash + 1);
+  if (!id || !rest || FORBIDDEN_SEG.has(id) || FORBIDDEN_SEG.has(rest)) return null;
+  let person = null;
+  if (id.startsWith("@person:")) {
+    const actorId = id.slice(8);
+    if (!isIdentity(actorId)) return null;
+    person = actorId;
+  } else if (!isEntityId(id)) {
+    return null;
+  }
+  const dot = rest.indexOf(".");
+  if (dot < 0) {
+    if (!isComponent(rest)) return null;
+    return { id, comp: rest, field: null, ...(person ? { person } : {}) };
+  }
+  if (dot !== rest.lastIndexOf(".")) return null;
+  const comp = rest.slice(0, dot);
+  const field = rest.slice(dot + 1);
+  if (!comp || !field || FORBIDDEN_SEG.has(comp) || FORBIDDEN_SEG.has(field)) return null;
+  if (!isComponent(comp) || !FIELD_RE.test(field)) return null;
+  return { id, comp, field, ...(person ? { person } : {}) };
 }
 
 /** Whether `viewerActor` may read a play entry under the current world state `st`.
@@ -73,6 +94,11 @@ export function createPlayStore() {
 
   function get(addr, actor = null) {
     return entries.get(slotKey(addr, actor)) ?? null;
+  }
+
+  function getValue(addr, actor = null) {
+    const e = entries.get(slotKey(addr, actor));
+    return e ? e.value : undefined;
   }
 
   function set(addr, value, opts = {}) {
@@ -202,6 +228,7 @@ export function createPlayStore() {
 
   return {
     get,
+    getValue,
     set,
     del,
     clearAddr,

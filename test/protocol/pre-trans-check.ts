@@ -803,6 +803,8 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "water.waves": "other", "physics-volume.modes": "other", "terrain-tile.mm": "other",
     "script.scope": "other", "script.on": "other", "script.knobs": "other",
     "var.start": "other", "var.options": "other",
+    "trigger.detect": "other", "trigger.who": "other", "trigger.tags": "other", "trigger.follow": "other",
+    "events.on": "other", "events.emit": "other", "events.who": "other",
   };
   const NO_FIELDS_ALLOWED = new Set([
     "places", "params", "reactions", "surface", "physics-joint", "joint", "imported", "imported-roles", "imported-bans",
@@ -1129,7 +1131,7 @@ await C("D9", "§4 explains schemas: reserved (no definition format yet), and th
 // ---- ST: status (shape audit 10-16; R: every component trial for the alpha) ----
 // + the shape audit's wave 2 (attach-interact): the names R held (15:16 LOCKED)
 // + wave 2 (physics-motion): physics-joint (the constraint, renamed from joint) and surface (closed with physics' reserved fields)
-const RESERVED_NAMES = ["joint", "physics-joint", "surface", "schemas", "terrain-grid", "terrain-paint", "anim-pose", "anim-clip", "anim-states", "camera", "spring-joint", "link", "tags", "body-owner", "edit-grant", "avatar-deny"];   // the last three: the avatar guard rails' names (PROTOCOL §7a, R 10-17 02:45)
+const RESERVED_NAMES = ["joint", "physics-joint", "surface", "schemas", "terrain-grid", "terrain-paint", "anim-pose", "anim-clip", "anim-states", "camera", "spring-joint", "link", "body-owner", "edit-grant", "avatar-deny"];   // the last three: the avatar guard rails' names (PROTOCOL §7a, R 10-17 02:45)
 const KSPEC = await import("../../shared/protocol/kernel-spec.js");
 await C("ST1", "every registered name has a status: the held names are reserved, the kernel's (roles, access) trial-kernel, every other one trial, none stable (v1 promises none)", () => {
   // the kernel's components are trial-kernel (kernel-check.ts guards their change): roles and access since C11b; transform, parent and model

@@ -110,7 +110,7 @@ const REPLY = {
   truncated: W, total: W, bounds: W, size: W, front: W, surfaces: W, models: W, blueprints: W, components: W, statuses: W, server: W, effects: W,
   src: W, name: W, effect: W, undid: W, sculpted: W, grip: W, offset: W, state: W, attempts: W, blocked: W, verbs: W, verb: W, doc: W, ephemeral: W, oneOf: W,
   args: W, example: W, held: W, target: W, operator: W,
-  address: W, changed: W, value: TOLD,
+  address: W, changed: W, value: TOLD, action: W, hit: { point: W, normal: W, uv: W },
   script: NO,
   id: T, foundOn: T, socket: T, holding: T, flying: T, carrying: T, resettles: T,
   for: A,

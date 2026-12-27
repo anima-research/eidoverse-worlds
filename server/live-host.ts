@@ -50,7 +50,8 @@ export type LiveOpts = { /** the act rate (server/config.ts RATE_POLICY); defaul
   /** the derived fold cache (server/state-cache.ts): written every `every` entries; onRefold after a re-derive disagreed */ stateCache?: { every: number; onRefold?: () => void };
   /** read the whole log even when the fold cache would let the boot read only its tail (the fallback; the suites' control) */ eager?: boolean;
   /** a reader's open (info, a dry run): the torn tail is left for the writer to cut, purged leftovers are left in place */ readOnly?: boolean;
-  /** whether this world already knows `id` (server/world-log.ts knownIds) */ knownActor?: (id: string) => boolean };
+  /** whether this world already knows `id` (server/world-log.ts knownIds) */ knownActor?: (id: string) => boolean;
+  /** listener hook receiving every authority event { event, from, thing, by, data, ts } */ onEvent?: (ev: Any) => void };
 
 /** If any entry in `dir` matches `name` ignoring letter case (exact match or case-only variant), return that entry's
  *  spelling; else null. Prefers any case-variant (`e !== name`, sorted) over an exact match so callers checking
@@ -128,7 +129,7 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   const w: Any = worldOf({
     name, entries, getBlob, putBlob, now, pace, catalogue: opts.catalogue, rate: opts.rate, workClockMs: opts.workClockMs, scriptWallMs: opts.scriptWallMs,
     scripts: opts.scripts === undefined ? SANDBOX : opts.scripts, present: opts.present, sayFloor: opts.sayFloor, sayAudible: opts.sayAudible, scriptHearsSay: opts.scriptHearsSay, sayIsPrivate: opts.sayIsPrivate, bodyProfileOf: opts.bodyProfileOf, clearIncomingReaches: opts.clearIncomingReaches,
-    play: playValues.store, playValues, knownActor: opts.knownActor,
+    play: playValues.store, playValues, knownActor: opts.knownActor, onEvent: opts.onEvent,
     writeLine: (line: string) => appendDurable(logPath, line),
     presence: { bodies: {}, holds: {}, ...loadConsent(dir) }, savePresence: saveConsent(dir),
     custody: cv.ok ? custodyAt(custodyFile) : readOnlyCustody(custodyFile, cv.why), provenance: serverProvenance,

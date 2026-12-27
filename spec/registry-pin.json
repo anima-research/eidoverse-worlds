@@ -3806,6 +3806,12 @@
   },
   "on": "world"
  },
+ "tags": {
+  "status": "trial",
+  "perceived": false,
+  "type": "array",
+  "on": "thing"
+ },
  "anim-pose": {
   "status": "reserved",
   "perceived": false
@@ -3827,10 +3833,6 @@
   "perceived": false
  },
  "link": {
-  "status": "reserved",
-  "perceived": false
- },
- "tags": {
   "status": "reserved",
   "perceived": false
  },

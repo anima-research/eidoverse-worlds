@@ -235,6 +235,7 @@ function launch(w, actor, a, verb, g = null) {
       occupants.push(k); } }
   if (occupants.length) notes.push({ flying: occupants, why: `they were resting on ${a.id}; they fly with it` });
   delete w.presence.holds[a.id]; w.savePresence(); heldEvent(w, "release", a.id, { by: actor, how: verb, seq: act });
+  w.emitEvent?.({ event: verb === "throw" ? "throw" : "drop", from: a.id, thing: a.id, by: actor, data: { v: v.map(r3), speed: r3(Math.hypot(...v)) }, ts: w.now() });
   return { ok: true, seq, act, flying: a.id, from: h.pose.pos.map(r3), ...(notes.length ? { notes } : {}), next: "wait (or any request) logs where it comes to rest" };
 }
 export { fliesIn, flyingWorld, gripHow, homeScale, launch, recentRests, releasePos, returnDue, returnHome, returnPlan, sameHome, secondGrip, shaped, shoveGate, snapTarget, socketTaken, stampHomes, stampResetHomes, vec3s };

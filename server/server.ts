@@ -164,7 +164,13 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
       w.broadcast({ type: "leave", id: c.id, reason });
       w.scripts.onPresence("leave", c.id, c.actorId);
       w.speechGate.syncStates(Date.now());
-      if (!c.superseded && c.actorId) w.log?.departed(c.actorId);
+      if (!c.superseded && c.actorId) {
+        try {
+          w.triggers?.disconnectActor(c.actorId, Date.now());
+          w.broadcastPlay();
+        } catch (err) { console.error(`[world:${w.name}] trigger disconnect for ${c.id}`, err); }
+        w.log?.departed(c.actorId);
+      }
       reapAuxLegs(w, c, auxCloseReason);
     } else {
       retireRelayLeg(w, c.id);
@@ -206,6 +212,9 @@ registerSystem({ name: "seat-store-poll", everyMs: 5000, fn: () => {
 
 registerSystem({ name: "physics", everyMs: FRAME_MS, fn: () => {
   for (const w of worlds.values()) { try { w.log?.settle(); } catch (err) { console.error(`[world:${w.name}] physics settle`, err); } }
+} });
+registerSystem({ name: "triggers", everyMs: 100, fn: (now) => {
+  for (const w of worlds.values()) { try { w.stepTriggers(now); } catch (err) { console.error(`[world:${w.name}] triggers`, err); } }
 } });
 registerSystem({ name: "poses", everyMs: FRAME_MS, fn: () => { for (const w of worlds.values()) w.log?.savePoses(); } });
 registerSystem({ name: "behaviors", everyMs: 1000, fn: (now) => {
@@ -795,6 +804,7 @@ const server = Bun.serve({
           if (w.log) reportsAtJoin(w, c);
           if (!c.spectator) w.speechGate.syncStates(Date.now());
           if (!c.spectator) w.scripts.onPresence("enter", c.id, c.actorId);
+          if (!c.spectator && c.actorId) w.log?.live?.emitEvent?.({ event: "join", from: "@world", thing: null, by: c.actorId, data: { id: c.id }, ts: now });
           console.log(`[world:${w.name}] ${describe(w)}${c.spectator ? ` — ${c.id} watching` : ` — ${c.id} joined`}`);
           break;
         }

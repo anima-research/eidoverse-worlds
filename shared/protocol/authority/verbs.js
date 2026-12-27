@@ -237,6 +237,16 @@ const VAR_VERBS = {
       ts: Math.floor(w.now()),
     });
     if (resolved.keep === "world") w.playValues?.markDirty?.("world", targetActor);
+    if (changed) {
+      w.emitEvent?.({
+        event: "changed",
+        from: ownerId,
+        thing: ownerId,
+        by: actor,
+        data: { name: a.name, address: addr, value: a.value, ...(targetActor ? { for: targetActor } : {}) },
+        ts: Math.floor(w.now()),
+      });
+    }
     const canRead = mayRead({ actor: targetActor, seenBy: resolved.seenBy }, actor, st, CTX.isAnon(actor));
     return {
       ok: true,

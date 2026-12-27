@@ -302,6 +302,51 @@ try {
     },
   );
 
+  // ---- 8. Real-server C-4 end-to-end: 10 Hz swept trigger count, raycast use hit validation, and disconnect clearing live person var + trigger count ----
+  const mkTrig = await rowan.request("create", {
+    at: [0, 1, 0],
+    components: {
+      label: "TagZone",
+      mesh: { shape: "box", size: [2, 2, 2] },
+      collider: { enabled: false },
+      zone: { shape: "box", size: [4, 4, 4] },
+      trigger: { detect: ["bodies"] },
+      tags: ["arena", "team:red"],
+      events: { on: ["use"] },
+      "var:holder": { type: "person", keep: "live", changedBy: "basic" },
+    },
+  });
+  const trigId = mkTrig.refs?.[0]?.id as string;
+  const setHolder = await wren.request("var", { id: trigId, name: "holder", value: wren.id });
+  const moveIn = await wren.request("move", { to: [0, 0, 0] });
+  const rowanGotCount1 = await until("Rowan receives trigger.count=1 from 10 Hz sweep", () =>
+    rowan.playMsgs().some((m) => m.values?.some((v: any) => v.addr === `${trigId}/trigger.count` && v.value === 1)),
+    { ms: 5000 },
+  );
+  const useValid = await wren.request("use", { id: trigId, args: { point: [0.2, 0.5, 0.2], uv: [1.5, -0.5] } });
+  const useForged = await wren.request("use", { id: trigId, args: { point: [50, 0, 0], uv: [0.5, 0.5] } });
+
+  // Disconnect Wren: real server must vacate trigger (trigger.count deleted) and clear keep:"live" person var to null!
+  const rowanCountBeforeLeave = rowan.playMsgs().length;
+  wren.close();
+  const rowanGotHolderNull = await until("Rowan receives var:holder cleared to null on Wren disconnect", () =>
+    rowan.playMsgs().slice(rowanCountBeforeLeave).some((m) => m.values?.some((v: any) => v.addr === `${trigId}/var:holder` && v.value === null)),
+    { ms: 5000 },
+  );
+  const rowanGotCountDel = await until("Rowan receives trigger.count deleted on Wren disconnect", () =>
+    rowan.playMsgs().slice(rowanCountBeforeLeave).some((m) => m.values?.some((v: any) => v.addr === `${trigId}/trigger.count` && v.deleted === true)),
+    { ms: 5000 },
+  );
+
+  check(
+    "8. C-4 real-server end-to-end: 10 Hz swept trigger.count, raycast use hit validation, and disconnect clearing live person var + trigger count over WS",
+    mkTrig.ok && setHolder.ok && moveIn.ok && rowanGotCount1 &&
+    useValid.ok && JSON.stringify(useValid.hit?.point) === JSON.stringify([0.2, 0.5, 0.2]) && JSON.stringify(useValid.hit?.uv) === JSON.stringify([1, 0]) &&
+    useForged.ok && useForged.hit?.point === undefined && JSON.stringify(useForged.hit?.uv) === JSON.stringify([0.5, 0.5]) &&
+    rowanGotHolderNull && rowanGotCountDel,
+    { mkTrig: mkTrig.ok, setHolder: setHolder.ok, moveIn: moveIn.ok, useValid, useForged, rowanGotCount1, rowanGotHolderNull, rowanGotCountDel },
+  );
+
   // Check disk files & 0600 permissions before restart
   const playFile = join(WORLDS_DIR, WORLD, "play.json");
   const wrenPlayerFile = join(WORLDS_DIR, WORLD, "players", `${wren.id}.json`);
