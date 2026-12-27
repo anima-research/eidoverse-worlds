@@ -44,8 +44,57 @@ const TRAIL_KEYS = new Set([
 const CLOTH_KEYS = new Set([
   "pinned", "stiffness", "stretch", "bendStiffness", "bend", "damping", "wind", "gravity", "mass", "substeps", "colliders", "size", "mesh", "soft",
 ]);
-const isColorVal = (x) => (Number.isInteger(x) && x >= 0 && x <= 0xffffff) || isNonEmptyStr(x);
+export function parseColorInt(x) {
+  if (Number.isInteger(x) && x >= 0 && x <= 0xffffff) return x;
+  if (typeof x !== "string") return null;
+  const s = x.trim();
+  const m6 = /^(?:#|0x)([0-9a-fA-F]{6})$/.exec(s);
+  if (m6) return parseInt(m6[1], 16);
+  const m3 = /^#([0-9a-fA-F]{3})$/.exec(s);
+  if (m3) return parseInt(m3[1].split("").map((c) => c + c).join(""), 16);
+  return null;
+}
+const isColorVal = (x) => parseColorInt(x) !== null;
 const isLitVal = (x) => typeof x === "boolean" || x === "scene" || x === "self";
+const normLit = (x) => (x === true ? "scene" : x === false ? "self" : x);
+
+/** Normalize C-14 soft-body writes to ONE canonical stored shape (colors as 24-bit ints, canonical field names). */
+export function normalizeSoftWrite(comp, v) {
+  if (!isPlainObj(v)) return v;
+  const out = { ...v };
+  if (out.color !== undefined) {
+    const ci = parseColorInt(out.color);
+    if (ci !== null) out.color = ci;
+  }
+  if (out.endColor !== undefined) {
+    const ci = parseColorInt(out.endColor);
+    if (ci !== null) out.endColor = ci;
+  }
+  if (out.lit !== undefined) out.lit = normLit(out.lit);
+  if (comp === "rope" && out.sag !== undefined) {
+    if (out.slack === undefined) out.slack = out.sag;
+    delete out.sag;
+  }
+  if ((comp === "line" || comp === "trail") && out.radius !== undefined) {
+    if (out.width === undefined && fin(out.radius)) out.width = out.radius * 2;
+    delete out.radius;
+  }
+  if (comp === "trail" && out.trailSeconds !== undefined) {
+    if (out.lifetime === undefined) out.lifetime = out.trailSeconds;
+    delete out.trailSeconds;
+  }
+  if (comp === "cloth") {
+    if (out.stretch !== undefined) {
+      if (out.stiffness === undefined) out.stiffness = out.stretch;
+      delete out.stretch;
+    }
+    if (out.bend !== undefined) {
+      if (out.bendStiffness === undefined) out.bendStiffness = out.bend;
+      delete out.bend;
+    }
+  }
+  return out;
+}
 const CAMERA_KEYS = new Set([
   "projection", "fov", "orthoHeight", "near", "far", "layers", "lens", "view", "rig",
 ]);

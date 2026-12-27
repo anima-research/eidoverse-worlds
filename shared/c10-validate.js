@@ -248,6 +248,32 @@ function validAtRow(r) {
   return true;
 }
 
+/** Normalize `instances` writes so object `at` rows without `color` store as canonical numeric tuples and `each.use: true` stores as `{}`. */
+export function normalizeInstancesWrite(v) {
+  if (!isPlainObject(v)) return v;
+  let out = v;
+  if (Array.isArray(out.at)) {
+    let changed = false;
+    const rows = out.at.map((r) => {
+      if (!isPlainObject(r) || !isVec3(r.pos) || r.color !== undefined) return r;
+      changed = true;
+      const [x, y, z] = r.pos;
+      const sc = isFiniteNum(r.scale) ? r.scale : (isVec3(r.scale) ? r.scale[0] : undefined);
+      if (Array.isArray(r.q) && r.q.length === 4 && r.q.every(isFiniteNum)) {
+        return sc !== undefined ? [x, y, z, r.q[0], r.q[1], r.q[2], r.q[3], sc] : [x, y, z, r.q[0], r.q[1], r.q[2], r.q[3]];
+      }
+      if (sc !== undefined) return [x, y, z, isFiniteNum(r.yaw) ? r.yaw : 0, sc];
+      if (isFiniteNum(r.yaw)) return [x, y, z, r.yaw];
+      return [x, y, z];
+    });
+    if (changed) out = { ...out, at: rows };
+  }
+  if (isPlainObject(out.each) && out.each.use === true) {
+    out = { ...out, each: { ...out.each, use: {} } };
+  }
+  return out;
+}
+
 /** Validate an `instances` component definition. Returns null or `{ code, reason, fix }`. */
 export function checkInstancesDef(at, v) {
   if (!isPlainObject(v)) {

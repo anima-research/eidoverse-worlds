@@ -33,6 +33,9 @@ import { onVarDefChange } from "../../vars.js";
 import { normalizeBindField } from "../../bindings.js";
 import { normalizeMaterialWrite } from "../../material.js";
 import { normalizeTextureSource } from "../../texture-source.js";
+import { normalizeInstancesWrite } from "../../c10-validate.js";
+import { normalizeSoftWrite } from "../../c14-validate.js";
+import { normalizeClipDefWrite, normalizeAnimLayerWrite } from "../../anim-layers.js";
 import { planMaterialDefDeleteInlines } from "../../presets.js";
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
@@ -260,6 +263,18 @@ function resolve(ctx, id, comp, value, prev) {
       return tr;
     });
     if (changed) value = { ...value, tracks };
+  }
+  if (comp === "instances" && value && typeof value === "object" && !Array.isArray(value)) {
+    value = normalizeInstancesWrite(value);
+  }
+  if (comp.startsWith("clip-def:") && value && typeof value === "object" && !Array.isArray(value)) {
+    value = normalizeClipDefWrite(value);
+  }
+  if (comp.startsWith("anim-layer:") && value && typeof value === "object" && !Array.isArray(value)) {
+    value = normalizeAnimLayerWrite(value);
+  }
+  if ((comp === "rope" || comp === "line" || comp === "trail" || comp === "cloth") && value && typeof value === "object" && !Array.isArray(value)) {
+    value = normalizeSoftWrite(comp, value);
   }
   if (def && value && typeof value === "object" && !Array.isArray(value)) { const m = materialize(comp, value); return filled(m.value, m.filled); }
   return value;

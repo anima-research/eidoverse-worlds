@@ -72,6 +72,71 @@ function checkKeyValue(val, arity, loc) {
   return { code: "shape", reason: `${loc}.v must be a finite number or a 3/4-number vector`, fix: "pass a finite number or [x,y,z] / [x,y,z,w]" };
 }
 
+/** Normalize `clip-def:<k>` writes so the log stores ONE canonical key shape (`{ t, v, ease? }`). */
+export function normalizeClipDefWrite(v) {
+  if (!isPlainObj(v) || !Array.isArray(v.tracks)) return v;
+  let changed = false;
+  const tracks = v.tracks.map((tr) => {
+    if (!isPlainObj(tr) || !Array.isArray(tr.keys)) return tr;
+    let tChanged = false;
+    const keys = tr.keys.map((k) => {
+      if (Array.isArray(k) && k.length >= 2 && k.length <= 3) {
+        tChanged = true;
+        return { t: k[0], v: k[1], ...(k[2] !== undefined ? { ease: k[2] } : {}) };
+      }
+      return k;
+    });
+    if (tChanged) { changed = true; return { ...tr, keys }; }
+    return tr;
+  });
+  return changed ? { ...v, tracks } : v;
+}
+
+/** Normalize `anim-layer:<k>` writes so the log stores ONE canonical shape (`blend`, `if`). */
+export function normalizeAnimLayerWrite(v) {
+  if (!isPlainObj(v)) return v;
+  let out = v;
+  if (out.kind === "blend" && out.clips !== undefined) {
+    out = { ...out };
+    if (out.blend === undefined) out.blend = out.clips;
+    delete out.clips;
+  }
+  const normGo = (arr) => {
+    if (!Array.isArray(arr)) return arr;
+    let c = false;
+    const next = arr.map((tr) => {
+      if (isPlainObj(tr) && tr.when !== undefined) {
+        c = true;
+        const copy = { ...tr };
+        if (copy.if === undefined) copy.if = copy.when;
+        delete copy.when;
+        return copy;
+      }
+      return tr;
+    });
+    return c ? next : arr;
+  };
+  if (out.kind === "states") {
+    if (isPlainObj(out.states)) {
+      let sChanged = false;
+      const nextStates = {};
+      for (const [k, sDef] of Object.entries(out.states)) {
+        if (isPlainObj(sDef) && Array.isArray(sDef.go)) {
+          const ng = normGo(sDef.go);
+          if (ng !== sDef.go) { sChanged = true; nextStates[k] = { ...sDef, go: ng }; continue; }
+        }
+        nextStates[k] = sDef;
+      }
+      if (sChanged) out = { ...out, states: nextStates };
+    }
+    if (Array.isArray(out.go)) {
+      const ng = normGo(out.go);
+      if (ng !== out.go) out = { ...out, go: ng };
+    }
+  }
+  return out;
+}
+
 /** Validate `clip-def:<k>` component value. Returns null or `{ code, reason, fix }`. */
 export function checkClipDef(at, v, comp) {
   if (typeof comp === "string") {
