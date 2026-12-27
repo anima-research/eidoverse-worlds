@@ -15,7 +15,10 @@
 // Mutation that MUST go red: write `min: 1` into the Light descriptor's range ui → "Light.range states min here".
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { COMPONENTS, materialize } from "../../shared/protocol/component-spec.js";
+import { COMPONENTS, materialize, pinOf, pinBreakList, pinVerdict, refsOf, mapRefs } from "../../shared/protocol/component-spec.js";
+import { VERBSPEC, validate, verbHelp, isEphemeralVerb } from "../../shared/protocol/verb-spec.js";
+import { BUILD_VERBS, request } from "../../shared/protocol/authority.js";
+import { scratchWorld } from "../harness/scratch-world.ts";
 import { suite } from "../gate/suite.ts";
 
 const S = suite("schema-layers");
@@ -147,5 +150,170 @@ const regUnit = (key: string, path: string, type?: string) => { const u = COMPON
   const light = s.sections.list.find((x: any) => x.type === "Light");
   check("the inspector's Light card carries the registry's status (trial)", light?.status === "trial", j(light && { type: light.type, key: light.key, status: light.status }));
   check("the inspector says what trial means (edit/panels.js shows sec.status in the card's hint)", /sec\.status/.test(src("client/lib/edit/panels.js"))); }
+
+// 9. C-1: looks/play metadata + perceived parity + ephemeral: true verb support
+{
+  const pin = JSON.parse(readFileSync(join(ROOT, "spec/registry-pin.json"), "utf8"));
+  const badShape: string[] = [];
+  const perceivedDrift: string[] = [];
+  for (const [name, d] of Object.entries<any>(COMPONENTS)) {
+    for (const k of ["looks", "play"]) {
+      if (d[k] !== undefined && d[k] !== true && !(Array.isArray(d[k]) && d[k].length > 0 && d[k].every((s: any) => typeof s === "string"))) {
+        badShape.push(`${name}.${k}`);
+      }
+    }
+    if (pin[name] && pin[name].perceived !== (d.perceived === true)) {
+      perceivedDrift.push(`${name}: pin=${pin[name].perceived} now=${d.perceived === true}`);
+    }
+  }
+  const spotsOk =
+    Array.isArray(COMPONENTS.light.looks) && COMPONENTS.light.looks.includes("intensity") &&
+    Array.isArray(COMPONENTS.light.play) && COMPONENTS.light.play.includes("on") &&
+    COMPONENTS.disabled.play === true &&
+    Array.isArray(COMPONENTS.openable.play) && COMPONENTS.openable.play.includes("open") &&
+    COMPONENTS.transform.looks === undefined && COMPONENTS.transform.play === undefined &&
+    COMPONENTS.places.perceived === true && COMPONENTS.clickthrough.perceived === true &&
+    COMPONENTS.roles.perceived === true && COMPONENTS.capacity.perceived === true &&
+    COMPONENTS.collider.perceived !== true && COMPONENTS.hidden.perceived !== true;
+
+  const V = "c1-test-ephemeral";
+  (VERBSPEC as any)[V] = { ephemeral: true, doc: "test ephemeral verb", args: { id: { type: "id", doc: "target" }, flag: { type: "bool", doc: "toggle" } }, required: ["id"] };
+  let ephemeralOk = false;
+  let ephDetail: any = {};
+  try {
+    const vGood = validate(V, { id: "a", flag: true });
+    const vMiss = validate(V, {});
+    const vBad = validate(V, { id: "a", flag: "nope" });
+    const help = verbHelp(V);
+    const notBuild = !BUILD_VERBS.has(V) && isEphemeralVerb(V) && !isEphemeralVerb("set");
+
+    const sw = scratchWorld("sl1-eph");
+    const ww = sw.world();
+    const countOf = () => ww.refusedAt?.get("bob")?.length ?? 0;
+    const beforeEph = countOf();
+    const rEph = request(ww, "bob", V, {});
+    const afterEph = countOf();
+    const rNorm = request(ww, "bob", "c1-test-normal", {});
+    const afterNorm = countOf();
+
+    ephemeralOk =
+      vGood === null &&
+      vMiss?.code === "missing-arg" &&
+      vBad?.code === "shape" &&
+      help?.ephemeral === true && help?.verb === V &&
+      notBuild &&
+      !rEph.ok && afterEph === beforeEph &&
+      !rNorm.ok && afterNorm === afterEph + 1;
+    ephDetail = { vGood, vMiss: vMiss?.code, vBad: vBad?.code, helpEph: help?.ephemeral, notBuild, beforeEph, afterEph, afterNorm };
+  } finally {
+    delete (VERBSPEC as any)[V];
+  }
+
+  check(
+    "SL1 looks/play shapes, perceived parity, and ephemeral: true verbs (validate/verbHelp/BUILD_VERBS/countRefused)",
+    !badShape.length && !perceivedDrift.length && spotsOk && ephemeralOk,
+    j({ badShape, perceivedDrift, spotsOk, ephDetail }),
+  );
+}
+
+// 10. C-1: pinOf() / pinBreakList() widening vs narrowing looks/play
+{
+  const base = pinOf();
+  const widened = pinOf();
+  widened.light.looks = [...widened.light.looks, "extraField"];
+  widened.transform.play = ["pos"];
+  widened.openable.play = true;
+  const wideBreaks = pinBreakList(base, widened);
+  const wideVerdict = pinVerdict(base, widened, null);
+
+  const narrowed = pinOf();
+  narrowed.light.looks = narrowed.light.looks.filter((f: string) => f !== "intensity");
+  delete narrowed.openable.play;
+  narrowed.disabled.play = ["value"];
+  const narrowBreaks = pinBreakList(base, narrowed);
+  const narrowBare = pinVerdict(base, narrowed, null);
+  const narrowAcked = pinVerdict(base, narrowed, "test narrowing", "2026-12-27");
+
+  check(
+    "SL2 pinOf/pinBreakList allow widening looks/play without --ack and flag removing/narrowing as a break",
+    wideBreaks.length === 0 && wideVerdict.ok &&
+      narrowBreaks.length === 3 &&
+      narrowBreaks.some((b: any) => /light\.looks: "intensity" is no longer allowed/.test(b.text)) &&
+      narrowBreaks.some((b: any) => /openable: play is gone/.test(b.text)) &&
+      narrowBreaks.some((b: any) => /disabled: play narrowed from true/.test(b.text)) &&
+      !narrowBare.ok && narrowAcked.ok,
+    j({ wideBreaks, narrowBreaks: narrowBreaks.map((b: any) => b.text), narrowBareOk: narrowBare.ok, narrowAckedOk: narrowAcked.ok }),
+  );
+}
+
+// 11. C-1: prefixed/suffixed refsOf & mapRefs, string TargetSpec, $placeholder batch rewrite, untouched non-things
+{
+  const rebind = (id: string) => ({ c1: "c2", s1: "s2", z1: "z2", p1: "p2", $desk: "desk-minted" }[id] ?? id);
+
+  const picRefs = refsOf("picture", { src: "camera:c1" });
+  const picMapped = mapRefs("picture", { src: "camera:c1" }, rebind);
+  const picAsset = refsOf("picture", { src: "store/images/cat.png" });
+  const picUrl = refsOf("picture", { src: "https://example.com/a.png" });
+
+  const sndRefs = refsOf("sound", { src: "mic:s1" });
+  const sndMapped = mapRefs("sound", { src: "mic:s1" }, rebind);
+  const sndDropped = mapRefs("sound", { src: "mic:s1" }, () => null);
+
+  const insideRefs = refsOf("look-at", { target: "inside:z1" });
+  const insideMapped = mapRefs("look-at", { target: "inside:z1" }, rebind);
+
+  const placeRefs = refsOf("look-at", { target: "p1/north" });
+  const placeMapped = mapRefs("look-at", { target: "p1/north" }, rebind);
+
+  const phRefs = refsOf("look-at", { target: "$desk" });
+  const phMapped = mapRefs("look-at", { target: "$desk" }, rebind);
+  const phPrefixed = mapRefs("picture", { src: "camera:$desk" }, rebind);
+  const phSuffixed = mapRefs("look-at", { target: "$desk/north" }, rebind);
+
+  const personObj = { target: { person: "it", bone: "head" } };
+  const atWord = { target: "@nearest" };
+  const personId = { target: "u-abcdefg234567abcdefg" };
+  const touched: string[] = [];
+  const spy = (id: string) => { touched.push(id); return "WRONG"; };
+  const pObjOut = mapRefs("look-at", personObj, spy);
+  const atOut = mapRefs("look-at", atWord, spy);
+  const pidOut = mapRefs("look-at", personId, spy);
+
+  const sw = scratchWorld("sl3-batch");
+  const batchRes = sw.call("batch", {
+    requests: [
+      { verb: "create", args: { id: "$desk", model: "crate" } },
+      { verb: "create", args: { id: "$lamp", model: "crate", components: { "look-at": { target: "$desk" }, story: { title: "note", text: "hi", marks: ["$desk"] } } } },
+    ],
+  });
+  const deskId = batchRes.ids?.["$desk"];
+  const lampId = batchRes.ids?.["$lamp"];
+  const lampC = lampId ? sw.state().entities[lampId]?.c : null;
+
+  check(
+    "SL3 refsOf/mapRefs strip & re-wrap prefixed/suffixed refs, rewrite TargetSpec & $desk batch placeholders, leave non-things untouched",
+    picRefs.length === 1 && picRefs[0].id === "c1" && picMapped.value?.src === "camera:c2" &&
+      picAsset.length === 0 && picUrl.length === 0 &&
+      sndRefs.length === 1 && sndRefs[0].id === "s1" && sndMapped.value?.src === "mic:s2" &&
+      sndDropped.value === undefined && sndDropped.dropped.includes("sound.src") &&
+      insideRefs.length === 1 && insideRefs[0].id === "z1" && insideMapped.value?.target === "inside:z2" &&
+      placeRefs.length === 1 && placeRefs[0].id === "p1" && placeMapped.value?.target === "p2/north" &&
+      phRefs.length === 1 && phRefs[0].id === "$desk" && phMapped.value?.target === "desk-minted" &&
+      phPrefixed.value?.src === "camera:desk-minted" && phSuffixed.value?.target === "desk-minted/north" &&
+      touched.length === 0 &&
+      j(pObjOut.value) === j(personObj) &&
+      atOut.value?.target === "@nearest" &&
+      pidOut.value?.target === "u-abcdefg234567abcdefg" &&
+      batchRes.ok && !!deskId && !!lampId &&
+      lampC?.["look-at"]?.target === deskId &&
+      j(lampC?.story?.marks) === j([deskId]),
+    j({
+      picRefs, picMapped: picMapped.value, picAsset, picUrl,
+      sndRefs, sndMapped: sndMapped.value, sndDropped,
+      insideMapped: insideMapped.value, placeMapped: placeMapped.value, phMapped: phMapped.value,
+      touched, batchOk: batchRes.ok, batchRefused: batchRes.refused, deskId, lampLookAt: lampC?.["look-at"], lampStory: lampC?.story,
+    }),
+  );
+}
 
 S.done();
