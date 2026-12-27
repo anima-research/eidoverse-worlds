@@ -7,6 +7,8 @@ import { openLive } from "../../server/live-host.ts";
 import { request } from "../../shared/protocol/authority.js";
 import { isRoleId, RESERVED_IDS } from "../../shared/protocol/roles.js";
 import { effectiveSky } from "../../shared/forecast.js";
+import { withoutDropped } from "../../shared/protocol/component-spec.js";
+import { skyReissue } from "../../shared/world-entity.js";
 import { scratch } from "../gate/common.ts";
 
 const S = suite("pre-pin-shapes");
@@ -51,21 +53,27 @@ if (!r0.ok) throw new Error(`create-world failed: ${JSON.stringify(r0)}`);
     JSON.stringify({ bad: keywords.filter((k) => !RESERVED_IDS.has(k) || isRoleId(k)), customOk }));
 }
 
-// Row 3: mesh accepts 0.001 m thin sizes & recipe >= 1 (refuses recipe < 1), and sky writes weatherIntensity while reading legacy weatherK
+// Row 3: mesh accepts 0.001 m thin sizes & recipe === 1 (refuses 0 and 2); sky writes weatherIntensity, carries legacy weatherK across skyReissue/withoutDropped
 {
   const thin = request(w, "u-alice", "create", { components: { label: "card", mesh: { shape: "box", size: [0.06, 0.001, 0.09], recipe: 1 } } });
-  const badRecipe = request(w, "u-alice", "create", { components: { label: "bad", mesh: { shape: "box", size: [1, 1, 1], recipe: 0 } } });
+  const badRecipe0 = request(w, "u-alice", "create", { components: { label: "bad0", mesh: { shape: "box", size: [1, 1, 1], recipe: 0 } } });
+  const badRecipe2 = request(w, "u-alice", "create", { components: { label: "bad2", mesh: { shape: "box", size: [1, 1, 1], recipe: 2 } } });
   const grassOk = request(w, "u-alice", "set", { id: "@world", component: "grass", value: { species: "grass", size: 12, recipe: 1 } });
   const skyNew = request(w, "u-alice", "weather", { weather: "rain", weatherIntensity: 0.6 });
   const skyOld = request(w, "u-alice", "weather", { weather: "rain", weatherK: 0.6 });
   const effNew = effectiveSky(w.state().entities["@world"]?.c?.sky, Date.now());
-  const effLegacy = effectiveSky({ weather: "storm", weatherK: 0.45 }, Date.now());
+  const legacySky = { hours: 12, weather: "storm", weatherK: 0.45 };
+  const effLegacy = effectiveSky(legacySky, Date.now());
+  const carried = withoutDropped("sky", legacySky);
+  const reissued = skyReissue(legacySky, { hours: 18 });
 
-  S.check("mesh allows 0.001 m thin sizes and recipe >= 1 (refuses 0); sky writes weatherIntensity, refuses weatherK, and reads legacy weatherK",
-    thin.ok && !badRecipe.ok && badRecipe.refused?.code === "bounds" && grassOk.ok
+  S.check("mesh allows 0.001 m thin sizes and recipe === 1 (refuses 0 and 2); sky writes weatherIntensity, refuses weatherK, and carries legacy weatherK across skyReissue/withoutDropped",
+    thin.ok && !badRecipe0.ok && badRecipe0.refused?.code === "bounds" && !badRecipe2.ok && badRecipe2.refused?.code === "bounds" && grassOk.ok
       && skyNew.ok && !skyOld.ok && skyOld.refused?.code === "unknown-arg"
-      && effNew.k === 0.6 && effLegacy.k === 0.45,
-    JSON.stringify({ thin: thin.ok, badRecipe: badRecipe.refused?.code, grassOk: grassOk.ok, skyNew: skyNew.ok, skyOld: skyOld.refused?.code, effNew: effNew.k, effLegacy: effLegacy.k }));
+      && effNew.k === 0.6 && effLegacy.k === 0.45
+      && carried.weatherIntensity === 0.45 && !("weatherK" in carried)
+      && reissued.weatherIntensity === 0.45 && reissued.hours === 18 && !("weatherK" in reissued),
+    JSON.stringify({ thin: thin.ok, badRecipe0: badRecipe0.refused?.code, badRecipe2: badRecipe2.refused?.code, grassOk: grassOk.ok, skyNew: skyNew.ok, skyOld: skyOld.refused?.code, effNew: effNew.k, effLegacy: effLegacy.k, carried, reissued }));
 }
 
 S.done();

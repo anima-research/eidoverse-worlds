@@ -632,7 +632,7 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
   - grass.size: its meaning of absence "80 m wide and 70 m deep when width and depth aren't given either (a stroke's own: 30 m)" → "24 m when width and depth aren't given either (a preset's: 80 m wide and 70 m deep)"
   - grass.width: its meaning of absence "size, else 80 m (a stroke's own: 30 m)" → "size, else 24 m (a preset's: 80 m)"
   - grass.depth: its meaning of absence "size, else 70 m (a stroke's own: 30 m)" → "size, else 24 m (a preset's: 70 m)"
-- 2026-12-27: Components C-1a-1: rename sky.weatherK to weatherIntensity (legacy weatherK still read on old logs), lower mesh.size.min to 0.001 m, add optional recipe to mesh/structure/grass
+- 2026-12-27: Components C-1a-1: rename sky.weatherK to weatherIntensity (carried over via sky.renamed), lower mesh.size.min to 0.001 m, add optional recipe (1..1) to mesh/structure/grass
   - sky.weatherK: type number → gone
   - sky.weatherK: its meaning of absence "1: full intensity" → gone
   - roles.reserved: vocabulary ["banned","guest","member","owner"] → ["banned","everyone","guest","holder","member","nobody","occupant","owner","rules","self","team","wearer"]

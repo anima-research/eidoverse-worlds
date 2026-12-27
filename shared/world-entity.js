@@ -6,7 +6,7 @@ import { fieldAt, parseEntry, limitsOf } from './edit-schema.js';
 import { R2D } from './euler.js';
 import { isGradient } from './gradient.js';
 import { TRUSTED } from './drafts.js';
-import { COMPONENTS as SPEC, materialize } from './protocol/component-spec.js';
+import { COMPONENTS as SPEC, materialize, withoutDropped } from './protocol/component-spec.js';
 import { isObj } from './protocol/is.js';
 
 export const WORLD_ID = '@world';
@@ -82,7 +82,7 @@ const realClock = (sky) => isObj(sky) && typeof sky.tz === 'string';
  *  (ts/seq/by, the override, a forecast's epoch/seq/by). A rated clock is re-anchored at `now` (unless the patch sets
  *  hours), so the day doesn't snap back to the hour it was last authored at: the weather fold's own rule. */
 export function skyReissue(sky, patch = {}, now = 0) {
-  const base = isObj(sky) ? omit(sky, [...SKY_STAMPS, 'override', ...Object.keys(SPEC.sky.dropped ?? {})]) : {};
+  const base = isObj(sky) ? omit(withoutDropped('sky', sky), [...SKY_STAMPS, 'override']) : {};
   if (isObj(base.forecast)) base.forecast = omit(base.forecast, ['epoch', 'seq', 'by']);
   if (isObj(sky) && (sky.rate ?? 0) !== 0 && !('hours' in patch)) base.hours = round(ratedHoursAt(sky, now), 4);
   for (const [k, v] of Object.entries(patch)) { if (v === undefined) delete base[k]; else base[k] = clone(v); }

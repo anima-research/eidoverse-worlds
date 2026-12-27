@@ -402,7 +402,8 @@
     "max": 200
    },
    "recipe": {
-    "min": 1
+    "min": 1,
+    "max": 1
    }
   },
   "absentMeans": {
@@ -413,7 +414,7 @@
   "docs": {
    "shape": "box, sphere, cylinder, plane (flat on the ground, drawn on both sides) or capsule; it stands on its own origin",
    "size": "its size [x, y, z] in metres; a sphere reads x as its diameter, a cylinder or capsule x as diameter and y as height, a plane x × z",
-   "recipe": "geometry recipe version (integer >= 1; absent = 1, frozen for good)"
+   "recipe": "geometry recipe version (1; absent = 1, frozen for good)"
   },
   "units": {
    "size": "m"
@@ -2310,7 +2311,8 @@
     "maxItems": 16
    },
    "recipe": {
-    "min": 1
+    "min": 1,
+    "max": 1
    }
   },
   "absentMeans": {
@@ -2345,7 +2347,7 @@
    "heading": "the way sunflowers face, radians",
    "preset": "a named planting (defs/flora/_presets.json: mojave, …), stored by its name and composed into strokes by the reader; an unknown name is refused",
    "strokes": "the plantings this field is made of: [{species, width, depth, center, seed, density, variant?, footprint?}] (they win over a preset)",
-   "recipe": "geometry recipe version (integer >= 1; absent = 1, frozen for good)"
+   "recipe": "geometry recipe version (1; absent = 1, frozen for good)"
   },
   "units": {
    "width": "m",
@@ -2391,7 +2393,8 @@
     "max": 10
    },
    "recipe": {
-    "min": 1
+    "min": 1,
+    "max": 1
    }
   },
   "absentMeans": {
@@ -2405,7 +2408,7 @@
    "slabT": "floor slab thickness, metres (it sits on the level's y; the walk surface is its top)",
    "labels": "room names by cell",
    "levels": "the storeys: tiles, walls on cell edges, apertures (door, window, arch) in walls",
-   "recipe": "geometry recipe version (integer >= 1; absent = 1, frozen for good)"
+   "recipe": "geometry recipe version (1; absent = 1, frozen for good)"
   },
   "units": {
    "tile": "m",
