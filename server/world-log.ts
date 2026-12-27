@@ -223,7 +223,7 @@ export class WorldLog {
   }
   /** The relay's per-packet question for a reach descriptor aimed at another body (authority.js reachAdmits): presence only,
    *  never a request (nothing appended). The relay tells the reacher (reach-gate.ts). */
-  reachAdmits(from: string, to: string, cls: string, extra: { quiet?: boolean } = {}) {
+  reachAdmits(from: string, to: string, cls: string, extra: { quiet?: boolean; meets?: boolean } = {}) {
     return this.retired ? { ok: false, code: "reset", reason: "this world was reset" } : reachAdmits(this.live, from, to, cls, extra);
   }
   /** The relay refused a presence act on `to`'s body (server/messages.ts bodyRefusal): recorded for `to` to read and counted

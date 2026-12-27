@@ -254,6 +254,20 @@ const live = w.log.live;
 const rf = (r) => (r?.ok === false ? r.refused ?? r : r);
 const shoulder = (c, who) => reachTo(c, { who, point: "shoulder_l" });
 const idle = (c) => pose(c, { p: c.lastPose?.p ?? [0, 0, 0], yaw: 0 });
+
+// HH: a hand held out may be taken. Hol's touch gate is shut; Tak's is open.
+{ const hol = person("Hol", "ho", [-10, 0, -10]), tak = person("Tak", "ta", [-9.4, 0, -10]);
+  req(hol, "consent", { touch: false }); req(tak, "consent", { touch: true });
+  const take = (point = "hand_r") => pose(tak, { p: [-9.4, 0, -10], yaw: 0, reach: { leftHand: { t: { who: "Hol", point } } } });
+  const hold = () => pose(hol, { p: [-10, 0, -10], yaw: 0, reach: { rightHand: { t: { who: "Tak", point: "hand_l" } } } });
+  const shown = (r) => !!r?.reach?.leftHand, tries = () => JSON.stringify(req(hol, "consent", {}).attempts);
+  const before = shown(take()), n0 = tries(); pose(tak, { p: [-9.4, 0, -10], yaw: 0 }); hold();
+  const met = shown(take()), elsewhere = shown(take("shoulder_r")), n1 = tries();
+  take(); const k = tak.got.length; pose(hol, { p: [-10, 0, -10], yaw: 0 }); const after = shown(take()), told = tak.got.slice(k).flatMap((m) => m.messages ?? []).map((m) => m.type), n2 = tries();
+  req(hol, "consent", { block: tak.actorId }); hold(); const blocked = shown(take());
+  ok(!before && met && !elsewhere && !after && told.includes("reach-revoked") && !told.includes("reach-refused") && n2 === n1 && !blocked,
+    "HH1 with a shut touch gate, the hand you hold out may be taken, and only that hand; when you let go they hear that, not a refusal, and no try is noted; somebody you block can't take it", { before, met, elsewhere, after, told, n0, n1, n2, blocked });
+  w.clients.delete(hol); w.clients.delete(tak); }
 // ---- F5: every contact point is classed by the reach verb as the relay classes it ----
 { const { CONTACT_POINTS } = await import("../../shared/contact.js");
   const fay = person("Fay", "f", [0, 0, 10]), gil = person("Gil", "g", [0.6, 0, 10]);
