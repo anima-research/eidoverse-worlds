@@ -170,12 +170,9 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
   check('reset repaints every dial from the sheet', DIALS.every((d, i) => dials[i]!.value === d.start), dials.map((x) => x.value).join(' '));
   check('Reset this tab disables once all fields are at default', tabResetBtn.disabled === true);
   // Undo toast restores pre-reset values cleanly — even after switching tabs — and subsequent edit invalidates Undo (MUST #3, SHOULD #4)
-  const namesRow = body.querySelector('#style-always-names') as HTMLElement;
-  const namesCb = namesRow.querySelector('input[type=checkbox]') as HTMLInputElement;
-  check('checkbox row uses <div> wrapper (not <label>) so clean gutter clicks never toggle it (MUST #2)', namesRow.tagName === 'DIV');
-  const wasChecked = namesCb.checked;
-  namesRow.click();
-  check('clicking empty row gutter does not toggle the checkbox (MUST #2)', namesCb.checked === wasChecked);
+  const namesRow = body.querySelector('#style-names') as HTMLElement;
+  const namesSel = namesRow.querySelector('select') as HTMLSelectElement;
+  check('Show names offers its four choices, in range at first', [...namesSel.options].map((o) => o.textContent).join() === 'Always,In range,When looking at someone,Never' && namesSel.value === 'range');
   const undoBtn = document.querySelector('#toasts .toast-act') as HTMLButtonElement;
   check('Reset this tab shows an Undo toast button', !!undoBtn && undoBtn.textContent === 'Undo');
   await openSection('style');   // re-open tab before Undo (simulating tab switch, MUST #3)

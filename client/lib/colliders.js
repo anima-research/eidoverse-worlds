@@ -509,6 +509,36 @@ export function raySegment(origin, dir, far, ignoreId = null) {
   return bestT === Infinity ? null : bestT;
 }
 
+const _sight = new THREE.Raycaster(), _hits = [], SIGHT_TRIS = 5000;
+const trisOf = (o) => { let n = 0; o.traverse((m) => { if (m.isMesh) n += (m.geometry.index ?? m.geometry.attributes.position)?.count / 3 || 0; }); return n; };
+/** How far along origin + dir a solid thing is drawn within `far` (about a metre), or null. Unlike the camera's test (raySegment)
+ *  it counts a builder's blocks and round tall thin things, and where a box stands for a model it asks the model: somebody in a
+ *  chair is inside its box. A small thing of more than SIGHT_TRIS triangles isn't asked, for its cost. */
+export function thingWithin(origin, dir, far) {
+  let best = Infinity;
+  for (const [, e] of nearColliders(origin.x, origin.z, far)) {
+    if (e.mask || !e.box) continue;
+    const F = frameOf(e), o = e.obj, s = o.scale?.x || 1, lfar = Math.min(far, best) / s;
+    _rsO.copy(origin).sub(o.position); _rsD.copy(dir);
+    if (F.yaw) { _rsO.applyAxisAngle(UP, -F.yaw); _rsD.applyAxisAngle(UP, -F.yaw); }
+    _rsO.divideScalar(s);
+    if (F.exact?.bvh) {
+      _rsRay.origin.copy(_rsO); _rsRay.direction.copy(_rsD);
+      const hit = F.exact.bvh.raycastFirst(_rsRay, THREE.DoubleSide);
+      if (hit && hit.distance <= lfar) best = hit.distance * s;
+      continue;
+    }
+    const t = slabT(_rsO, _rsD, F.box, lfar);
+    if (t === null) continue;
+    if (!o.isObject3D) { best = t * s; continue; }   // a structure's wall is its box
+    if ((e.tris ??= trisOf(o)) > SIGHT_TRIS) continue;
+    _sight.set(origin, dir); _sight.far = Math.min(far, best); _hits.length = 0;
+    _sight.intersectObject(o, true, _hits);
+    if (_hits.length) best = _hits[0].distance;
+  }
+  return best === Infinity ? null : best;
+}
+
 const _brO = new THREE.Vector3(), _brRay = new THREE.Ray(), _brPost = new THREE.Box3();
 /** A body standing at (x, y, z), `tall` high, as /unstuck reads it (shared/unstuck.js colliderProbes). → {inside, room}.
  *  inside: its feet are within a box (a box is solid all through). A mesh is never solid around them: a closed shell is

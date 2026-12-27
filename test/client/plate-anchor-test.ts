@@ -381,6 +381,27 @@ console.log('avatar.js:');
   }
 }
 
+// ---- a wall hides a name, and who is looked at
+console.log('walls and looking:');
+{
+  const { THREE, camera } = await import('../stubs/core-stub.mjs') as any, { Nameplate } = await import('../../client/lib/avatar/nameplate.js'), C = await import('../../client/lib/colliders.js'), { lookedAt } = await import('../../client/lib/avatar/looked-at.js');
+  camera.position.set(0, 1.7, 0); camera.quaternion.identity(); camera.updateMatrixWorld(true);
+  const root = new THREE.Group(); root.position.set(0, 0, -5); root.updateMatrixWorld(true);
+  const plate = Object.assign(Object.create(Nameplate.prototype), { a: { root } }), clear = () => { const l = new THREE.Sprite(); l.position.y = 1.9; return plate._clearHere(l, 0.9); };
+  // a wall as a builder places one, which the camera's own test goes through (a block, and a tall thin thing): 0.4 m before the name
+  const wall = new THREE.Group(), slab = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 0.1)); slab.position.y = 1.5; wall.add(slab); wall.userData.noCamCollide = true;
+  const put = (z: number) => { wall.position.set(0, 0, z); wall.updateMatrixWorld(true); C.fitCollider('wall', wall, { localFrame: true }); return clear(); };
+  const open = clear(), behind = put(-4.55), infront = put(-5.6), far = put(-3); C.removeCollider('wall');
+  const chair = new THREE.Group(), seat = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.1, 0.6)), post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.4, 0.1)); seat.position.y = 0.5; post.position.set(0.25, 1.2, -0.25); chair.add(seat, post); chair.position.set(0, 0, -5); chair.updateMatrixWorld(true);
+  C.fitCollider('chair', chair, { collide: 'box', localFrame: true }); const seated = clear(); C.removeCollider('chair');
+  check('a name is drawn toward the eye past its own hair, but never past a wall right in front of its person; a chair they sit in, whose box holds the name, is no wall', open === 0.9 && behind > 0.3 && behind < 0.4 && infront === 0.9 && far === 0.9 && seated === 0.9, J({ open, behind, infront, far, seated }));
+  // the crosshair (no mouse has moved): the nearest of those in line, a frame later; nobody beside it
+  const at = (o: any, x: number, d: number, t: number) => lookedAt(o, new THREE.Vector3(x, 0, -d), new THREE.Vector3(x, 1.9, -d), d, 1, t), near = {}, back = {}, aside = {};
+  for (const o of [[near, 0.2, 5], [back, 0, 9], [aside, 1, 5]] as any) at(o[0], o[1], o[2], 1);
+  const seen = ([[back, 0, 9], [near, 0.2, 5], [aside, 1, 5]] as any).map((o: any) => at(o[0], o[1], o[2], 2));
+  check('looked at: the nearest person under the crosshair, one at a time', seen.join() === 'false,true,false', seen.join());
+}
+
 // ============================================================ the plate's size, fade and reveal against world distance (from platesize-test)
 // client/lib/avatar/plate-size.js, the function nameplate.js calls every frame: world-sized up close, capitals held at TEXT_DEG, growth
 // capped at MAX_GROW, full to 20 m and gone by 30; held (k = 1) holds TEXT_DEG uncapped to 50/60 m; the own-body clearance.
@@ -410,8 +431,8 @@ check("vis = 0 at 60 m (stays gone)", plateSize(60).vis === 0, JSON.stringify(pl
 
 // ---- HOLD-TO-REVEAL -------------------------------------------------------------------------------------------
 const has = (n: string) => typeof (PS as any)[n] === "function" || typeof (PS as any)[n] === "number";
-check("reveal API exists (plateClear, ownClearance, reachAbove, revealRamp, revealEase, REVEAL_EASE_MS)",
-  ["plateClear", "ownClearance", "reachAbove", "revealRamp", "revealEase", "REVEAL_EASE_MS"].every(has));
+check("reveal API exists (lookRamp, ownClearance, reachAbove, revealRamp, revealEase, REVEAL_EASE_MS)",
+  ["lookRamp", "ownClearance", "reachAbove", "revealRamp", "revealEase", "REVEAL_EASE_MS"].every(has));
 const P = PS as any;
 const capDegK = (d: number, k: number) => 2 * Math.atan((PLATE_CAP_H * plateSize(d, k).lw / PLATE_W) / 2 / d) * 180 / Math.PI;
 check("k = 0 is exactly the normal plate (2, 12, 25 m)", [2, 12, 25].every((d) => JSON.stringify(plateSize(d, 0)) === JSON.stringify(plateSize(d))));
@@ -447,12 +468,10 @@ if (has("ownClearance")) {
   check("reachAbove: skips hands and feet well under the plate", r < 0.8, `${r}`);
   check("reachAbove: empty → 0", P.reachAbove([], 1.95) === 0);
 }
-if (has("plateClear")) {
-  check("plateClear: not held = the body's own clearance", P.plateClear(0.6, 10, 0) === 0.6);
-  check("plateClear: held pulls past the eye (≥ d) from halfway on", P.plateClear(0.6, 10, 1) >= 10 && P.plateClear(0.6, 10, 0.5) >= 10
-    && P.plateClear(0.6, 40, 0.5) >= 40);
-  check("plateClear: monotone in k", [0, 0.2, 0.4, 0.6, 1].every((k, i, a) => i === 0 || P.plateClear(0.5, 8, k) >= P.plateClear(0.5, 8, a[i - 1])));
-}
+check("names off in range: nothing at 5 m, and holding still shows them out to 50 m", plateSize(5, 0, 0).vis === 0 && plateSize(5, 1, 0).vis === 1 && plateSize(50, 1, 0).vis === 1 && plateSize(60, 1, 0).vis === 0);
+{ let v = 0; const at = (on: boolean, ms: number) => { for (let i = 0; i < ms / 10; i++) v = P.lookRamp(v, on, 0.01); return v; };
+  const inn = at(true, 130), glance = at(false, 100), back = at(true, 40), out = at(false, 420);
+  check("a name that shows while looked at: there in an eighth of a second, still there after a tenth away, gone after 0.4 s", inn === 1 && glance > 0.7 && back === 1 && out === 0, JSON.stringify([inn, glance, back, out])); }
 
 
 // the plate's box (owner, 10-01: "only a whisper of room between the g's and the edge"): the pill is sized from the
