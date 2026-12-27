@@ -4,7 +4,9 @@
 import { suite } from "../gate/suite.ts";
 import { openLive } from "../../server/live-host.ts";
 import { request } from "../../shared/protocol/authority.js";
-import { clientSnapshotOf, makeReplica } from "../../shared/protocol/replica.js";
+import { clientSnapshotOf, langOf, makeReplica } from "../../shared/protocol/replica.js";
+import { hear } from "../../shared/chat-window.js";
+import { viewState } from "../../shared/protocol/view.js";
 import { scratch } from "../gate/common.ts";
 
 const S = suite("say-lang");
@@ -16,11 +18,12 @@ if (!r0.ok) throw new Error(`create-world failed: ${JSON.stringify(r0)}`);
 const rep = makeReplica();
 rep.adopt({ ...clientSnapshotOf(w), names: { "u-alice": "alice" } });
 
-// Row 1: valid BCP 47 lang preserved on signed log entry and through replica; absent = unknown (never "en")
+// Row 1: valid BCP 47 lang preserved on signed log entry, live replica, and late-joiner recentChat; absent = unknown (never "en")
 {
   const tags = ["ja", "pt-BR", "zh-Hans", "sr-Latn-RS", "es-419"];
   const gotLog: (string | undefined)[] = [];
   const gotRep: (string | undefined)[] = [];
+  const chatBuf: { recentChat?: any[]; chatTotal?: number } = {};
   for (const lang of tags) {
     const r = request(w, "u-alice", "say", { text: `hello (${lang})`, lang });
     if (!r.ok) { gotLog.push(`ERR:${r.refused?.code}`); continue; }
@@ -28,18 +31,24 @@ rep.adopt({ ...clientSnapshotOf(w), names: { "u-alice": "alice" } });
     gotLog.push(entry?.body?.lang);
     const ing = rep.ingest([entry], r.seq, { "u-alice": "alice" });
     gotRep.push(ing.says[0]?.lang);
+    hear(chatBuf, { actor: "alice", text: entry.body.text, ts: entry.ts, seq: entry.seq, ...langOf(entry.body) });
   }
   const plain = request(w, "u-alice", "say", { text: "no lang here" });
   const plainEntry = plain.ok ? w.entries[plain.seq] : null;
   const plainIng = plainEntry ? rep.ingest([plainEntry], plain.seq, { "u-alice": "alice" }) : null;
+  if (plainEntry) hear(chatBuf, { actor: "alice", text: plainEntry.body.text, ts: plainEntry.ts, seq: plainEntry.seq, ...langOf(plainEntry.body) });
+  const lateView = viewState(w.state(), { recentChat: chatBuf.recentChat, chatTotal: chatBuf.chatTotal });
+  const gotRecent = lateView.recentChat.slice(0, tags.length).map((m: any) => m.lang);
   const plainHasLang = plainEntry ? ("lang" in plainEntry.body) : true;
   const plainRepHasLang = plainIng?.says[0] ? ("lang" in plainIng.says[0]) : true;
+  const plainRecentHasLang = lateView.recentChat[tags.length] ? ("lang" in lateView.recentChat[tags.length]) : true;
 
-  S.check("say preserves valid BCP 47 lang on the signed log entry and replica, and omits it when unset (absent = unknown, never 'en')",
+  S.check("say preserves valid BCP 47 lang on the signed log entry, live replica, and late-joiner recentChat, and omits it when unset (absent = unknown, never 'en')",
     JSON.stringify(gotLog) === JSON.stringify(tags)
       && JSON.stringify(gotRep) === JSON.stringify(tags)
-      && plain.ok && !plainHasLang && !plainRepHasLang,
-    JSON.stringify({ gotLog, gotRep, plainOk: plain.ok, plainHasLang, plainRepHasLang }));
+      && JSON.stringify(gotRecent) === JSON.stringify(tags)
+      && plain.ok && !plainHasLang && !plainRepHasLang && !plainRecentHasLang,
+    JSON.stringify({ gotLog, gotRep, gotRecent, plainOk: plain.ok, plainHasLang, plainRepHasLang, plainRecentHasLang }));
 }
 
 // Row 2: invalid lang values refuse with code "shape"
