@@ -21,6 +21,7 @@ function normalizeEntry(worldId, actorId, e) {
   const text = String(e.text ?? '');
   const ts = typeof e.ts === 'number' && Number.isFinite(e.ts) ? e.ts : Date.now();
   const out = { worldId, actorId, seq, ts, actor, text };
+  if (typeof e.lang === 'string' && e.lang) out.lang = e.lang;
   if (e.spoken === true && Number.isSafeInteger(e.utt) && e.utt >= 0) {
     out.spoken = true;
     out.utt = e.utt;
@@ -166,6 +167,7 @@ export function createChatLogStore(idb = globalThis.indexedDB, { maxPerBucket = 
             actor: r.actor,
             args: {
               text: r.text,
+              ...(r.lang ? { lang: r.lang } : {}),
               ...(r.spoken ? { spoken: true, utt: r.utt, ...(r.t0 !== undefined ? { t0: r.t0 } : {}) } : {}),
             },
           })),
@@ -249,6 +251,7 @@ export function createMemoryChatLogStore({ maxPerBucket = MAX_LOCAL_ENTRIES } = 
           actor: r.actor,
           args: {
             text: r.text,
+            ...(r.lang ? { lang: r.lang } : {}),
             ...(r.spoken ? { spoken: true, utt: r.utt, ...(r.t0 !== undefined ? { t0: r.t0 } : {}) } : {}),
           },
         })),

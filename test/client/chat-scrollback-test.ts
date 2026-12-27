@@ -994,6 +994,28 @@ console.log("#546 Model A: client-held local transcript survives revisit/floor, 
     check("546 purgeLocalSays scrubs redacted seq from both active DOM and local store",
       domAfter.length === 1 && domAfter[0] === "keep-me" && storeAfter.join(",") === "1000",
       { domAfter, storeAfter });
+
+    // C-0b: lang survives live logChat, local store reload, and insertHistorical; untagged stays empty
+    const lStore = createMemoryChatLogStore({ maxPerBucket: 20 });
+    const c1 = await freshChat();
+    c1.setLocalChatStore(lStore);
+    c1.noteHistoryContext({ total: 0, shown: 0, floored: true, worldId: W1, actorId: A1 });
+    await c1.waitForLocalChat();
+    c1.logChat("cairn", "こんにちは", "", { seq: 10, ts: t0 + 10, lang: "ja" });
+    c1.logChat("cairn", "plain line", "", { seq: 11, ts: t0 + 11 });
+    await c1.waitForLocalChat();
+    const liveLangs = [...c1.logEl.querySelectorAll(".body")].map((b: any) => b.lang);
+    const saved = (await lStore.readPage(W1, A1, { limit: 10 })).entries;
+    const c2 = await freshChat();
+    c2.setLocalChatStore(lStore);
+    c2.noteHistoryContext({ total: 0, shown: 0, floored: true, worldId: W1, actorId: A1 });
+    await c2.waitForLocalChat();
+    const histLangs = [...c2.logEl.querySelectorAll(".body")].map((b: any) => b.lang);
+    check("C-0b lang survives live logChat, local store persistence, and historical reload; untagged stays empty",
+      liveLangs.join("|") === "ja|"
+      && saved[0]?.args?.lang === "ja" && !("lang" in (saved[1]?.args ?? {}))
+      && histLangs.join("|") === "ja|",
+      { liveLangs, saved, histLangs });
   }
 }
 

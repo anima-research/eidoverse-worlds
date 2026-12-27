@@ -150,6 +150,7 @@ function persistLocalSay(who, text, meta) {
     ts: typeof meta.ts === 'number' && Number.isFinite(meta.ts) ? meta.ts : Date.now(),
     actor: who,
     text: String(text ?? ''),
+    ...(typeof meta.lang === 'string' && meta.lang ? { lang: meta.lang } : {}),
     ...(meta.spoken === true && Number.isSafeInteger(meta.utt) && meta.utt >= 0
       ? { spoken: true, utt: meta.utt, ...(typeof meta.t0 === 'number' && Number.isFinite(meta.t0) ? { t0: meta.t0 } : {}) } : {}),
   };
@@ -217,7 +218,7 @@ function seqsOf(row) {
 
 function insertHistorical(who, text, ts, seq, meta = null) {
   renderedSeqs.add(seq);
-  const line = buildLine(who, text, { ts, historical: true });
+  const line = buildLine(who, text, { ts, historical: true, ...(typeof meta?.lang === 'string' && meta.lang ? { lang: meta.lang } : {}) });
   line.dataset.seq = String(seq);
   line.dataset.author = who;
   line.dataset.tsn = String(ts ?? 0);
