@@ -160,6 +160,15 @@ console.log('avatar.js:');
   const { contributeThumbnail } = await import('../../client/lib/avatar/avatar-thumbnail.js');
   check('contributeThumbnail says when it skipped: false with no name (#225)', await fn({ contributeThumbnail }, 'contributeThumbnail')('', null) === false);
   check('…and false when the mint throws (no body to render)', await fn({ contributeThumbnail }, 'contributeThumbnail')('nobody', null, '', { force: true }) === false);
+  {   // where the bones are and what is in view are worked out once a frame, and the world has had this frame's
+    const { renderer } = await import('../stubs/core-stub.mjs'), root = new THREE.Group(), scene = new THREE.Group(), bone = new THREE.Bone(), g = new THREE.BoxGeometry(0.4, 1.8, 0.4), n = g.attributes.position.count;
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n * 4 }, (_, i) => +(i % 4 === 0)), 4));
+    const mesh = new THREE.SkinnedMesh(g, new THREE.MeshBasicMaterial()), skeleton = new THREE.Skeleton([bone]), now = () => [skeleton.boneMatrices[12], skeleton.boneMatrices[14], mesh.frustumCulled];
+    mesh.add(bone); mesh.bind(skeleton); scene.add(mesh); root.add(scene); root.position.set(5, 0, 3); root.updateMatrixWorld(true); skeleton.update();
+    const steps = [now()], { render, compileAsync } = renderer; renderer.compileAsync = async () => { steps.push(now()); }; renderer.render = () => { steps.push(now()); };
+    await contributeThumbnail('far', { scene, humanoid: null }, '', { force: true }); Object.assign(renderer, { render, compileAsync }); steps.push(now());
+    check('a portrait is drawn where its camera looks, all of it, however far from the origin the body stands, and the body goes back', J(steps) === J([[5, 3, true], [5, 3, false], [0, 0, false], [5, 3, true]]), J(steps));
+  }
   const call = (o: any, m: string, ...a: any[]) => (typeof o[m] === 'function' ? o[m](...a) : undefined);
   const rig = () => {
     const root = new THREE.Group(), scene = new THREE.Group();
