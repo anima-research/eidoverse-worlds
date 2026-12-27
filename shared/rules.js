@@ -131,37 +131,38 @@ const LOCAL_ASSET_REF_RE = /^(sha256:[0-9a-f]{64}(\.[a-z0-9]{1,8})?|(eido|eidove
 /** Validate a runtime value against a play field spec (type, ranges, enums, and Law-1 no-external-URL on *.src).
  *  Returns null if valid, or error string. */
 function validatePlayFieldValue(spec, val) {
-  switch (spec.type) {
+  const { comp: compKey, prop, base, type } = spec;
+  switch (type) {
     case "bool":
-      if (typeof val !== "boolean") return `expected boolean for '${spec.comp}.${spec.prop ?? ""}'`;
+      if (typeof val !== "boolean") return `expected boolean for '${compKey}.${prop ?? ""}'`;
       break;
     case "string":
-      if (typeof val !== "string") return `expected string for '${spec.comp}.${spec.prop}'`;
+      if (typeof val !== "string") return `expected string for '${compKey}.${prop}'`;
       if (utf8Len(val) > MAX_TEXT_BYTES) return `string exceeds ${MAX_TEXT_BYTES} UTF-8 bytes`;
-      if ((spec.prop === "src" || spec.prop === "source") && val !== "" && !LOCAL_ASSET_REF_RE.test(val)) {
-        return `play write to '${spec.comp}.${spec.prop}' only allows local/CAS asset refs (no external URLs)`;
+      if ((prop === "src" || prop === "source") && val !== "" && !LOCAL_ASSET_REF_RE.test(val)) {
+        return `play write to '${compKey}.${prop}' only allows local/CAS asset refs (no external URLs)`;
       }
       break;
     case "number":
-      if (typeof val !== "number" || !Number.isFinite(val)) return `expected finite number for '${spec.comp}.${spec.prop}'`;
+      if (typeof val !== "number" || !Number.isFinite(val)) return `expected finite number for '${compKey}.${prop}'`;
       break;
     case "int":
-      if (typeof val !== "number" || !Number.isInteger(val)) return `expected integer for '${spec.comp}.${spec.prop}'`;
+      if (typeof val !== "number" || !Number.isInteger(val)) return `expected integer for '${compKey}.${prop}'`;
       break;
   }
-  const compSpec = COMPONENTS[spec.base];
-  const range = spec.prop ? compSpec?.ranges?.[spec.prop] : null;
+  const compSpec = COMPONENTS[base];
+  const range = prop ? compSpec?.ranges?.[prop] : null;
   if (range && typeof val === "number") {
-    if (range.min !== undefined && val < range.min) return `'${spec.comp}.${spec.prop}' (${val}) is below min (${range.min})`;
-    if (range.gt !== undefined && val <= range.gt) return `'${spec.comp}.${spec.prop}' (${val}) must be > ${range.gt}`;
-    if (range.max !== undefined && val > range.max) return `'${spec.comp}.${spec.prop}' (${val}) exceeds max (${range.max})`;
+    if (range.min !== undefined && val < range.min) return `'${compKey}.${prop}' (${val}) is below min (${range.min})`;
+    if (range.gt !== undefined && val <= range.gt) return `'${compKey}.${prop}' (${val}) must be > ${range.gt}`;
+    if (range.max !== undefined && val > range.max) return `'${compKey}.${prop}' (${val}) exceeds max (${range.max})`;
   }
-  if ((spec.type === "number" || spec.type === "int") && typeof val === "number" && Math.abs(val) > VAR_NUM_LIMIT) {
-    return `'${spec.comp}.${spec.prop}' (${val}) exceeds ±${VAR_NUM_LIMIT}`;
+  if ((type === "number" || type === "int") && typeof val === "number" && Math.abs(val) > VAR_NUM_LIMIT) {
+    return `'${compKey}.${prop}' (${val}) exceeds ±${VAR_NUM_LIMIT}`;
   }
-  const en = spec.prop ? compSpec?.enums?.[spec.prop] : null;
+  const en = prop ? compSpec?.enums?.[prop] : null;
   if (Array.isArray(en) && !en.includes(val)) {
-    return `'${spec.comp}.${spec.prop}' must be one of: ${en.join(", ")}`;
+    return `'${compKey}.${prop}' must be one of: ${en.join(", ")}`;
   }
   return null;
 }
@@ -362,7 +363,8 @@ export function resolveLexicalVar(st, entityId, slug) {
       return null;
     }
   }
-  return { ownerId: direct.ownerId, comp: direct.comp, raw: direct.def, def: direct.resolved };
+  const { ownerId, comp: compKey, def: rawDef, resolved } = direct;
+  return { ownerId, comp: compKey, raw: rawDef, def: resolved };
 }
 
 // ── Author-time Validators ───────────────────────────────────────────────────
@@ -1383,7 +1385,8 @@ export class RuleEngine {
           let nextVal;
           if (op === "toggle") {
             const cur = this.w.play.getValue(addr, null);
-            const fallback = fieldSpec.prop ? st.entities?.[targetId]?.c?.[fieldSpec.comp]?.[fieldSpec.prop] : st.entities?.[targetId]?.c?.disabled;
+            const { comp: fieldComp, prop: fieldProp } = fieldSpec;
+            const fallback = fieldProp ? st.entities?.[targetId]?.c?.[fieldComp]?.[fieldProp] : st.entities?.[targetId]?.c?.disabled;
             nextVal = !(cur !== undefined ? cur : !!fallback);
           } else {
             nextVal = evalVal(act, "to", "toExpr");
@@ -1797,7 +1800,8 @@ export class RuleEngine {
         // 2. Dispatch to matching rules (cheap `from` check BEFORE author lookup!)
         const candidates = this._rulesForEvent(st, ev.event);
         for (const rule of candidates) {
-          const m = matchWhenClause(this.w, st, rule.id, rule.comp, rule.key, () => this._authorOf(rule.id, rule.comp), rule.def.when, ev);
+          const { id: ruleId, comp: ruleComp, key: ruleKey, def: ruleDef } = rule;
+          const m = matchWhenClause(this.w, st, ruleId, ruleComp, ruleKey, () => this._authorOf(ruleId, ruleComp), ruleDef.when, ev);
           if (!m.matched) continue;
           if (budget.used >= budget.max) {
             if (!budget.capped) {

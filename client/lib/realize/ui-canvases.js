@@ -130,7 +130,8 @@ bus.on('entity', ({ id, kind }) => {
     for (const key of [...pending.keys()]) if (key.startsWith(`${id}|`)) pending.delete(key);
   } else if (kind === 'spawn') {
     for (const [key, item] of [...pending.entries()]) {
-      if (item.id === id) renderOne(item.id, item.comp, item.def);
+      const { id: pid, comp: compKey, def } = item;
+      if (pid === id) renderOne(pid, compKey, def);
     }
   }
 });
@@ -142,8 +143,9 @@ bus.on('world-reset', () => {
 
 onPlayChange(() => {
   for (const p of [...panels.values()]) {
-    const bag = drawnBagOf(p.id);
-    const liveDef = bag?.[p.comp] ?? p.def;
-    renderOne(p.id, p.comp, liveDef);
+    const { id: pid, comp: compKey, def } = p;
+    const bag = drawnBagOf(pid);
+    const liveDef = bag?.[compKey] ?? def;
+    renderOne(pid, compKey, liveDef);
   }
 });

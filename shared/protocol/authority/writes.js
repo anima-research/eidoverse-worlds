@@ -103,10 +103,10 @@ function commit(w, actor, verb, args, build) {
   if (ops.some((o) => o.op === "delete" && (o.comp === undefined || o.comp.startsWith("material-def:")))) {
     const after = scratch(st, ops);
     const inlines = planMaterialDefDeleteInlines(st, after, ops);
-    for (const inl of inlines) {
-      ops.push(followUp(setOp(inl.id, inl.comp, inl.value)));
-      ctx.notes.push({ id: inl.id, component: inl.comp, why: `material-def:${inl.slug} was deleted; its fields were copied inline so ${inl.id} keeps its appearance` });
-      ctx.refs.add(inl.id);
+    for (const { id: inlId, comp: inlComp, value: inlVal, slug } of inlines) {
+      ops.push(followUp(setOp(inlId, inlComp, inlVal)));
+      ctx.notes.push({ id: inlId, component: inlComp, why: `material-def:${slug} was deleted; its fields were copied inline so ${inlId} keeps its appearance` });
+      ctx.refs.add(inlId);
     }
     const gone = new Set(ops.filter((o) => o.op === "delete" && o.comp === undefined && !after.entities[o.id]).map((o) => o.id));
     if (gone.size) ops.push(...clearRefsTo({ ...ctx, st: after }, gone));

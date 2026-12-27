@@ -744,7 +744,8 @@ export class TriggerEngine {
         if (entry.keep !== "live" || entry.value !== actorId) continue;
         const parsed = parsePlayAddr(entry.addr);
         if (!parsed || parsed.field !== null) continue;
-        const rawDef = st?.entities?.[parsed.id]?.c?.[parsed.comp];
+        const { id: entId, comp: compKey } = parsed;
+        const rawDef = st?.entities?.[entId]?.c?.[compKey];
         const def = readVarDef(rawDef);
         const isPerson = (typeof opts.isPersonVar === "function" && opts.isPersonVar(entry)) || def?.type === "person";
         if (!isPerson) continue;

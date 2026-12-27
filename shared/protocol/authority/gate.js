@@ -102,9 +102,9 @@ function admitAll(w, st, who, ops) {
   const prevOf = new Map();
   const fuOps = new Set();
   const plannedParent = new Map();
-  for (const raw of ops) {
-    if (raw.op === "set" && raw.comp === "parent" && raw.value && typeof raw.value === "object" && typeof raw.value.to === "string") {
-      plannedParent.set(raw.id, raw.value.to);
+  for (const o of ops) {
+    if (o.op === "set" && o.comp === "parent" && o.value && typeof o.value === "object" && typeof o.value.to === "string") {
+      plannedParent.set(o.id, o.value.to);
     }
   }
   const plannedPlotOf = (state, id) => {

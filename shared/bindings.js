@@ -37,9 +37,10 @@ export function splitBindField(field) {
 export function normalizeBindField(field) {
   const parts = splitBindField(field);
   if (!parts) return field;
-  if (parts.base === "material") {
-    if (parts.path === "color") return `${parts.comp}.baseColor`;
-    if (parts.path === "metalness") return `${parts.comp}.metallic`;
+  const { base, path: fieldPath, comp: compKey } = parts;
+  if (base === "material") {
+    if (fieldPath === "color") return `${compKey}.baseColor`;
+    if (fieldPath === "metalness") return `${compKey}.metallic`;
   }
   return field;
 }
@@ -506,9 +507,10 @@ export function evalBindingsFor(st, playValues, entityId, viewerContext = {}) {
 
     const parts = splitBindField(normField);
     if (parts) {
-      const compVal = targetEnt.c[parts.comp];
+      const { comp: compKey, path: fieldPath } = parts;
+      const compVal = targetEnt.c[compKey];
       if (compVal !== undefined) {
-        const v = getNested(compVal, parts.path);
+        const v = getNested(compVal, fieldPath);
         if (v !== undefined) return v;
       }
     }
@@ -579,10 +581,11 @@ export function applyBindingsToComponents(baseComps, boundMap) {
     if (val === undefined) continue;
     const parts = splitBindField(field);
     if (!parts) continue;
-    const existing = out[parts.comp];
+    const { comp: compKey, path: fieldPath } = parts;
+    const existing = out[compKey];
     const nextComp = existing && typeof existing === "object" && !Array.isArray(existing) ? { ...existing } : {};
-    setNested(nextComp, parts.path, val);
-    out[parts.comp] = nextComp;
+    setNested(nextComp, fieldPath, val);
+    out[compKey] = nextComp;
   }
   return out;
 }

@@ -102,8 +102,9 @@ export class PlayValues {
     for (const [addr, rec] of Object.entries<any>(parsed.values)) {
       const p = parsePlayAddr(addr);
       if (!p || !rec || typeof rec !== "object") continue;
-      const defRaw = st?.entities?.[p.id]?.c?.[p.comp];
-      if (p.comp.startsWith("var:")) {
+      const { id: entId, comp: compKey, field } = p;
+      const defRaw = st?.entities?.[entId]?.c?.[compKey];
+      if (compKey.startsWith("var:")) {
         const def = readVarDef(defRaw);
         if (!def || def.keep !== "world") continue;
         if ((def.per === "person") !== (scopeActor !== null)) continue;
@@ -116,7 +117,7 @@ export class PlayValues {
           ts: Number.isFinite(rec.ts) ? Math.floor(rec.ts) : 0,
           silent: true,
         });
-      } else if (scopeActor === null && p.comp.startsWith("leaderboard:") && p.field === "entries" && defRaw && typeof defRaw === "object" && Array.isArray(rec.value)) {
+      } else if (scopeActor === null && compKey.startsWith("leaderboard:") && field === "entries" && defRaw && typeof defRaw === "object" && Array.isArray(rec.value)) {
         this.store.set(addr, rec.value, {
           actor: null,
           keep: "world",
@@ -127,9 +128,9 @@ export class PlayValues {
         });
       } else if (scopeActor === null && defRaw && typeof defRaw === "object" && defRaw.keep === "world") {
         if (
-          (p.comp.startsWith("state-machine:") && p.field === "state" && rec.value && typeof rec.value === "object" && typeof rec.value.state === "string" && Object.hasOwn(defRaw.states ?? {}, rec.value.state)) ||
-          (p.comp.startsWith("timeline:") && p.field === "clock" && rec.value && typeof rec.value === "object" && Number.isFinite(rec.value.durationMs)) ||
-          (p.comp.startsWith("timer:") && p.field === "clock" && rec.value && typeof rec.value === "object" && Number.isFinite(rec.value.durationMs))
+          (compKey.startsWith("state-machine:") && field === "state" && rec.value && typeof rec.value === "object" && typeof rec.value.state === "string" && Object.hasOwn(defRaw.states ?? {}, rec.value.state)) ||
+          (compKey.startsWith("timeline:") && field === "clock" && rec.value && typeof rec.value === "object" && Number.isFinite(rec.value.durationMs)) ||
+          (compKey.startsWith("timer:") && field === "clock" && rec.value && typeof rec.value === "object" && Number.isFinite(rec.value.durationMs))
         ) {
           this.store.set(addr, rec.value, {
             actor: null,
