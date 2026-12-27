@@ -28,19 +28,32 @@ function takeOff(id) {
 async function wear(id, m, rev) {
   pending.set(id, m);
   const root = entities.get(id); if (!root) return;
-  if (!clientMayFetch(m.texture, 'image', allowUntrusted())) { pending.delete(id); takeOff(id); return; }
-  const node = findPart(root, m.node), meshes = node ? meshesOf(node) : [];
-  if (!meshes.length) { console.warn(`[material] ${id}: node "${m.node}" is not on its model (or has no mesh): nothing worn`); pending.delete(id); return; }
-  let tex;
-  try { tex = await imageTexture(m.texture, false); }   // glTF UVs: no vertical flip
-  catch (e) { console.warn(`[material] ${id}: ${m.texture} could not be loaded: nothing worn`, e); return; }
-  if (!current(id, rev) || entities.get(id) !== root) return;
+  const hasTex = typeof m.texture === 'string' && m.texture.length > 0;
+  if (hasTex && !clientMayFetch(m.texture, 'image', allowUntrusted())) { pending.delete(id); takeOff(id); return; }
+  const node = m.node ? findPart(root, m.node) : root;
+  const meshes = node ? meshesOf(node) : [];
+  if (!meshes.length) return;
+  let tex = null;
+  if (hasTex) {
+    try { tex = await imageTexture(m.texture, false); }   // glTF UVs: no vertical flip
+    catch (e) { console.warn(`[material] ${id}: ${m.texture} could not be loaded: nothing worn`, e); return; }
+    if (!current(id, rev) || entities.get(id) !== root) return;
+  }
   takeOff(id);
   const on = meshes.map((mesh) => {
     const original = mesh.material, clone = original.clone();
-    clone.map = tex;
-    if (clone.color) clone.color.set(0xffffff);
-    if (m.lit === 'self' && clone.emissive) { clone.emissive.set(0xffffff); clone.emissiveMap = tex; clone.emissiveIntensity = 1; }
+    if (tex) clone.map = tex;
+    if (clone.color) clone.color.set(m.color !== undefined ? m.color : 0xffffff);
+    if (m.roughness !== undefined && 'roughness' in clone) clone.roughness = m.roughness;
+    if (m.metalness !== undefined && 'metalness' in clone) clone.metalness = m.metalness;
+    if (m.emissive !== undefined && clone.emissive) clone.emissive.set(m.emissive);
+    if (m.emissiveIntensity !== undefined && 'emissiveIntensity' in clone) clone.emissiveIntensity = m.emissiveIntensity;
+    if (m.opacity !== undefined && m.opacity < 1) { clone.transparent = true; clone.opacity = m.opacity; }
+    if (m.lit === 'self' && clone.emissive) {
+      clone.emissive.set(m.color !== undefined ? m.color : 0xffffff);
+      if (tex) clone.emissiveMap = tex;
+      clone.emissiveIntensity = 1;
+    }
     prepareMaterial(clone, mesh);
     clone.needsUpdate = true; mesh.material = clone;
     return [mesh, original, clone];
@@ -52,6 +65,10 @@ async function wear(id, m, rev) {
 function applyFrom(id, data) {
   const rev = bump(id);
   if (data == null) { pending.delete(id); takeOff(id); return; }
+  if (typeof data === 'object' && !Array.isArray(data) && !data.texture && (data.color !== undefined || data.roughness !== undefined || data.metalness !== undefined || data.emissive !== undefined || data.opacity !== undefined)) {
+    void wear(id, data, rev);
+    return;
+  }
   const n = normalizeMaterial(data);
   if (!n.ok) { console.warn(`[material] ${id}: ${n.why}`); pending.delete(id); takeOff(id); return; }
   void wear(id, n.material, rev);
