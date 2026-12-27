@@ -83,7 +83,7 @@ export const DEFAULT_WORLD_URL = "ws://127.0.0.1:8940/ws";
 const PERMIT_STEP = TRACK.cap / 2, PERMIT_AHEAD = 1;
 const SHOVE_TRIES = 5, SHOVE_WAIT_MS = 2500, SHOVE_SETTLE_MS = 800;
 type Blocker = { id: string; ref: any; phase: "approach" | "pushed"; until: number };
-type WalkGate = { mode: "sync" | "tracked" | "open"; permit: number[] | null; busy: boolean; blocker?: Blocker | null; shoves?: number; slow?: number; waitUntil?: number; hold?: number; retrackAt?: number };
+type WalkGate = { mode: "sync" | "tracked" | "open"; permit: number[] | null; busy: boolean; blocker?: Blocker | null; shoves?: number; slow?: number; waitUntil?: number; hold?: number; retrackAt?: number; shoved?: Set<string> };
 const STATURE_FALLBACK = MOVER.body.height;
 const COLLIDE_SUBSTEP = NAV_SUBSTEP;
 const STALL_PROGRESS = 0.2, STALL_TICKS = 15;
@@ -1420,7 +1420,7 @@ export class WorldAgent {
       if (this.feetSettling || g?.mode === "sync") room = 0;
       else if (g?.mode === "tracked") {
         // what is left of the permit AHEAD, under a millimetre being the wire's rounding: a plain distance grows again once the feet are past it, and lets them walk on
-        const dx = T.x - this.pos.x, dz = T.z - this.pos.z, left = g.permit ? ((g.permit[0] - this.pos.x) * dx + (g.permit[2] - this.pos.z) * dz) / (Math.hypot(dx, dz) || 1) : 0;
+        const left = this.permitLeft(g, T);
         room = left > 1e-3 || (left > 0 && this.permitAtTarget(g)) ? left : 0;
         if (!g.busy && !(g.hold! > 0) && room < PERMIT_AHEAD && !this.permitAtTarget(g) && !this.blockerHolds(g)) this.extendPermit(g);
       }
@@ -2295,6 +2295,10 @@ export class WorldAgent {
     }
     return { ok: false, refused: r?.refused ?? { code: "no-answer", reason: "the authority didn't answer" } };
   }
+  private permitLeft(g: WalkGate, T: Vec2): number {
+    const dx = T.x - this.pos.x, dz = T.z - this.pos.z;
+    return g.permit ? ((g.permit[0] - this.pos.x) * dx + (g.permit[2] - this.pos.z) * dz) / (Math.hypot(dx, dz) || 1) : 0;
+  }
   private permitAtTarget(g: { permit: number[] | null }): boolean {
     return !!(g.permit && this.target && Math.hypot(g.permit[0] - this.target.x, g.permit[2] - this.target.z) < 1e-6);
   }
@@ -2360,6 +2364,12 @@ export class WorldAgent {
     const go = this.shover.step({ st, feet: [this.pos.x, this.pos.y, this.pos.z], vel: [dx / d * sp, dz / d * sp], r: cap.r, tall: cap.tall, now: Date.now(),
       rank, holds: this.holdsNow, mounted, bodies, skip: (id: string) => !!canon.sim.bodies?.[id] });
     for (const p of go) { this.walkCap = { v: p.kept, until: Date.now() + p.keepMs }; void this.shoveNow(g, p.id, p.v); }
+    // the feet are up against it, it stands still, and this tick sent no shove: none is coming
+    const b = g.blocker;
+    if (b?.phase === "approach" && !(g.hold! > 0) && this.permitLeft(g, this.target) <= 1e-3 && !canon.sim.bodies?.[b.id]) this.giveUpOn(g, b);
+  }
+  private giveUpOn(g: WalkGate, b: Blocker) {
+    queueMicrotask(() => { if (this.walkGate === g && g.blocker === b) this.refuseWalk(b.ref); });
   }
   private async shoveNow(g: WalkGate, id: string, v: number[]) {
     const here = [r3(this.pos.x), r3(this.pos.y), r3(this.pos.z)], box = footprint(this.replica?.st, id), at = this.trackAt;
@@ -2372,7 +2382,8 @@ export class WorldAgent {
       if (this.walkGate !== g) return;
       r = await this.request("punt", { id, v, contact: true });
     } finally { if (hold) g.hold = Math.max(0, (g.hold ?? 1) - 1); }
-    if (!r?.ok) { this.shover.refused(id, Date.now(), r?.refused?.code); if (r?.refused?.code === "unknown-arg") this.shoveOff = true; }
+    if (r?.ok) (g.shoved ??= new Set()).add(id);
+    else { this.shover.refused(id, Date.now(), r?.refused?.code); if (r?.refused?.code === "unknown-arg") this.shoveOff = true; }
     if (this.walkGate !== g || g.blocker?.id !== id) return;
     if (r?.ok) { g.blocker.phase = "pushed"; g.blocker.until = Date.now() + SHOVE_SETTLE_MS; }
     else this.refuseWalk(g.blocker.ref);
@@ -2402,7 +2413,7 @@ export class WorldAgent {
   private blockerHolds(g: WalkGate): boolean {
     const now = Date.now(); if (now < (g.waitUntil ?? 0)) return true;
     const b = g.blocker; if (!b) return false;
-    if (b.phase === "approach") { if (now > b.until) queueMicrotask(() => { if (this.walkGate === g && g.blocker === b) this.refuseWalk(b.ref); }); return true; }
+    if (b.phase === "approach") { if (now > b.until) this.giveUpOn(g, b); return true; }
     const body = this.replica?.sim?.sim?.bodies?.[b.id];
     if (now < b.until || (body && !body.resting)) return true;
     g.blocker = null; return false;
@@ -2412,15 +2423,15 @@ export class WorldAgent {
     if (!plan || plan.replanned || !plan.passable.has(id) || !this.walkDone || !box) return false;
     this.misjudged.set(id, { at: [(box.min[0] + box.max[0]) / 2, (box.min[2] + box.max[2]) / 2], sig: this.shoveState(id) });
     if (Array.isArray(ref?.at)) this.trackAt = ref.at;
-    const done = this.walkDone; this.walkDone = null;
+    const done = this.walkDone, shoved = !!this.walkGate?.shoved?.has(id); this.walkDone = null;
     this.abandonWalk(); this.clip = "idle";
     const ticket = this.walkTicket;
-    const note = `${this.refName(id)} wouldn't move for your shove: you walked round it`;
+    const note = `${this.refName(id)} ${shoved ? "wouldn't move for your shove" : "was in the way"}: you walked round it`;
     this.lastWalkNote = note;
     void this.walkNow(plan.x, plan.z, plan.run, plan.timeoutMs, plan.tolerance, plan.y, plan.near, true).then((arrived) => {
       if (!arrived && this.walkTicket === ticket && !this.lastWalkRefusal && !this.walkStall && !this.walkStopReason) {
         if (ref) this.lastWalkRefusal = { code: String(ref.code), reason: String(ref.reason ?? ""), ...(ref.fix ? { fix: String(ref.fix) } : {}) };
-        else this.walkStopReason = `${this.refName(id)} is in the way and wouldn't move for your shove, and no route round it: ${this.walkRefusal ?? "none found"}`;
+        else this.walkStopReason = `${this.refName(id)} is in the way${shoved ? " and wouldn't move for your shove" : ""}, and no route round it: ${this.walkRefusal ?? "none found"}`;
         if (this.lastWalkNote === note) this.lastWalkNote = null;
       }
       done(arrived);
