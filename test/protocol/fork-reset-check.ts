@@ -180,15 +180,20 @@ ok((await ann.req("set", { id: "@world", component: `roles:${bobId}`, value: { r
   const emptyLights = Object.values(stEmpty.entities).filter((e: any) => e.c.light);
   const outLights = stOut ? Object.values(stOut.entities).filter((e: any) => e.c.light) : null;
   const ledger = JSON.parse(fs.readFileSync(path.join(W, ".founders.json"), "utf8"));
+  const { HANDLERS, TOOLS } = await import("../../mcpl/tools.ts");
+  const createTool = TOOLS.find((t: any) => t.name === "create");
+  let sawToolArgs: any = null;
+  const toolRes = await HANDLERS.create({ worldFound: async (opts: any) => { sawToolArgs = opts; return { ok: true, name: opts.name, worldId: "w-test" }; } } as any, { world: "bobs-mcp", title: "Bob's MCP", template: "outdoor" }, {}, "create");
   ok(
     eW.ground?.style === "tiles" && eW["default-role"]?.role === "builder" && eW.terrain === undefined && eW.sky === undefined && emptyLights.length === 1 &&
     rOut?.type === "world-founded" && oW.terrain?.kind === "flat" && oW.terrain?.height === 0 && Object.keys(oW.terrain).length === 2 &&
     oW.sky?.hours === 10 && oW.sky?.rate === 0 && oW.ground === undefined && oW.environment?.tonemapMode === "neutral" && oW.environment?.ambientLightColor === undefined &&
     oW["default-role"]?.role === "builder" && !stOut?.entities["key-light"] && outLights?.length === 0 &&
     rBad?.type === "error" && rBad.code === "shape" && !fs.existsSync(path.join(W, "bobs-bad-tpl")) &&
-    !!ledger["bobs-place"] && !!ledger["bobs-fifth"] && !!ledger["bobs-outdoor"] && !ledger["bobs-bad-tpl"],
-    "FD6 world-found defaults to 'empty' (tiles + 1 light, default-role builder), 'outdoor' writes flat terrain + 10:00 sky without key-light/ambient, invalid template refuses shape, and .founders.json merges keys without quota",
-    { eW: { ground: eW.ground, defaultRole: eW["default-role"], lights: emptyLights.length }, rOut, oW: { terrain: oW.terrain, sky: oW.sky, ground: oW.ground, env: oW.environment, defaultRole: oW["default-role"], lights: outLights?.length }, rBad, ledgerKeys: Object.keys(ledger) });
+    !!ledger["bobs-place"] && !!ledger["bobs-fifth"] && !!ledger["bobs-outdoor"] && !ledger["bobs-bad-tpl"] &&
+    createTool?.annotations?.readOnlyHint === false && !toolRes.isError && sawToolArgs?.name === "bobs-mcp" && sawToolArgs?.template === "outdoor",
+    "FD6 world-found defaults to 'empty' (tiles + 1 light, default-role builder), 'outdoor' writes flat terrain + 10:00 sky without key-light/ambient, invalid template refuses shape, .founders.json merges keys without quota, and MCP create {world} (readOnlyHint: false) forwards to worldFound",
+    { eW: { ground: eW.ground, defaultRole: eW["default-role"], lights: emptyLights.length }, rOut, oW: { terrain: oW.terrain, sky: oW.sky, ground: oW.ground, env: oW.environment, defaultRole: oW["default-role"], lights: outLights?.length }, rBad, ledgerKeys: Object.keys(ledger), sawToolArgs, toolRes });
   // an agent: an operator-enrolled token (mcpl/tokens.json's shape) founds like a person
   const TOK = path.join(root, "tokens.json"); fs.writeFileSync(TOK, JSON.stringify({ "tok-ash": { id: "Ash" } }));
   const A = await start({ AGENT_TOKENS_PATH: TOK });

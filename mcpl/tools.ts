@@ -217,6 +217,9 @@ const TOOL_ROWS = [
       from: { type: "string", description: "a thing to duplicate, or a blueprint: sha256:… (a unique prefix will do)" },
       at: { anyOf: [{ type: "array", items: { type: "number" }, minItems: 2, maxItems: 3 }, { type: "object", properties: { pos: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, rot: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "degrees about X, Y, Z, in XYZ order, as edit's rot.x/y/z; [0, 90, 0] faces +X" }, rot_rad: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "the same in radians" }, q: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4, description: "or a quaternion [x, y, z, w]" }, scale: { anyOf: [{ type: "number" }, { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }] } } }], description: "metres: [x, z] on the ground, [x, y, z] exactly, or {pos, and one of rot, rot_rad, q}. A copy with no at goes beside its source; its [x, z] keeps the height, and if its source has a parent, the point is in the parent's frame" },
       place: { type: "object", description: "instead of at: the place tool's arguments, without id" },
+      world: { type: "string", description: "make a new world you own with this slug (3–32 lowercase letters, digits, hyphens) instead of making a thing" },
+      title: { type: "string", description: "with world: display title (default: the slug)" },
+      template: { type: "string", enum: ["empty", "outdoor"], description: "with world: 'empty' (default dark construct) or 'outdoor' (sunlit flat terrain)" },
       dry: { type: "boolean", description: "check it without making it" } } } },
   { name: "place", description: "Put a thing somewhere by saying where it goes. The world works out the numbers and says where it went. Give one of on, beside, hang, against, near or at.",
     inputSchema: { type: "object", properties: {
@@ -240,8 +243,7 @@ const TOOL_ROWS = [
       dry: { type: "boolean", description: "check it without moving it" } }, required: ["id"] } },
   { name: "act", description: "Everything that has no tool of its own: one request, {verb, args}. act {verb: \"help\"} lists the verbs, your role, and the rules all these tools share; act {verb: \"help\", args: {verb: \"shove\"}} gives one verb's arguments. Changing things takes builder rights.\nThings: delete {id} (its children go too), undo {act?} (with nothing: your own latest change; undoing an undo is redo), set, turn, batch, publish, sculpt (the ground), sky, use {id, action?}, grab, put, throw, drop, punt, schema (what components there are).\nBodies: land {to: [x, z]}; shove {target} knocks someone over and force {at} is a blast, and in both each body's own consent decides whether it falls; body {to, kind} acts on someone, also by their consent; inbox is what was done to yours.\nFor you alone, on anyone: block {who} (you no longer hear them or see what they send, and they can't touch or move you, in every world here), unblock, mute-for-me, unmute-for-me. report {who, reason: \"harassment\", words: \"what happened\"} tells the moderators; reason is harassment, impersonation, illegal or other.\nIf you moderate: kick, ban, unban, bans, mute, warn, modlog, reports.\nThe world answers {ok: true, …} or {ok: false, refused: {code, reason, fix}}. Angles in args are radians, unless the name says degrees (turn {deg}). dry: true previews most changes to things.",
     inputSchema: { type: "object", properties: { verb: { type: "string" }, args: { type: "object", description: "that verb's arguments" } }, required: ["verb"] } },
-  { name: "worlds", description: "The worlds on this server you may see, who is in each, and whether you may enter or only watch. Pass `make` to create a new world you own (template: 'empty' or 'outdoor'). Each says who may come in. open: anyone, and they may build; public: anyone, but newcomers don't build; signed-in: people with an account; watch: anyone may watch, only listed people come in; invite-only: only listed people, and nobody else sees it. People who only watch aren't shown. A word in brackets after a name is what they call themselves (\"agent\").",
-    inputSchema: { type: "object", properties: { make: { type: "string", description: "make a new world with this slug name (3–32 lowercase letters, digits, hyphens)" }, title: { type: "string", description: "with make: display title (default: the name)" }, template: { type: "string", enum: ["empty", "outdoor"], description: "with make: 'empty' (default dark construct) or 'outdoor' (sunlit flat terrain)" } } } },
+  { name: "worlds", description: "The worlds on this server you may see, who is in each, and whether you may enter or only watch. Each says who may come in. open: anyone, and they may build; public: anyone, but newcomers don't build; signed-in: people with an account; watch: anyone may watch, only listed people come in; invite-only: only listed people, and nobody else sees it. People who only watch aren't shown. A word in brackets after a name is what they call themselves (\"agent\").", inputSchema: { type: "object", properties: {} } },
   { name: "travel", description: "Go to another world on this server as yourself, keeping your avatar, attention settings and blocks. That world decides whether you may come in; if you may not, you stay where you are. A name that doesn't exist is refused, never founded. What stays behind: the anims you hold, your place in the chat, and your consent, which each world keeps for itself.", inputSchema: { type: "object", properties: { world: { type: "string", description: "its name, e.g. \"commons\"" } }, required: ["world"] } },
   { name: "leave", description: "Leave this world without closing your connection. Your body goes at once, and people see that you left. worlds, look and travel still work.", inputSchema: { type: "object", properties: {} } },
   { name: "measure", description: "A model as numbers: its box, its flat tops and its named parts. Give id or lib. Flat tops are in the MODEL's own frame, as sockets are, so a flat top's centre is where a seat goes: create {components: {parent: {to: id}, transform: {pos: [cx, y, cz]}, socket: {name: 'seat'}, station: {anim: 'sitchair'}}} (without station it holds things, not bodies). The body's root goes there. Then try it: occupy it and take a selfie.\ncheck: true asks instead what it's like to walk into: whether a body fits, which floors can be reached and why others can't, its rendering cost, and rooms, doors and stairs worth naming. It's advice; nothing is refused.",
@@ -1346,6 +1348,17 @@ export const HANDLERS: Record<string, ToolHandler> = {
 
   },
   create: async (ag, a, ctx, name) => {
+      if (a.world !== undefined) {
+        const wName = typeof a.world === "string" ? a.world.trim() : "";
+        if (!wName) return fail('create {world} needs a world name: create {world: "my-world", title?, template?: "empty" | "outdoor"}');
+        const r = await ag.worldFound({
+          name: wName,
+          ...(typeof a.title === "string" ? { title: a.title } : {}),
+          ...(a.template !== undefined ? { template: a.template } : {}),
+        });
+        if (!r.ok) return fail(`create {world} refused${r.code ? ` (${r.code})` : ""}: ${r.error}`);
+        return text(`Made world "${r.name}" (${r.worldId}). Use travel {world: "${r.name}"} to enter it.`);
+      }
       if (a.id !== undefined && a.id !== null && (typeof a.id !== "string" || !a.id.trim()))
         return { content: [{ type: "text", text: "create's id, when given, is a placeholder ('$lamp'); omit it (or pass null) and the authority mints one" }], isError: true };
       const args: Record<string, unknown> = { ...a }; if (a.id == null) delete args.id;
@@ -1444,17 +1457,6 @@ export const HANDLERS: Record<string, ToolHandler> = {
       return await ctx.leave();
   },
   worlds: async (ag, a, ctx, name) => {
-      if (a.make !== undefined) {
-        const wName = typeof a.make === "string" ? a.make.trim() : "";
-        if (!wName) return fail('worlds {make} needs a world name: worlds {make: "my-world", title?, template?: "empty" | "outdoor"}');
-        const r = await ag.worldFound({
-          name: wName,
-          ...(typeof a.title === "string" ? { title: a.title } : {}),
-          ...(a.template !== undefined ? { template: a.template } : {}),
-        });
-        if (!r.ok) return fail(`worlds {make} refused${r.code ? ` (${r.code})` : ""}: ${r.error}`);
-        return text(`Made world "${r.name}" (${r.worldId}). Use travel {world: "${r.name}"} to enter it.`);
-      }
       let r: Response;
       const WORLDS_MS = 4_000;
       try { r = await fetch(`${ag.httpBase}/worlds`, { signal: AbortSignal.timeout(WORLDS_MS), headers: ag.readHeaders }); }
@@ -1486,7 +1488,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         return `- ${w.name}${here ? " ←" : ""}${accessLabel ? ` (${accessLabel})` : ""}: ${occupancy}${may ? ` — ${may}` : ""}`;
       });
       const foot = pol
-        ? "`travel` goes to worlds that exist: joining never founds one here (use `worlds {make: \"my-world\"}` to make a new world)."
+        ? "`travel` goes to worlds that exist: joining never founds one here (use `create {world: \"my-world\"}` to make a new world)."
         : ctx.travel ? "" : "This server fronts a single world; there is no travel from here.";
       return text(`Worlds on this server (${list.length}):\n${lines.join("\n")}${foot ? `\n${foot}` : ""}`);
   },
