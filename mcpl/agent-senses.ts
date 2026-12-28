@@ -350,8 +350,8 @@ export class AgentSenses {
         now: typeof ts === "number" && Number.isFinite(ts) ? ts : Date.now(),
       });
       const mention = decision.by === "mention";
-      if (mention) this.a.ping({ ts, kind: "mention", who: actor, text: args.text, seq });
-      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, seq, mention, at, addressed: decision.addressed, addressedBy: decision.by,
+      if (mention) this.a.ping({ ts, kind: "mention", who: actor, text: args.text });
+      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, mention, at, addressed: decision.addressed, addressedBy: decision.by,
         ...(typeof args.loudness === "number" ? { loudness: args.loudness } : {}),
         ...(typeof args.distance === "number" ? { distance: args.distance } : {}) });
     }
@@ -459,7 +459,7 @@ export class AgentSenses {
 
   private static readonly PING_RING = 64;
 
-  ping(p: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string; seq?: number | null }) {
+  ping(p: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }) {
     this.a.pings.push(p);
     if (this.a.pings.length > AgentSenses.PING_RING) this.a.pings.splice(0, this.a.pings.length - AgentSenses.PING_RING);
     this.a.onPing?.(p);
@@ -832,7 +832,7 @@ export class AgentSenses {
       for (const m of unread.slice(-25)) {
         const tag = m.kind === "say" && m.who !== this.a.name && typeof m.loudness === "number"
           ? ` (loudness ${m.loudness}${typeof m.distance === "number" ? `, ${m.distance}m` : ""})` : "";
-        L.push(m.kind === "say" ? saidLine(m.who, m.text, m.seq, { tag, indent: "  ", max: WORDS_MAX })
+        L.push(m.kind === "say" ? saidLine(m.who, m.text, { tag, indent: "  ", max: WORDS_MAX, seq: m.seq })
           : m.kind === "act" ? `  * ${nameShown(m.who)} ${m.text}`
           : `  * ${nameShown(m.who)} ${m.kind === "arrive" ? "arrived" : "left"}`);
       }

@@ -4,7 +4,8 @@ import { standOn, inWorld, lineOfSight } from "./physics.ts";
 import { placesOf, inRegion, names, destinationOf, toLocal, frameVolume, type Place, type Destination, type PlaceHolder } from "../shared/places.js";
 import { shown } from "../shared/shown.js";
 import { quoted, nameWords } from "../shared/text.js";
-import { searchForm, unshown } from "../shared/entity-ref.js";
+import { isNamed, searchForm, unshown } from "../shared/entity-ref.js";
+import { nameShown } from "../shared/protocol/names.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
 import * as OP from "../shared/requests.js";
 import { partHint } from "./effective.ts";
@@ -159,11 +160,11 @@ export class AgentPlaces {
     { const tr = this.a.thingRef(q); if ("refusal" in tr) return tr;
       if ("id" in tr) { const x = ents.find((y) => y.id === tr.id); if (x) return thing(x); } }
     for (const p of this.a.people.values()) {
-      if (!ci(p.id, q) && !ci(p.id, unshown(q))) continue;
+      if (!isNamed(q, p.id)) continue;
       const xyz = posePosition(p.pose);
-      if (!xyz) return { refusal: `${p.id}'s position is not known yet` };
+      if (!xyz) return { refusal: `${nameShown(p.id)}'s position is not known yet` };
       const [x, root, z] = xyz, d = Math.hypot(me.x - x, me.z - z), back = d > 0.01 ? Math.min(0.9, d) / d : 0;
-      return { x: x + (me.x - x) * back, y: root, z: z + (me.z - z) * back, reach: 0.6, label: p.id,
+      return { x: x + (me.x - x) * back, y: root, z: z + (me.z - z) * back, reach: 0.6, label: nameShown(p.id),
         above: RAGDOLL_ROOT_DROP + 0.05, bodyAt: { x, z } };
     }
     const known = this.a.placesNear().map((x) => x.ref);

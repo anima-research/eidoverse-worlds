@@ -116,6 +116,6 @@ export function wireAuthors(index: ReadonlyMap<string, string>) {
     refreshIndex: (next: ReadonlyMap<string, string>): void => { index = next; },
     rememberAuthor: ({ id, name }: WireAuthor): void => { admitted.set(id, name); },
     authorOf: (id: string): WireAuthor => ({ id, name: admitted.get(id) ?? index.get(id) ?? id }),
-    renderLine: (author: WireAuthor, text: string, seq?: number | null): string => (author.id === "world" ? text : saidLine(author.id, text, seq)),
+    renderLine: (author: WireAuthor, text: string): string => (author.id === "world" ? text : saidLine(author.id, text)),
   };
 }

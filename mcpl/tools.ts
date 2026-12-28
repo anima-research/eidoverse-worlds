@@ -2,7 +2,7 @@ import { bodyOf } from "../shared/components.js";
 import { describeBody, socketRole } from "../shared/socket-body.js";
 import { dec as decName, enc as encId } from "../shared/protocol/names.js";
 import { actorName, nameShown } from "../shared/protocol/names.js";
-import { oneLine, quoted, nameWords, words } from "../shared/text.js";
+import { oneLine, quoted, nameWords } from "../shared/text.js";
 import { saidLine } from "./ping-wire.ts";
 import { personNamed, searchForm, unshown } from "../shared/entity-ref.js";
 import { refusalText, warningText, touchWords } from "../shared/protocol/refusal.js";
@@ -1337,7 +1337,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
   catch_up: async (ag, a, ctx, name) => {
       if (typeof a.seq === "number" && Number.isFinite(a.seq)) {
         const m = await ag.senses.saidAt(Math.floor(a.seq));
-        return m ? text(`[${m.seq}] ${nameShown(m.who)}: ${words(m.text, { max: Infinity, lines: true })}`) : fail(`catch_up: nothing you heard here has the number ${a.seq}; look and catch_up show the numbers of what was said`);
+        return m ? text(`[${m.seq}] ${saidLine(m.who, m.text)}`) : fail(`catch_up: nothing you heard here has the number ${a.seq}; look and catch_up show the numbers of what was said`);
       }
       const hasSince = typeof a.since === "number" && Number.isFinite(a.since);
       const from = hasSince ? a.since : (ctx.cursor.caughtUpTo ?? -1);
@@ -1358,7 +1358,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
           : " (speech is arrival-only for you here — anything said before you arrived isn't shown without the readChat permission)")
         : "";
       if (!said.length) return text(`nothing said since seq ${from}. You are up to seq ${ctx.cursor.caughtUpTo}.${floorHint}${priorNote}`);
-      const lines = said.map((m) => `[${m.seq}] ${saidLine(m.who, m.text, m.seq)}`);
+      const lines = said.map((m) => `[${m.seq}] ${saidLine(m.who, m.text)}`);
       const truncEnd = serverFirstSeq ?? said[0].seq;
       const whWindow = from >= 0 ? `{after: ${from}, before: ${truncEnd}}` : `{before: ${truncEnd}}`;
       const older = truncated ? `\n(older says between seq ${from} and ${truncEnd} were not read — more than 20,000 unread; world_history ${whWindow} reads them)` : "";

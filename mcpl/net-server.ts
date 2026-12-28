@@ -701,14 +701,14 @@ class Session {
     };
   }
 
-  private deliver(text: string, author: { id: string; name: string }, opts?: { tags?: string[]; mentioned?: boolean; metadata?: Record<string, unknown>; seq?: number | null }) {
+  private deliver(text: string, author: { id: string; name: string }, opts?: { tags?: string[]; mentioned?: boolean; metadata?: Record<string, unknown> }) {
     if (!this.attached) return;
     // channels/incoming is content injection plus wake authority (§14.1): gated on the grant (never a plain-MCP host),
     // never on a tag (§16.6)
     if (!this.granted(CAP.channelsIncoming)) return;
     // Stamp arrival time immediately and serialize deliveries per session so per-wake frames never reorder later messages.
     const arrivedIso = new Date().toISOString();
-    const rendered = wire.renderLine(author, text, opts?.seq);
+    const rendered = wire.renderLine(author, text);
     const sendNow = (extraContent: any[] = [], extraMeta: Record<string, unknown> = {}) => {
       if (!this.attached) return;
       const params: ChannelsIncomingParams = {
@@ -773,8 +773,8 @@ class Session {
         // wake without needing `@`, while tag-aware hosts read `chat:addressed` (without `chat:mention`) +
         // `metadata.addressedBy`.
         this.deliver(ev.text!, authorOf(ev.who), isAddressed
-          ? { tags: eventTags("say", { declares, mention: !!ev.mention, addressed: true }), mentioned: true, seq: ev.seq, ...sayMeta }
-          : { tags: eventTags("say", { declares }), seq: ev.seq, ...md });
+          ? { tags: eventTags("say", { declares, mention: !!ev.mention, addressed: true }), mentioned: true, ...sayMeta }
+          : { tags: eventTags("say", { declares }), ...md });
       } else if (ev.kind === "act") {
         if (this.channelOpen) this.deliver(`* ${nameShown(ev.who)} ${ev.text}`, { id: "world", name: this.agent.world },
           { tags: eventTags("act", { declares }), ...md });
@@ -920,7 +920,7 @@ class Session {
               { id: "world", name: attachedAgent.world }, { tags: catchupHeaderTags() });
             for (const m of missedSeq.slice(-10)) {
               this.deliver(m.text, authorOf(m.who),
-                { tags: catchupReplayTags(), mentioned: true, seq: m.seq });
+                { tags: catchupReplayTags(), mentioned: true });
             }
           }
         }
@@ -931,7 +931,7 @@ class Session {
             this.deliver(`While you were away, ${missed.length} message${missed.length === 1 ? "" : "s"} mentioned you:`,
               { id: "world", name: attachedAgent.world }, { tags: catchupHeaderTags() });
             for (const m of missed.slice(-10)) this.deliver(m.text ?? "", authorOf(m.who),
-              { tags: catchupReplayTags(), mentioned: true, seq: m.seq });
+              { tags: catchupReplayTags(), mentioned: true });
           }
         }
       }
@@ -1259,7 +1259,7 @@ class Session {
                     messageId: `hist-${m.ts}-${i}`,
                     author: authorOf(m.who),
                     timestamp: new Date(m.ts).toISOString(),
-                    content: [{ type: "text", text: wire.renderLine(authorOf(m.who), m.text ?? "", m.seq) }],
+                    content: [{ type: "text", text: wire.renderLine(authorOf(m.who), m.text ?? "") }],
                   })),
                   historyTruncated: truncated,
                 } : {}),

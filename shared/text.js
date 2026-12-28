@@ -48,8 +48,10 @@ export function words(s, { max = WORDS_MAX, lines = false, indent = '' } = {}) {
 }
 /** words() on one line, clipped to max: a title's, a label's, a description's. */
 export const quoted = (s, max = 200) => words(s, { max });
-/** A short name somebody gave a part, a clip, a file or a place: as it is when it's plain words, else marked as theirs. `plain`: what counts as plain. */
-export const nameWords = (s, plain = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*$/u) => (plain.test(String(s)) ? String(s) : quoted(s, 80));
+/** Is s one plain word, which may stand among the world's own words unmarked? Never with a Hangul filler: those count as letters and look like spaces. */
+export const plainWord = (s, plain = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*$/u) => plain.test(s) && !/[\u115f\u1160\u3164\uffa0]/u.test(s);
+/** A short name somebody gave a part, a clip, a file or a place: as it is when it's plain, else marked as theirs. `plain`: what counts as plain. */
+export const nameWords = (s, plain) => (plainWord(String(s), plain) ? String(s) : quoted(s, 80));
 /** A file's name, for a reader: as it is when it's one plain word with its dots, else marked ('a link', 'no file' are the reader's own). */
 export const fileWords = (s) => nameWords(s, /^(?:a link|no file)$|^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_.()-]*$/u);
 
