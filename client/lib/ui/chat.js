@@ -9,6 +9,8 @@ import { requestHistory } from '../net.js';
 import { COMMANDS, resolveCommand } from './commands/registry.js';
 import { register as registerAction } from './actions.js';
 import { escapeHtml as esc } from './markup.js';
+import { announce } from './announce.js';
+import { focusWorld } from './keys-focus.js';
 import { versionReady } from '../version.js';
 import { inEarshot } from '../earshot.js';
 import { presenceMark, presenceLabel } from '../../../shared/presence-wire.js';
@@ -448,12 +450,20 @@ const pad2 = (n) => String(n).padStart(2, '0');
 
 const renderedSeqs = new Set();
 
+/** Say a new line aloud: not my own, not a blocked person's, not what was said before I came (`replay`). */
+function sayLine(who, text, meta) {
+  if (meta.replay || who === CONFIG.name || isHidden(who)) return;
+  announce(who && who !== '*' ? `${who}: ${text}` : text, { sure: mentionsMe(text) || meta.answer === true });
+}
+
+/** meta.replay: said before I came. meta.answer: the reply to something I asked, said however busy it is. */
 export function logChat(who, text, kind = '', meta = {}) {
   if (typeof meta.seq === 'number' && meta.seq >= 0) {
     if (renderedSeqs.has(meta.seq) || meta.seq <= trimmedThrough) return;
     renderedSeqs.add(meta.seq);
     persistLocalSay(who, text, meta);
   }
+  sayLine(who, text, meta);
   recent.push({ who, text: String(text).slice(0, 140), kind });
   if (recent.length > 12) recent.shift();
   bus.emit('xr:repaint');
@@ -558,7 +568,7 @@ function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, 
 
   const b = document.createElement('span');
   b.className = 'body';
-  if (typeof lang === 'string' && lang) b.lang = lang;
+  b.lang = typeof lang === 'string' ? lang : '';   // '' is "not known": without it the page's own English would be claimed for it
   b.append(renderBody(text, namesForHighlight(), { links }));
 
   line.append(t, w, b);
@@ -639,9 +649,12 @@ function insertAtCursor(str) {
 }
 
 let acBox = null, acItems = [], acIndex = 0, acStart = -1, acKind = null;
+let acGen = 0;   // in each row's id: a new list is a new row to a screen reader, even at the same place
+const pointAC = () => inputEl.setAttribute('aria-activedescendant', `chat-ac-${acGen}-${acIndex}`);
 
 function closeAC() {
   acBox.style.display = 'none';
+  inputEl.removeAttribute('aria-activedescendant');
   acItems = []; acStart = -1; acKind = null;
 }
 
@@ -676,11 +689,12 @@ function updateAC() {
 
 function showAC(items, start, kind) {
   if (!items.length) return closeAC();
-  acItems = items; acIndex = 0; acStart = start; acKind = kind;
+  acItems = items; acIndex = 0; acStart = start; acKind = kind; acGen++;
   acBox.innerHTML = '';
   items.forEach((it, i) => {
     const row = document.createElement('div');
     row.className = `ac-row ${i === 0 ? 'on' : ''}`;
+    row.id = `chat-ac-${acGen}-${i}`; row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(i === 0));
     row.innerHTML = `<span class="ac-l"></span><span class="ac-h"></span>`;
     row.querySelector('.ac-l').textContent = it.label;
     row.querySelector('.ac-h').textContent = it.hint ?? '';
@@ -688,12 +702,14 @@ function showAC(items, start, kind) {
     acBox.appendChild(row);
   });
   acBox.style.display = 'block';
+  pointAC();
 }
 
 function moveAC(d) {
   if (!acItems.length) return;
   acIndex = (acIndex + d + acItems.length) % acItems.length;
-  [...acBox.children].forEach((c, i) => c.classList.toggle('on', i === acIndex));
+  [...acBox.children].forEach((c, i) => { c.classList.toggle('on', i === acIndex); c.setAttribute('aria-selected', String(i === acIndex)); });
+  pointAC();
   acBox.children[acIndex]?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -705,6 +721,7 @@ function acceptAC() {
   setInput(v.slice(0, acStart) + it.value + ' ' + v.slice(caret));
   const p = acStart + it.value.length + 1;
   inputEl.setSelectionRange(p, p);
+  announce(`${it.label} is in the line`);   // it took the Enter: without a word, that sounds like it was sent
   closeAC();
 }
 
@@ -795,7 +812,7 @@ const CHAT_LOCAL = {
   me(rest, arg) { if (arg) onSend(`* ${CONFIG.name} ${arg}`); },
   who() {
     const list = getPeople().map((p) => p.id).join(', ');
-    logChat('*', `here now: ${list || 'just you'}`);
+    logChat('*', `here now: ${list || 'just you'}`, '', { answer: true });
   },
   clear() {
     logEl.innerHTML = '';
@@ -841,7 +858,7 @@ export const chat = {
     inputEl.focus();
     scrollToEnd();
   },
-  close() { setInput(''); closeAC(); inputEl.blur(); },
+  close() { setInput(''); closeAC(); focusWorld(inputEl); },
   get isOpen() { return document.activeElement === inputEl; },
   toggle() { frame.toggle(); },
   submit: (text) => { const v = String(text ?? '').trim(); if (v) submitLine(v); },
@@ -1108,12 +1125,12 @@ export function initChat({ send, typing, people, person }) {
     <div class="chat-cols">
       <div class="chat-main">
         <div class="chat-tabs"></div>
-        <div id="chatlog" class="chat-log"></div>
+        <div id="chatlog" class="chat-log" role="log" aria-label="chat messages" aria-live="off"></div>
         <button id="chat-jump" class="chat-jump"></button>
         <div class="chat-typing"></div>
         <div class="chat-compose">
-          <div id="chat-ac" class="ac panel"></div>
-          <textarea id="chatline" rows="1" enterkeyhint="send" placeholder="say something…  @ to mention · / for commands"></textarea>
+          <div id="chat-ac" class="ac panel" role="listbox" aria-label="suggestions"></div>
+          <textarea id="chatline" rows="1" aria-label="say something" aria-autocomplete="list" aria-controls="chat-ac" enterkeyhint="send" placeholder="say something…  @ to mention · / for commands"></textarea>
           <button type="button" class="chat-gear" title="chat options" aria-expanded="false" aria-haspopup="dialog"></button>
         </div>
       </div>
@@ -1202,7 +1219,7 @@ export function initChat({ send, typing, people, person }) {
       setInput('');
       historyIdx = -1;
       closeAC();
-      if (!v) { inputEl.blur(); return; }
+      if (!v) { focusWorld(inputEl); return; }
       submitLine(v);
     }
   });
@@ -1270,6 +1287,7 @@ function paintTabs() {
   const mk = (key, label) => {
     const b = document.createElement('button');
     b.className = filter === key ? 'on' : '';
+    b.setAttribute('aria-pressed', String(filter === key));
     const lbl = document.createElement('span');
     lbl.textContent = label;
     b.append(lbl);

@@ -7,6 +7,8 @@ import { defsRegistry } from '../defs.js';
 import { register as registerAction, get as getAction } from './actions.js';
 import { setPillQuiet, resetPillPlace } from './command-bar.js';
 import { EMOJI_ICON, ensureDockEntry } from './dock.js';
+import { announce } from './announce.js';
+import { focusWorld } from './keys-focus.js';
 import { fillKeys, keyLabel, isMac } from '../../../shared/input.js';
 export { html, markup } from './markup.js';
 
@@ -57,8 +59,9 @@ export function toast(message, kind = 'info', ttl = kind === 'err' ? 9000 : 5000
   node.onclick = () => dismiss(key);
   el.toasts.appendChild(node);
   liveToasts.set(key, { node, count, n: 1, timer: setTimeout(() => dismiss(key), ttl) });
+  announce(message, { again: 10_000 });
   while (el.toasts.children.length > 5) el.toasts.removeChild(el.toasts.firstChild);
-  return { dismiss: () => dismiss(key), say: (text) => { body.ariaLive = 'off'; body.textContent = text; } };
+  return { dismiss: () => dismiss(key), say: (text) => { body.textContent = text; } };
 }
 function dismiss(key) {
   const t = liveToasts.get(key);
@@ -116,12 +119,18 @@ function addCopy(h) {
     navigator.clipboard?.writeText(t).then(() => { b.textContent = '✓'; }, () => { b.textContent = 'select it to copy'; }); };
   h.append(b);
 }
+// the bar can change several times on the way past a row of chairs: what it settles on is said, and the same prompt not
+// again for a minute; a flash answers something you did, so it's said each time
+let sayT = null;
+function sayHint(text, answer) { sayT = setTimeout(() => announce(text, { again: answer ? 1500 : 60_000, sure: answer }), 400); }
 function showStatus() {
   const c = winner(), h = el.hint;
   h.classList.toggle('attn', c?.tone === 'attn');
   h.classList.toggle('has-node', !!c?.node);
+  h.ariaHidden = c ? null : 'true';   // faded out, its last words are still in the page
+  clearTimeout(sayT);
   if (!c) { h.classList.add('gone'); h._t = null; delete h.dataset.keyhint; pillYield(false); return; }
-  if (c.node) h.replaceChildren(c.node); else { paint(h, c.content); if (c.tone === 'attn') addCopy(h); }
+  if (c.node) h.replaceChildren(c.node); else { paint(h, c.content); sayHint(h.textContent, c.id === 'flash'); if (c.tone === 'attn') addCopy(h); }
   if (c.id === 'keys') h.dataset.keyhint = '1'; else delete h.dataset.keyhint;
   h._t = c.id === 'flash' || c.id === 'hint' ? (c.timer ?? -1) : null;
   h.classList.remove('gone'); pillYield(true);
@@ -405,7 +414,7 @@ export { escapeHtml };
 
 export const sheet = (node) => node.querySelector('.sheet');
 export function openOverlay(node) { node.classList.add('open'); }
-export function closeOverlay(node) { node.classList.remove('open'); }
+export function closeOverlay(node) { const had = node.contains(document.activeElement); node.classList.remove('open'); if (had) focusWorld(); }
 export const isOverlayOpen = () => document.querySelector('.scrim.open') !== null;
 
 document.addEventListener('keydown', (e) => {   // on document: before the window's cancel fallback (controller.js)
@@ -445,7 +454,9 @@ export function buildHelp() {
   bus.on('defs-updated', paint);
 }
 export function toggleHelp() {
-  el.help.classList.contains('open') ? closeOverlay(el.help) : openOverlay(el.help);
+  if (el.help.classList.contains('open')) { closeOverlay(el.help); return; }
+  openOverlay(el.help);
+  const s = sheet(el.help); s.tabIndex = -1; s.style.outline = 'none'; s.setAttribute('role', 'dialog'); s.setAttribute('aria-modal', 'true'); s.setAttribute('aria-label', 'Help'); s.focus();
 }
 
 export function togglePeopleHere() {

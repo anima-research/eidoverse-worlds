@@ -10,6 +10,7 @@ import {
 import { initBoot, markPhase, finishBoot } from './lib/boot.js';
 import * as participants from './lib/ui/participants-lite.js';
 import { initLiteActions } from './lib/ui/action-bar-lite.js';
+import { announce } from './lib/ui/announce.js';
 import { initCauses } from './lib/realize/live-chat.js';
 import { initRecentChat } from './lib/realize/recent-chat.js';
 
@@ -47,6 +48,7 @@ function toast(message, kind = 'info', ttl = 5000) {
   t.className = `toast ${kind}`;
   t.textContent = message;
   host.appendChild(t);
+  announce(message, { again: 10_000 });
   setTimeout(() => t.remove(), ttl);
 }
 
