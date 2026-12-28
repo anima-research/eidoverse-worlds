@@ -31,12 +31,12 @@ const words = (r: any) => r.lines.map((l: any) => l.text).join(' ');
   check('the first answer: the room and what you face, the people, what is close by its nearest side, chairs of no name as one line, ways on, and what was left out',
     first === 'You\'re in “the hearth”. You face “Lamp”, 6 metres off. Ada, 2 o\'clock, 3 metres, facing you. Somebody you blocked, 6 o\'clock, 5 metres. “Bench”, 3 o\'clock, 2 metres. Somewhere to sit, 2 of them, nearest 11 o\'clock, 4 metres. Ways on: “gate”, 6 o\'clock, 10 metres. 2 more things and 2 things nobody has described.', first);
   const more = words(describe(world(), { part: 'more', told })), last = words(describe(world(), { part: 'more', told }));
-  check('…"more" goes on from there, and says when that was all', /^“Statue”, 9 o'clock, 20 metres\. “Tower”, 3 o'clock, 45 metres\. 2 things/.test(more) && /^That's everything/.test(last), { more, last });
+  check('…"more" goes on from there, and says when that was all', /^“Statue”, 9 o'clock, 20 metres\. “Tower”, 3 o'clock, 45 metres\. 2 things/.test(more) && /^That was everything/.test(last), { more, last });
   check('left and right in place of the hours', /Ada, ahead-right, 3 metres.*“Bench”, to your right, 2 metres/.test(words(describe(world(), { sides: true }))));
   const all = ['first', 'more', 'me', 'all'].map((part: any) => words(describe(world(), { part }))).join(' ') + words(describe(world(), { at: 'Trapdoor' })).replace(/Nothing here is called “Trapdoor”\.$/, '');
   check('a hidden thing is never named or counted, nor a blocked person named', !/Trapdoor|Mal\b/.test(all) && /^Nothing here/.test(words(describe(world(), { at: 'Mal' }))), all);
-  const bench = words(describe(world({ people: [{ id: 'Ada', pose: pose(-4, 0), seat: 'bench-seat' }] }), { at: 'the bench' }));
-  check('one thing by its name, with or without "the": where, all that was written, its size, what it does and who is on it', /^“Bench”, 3 o'clock, 2 metres\. “A long oak bench\. Somebody has carved a heron into it\.” About 4 by 1 metres, 1 high\. It can be sat on \(seat\)\. Ada is on it\.$/.test(bench), bench); }
+  const bench = words(describe(world({ people: [{ id: 'Ada', pose: pose(-4, 0), seat: 'bench-seat' }] }), { at: '«the bench»' }));
+  check('one thing by its name, with or without "the" and the marks it was read with: where, all that was written, its size, what it does and who is on it', /^“Bench”, 3 o'clock, 2 metres\. “A long oak bench\. Somebody has carved a heron into it\.” About 4 by 1 metres, 1 high\. It can be sat on \(seat\)\. Ada is on it\.$/.test(bench), bench); }
 
 // the two callers, on one world from one spot
 const ag: any = new WorldAgent({ url: noWorldUrl(), name: 'me' });
@@ -47,7 +47,7 @@ for (const [f, m] of Object.entries({ 'core.js': { THREE, camera, renderer: {} }
   'player/remotes.js': { remotes: new Map(world().people.map((p) => [p.id, { id: p.id, buf: [p.pose] }])) }, 'player/controller.js': { myState: { pos: new THREE.Vector3() } }, 'realize/models.js': { modelSize: (m: string) => geom[m] ?? null }, 'hidden.js': { isHidden: (id: string) => id === 'Mal' }, 'server-clock.js': { serverNow: () => 0 } })) mock.module(lib + f, () => m);
 (globalThis as any).localStorage ??= { getItem: () => null, setItem() {} };
 const { lookAround } = await import('../../client/lib/ui/look-around.js');
-const bare = (s: string) => s.split('\n').filter((l) => !/^(The next few|Everything, with|\d+ new line|On arrival)/.test(l)).map((l) => l.replace(/(?: \[[^\]]+\])*(?: \(-?[\d.]+, -?[\d.]+\))?$/, '')).join(' ').replace(/[«“]/g, '“').replace(/[»”]/g, '”');
+const bare = (s: string) => s.split('\n').filter((l) => !/^(look \{part|\d+ new line|On arrival)/.test(l)).map((l) => l.replace(/(?: \[[^\]]+\])*(?: \(-?[\d.]+, -?[\d.]+\))?$/, '')).join(' ').replace(/[«“]/g, '“').replace(/[»”]/g, '”');
 for (const ask of [{ part: 'first' }, { part: 'more' }, { part: 'me' }, { at: 'bench' }] as any[]) { const tool = ag.lookAround(ask), page = lookAround(ask);
   check(`the page and the tool say the same sentences: ${JSON.stringify(ask)}`, page.length > 20 && bare(tool) === page, { page, tool }); }
 
@@ -56,5 +56,5 @@ for (const ask of [{ part: 'first' }, { part: 'more' }, { part: 'me' }, { at: 'b
   const ask = async (a: any) => (await handleTool(ctx, 'look', a)).content?.[0]?.text ?? '';
   const short = await ask({ part: 'first' }), long = await ask({}), wrong = await handleTool(ctx, 'look', { part: 'short' });
   check('look with nothing asked is the whole look, as ever; the short one says a line is unread and how to get it, and doesn\'t mark it read',
-    /1 new line said or done, still unread\. .*look \{part: "all"\}\.$/.test(short) && !/heron is back/.test(short) && /^Lane: test\nYou are "me"/.test(long) && /heron is back/.test(long) && wrong.isError === true, { short, long: long.slice(0, 300) }); }
+    /1 new line said or done that you haven't read\. .*look \{part: "all"\} tells everything: also what was said.*$/.test(short) && !/heron is back/.test(short) && /^Lane: test\nYou are "me"/.test(long) && /heron is back/.test(long) && wrong.isError === true, { short, long: long.slice(0, 300) }); }
 S.done();

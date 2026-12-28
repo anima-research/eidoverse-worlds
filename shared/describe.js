@@ -147,7 +147,7 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
       { kind: 'me', text: `You stand at x ${me.pos[0].toFixed(1)}, z ${me.pos[2].toFixed(1)}, height ${me.pos[1].toFixed(1)}.` }], left: { things: 0, undescribed } }; }
   if (part === 'more') { const lines = grouped(close.filter((t) => !told.has(t.id))).slice(0, MORE).map(thingLine);
     for (const x of places) if (lines.length < MORE && !told.has(x.key)) lines.push(wayLine(x));
-    if (!lines.length) lines.push({ kind: 'left', text: "That's everything somebody described, or that you can use or read." });
+    if (!lines.length) lines.push({ kind: 'left', text: "That was everything here that you can use or read, or that somebody has described." });
     const rest = leftOver(close); return { lines: [...lines, ...rest.lines], left: rest.left }; }
   told.clear();
   if (part === 'all') { const f = faced(), first = { kind: 'me', text: `${mine()}.${f ? ` You face ${f.name}, ${metres(f.d)} off.` : ''}` };
@@ -173,7 +173,7 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
   const rest = leftOver(close); return { lines: [...lines, ...rest.lines], left: rest.left };
 
   // ── one thing, person or place, by name: everything a body in the room could tell about it
-  function one(raw) { const q = String(raw).trim(), plain = (s) => String(s ?? '').trim().toLowerCase().replace(/^(the|an?)\s+/, ''), lq = plain(q), out = [];
+  function one(raw) { const q = String(raw).trim().replace(/^[«“"]+|[»”"]+$/g, ''), plain = (s) => String(s ?? '').trim().toLowerCase().replace(/^(the|an?)\s+/, ''), lq = plain(q), out = [];
     const listOf = things.map((t) => ({ id: t.id, label: rec(t.id)?.label })), r = resolveEntity(q, listOf);
     let hits = r.id ? [r.id] : r.ambiguous ? r.ambiguous.map((x) => x.id) : [];
     const persons = w.people.filter((p) => !p.blocked && p.id.toLowerCase() === q.toLowerCase()), spots = [...here, ...places].filter((x) => x.key.toLowerCase() === q.toLowerCase() || namesPlace(x.p, q));

@@ -18,7 +18,6 @@ import { describeParticles, emitterTransition, transitionLine } from "../shared/
 import { saysOf } from "../shared/says.js";
 import { readOut, openAction } from "../shared/a11y.js";
 import { quoted } from "../shared/text.js";
-import { describe } from "../shared/describe.js";
 import { lightOf } from "../shared/components.js";
 import { describeCaptions } from "../shared/captions.js";
 import { judgeAddressee, type BodyPose, type RecentOwnSay } from "./addressee.ts";
@@ -32,6 +31,7 @@ import { R2D } from "../shared/euler.js";
 import { relativeBearing, facingRelation } from "../shared/facing.js";
 import { footprint } from "../shared/shove.js";
 import { declaredLabel } from "../shared/declares.js";
+import { describe } from "../shared/describe.js";
 
 /** Distance (m) within which look() lists things individually when a world has > LOOK_DETAIL_CAP things,
  *  and the patch size used to summarize farther things by place. */
@@ -652,7 +652,7 @@ export class AgentSenses {
     if (laneLine && !this.a.joined) L.unshift(laneLine);
     const b = this.a.briefing; if (b?.consent && this.arrivalSaid !== b) { L.push(`On arrival: ${b.consent}`); this.arrivalSaid = b; }
     const unread = this.heard(this.inboxCursor).length;
-    L.push(`${unread ? `${unread} new line${unread === 1 ? "" : "s"} said or done, still unread. ` : ""}${o.at || o.part === "me" ? "" : 'The next few: look {part: "more"}. All about one: look {at: "<name or id>"}. '}Everything, with what was said, how things are used, heights, water, sky, who hears you, and the world's settings and guide: ${all}.`);
+    L.push(`${unread ? `${unread} new line${unread === 1 ? "" : "s"} said or done that you haven't read. ` : ""}${o.at || o.part === "me" ? "" : 'look {part: "more"} tells the next few, and look {at: "<name or id>"} all about one. '}${all} tells everything: also what was said, how things are used, heights, water, sky, who hears you, and the world's settings and guide.`);
     return L.join("\n");
   }
 
