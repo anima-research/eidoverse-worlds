@@ -5,7 +5,7 @@ import { rootOf, drawnModel, partsOf } from './protocol/objects.js';
 import { perceivable, perceivedRecord } from './protocol/perceive.js';
 import { socketsUnder, bodyOf } from './socket-body.js';
 import { placesOf, inRegion, destinationOf, frameVolume, toWorld, names as namesPlace } from './places.js';
-import { resolveEntity } from './entity-ref.js';
+import { isNamed, resolveEntity } from './entity-ref.js';
 import { readOut } from './a11y.js';
 import { saysOf } from './says.js';
 import { facingRelation, relativeBearing } from './facing.js';
@@ -48,12 +48,12 @@ export function direction(from, yaw, to, sides = false) {
  *   sizeOf?: (model: string) => {size: number[], center?: number[]} | null, metaOf?: (model: string) => any, now: number, sky?: any}} w
  *   st: the fold, as this reader has it. me.yaw: where they look. sizeOf: a model's box, as the server sends it ("geom").
  * @param {{part?: 'first' | 'more' | 'me' | 'all', at?: string, told?: Set<string>, sides?: boolean,
- *   mark?: (words: string, what: 'name' | 'person' | 'text') => string}} o
+ *   mark?: (words: string, what: 'name' | 'person' | 'text' | 'file') => string}} o
  *   told: what this reader was told since their last first answer (kept by the caller; "more" goes on from it).
- *   mark: how somebody's own words (what: their name for a thing or place, a person's name, a text) are set off from ours.
+ *   mark: how somebody's own words (what: their name for a thing or place, a person's name, a text, a model's file name) are set off from ours.
  * @returns {{lines: Line[], left: {things: number, undescribed: number}}}
  */
-export function describe(w, { part = 'first', at = '', told = new Set(), sides = false, mark = (s, what) => (what === 'person' ? s : `“${s}”`) } = {}) {
+export function describe(w, { part = 'first', at = '', told = new Set(), sides = false, mark = (s, what) => (what === 'person' || what === 'file' ? s : `“${s}”`) } = {}) {
   const { st, me, now } = w, E = st?.entities ?? {}, rec = (id) => E[id]?.c;
   const kidsOf = new Map(); for (const id of Object.keys(E)) { const p = E[id]?.c?.parent?.to; if (p) (kidsOf.get(p) ?? kidsOf.set(p, []).get(p)).push(id); }
   const kids = (id) => kidsOf.get(id) ?? [];
@@ -76,7 +76,7 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
   const modelName = (id) => { const m = drawnModel(id, rec, kids); return m ? modelWord(m).replace(/[^\p{L}\p{M}\p{N} .']+/gu, ' ').replace(/\s+\d+$/, '').trim().split(/\s+/).slice(0, 5).join(' ') : ''; };
   const seatsOf = (id) => socketsUnder(id, kids, rec).filter((s) => bodyOf(s.station));
   const nameOf = (id) => { const c = rec(id) ?? {}; if (typeof c.label === 'string' && c.label.trim()) return mark(clip(c.label, 80), 'name');
-    const m = modelName(id); if (m && m !== 'thing') return m;
+    const m = modelName(id); if (m && m !== 'thing') return mark(m, 'file');
     const b = seatsOf(id).map((s) => bodyOf(s.station))[0];
     return b ? (b.action === 'sit' ? 'somewhere to sit' : `something to ${b.action}`) : isObj(c.text) ? 'a sign' : isObj(c.picture) ? 'a picture' : isObj(c.video) ? 'a video' : readAs(id).can.length ? 'something to use' : 'something'; };
 
@@ -185,7 +185,7 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
   function one(raw) { const q = String(raw).trim().replace(/^[«“"]+|[»”"]+$/g, ''), plain = (s) => String(s ?? '').trim().toLowerCase().replace(/^(the|an?)\s+/, ''), lq = plain(q), out = [];
     const listOf = things.map((t) => ({ id: t.id, label: rec(t.id)?.label })), r = resolveEntity(q, listOf);
     let hits = r.id ? [r.id] : r.ambiguous ? r.ambiguous.map((x) => x.id) : [];
-    const persons = w.people.filter((p) => !p.blocked && p.id.toLowerCase() === q.toLowerCase()), spots = [...here, ...places].filter((x) => x.key.toLowerCase() === q.toLowerCase() || namesPlace(x.p, q));
+    const persons = w.people.filter((p) => !p.blocked && isNamed(raw, p.id)), spots = [...here, ...places].filter((x) => x.key.toLowerCase() === q.toLowerCase() || namesPlace(x.p, q));
     if (!hits.length) hits = things.filter((t) => plain(rec(t.id)?.label) === lq).map((t) => t.id);   // "Orb" is "the Orb"
     if (!hits.length && !persons.length && !spots.length) hits = things.filter((t) => `${rec(t.id)?.label ?? ''} ${modelName(t.id)}`.toLowerCase().includes(lq)).map((t) => t.id);
     for (const p of persons) { const l = person(p).line, word = declaredLabel(p.declares); out.push(word ? { ...l, text: `${l.text} They say they are: ${mark(word, 'text')}.` } : l); }
