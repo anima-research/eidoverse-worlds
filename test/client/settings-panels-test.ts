@@ -368,8 +368,11 @@ console.log('BODY — "never allow" on a refused try folds its row at once, even
 { stub.replies.consent = { ok: true, attempts: [{ from: 'u-pest', cls: 'touch', n: 2, last: Date.now() }, { from: 'guests', cls: 'move', n: 1, last: Date.now() - 1 }], blocked: [] };
   const body = await openSection('body'); await tick();
   const tries = body.querySelector('[data-tries]')!, inOpen = () => [...tries.children].filter((e) => e.tagName !== 'DETAILS').map((e) => (e as HTMLElement).dataset.try).filter(Boolean);
-  check('setup: both rows are open, only the person has a button', inOpen().join() === 'u-pest,guests' && tries.querySelectorAll('button').length === 1, tries.innerHTML);
-  (tries.querySelector('[data-try="u-pest"] button') as HTMLElement).click(); await tick();   // the stub's read still says attempts: consentsync's block hasn't landed
+  check('setup: both rows are open, only the person has buttons, for both lists', inOpen().join() === 'u-pest,guests' && [...tries.querySelectorAll('button')].map((b) => b.textContent).join() === 'always allow,never allow', tries.innerHTML);
+  const press = async (t: string) => { ([...tries.querySelectorAll('[data-try="u-pest"] button')].find((b) => b.textContent === t) as HTMLElement).click(); await tick(); };
+  await press('always allow');
+  check('always allow puts them on that list, and their row then offers only the other', !!body.querySelector('[data-list=allow][data-id="u-pest"]') && [...tries.querySelectorAll('button')].map((b) => b.textContent).join() === 'never allow', body.innerHTML.slice(-900));
+  await press('never allow');   // the stub's read still says attempts: consentsync's block hasn't landed
   check('never allow folds the row at once', inOpen().join() === 'guests' && tries.querySelector('details [data-try="u-pest"]') !== null, tries.innerHTML);
   delete stub.replies.consent; }
 

@@ -244,7 +244,7 @@ function listPerson(item, display) {
   const list = LIST_ITEMS.find(([k]) => k === item)?.[1] ?? null;
   const changed = setListed(them.id, list, display, { guest: them.anon });
   const visit = them.anon && list ? ' — for this visit: a guest has no account to remember them by, so it ends when they leave (your gates cover everyone)' : '';
-  if (changed) deps.toast((list === 'allow' ? `${display} may always do things with your body, whatever your switches say` : list === 'block' ? `${display} may never do anything with your body${them.anon ? '' : `: ${BLOCK_FOLLOW_WORDS}`}` : `your switches answer ${display} again`) + visit, 'info', visit ? 8000 : undefined);
+  if (changed) deps.toast((list === 'allow' ? `${display} may always touch and move you, intimate places too, whatever your switches say` : list === 'block' ? `${display} may never do anything with your body${them.anon ? '' : `: ${BLOCK_FOLLOW_WORDS}`}` : `your switches answer ${display} again`) + visit, 'info', visit ? 8000 : undefined);
   bus.emit('roster');
   return changed;
 }

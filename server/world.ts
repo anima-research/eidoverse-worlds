@@ -4,7 +4,7 @@ import { FRAME_SKIP_BUFFERED, WORLDS_DIR } from "./config.ts";
 import type { FrameRecorder } from "./frames.ts";
 import { WorldLog, isWorldSaved, resetWorld } from "./world-log.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
-import { gateReach, reachHitsOf, type ReachTold } from "./reach-gate.ts";
+import { gateReach, poseNow, reachHitsOf, type ReachTold } from "./reach-gate.ts";
 import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
 import { admitMessage, newBucket, type MsgBucket } from "./msg-rate.ts";
 import { accessTrace, lookup } from "./world-index.ts";
@@ -30,6 +30,8 @@ export type Client = {
   ws: { send(data: string): void; close?(code?: number, reason?: string): void; getBufferedAmount?(): number; readyState?: number };
   world: World | null;
   lastPose: ({ p?: [number, number, number] } & Record<string, unknown>) | null | undefined;
+  /** until when a gesture or a clip of its own plays on it, ms: it is sent once, and the poses after it don't say so */
+  playingUntil?: number;
   drags?: Map<number, { by: number; at: number }>;
   avatar: string;
   spectator: boolean;
@@ -269,7 +271,7 @@ export class World {
       bodyProfileOf: (actor: string) => {
         for (const c of this.clients) {
           if (!c.spectator && (c.surface ?? "world") === "world" && c.actorId === actor) {
-            return { contacts: c.contacts ?? null, bounds: c.bounds ?? null, pose: c.lastPose ?? null };
+            return { contacts: c.contacts ?? null, bounds: c.bounds ?? null, pose: poseNow(c) };
           }
         }
         return null;
