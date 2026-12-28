@@ -453,9 +453,10 @@ const renderedSeqs = new Set();
 /** Say a new line aloud: not my own, not a blocked person's, not what was said before I came (`replay`). */
 function sayLine(who, text, meta) {
   if (meta.replay || who === CONFIG.name || isHidden(who)) return;
-  announce(who && who !== '*' ? `${who}: ${text}` : text, { sure: mentionsMe(text) });
+  announce(who && who !== '*' ? `${who}: ${text}` : text, { sure: mentionsMe(text) || meta.answer === true });
 }
 
+/** meta.replay: said before I came. meta.answer: the reply to something I asked, said however busy it is. */
 export function logChat(who, text, kind = '', meta = {}) {
   if (typeof meta.seq === 'number' && meta.seq >= 0) {
     if (renderedSeqs.has(meta.seq) || meta.seq <= trimmedThrough) return;
@@ -811,7 +812,7 @@ const CHAT_LOCAL = {
   me(rest, arg) { if (arg) onSend(`* ${CONFIG.name} ${arg}`); },
   who() {
     const list = getPeople().map((p) => p.id).join(', ');
-    logChat('*', `here now: ${list || 'just you'}`);
+    logChat('*', `here now: ${list || 'just you'}`, '', { answer: true });
   },
   clear() {
     logEl.innerHTML = '';
