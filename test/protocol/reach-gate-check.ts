@@ -148,7 +148,7 @@ const head0 = w.log.seq;
   for (const [what, more, on, off] of ROWS) { pia.playingUntil = 0; put(more); ask(what, more, on, false); ask(`${what} (beside her)`, more, off, true); }
   // a gesture is sent once and plays on; a track of her own until it is stopped
   const now = Date.now; let t = now(); Date.now = () => t; pia.playingUntil = 0; try { put({ anim: "cheer" }); put({}); t += 5000; ask("a gesture, 5 s on", {}, [0, 1.6, -0.43], false); t += 9000; ask("a gesture, over", {}, [0, 1.6, -0.43 - 0.3], true);
-    const play = (m) => MESSAGES["anim"]({ c: pia, ws: pia.ws, now: t, expel() {} }, { type: "anim", ...m }); play({ dur: 2, tracks: {}, loop: true }); t += 60_000; ask("a loop of her own", {}, [0, 1.3, 0.6], false); play({ stop: true }); t += 1000; ask("...stopped", {}, [0, 1.3, 0.73], true);
+    const play = (m) => MESSAGES["anim"]({ c: pia, ws: pia.ws, now: t, expel() {} }, { type: "anim", ...m }); reachTo(max, { p: world([0, 1.3, 0.73], {}) }); const rested = !!max.lastPose.reach; play({ dur: 2, tracks: {}, loop: true }); if (!rested || max.lastPose.reach) bad.push("a hand beside her as she starts to move: it stays"); idle0(max); t += 60_000; ask("a loop of her own", {}, [0, 1.3, 0.6], false); play({ stop: true }); t += 1000; ask("...stopped", {}, [0, 1.3, 0.73], true);
   } finally { Date.now = now; pia.playingUntil = 0; max.reachPoints = []; }
   // bodies of other sizes and makers
   const wearing = (what, prof, on, off) => { Object.assign(pia, { contacts: prof.contacts, bounds: prof.bounds }); put({}); ask(what, {}, on, false); if (off) ask(`${what} (beside)`, {}, off, true); };
