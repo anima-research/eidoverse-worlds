@@ -305,6 +305,25 @@ function makeGlbFromJson(obj: unknown): Uint8Array {
       out.ok && out.reached && err <= 0.01, { err, tipNow, tgt });
   }
 
+  // Warm-start continuity: a 6-joint tentacle tracking a moving target with `start` remembers last frame's bend with 0 flips
+  {
+    const six = Array.from({ length: 6 }, (_, i) => ({ name: `T${i}`, pos: [0, 1.0 + i * 0.16, 0] }));
+    let start: number[][] | null = null;
+    let maxJumpDeg = 0;
+    const qDeg = (a: number[], b: number[]) => 2 * Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]))) * (180 / Math.PI);
+    for (let k = 0; k < 60; k++) {
+      const th = (k / 59) * Math.PI * 1.2;
+      const tgt = [0.35 * Math.cos(th), 1.32 + 0.18 * Math.sin(th * 2), 0.35 * Math.sin(th)];
+      const res = solvePositionIK({ joints: six, target: tgt, stretch: 1.0, maxBendDeg: 90, start });
+      if (start && res.ok) {
+        for (let i = 0; i < 5; i++) maxJumpDeg = Math.max(maxJumpDeg, qDeg(start[i], res.joints[i].q));
+      }
+      start = res.ok ? res.joints.map((j) => j.q) : null;
+    }
+    check("warm-starting articulated IK from last frame's bend eliminates joint flips on a moving target (6 joints, 60 steps)",
+      maxJumpDeg < 15, { maxJumpDeg: +maxJumpDeg.toFixed(2) });
+  }
+
   const antJoints = [
     { name: "Antenna_1", pos: [0, 1.43, 0] },
     { name: "Antenna_2", pos: [0, 1.56, 0] },

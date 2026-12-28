@@ -747,8 +747,9 @@ export class Avatar {
           name: tagChain.nodes[i],
           pos: n.getWorldPosition(new THREE.Vector3()).applyMatrix4(invRoot).toArray(),
         }));
-        const out = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal });
+        const out = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal, start: r._tagStart ?? null });
         if (!out.ok) { r.bound = [out.why]; continue; }
+        if (!out.floating) r._tagStart = out.joints.map((sj) => sj.q);
         r.bound = out.bound; r.gap = out.gap; r.penetration = 0; r.palmResidual = null;
         r.solved = { hand: this.root.localToWorld(_rv4.set(...out.tip)).toArray(), mode: out.mode, stretched: out.stretched };
         const applyPos = out.floating || (typeof out.stretched === 'number' && out.stretched > 1.0001);

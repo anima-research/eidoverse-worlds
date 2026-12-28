@@ -197,6 +197,7 @@ export function solvePositionIK({
   contactForward = [0, 1, 0],
   targetNormal = null,
   iterations = 16,
+  start = null,
 }) {
   if (!Array.isArray(joints) || !joints.length || !Array.isArray(target) || target.length !== 3 || !target.every(Number.isFinite)) {
     return { ok: false, why: 'invalid IK chain or target' };
@@ -258,7 +259,7 @@ export function solvePositionIK({
   }
 
   const limitsRad = normalizeBendLimits(maxBendDeg, N).map((d) => d * DEG);
-  const localQ = Array.from({ length: N - 1 }, () => [0, 0, 0, 1]);
+  const localQ = Array.from({ length: N - 1 }, (_, i) => (Array.isArray(start?.[i]) && start[i].length === 4 ? unitQ(start[i]) : [0, 0, 0, 1]));
 
   const evalFK = () => {
     const pos = [origin];
@@ -325,7 +326,7 @@ export function floatingLimb(chain, points) {
 }
 
 /** Dispatch one tagged chain (`bodyTags.chains[name]`) to either `solveAimChain` or `solvePositionIK`. */
-export function solveTaggedChain(chain, joints, target, { targetNormal = null, tipOffset = null } = {}) {
+export function solveTaggedChain(chain, joints, target, { targetNormal = null, tipOffset = null, start = null } = {}) {
   if (!chain || !Array.isArray(joints) || !joints.length) {
     return { ok: false, why: 'chain has no resolvable joints on this body' };
   }
@@ -348,5 +349,6 @@ export function solveTaggedChain(chain, joints, target, { targetNormal = null, t
     contactNormal: chain.contact?.normal ?? [0, 0, 1],
     contactForward: chain.contact?.forward ?? [0, 1, 0],
     targetNormal,
+    start,
   });
 }
