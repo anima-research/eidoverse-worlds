@@ -369,6 +369,7 @@ const remoteOccupied = (r) => {
 };
 setRespawnHooks({
   fold: () => replica.st ?? null,
+  actor: () => replica.you ?? null,
   send: (args) => handActionsRequest('move', args),
   ask: moveTracked,
   tracked: trackedPlace,

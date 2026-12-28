@@ -2829,7 +2829,10 @@
   "fields": {
    "title": "string",
    "team": "string",
-   "group": "string"
+   "group": "string",
+   "radius": "number",
+   "priority": "int",
+   "who": "any"
   },
   "ranges": {
    "title": {
@@ -2840,18 +2843,42 @@
    },
    "group": {
     "maxLen": 80
+   },
+   "radius": {
+    "min": 0,
+    "max": 100
+   },
+   "priority": {
+    "min": -100,
+    "max": 100
    }
   },
   "absentMeans": {
    "title": "untitled",
    "team": "any team's",
-   "group": "no group"
+   "group": "no group",
+   "radius": "2 m (MOVER.track.spawnR)",
+   "priority": "0",
+   "who": "'basic': anyone with basic rank or above"
   },
   "docs": {
    "title": "its name, as a menu lists it (≤ 80)",
    "team": "the team that arrives here (≤ 80; OMI_spawn_point team)",
-   "group": "a group of spawn points chosen among together (≤ 80; OMI_spawn_point group)"
+   "group": "a group of spawn points chosen among together (≤ 80; OMI_spawn_point group)",
+   "radius": "arrival radius in metres (0..100; absent 2 m)",
+   "priority": "selection priority (-100..100, higher wins; absent 0)",
+   "who": "who may use this spawn: a role id, {permission}, {roles}, or {people} (absent 'basic')"
   },
+  "units": {
+   "radius": "m",
+   "priority": "rank"
+  },
+  "on": "thing"
+ },
+ "tags": {
+  "status": "trial",
+  "perceived": true,
+  "type": "array",
   "on": "thing"
  },
  "climb": {
@@ -3730,10 +3757,6 @@
   "perceived": false
  },
  "link": {
-  "status": "reserved",
-  "perceived": false
- },
- "tags": {
   "status": "reserved",
   "perceived": false
  },

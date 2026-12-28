@@ -755,7 +755,7 @@ export class WorldAgent {
             if (this.closed) { finishReject(new Error("agent closed while it joined")); break; }
             if (freshArrival) {
               this.explicitFacing = false;
-              const sp = this.replica?.st ? spawnOf(this.replica.st) : null;
+              const sp = this.replica?.st ? spawnOf(this.replica.st, { actor: this.actorId ?? this.replica.you }) : null;
               // Until trackHere moves the agent to a non-origin spawn, its wire pose is this.pos (0,0,0), so face anyone nearby here (and trackHere re-faces at spawn).
               this.yaw = yawTowardNearest([this.pos.x, this.pos.y, this.pos.z], this.occupiedPositions({ liveOnly: true }), sp?.yaw ?? this.yaw);
             }
@@ -1265,7 +1265,7 @@ export class WorldAgent {
     return out;
   }
   async respawnFell() {
-    const sp = this.replica?.st ? fallBackOf(this.replica.st) : null; if (!sp) return;
+    const sp = this.replica?.st ? fallBackOf(this.replica.st, { actor: this.actorId ?? this.replica.you }) : null; if (!sp) return;
     const pos = pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null });
     const yaw = yawTowardNearest(pos, this.occupiedPositions({ liveOnly: true }), sp.yaw);
     this.respawning = true;
@@ -1285,7 +1285,7 @@ export class WorldAgent {
    *  the body goes there only when it agrees. */
   async respawnAsked(): Promise<{ ok: boolean; text: string }> {
     if (this.myOccupancy) return { ok: false, text: "You're on a seat. Vacate first, then call respawn." };
-    const sp = this.replica?.st ? fallBackOf(this.replica.st) : null;
+    const sp = this.replica?.st ? fallBackOf(this.replica.st, { actor: this.actorId ?? this.replica.you }) : null;
     if (!sp) return { ok: false, text: "This world hasn't loaded yet, so it has no arrival place to send you to." };
     const pos = pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null });
     const r = await this.request("move", { to: pos, teleport: true });
@@ -2302,7 +2302,7 @@ export class WorldAgent {
       this.trackArrived = false; r = await this.request("move", { to });
       if (r?.ok) return take(r, to); code = r?.refused?.code; }
     if (code === "spawn") {
-      const sp = this.replica?.st ? fallBackOf(this.replica.st) : null;
+      const sp = this.replica?.st ? fallBackOf(this.replica.st, { actor: this.actorId ?? this.replica.you }) : null;
       const at = sp ? pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null }) : null;
       if (at) { r = await this.request("move", { to: at });
         if (r?.ok) {

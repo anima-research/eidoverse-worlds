@@ -959,15 +959,15 @@ export function loopAnim(name) {
 let mountedHook = () => false, offToSitHook = () => false;
 /** fn: am I on a seat; offToSit: get off it and sit where that puts me, false when the seat keeps me (local-body.js dismountMe) */
 export function setMountedHook(fn, offToSit) { if (typeof fn === 'function') mountedHook = fn; if (typeof offToSit === 'function') offToSitHook = offToSit; }
-let worldFold = () => null, respawnSend = () => {}, askMove = async () => null, trackedAt = () => null, limpAt = () => null, rise = () => {}, occupiedHook = () => [], liveOccupiedHook = () => occupiedHook();
+let worldFold = () => null, actorHook = () => null, respawnSend = () => {}, askMove = async () => null, trackedAt = () => null, limpAt = () => null, rise = () => {}, occupiedHook = () => [], liveOccupiedHook = () => occupiedHook();
 export const occupiedPositions = () => occupiedHook();
 /** fold: the world's state; send: a fall's move (sent after the body lands); ask: a move asked before the body goes
  *  (client/lib/hand-actions.js moveTracked), answered {ok, at?} or {ok: false, refused}, null when nothing answered;
  *  tracked: where the authority has my body ([x, y, z], hand-actions.js trackedPlace), null when it tracks none.
  *  limp: where a limp body would stand ({x, y, z}, local-body.js standingPlace), null when it isn't limp; rise: gets it up
  *  (getUp), run only once a move is agreed, so a refused or needless one leaves it lying, as an agent's (agent.ts placeBody). */
-export function setRespawnHooks({ fold, send, ask, tracked, limp, rise: up, occupied, liveOccupied } = {}) {
-  if (typeof fold === 'function') worldFold = fold; if (typeof send === 'function') respawnSend = send; if (typeof ask === 'function') askMove = ask;
+export function setRespawnHooks({ fold, actor, send, ask, tracked, limp, rise: up, occupied, liveOccupied } = {}) {
+  if (typeof fold === 'function') worldFold = fold; if (typeof actor === 'function') actorHook = actor; if (typeof send === 'function') respawnSend = send; if (typeof ask === 'function') askMove = ask;
   if (typeof occupied === 'function') occupiedHook = occupied;
   if (typeof liveOccupied === 'function') liveOccupiedHook = liveOccupied;
   else if (typeof occupied === 'function') liveOccupiedHook = occupied;
@@ -981,9 +981,10 @@ function placeMe(pos, yaw = null) {
 }
 /** Put my body at the world's arrival place, spreading within radius so arrivals don't stack; with a reason, the authority records it. */
 export function respawnMe(fold = worldFold(), reason, spread = null) {
-  const explicit = fold ? spawnOf(fold) : null;
+  const who = { actor: actorHook() };
+  const explicit = fold ? spawnOf(fold, who) : null;
   const hasCrowd = !!(spread && ((spread.occupied?.length ?? 0) > 0 || (spread.arrivingSlot ?? 0) > 0));
-  const sp = fold && (reason ? fallBackOf(fold) : (explicit ?? (hasCrowd ? fallBackOf(fold) : null)));
+  const sp = fold && (reason ? fallBackOf(fold, who) : (explicit ?? (hasCrowd ? fallBackOf(fold, who) : null)));
   if (!sp) return null;
   const opts = spread ?? { occupied: occupiedHook() };
   const pos = pickSpawnPos(sp, { ...opts, bounds: fold?.entities?.['@world']?.c?.bounds ?? null });
@@ -997,7 +998,7 @@ export function respawnMe(fold = worldFold(), reason, spread = null) {
  *  there only when it agrees. → {ok: true, at, spawn}, or {ok: false, refused} (the authority's refusal; null when it
  *  didn't answer), or {ok: false, unloaded: true}. */
 export async function respawnAsked(fold = worldFold(), spread = null) {
-  const sp = fold && fallBackOf(fold); if (!sp) return { ok: false, unloaded: true };
+  const sp = fold && fallBackOf(fold, { actor: actorHook() }); if (!sp) return { ok: false, unloaded: true };
   const opts = spread ?? { occupied: occupiedHook() };
   const pos = pickSpawnPos(sp, { ...opts, bounds: fold?.entities?.['@world']?.c?.bounds ?? null });
   const r = await askMove(pos, { teleport: true }).catch(() => null);
