@@ -4,6 +4,7 @@ import { standOn, inWorld, lineOfSight } from "./physics.ts";
 import { placesOf, inRegion, names, destinationOf, toLocal, frameVolume, type Place, type Destination, type PlaceHolder } from "../shared/places.js";
 import { shown } from "../shared/shown.js";
 import { quoted, nameWords } from "../shared/text.js";
+import { searchForm, unshown } from "../shared/entity-ref.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
 import * as OP from "../shared/requests.js";
 import { partHint } from "./effective.ts";
@@ -13,8 +14,6 @@ import { recordComponents } from "../shared/protocol/view.js";
 const WORLD_ENTITY = "@world", PLACE_LOOK_MAX = 12, PLACE_LIST_MAX = 200;
 /** A thing with no entrance is walked up to: stopped this far short of its origin (its footprint unknown) / out from its
  *  footprint's nearest point (metres; the body's own, not the thing's). */
-/** A name as an agent hands it back: look prints a label as «the old house», and a call takes it with or without the marks. */
-export const unmarked = (s: unknown) => String(s ?? "").replace(/[«»]/g, "").trim();
 export const THING_STOP = 0.8, THING_STANDOFF = 0.5;
 
 export class AgentPlaces {
@@ -67,9 +66,9 @@ export class AgentPlaces {
   /** move {to: "?"}: every named place, seen or not, nearest first, at most PLACE_LIST_MAX. move {to: "?<text>"}
    *  lists only those whose "thing/place" or label holds that text (any case). */
   placeList(filter = ""): string {
-    const f = unmarked(filter).toLowerCase();
+    const f = searchForm(filter);
     const at = this.a.myPlace();
-    const all = this.a.placesNear(at ? [at.x, at.y, at.z] : undefined).filter((x) => !f || unmarked(x.ref).toLowerCase().includes(f) || (x.place.label ?? "").toLowerCase().includes(f));
+    const all = this.a.placesNear(at ? [at.x, at.y, at.z] : undefined).filter((x) => !f || searchForm(`${x.ref} ${x.place.label ?? ""}`).includes(f));
     if (!all.length) return f ? `no named places here whose name or label holds "${filter.trim()}" — move {to: "?"} lists them all`
       : "no named places here — a model can declare them, and name_place names a spot";
     const shown = all.slice(0, PLACE_LIST_MAX), more = all.length - shown.length;
@@ -116,7 +115,7 @@ export class AgentPlaces {
    *  or label alone (the nearest), a thing by its label, or a person (stopping
    *  short of them). A person's name never hides a thing's. */
   destination(to: string): Destination | { refusal: string } {
-    const q = unmarked(to);
+    const q = to.trim();
     if (!q) return { refusal: "move's to names nothing" };
     const me = this.a.pos, now = Date.now();
     const ci = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -160,7 +159,7 @@ export class AgentPlaces {
     { const tr = this.a.thingRef(q); if ("refusal" in tr) return tr;
       if ("id" in tr) { const x = ents.find((y) => y.id === tr.id); if (x) return thing(x); } }
     for (const p of this.a.people.values()) {
-      if (!ci(p.id, q)) continue;
+      if (!ci(p.id, q) && !ci(p.id, unshown(q))) continue;
       const xyz = posePosition(p.pose);
       if (!xyz) return { refusal: `${p.id}'s position is not known yet` };
       const [x, root, z] = xyz, d = Math.hypot(me.x - x, me.z - z), back = d > 0.01 ? Math.min(0.9, d) / d : 0;

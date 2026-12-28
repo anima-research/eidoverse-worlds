@@ -60,14 +60,10 @@ export function voiceNote(pose: unknown): string {
   return parts.length ? `; ${parts.join("; ")}` : "";
 }
 
-/** A notice of the server's with the room's name in it (shared/speech.js), the name marked as somebody's words. */
-export const labelsMarked = (line: string, labels: unknown[]) => {
-  for (const l of labels) if (typeof l === "string" && l) { const i = ["Entered ", "Left ", ". ", ""].map((p) => [p, line.indexOf(p + l)] as const).find(([p, k]) => (p ? k >= 0 : k === 0));
-    if (i) { const from = i[1] + i[0].length; return line.slice(0, from) + quoted(l, 80) + line.slice(from + l.length); } }
-  return line;
-};
-/** What a thing shows, by its model's file name: at most five words of it. */
-export const modelWords = (model: string | null) => (model ? nameWords(modelWord(model).split("_").slice(0, 5).join(" "), /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .-]*$/u) : "(empty)");
+/** What a thing shows, by its model's file name. A name of more than two words is marked: a file name can say anything. */
+export const modelName = (model: string) => { const w = modelWord(model); return nameWords(w, /^[\p{L}\p{N}][\p{L}\p{M}\p{N}.]*(?:[ _-]+[\p{L}\p{M}\p{N}.]+)?$/u); };
+/** …as look says it: its first five words, spaced. */
+export const modelWords = (model: string | null) => (model ? modelName(modelWord(model).split("_").slice(0, 5).join(" ")) : "(empty)");
 
 /** How many lines the inbox keeps, newest last (trimInbox, each tick): history and look read only the newest. */
 export const INBOX_MAX = 2000;
@@ -774,7 +770,7 @@ export class AgentSenses {
       const aff: string[] = [];
       if (typeof c.description === "string" && c.description.trim()) aff.push(quoted(c.description, 200));
       if (c.openable && typeof c.openable === "object") { const ax = readOut({ openable: c.openable, reactions: c.reactions });
-        const open = openAction(c); aff.push(`${ax.can[0]}: ${ax.state[0]}${open ? ` — act {verb: "use", args: {id: "${this.a.handle(e.id)}", action: "${open}"}}` : ""}`); }
+        const open = openAction(c); aff.push(`${ax.can[0]}: ${ax.state[0]}${open ? ` — act {verb: "use", args: {id: "${this.a.handle(e.id)}", action: ${/^[\w-]+$/.test(open) ? `"${open}"` : quoted(open, 80)}}}` : ""}`); }
       const lit = lightOf((this.a.st.entities as Record<string, any>)[e.id]);
       if (lit) aff.push(`light: #${lit.color.toString(16).padStart(6, "0")}, brightness ${+lit.intensity.toFixed(2)}, reaches ${+lit.range.toFixed(2)}m${lit.important ? ", important (always casts)" : ""}${lit.daytime === "full" ? ", burns at noon" : ""}`);
       const col = c.collider && typeof c.collider === "object" && !Array.isArray(c.collider) ? c.collider.shape : undefined;

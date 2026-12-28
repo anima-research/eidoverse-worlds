@@ -12,13 +12,13 @@ import type { ChatCache } from "./chat-cache.ts";
 import { type ActResult, type Entity, type Pose, bodyStructure, done, refused, isDown, RAGDOLL_ROOT_DROP, WORLD_READ_MS, isSocketRec } from "./agent-result.ts";
 export { voiceNote } from "./agent-senses.ts";
 import { clampMaxHearingRadius, stepSpeechNotice } from "../shared/speech.js";
-import { AgentSenses, labelsMarked, modelWords } from "./agent-senses.ts";
+import { AgentSenses, modelWords } from "./agent-senses.ts";
 export { GLIDE_ARRIVE_M } from "./agent-flight.ts";
 import { AgentFlight, type FlightEnd } from "./agent-flight.ts";
 import { AgentReach } from "./agent-reach.ts";
 export { meshGovernor, forgetMeshCache } from "./agent-ground.ts";
 import { AgentGround, floorAtLocal } from "./agent-ground.ts";
-import { AgentPlaces, unmarked } from "./agent-places.ts";
+import { AgentPlaces } from "./agent-places.ts";
 import { quoted, nameWords } from "../shared/text.js";
 export type { ActResult } from "./agent-result.ts";
 import { mergePose } from "../shared/humanoid.js";
@@ -228,7 +228,7 @@ export class WorldAgent {
   }
   socketName(id: string) { const s = this.socketRec(id); return s ? `${s.host ? this.refName(String(s.host)) : s.host} (${nameWords(s.name)})` : this.entities.has(id) ? this.refName(id) : id; }
   handle(id: string): string { return handleOf(id, this.entities.keys()); }
-  refName(id: string): string { const l = (this.entities.get(id) as any)?.label; if (typeof l === "string" && l.trim() && !/[/\[\]"«»]/.test(l)) { const r = this.thingRef(l); if ("id" in r && r.id === id) return nameWords(l.trim()); } return this.handle(id); }
+  refName(id: string): string { const l = (this.entities.get(id) as any)?.label; if (typeof l === "string" && l.trim() && !/[/\[\]"]/.test(l)) { const r = this.thingRef(l); if ("id" in r && r.id === id) return nameWords(l.trim()); } return this.handle(id); }
   private recOf = (k: string) => { const e: any = this.entities.get(k); return e ? { ...e, parent: this.mounts.get(k) ?? null } : undefined; };
   /** The model an object draws, its own or a part's (shared/protocol/objects.js drawnModel). */
   drawnModelOf(id: string): string | null {
@@ -248,7 +248,7 @@ export class WorldAgent {
    *  placeholder ('$x'), @world, a blueprint hash or a person's identity is not a thing name: it passes as it is.
    *  {id} | {refusal} | {none} (nothing here is called that: a caller may try a place or a person next). */
   thingRef(raw: string): { id: string } | { refusal: string } | { none: true } {
-    const q = unmarked(raw);
+    const q = String(raw ?? "").trim();
     if (!q || q.startsWith("$") || q.startsWith("@") || q.startsWith("sha256:") || /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/.test(q)) return q ? { id: q } : { none: true };
     const r = resolveEntity(q, [...this.entities.values()] as any[]);
     if ("id" in r) return { id: r.id };
@@ -879,11 +879,10 @@ export class WorldAgent {
             break;
           }
           case "speech-state": {
-            const was = this.speechState; this.speechState = msg;
-            const labels = [msg.zone?.label, was?.zone?.label, this.lastPrivateZone?.label];
+            this.speechState = msg;
             const r = stepSpeechNotice(this.lastPrivateZone, msg, this.world);
             this.lastPrivateZone = r.next;
-            for (const line of r.lines) this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: labelsMarked(line, labels) });
+            for (const line of r.lines) this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: line });
             break;
           }
           case "reply": {

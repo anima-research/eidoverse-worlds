@@ -1,4 +1,4 @@
-import { quoted } from './text.js';
+import { quoted, nameWords } from './text.js';
 import { isBase, whoWords } from './protocol/roles.js';
 import { grabOf } from './grab.js';
 import { bodyOf } from './socket-body.js';
@@ -24,22 +24,22 @@ export function readOut(c, { name = null, heldBy = null, lookup = () => null, so
   const out = { name: typeof c.label === 'string' && c.label ? c.label : name, description: null, can: [], state: [] };
   if (typeof c.description === 'string' && c.description.trim()) out.description = c.description;
   const open = openAction(c);
-  if (isObj(c.openable)) out.can.push(open ? `opens and shuts (use '${open}')` : 'opens and shuts (nothing here opens it)');
+  if (isObj(c.openable)) out.can.push(open ? `opens and shuts (use ${nameWords(open) === open ? `'${open}'` : nameWords(open)})` : 'opens and shuts (nothing here opens it)');
   const gr = grabOf(c);
   if (gr) out.can.push(!gr.enabled ? "can't be picked up now" : isBase(gr.who) ? 'can be picked up' : `${whoWords(gr.who)} can pick it up`);
   if (Array.isArray(sockets)) {
     const seats = sockets.map((x) => [x.name, bodyOf(x.station)]).filter(([, b]) => b);
     const acts = [...new Set(seats.map(([, b]) => b.action))];
-    for (const a of acts) { const slots = seats.filter(([, b]) => b.action === a).map(([s]) => s); out.can.push(`can be ${a === 'sit' ? 'sat on' : `used to ${a}`} (${slots.join(', ')})`); }
+    for (const a of acts) { const slots = seats.filter(([, b]) => b.action === a).map(([s]) => s); out.can.push(`can be ${a === 'sit' ? 'sat on' : `used to ${a}`} (${slots.map((x) => nameWords(x)).join(', ')})`); }
   }
-  if (isObj(c.reactions)) { const acts = Object.keys(c.reactions).filter((a) => a !== open); if (acts.length) out.can.push(`can be used: ${acts.join(', ')}`); }
+  if (isObj(c.reactions)) { const acts = Object.keys(c.reactions).filter((a) => a !== open); if (acts.length) out.can.push(`can be used: ${acts.map((x) => nameWords(x)).join(', ')}`); }
   if (isObj(c.openable)) out.state.push(c.openable.open === true ? 'open' : c.openable.locked === true ? 'shut and locked' : 'shut');
   if (heldBy) out.state.push(`held by ${heldBy}`);
   if (c.lock === true || isObj(c.lock)) out.state.push(`fixed in place${isObj(c.lock) && c.lock.rank && c.lock.rank !== 'builder' ? ` (${c.lock.rank} lock)` : ''}`);
   if (c.hidden === true) out.state.push('hidden (not drawn)');
   if (isObj(c.particles)) out.state.push(describeParticles(c.particles, { lookup }).replace(/ \(particles;.*$/, (m) => (/stopped/.test(m) ? ' (stopped)' : '')));
   if (isObj(c.sound)) out.state.push(c.sound.playing === false ? 'silent' : 'playing a sound');
-  if (isObj(c.motion) && c.motion.type) out.state.push(`moving (${c.motion.type})`);
+  if (isObj(c.motion) && c.motion.type) out.state.push(`moving (${nameWords(c.motion.type)})`);
   if (isObj(c.light)) out.state.push('lit');
   return out;
 }

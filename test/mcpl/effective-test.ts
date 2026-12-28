@@ -195,7 +195,7 @@ if (!EFF) {
     const part = eff("crate", view(
       { swing: { pos: [0, 0, 0] }, "swing.seat": { pos: [0, -0.83, 0], socket: { name: "seat", part: "plank" } }, crate: { pos: [0, 0, 0] } },
       { "swing.seat": { to: "swing", offset: [0, -0.83, 0] }, crate: { to: "swing.seat" } }), T0);
-    check("part socket: honestly unsupported in slice one", !part.ok && /part "plank"/.test((part as any).why), JSON.stringify(part));
+    check("part socket: honestly unsupported in slice one", !part.ok && /part «plank»/.test((part as any).why), JSON.stringify(part));
 
     const wig = eff("crate", view(
       { ufo: { pos: [0, 0, 0], motion: { type: "wiggle", t0: T0 } }, crate: { pos: [0, 0, 0] } },
@@ -274,7 +274,7 @@ const distOf = (line: string) => { const m = line.match(/:\s*([\d.]+)m\s+(\w+)\s
   await fold(a, { verb: "mount", args: { id: "crate1", to: "swing2", slot: "seat" } });
   const line = crateLine(a.look(T0));
   check("part socket: coordinate withheld, frame named", line.includes("position rides swing2 (seat)") && !/at \(/.test(line), line);
-  check("part socket: the reason is spoken", /part "plank"/.test(line), line);
+  check("part socket: the reason is spoken", /part «plank»/.test(line), line);
 
   await fold(a, { verb: "spawn", args: { id: "ufo1", lib: "models/ufo.glb", pos: [8, 0, 8], yaw: 0 } });
   await fold(a, { verb: "motion", args: { id: "ufo1", type: "wiggle", t0: T0 } });
@@ -416,7 +416,7 @@ console.log("\n━━ B2: no stale fallbacks ━━");
   await fold(a, { verb: "mount", args: { id: "tester", to: "swing2", slot: "seat" } });
   const txt = a.look(T0);
   const head = txt.split("\n")[0];
-  check("own unresolved seat: position unknown, said out loud", head.includes("position unknown") && /part "plank"/.test(head) && head.includes("seated on swing2"), head);
+  check("own unresolved seat: position unknown, said out loud", head.includes("position unknown") && /part «plank»/.test(head) && head.includes("seated on swing2"), head);
   check("no distance/bearing is measured from a ghost", !/\d+\.\d+m /.test(txt), txt.split("\n").find((l) => /\d+\.\d+m /.test(l)));
   check("resolved coordinates still print (facts survive)", txt.includes("[rock1]") && /\[rock1\][^\n]*at \(2\.0, 0\.0, 2\.0\)/.test(txt), txt);
   a.close();

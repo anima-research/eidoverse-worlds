@@ -34,13 +34,14 @@ export function cleanText(s, { lines = true } = {}) {
 /** The most of one message a reader is shown before it's cut, in graphemes. */
 export const WORDS_MAX = 600;
 const BIDI_ALL = new RegExp(BIDI.source, 'g');
+/** Text on one line, as a reader sees it: every run of blanks, breaks and control characters one space, no direction overrides. */
+export const oneLine = (s) => String(s ?? '').replace(BIDI_ALL, '').replace(/[\s\p{Cc}]+/gu, ' ').trim();
 /** What a person wrote, as data: «…», with « and » inside written ‹‹ and ››, control characters and direction overrides
  *  taken out, and clipped to max graphemes (+ "…"). One line, or with `lines` its own lines (a poem's), each further one
  *  starting with `indent` and "| ", so that no line of it can be read as the world's. */
 export function words(s, { max = WORDS_MAX, lines = false, indent = '' } = {}) {
-  let t = String(s ?? '').replace(BIDI_ALL, '');
-  t = lines ? t.replace(/\r\n?|[\v\f\x85\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n]/gu, ' ').replace(/[^\S\n]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
-    : t.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  const t = lines ? String(s ?? '').replace(BIDI_ALL, '').replace(/\r\n?|[\v\f\x85\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n]/gu, ' ').replace(/[^\S\n]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+    : oneLine(s);
   const g = graphemeList(t);
   const body = g.slice(0, max).join('').replace(/«/g, '‹‹').replace(/»/g, '››').replace(/\n/g, `\n${indent}| `);
   return `«${body}${g.length > max ? '…' : ''}»`;

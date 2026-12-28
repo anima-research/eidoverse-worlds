@@ -9,6 +9,8 @@ import { canonicalPoint } from "../shared/contact.js";
 import { limbEnd } from "../shared/reach-order.js";
 import { apartWords, endedWords, heldLimbs, heldWords, limbWord, meetingEvents } from "../shared/reach-meet.js";
 import { shown } from "../shared/shown.js";
+import { personNamed } from "../shared/entity-ref.js";
+import { nameShown } from "../shared/protocol/names.js";
 import { DEFAULT_BODY } from "../shared/avatar-defs.js";
 
 const unknownLimb = (raw: unknown, done: string, avail?: string[]) =>
@@ -242,11 +244,12 @@ export class AgentReach {
     }
     if (this.a.clip === "ragdoll") return { ok: false, text: "your body is limp, so its arms can't reach, and nothing was reached: get up first (move does)" };
     if (!this.a.joined) await this.reachBodyFor(this.a.avatar);
+    if (t.who !== undefined) t.who = personNamed(t.who, this.a.people);
     if (t.who !== undefined && t.who !== this.a.name) {
       const person = this.a.people.get(t.who);
       if (!person) {
         const names = [...this.a.people.keys()].filter((n) => n !== this.a.name).slice(0, 12);
-        return { ok: false, text: `nobody called "${t.who}" is here${names.length ? ` (present: ${names.join(", ")})` : ""}` };
+        return { ok: false, text: `nobody called "${t.who}" is here${names.length ? ` (present: ${names.map(nameShown).join(", ")})` : ""}` };
       }
       if (!this.a.joined) await this.reachBodyFor(person.avatar || DEFAULT_BODY);
     }

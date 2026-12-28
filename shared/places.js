@@ -1,5 +1,6 @@
 import { isFiniteVec3 } from "./protocol/is.js";
 import { quoted, nameWords } from "./text.js";
+import { unshown } from "./entity-ref.js";
 
 /** @typedef {[number, number, number]} Vec3 */
 /** @typedef {{ name: string, label?: string, kind: "point" | "region" | "door" | "seat", at?: Vec3, min?: Vec3, max?: Vec3, source: "model" | "component" }} Place
@@ -102,10 +103,10 @@ export function inRegion(e, p, w) {
 const norm = (s) => s.trim().toLowerCase().replace(/^the\s+/, "").replace(/[\s_-]+/g, " ");
 
 /** Does `query` name this place? By its name, or by its label, loosely
- *  ("the reading room", "reading_room" and "Reading Room" all do). */
+ *  ("the reading room", "reading_room" and "Reading Room" all do), written plainly or in the marks a reader shows it in. */
 export function names(p, query) {
-  const q = norm(query);
-  return norm(p.name) === q || (p.label != null && norm(p.label) === q);
+  const asked = [norm(query), norm(unshown(query))];
+  return [p.name, p.label].some((n) => n != null && asked.some((q) => q === norm(n) || q === norm(unshown(n))));
 }
 
 /** A destination a walk can aim for: a world point, the floor height to arrive on, and how far from the point a place to
