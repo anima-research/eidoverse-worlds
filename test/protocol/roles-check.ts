@@ -375,6 +375,8 @@ const TWIN_SOCKS = TWIN_NAMES.filter(([k]) => /Sock$/.test(k)).flatMap(([, a, b]
 // fork-copy, which aren't theirs to send) answers them rights past its arguments: build, editWorld, scripts, moderation or
 // inspect, which basic lacks. sculpt meets the room's level floor first (nothing shapes it), past its arguments too
 const IN16_OK = ["body", "caption", "consent", "drive", "drop", "effect", "find", "grab", "help", "history", "inbox", "leave", "look", "measure", "move", "punt", "put", "reach", "say", "schema", "throw", "undo", "use", "vacate", "wait"];
+// basic-callable play verbs: admitted without build, so on non-play props they answer not-found/doesnt-apply rather than rights (still noninterference-checked across all 3 twins)
+const IN16_PLAY = ["var"];
 type TwinRec = { verb: string; args: string; code: string; past: boolean; n: number; seen: string };
 /** Every string in a value, its keys too. */
 const stringsIn = (x: any, out = new Set<string>()): Set<string> => { if (typeof x === "string") out.add(x); else if (Array.isArray(x)) for (const y of x) stringsIn(y, out);
@@ -768,7 +770,7 @@ const cases: Case[] = [
     // a put where only a hidden socket is doesn't snap into it: vic still perceives his key (a snap's note can't say so)
     good: (o) => o.here === 1 && o.keySeen === true && o.foreign === "foreign-engine" && o.fallen === "spawn" && o.landing === "rights" && o.calls > 1000
       && o.verbs === o.all - 2 && o.past > 1000 && IN16_OK.every((x) => o.okVerbs.includes(x))
-      && Object.entries(o.codes).every(([vb, cs]: any) => IN16_OK.includes(vb) || cs.includes("rights")) && o.mism.length === 0 && o.audit.length === 0 && o.rested === 1 && Object.values(o.named).every((x: any) => x >= 5) },   // ≥ 5: a reader's own refused acts don't come back in history, so the smallest scenarios (handler, foreign) carry fewer words
+      && Object.entries(o.codes).every(([vb, cs]: any) => IN16_OK.includes(vb) || IN16_PLAY.includes(vb) || cs.includes("rights")) && o.mism.length === 0 && o.audit.length === 0 && o.rested === 1 && Object.values(o.named).every((x: any) => x >= 5) },   // ≥ 5: a reader's own refused acts don't come back in history, so the smallest scenarios (handler, foreign) carry fewer words
   { id: "IN17", what: "the collisions IN16's generated twins don't reach: wait's rests when a builder throws hidden things (none told, and the cap of 8 counts only what they perceive); and a reset that skips a visible locked thing answers one line, naming nothing it skipped and saying nothing of a lock, whether its other target is hidden and locked, hidden with no home, or deleted; one that sends a visible cup home tells nothing of the locked thing it skipped", run() {
       const T = (pos: number[]) => ({ pos, q: [0, 0, 0, 1], scale: [1, 1, 1] }), box = (size: number[]) => ({ shape: "box", size });
       const HID = { hidden: true, collider: { enabled: false } };

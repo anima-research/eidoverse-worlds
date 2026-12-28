@@ -208,6 +208,24 @@ export class WorldAgent {
   /** off for the session when this server doesn't know shove (an older deployment answers unknown-arg) */
   private shoveOff = false;
   private holdsNow: Record<string, any> = {};
+  playValues = new Map<string, any>();
+  playNames = new Map<string, string>();
+  getPlayValue(addr: string, actor: string | null = null): any {
+    const k = `${addr}\0${actor ?? ""}`;
+    if (this.playValues.has(k)) return this.playValues.get(k);
+    return undefined;
+  }
+  applyPlayMessage(msg: any): void {
+    if (!msg || !Array.isArray(msg.values)) return;
+    if (msg.full === true) this.playValues.clear();
+    for (const [id, n] of Object.entries(msg.names ?? {})) if (typeof n === "string") this.playNames.set(id, n);
+    for (const item of msg.values) {
+      if (!item || typeof item.addr !== "string") continue;
+      const k = `${item.addr}\0${item.actor ?? ""}`;
+      if (item.deleted === true) this.playValues.delete(k);
+      else this.playValues.set(k, item.value);
+    }
+  }
   private walkCap: { v: number; until: number } | null = null;
   entities = new Map<string, Entity>();
   requires: string[] = [];
@@ -691,6 +709,9 @@ export class WorldAgent {
           case "holds":
             this.holdsNow = (msg as any).holds && typeof (msg as any).holds === "object" ? (msg as any).holds : {};
             break;
+          case "play":
+            this.applyPlayMessage(msg);
+            break;
           case "your-rights":
             if (msg.rights) this.flying.acceptEffectiveRights(msg.rights, "world");
             break;
@@ -719,7 +740,7 @@ export class WorldAgent {
             if (typeof msg.gen === "number") this.surfaceGen = msg.gen;
             if (msg.yourRights) this.flying.acceptEffectiveRights(msg.yourRights, "world");
             this.reaching.linkLost();   // before the poses and answers that follow it
-            this.entities.clear(); this.people.clear(); this.senses.voices.clear(); this.mounts.clear(); this.bodySeats.clear();
+            this.entities.clear(); this.people.clear(); this.senses.voices.clear(); this.mounts.clear(); this.bodySeats.clear(); this.playValues.clear(); this.playNames.clear();
             forgetAllSourceStates(this.videoStates);
             { const h = (msg as any).holds; this.holdsNow = h && typeof h === "object" ? h : {}; }
             this.bodyReader?.forget();

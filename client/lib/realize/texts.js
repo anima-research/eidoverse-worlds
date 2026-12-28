@@ -2,6 +2,7 @@ import { THREE, camera, renderer } from '../core.js';
 import { textureAnisotropy } from '../render/anisotropy.js';
 import { bus } from '../base.js';
 import { entities, drawnBagOf } from '../world.js';
+import { getPlayValue, onPlayChange } from '../play-values.js';
 import { layoutLines } from '../../../shared/text.js';
 import { COMPONENTS } from '../../../shared/protocol/component-spec.js';
 
@@ -76,7 +77,9 @@ function build(id, v) {
 }
 function applyFrom(id, data) {
   if (data == null || typeof data !== 'object' || typeof data.text !== 'string') { pending.delete(id); drop(id); return; }
-  build(id, data);
+  const liveText = getPlayValue(`${id}/text.text`, null);
+  const eff = typeof liveText === 'string' ? { ...data, text: liveText } : data;
+  build(id, eff);
 }
 
 const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _p = new THREE.Vector3(), _c = new THREE.Vector3(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
@@ -97,6 +100,15 @@ export function tickTexts() {
 }
 
 bus.on('comp', ({ id, type, data }) => { if (type === 'text') applyFrom(id, data); });
+onPlayChange((msg) => {
+  if (!Array.isArray(msg?.values)) return;
+  for (const item of msg.values) {
+    if (typeof item?.addr !== 'string' || !item.addr.endsWith('/text.text')) continue;
+    const id = item.addr.slice(0, -'/text.text'.length);
+    const base = drawnBagOf(id)?.text ?? signs.get(id)?.v;
+    if (base) applyFrom(id, base);
+  }
+});
 bus.on('entity', ({ id, kind }) => {
   if (kind === 'remove') { pending.delete(id); drop(id); }
   else if (kind === 'demote') { const s = signs.get(id); if (s) { pending.set(id, s.v); drop(id); } }

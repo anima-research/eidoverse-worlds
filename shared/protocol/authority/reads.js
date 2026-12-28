@@ -21,6 +21,7 @@ import { shieldOf } from "./body-consent.js";
 import { actionsOf, offersFor, pivotOf } from "./use.js";
 import { BLUEPRINTS } from "./blueprints.js";
 import { baseKinds, entryFor, hasLevel, kindFor, levelFor, perceivable } from "../perceive.js";
+import { mayRead } from "../../play.js";
 const danglingRefs = (...a) => UP.danglingRefs(...a);
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
@@ -104,7 +105,16 @@ const READ_VERBS = {
     if (!hasLevel(lvl, "inspect")) return inspection(a.id, "inspect");
     const piv = e.c.motion?.type === "pendulum" ? pivotOf(st, a.id) : undefined;
     const keys = Object.keys(e.c).filter((k) => !k.startsWith("terrain-tile:")), said = Object.fromEntries(Object.entries(e.c).map(([k, v]) => [k, tileSaid(k, v)]));
-    return { ok: true, ...describe(st, a.id, enginePoses(w.sim()), w.presence.holds, { full: true, w, canInspect: true }), born: e.born, components: said, versions: Object.fromEntries(keys.map((k) => [k, versionOf(w, lastTouch(w, a.id, k)?.seq)])), touched: touchedOf(w, a.id, keys), world: worldT(st, a.id),
+    const playMap = {};
+    if (w.play) {
+      const viewerAnon = CTX.isAnon(actor);
+      for (const entry of w.play.entriesForEntity(a.id)) {
+        if (!mayRead(entry, actor, st, viewerAnon)) continue;
+        const k = entry.actor ? `${entry.addr}@${entry.actor}` : entry.addr;
+        playMap[k] = entry.value;
+      }
+    }
+    return { ok: true, ...describe(st, a.id, enginePoses(w.sim()), w.presence.holds, { full: true, w, canInspect: true }), born: e.born, components: said, ...(Object.keys(playMap).length ? { play: playMap } : {}), versions: Object.fromEntries(keys.map((k) => [k, versionOf(w, lastTouch(w, a.id, k)?.seq)])), touched: touchedOf(w, a.id, keys), world: worldT(st, a.id),
       derived: { madeBy: madeBy(w, a.id), ...(piv !== undefined ? { pivot: piv } : {}), ...(modelOf(e.c.model)?.credits ? { asset: modelOf(e.c.model).credits } : {}) },
       children: Object.keys(st.entities).filter((k) => st.entities[k].c.parent?.to === a.id), ...offersFor(st, a.id, actor), yourRole: roleOf(st, actor) };
   },

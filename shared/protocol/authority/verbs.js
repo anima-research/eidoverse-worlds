@@ -1,4 +1,4 @@
-import { cowState, applyCow, DIALECT, VERSION, emptyState, keyOk, utf8Len } from "../fold.js";
+import { cowState, applyCow, DIALECT, VERSION, emptyState, keyOk, utf8Len, isIdentity } from "../fold.js";
 import { checkRequires, KNOWN_FEATURES, NEW_WORLD_FEATURES, OBJECT_ROOTS } from "../features.js";
 import { NEWER_ENGINE } from "../hello.js";
 import { valueCheck } from "./checks.js";
@@ -11,7 +11,10 @@ import { Refusal, refuse } from "./refuse.js";
 import { VOLATILE, createOps, delOp, nonce16, setOp } from "./storage.js";
 import { stored } from "./storage.js"; // separate from line 11 so scale-check's mutant anchor on line 11 stays verbatim
 import { SPATIAL, clockCheck, spend } from "./spatial.js";
-import { muteOf } from "./rights.js";
+import { muteOf, admits, may, roleOf, youHold } from "./rights.js";
+import { lacks } from "./gate.js";
+import { mayRead } from "../../play.js";
+import { resolveVar, validateVarValue, varsInScope } from "../../vars.js";
 import { buildPublish, buildUpdate } from "./blueprints.js";
 import { buildSculpt, buildSky, buildUndo, buildWeather } from "./undo.js";
 import { scriptCeiling, scriptDefaults, scriptMemo } from "./scripts.js";
@@ -154,4 +157,104 @@ function buildBatch(ctx, a, w) { {
       });
       return all;
 } }
-export { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS };
+const VAR_RATE_MAX = 20;
+const VAR_RATE_MS = 1000;
+function checkVarRate(w, actor, ownerId, name) {
+  const now = typeof w.pace === "function" ? w.pace() : w.now();
+  const map = (w.__varRate ??= new Map());
+  if (map.size > 2048) {
+    for (const [k, ts] of map) {
+      while (ts.length && now - ts[0] >= VAR_RATE_MS) ts.shift();
+      if (!ts.length) map.delete(k);
+    }
+  }
+  const key = `${actor}\0${ownerId}\0${name}`;
+  let ts = map.get(key);
+  if (!ts) { ts = []; map.set(key, ts); }
+  while (ts.length && now - ts[0] >= VAR_RATE_MS) ts.shift();
+  if (ts.length >= VAR_RATE_MAX) {
+    refuse("rate", `at most ${VAR_RATE_MAX} writes per second for ${ownerId}/var:${name}`, "slow down and wait a moment before writing again");
+  }
+  ts.push(now);
+}
+function canEditVarOwner(w, st, actor, ownerId, comp) {
+  if (roleOf(st, actor) === "owner") return true;
+  if (ownerId === "@world") return may(st, actor, "editWorld");
+  return !lacks(w, st, actor, { op: "set", id: ownerId, comp });
+}
+function isKnownToWorld(w, st, actorId) {
+  if (w.presence?.bodies?.[actorId]) return true;
+  if (w.present?.()?.some((p) => p?.id === actorId)) return true;
+  if (st.entities?.["@world"]?.c?.[`roles:${actorId}`]) return true;
+  if (w.actors?.()?.has?.(actorId)) return true;
+  if (typeof w.knownActor === "function" && w.knownActor(actorId)) return true;
+  return false;
+}
+const VAR_VERBS = {
+  var(w, actor, a) {
+    const st = w.state();
+    if (!st.entities[a.id]) refuse("not-found", `no thing called '${a.id}'`, "look lists what's here", { didYouMean: UP.guessEntity(String(a.id), st) });
+    const found = resolveVar(st, a.id, a.name);
+    if (!found) {
+      refuse("not-found", `no variable '${a.name}' in scope from '${a.id}'`, "check the variable name (var:<name>) on the thing, its object-root, or @world", { didYouMean: UP.guess(String(a.name), varsInScope(st, a.id)) });
+    }
+    const { ownerId, comp, resolved } = found;
+    let targetActor = null;
+    if (resolved.per === "world") {
+      if (a.for !== undefined) refuse("doesnt-apply", `${ownerId}.${comp} is per: 'world', not per: 'person'`, "omit 'for' when setting a world-scoped variable");
+    } else {
+      targetActor = a.for !== undefined ? a.for : actor;
+      if (!isIdentity(targetActor)) refuse("shape", `for ${JSON.stringify(targetActor)} is not a valid person identity`, "pass an identity (u-…) or omit 'for' to write your own value");
+      if (targetActor !== actor) {
+        if (!canEditVarOwner(w, st, actor, ownerId, comp)) {
+          refuse("rights", `writing ${ownerId}.${comp} for someone else needs edit rights on ${ownerId}; ${youHold(st, actor)}`, "omit 'for' to write your own value, or ask someone who may edit this thing");
+        }
+        if (!isKnownToWorld(w, st, targetActor)) {
+          refuse("not-here", `for '${targetActor}' names nobody who is here or known to this world`, "pass the identity of someone currently present or already known to this world");
+        }
+      }
+    }
+    checkVarRate(w, actor, ownerId, a.name);
+    const canEdit = canEditVarOwner(w, st, actor, ownerId, comp);
+    if (resolved.changedBy === "rules") {
+      if (!canEdit) {
+        refuse("read-only-var", `${ownerId}.${comp} is changedBy 'rules' — only someone who may edit ${ownerId} may set it by hand; ${youHold(st, actor)}`, `ask someone who may edit ${ownerId}, or change var:${a.name}.changedBy`);
+      }
+    } else if (!admits(st, actor, resolved.changedBy)) {
+      refuse("read-only-var", `${ownerId}.${comp} requires role '${resolved.changedBy}' to change; ${youHold(st, actor)}`, `ask someone with the '${resolved.changedBy}' role or above`);
+    }
+    const bad = validateVarValue(resolved, a.value, st);
+    if (bad) refuse(bad.code, `${ownerId}.${comp}: ${bad.reason}`, bad.fix);
+    const addr = `${ownerId}/${comp}`;
+    if (targetActor && resolved.keep === "world") w.playValues?.loadActor?.(targetActor, st);
+    const { changed } = w.play.set(addr, a.value, {
+      actor: targetActor,
+      keep: resolved.keep,
+      seenBy: resolved.seenBy,
+      by: actor,
+      ts: Math.floor(w.now()),
+    });
+    if (resolved.keep === "world") w.playValues?.markDirty?.("world", targetActor);
+    if (changed) {
+      w.emitEvent?.({
+        event: "changed",
+        from: ownerId,
+        thing: ownerId,
+        by: actor,
+        data: { var: a.name, name: a.name, address: addr, ...(targetActor ? { for: targetActor } : {}) },
+        ts: Math.floor(w.now()),
+      });
+    }
+    const canRead = mayRead({ actor: targetActor, seenBy: resolved.seenBy }, actor, st, CTX.isAnon(actor));
+    return {
+      ok: true,
+      id: ownerId,
+      ...(ownerId !== a.id ? { foundOn: ownerId } : {}),
+      name: a.name,
+      address: addr,
+      ...(targetActor ? { for: targetActor } : {}),
+      ...(canRead ? { value: a.value, changed } : {}),
+    };
+  },
+};
+export { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, VAR_VERBS, WRITE_VERBS };

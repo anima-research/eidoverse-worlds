@@ -571,6 +571,15 @@ export const COMPONENTS = {
                               budget: "this server's current default (schema reports it)", cpu: "this server's current default (schema reports it)" },
                docs: { run: "false stops every script here", max: "how many scripts this world may hold", budget: "script entries per hour, each sponsor a fair share", cpu: "ms of the authority's time each sponsor's scripts may use a minute (the world 3×)" },
                help: "on @world (owner): {run? (false stops every script), max? (how many scripts), budget? (script entries per hour; each sponsor gets a fair share), cpu? (ms of the authority's time per sponsor per minute; the world 3×)}. Each absent field is this server's current default, and none may go above the server's ceiling (schema reports both). Who may install a script is the role's scripts permission (role-defs)" },
+  var:       { unpinned: true, keyed: true, key: "instance", perceived: true,
+               fields: { type: "string", of: "string", keep: "string", per: "string", seenBy: "string", changedBy: "string", start: "any", min: "number", max: "number", options: "array", maxLen: "int" },
+               required: ["type"],
+               enums: { type: ["number", "int", "bool", "text", "choice", "person", "ref", "list"], of: ["number", "int", "bool", "text", "choice", "person", "ref"], keep: ["live", "world"], per: ["world", "person"] },
+               ranges: { min: { min: -1e9, max: 1e9 }, max: { min: -1e9, max: 1e9 }, maxLen: { min: 1, max: 1024 } },
+               units: { min: "value", max: "value", maxLen: "bytes" },
+               absentMeans: { of: "not a list (required when type is 'list')", keep: "'live': held in memory and cleared on restart ('world' persists on disk)", per: "'world': one shared value ('person' gives each person their own)", seenBy: "'everyone': all visitors see the value ('self', 'nobody', or a role id)", changedBy: "'rules': only whoever may edit the thing (or future rules) may set it (or a role id)", start: "the type's zero value (0, false, '', first option, null, or [])", min: "no lower bound beyond ±1e9", max: "no upper bound beyond ±1e9", options: "not a choice (required when type or of is 'choice')", maxLen: "1024 UTF-8 bytes for text, or 64 items for list" },
+               docs: { type: "value type: number | int | bool | text | choice | person | ref | list", of: "item type when type is 'list': number | int | bool | text | choice | person | ref", keep: "persistence: live (in memory) | world (persisted on disk)", per: "scope: world (one shared value) | person (one value per person)", seenBy: "who may read the value: everyone | self | nobody | a role id", changedBy: "who may write the value: rules (editors of the thing) | a role id", start: "initial value before anything writes it", min: "lower bound for number/int", max: "upper bound for number/int", options: "1..32 non-empty strings when type or of is 'choice'", maxLen: "max UTF-8 bytes for text (1..1024) or max items for list (1..64)" },
+               help: "keyed var:<name> (unpinned): a live play-overlay variable on a thing or @world. {type, of?, keep?, per?, seenBy?, changedBy?, start?, min?, max?, options?, maxLen?}. Values are set via the ephemeral `var` verb, pushed live as `{type:'play'}` frames, and persisted on disk when keep:'world'" },
 };
 
 for (const [name, what] of Object.entries({
@@ -648,6 +657,13 @@ const concrete = (comp, v) => refFields(comp).flatMap(({ path, type }) => expand
 /** Every THING an entity's component value refers to: [{path: "story.marks[1]", id}]. People and @words aren't things. */
 export function refsOf(comp, v) {
   const out = []; const name = baseOf(comp);
+  if (name === "var" && v && typeof v === "object" && !Array.isArray(v) && v.start !== undefined) {
+    if (v.type === "ref" && isThingRef(v.start)) out.push({ path: `${name}.start`, id: v.start });
+    else if (v.type === "list" && v.of === "ref" && Array.isArray(v.start)) {
+      v.start.forEach((y, i) => { if (isThingRef(y)) out.push({ path: `${name}.start[${i}]`, id: y }); });
+    }
+    return out;
+  }
   for (const { path, type } of concrete(comp, v)) { const x = getAt(v, path); const at = `${name}.${path.join(".")}`;
     if (type === "ref" || type === "target") { if (isThingRef(x)) out.push({ path: at, id: x }); }
     else if ((type === "refs" || type === "scope") && Array.isArray(x)) x.forEach((y, i) => { if (isThingRef(y) && !itself(type, y)) out.push({ path: `${at}[${i}]`, id: y }); }); }
@@ -659,6 +675,23 @@ export function refsOf(comp, v) {
 export function mapRefs(comp, v, f) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return { value: v, dropped: [] };
   const out = copy(v), dropped = []; const d = defOf(comp); const name = baseOf(comp); let gone = false;
+  if (name === "var" && out.start !== undefined) {
+    if (out.type === "ref" && isThingRef(out.start)) {
+      const y = f(out.start, `${name}.start`);
+      if (y === null) { delete out.start; dropped.push(`${name}.start`); }
+      else out.start = y;
+    } else if (out.type === "list" && out.of === "ref" && Array.isArray(out.start)) {
+      const kept = [];
+      out.start.forEach((y, i) => {
+        if (!isThingRef(y)) { kept.push(y); return; }
+        const z = f(y, `${name}.start[${i}]`);
+        if (z === null) dropped.push(`${name}.start[${i}]`);
+        else kept.push(z);
+      });
+      out.start = kept;
+    }
+    return { value: out, dropped };
+  }
   for (const { path, type } of concrete(comp, v)) {
     const parent = getAt(out, path.slice(0, -1)); const k = path.at(-1); if (!parent || typeof parent !== "object" || Array.isArray(parent)) continue;
     const x = parent[k]; const at = `${name}.${path.join(".")}`;

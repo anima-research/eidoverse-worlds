@@ -6,6 +6,7 @@ import { r3 } from "../round.js";
 import { refuse } from "./refuse.js";
 import { offClock } from "./ctx.js";
 import { migratePresence } from "../consent.js";
+import { createPlayStore } from "../../play.js";
 const VOLATILE = new WeakSet();
 const CHANGE = Symbol("admitted change write");
 export const posAt = (e, i) => { if (e && typeof e === "object") Object.defineProperty(e, "seq", { value: i, enumerable: false, configurable: true }); return e; };
@@ -41,6 +42,24 @@ export function worldOf(io) {
   w.sayIsPrivate = io.sayIsPrivate ?? null;
   w.bodyProfileOf = io.bodyProfileOf ?? null;
   w.clearIncomingReaches = io.clearIncomingReaches ?? null;
+  w.play = io.play ?? createPlayStore();
+  w.playValues = io.playValues ?? null;
+  w.knownActor = io.knownActor ?? null;
+  w.onEvent = io.onEvent ?? null;
+  w.emitEvent = (ev) => {
+    if (!ev || typeof ev !== "object") return null;
+    const from = ev.from ?? "@world";
+    const payload = {
+      event: ev.event,
+      from,
+      thing: ev.thing !== undefined ? ev.thing : (from !== "@world" ? from : null),
+      by: ev.by ?? null,
+      data: ev.data ?? {},
+      ts: Number.isFinite(ev.ts) ? Math.floor(ev.ts) : Math.floor(w.now()),
+    };
+    if (typeof w.onEvent === "function") w.onEvent(payload);
+    return payload;
+  };
   w.workClockMs = io.workClockMs ?? null;
   w.scriptWallMs = io.scriptWallMs ?? null;
   w.presence = io.presence ?? { bodies: {}, holds: {} };

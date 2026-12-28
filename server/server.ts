@@ -791,6 +791,7 @@ const server = Bun.serve({
           ws.send(JSON.stringify(snap));
           if (w.log) ws.send(JSON.stringify({ type: "mod-state", muted: mutedIn(w.log.sanctions()) }));
           ws.send(JSON.stringify(videoStateFrame()));   // the screens' sources now, not at the next 5 s poll
+          if (w.log) ws.send(JSON.stringify(w.log.playSnapshotFor(c.actorId ?? null, !!c.anonymous, c, w.clients)));
           sendGeomFollowup(w, c, snap.state);
           if (!c.spectator) w.broadcast({ type: "arrive", id: c.id, avatar: c.avatar, ...(c.declares ? { declares: c.declares } : {}), session: presenceSession(c), ...(c.actorId ? { actorId: c.actorId } : {}), ...(w.log && c.anonymous ? { guest: true } : {}) }, c);
           if (w.log) sanctionSweep(w);

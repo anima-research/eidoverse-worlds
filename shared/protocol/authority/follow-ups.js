@@ -197,7 +197,7 @@ function historyDiff(w, id, at, ops) {
   return Object.keys(out).length ? out : null;
 }
 const refComps = new Map();
-const holdsRefs = (k) => { let v = refComps.get(k); if (v === undefined) { v = refFields(k).length > 0; refComps.set(k, v); } return v; };
+const holdsRefs = (k) => { let v = refComps.get(k); if (v === undefined) { v = baseOf(k) === "var" || refFields(k).length > 0; refComps.set(k, v); } return v; };
 function withoutRefs(id, k, v, gone, cleared = [], dropped = []) {
   const r = mapRefs(k, v, (x, at) => { if (!gone.has(x)) return x; cleared.push({ from: `${id}.${at.replace(/^[^.]*/, k)}`, was: x }); return null; });
   let nv = r.value;

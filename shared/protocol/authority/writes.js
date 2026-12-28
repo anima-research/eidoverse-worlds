@@ -1,4 +1,4 @@
-import { isEntityId, isComponent, utf8Len } from "../fold.js";
+import { isEntityId, isComponent, jcs, utf8Len } from "../fold.js";
 import { mintId } from "../ids.js";
 import { originPlan, objectIn } from "../objects.js";
 import { objectsOn } from "../features.js";
@@ -28,6 +28,8 @@ import { perceivedComp } from "../perceive.js";
 import { applyResettle, clearRefsTo, lastTouch, opsSaid, planResettle, resettleEntries, stampMedia, stampModelHash, stampShapes, stripDry, touched, warnOrNot, warnings } from "./follow-ups.js";
 import { AXES, POSITIVE_AXES } from "../../axes.js";
 import { ratedHoursAt } from "../../forecast.js";
+import { onVarDefChange } from "../../vars.js";
+import { clearWritten, OWN_PLAY } from "../../play.js";
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
 
@@ -92,7 +94,7 @@ function commit(w, actor, verb, args, build) {
   CTX.mintW = w;
   const sent = clone(args);
   const st = w.state();
-  const ctx = { st, actor, w, notes: [], refs: new Set() };
+  const ctx = { st, actor, w, notes: [], refs: new Set(), touched: [] };
   const ops = verb === "fork-copy" ? build(ctx) : stampModelHash(ctx, stampMedia(ctx, stampResetHomes(ctx, stampHomes(ctx, stampShapes(ctx, carryOldSkyLook(ctx, dropImportedShadows(ctx, build(ctx), verb), verb))))));
   if (ops.some((o) => o.op === "delete" && o.comp === undefined)) { const after = scratch(st, ops); const gone = new Set(ops.filter((o) => o.op === "delete" && o.comp === undefined && !after.entities[o.id]).map((o) => o.id));
     if (gone.size) ops.push(...clearRefsTo({ ...ctx, st: after }, gone)); }
@@ -113,6 +115,7 @@ function commit(w, actor, verb, args, build) {
   const act = w.append(actE);
   const seq = changeEntry(w, plan, act);
   const after = w.state();
+  onVarDefChange(w, st, after, plan.ops); clearWritten(w.play, st, after, plan.ops, ctx.touched);
   applyResettle(w, settle, act, ctx.notes);
   for (const e of wakes) w.append({ ...e, cause: act });
   for (const e of lifts) w.append({ ...e, cause: act });
@@ -272,6 +275,9 @@ function buildSet(ctx, a) {
     const old = e.c.sky && typeof e.c.sky === "object" ? e.c.sky : null; const { ts, ...rest } = v;
     v = Object.hasOwn(a.value, "hours") || !old ? rest : { ...rest, hours: Math.round(ratedHoursAt(old, ctx.w.now()) * 1e6) / 1e6 }; }
   v = resolve(ctx, a.id, a.component, v);
+  // said on purpose, though what is stored stays the same (play.js clearWritten): a rule's word over it ends
+  if (v && typeof v === "object" && !Array.isArray(v) && ctx.w?.play && !OWN_PLAY.test(a.component)) { const as = !a.merge && jcs(v) === jcs(e.c[a.component] ?? null) ? v : a.merge && a.value && typeof a.value === "object" ? a.value : null; for (const f of Object.keys(as ?? {})) ctx.touched.push(`${a.id}/${a.component}.${f}`); }
+  else if (a.component === "disabled") ctx.touched.push(`${a.id}/disabled`);
   ctx.refs.add(a.id);
   return [setOp(a.id, a.component, v)];
 }
