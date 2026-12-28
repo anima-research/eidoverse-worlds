@@ -414,11 +414,17 @@ class Session {
   private startMediaBridge(port: number) {
     const agent = this.agent, send = (frame: unknown) => { try { this.mediaSock?.send(JSON.stringify(frame)); } catch { } };
     // my voice waits for a gap; the words are in the chat already. A hush drops the lines still waiting, as it does the
-    // sidecar's queue
+    // sidecar's queue, and a line that found no gap isn't spoken: its writer is told
     agent.onMedia = (frame) => {
-      if ((frame as { type?: string }).type !== "speak") return send(frame);
-      const at = this.hushes;
-      this.voiceTurn = this.voiceTurn.then(() => (at === this.hushes ? agent.senses.untilQuiet() : undefined)).then(() => { if (at === this.hushes && this.agent === agent) send(frame); });
+      const f = frame as { type?: string; seq?: number; text?: string };
+      if (f.type !== "speak") return send(frame);
+      const at = this.hushes, said = Date.now(), dropped = () => at !== this.hushes || this.agent !== agent;
+      this.voiceTurn = this.voiceTurn.then(async () => {
+        const gap = dropped() ? false : await agent.senses.untilQuiet(said);
+        if (dropped()) return;
+        if (gap) { agent.senses.noteVoiced(Number(f.seq)); return send(frame); }
+        this.deliver(`nobody left a gap for your voice, so this wasn't spoken aloud (it's in the chat): '${quoteHeard(f.text ?? "")}'`, { id: "world", name: agent.world }, { tags: interruptNoticeTags() });
+      }).catch((e) => console.warn("[mcpl] voice turn:", (e as Error).message));
     };
     if (this.mediaServer) {
       console.log(`[mcpl] media bridge already listening on :${port} — reusing`);
@@ -439,7 +445,7 @@ class Session {
         message: (_ws, raw) => {
           try {
             const frame = JSON.parse(String(raw)) as { type?: string; seq?: number };
-            if (frame?.type === "aired") { void this.attestAired(Number(frame.seq)); return; }
+            if (frame?.type === "aired") { this.agent.senses.noteVoiced(Number(frame.seq)); void this.attestAired(Number(frame.seq)); return; }
             this.agent.sendMedia(frame as never);
           } catch (e) { console.warn("[mcpl] bad media frame:", (e as Error).message); }
         },

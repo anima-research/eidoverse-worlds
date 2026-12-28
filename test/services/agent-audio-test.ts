@@ -513,6 +513,10 @@ try {
   const sawMicCue = human.msgs.some((m) => m.type === "typing" && m.id === "tycho-bot" && m.state === "mic");
   check("consented human hears agent on SFU lane (tagged tycho-bot) with typing=mic cue",
     humanGotAgent && sawMicCue, JSON.stringify({ count: humanHeard.length, sawMicCue }));
+  const micCues = () => human.msgs.filter((m) => m.type === "typing" && m.id === "tycho-bot" && m.state === "mic").length, cuesBefore = micCues();
+  const offBefore = human.msgs.filter((m) => m.type === "typing" && m.state === "off").length;
+  const again = await tryUntil("the mic cue comes again while the voice goes on", () => { local.ws.send(fakeOpus); return micCues() > cuesBefore; }, { ms: 4000 });
+  check("the mic cue is sent again while the agent speaks: whoever gets one lets it go after four seconds", again && human.msgs.filter((m) => m.type === "typing" && m.state === "off").length === offBefore, JSON.stringify({ cuesBefore, now: micCues() }));
 
   const lastPoseX = (id: string) => {
     for (let i = human.msgs.length - 1; i >= 0; i--) {

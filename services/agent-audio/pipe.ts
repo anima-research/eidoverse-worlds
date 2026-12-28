@@ -20,6 +20,7 @@
 import type { RtpPacket } from "werift";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { sha256 } from "../../shared/protocol/hash.js";
+import { CUE_REPEAT_MS } from "../../shared/presence-wire.js";
 import { FfmpegOpusDecoder, FfmpegOpusEncoder, OpusPacketizer, type OpusEncoder } from "./codec.ts";
 import { OPUS_FRAME_SAMPLES, RtpPacer } from "./pacer.ts";
 import { SfuPeer, type SfuCredential } from "./sfu-peer.ts";
@@ -156,11 +157,20 @@ export class AgentAudioPipe {
     this.pacer = new RtpPacer(
       (rtp) => this.sfu.writeRtp(rtp),
       {
-        onActiveChange: (speaking) => {
-          this.sendWorld({ type: "typing", to: null, state: speaking ? "mic" : "off" });
-        },
+        onActiveChange: (speaking) => this.cueSpeaking(speaking),
       },
     );
+  }
+
+  private cueGen = 0;
+  /** The mic cue stands for CUE_MS with whoever gets it, so it's sent again while the voice goes on, as a browser does. */
+  private cueSpeaking(speaking: boolean): void {
+    const gen = ++this.cueGen, send = () => {
+      if (gen !== this.cueGen || this.closed) return;
+      this.sendWorld({ type: "typing", to: null, state: speaking ? "mic" : "off" });
+      if (speaking) this.schedule(send, CUE_REPEAT_MS);
+    };
+    send();
   }
 
   /** Start loopback WS server (if configured), world connection, and optional stdin stream. */

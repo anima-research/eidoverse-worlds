@@ -312,7 +312,7 @@ const check = (name, cond, detail) => S.check(name, cond, detail);
     const spk = mkCli('Spk', 'u-spk', [0, 0, 0]), far = mkCli('Far', 'u-far', [60, 0, 0]);
     let seq = 1, prox = true;
     const w = { name: 'r7b', clients: new Set([spk, far]), isAdmin: () => false, broadcast: (m, _from, { to = () => true } = {}) => { if (to(far)) far.sent.push(m); },
-      log: { get seq() { return seq; }, live: { presence: {}, state: () => ({ entities: { '@world': { c: { speech: { proximity: prox, near: 3, radius: 20 } } } } }) } } };
+      log: { get seq() { return seq; }, live: { state: () => ({ entities: { '@world': { c: { speech: { proximity: prox, near: 3, radius: 20 } } } } }) } } };
     const sg = new SpeechGate(w);
     sg.isActive(); // seed seq=1
     prox = false; seq++;

@@ -15,7 +15,6 @@ import { TAPER_START } from "../shared/sound.js";
 import { liveWorldPose } from "../shared/protocol/sim-layer.js";
 import { heldQNow, qAxisAngle } from "../shared/rot.js";
 import { speechConfigOf, speechGain, audioVolumeNotice, readChatRolesOf, clampMaxHearingRadius, SPEECH_DEFAULTS } from "../shared/speech.js";
-import { blocks } from "../shared/protocol/consent.js";
 
 /** What a speech-state calls a booth its listener doesn't perceive. */
 const UNSEEN_ZONE = "this space";
@@ -546,10 +545,8 @@ export class SpeechGate {
 
   /** A caption or a typing cue (`server/messages.ts`), to those who'd hear it said. */
   broadcastSpeech(sender: Client, msg: Record<string, unknown>) {
-    const pos = this.posOf(sender), actor = sender.actorId ?? null, active = this.isActive(), P = this.w.log!.live.presence;
-    // someone the sender has blocked isn't told that they're talking or typing
-    const kept = (c: Client) => msg.type === "typing" && !!actor && !!c.actorId && blocks(P, actor, c.actorId);
-    this.w.broadcast(msg, sender, { to: (c) => !kept(c) && (!active || this.evalSpeech(actor, actor ?? sender.id, pos, c, "text", msg.type === "caption").audible) });
+    const pos = this.posOf(sender), actor = sender.actorId ?? null;
+    this.w.broadcast(msg, sender, this.isActive() ? { to: (c) => this.evalSpeech(actor, actor ?? sender.id, pos, c, "text", msg.type === "caption").audible } : {});
   }
 
   private deferName(c: Client, id: string, name: string) {

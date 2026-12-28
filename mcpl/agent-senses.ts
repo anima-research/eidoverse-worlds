@@ -10,7 +10,7 @@ import { groundChange, groundLine } from "./ground-words.ts";
 import { SHORT_STINT_MS, APPROACH_REFRACT_MS, APPROACH_RADIUS, REARM_RADIUS, APPROACH_DWELL_MS, APPROACH_STILL_MPS, APPROACH_MAX_WAIT_MS, ACTIVITY_PULSE_MS, ACTIVITY_REFRESH_MS, MOVER_MIN_M } from "./denoise.ts";
 import { waterStance } from "../shared/mover.js";
 import { foldedIn } from "../shared/wing-presence.js";
-import { presenceLabel, MIC_HANG_MS } from "../shared/presence-wire.js";
+import { presenceLabel, CUE_MS, MIC_HANG_MS } from "../shared/presence-wire.js";
 import { plainPose } from "../shared/hidden.js";
 import { onceAnimOf } from "../shared/once-anim.js";
 import { readBodyMode } from "../shared/body-mode.js";
@@ -66,13 +66,11 @@ export const INBOX_MAX = 2000;
 /** A voiced line's words follow its voice by a second or a few; one that comes later than this is judged as it comes. */
 const VOICED_LINE_MS = 10_000;
 const FACED_KEEP_MS = 1000;
-/** How long a cue stands: a sender repeats it while it's true (nameplate.js draws it as long). */
-const CUE_MS = 4000;
 /** A mic that has sent this long with no words is taken for one left open, not for somebody talking. */
 const WORDLESS_MIC_MS = 30_000;
 /** My voice starts when nobody has made a sound for this long: a breath between sentences takes the mic cue down too. */
 const QUIET_MS = 1000;
-/** The most my voice waits: for somebody typing, and for anybody at all. */
+/** The most a line of mine waits for its gap, counted from when I said it: for somebody typing, and for anybody at all. */
 const TYPING_WAIT_MS = 10_000, QUIET_WAIT_MS = 30_000;
 /** Somebody's cues. on: their mic is sending. cueAt: the last mic cue. since: sending without words since then. dotsAt: the
  *  last typing cue. faced: where they've faced lately while the mic was on; stop: where when they stopped. */
@@ -315,8 +313,7 @@ export class AgentSenses {
       v.stop = { at: now, body: (v.faced.findLast((f) => f.at <= then) ?? v.faced[0])?.body ?? null };
     }
   }
-  /** Who is talking aloud and who is typing now, of those near enough that the world tells me (someone who blocked me it
-   *  doesn't: server/messages.ts typing). Not a voice I've muted. Whoever comes through an agent server has the dots up for
+  /** Who is talking aloud and who is typing now, of those near enough that the world tells me. Not a voice I've muted. Whoever comes through an agent server has the dots up for
    *  their whole turn, so theirs say `thinking`. */
   busy(now = Date.now(), quietMs = 0): { talking: string[]; typing: string[]; thinking: string[] } {
     const out = { talking: [] as string[], typing: [] as string[], thinking: [] as string[] };
@@ -328,12 +325,21 @@ export class AgentSenses {
     }
     return out;
   }
-  /** Resolves when my voice can start without talking over anybody. */
-  async untilQuiet(sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<void> {
-    for (const from = Date.now(); ; await sleep(100)) {
+  /** Whether the voice of a line I said at `from` found a gap: true when it can start without talking over anybody, false
+   *  once it's too old to say (QUIET_WAIT_MS), however long the lines before it waited. */
+  async untilQuiet(from = Date.now(), sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<boolean> {
+    for (;; await sleep(100)) {
       const now = Date.now(), waited = now - from, b = this.busy(now, QUIET_MS);
-      if (waited >= QUIET_WAIT_MS || (!b.talking.length && (!b.typing.length || waited >= TYPING_WAIT_MS))) return;
+      if (waited >= QUIET_WAIT_MS) return false;
+      if (!b.talking.length && (!b.typing.length || waited >= TYPING_WAIT_MS)) return true;
     }
+  }
+  /** A line of mine is being spoken aloud now, or has just been: the echo guard (addressee.ts) counts from here, not from
+   *  when the words went into the chat. */
+  noteVoiced(seq: number) {
+    const text = this.a.ownSays.get(seq); if (text === undefined) return;
+    this.recentOwnSays = [...this.recentOwnSays.filter((s) => s.text !== text), { text, ts: this.a.serverNow() }];
+    if (this.recentOwnSays.length > 16) this.recentOwnSays.shift();
   }
 
   /** Where somebody was and faced when they'd said a voiced line, whose words reach me after they've turned to someone else. */

@@ -179,12 +179,6 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
     const n = back.msgs.length; for (const m of [{ type: "typing" }, { type: "caption", text: "x" }, { type: "anim", dur: 1, tracks: {} }, { type: "anim", stop: true }]) sly.send(m);
     await tryUntil("Vic is sent all four", () => back.since(n).filter((m) => m.id === "Sly").length >= 4, { ms: 2000 });
     ok(back.since(n).filter((m) => m.id === "Sly").length === 4 && back.since(n).every((m) => m.id !== "Sly" || m.byActor === sly.actor), "BC9 a typing cue, a caption and an animation each carry their sender's identity", back.since(n));
-    // …and nobody is told that someone who blocked them is talking or typing: Sly hides Vic, and only she stops hearing of it
-    { const third = await sock("Tam"); third.at(0, 0); const cues = async () => { const n = back.msgs.length, m = third.msgs.length; sly.send({ type: "typing", state: "mic" }); await tryUntil("Tam is sent the cue", () => third.since(m).some((x) => x.type === "typing"), { ms: 2000 }); await sly.req("help"); await back.req("help");
-        return [back, third].map((s, i) => s.since(i ? m : n).some((x) => x.type === "typing" && x.id === "Sly")); };
-      sly.send({ type: "unheard", hidden: [back.actor], muted: [] }); await sly.req("help"); const hid = await cues();
-      sly.send({ type: "unheard", hidden: [], muted: [back.actor] }); await sly.req("help"); const only = await cues(); sly.send({ type: "unheard", hidden: [], muted: [] }); third.close();
-      ok(!hid[0] && hid[1] && only[0] && only[1], "BC10 someone Sly has blocked isn't told he's talking; everyone else is, and so is someone he only muted", { hid, only }); }
     vic.close = () => { back.close(); elsewhere.close(); }; Object.assign(vic, { msgs: back.msgs, since: back.since, send: back.send, req: back.req, at: back.at }); }
   // an act the authority delivers: its inbox reaches Vic's socket
   const mv = [await vic.req("move", { to: [0, 0, 0] }), await sly.req("move", { to: [1, 0, 0] })];   // the authority's body track (a client's first move is its arrival)
