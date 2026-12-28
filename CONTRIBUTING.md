@@ -31,6 +31,7 @@ What is scarce isn't writing code; it's **review attention and maintaining what 
 
 - **Tried and true elsewhere?** Name your referent (Resonite, VRChat, Roblox, Unity, Godot, Blender, etc.) and any scar you're avoiding. Proven patterns are the fastest path to a yes because someone has already found the traps.
 - **Genuinely new?** We still want it — some of what matters most here has rarely been built (non-humanoid touch, networked physical bodies). New ideas just earn more proof before worlds depend on them: note who tried before and why they stopped, run small experiments across different bodies, and settle the design before anything is stored for good.
+- **Faster languages are welcome where it's slow.** If you've measured that one small part takes most of the time, you can write that part in Rust or C++ (compiled to WebAssembly) or as a GPU shader. Bring the timings from before and after, the source and how to build it, and a test that it gives the same answers as the JavaScript version.
 
 ## What to put in a PR
 
