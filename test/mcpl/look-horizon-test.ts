@@ -100,21 +100,21 @@ function addThing(ag: any, id: string, pos: [number, number, number], extra: Rec
   check("10,000-thing 2 km world header reports full entity count", out.includes("Things (10000):"));
   check("all near things are listed individually", nearIds.every((id) => out.includes(`[${id}]`)));
   check("large far landmarks stay listed individually",
-    out.includes("[clock-tower]") && out.includes('"Clock Tower"') && out.includes("[grand-hall]"));
+    out.includes("[clock-tower]") && out.includes('«Clock Tower»') && out.includes("[grand-hall]"));
   check("ordinary far things are not dumped individually",
     !out.includes("[mkt-0]") && !out.includes("[harb-0]") && !out.includes("[far-0]"));
   check("far section reports exact summarized count and how to inspect",
     out.includes(`Further off (>${LOOK_HORIZON_M}m, ${farTotal} things by ${LOOK_HORIZON_M}m patch`)
     && out.includes("hierarchy {filter}"));
   check("named places label their 64 m patch lines with count, distance and direction",
-    /the market: 340 things, ~\d+m N/.test(out) && /Harbour Quay: 120 things, ~\d+m E/.test(out),
+    /«the market»: 340 things, ~\d+m N/.test(out) && /«Harbour Quay»: 120 things, ~\d+m E/.test(out),
     lines.filter((l) => l.includes("market") || l.includes("Harbour")).join(" | "));
   check("unnamed far patch reports distance, direction and count",
     /~\d+m SW: 18 things/.test(out),
     lines.filter((l) => l.includes("SW")).join(" | "));
   check("single-thing far patches name the thing by id and label (with or without a named place)",
-    /~\d+m W: \[lone-post\] "distant post"/.test(out)
-    && /North Overlook: \[spyglass\] "brass spyglass", ~\d+m N/.test(out),
+    /~\d+m W: \[lone-post\] «distant post»/.test(out)
+    && /«North Overlook»: \[spyglass\] «brass spyglass», ~\d+m N/.test(out),
     lines.filter((l) => l.includes("lone-post") || l.includes("spyglass")).join(" | "));
   check("excess patches roll into a single tail line and keep output bounded and fast",
     out.includes("more things across") && lines.length <= 60 && out.length < 8000 && ms < 2000,

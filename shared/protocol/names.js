@@ -1,5 +1,6 @@
 import { sha256, utf8Hex } from "./hash.js";
 import { isComponent } from "./fold.js";
+import { plainWord } from "../text.js";
 
 const ESC = /^[xh]--/;
 const HASHED = /^h--[0-9a-f]{61}$/;
@@ -78,10 +79,9 @@ export const escapedText = (s) => String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/
  *  colour it or reorder it. */
 export const idWithName = (id) => { const d = dec(id), n = d != null && /^x--efbbbf/.test(id) ? `\ufeff${d}` : d;   // dec drops a leading U+FEFF (main's reading); shown, it is kept
   return n != null && n !== id ? `${id} (${quoted(n)})` : id; };
-/** A person's name, for a person to read: as it is when it is a letter or digit then letters, marks, digits, _ and - (no
- *  blank Hangul filler), else quoted and escaped
+/** A person's name, for a person to read: as it is when it is one plain word (text.js plainWord), else quoted and escaped
  *  as idWithName's, so a name can't break a line, pose as more of the line ("Zed: bound to …", "Bob, Carol") or vanish. */
-export const nameShown = (s) => (/^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*$/u.test(String(s)) && !/[\u115f\u1160\u3164\uffa0]/u.test(String(s)) ? String(s) : quoted(String(s)));
+export const nameShown = (s) => (plainWord(String(s)) ? String(s) : quoted(String(s)));
 
 export const ACTOR_ID = /\bu-[a-z2-7]{20}(?:[a-z2-7]{4})?\b/g;
 const NAMES = Object.create(null);

@@ -661,7 +661,7 @@ try {
       websocket: { message(ws) { ws.send(JSON.stringify({ type: "warned", by: "fern", reason: "mind the language" })); } } });
     const moss: any = new WorldAgent({ url: `ws://127.0.0.1:${fake.port}/ws`, name: "moss", world: "w" });
     moss.connect().catch(() => {});
-    const warned = await tryUntil("the warning reaches the inbox", () => moss.inbox.some((i: any) => `${i.who} ${i.text}` === "fern warned you: mind the language"), { ms: 3000 });
+    const warned = await tryUntil("the warning reaches the inbox", () => moss.inbox.some((i: any) => `${i.who} ${i.text}` === "fern warned you: «mind the language»"), { ms: 3000 });
     moss.close(); fake.stop(true);
     check("a moderator's warning reaches an agent's inbox, by whom and why", !!warned, JSON.stringify(moss.inbox)); }
 
@@ -834,7 +834,7 @@ try {
     await outcome(a.connect());
     const w = await tryUntil("the warning lands in the inbox", () => a.inbox.find((m: any) => /warned you/.test(m.text ?? "")), { ms: 3000 }).catch(() => null);
     check("a moderator's warning lands in the agent's inbox, saying who warned it and why (G3-070)",
-      `* ${w?.who} ${w?.text}` === "* Mod warned you: mind the language", JSON.stringify(w ?? a.inbox));
+      `* ${w?.who} ${w?.text}` === "* Mod warned you: «mind the language»", JSON.stringify(w ?? a.inbox));
     const b = body("warned-blank");
     await outcome(b.connect());
     const wb = await tryUntil("the blank warning lands in the inbox", () => b.inbox.find((m: any) => /warned you/.test(m.text ?? "")), { ms: 3000 }).catch(() => null);

@@ -1,5 +1,5 @@
 import { mediaTier } from './media-src.js';
-import { graphemes, graphemeList, quoted } from './text.js';
+import { graphemes, graphemeList, quoted, fileWords } from './text.js';
 
 export const SOUND_DIR = 'eidoverse/assets/';
 export const SOUND_STORE = 'store/audio/';
@@ -117,5 +117,5 @@ export function describeSound(data, now = null) {
   else if (data.loop === false) state = Number.isFinite(data.t0) && Number.isFinite(now) ? `last played ${Math.max(0, Math.round((now - data.t0) / 1000))} s ago (one-shot)` : 'a one-shot';
   else state = `playing (loops; heard within ${+radius.toFixed(1)} m)`;
   const tail = ok ? '' : ' (not heard: invalid declaration)';
-  return said ? `a sound, ${state}: ${quoted(said, SOUND_DESCRIPTION_MAX)}${tail}` : `a sound, ${state} (${file ?? 'no file'})${tail}`;
+  return said ? `a sound, ${state}: ${quoted(said, SOUND_DESCRIPTION_MAX)}${tail}` : `a sound, ${state} (${fileWords(file ?? 'no file')})${tail}`;
 }

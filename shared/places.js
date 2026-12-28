@@ -1,4 +1,6 @@
 import { isFiniteVec3 } from "./protocol/is.js";
+import { quoted, nameWords } from "./text.js";
+import { unshown } from "./entity-ref.js";
 
 /** @typedef {[number, number, number]} Vec3 */
 /** @typedef {{ name: string, label?: string, kind: "point" | "region" | "door" | "seat", at?: Vec3, min?: Vec3, max?: Vec3, source: "model" | "component" }} Place
@@ -101,10 +103,10 @@ export function inRegion(e, p, w) {
 const norm = (s) => s.trim().toLowerCase().replace(/^the\s+/, "").replace(/[\s_-]+/g, " ");
 
 /** Does `query` name this place? By its name, or by its label, loosely
- *  ("the reading room", "reading_room" and "Reading Room" all do). */
+ *  ("the reading room", "reading_room" and "Reading Room" all do), written plainly or in the marks a reader shows it in. */
 export function names(p, query) {
-  const q = norm(query);
-  return norm(p.name) === q || (p.label != null && norm(p.label) === q);
+  const asked = [norm(query), norm(unshown(query))];
+  return [p.name, p.label].some((n) => n != null && asked.some((q) => q === norm(n) || q === norm(unshown(n))));
 }
 
 /** A destination a walk can aim for: a world point, the floor height to arrive on, and how far from the point a place to
@@ -127,7 +129,7 @@ export const SEAT_STANDOFF = 0.7, SEAT_HALF = 0.3;
  *  @param {PlaceHolder} e @param {Place} p @returns {Destination} */
 export function destinationOf(e, p) {
   const s = mag3(e.scale);
-  const label = `${e.name ?? e.id}/${p.name}${p.label ? ` (${p.label})` : ""}`;
+  const label = `${e.name ?? e.id}/${nameWords(p.name)}${p.label ? ` (${quoted(p.label, 80)})` : ""}`;
   if (p.kind === "region") {
     const mid = toWorld(e, [(p.min[0] + p.max[0]) / 2, p.min[1], (p.min[2] + p.max[2]) / 2]);
     const half = Math.hypot((p.max[0] - p.min[0]) * s[0], (p.max[2] - p.min[2]) * s[2]) / 2;

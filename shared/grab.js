@@ -4,6 +4,7 @@ import { BUILTIN_IDS, isWhoValue, isBase, whoWords, readWho } from './protocol/r
 import { isReservedAnimName } from './anim-defs.js';
 import { isRedacted } from './protocol/fold.js';
 import { isNum, isObj } from './protocol/is.js';
+import { quoted } from './text.js';
 
 export const WHO = BUILTIN_IDS;
 const isWho = isWhoValue;
@@ -269,5 +270,5 @@ export function describeGrab(g, label = 'it') {
   if (g.returnAfter > 0) bits.push(`goes home after ${g.returnAfter} s`);
   if (g.fits.length) bits.push(`fits sockets for ${g.fits.join(', ')}`);
   if (g.throw === 0) bits.push("can't be thrown"); else if (g.throw !== 1) bits.push(`throws ×${g.throw}`);
-  return `${g.prompt ?? `pick up ${label}`} (${bits.join('; ')})`;
+  return `${g.prompt ? quoted(g.prompt, 40) : `pick up ${label}`} (${bits.join('; ')})`;
 }

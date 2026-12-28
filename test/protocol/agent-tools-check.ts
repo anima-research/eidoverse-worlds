@@ -419,7 +419,7 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   await tryUntil("the agent holds the post", () => ag.entities.has(ID.post), { ms: 3000, step: 50 });
   const h = ag.handle(ID.post);
   const line = T(await call("look")).split("\n").find((l) => l.includes(`[${h}]`)) ?? "";
-  ok(h.length >= 4 && h.length < 26 && ID.post.startsWith(h) && /"post"/.test(line) && !line.includes(ID.post), "AT14a look reads a thing by its label, what it is and a short handle (a unique prefix of its id, never the whole 26)", [h, line]);
+  ok(h.length >= 4 && h.length < 26 && ID.post.startsWith(h) && /«post»/.test(line) && !line.includes(ID.post), "AT14a look reads a thing by its label, what it is and a short handle (a unique prefix of its id, never the whole 26)", [h, line]);
   ok(/locked/.test(line) && line.includes(`edit {id: "${h}", set: {"flags.lock": false}}`) && line.includes(`edit {id: "${h}", set: {"flags.hidden": false}}`) && !/act \{verb: "delete"/.test(line), "AT14 look teaches edit flags.lock / flags.hidden, not act delete", line);
   const un = await call("edit", { id: "post", set: { "flags.lock": false, "flags.hidden": false } });   // by its label
   await tryUntil("the post is unlocked and shown in the agent's fold", () => !ag.foldRecord(ID.post)?.lock && !ag.foldRecord(ID.post)?.hidden, { ms: 2000 });

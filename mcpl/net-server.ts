@@ -26,6 +26,7 @@ import { VisionStreamController } from "./vision-stream.ts";
 import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { makeHidden } from "../shared/hidden.js";
+import { nameShown } from "../shared/protocol/names.js";
 import { toolList, handleTool, cutSpeech, INSTRUCTIONS, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
 import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, cutsMeOff, missedReadNotice } from "./event-wire.ts";
@@ -775,7 +776,7 @@ class Session {
           ? { tags: eventTags("say", { declares, mention: !!ev.mention, addressed: true }), mentioned: true, ...sayMeta }
           : { tags: eventTags("say", { declares }), ...md });
       } else if (ev.kind === "act") {
-        if (this.channelOpen) this.deliver(`* ${ev.who} ${ev.text}`, { id: "world", name: this.agent.world },
+        if (this.channelOpen) this.deliver(`* ${nameShown(ev.who)} ${ev.text}`, { id: "world", name: this.agent.world },
           { tags: eventTags("act", { declares }), ...md });
       } else if (ev.kind === "activity") {
         if (!this.granted(CAP.channelsIncoming)) {
@@ -797,10 +798,10 @@ class Session {
           { tags: eventTags("world-change", { part: ev.part }), metadata: { worldChange: true, ...(declares ? { declares } : {}) } });
       } else if (this.channelOpen) {
         const line = ev.kind === "arrive"
-          ? `* ${ev.who} arrived in the world`
+          ? `* ${nameShown(ev.who)} arrived in the world`
           : ev.reason && ev.reason !== "left"
-            ? `* ${ev.who} ${leavePhrase(ev.reason)} (left the world)`
-            : `* ${ev.who} left the world`;
+            ? `* ${nameShown(ev.who)} ${leavePhrase(ev.reason)} (left the world)`
+            : `* ${nameShown(ev.who)} left the world`;
         const meta = ev.reason ? { metadata: { ...(declares ? { declares } : {}), reason: ev.reason } } : md;
         this.deliver(line, { id: "world", name: this.agent.world }, { tags: eventTags(ev.kind), ...meta });
       }

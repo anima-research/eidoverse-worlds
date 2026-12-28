@@ -5,6 +5,7 @@ import { writePrivate } from "./fs-util.ts";
 import { WORLDS_DIR } from "./config.ts";
 import { directoryFor } from "./directory.ts";
 import { isOperator, OPERATORS } from "./operators.ts";
+import { nameShown } from "../shared/protocol/names.js";
 import { WARN_POWERS } from "../shared/protocol/roles.js";
 import { REPORT_REASONS, REPORT_LINES, REPORT_WORDS, REPORT_PICTURE_BYTES } from "../shared/reports.js";
 import { worlds, type Client, type World } from "./world.ts";
@@ -107,7 +108,7 @@ export function tellReports(w: World, clients: Iterable<Client> = w.clients) {
   }
 }
 const tellAll = () => { for (const w of worlds.values()) if (w.log) tellReports(w); };
-const lookedAt = (r: Rec) => `Your report about ${r.who.name} has been looked at.`;
+const lookedAt = (r: Rec) => `Your report about ${nameShown(r.who.name)} has been looked at.`;
 /** On a join: what a reporter hasn't been told, and a moderator's count. */
 export function reportsAtJoin(w: World, c: Client) {
   if (c.actorId && !c.spectator) { const rs = store.untold(c.actorId); for (const r of rs) c.ws.send(JSON.stringify({ type: "notice", text: lookedAt(r) })); store.saw(rs); }

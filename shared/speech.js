@@ -5,6 +5,7 @@
 
 import { gainAt, TAPER_START } from "./sound.js";
 import { audioVolumesAt } from "./zone.js";
+import { nameWords } from "./text.js";
 import { rolesOf, roleDef } from "./protocol/roles.js";
 
 export const SPEECH_DEFAULTS = Object.freeze({ proximity: false, near: 3, radius: 20 });
@@ -58,6 +59,11 @@ function formatReadChatHolders(readChatRoles) {
   return `${readChatRoles.join(", ")}, ${PERSONAL_READCHAT_HEDGE}`;
 }
 
+/** What a room is called to somebody who may not know its name. */
+export const UNSEEN_ZONE = "this space";
+/** A room's name in a notice: marked as somebody's words unless it's one plain word. */
+export const roomWords = (label) => (label === UNSEEN_ZONE ? label : nameWords(label));
+
 /** Server-authored disclosure shown on entering or editing an audio-volume:
  *  - Any containing volume with inOut === 0 (even when wrapped in a higher-priority volume): private booth disclosure
  *    naming every role allowed to read all chat in this world (not only owners).
@@ -68,7 +74,7 @@ export function audioVolumeNotice(vol, cfg = null, containingVols = null, entere
   const list = Array.isArray(containingVols) && containingVols.length ? containingVols : (vol ? [vol] : []);
   const priv = list.find((v) => v && v.inOut === 0) ?? null;
   if (priv) {
-    const name = priv.label || priv.id;
+    const name = roomWords(priv.label || priv.id);
     const lead = entered ? `Entered ${name}.` : `${name} changed:`;
     const who = formatReadChatHolders(readChatRoles);
     const outBlocked = list.some((v) => v && v.outIn === 0);
@@ -78,7 +84,7 @@ export function audioVolumeNotice(vol, cfg = null, containingVols = null, entere
     return `${lead} People outside can't hear or read you here. People allowed to read all chat here (${who}) can read it.`;
   }
   if (!vol) return null;
-  const name = vol.label || vol.id;
+  const name = roomWords(vol.label || vol.id);
   const lead = entered ? `Entered ${name}.` : `${name} changed:`;
   const volR = fin(vol.audioRadius) && vol.audioRadius > 0 ? vol.audioRadius : null;
   const worldProx = cfg?.proximity === true;
@@ -118,7 +124,7 @@ export function stepSpeechNotice(prev, msg, worldKey = null) {
       next = { id: z.id, label: z.label || z.id, notice: z.notice, world: worldKey };
     }
   } else if (next) {
-    lines.push(`Left ${next.label}.`);
+    lines.push(`Left ${roomWords(next.label)}.`);
     next = null;
   }
   return { next, lines, warn };
