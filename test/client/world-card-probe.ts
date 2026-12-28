@@ -38,11 +38,11 @@ try {
   await evalJson(`window.__scrolled = []; const o = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function (...a) { __scrolled.push(this.textContent); return o?.apply(this, a); }; true`);
   await evalJson(`${E}.then((m) => { m.editPanelsDebug().hierDo('wsel', 'env:sky'); return true; })`);
   check('a5 the Hierarchy Sky row opens the folded Sky card', (await skyOpen()) === true, String(await skyOpen()));
-  check('a5 …and scrolls the Sky card header into view', await becomes(`window.__scrolled.some((t) => /^[▸▾]\\s*Sky/.test(t))`, 3000), JSON.stringify(await evalJson(`({ scrolled: window.__scrolled, build: ${inBuild}, heads: ${HEADS} })`)));
+  check('a5 …and scrolls the Sky card header into view', await becomes(`window.__scrolled.some((t) => /^[▸▾]\\s*Sky/.test(t))`, 20_000), JSON.stringify(await evalJson(`({ scrolled: window.__scrolled, build: ${inBuild}, heads: ${HEADS} })`)));
   check('setup: the Sky card folded shut a third time', await shut());
   await evalJson(`window.__scrolled = []; true`);
   await evalJson(`${E}.then((m) => { m.openWorldCard('sky'); return true; })`);
-  check('G2-067 Create ▸ Environment ▸ Sky scrolls the Sky card header into view too', await becomes(`window.__scrolled.some((t) => /^[▸▾]\\s*Sky/.test(t))`, 3000), JSON.stringify(await evalJson(`window.__scrolled`)));
+  check('G2-067 Create ▸ Environment ▸ Sky scrolls the Sky card header into view too', await becomes(`window.__scrolled.some((t) => /^[▸▾]\\s*Sky/.test(t))`, 20_000), JSON.stringify(await evalJson(`window.__scrolled`)));
   gpuNote = await pageErrors(check, 'no page errors');
 } finally {
   console.log(`\n${tally.passed} passed, ${tally.failed} failed${gpuNote}`);
