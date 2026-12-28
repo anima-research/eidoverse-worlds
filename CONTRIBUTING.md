@@ -133,15 +133,11 @@ prices cutting alongside adding.
 
 These are heuristics, not rules. Each one has a reason, and the reason wins when they disagree.
 
-- **The simplest shape for the problem, not for the current code.** Design for the engine we want to maintain for 5–10 years. If the right shape needs a new component, format or file, build it. Never pick a shape because the code already happens to have one. We're in alpha: a change that's bigger now and simpler forever is the better trade.
-- **Prefer a standard over a bespoke format when the standard fits that shape.** glTF animations, existing protocol words (a named pose is already defined in POSE-WIRE), a switch already in the tree. The test is "does this fit the right shape?", not "does this already exist?"
-- **Compare with mature platforms first.** Any 3D editor, VR or co-building social platform: Godot, Unity, Unreal, Blender, Figma, Roblox (Studio and Team Create), Resonite, VRChat. Name the precedent you followed or the scar you're avoiding. Doing something different is fine; doing it without knowing why they didn't is not.
-- **Fix it where it's caused, and wait on state you can name.** A retry, a sleep or a check of how the output looks treats a symptom. If you must add one, say which known state you couldn't wait on. One-shot work (a capture, a bake, a thumbnail) is complete by construction.
-- **Fix the class, not the instance.** If the bug exists in three places, fix all three through one helper, and add a check that would catch a fourth.
-- **When review rounds keep adding code, stop and re-ask the shape.** This applies to reviewers too: a second flag, retry or special case is usually a sign the shape is wrong.
-- **Would we want to maintain this?** Every file, flag and schema is something we read forever.
-- **Comments: the five kinds only** (see [Style](#style)). The story goes in the commit message.
-- **Tests: every row goes red without the fix.** Watch it fail first. No rows nobody would miss.
+- **The simplest shape for the problem, not for the current code.** Design for 5–10 years. If the right shape needs a new component, format or file, build it — never pick a shape just because the code already happens to have one. In alpha, a change that's bigger now and simpler forever is the better trade.
+- **Prefer a standard over a bespoke format** when it fits the shape (glTF animations, existing protocol words, a switch already in the tree).
+- **Fix it where it's caused, and wait on state you can name.** A retry, a sleep, or checking how output looks treats a symptom; if you must add one, say which known state you couldn't wait on.
+- **Fix the class, not the instance.** If a bug exists in three places, fix all three through one helper and add a check that catches a fourth.
+- **When review rounds keep adding code, stop and re-ask the shape.** A second flag, retry, or special case is usually a sign the shape is wrong.
 
 ## Where a file goes
 
@@ -204,9 +200,7 @@ Questions to ask in review, never thresholds:
 ## Style
 
 - A doc uses the names of [docs/TERMS.md](docs/TERMS.md).
-- A new source file (.ts, .js, .mjs) is named in lowercase words joined by hyphens (`relay-decision.ts`), not run together or with underscores.
-  The underscore names already in the tree are listed in `test/gate/underscore-names.json` (hygiene refuses a new
-  one); reviewers hold that list to only shrinking.
+- A new source file (.ts, .js, .mjs) is named in lowercase words joined by hyphens (`relay-decision.ts`), not run together or with underscores (hygiene refuses underscores).
 - Comments: only five kinds belong in new code: a legal or licence header; a tool or compiler directive; a doc comment
   that defines a public API contract; an issue or RFC link for a constraint the code can't express; and a note on
   non-obvious behaviour of an outside dependency, platform or protocol. Anything else, make the code say it or leave
