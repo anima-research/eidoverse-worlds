@@ -654,6 +654,9 @@ export class Avatar {
       owner: opts.owner ?? null,
       hint: opts.hint ?? null,
       _nu: prev?._nu, _nl: prev?._nl, _nh: prev?._nh,
+      _tagStart: prev?._tagStart ?? null,
+      _tagNodes: prev?._tagNodes ?? null,
+      _tagRestPos: prev?._tagRestPos ?? null,
     });
     return true;
   }

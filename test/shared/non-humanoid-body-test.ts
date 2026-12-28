@@ -314,7 +314,7 @@ function makeGlbFromJson(obj: unknown): Uint8Array {
     for (let k = 0; k < 60; k++) {
       const th = (k / 59) * Math.PI * 1.2;
       const tgt = [0.35 * Math.cos(th), 1.32 + 0.18 * Math.sin(th * 2), 0.35 * Math.sin(th)];
-      const res = solvePositionIK({ joints: six, target: tgt, stretch: 1.0, maxBendDeg: 90, start });
+      const res = solvePositionIK({ joints: six, target: tgt, stretch: 1.0, maxBendDeg: 140, start });
       if (start && res.ok) {
         for (let i = 0; i < 5; i++) maxJumpDeg = Math.max(maxJumpDeg, qDeg(start[i], res.joints[i].q));
       }
