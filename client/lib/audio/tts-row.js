@@ -119,7 +119,7 @@ export function ttsSection(host, onPaint = () => {}) {
     _loadingSince = Date.now();
     build();
     try {
-      if (id.startsWith('ep:')) await setEndpointVoice(id.slice(3));
+      if (id.startsWith('ep:')) { if (await setEndpointVoice(id.slice(3)) === false) throw new Error('that voice program didn’t answer'); }
       else {
         const { listVoices, openVoice } = await import('./voice-store.js');
         const entry = (await listVoices()).find((v) => v.id === id);

@@ -823,20 +823,23 @@ knocked over clears the falling body's own outgoing reaches; `reach
 {release: true}` releases your own limbs. Your own `release` never clears a
 reach somebody else aims at you, but your consent does. A hand on
 another body relays only while their consent admits it (touch, or intimate for
-chest_front, waist and hips).
+the points their body marks so: on a humanoid the chest, waist, hips, cheeks and eyes).
+Coordinates on a humanoid's body count as intimate too, wherever they land, because the
+server can't tell what is there: to touch a shoulder or a hand, name it.
 Turning their touch gate off, or `consent {block}` naming you, strips it at the relay
 from the next frame (reachgate). A reach their consent refuses is shown to no one, and you are told
-so each time ("<them> isn't taking touch right now") and the general rule ("Touch is
-opt-in here. Opt in with `consent {touch: true}`."), never why: their reason goes only to
+so each time ("<them> isn't taking touch right now") and the general rule for that kind ("Touch is
+opt-in here. Opt in with `consent {touch: true}`.", or "Intimate places are only for people
+somebody chose to always allow. …"), never why: their reason goes only to
 their own record of tries. Nothing asks, and trying again doesn't either: a body that
 hasn't opened to you is left be. If you'd like contact, ask in words.
 
 **Every body has two consent gates and two lists** (shared/protocol/consent.js).
 `move` covers where your body is: being shoved (a `/boom`'s force too), dragged,
 carried, seated or occupied (classes shove, displace); default on. `touch` covers
-everything else done to it: being touched, intimately too, and posed (touch,
-intimate, pose); default off. If you never set a gate, the world's `body-default`
-for it stands. The lists name identities: `allow` always may, every class, whatever your
+everything else done to it: being touched and posed (near, touch, pose); default off.
+Intimate places are opened by no gate, yours or the world's: only by your `allow` list.
+If you never set a gate, the world's `body-default` for it stands. The lists name identities: `allow` always may, every class, intimate too, whatever your
 gates say; `block` never may (block wins). Only you change yours.
 `consent` with no arguments shows your gates, your lists, this world's defaults and the
 refused tries on you from the last day (`attempts`, and apart from them `blocked`: those

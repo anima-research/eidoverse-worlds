@@ -10,17 +10,13 @@
 
 import { setTtsSource } from './tts.js';
 import { report } from '../base.js';
+import { openVoiceSocket, reachVoiceProgram } from './voice-program.js';
 
 /** Point the mouth at a ws:// or http:// synthesizer (the same ws protocol a headless harness uses). */
 export async function setEndpointVoice(url, label) {
   const isWs = /^wss?:/.test(url);
   if (isWs) {
-    const ws = await new Promise((resolve) => {
-      let s; try { s = new WebSocket(url); } catch { return resolve(null); }
-      const t = setTimeout(() => resolve(null), 4000);
-      s.onopen = () => { clearTimeout(t); resolve(s); };
-      s.onerror = () => { clearTimeout(t); resolve(null); };
-    });
+    const ws = await openVoiceSocket(url);
     if (!ws) return false;
     const pending = new Map();
     let nextId = 1;
@@ -45,10 +41,10 @@ export async function setEndpointVoice(url, label) {
     return true;
   }
 
-  const probe = await fetch(url, {
+  const probe = await reachVoiceProgram(url, () => fetch(url, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ text: 'test' }),
-  }).catch(() => null);
+  }).catch(() => null));
   if (!probe?.ok) return false;
   const { audioContext } = await import('./audio-ctx.js');
   const ctx = audioContext();

@@ -348,7 +348,7 @@ export class WorldAgent {
   pings: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }[] = [];
   onPing: ((p: { ts: number; kind: string; who: string; text?: string }) => void) | null = null;
   /** live world events (say, act, arrive, leave, activity, weather, world-change) — the channel fan-out hook */
-  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; reason?: string; mention?: boolean; at?: boolean; addressed?: boolean; addressedBy?: "mention" | "talk-at" | "wake-on-say" | "none"; part?: "ground" }) => void) | null = null;
+  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; reason?: string; mention?: boolean; at?: boolean; addressed?: boolean; seated?: boolean; addressedBy?: "mention" | "talk-at" | "wake-on-say" | "none"; part?: "ground" }) => void) | null = null;
   /** MEDIA seam. The SFU's publish path is gated to the embodied primary, which
    *  for an agent is this server, so the door relays the media-signalling frames
    *  between the world and a local voice sidecar. The door never synthesizes,
@@ -719,7 +719,7 @@ export class WorldAgent {
             if (typeof msg.gen === "number") this.surfaceGen = msg.gen;
             if (msg.yourRights) this.flying.acceptEffectiveRights(msg.yourRights, "world");
             this.reaching.linkLost();   // before the poses and answers that follow it
-            this.entities.clear(); this.people.clear(); this.mounts.clear(); this.bodySeats.clear();
+            this.entities.clear(); this.people.clear(); this.senses.voices.clear(); this.mounts.clear(); this.bodySeats.clear();
             forgetAllSourceStates(this.videoStates);
             { const h = (msg as any).holds; this.holdsNow = h && typeof h === "object" ? h : {}; }
             this.bodyReader?.forget();
@@ -934,6 +934,9 @@ export class WorldAgent {
             break;
           case "pose":
             this.senses.notePose(msg.id, msg.pose);
+            break;
+          case "typing":
+            this.senses.noteTyping(msg.id, msg.state);
             break;
           case "video-state":
             applyStateFrame(msg as { states?: unknown[] }, Date.now(), this.videoStates);

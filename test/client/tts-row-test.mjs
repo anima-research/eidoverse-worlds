@@ -30,8 +30,8 @@ mock.module(M('audio/voice-store.js'), () => ({
 }));
 // Piper registers only where the page has WebAssembly and an origin-private file system (engine-piper.js supported)
 Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory: async () => { throw new Error('no OPFS in this test'); } } });
-const epCalls = [];
-mock.module(M('audio/browser-voice.js'), () => ({ setEndpointVoice: async (url) => { epCalls.push(url); } }));
+const epCalls = []; let epAnswer;
+mock.module(M('audio/browser-voice.js'), () => ({ setEndpointVoice: async (url) => { epCalls.push(url); await pause('an endpoint takes its time', 5); return epAnswer; } }));
 
 tts = await import('../../client/lib/audio/tts.js');
 // the shipped engine registry and Piper's own file matching; only the load (the runtime, the OPFS copy) is replaced
@@ -243,6 +243,14 @@ const settledOn = (voice, why) => tryUntil(why, () => (tts.isTtsEnabled() && tts
   await flush(20);
   t('forget: a speech server picked during a load and forgotten before its turn is never connected', !epCalls.includes('ws://gone.test') && tts.ttsVoiceName() === 'ra2', JSON.stringify({ voice: tts.ttsVoiceName(), epCalls }));
   localStorage.removeItem('eido.ttsEndpoints');
+}
+{ // a voice program that isn't there, or that the browser won't let the page reach
+  localStorage.setItem('eido.ttsEndpoints', JSON.stringify(['ws://127.0.0.1:9']));
+  await reset(); epCalls.length = 0; epAnswer = false;
+  await tick(true); row('ep:ws://127.0.0.1:9')?.click(); await flush();
+  await pause('a panel that keeps trying has tried many times', 200);
+  t('a voice program that doesn\'t answer is tried a time or two, not for ever, and the row says so', epCalls.length >= 1 && epCalls.length <= 2 && /didn.t answer/.test(note()), JSON.stringify({ tries: epCalls.length, note: note() }));
+  epAnswer = undefined; localStorage.removeItem('eido.ttsEndpoints'); await reset();
 }
 { // bot 3: an import and a pick never overlap; a voice marked during the import is the one that speaks after it
   const handle = (name) => ({ getFile: async () => new File(['x'], name) });

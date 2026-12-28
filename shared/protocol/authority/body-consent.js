@@ -1,6 +1,4 @@
 import * as C from "../consent.js";
-import { worldToBodyLocal } from "../../rot.js";
-import { clampBodyScale } from "../../presence-wire.js";
 import { canonicalLimb } from "../../reach-wire.js";
 import { REACH, BODY_REACH, bodyRangeOf } from "../phys-const.js";
 import { r3 } from "../round.js";
@@ -154,45 +152,31 @@ const BODY_VERBS = {
     const g = bodyGate(w, actor, to, a.kind, { spec: a.spec });
     if (!g.ok) refuse(g.code, g.reason, g.fix, { class: g.class });
     g.deliver(); return { ok: true, outcome: "allowed", delivered: true, consent: g.consent, recorded: false }; },
-  reach(w, actor, a) { const me = body(w, actor); const P = w.presence; let to, cls, point = a.point ?? null;
-    if (Array.isArray(a.at)) { if (a.at.length !== 3 || a.at.some((n) => !Number.isFinite(n))) refuse("shape", "at: [x, y, z]", "");
-      if (dist(gripPoint(me), a.at) > REACH) refuse("out-of-reach", `that point is ${r3(dist(gripPoint(me), a.at))} m from your hand`, "get closer");
-      const hits = [];
-      for (const [k, b] of Object.entries(P.bodies)) {
-        if (k === actor) continue;
-        const prof = typeof w.bodyProfileOf === "function" ? w.bodyProfileOf(k) : null;
-        const local = worldToBodyLocal(b.at, a.at, prof?.pose);
-        const spaceLocal = C.spaceOf(P, k) / clampBodyScale(prof?.pose?.scale);
-        const cls = C.reachHitClass([0, 0, 0], local, prof?.bounds ?? null, spaceLocal);
-        if (cls) hits.push({ to: k, cls, d: dist(b.at, a.at) });
-      }
-      if (!hits.length) { (P.reaches ??= {})[actor] = { at: a.at.slice() }; w.presenceDirty = true; return { ok: true, touching: null, recorded: false }; }
-      for (const h of hits) if (h.cls !== "near") outOfRange(w, actor, me, h.to);
-      const gates = [];
-      for (const h of hits) {
-        const g = bodyGate(w, actor, h.to, "touch", { cls: h.cls, spec: { point: null, at: a.at } });
-        if (!g.ok) { w.presenceDirty = true; refuse(g.code, g.reason, g.fix, { class: g.class, stripped: true }); }
-        if (h.cls !== "near") gates.push({ h, g });
-      }
-      if (!gates.length) { (P.reaches ??= {})[actor] = { at: a.at.slice() }; w.presenceDirty = true; return { ok: true, touching: null, recorded: false }; }
-      delete P.reaches?.[actor];
-      const primary = gates.reduce((a0, b0) => (b0.h.d < a0.h.d ? b0 : a0)).h;
-      // Deliver non-primary direct body hits first and primary last so P.reaches[actor] records primary.to — matching `touching` in the reply.
-      for (const { h, g } of gates) if (h !== primary) g.deliver();
-      gates.find(({ h }) => h === primary).g.deliver();
-      return { ok: true, outcome: "allowed", touching: primary.to, class: primary.cls, recorded: false }; }
-    else { to = bodyRef(a.who);
-      const targetContacts = (to && typeof w.bodyProfileOf === "function" && w.bodyProfileOf(to)?.contacts) || null;
-      const pointList = targetContacts ? Object.keys(targetContacts) : C.REACH_POINTS;
-      if (!to || !point) refuse("shape", "reach {who, point} or {at: [x, y, z]}", "points: " + pointList.join(", "));
-      const np = targetContacts ? C.namedPointClass(point, targetContacts) : C.namedPointClass(point);
-      if (!np) refuse("shape", `no point '${point}'`, pointList.join(", "));
-      point = np.point; cls = np.cls; outOfRange(w, actor, me, to);
-      const t = P.bodies[to]; if (t && dist(me.at, t.at) > BODY_REACH) refuse("out-of-reach", `${to} is ${r3(dist(me.at, t.at))} m away`, "get closer"); }
+  reach(w, actor, a) { const me = body(w, actor), P = w.presence, at = Array.isArray(a.at) ? a.at : null;
+    const bodyFor = ([key, b]) => { const prof = w.bodyProfileOf?.(key) ?? null; return { key, at: b.at, pose: prof?.pose, contacts: prof?.contacts, bounds: prof?.bounds, space: C.spaceOf(P, key) }; };
+    const bodies = Object.entries(P.bodies).map(bodyFor), to = at ? null : bodyRef(a.who), owner = bodies.find((b) => b.key === to) ?? null;
+    if (at) { if (at.length !== 3 || at.some((n) => !Number.isFinite(n))) refuse("shape", "at: [x, y, z]", "");
+      if (dist(gripPoint(me), at) > REACH) refuse("out-of-reach", `that point is ${r3(dist(gripPoint(me), at))} m from your hand`, "get closer"); }
+    else { const points = (owner?.contacts ? Object.keys(owner.contacts) : C.REACH_POINTS).join(", ");
+      if (!to || !a.point) refuse("shape", "reach {who, point} or {at: [x, y, z]}", `points: ${points}`);
+      if (!C.namedPointClass(a.point, owner?.contacts ?? undefined)) refuse("shape", `no point '${a.point}'`, points);
+      if (!owner) refuse("not-here", `${to} isn't here`, "");
+      outOfRange(w, actor, me, to);
+      if (dist(me.at, owner.at) > BODY_REACH) refuse("out-of-reach", `${to} is ${r3(dist(me.at, owner.at))} m away`, "get closer"); }
+    // the relay's own question (server/reach-gate.ts), with the authority's track of where everybody is
+    const { point = null, hits } = C.whoIsAt(bodies, actor, at ? { p: at } : { owner, point: a.point });
+    if (to === actor) hits.unshift({ body: owner, cls: C.namedPointClass(point, owner.contacts ?? undefined).cls, point });   // my own hand on me: nobody else's say, and on record
+    for (const h of hits) if (h.cls !== "near") outOfRange(w, actor, me, h.body.key);
+    const gates = hits.map((h) => { const g = bodyGate(w, actor, h.body.key, "touch", { cls: h.cls, spec: { point: h.point, ...(at ? { at } : {}) } });
+      if (!g.ok) { delete P.reaches?.[actor]; w.presenceDirty = true; refuse(g.code, g.reason, g.fix, { class: g.class, stripped: true }); }
+      return { h, g }; }).filter(({ h }) => h.cls !== "near");
+    if (!gates.length) { (P.reaches ??= {})[actor] = { at: at.slice() }; w.presenceDirty = true; return { ok: true, touching: null, recorded: false }; }
     delete P.reaches?.[actor];
-    const g = bodyGate(w, actor, to, "touch", { cls, spec: { point, ...(a.at ? { at: a.at } : {}) } });
-    if (!g.ok) { w.presenceDirty = true; refuse(g.code, g.reason, g.fix, { class: g.class, stripped: true }); }
-    g.deliver(); return { ok: true, outcome: "allowed", touching: to, class: cls, recorded: false }; },
+    // the one it is said to touch is recorded last: the point's owner, else the nearest at the place
+    const first = at ? gates.reduce((x, y) => (dist(y.h.body.at, at) < dist(x.h.body.at, at) ? y : x)) : gates[0];
+    for (const x of gates) if (x !== first) x.g.deliver();
+    first.g.deliver();
+    return { ok: true, outcome: "allowed", touching: first.h.body.key, class: first.h.cls, recorded: false }; },
   inbox(w, actor) { const P = w.presence; const m = P.inbox?.[actor] ?? []; if (P.inbox) delete P.inbox[actor]; w.presenceDirty = true; return { ok: true, messages: m }; },
 };
 export { BODY_VERBS, revokeAfter, bodyGate, farFrom, forgetReaches, inboxPush, shieldOf };

@@ -106,6 +106,76 @@ const head0 = w.log.seq;
   ok(out4 && !out4.reach, "RG4b a block beats Vic's touch gate on: Sly's hand is still stripped", out4);
   req(vic, "consent", { touch: false }); req(vic, "consent", { unlist: sly.actorId }); }
 
+// RG27: touch on is not a yes to intimate places. Only the allow list is, and it ends with the list
+{ const iva = person("Iva", "iv", [0, 0, -5]), jon = person("Jon", "jn", [0.5, 0, -5]);
+  const at = (point) => !!reachTo(jon, { who: "Iva", point })?.reach, verb = (point) => req(jon, "reach", { who: iva.actorId, point });
+  req(iva, "consent", { touch: true }); const k = jon.got.length;
+  const open = { shoulder: at("shoulder_l"), chest: at("chest_front"), cheek: at("cheek_l"), middle: !!reachTo(jon, { p: [0, 1.2, -5] })?.reach, verb: verb("hip_l")?.refused?.class, pose: req(jon, "body", { to: iva.actorId, kind: "pose", spec: {} })?.ok };
+  const said = refusals(jon, k).find((m) => m.class === "intimate" && m.point === "chest_front");
+  req(iva, "consent", { allow: jon.actorId }); const listed = { chest: at("chest_front"), verb: verb("hip_l")?.ok }; at("chest_front");
+  const k2 = jon.got.length; req(iva, "consent", { unlist: jon.actorId }); w.regateReaches(); const after = { standing: !!jon.lastPose?.reach, told: refusals(jon, k2).map((m) => m.class).join(), shoulder: at("shoulder_l") };
+  ok(open.shoulder && !open.chest && !open.cheek && !open.middle && open.verb === "intimate" && open.pose && /always allow/.test(said?.fix ?? "") && !/touch: true/.test(said?.fix ?? ""),
+    "RG27 with Iva's touch on, a stranger's hand rests on her shoulder and not on her chest, cheek, hip or a bare point in her middle, and is told the rule for those; posing still goes by touch", { open, said });
+  ok(listed.chest && listed.verb && !after.standing && after.told === "intimate" && after.shoulder, "RG27 …once she always allows Jon he may, and taking him off the list ends that hand at once, and only that", { listed, after });
+  // hands held out open the hand only
+  req(iva, "consent", { touch: false }); pose(iva, { p: [0, 0, -5], yaw: 0, reach: { rightHand: { t: { who: "Jon", point: "hand_l" } } } }); req(jon, "consent", { touch: true }); pose(iva, { p: [0, 0, -5], yaw: 0, reach: { rightHand: { t: { who: "Jon", point: "hand_l" } } } });
+  const hand = !!pose(jon, { p: [0.5, 0, -5], yaw: 0, reach: { leftHand: { t: { who: "Iva", point: "hand_r" } } } })?.reach, chest = !!pose(jon, { p: [0.5, 0, -5], yaw: 0, reach: { leftHand: { t: { who: "Iva", point: "chest_front" } } } })?.reach;
+  ok(hand && !chest, "RG27 …and a hand she holds out is taken by the hand as ever, and by nothing else", { hand, chest });
+  w.clients.delete(iva); w.clients.delete(jon); }
+
+// RG29: a hand aimed at a place, however it is said, gets to nobody's intimate places with touch on. Each row: what she does, a place
+// one of her intimate points can then be (measured on the shipped avatars and clips), and one that is clear of her
+{ const { rigMath } = await import("../../shared/rig.js"), { bodyProfileFromGltf } = await import("../../shared/contact.js"), { FAIL_CLOSED_BODY_BOUNDS } = await import("../../shared/contact.js");
+  const { contactAnchorCtxForGltf } = rigMath(await import("three")), her = [10, 0, -10];
+  const rig = (headY, contacts = {}, body = null) => { const g = { asset: { version: "2.0", extras: { eidoverse: { contacts, ...(body ? { body } : {}) } } }, scenes: [{ nodes: [0] }], nodes: [{ name: "Hips", translation: [0, headY / 2, 0], children: [1] }, { name: "Head", translation: [0, headY / 2, 0] }],
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 }, head: { node: 1 } } } } } }; return bodyProfileFromGltf(g, contactAnchorCtxForGltf(g)); };
+  const pia = person("Pia", "pi", her), max = person("Mab", "mb", [her[0] + 1.2, 0, her[2]]), ted = person("Ted", "td", [her[0] + 1.2, 0, her[2] + 1.2]), lie = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+  req(pia, "consent", { touch: true }); max.contacts = ted.contacts = rig(1.6, { lure: { offset: [-1.2, 1.3, 0.1], tier: "social" }, clear: { offset: [0.8, 1.3, 0], tier: "social" }, off: { offset: [-0.8, 1.3, 0], normal: [-1, 0, 0], tier: "social" } }).contacts;
+  const seat = "chair:seat"; w.log.live.state().entities[seat] = { c: { station: { action: "sit" } } };   // the relay reads what a seat says from the state; nothing here is about the log
+  const ROWS: [string, any, number[], number[]][] = [
+    ["stands: cheek", {}, [0.07, 1.6, 0.06], [0.75, 1, 0]], ["stands: side of the chest", {}, [0.17, 1.3, 0.14], [0.75, 1, 0]], ["stands: hip", {}, [0.22, 0.95, 0.02], [0.75, 1, 0]],
+    ["runs: eye", { clip: "run" }, [0, 1.55, 0.37], [0.75, 1, 0]], ["sits on the ground: chest", { clip: "sit" }, [0, 0.4, 0.1], [0.75, 0.3, 0]], ["on a chair: eye", { clip: "sitchair" }, [0, 1.2, 0.44], [0.75, 1, 0]],
+    ["lies: face, and a cup by the bed", { clip: "lie" }, [0, 0.3, -0.6], [0.75, 0.5, 0]], ["jumps: eye", { clip: "jump" }, [0.4, 1.9, 0.5], [1.5, 1, 0]], ["a clip nobody knows", { clip: "somersault" }, [0, 0.9, 1], [1.5, 1, 0]],
+    ["a gesture in this packet", { anim: "cheer" }, [0, 1.6, -0.43], [1.5, 1, 0]], ["holds a pose", { pose: { spine: [0.5, 0, 0, 0.87] } }, [0, 1.3, 0.6], [1.5, 1, 0]], ["swims by locomotion", { locomotion: { mode: "swim", medium: "water" } }, [0, 1.2, 0.6], [1.5, 1, 0]],
+    ["a joint is nailed", { pins: [{ j: "head", at: [10, 1, -9.4] }] }, [0, 1.2, 0.6], [1.5, 1, 0]],
+    ["lies by her own turn: chest", { q: lie }, [0, 1.3, 0.1], [0, 0.3, 1.5]], ["the seat says how she sits", { seat: { to: seat } }, [0, 1.2, 0.44], [0.75, 1, 0]]];
+  const shown = (t) => { const r = !!reachTo(max, t)?.reach; idle0(max); return r; }, idle0 = (c) => pose(c, { p: c.lastPose.p, yaw: 0 }), bad: string[] = [];
+  const world = (p, more) => { const [x, y, z] = p; const q = more.q, r = q ? [x, y * (1 - 2 * q[0] * q[0]) - z * 2 * q[0] * q[3], y * 2 * q[0] * q[3] + z * (1 - 2 * q[0] * q[0])] : [x, y, z]; return r.map((v, i) => v + her[i]); };
+  /** Everything one place can be asked by: the world, her frame, and the authority's verb. */
+  const ask = (what, more, p, want) => { const got = { world: shown({ p: world(p, more) }), "her frame": shown({ p, space: "Pia" }), verb: req(max, "reach", { at: world(p, more) })?.ok === true };
+    for (const [how, yes] of Object.entries(got)) if (yes !== want) bad.push(`${what}, ${how}: ${yes ? "shown" : "refused"}`); };
+  const put = (more) => pose(pia, { p: her, yaw: 0, ...more });
+  for (const [what, more, on, off] of ROWS) { pia.playingUntil = 0; put(more); ask(what, more, on, false); ask(`${what} (beside her)`, more, off, true); }
+  // a gesture is sent once and plays on; a track of her own until it is stopped
+  const now = Date.now; let t = now(); Date.now = () => t; pia.playingUntil = 0; try { put({ anim: "cheer" }); put({}); t += 5000; ask("a gesture, 5 s on", {}, [0, 1.6, -0.43], false); t += 9000; ask("a gesture, over", {}, [0, 1.6, -0.43 - 0.3], true);
+    const play = (m) => MESSAGES["anim"]({ c: pia, ws: pia.ws, now: t, expel() {} }, { type: "anim", ...m }); reachTo(max, { p: world([0, 1.3, 0.73], {}) }); const rested = !!max.lastPose.reach; play({ dur: 2, tracks: {}, loop: true }); if (!rested || max.lastPose.reach) bad.push("a hand rests beside her, then a track of hers starts: it stays"); idle0(max); t += 60_000; ask("a loop of her own", {}, [0, 1.3, 0.6], false); play({ stop: true }); t += 1000; ask("...stopped", {}, [0, 1.3, 0.73], true);
+  } finally { Date.now = now; pia.playingUntil = 0; max.reachPoints = []; }
+  // bodies of other sizes and makers
+  const wearing = (what, prof, on, off) => { Object.assign(pia, { contacts: prof.contacts, bounds: prof.bounds }); put({}); ask(what, {}, on, false); if (off) ask(`${what} (beside)`, {}, off, true); };
+  wearing("3 m tall: hip", rig(2.87), [0.4, 1.6, 0], [1, 1.6, 0]); wearing("an idle of its own", rig(1.6, {}, { clips: { idle: "Bow" } }), [0, 1.2, 0.7], [1.5, 1, 0]);
+  wearing("a file that can't be read", { contacts: {}, bounds: FAIL_CLOSED_BODY_BOUNDS }, [0.5, 1.2, 0.3], null);
+  Object.assign(pia, { contacts: undefined, bounds: undefined }); put({});
+  // a point some avatar's maker put beside its body: my own, or somebody else's
+  req(ted, "consent", { touch: true }); pose(ted, { p: [her[0] + 1.2, 0, her[2]], yaw: 0 }); commitFrames(ted); req(ted, "move", { to: [her[0] + 1.2, 0, her[2]] });
+  for (const [who, point, want] of [["Mab", "lure", false], ["Ted", "lure", false], ["Mab", "clear", true], ["Ted", "clear", true], ["Mab", "chest_front", true]] as any)
+    for (const [door, yes] of [["relay", shown({ who, point })], ["verb", req(max, "reach", { who: people[who].actorId, point })?.ok === true]] as any) if (yes !== want) bad.push(`${who}'s point ${point}, ${door}: ${yes ? "shown" : "refused"}`);
+  // the hand may stay off a point by up to 20 cm along its normal: clear of her, and into her
+  for (const [standoff, want] of [[0.02, true], [0.2, false]] as any) if (shown({ who: "Mab", point: "off", standoff }) !== want) bad.push(`a point 40 cm from her, ${standoff} m off it`);
+  // a place counts for whoever else is there: a point of hers goes by its name, however she bends; and nobody's space is asked about by name
+  Object.assign(pia, { contacts: rig(1.6, { off: { offset: [-0.8, 1.3, 0], tier: "social" } }).contacts }); put({ clip: "somersault" }); if (!shown({ who: "Pia", point: "off" })) bad.push("a friendly point of hers, by name, while she bends: refused"); pia.contacts = undefined; put({});
+  req(pia, "consent", { touch: false }); if (!shown({ who: "Mab", point: "off" })) bad.push("my own point in her personal space: refused"); req(pia, "consent", { touch: true });
+  // a reach that is refused leaves no touch on record behind it
+  req(max, "reach", { who: pia.actorId, point: "shoulder_l" }); const onRecord = () => w.log.live.presence.reaches?.[max.actorId]?.to, was = onRecord(); req(max, "reach", { who: pia.actorId, point: "chest_front" }); if (was !== pia.actorId || onRecord()) bad.push(`the record after a refused reach: ${was} then ${onRecord()}`);
+  // allowed while she stands, then she does something else: asked again at once, by nothing but her own packet
+  for (const [what, more] of [...ROWS.filter(([w]) => /^(runs|sits|on a|lies: |jumps|a clip|a gesture|holds|swims|a joint|the seat)/.test(w)).map(([w, m]) => [w, m]), ["grows", { scale: 1.8 }]] as any) {
+    pia.playingUntil = 0; put({}); reachTo(max, { p: world([0, 1, 0.34], {}) }); const rested = !!max.lastPose.reach; put(more); if (!rested || max.lastPose.reach) bad.push(`a hand rests beside her, then she ${what}: ${rested ? "it stays" : "it never rested"}`); idle0(max); }
+  pia.playingUntil = 0; put({});
+  ok(!bad.length, "RG29 touch on, by coordinates or by a point beside some body: her intimate places are refused however she stands, sits, lies or moves, and what is clear of her is not", bad);
+  // touch off, as everybody starts: the space she keeps doesn't grow when she lies down or swims
+  req(pia, "consent", { touch: false }); const cup = [{ clip: "lie" }, { clip: "swim" }].map((more, i) => { put(more); return shown({ p: world(i ? [0, 0.5, -1.25] : [0.75, 0.5, 0], {}) }); });
+  ok(cup.every(Boolean), "RG29 …and with touch off a cup by her bed can still be reached for", cup);
+  delete w.log.live.state().entities[seat]; for (const c of [pia, max, ted]) w.clients.delete(c); }
+
 // RG1b: a door can't read an answer out of silence, so every new try is answered, a yes included, and a repeat isn't
 { const ilse = person("Ilse", "il", [0, 0, 15]), max = person("Mox", "mo", [0.6, 0, 15]), hand = { who: "Ilse", point: "hand_l" };
   const send = (n) => reachTo(max, {}, { reach: { rightHand: { t: hand, n } } });
@@ -453,7 +523,7 @@ let tierNobody, perPerson;   // the two ways to be refused: a gate off, and a bl
   ok(same("puppet") && perPerson.puppet.error === relayNo("Mo", "pose"), "RL1 …and the relay's puppet path (posing someone: server/messages.ts bodyRefusal) says the one uniform sentence", { tierNobody, perPerson, want: relayNo("Mo", "pose") });
   ok(![tierNobody, perPerson].some((s) => /gate|never allows|block|from Lu|u-l|from you|their consent|is off/.test(JSON.stringify(s))), "RL1 …neither mentions a gate or a block", perPerson);
   const r2 = rf(req(mo, "consent", {})), why = (r) => [...(r?.attempts ?? []), ...(r?.blocked ?? [])].filter((a) => a.from === lu.actorId).map((a) => a.why);
-  ok(why(r1).length && why(r1).every((x) => /touch gate is off/.test(x)) && why(r2).length && why(r2).every((x) => /never allows/.test(x)),
+  ok(why(r1).length && why(r1).every((x) => /touch gate is off|intimate is only for people/.test(x)) && why(r1).some((x) => /touch gate is off/.test(x)) && why(r2).length && why(r2).every((x) => /never allows/.test(x)),
     "RL2 Mo's own record of tries still keeps the real cause (the latest, per row)", { r1: why(r1), r2: why(r2) }); }
 
 // RG26 (review of #260): pulling a nail (unpin) and a drag's stream are held to the target's displace consent (her move
@@ -1287,7 +1357,7 @@ let skipped = null; const SKIP = Symbol("skip");
       mws.send(JSON.stringify({ type: "pose", pose: { p: [0.5, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
       await mreq("consent", { touch: false });
       const jWingHit = rf(await vreq("reach", { at: [1.4, 1.6, -0.15] }));
-      ok(jWingHit?.code === "consent" && jWingHit.class === "touch",
+      ok(jWingHit?.code === "consent" && jWingHit.class === "intimate",
         `AG4b #14 R8 ${avName}: coordinate reach on drawn wing [0.9, 1.6, -0.15] fails closed (refused, never ungated)`,
         jWingHit);
       try { mws.close(); } catch {}
