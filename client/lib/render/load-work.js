@@ -19,6 +19,10 @@ const LOG_THRESHOLD_MS = 120;
 // can't be read over WebDriver) and from a quick `__loadJank` in any console.
 const loadLog = (globalThis.__loadLog = []);
 const jankLog = (globalThis.__loadJank = []);
+/** The same lines as the server gets them (postPerf). A label is a kind and then a name, `avatar Digi`, `vrm digi.vrm`: the name says
+ *  who and what was near this person, so only the kind leaves the page. */
+const loadSent = [], jankSent = [];
+const kindOf = (label) => String(label).split(' ')[0];
 
 /** Start a labelled piece of load work. Returns a record:
  *    phase(name)  — enter a named phase (closes the previous one)
@@ -79,9 +83,7 @@ export function beginWork(label) {
         .filter(([, ms]) => ms >= 1)
         .map(([n, ms]) => `${n} ${Math.round(ms)}ms`)
         .join(' · ');
-      const line = `${label}: ${parts} — ${Math.round(total)}ms over ${frames + 1} frame(s)`;
-      console.log(`[load] ${line}`);
-      if (loadLog.length < 300) loadLog.push(line);
+      loadNote(label, `${parts} — ${Math.round(total)}ms over ${frames + 1} frame(s)`);
     },
   };
   active.add(rec);
@@ -90,9 +92,10 @@ export function beginWork(label) {
 
 /** Record a one-line load fact outside any work record (beginWork only logs work over LOG_THRESHOLD_MS; a VRM pool
  *  hit finishes in ~0 ms and is the line that proves the cache worked). Same tag, mirror and cap. */
-export function loadNote(line) {
-  console.log(`[load] ${line}`);
-  if (loadLog.length < 300) loadLog.push(line);
+export function loadNote(label, text) {
+  console.log(`[load] ${label}: ${text}`);
+  if (loadLog.length < 300) loadLog.push(`${label}: ${text}`);
+  if (loadSent.length < 200) loadSent.push(`${kindOf(label)}: ${text}`);
 }
 
 /** Queue heavy leaf work. LEAF OPERATIONS ONLY — see the invariant at the top of this file. Errors reach the caller;
@@ -149,8 +152,8 @@ export function serialize(fn, { urgent = false, lane = 'cpu', priority } = {}) {
 }
 
 
-const activeLabels = () => [...active]
-  .map((w) => w.phaseName ? `${w.label}[${w.phaseName}]` : w.label)
+const activeLabels = (say = (label) => label) => [...active]
+  .map((w) => w.phaseName ? `${say(w.label)}[${w.phaseName}]` : say(w.label))
   .join(' + ');
 
 try {
@@ -179,18 +182,19 @@ const fpsMedian = () => {
   return s.length ? s[(s.length / 2) | 0] : null;
 };
 
+const VISIT = Math.random().toString(36).slice(2, 10);   // pairs this page's two notes; made for this page and kept nowhere
 function postPerf(mark) {
   try {
     fetch('/perflog', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        mark,
+        mark, visit: VISIT,
         ua: navigator.userAgent.slice(0, 160),
         boot: globalThis.__bootMarks ?? null,
         fps: fpsMedian(),
-        jank: jankLog.slice(0, 100),
-        load: loadLog.slice(0, 200),
+        jank: jankSent,
+        load: loadSent,
       }),
     }).catch(() => {});
   } catch { }
@@ -203,9 +207,10 @@ let lastFrameAt = 0;
 requestAnimationFrame(function gapWatch(t) {
   fpsTick++;
   if (lastFrameAt && t - lastFrameAt > 150 && !document.hidden) {
-    const line = `${Math.round(t - lastFrameAt)}ms frame gap during: ${activeLabels() || '(unattributed)'}`;
-    console.warn(`[jank] ${line}`);
-    if (jankLog.length < 200) jankLog.push(line);
+    const line = (say) => `${Math.round(t - lastFrameAt)}ms frame gap during: ${activeLabels(say) || '(unattributed)'}`;
+    console.warn(`[jank] ${line()}`);
+    if (jankLog.length < 200) jankLog.push(line());
+    if (jankSent.length < 100) jankSent.push(line(kindOf));
   }
   lastFrameAt = t;
   requestAnimationFrame(gapWatch);

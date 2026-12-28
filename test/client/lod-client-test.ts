@@ -736,5 +736,21 @@ try {
   }
 } finally { await C.stop(); }
 
+// ---- 7. short of graphics memory (last: it lasts for the visit)
+{
+  const { simplifiedCuts } = await import('../../client/lib/ui/graphics-notice.js') as any;
+  dial('auto'); spawnAt('squeezed', 25); await settle(); drain();
+  const before = obj('squeezed')?.userData.tierAsked, now = Date.now;
+  let ahead = 0; Date.now = () => now() + ahead;
+  const beats: string[] = [];
+  try {
+    // memory as it goes: short, eased by the simpler models, then whatever is loaded next
+    for (const p of [0.9, 0.5, 0.5, 0.9, 0.5]) { stub.setPressure(p); ahead += 6000; M.residencySweep(); await settle(); drain(); beats.push(obj('squeezed')?.userData.tierAsked); }
+  } finally { Date.now = now; stub.setPressure(0); }
+  check('short of graphics memory, a thing further off turns simpler, is loaded once and not over and over, and the page says so',
+    before === 'full' && beats.every((t) => t === 'lod') && loadsOf('squeezed').length === 2 && simplifiedCuts().some((c: any) => c.id === 'memory'),
+    JSON.stringify({ before, beats, loads: loadsOf('squeezed').length, cuts: simplifiedCuts() }));
+}
+
 console.log(failures ? `\n\x1b[31m${failures} failed\x1b[0m` : '\n\x1b[32m0 failed\x1b[0m');
 process.exit(failures ? 1 : 0);

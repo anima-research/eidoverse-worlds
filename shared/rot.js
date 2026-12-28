@@ -103,6 +103,14 @@ export function worldToBodyLocal(bodyAt, p, pose = null) {
   return [dx, dy, dz];
 }
 
+/** The world place of `local`, a point in a body's own frame in world metres (its scale is not applied): its root turned by `q`, else
+ *  by `yaw`. Null when nobody knows where the body is. */
+export function bodyToWorld(bodyAt, pose, local) {
+  if (!Array.isArray(bodyAt) || bodyAt.length !== 3 || !bodyAt.every(Number.isFinite)) return null;
+  const r = qRotate(qNorm(pose?.q) ?? qFromYaw(Number(pose?.yaw) || 0), local);
+  return [bodyAt[0] + r[0], bodyAt[1] + r[1], bodyAt[2] + r[2]];
+}
+
 /** The orientation an entity folds to: its q if it has one, else its yaw. */
 export function orientOf(ent) {
   return ent?.q ?? qFromYaw(ent?.yaw ?? 0);

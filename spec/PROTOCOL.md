@@ -731,18 +731,25 @@ copy that was updated and is published again keeps its parts' keys.
   limb aimed at another body (a named point on them, a point in their
   frame, or a world point inside their body volume or wearer-owned
   personal-space bubble) relays only if that body's consent admits it as
-  `touch`, `intimate` (for `chest_front`, the waist, the hips, or
-  intimate-tier contacts), or `near` (outside the body's touch volume —
-  contact receivers plus the coarse body volume, where "humanoid" means
-  a rig with VRM humanoid bones, whose volume reaches the top of its
-  mesh and whose private band scales with its height — but within the wearer's `space`
-  margin, 0–1.5 m in 0.01 m increments, browser slider step 0.05 m,
+  `touch`, `intimate` (for a named point of the intimate tier: on a
+  humanoid the chest, waist, hips, cheeks and eyes; and for any
+  coordinates where such a point may be: the server doesn't know where a
+  body's parts are, so a rig with VRM humanoid bones is an upright
+  cylinder, 0.3 m round its middle standing or walking, 0.35 to 0.7 m
+  running, sitting or lying, and 1.1 m in any other clip, gesture, held
+  pose or water, more for a body over 1.85 m), or `near` (off the body
+  but within the wearer's `space` of its 0.3 m middle or its contact
+  receivers, whatever the body does; `space` is 0–1.5 m in 0.01 m increments, browser slider step 0.05 m,
   default 0.35 m, 0 = off; governed by the wearer's `touch` gate and
   allow/block lists; an allowed `near` reach passes without fabricating
   a touch; only `target === reacher` is exempt as self-touch, so a
   coordinate reach into your own body still counts against a neighbor's
-  bubble). Otherwise
-  the limb is stripped from the packet and from the pose kept for late
+  bubble). A named point that its maker put beside the body is a place
+  too: whoever is at that place must admit it, whoever owns the point.
+  The `reach` verb asks the same question (shared/protocol/consent.js
+  `whoIsAt`). When what a body does lets it bend further than before,
+  the hands resting by it are asked about again at once. A limb that
+  isn't admitted is stripped from the packet and from the pose kept for late
   joiners. The relay tells the reacher what became of each limb whenever
   that changes, a yes as well as a no: `reach-shown`, `reach-refused`
   (`code`: `consent`, `out-of-range` for the world's range, `not-here`,
@@ -764,8 +771,8 @@ copy that was updated and is published again keeps its parts' keys.
   coordinate probing can still, slowly, trace a bubble's edge — and quick probing shows in
   the wearer's own list as one try per 15 s — and bystanders see whether a relayed reach
   landed or was stripped, the same exposure as the `touch` gate),
-  and the general rule (`refusalFix`: touch is opt-in, and how a person
-  opens their own), never the target's state. The cause goes only to the
+  and the general rule for the class (`refusalFix`: touch is opt-in, intimate
+  places are for people allowed by name, and how a person opens their own), never the target's state. The cause goes only to the
   target's own record of tries (below; server/reach-gate.ts → the
   authority's `reachAdmits`; shared/protocol/consent.js `refusalWords`).
   Consent is its person's own: `look` shows each viewer their own gates,
@@ -890,10 +897,12 @@ copy that was updated and is published again keeps its parts' keys.
   body. Each body has two **gates**, each on or off: `move` — where the
   body is: shoved (a `/boom`'s force too), dragged, carried, seated or
   occupied (classes `shove`, `displace`) — and `touch` — everything else
-  done to it: touched, intimately too, and posed (`touch`, `intimate`,
-  `pose`); and two **lists** of people: `allow`, who always may, every
-  class, whatever the gates say, and `block`, who never may. The answer
-  comes, in this order, from: `block`, then `allow`, then the owner's gate
+  done to it: touched and posed (`near`, `touch`, `pose`); and two **lists** of people: `allow`, who always may, every
+  class, whatever the gates say, and `block`, who never may. No gate opens
+  the class `intimate`, neither a person's own nor a world's default: only
+  the `allow` list does. The answer
+  comes, in this order, from: `block`, then `allow`, then (for `intimate`) no,
+  then the owner's gate
   for the class (`consent {move: true|false, touch: true|false}`), else the
   world's `body-default` for that gate (`@world.body-default {move?,
   touch?}`), else `move` on and `touch` off. A list is set per person:
@@ -1356,7 +1365,8 @@ person's own word tell them no over people); it has a documented override
 reaches another person's body — standing close, following, touching
 (plainly or intimately), posing, knocking over, carrying, speaking into the
 ear — is decided by **their** consent (§5): their two gates, `move` and
-`touch`, and their allow and block lists, which win over the gates. No role, including owner,
+`touch`, and their allow and block lists, which win over the gates and
+alone open intimate touch. No role, including owner,
 overrides a consent refusal: this is the one veto standing *outside* the
 role ladder, and it is the affected party's, never the installer's or the
 invoker's. Sitting is not on the table: it is consent to the seat's own

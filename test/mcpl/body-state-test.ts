@@ -329,6 +329,7 @@ try {
       }, `owner sample at scale ${String(scale)}`);
     }
     const peer = await agent("scale-peer");
+    ws.send(JSON.stringify({ type: "request", id: "by-name", verb: "consent", args: { allow: (await peer.request("consent", { move: true })).of } }));   // a point at 2× is inside its body, and by coordinates that takes the list
     await call(peer, "move", { to: [1.6, 0, 4] });
     await ownerAt(peer, 1, undefined);
 
@@ -496,7 +497,7 @@ try {
     const reacher = await agent("r183-reacher");
     const target = await agent("r183-target");
     const witness = await agent("r183-witness");
-    await invoke(target, "act", { verb: "consent", args: { touch: true } });
+    await invoke(target, "act", { verb: "consent", args: { touch: true, allow: reacher.name } });   // allowed by name for chest_front
     await invoke(reacher, "act", { verb: "consent", args: { touch: true } });
     await invoke(reacher, "move", { to: [0, 0, 0] });
     await invoke(target, "move", { to: [0, 0, 0.35] });
@@ -524,6 +525,7 @@ try {
     await invoke(reacher, "reach", { limb: "rightHand", who: target.name, point: "hand_l" });
     await invoke(target, "reach", { limb: "leftHand", who: reacher.name, point: "hand_r" });
     await waitUntil("both reaches relayed", () => target.people.get(reacher.name)?.pose?.reach?.rightHand?.t?.point === "hand_l" && !!witness.people.get(target.name)?.pose?.reach?.leftHand);
+    await invoke(target, "act", { verb: "consent", args: { unlist: reacher.name } });   // the hand off her chest: from here the gate answers
     const cycT = await read(target, { detail: "all" });
     check("#183 two hands that reach for each other from too far report out_of_range rather than false contact, and how far apart they are",
       cycT.ok && cycT.incoming?.length === 1 && cycT.incoming[0].contact === false && cycT.incoming[0].state === "out_of_range"

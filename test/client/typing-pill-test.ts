@@ -41,7 +41,7 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
 const remoteBody = (id: string) => {
   const a: any = Object.assign(Object.create(Avatar.prototype), { id, root: new THREE.Object3D() });
   const label = new THREE.Sprite(new THREE.SpriteMaterial());
-  a.plate = Object.assign(Object.create(Nameplate.prototype), { a, label, bubble: null, typing: null, _typingUntil: 0, _typingDrawAt: 0, _ownClear: 0,
+  a.plate = Object.assign(Object.create(Nameplate.prototype), { a, label, bubble: null, typing: null, _typingUntil: 0, _typingDrawAt: 0, _ownClear: 0, _looked: 0, _sight: true, _sightAt: 0, _shown: 1,
     _placePlate() {}, _liftPlateForView() {} });
   a.root.add(label);
   return a;

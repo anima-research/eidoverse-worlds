@@ -82,7 +82,7 @@ export const VERBSPEC = {
   wait: { doc: "what physics did lately: things in flight, things that came to rest in the last minute, and any not yet on the record", args: {} },
   consent: { doc: "your body's consent (presence: never logged). Bare: read it (your two gates, your allow and block lists, this world's defaults for the gates) and the refused tries on you from the last day (attempts; blocked: those by people on your block list). move and touch each turn a gate on or off; allow, block and unlist put one person on a list or take them off. A listed person's answer is always theirs: allow is yes and block is no, whatever the gates say (block wins). clear ends active incoming reaches aimed at your body right now without changing your gates or lists (idempotent; optional limb; to keep someone off, block them). Only you change yours", args: {
       move: { type: "any", doc: "true | false: whether anyone may move your body — shove you (a /boom's force too), drag, carry, seat or occupy you (classes shove, displace)" },
-      touch: { type: "any", doc: "true | false: whether anyone may touch your body (intimate points too), pose it, or reach inside your personal space (classes near, touch, intimate, pose)" },
+      touch: { type: "any", doc: "true | false: whether anyone may touch your body, pose it, or reach inside your personal space (classes near, touch, pose). It never opens intimate points: those are for the people on your allow list" },
       space: { type: "number", doc: "0..1.5 m (default 0.35 m, 0 = off): personal-space margin around your coarse body volume for coordinate reaches (class near, governed by your touch gate and allow/block lists; private to you)" },
       allow: { type: "any", doc: "an identity who always may, every class, whatever your gates say (takes them off block)" }, block: { type: "any", doc: "an identity who never may, whatever your gates say (takes them off allow)" },
       unlist: { type: "any", doc: "an identity taken off both lists: your gates answer them again" },
@@ -95,7 +95,7 @@ export const VERBSPEC = {
   body: { doc: "act on another body (pose, anim, shove, drag, occupy, carry): their consent decides, at once (their lists, then their move gate for shove, drag, occupy, carry and their touch gate for pose, anim)", args: {
       to: { type: "any", doc: "their identity" }, kind: { type: "any", doc: "pose | anim | shove | drag | occupy | carry" }, spec: { type: "any", doc: "what the act carries (a pose, a clip)" } },
     required: ["to", "kind"], example: { to: "u-…", kind: "pose", spec: { clip: "wave" } } },
-  reach: { doc: "touch someone: a named contact point on them, or a world point at their body; judged by where the hand lands (touch or intimate, both behind their touch gate) against their consent", args: {
+  reach: { doc: "touch someone: a named contact point on them, or a world point at their body; judged by where the hand lands (touch, behind their touch gate, or intimate, for the people they allow by name) against their consent", args: {
       who: { type: "any", doc: "their identity" }, point: { type: "any", doc: "a contact point (shoulder_l, hand_r, …)" }, at: { type: "any", doc: "[x, y, z]: a world point instead" } },
     example: { who: "u-…", point: "shoulder_l" } },
   inbox: { doc: "what reached your body since you last asked (acts done to it, revocations, your refused reaches, a seat let go), then empty", args: {} },

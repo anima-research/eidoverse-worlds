@@ -170,12 +170,9 @@ console.log('STYLE — every swatch and dial repaints its token, persists it, su
   check('reset repaints every dial from the sheet', DIALS.every((d, i) => dials[i]!.value === d.start), dials.map((x) => x.value).join(' '));
   check('Reset this tab disables once all fields are at default', tabResetBtn.disabled === true);
   // Undo toast restores pre-reset values cleanly — even after switching tabs — and subsequent edit invalidates Undo (MUST #3, SHOULD #4)
-  const namesRow = body.querySelector('#style-always-names') as HTMLElement;
-  const namesCb = namesRow.querySelector('input[type=checkbox]') as HTMLInputElement;
-  check('checkbox row uses <div> wrapper (not <label>) so clean gutter clicks never toggle it (MUST #2)', namesRow.tagName === 'DIV');
-  const wasChecked = namesCb.checked;
-  namesRow.click();
-  check('clicking empty row gutter does not toggle the checkbox (MUST #2)', namesCb.checked === wasChecked);
+  const namesRow = body.querySelector('#style-names') as HTMLElement;
+  const namesSel = namesRow.querySelector('select') as HTMLSelectElement;
+  check('Show names offers its four choices, in range at first', [...namesSel.options].map((o) => o.textContent).join() === 'Always,In range,When looking at someone,Never' && namesSel.value === 'range');
   const undoBtn = document.querySelector('#toasts .toast-act') as HTMLButtonElement;
   check('Reset this tab shows an Undo toast button', !!undoBtn && undoBtn.textContent === 'Undo');
   await openSection('style');   // re-open tab before Undo (simulating tab switch, MUST #3)
@@ -368,8 +365,11 @@ console.log('BODY — "never allow" on a refused try folds its row at once, even
 { stub.replies.consent = { ok: true, attempts: [{ from: 'u-pest', cls: 'touch', n: 2, last: Date.now() }, { from: 'guests', cls: 'move', n: 1, last: Date.now() - 1 }], blocked: [] };
   const body = await openSection('body'); await tick();
   const tries = body.querySelector('[data-tries]')!, inOpen = () => [...tries.children].filter((e) => e.tagName !== 'DETAILS').map((e) => (e as HTMLElement).dataset.try).filter(Boolean);
-  check('setup: both rows are open, only the person has a button', inOpen().join() === 'u-pest,guests' && tries.querySelectorAll('button').length === 1, tries.innerHTML);
-  (tries.querySelector('[data-try="u-pest"] button') as HTMLElement).click(); await tick();   // the stub's read still says attempts: consentsync's block hasn't landed
+  check('setup: both rows are open, only the person has buttons, for both lists', inOpen().join() === 'u-pest,guests' && [...tries.querySelectorAll('button')].map((b) => b.textContent).join() === 'always allow,never allow', tries.innerHTML);
+  const press = async (t: string) => { ([...tries.querySelectorAll('[data-try="u-pest"] button')].find((b) => b.textContent === t) as HTMLElement).click(); await tick(); };
+  await press('always allow');
+  check('always allow puts them on that list, and their row then offers only the other', !!body.querySelector('[data-list=allow][data-id="u-pest"]') && [...tries.querySelectorAll('button')].map((b) => b.textContent).join() === 'never allow', body.innerHTML.slice(-900));
+  await press('never allow');   // the stub's read still says attempts: consentsync's block hasn't landed
   check('never allow folds the row at once', inOpen().join() === 'guests' && tries.querySelector('details [data-try="u-pest"]') !== null, tries.innerHTML);
   delete stub.replies.consent; }
 

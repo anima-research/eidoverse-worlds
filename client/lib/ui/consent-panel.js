@@ -173,14 +173,17 @@ function paintTries(box) {
   if (!box?.rows) return;
   box.textContent = '';
   const shut = (t) => listOf(t.from) === 'block' || isHidden(t.from), open = box.rows.filter((t) => !shut(t)), blocked = box.rows.filter(shut);
-  const line = (t, withBlock) => {
+  const line = (t, withLists) => {
     const row = document.createElement('div'); row.className = 'row wide'; row.dataset.try = t.from;
     const nm = document.createElement('span'); nm.className = 'nm';
     nm.textContent = `${personName(t.from)} · ${t.cls}${t.n > 1 ? ` ×${t.n}` : ''} · ${new Date(t.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     row.append(nm);
-    if (withBlock && t.from !== 'guests') { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'never allow'; b.title = `put ${personName(t.from)} on your Never allowed list`;
-      b.onclick = () => { const n = personName(t.from); if (setListed(t.from, 'block', n, { guest: guests.has(t.from) })) flashHint(`${n}: never allowed`); };
-      const ctl = document.createElement('span'); ctl.className = 'ctl'; ctl.append(b); row.append(ctl); }
+    if (withLists && t.from !== 'guests') { const ctl = document.createElement('span'), n = personName(t.from); ctl.className = 'ctl';
+      for (const [list, title] of LISTS) { if (listOf(t.from) === list) continue;
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = title.toLowerCase().replace(/ed$/, '');
+        b.title = list === 'allow' ? `${n} may always touch and move you, intimate places too` : `put ${n} on your ${title} list`;
+        b.onclick = () => { if (setListed(t.from, list, n, { guest: guests.has(t.from) })) flashHint(`${n}: ${title.toLowerCase()}`); }; ctl.append(b); }
+      row.append(ctl); }
     return row;
   };
   if (open.length) { const head = document.createElement('div'); head.className = 'row wide';

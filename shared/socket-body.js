@@ -331,6 +331,17 @@ function checkPose(p, at) {
 }
 const bad = (code, reason, fix = '', didYouMean = null) => ({ code, reason, fix, ...(didYouMean?.length ? { didYouMean } : {}) });
 
+const D2R = Math.PI / 180, NECK = { yaw: [-110, 110], pitch: [-60, 70] };
+/** Where a seated head is turned, in its seat's frame: {yaw, pitch} in radians. body: the seat (bodyOf). aim: what the
+ *  sitter's screen says (presence seat.in {aimYaw, aimPitch}), held to what the seat and a neck allow. A seat that locks
+ *  the view: straight ahead. No aim said: null, nobody knows. What everyone draws and what an agent is faced by. */
+export function seatLook(body, aim) {
+  if (body.input.look === 'locked') return { yaw: 0, pitch: 0 };
+  if (!isNum(aim?.aimYaw)) return null;
+  const held = (r, n, v) => Math.min(Math.min(r[1], n[1]) * D2R, Math.max(Math.max(r[0], n[0]) * D2R, v));
+  return { yaw: held(body.look.yaw, NECK.yaw, Math.atan2(Math.sin(aim.aimYaw), Math.cos(aim.aimYaw))), pitch: held(body.look.pitch, NECK.pitch, aim.aimPitch ?? 0) };
+}
+
 /** A seat named in a presence frame, as a socket id: {to: <socket id>} passes; the old frame {to: <host>, slot} (one
  *  release: clients from before sockets were entities) names the host's socket child of that name. `world` is a fold
  *  state or a view (its entities' c, or the view's flat record). Null when there is no such socket. */
