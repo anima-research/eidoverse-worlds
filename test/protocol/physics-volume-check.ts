@@ -30,7 +30,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the walk asks no mode", "mover.js", "env.speedAt(pos, st0?.swimming ? \"swim\" : \"walk\")", "env.speedAt(pos)", ["A6"]],
   ["any modes pass the door", "protocol/authority/checks.js", "if (pa?.modes !== undefined && !(Array.isArray(pa.modes) && pa.modes.length && pa.modes.every((m) => VOLUME_MODES.includes(m)))) {", "if (false) {", ["A7"]],
   ["the old name gets no pointer", "protocol/schema-check.js", "name === \"physics-area\" ? [\"physics-volume\"] :", "false ? [] :", ["A10"]],
-  ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf, now = Date.now() } = {}) {", "export function  zonesOf(st, { poseOf, now = Date.now() } = {}) {", []],
+  ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf, now = null } = {}) {", "export function  zonesOf(st, { poseOf, now = null } = {}) {", []],
 ];
 if (argv.includes("--mutants")) await runMutants("physics-volume-check", MUTANTS, {
   base: "shared",
