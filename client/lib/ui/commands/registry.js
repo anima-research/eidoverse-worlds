@@ -53,6 +53,8 @@ export const COMMANDS = [
   { name: 'reset', aliases: ['erase'], help: 'erase this world back to zero, archived not destroyed (owner)' },
   { name: 'unstuck', help: 'Caught inside something? /unstuck lifts you onto its top, or moves you a few metres to a free spot nearby.' },
   { name: 'respawn', help: '/respawn takes you back to the world\'s arrival place.' },
+  { name: 'look', help: '/look — what\'s around you, in words: what you face, who is here, what\'s close, ways on. /look more goes on, /look all is everything, /look and a name is all about that one' },
+  { name: 'where', help: '/where — where you are and which way you face. /where sides says left and right in /look from now on, /where clock the hours (12 o\'clock is ahead)' },
   { name: 'goto', help: '/goto <name> — how far away someone is, and which way' },
   { name: 'clear', help: 'clear your chat log' },
   { name: 'receipt', help: '/receipt [secs] — a performance receipt for a bug report: fps and frame times, GPU, backend, quality tier; downloads a JSON file' },

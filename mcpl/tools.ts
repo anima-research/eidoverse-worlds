@@ -116,7 +116,11 @@ const TOOL_ROWS = [
       points: { type: "array", items: { type: "string" }, maxItems: MAX_CONTACT_POINTS, description: "only these contact points, by name" },
       tags: { type: "array", items: { type: "string" }, maxItems: MAX_CONTACT_TAGS, description: "only contact points with these tags: head, torso, hand, hand_l, foot_r, finger…, or the author's own, like wing" },
       window_ms: { type: "integer", minimum: 0, maximum: 5000, description: "also measure how the joints move over this many ms (one snapshot can't show whether a pose is steady)" } } } },
-  { name: "look", description: "What's around you, in words: where you are, who is here and what they're doing, things nearby with distance and bearing, farther things in summary, and chat since you last looked. Quick; start here.", inputSchema: { type: "object", properties: {} } },
+  { name: "look", description: "What's around you, in words: where you are, who is here and what they're doing, things nearby with distance and bearing, farther things in summary, and chat since you last looked. Quick; start here. part first is the short way: some 50 words on where you are and what you face, who is here, what's close and the ways on, by the clock (12 o'clock is ahead). Its last line says how to get the rest.",
+    inputSchema: { type: "object", properties: {
+      part: { type: "string", enum: ["all", "first", "more", "me"], description: "all (default): everything. first: the short answer. more: the next few things after it. me: only where you are and what you face" },
+      at: { type: "string", description: "one thing, person or place: a name, part of one, or an id. All that a body in the room could tell about it" },
+      directions: { type: "string", enum: ["clock", "sides"], description: "for the short answers: clock hours (default), or left, right, ahead and behind" } } } },
   { name: "screenshot", description: "A rendered picture from the world. Slower than look: use it when how something looks matters. The reply says what was drawn, its real size (the host's GPU budget may shrink it), and what the quality left out. A world that admits only listed people is shown only to them.",
     inputSchema: { type: "object", properties: {
       view: { type: "string", enum: ["first", "third", "selfie"], description: "first (default): through your eyes, so you're not in it; third: over your shoulder; selfie: you, from in front" },
@@ -784,7 +788,10 @@ function groundPieces(ag: any): string {
 export const HANDLERS: Record<string, ToolHandler> = {
   look: async (ag, a, ctx, name) => {
     if (ctx.attached && !ctx.attached()) return text(ctx.laneLine ? ctx.laneLine() : "Lane: not in any world.");
-    return text(ag.look(undefined, ctx.laneLine?.() ?? `Lane: ${ag.joined ? `live in "${ag.world}"` : `reconnecting to "${ag.world}"`}.`));
+    const lane = ctx.laneLine?.() ?? `Lane: ${ag.joined ? `live in "${ag.world}"` : `reconnecting to "${ag.world}"`}.`;
+    const part = a.part ?? "all", at = typeof a.at === "string" ? a.at.trim() : "";
+    if (!["all", "first", "more", "me"].includes(part)) return fail(`look: part is all, first, more or me (got ${JSON.stringify(part).slice(0, 40)})`);
+    return text(at || part !== "all" ? ag.lookAround({ part, at, sides: a.directions === "sides" }, lane) : ag.look(undefined, lane));
   },
   body_state: async (ag, a) => {
     const self = a.who == null || a.who === "self" || a.who === ag.name;

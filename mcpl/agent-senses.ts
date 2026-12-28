@@ -18,6 +18,7 @@ import { describeParticles, emitterTransition, transitionLine } from "../shared/
 import { saysOf } from "../shared/says.js";
 import { readOut, openAction } from "../shared/a11y.js";
 import { quoted } from "../shared/text.js";
+import { describe } from "../shared/describe.js";
 import { lightOf } from "../shared/components.js";
 import { describeCaptions } from "../shared/captions.js";
 import { judgeAddressee, type BodyPose, type RecentOwnSay } from "./addressee.ts";
@@ -631,6 +632,28 @@ export class AgentSenses {
   myPlace(nowMs = this.a.serverNow()): { x: number; y: number; z: number } | null {
     if (!this.a.mounts.get(this.a.name)) return this.a.pos;
     const e = this.a.eff(this.a.name, nowMs); return e.ok ? { x: e.pos[0], y: e.pos[1], z: e.pos[2] } : null;
+  }
+
+  /** What the short look has told since its last first answer: `more` goes on from it. */
+  private told = new Set<string>();
+  /** The short look (shared/describe.js, the sentences /look says in the browser), with each thing's handle and where it
+   *  is after its line. What was said meanwhile stays unread, and the last line says how to get everything it leaves out. */
+  lookAround(o: { part?: "first" | "more" | "me"; at?: string; sides?: boolean } = {}, laneLine?: string, nowMs = this.a.serverNow()): string {
+    const at = this.a.myPlace(nowMs), st = this.a.replica?.st, all = 'look {part: "all"}';
+    if (!at || !st) return [laneLine, `Where you are isn't known yet (${st ? "your seat hasn't resolved; vacate gets you up" : "the world hasn't arrived"}). ${all} says what is known.`].filter(Boolean).join("\n");
+    const mount = this.a.mounts.get(this.a.name), seatEff = mount ? this.a.eff(this.a.name, nowMs) : null;
+    const { lines } = describe({
+      st, now: nowMs, sky: this.skyState, me: { pos: [at.x, at.y, at.z], yaw: seatEff?.ok && Number.isFinite(seatEff.yaw) ? seatEff.yaw : this.a.yaw, seat: mount?.to ?? null },
+      people: [...this.a.people.values()].map((p) => ({ id: p.id, pose: p.pose, stalled: p.stalled, declares: p.declares, blocked: this.a.hidden.isHidden(p.id), seat: this.a.mounts.get(p.id)?.to ?? null })),
+      poseOf: (id: string) => { const f = this.a.eff(id, nowMs); return f.ok ? { pos: f.pos, yaw: f.yaw, q: f.quat, scale: f.scale3 ?? f.scale } : null; },
+      sizeOf: (model: string) => this.a.modelSizes.get(model) ?? null, metaOf: (model: string) => this.a.modelMetaOf(model),
+    }, { ...o, told: this.told, mark: (s: string, what: string) => (what === "person" ? s : quoted(s, 500)) });
+    const L = lines.map((l: any) => l.text + (l.ids?.length ? ` ${l.ids.slice(0, 6).map((k: string) => `[${this.a.handle(k)}]`).join(" ")}${l.ids.length > 6 ? ` and ${l.ids.length - 6} more` : ""}` : "") + (l.pos ? ` (${l.pos[0].toFixed(1)}, ${l.pos[2].toFixed(1)})` : ""));
+    if (laneLine && !this.a.joined) L.unshift(laneLine);
+    const b = this.a.briefing; if (b?.consent && this.arrivalSaid !== b) { L.push(`On arrival: ${b.consent}`); this.arrivalSaid = b; }
+    const unread = this.heard(this.inboxCursor).length;
+    L.push(`${unread ? `${unread} new line${unread === 1 ? "" : "s"} said or done, still unread. ` : ""}${o.at || o.part === "me" ? "" : 'The next few: look {part: "more"}. All about one: look {at: "<name or id>"}. '}Everything, with what was said, how things are used, heights, water, sky, who hears you, and the world's settings and guide: ${all}.`);
+    return L.join("\n");
   }
 
   look(nowMs = this.a.serverNow(), laneLine?: string): string {

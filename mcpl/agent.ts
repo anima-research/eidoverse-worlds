@@ -688,6 +688,9 @@ export class WorldAgent {
           case "voice-moderated":
             this.onMedia?.(msg);
             break;
+          case "geom":   // every placed model's box, as each client is sent it at join: how big a thing is and where its sides are
+            this.modelSizes = new Map(Object.entries(msg.geom ?? {}).map(([lib, g]: [string, any]) => [lib, g?.bbox]));
+            break;
           case "holds":
             this.holdsNow = (msg as any).holds && typeof (msg as any).holds === "object" ? (msg as any).holds : {};
             break;
@@ -2878,4 +2881,6 @@ export class WorldAgent {
   firstSaidSince(...a: Parameters<AgentSenses["firstSaidSince"]>) { return this.senses.firstSaidSince(...a); }
   myPlace(...a: Parameters<AgentSenses["myPlace"]>) { return this.senses.myPlace(...a); }
   look(...a: Parameters<AgentSenses["look"]>) { return this.senses.look(...a); }
+  modelSizes = new Map<string, any>();
+  lookAround(...a: Parameters<AgentSenses["lookAround"]>) { return this.senses.lookAround(...a); }
 }
