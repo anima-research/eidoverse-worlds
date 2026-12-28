@@ -1,10 +1,11 @@
 import { CONTACT_POINTS } from "../shared/contact.js";
-import { DEFAULT_SPACE_M, namedPointClass, posedExtent, reachHitClass } from "../shared/protocol/consent.js";
+import { DEFAULT_SPACE_M, namedPointClass, reachHitClass } from "../shared/protocol/consent.js";
 import { clampBodyScale } from "../shared/presence-wire.js";
 import { limbEnd, meetingLimb } from "../shared/reach-order.js";
 import { isReachLimbName, MAX_REACH_LIMBS, normalizeReachTarget, REACH_LIMBS } from "../shared/reach-wire.js";
 import { bodyBreakOf, bodyRangeOf, BODY_REACH, HAND_Y } from "../shared/protocol/phys-const.js";
 import { worldToBodyLocal } from "../shared/rot.js";
+import { bodyOf } from "../shared/socket-body.js";
 import type { Client } from "./world.ts";
 import { rangeDistBetween, rangeDistToPoint, rangePairOf } from "./range-track.ts";
 
@@ -32,13 +33,19 @@ function frameToWorld(origin: readonly number[] | null, pose: any, local: number
   const yaw = Number(pose?.yaw) || 0, c = Math.cos(yaw), sn = Math.sin(yaw);
   return [p[0] + l[0] * c + l[2] * sn, p[1] + l[1], p[2] - l[0] * sn + l[2] * c];
 }
+/** `o`'s pose with what the relay knows besides: whether something plays on it still, and the clip of the seat it is on. */
+export function poseNow(o: Client): Record<string, any> | null {
+  const pose = o.lastPose as Record<string, any> | null | undefined; if (!pose) return null;
+  const seat = pose.seat?.to, on = seat ? bodyOf(o.world?.log?.live?.state?.()?.entities?.[seat]?.c?.station) : null;
+  return { ...pose, playing: Date.now() < (o.playingUntil ?? 0), ...(seat ? { clip: pose.seat.pose || typeof on?.pose !== "string" ? "seat" : on.pose } : {}) };
+}
 function bodiesAt(c: Client, pt: number[]): Hit[] {
   const out: Hit[] = [];
   for (const o of c.world?.clients ?? []) {
     const op = rangePairOf(o)?.shown ?? null;
     if (!bodyLeg(o) || sameBody(c, o) || !op) continue;
-    const local = worldToBodyLocal(op, pt, o.lastPose);
-    const cls = reachHitClass([0, 0, 0], local, posedExtent(o.bounds, o.lastPose), spaceLocalOf(o)) as Cls | null;
+    const pose = poseNow(o), local = worldToBodyLocal(op, pt, pose);
+    const cls = reachHitClass([0, 0, 0], local, o.bounds ?? null, spaceLocalOf(o), pose) as Cls | null;
     if (cls) out.push({ tc: o, cls, point: null, at: pt });
   }
   return out;
@@ -71,27 +78,23 @@ const legNamed = (c: Client, name: string) => [...(c.world?.clients ?? [])].find
 
 export type ReachHit = Hit;
 
-/** The bodies a target rests on, or why there is no such place. */
+/** The bodies a target rests on, or why there is no such place. A named point is on its owner, by its own class. Every target is
+ *  also a place, whoever's frame it is given in, and whoever is at that place is touched too: a point an avatar's maker put
+ *  beside the body (`at`, shared/contact.js) may lie on somebody else. */
 function touched(c: Client, pose: any, t: any): Hit[] | string {
+  if (t.who === undefined && t.space === undefined) return bodiesAt(c, t.p);
+  const whose = t.who ?? t.space, me = whose === c.id || (t.who === undefined && whose === "self"), tc = me ? c : legNamed(c, whose);
+  if (!tc) return `nobody called ${whose} is here`;
+  const hits: Hit[] = [], theirs = me ? pose : tc.lastPose; let p = t.p;
   if (t.who !== undefined) {
-    if (t.who === c.id) return [];
-    const tc = legNamed(c, t.who); if (!tc) return `nobody called ${t.who} is here`;
-    if (sameBody(c, tc)) return [];
-    const np = namedPointClass(t.point, tc.contacts ?? CONTACT_POINTS); if (!np) return `${tc.id}'s body has no ${t.point}`;
-    return [{ tc, cls: np.cls as Cls, point: np.point }];
+    const np = namedPointClass(t.point, tc.contacts ?? CONTACT_POINTS); if (!np) return `${me ? "your" : `${tc.id}'s`} body has no ${t.point}`;
+    if (!sameBody(c, tc)) hits.push({ tc, cls: np.cls as Cls, point: np.point });
+    p = (tc.contacts as any)?.[np.point]?.at?.map((v: number) => v * clampBodyScale(theirs?.scale));
+    if (!p) return hits;
   }
-  if (t.space === undefined) return bodiesAt(c, t.p);
-  if (t.space === "self" || t.space === c.id) {
-    const at = frameToWorld(rangePairOf(c)?.shown ?? null, pose, t.p);
-    return at ? bodiesAt(c, at) : "the world doesn't know where you are yet";
-  }
-  const tc = legNamed(c, t.space); if (!tc) return `nobody called ${t.space} is here`;
-  if (sameBody(c, tc)) return [];
-  const local = worldToBodyLocal([0, 0, 0], t.p, { scale: tc.lastPose?.scale });
-  const at = frameToWorld(rangePairOf(tc)?.shown ?? null, tc.lastPose, t.p);
-  const cls = reachHitClass([0, 0, 0], local, posedExtent(tc.bounds, tc.lastPose), spaceLocalOf(tc)) as Cls | null;
-  const own: Hit[] = cls ? [{ tc, cls, point: null, ...(at ? { at } : {}) }] : [];
-  return at ? [...own, ...bodiesAt(c, at).filter((h) => h.tc !== tc && !sameBody(tc, h.tc))] : own;
+  const at = frameToWorld(rangePairOf(tc)?.shown ?? null, theirs, p);
+  if (!at) return `the world doesn't know where ${me ? "you are" : `${tc.id} is`} yet`;
+  return [...hits, ...bodiesAt(c, at).filter((h) => t.who === undefined || (h.tc !== tc && h.cls !== "near"))];
 }
 
 /** Which bodies each valid limb in `pose.reach` currently touches (direct body/named hits, excluding `near` keep-away buffers). */
@@ -185,7 +188,7 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
     told.set(limb, now);
     if (quiet ? last && last.verdict !== now.verdict : last?.aim !== now.aim || last.verdict !== now.verdict) {
       const heard = now.n !== undefined || no?.code === "consent" || no?.code === "let-go";
-      if (heard && t && t.who === undefined && !pointAnswer(c)) {   // said by a later packet, as it stands then
+      if (heard && t && (t.who === undefined || t.who === c.id) && !pointAnswer(c)) {   // said by a later packet, as it stands then
         told.set(limb, last?.aim === now.aim ? last : { ...now, verdict: "" });
       } else if (heard) {
         const about = { limb, ...(now.n !== undefined ? { n: now.n } : {}) };

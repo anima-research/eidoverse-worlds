@@ -13,14 +13,15 @@ export const CORE_RADIUS_M = 0.30;
 /** How tall the coarse volume is, metres, for a body whose own height isn't known. A known one's goes up to the top of what is
  *  drawn (`extent.top`): hair and ears are part of a head. */
 const CORE_HEIGHT_M = 1.85;
-/** A body's volume with the shape its clip gives it. Most are upright. One that lies keeps an upright frame while what is drawn lies
- *  flat, so its volume is low and wide; any other clip (a dance, a stroke) or a held pose may bend a body well out of its middle.
- *  One turned by its own rotation, `q`, has a frame that turns with it. */
-export function posedExtent(extent, pose) {
-  const clip = pose?.clip ?? "idle", bent = !!pose?.pose || !/^(idle|stand|walk|run|jump|fall|sit|talk|wave|point|salute|clap|cheer)/.test(clip);
-  if (!bent) return extent ?? null;
-  return { ...(extent ?? { humanoid: true }), shape: /^(lie|lying|ragdoll)/.test(clip) && !Array.isArray(pose.q) ? "flat" : "bent" };
-}
+/** How far from the upright line through its root a body may have a part, metres on a body of CORE_HEIGHT_M, for the clips that were
+ *  measured (every shipped avatar's chest, hips and face, over each clip), by presence slot and by file. Anything else a body
+ *  does may bend it out of there and is ANYWHERE_M: a new clip or gesture is covered without being named here. */
+const HELD_WITHIN = Object.freeze(Object.assign(Object.create(null), { idle: CORE_RADIUS_M, walk: CORE_RADIUS_M, run: 0.45, sit: 0.35, sitting_on_ground: 0.35,
+  sitchair: 0.5, sitting_normal_chair: 0.5, lie: 0.7, sit_laying_on_ground: 0.7 }));
+const ANYWHERE_M = 1.1;
+/** What moves a body besides its clip: a gesture (`playing`, the relay's own word for it), held bones, water, a nailed joint. */
+const BENT_BY = ["playing", "pose", "locomotion", "pins"];
+const partsWithin = (extent, pose) => (extent?.ownClips || BENT_BY.some((k) => pose?.[k]) ? null : HELD_WITHIN[pose?.clip ?? "idle"]) ?? ANYWHERE_M;
 export const KIND_CLASS = { pose: "pose", anim: "pose", shove: "shove", drag: "displace", occupy: "displace", carry: "displace", touch: "touch" };
 const LEGACY_TIER = Object.freeze({ strangers: "everyone" });
 const LEGACY_MODE = Object.freeze({ everyone: "allow", nobody: "deny" });
@@ -81,63 +82,46 @@ const inBodyClamp = (dx, dy, dz, margin = 0) =>
   && dy >= MIN_CONTACT_Y_M - margin
   && dy <= MAX_CONTACT_Y_M + margin;
 
-/** Single signed-distance + direct-class evaluator over everything that answers touch on a body: declared contact
- *  receivers (capsules/spheres) plus its coarse body volume (clamped `meshBox` for meshed non-humanoids, else the
- *  core standing cylinder of radius CORE_RADIUS_M, from -0.05 to the top of the body; wider when posed: posedExtent). Both `pointClass` and `reachHitClass` share
- *  this geometry, so wings, tails, ears, and non-humanoid meshes all grow the wearer's personal-space bubble by
- *  construction. Nobody here knows where its parts are now (sitting puts a chest where the legs were), so a point in that
- *  cylinder counts as intimate wherever it is: the other places are touched by name. A non-humanoid mesh is what its maker
- *  marked, the nearest mark first. Callers convert world coordinates into body-local via `worldToBodyLocal`, and the extent via
- *  `posedExtent`, first. */
-function bodyHit(bodyAt, p, extent = null) {
+/** What a point in a body's own frame is on: its declared contact receivers (capsules, spheres) and its coarse volume, which is a
+ *  non-humanoid's clamped `meshBox`, else an upright cylinder as wide as the body's parts may be from its middle in `pose`
+ *  (partsWithin). Nobody here knows where a part is now, so a point in that cylinder counts as intimate wherever it is: the other
+ *  places are touched by name. A non-humanoid mesh is what its maker marked, the nearest mark first.
+ *  `dist` is how far the point is from the body, for its personal space: that is kept round the narrow cylinder, whatever the
+ *  body does, so that nobody's bubble grows by lying down. Callers convert with `worldToBodyLocal` first. */
+function bodyHit(bodyAt, p, extent, pose) {
   const dx = p[0] - bodyAt[0], dy = p[1] - bodyAt[1], dz = p[2] - bodyAt[2];
-  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return { dx, dy, dz, cls: null, dist: Infinity };
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return { cls: null, dist: Infinity };
+  const near = inBodyClamp(dx, dy, dz);
   let minDist = Infinity, recD2 = Infinity, cls = null;
-  if (extent && Array.isArray(extent.receivers) && extent.receivers.length) {
-    for (const r of extent.receivers) {
-      const rad = typeof r.radius === "number" && r.radius > 0 ? r.radius : 0.2;
-      const d2 = distSqToPolyline(dx, dy, dz, r.pts);
-      const d = Math.sqrt(d2) - rad;
-      if (d < minDist) minDist = d;
-      if (d2 <= rad * rad && d2 < recD2) {
-        recD2 = d2;
-        cls = r.cls === "intimate" ? "intimate" : "touch";
-      }
-    }
+  for (const r of extent?.receivers ?? []) {
+    const rad = typeof r.radius === "number" && r.radius > 0 ? r.radius : 0.2;
+    const d2 = distSqToPolyline(dx, dy, dz, r.pts);
+    minDist = Math.min(minDist, Math.sqrt(d2) - rad);
+    if (near && d2 <= rad * rad && d2 < recD2) { recD2 = d2; cls = r.cls === "intimate" ? "intimate" : "touch"; }
   }
-  const mb = extent?.humanoid === false ? extent.meshBox : null;
-  if (mb && Array.isArray(mb.min) && Array.isArray(mb.max)) {
-    const ox = dx < mb.min[0] ? mb.min[0] - dx : dx > mb.max[0] ? dx - mb.max[0] : 0;
-    const oy = dy < mb.min[1] ? mb.min[1] - dy : dy > mb.max[1] ? dy - mb.max[1] : 0;
-    const oz = dz < mb.min[2] ? mb.min[2] - dz : dz > mb.max[2] ? dz - mb.max[2] : 0;
-    const d = Math.hypot(ox, oy, oz);
-    if (d < minDist) minDist = d;
-    if (d === 0) cls ??= "touch";
+  const mb = extent?.humanoid === false ? extent.meshBox : null, off = (v, lo, hi) => Math.max(0, lo - v, v - hi);
+  if (mb) {
+    const d = Math.hypot(off(dx, mb.min[0], mb.max[0]), off(dy, mb.min[1], mb.max[1]), off(dz, mb.min[2], mb.max[2]));
+    minDist = Math.min(minDist, d);
+    if (near && d === 0) cls ??= extent.unread ? "intimate" : "touch";
   } else {
-    const tall = extent?.height > 0 ? extent.height : CORE_HEIGHT_M, flat = extent?.shape === "flat";
-    const dh = Math.max(0, Math.hypot(dx, dz) - (flat ? 0.6 * tall : extent?.shape === "bent" ? 0.35 * tall : CORE_RADIUS_M)), top = flat ? 0.35 * tall : extent?.top > 0 ? extent.top : tall;
-    const dv = dy < -0.05 ? -0.05 - dy : dy > top ? dy - top : 0;
-    const d = Math.hypot(dh, dv);
-    if (d < minDist) minDist = d;
-    if (d === 0) cls = "intimate";
+    const tall = extent?.height > 0 ? extent.height : CORE_HEIGHT_M, top = extent?.top > 0 ? extent.top : tall, k = Math.max(1, tall / CORE_HEIGHT_M);
+    const h = Math.hypot(dx, dz), wide = partsWithin(extent, pose), slack = wide > CORE_RADIUS_M ? 0.25 * tall : 0.05;
+    minDist = Math.min(minDist, Math.hypot(Math.max(0, h - CORE_RADIUS_M * k), off(dy, -0.05, top)));
+    if (h <= wide * k && off(dy, -slack, top + slack - 0.05) === 0) cls = "intimate";
   }
-  return { dx, dy, dz, cls, dist: minDist };
+  return { cls, dist: minDist, near: (m) => inBodyClamp(dx, dy, dz, m) };
 }
 
-/** Classify a body-local coordinate hit against a body's touch volumes, clamped to the body box at query time. */
-export function pointClass(bodyAt, p, extent = null) {
-  const h = bodyHit(bodyAt, p, extent);
-  return h.cls && inBodyClamp(h.dx, h.dy, h.dz, 0) ? h.cls : null;
-}
+/** Classify a body-local coordinate hit against a body's touch volumes, or null off them. */
+export const pointClass = (bodyAt, p, extent = null, pose = null) => bodyHit(bodyAt, p, extent, pose).cls;
 
-/** Classify a body-local coordinate reach against a body's touch volumes (`pointClass`), and if outside the body
+/** Classify a body-local coordinate reach against a body's touch volumes in its `pose` (presence), and if outside the body
  *  itself, against the wearer's personal-space bubble (`spaceM` in body-local units = world metres / body scale).
  *  Returns "intimate" | "touch" for a direct body hit, "near" inside the bubble outside the body, or null outside. */
-export function reachHitClass(bodyAt, p, extent = null, spaceM = 0) {
-  const h = bodyHit(bodyAt, p, extent);
-  if (h.cls && inBodyClamp(h.dx, h.dy, h.dz, 0)) return h.cls;
-  if (!(typeof spaceM === "number" && Number.isFinite(spaceM) && spaceM > 0)) return null;
-  return inBodyClamp(h.dx, h.dy, h.dz, spaceM) && h.dist <= spaceM ? "near" : null;
+export function reachHitClass(bodyAt, p, extent = null, spaceM = 0, pose = null) {
+  const h = bodyHit(bodyAt, p, extent, pose);
+  return h.cls ?? (spaceM > 0 && Number.isFinite(h.dist) && h.near(spaceM) && h.dist <= spaceM ? "near" : null);
 }
 
 /** Effective wearer-owned personal-space margin in world metres (0 = off, default DEFAULT_SPACE_M). Private to `who`. */

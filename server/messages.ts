@@ -34,6 +34,14 @@ const dragOf = (a: Client, b: Client, now: number) => { const d = b.gen != null 
   return d && d.by === a.gen && now - d.at <= DRAG_SILENCE_MS ? d : null; };
 const dragEnd = (a: Client, b: Client) => { if (b.gen != null) a.drags?.delete(b.gen); if (a.gen != null) b.drags?.delete(a.gen); };
 
+/** A gesture by name says no length: the longest shipped one is 13 s. Any of them eases out for a moment. */
+const NAMED_ANIM_S = 13, EASE_MS = 500;
+/** `c`'s body moves by more than its pose says from now on, and a hand that rests near it by coordinates is judged again. */
+function noteAnim(c: Client, now: number, seconds: unknown = NAMED_ANIM_S, loop = false) {
+  const s = Number(seconds);
+  c.playingUntil = Math.max(c.playingUntil ?? 0, loop ? Infinity : now + (Number.isFinite(s) ? s : NAMED_ANIM_S) * 1000 + EASE_MS);
+  c.world?.regateReaches();
+}
 /** A consent refusal as the relay says it (an `error`): the uniform sentence and the general rule; `refused` lets a browser
  *  say the rule with its own key (client/lib/net.js). */
 const consentError = (to: string, cls: string) => JSON.stringify({ type: "error", error: `${refusalWords(to, cls)}. ${refusalFix(cls)}`, refused: { code: "consent", class: cls, reason: refusalWords(to, cls) } });
@@ -154,12 +162,13 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   },
   "anim": ({ c, ws, now, expel }, msg) => {
     if (!c.world || c.spectator) return;
-    if (msg.stop === true) { c.world.broadcast({ type: "anim", id: c.id, stop: true }, c); return; }
+    if (msg.stop === true) { c.playingUntil = now + EASE_MS; c.world.broadcast({ type: "anim", id: c.id, stop: true }, c); return; }
     if (typeof msg.dur !== "number" || typeof msg.tracks !== "object") return;
     if (JSON.stringify(msg.tracks).length > LIMITS.ANIM_TRACKS_BYTES) {
       ws.send(JSON.stringify({ type: "error", error: "animation too large — keep custom clips small and sparse" }));
       return;
     }
+    noteAnim(c, now, msg.dur, !!msg.loop);
     c.world.broadcast({ type: "anim", id: c.id, dur: msg.dur, tracks: msg.tracks, loop: !!msg.loop, replace: msg.replace !== false }, c, { skipSlow: true });   // a moment, not a fact
   },
   "puppet": ({ c, ws, now, expel }, msg) => {
@@ -357,6 +366,7 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
         console.log(`[world:${c.world.name}] dropped non-finite pose from ${c.id} (×${cc.badPose})`);
       return;
     }
+    if (pose.anim) noteAnim(c, now);
     stepRangeTrack(c, pose, now);
     gateReach(c, pose);
     const prevP = c.lastPose?.p;

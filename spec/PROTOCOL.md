@@ -733,18 +733,19 @@ copy that was updated and is published again keeps its parts' keys.
   personal-space bubble) relays only if that body's consent admits it as
   `touch`, `intimate` (for a named point of the intimate tier: on a
   humanoid the chest, waist, hips, cheeks and eyes; and for any
-  coordinates inside a humanoid's coarse body volume, since the server
-  doesn't know how the body is posed), or `near` (outside the body's touch volume —
-  contact receivers plus the coarse body volume, where "humanoid" means
-  a rig with VRM humanoid bones, whose volume reaches the top of its
-  mesh, is low and wide while its clip lies down, and is wider in a dance,
-  a stroke or a held pose — but within the wearer's `space`
-  margin, 0–1.5 m in 0.01 m increments, browser slider step 0.05 m,
+  coordinates where such a point may be: the server doesn't know where a
+  body's parts are, so a rig with VRM humanoid bones is an upright
+  cylinder, 0.3 m round its middle standing or walking, 0.35 to 0.7 m
+  running, sitting or lying, and 1.1 m in any other clip, gesture, held
+  pose or water, more for a body over 1.85 m), or `near` (off the body
+  but within the wearer's `space` of its 0.3 m middle or its contact
+  receivers, whatever the body does; `space` is 0–1.5 m in 0.01 m increments, browser slider step 0.05 m,
   default 0.35 m, 0 = off; governed by the wearer's `touch` gate and
   allow/block lists; an allowed `near` reach passes without fabricating
   a touch; only `target === reacher` is exempt as self-touch, so a
   coordinate reach into your own body still counts against a neighbor's
-  bubble). Otherwise
+  bubble). A named point that its maker put beside the body is a place
+  too: whoever is at that place must admit it, whoever owns the point. Otherwise
   the limb is stripped from the packet and from the pose kept for late
   joiners. The relay tells the reacher what became of each limb whenever
   that changes, a yes as well as a no: `reach-shown`, `reach-refused`
