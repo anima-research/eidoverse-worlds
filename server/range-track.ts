@@ -6,7 +6,7 @@
 import { TRACK, bodyScale, tokensAfter, volumeFactor } from "../shared/mover.js";
 import { VOLUME_MODES, physicsVolumesOf, speedFactorAt } from "../shared/zone.js";
 import { driveOf, SLACK as DRIVE_SLACK } from "../shared/drive.js";
-import { atASpawn, spawnsOf } from "../shared/spawn.js";
+import { atASpawn, fallBackOf, spawnsOf } from "../shared/spawn.js";
 import { DRAG_SILENCE_MS, bodyBreakOf } from "../shared/protocol/phys-const.js";
 import { isOperator } from "./operators.ts";
 import { authorityNow, type Client } from "./world.ts";
@@ -225,8 +225,8 @@ export function stepRangeTrack(c: Client, pose: { p?: unknown; scale?: unknown; 
       } else {
         const spawns = st ? spawnsOf(st) : [];
         const isBuilder = !!(c.actorId && c.world?.log?.may(c.actorId, "build"));
-        if (spawns.length > 0 && !isBuilder && !atASpawn(st, p)) {
-          const sp = spawns[0].pos;
+        if (spawns.length > 0 && !isBuilder && !atASpawn(st, p, { actor: c.actorId })) {
+          const sp = (fallBackOf(st, { actor: c.actorId }) ?? spawns[0]).pos;
           rt = c.rangeTrack = {
             at: [sp[0], sp[1], sp[2]],
             relayed: null,

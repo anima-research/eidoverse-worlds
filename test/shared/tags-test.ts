@@ -1,13 +1,13 @@
 // tags-test.ts — unit & authority checks for shared/tags.js, the `tags` component,
-// `who: {people}` / `actorMeetsWho` trust gating, and `spawn-point` who/priority/radius.
+// `who: {people}` on grabbable/spawn-point, and real visitor arrivals through gated spawn-points.
 // @ts-nocheck
 import {
   isValidTag, isValidTagPattern, matchesTagPattern,
   setPersonTag, removePersonTag, getPersonTags, getPersonTeam,
 } from "../../shared/tags.js";
 import { isWhoValue, whoWords } from "../../shared/protocol/roles.js";
-import { actorMeetsWho } from "../../shared/protocol/authority/rights.js";
-import { spawnOf, atASpawn } from "../../shared/spawn.js";
+import { admits } from "../../shared/protocol/authority/rights.js";
+import { spawnOf, fallBackOf } from "../../shared/spawn.js";
 import { scratchWorld } from "../harness/scratch-world.ts";
 import { suite } from "../gate/suite.ts";
 
@@ -45,12 +45,12 @@ S.check("T5 who accepts {people: [1..64 identities]} and rejects empty or non-id
   && !isWhoValue({ people: [] }) && !isWhoValue({ people: [""] }) && !isWhoValue({ people: [42] })
   && whoWords({ people: [A] }) === A && whoWords({ people: [A, B] }) === "2 named people");
 
-// 3. Authority checks: tags component, spawn-point who/priority/radius, trust-gated tags, and WH3 refusals
+// 3. Authority checks: tags component, who: {people}, and real move arrivals at gated spawn-points
 const W: any = scratchWorld("tags");
 W.seed({
   crate: { label: "crate", transform: { pos: [0, 0, 0] } },
-  gate: { label: "gate", transform: { pos: [5, 0, 0] } },
   vip: { label: "vip", transform: { pos: [10, 0, 0] } },
+  stage: { label: "stage", transform: { pos: [20, 0, 0] } },
 });
 for (const p of [A, B]) W.call("set", { id: "@world", component: `roles:${p}`, value: { role: "basic" } });
 
@@ -64,35 +64,32 @@ S.check("T6 tags component accepts up to 16 unique valid tags and refuses invali
 // who: {people} admits listed person and refuses unlisted person on grabbable
 S.check("T7 grabbable with who: {people} admits the named person and refuses others",
   set("crate", "grabbable", { who: { people: [A] } }).ok
-  && actorMeetsWho(W.world(), W.state(), A, { people: [A] }, "crate")
-  && !actorMeetsWho(W.world(), W.state(), B, { people: [A] }, "crate"));
+  && admits(W.state(), A, { people: [A] })
+  && !admits(W.state(), B, { people: [A] }));
 
-// spawn-point who + priority + radius + trust-gated tags
-const w = W.world();
-w.play = makePlay();
-S.check("T8 spawn-point accepts who (tag:* and {people}), radius, and priority; untrusted tag setter opens nothing", (() => {
-  const r1 = set("gate", "spawn-point", { who: "tag:team:red", radius: 3, priority: 5 });
-  const r2 = set("vip", "spawn-point", { who: { people: [B] }, radius: 1, priority: 10 });
-  const st = W.state();
-  const noneA = atASpawn(st, [5, 0, 0], { actor: A, w }) || spawnOf(st, { actor: A, w })?.id === "gate";
-  // Untrusted setter (B is basic and cannot edit gate)
-  setPersonTag(w.play, A, "team:red", { setter: B });
-  const untrustedA = actorMeetsWho(w, st, A, "tag:team:red", "gate");
-  // Trusted setter (owner)
-  setPersonTag(w.play, A, "team:red", { setter: W.owner ?? "olive" });
-  const trustedA = actorMeetsWho(w, st, A, "tag:team:red", "gate") && spawnOf(st, { actor: A, w })?.id === "gate" && atASpawn(st, [7.5, 0, 0], { actor: A, w });
-  // Higher-priority vip spawn wins for B
-  const vipB = spawnOf(st, { actor: B, w })?.id === "vip";
-  return r1.ok && r2.ok && !noneA && !untrustedA && trustedA && vipB;
+// Real visitor arrival via `move` through the authority:
+// Only a VIP spawn for A exists at [10, 0, 0] (radius 3, priority 5).
+// - A arrives at [12.5, 0, 0] (inside custom radius 3) -> OK!
+// - B trying to arrive at [10, 0, 0] (VIP spawn) -> REFUSED ('spawn')!
+// - B arriving at the usual start [0, 0, 0] -> OK (fallback when no spawn admits B; gating a spawn never locks visitors out)!
+S.check("T8 real move arrival honours spawn-point who + radius, refuses uninvited visitors there, and lets them arrive at the usual start", (() => {
+  const r1 = set("vip", "spawn-point", { who: { people: [A] }, radius: 3, priority: 5 });
+  const aAtVip = W.call("move", { to: [12.5, 0, 0] }, A);
+  const bAtVip = W.call("move", { to: [10, 0, 0] }, B);
+  const bAtStart = W.call("move", { to: [0, 0, 0] }, B);
+  const spA = spawnOf(W.state(), { actor: A });
+  const fbB = fallBackOf(W.state(), { actor: B });
+  return r1.ok && aAtVip.ok && !bAtVip.ok && bAtVip.refused?.code === "spawn" && bAtStart.ok
+    && spA?.id === "vip" && fbB?.id === null && fbB?.pos[0] === 0;
 })());
 
-// WH3: components that don't read tags refuse who: "tag:..." in words
-{
-  const no = ["grabbable", "physics", "reactions"].map((c) =>
-    set("crate", c, c === "reactions" ? { ring: { kind: "say", text: "hi", who: "tag:team:red" } } : c === "physics" ? { kind: "dynamic", who: "tag:team:red" } : { who: "tag:team:red" }),
-  );
-  S.check("T9 where nothing reads a tag it is refused in words",
-    no.every((r: any) => !r.ok && /can't be a tag/.test(r.refused?.reason ?? "")), no);
-}
+// Priority: a higher-priority open spawn wins for A over a lower-priority one, and `tag:` in `who` is refused until play lands
+S.check("T9 higher priority spawn wins for admitted visitors, and tag: in who is refused until play lands", (() => {
+  const r2 = set("stage", "spawn-point", { who: "basic", radius: 2, priority: 10 });
+  const spA = spawnOf(W.state(), { actor: A });
+  const spB = spawnOf(W.state(), { actor: B });
+  const noTag = set("stage", "spawn-point", { who: "tag:team:red" });
+  return r2.ok && spA?.id === "stage" && spB?.id === "stage" && !noTag.ok && noTag.refused?.code === "shape";
+})());
 
 S.done();

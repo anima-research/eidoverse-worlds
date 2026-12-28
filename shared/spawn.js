@@ -5,7 +5,7 @@ import { MOVER } from "./mover.js";
 import { KILL_MARGIN } from "./protocol/phys-const.js";
 import { CORE_RADIUS_M, DEFAULT_SPACE_M } from "./protocol/consent.js";
 import { clampBodyScale } from "./presence-wire.js";
-import { actorMeetsWho } from "./protocol/authority/rights.js";
+import { admits } from "./protocol/authority/rights.js";
 export { KILL_MARGIN };
 
 /** Horizontal clearance radius around one body: core radius + #524 personal-space margin (0.65 m). */
@@ -66,20 +66,20 @@ export function spawnsOf(st) {
   return out;
 }
 
-function spawnAdmits(st, s, { actor, w } = {}) {
+function spawnAdmits(st, s, { actor } = {}) {
   if (s.who === undefined || s.who === null) return true;
-  if (actor) return actorMeetsWho(w, st, actor, s.who, s.id);
+  if (actor) return admits(st, actor, s.who);
   return s.who === "basic";
 }
 
 /** The arrival a body takes: {id, pos, yaw, radius}, or null when the world declares none.
- *  Filters by `{team?, group?, actor?, w?}` (`who`) and picks highest `priority`
+ *  Filters by `{team?, group?, actor?}` (`who`) and picks highest `priority`
  *  (`@world.spawn` has priority 0 and wins ties at 0; else id order). */
-export function spawnOf(st, { team, group, actor, w } = {}) {
+export function spawnOf(st, { team, group, actor } = {}) {
   const fits = (s) => (team === undefined || s.team === team)
     && (group === undefined || s.group === group)
     && (s.id !== "@world" || (team === undefined && group === undefined))
-    && spawnAdmits(st, s, { actor, w });
+    && spawnAdmits(st, s, { actor });
   const pool = spawnsOf(st).filter(fits);
   if (!pool.length) return null;
   let best = pool[0], bestPrio = best.priority ?? 0;
@@ -93,8 +93,8 @@ export function spawnOf(st, { team, group, actor, w } = {}) {
 /** Where a body that fell out of the world goes back to: spawnOf's place, else the origin facing +z. Where a body sent
  *  there would read as fallen at once (belowWorld) or the authority refuses the place (outsideWorld), the box's centre
  *  at its floor instead (id null; a fall must end somewhere, #215); null only when that fails too. */
-export function fallBackOf(st) {
-  const sp = spawnOf(st) ?? { id: null, pos: [0, 0, 0], yaw: 0, radius: MOVER.track.spawnR };
+export function fallBackOf(st, opts = {}) {
+  const sp = spawnOf(st, opts) ?? { id: null, pos: [0, 0, 0], yaw: 0, radius: MOVER.track.spawnR };
   const B = st?.entities?.["@world"]?.c.bounds, boxed = !!B && v3(B.min) && v3(B.max);
   const fails = (p) => belowWorld(st, p) || (boxed && outsideWorld(B, p));
   if (!fails(sp.pos)) return sp;
@@ -312,12 +312,18 @@ export function autoWalkStep(a, pos, occupied, now, ok = null) {
 
 export const outsideWorld = (B, p) => p[0] < B.min[0] || p[0] > B.max[0] || p[2] < B.min[2] || p[2] > B.max[2] || p[1] > B.max[1];
 
-/** Is `p` within an arrival place's radius that admits `actor`? True when the world declares no spawns at all. */
-export function atASpawn(st, p, { actor, w } = {}) {
+/** Is `p` within an arrival place's radius that admits `actor`? True when the world declares no spawns at all.
+ *  If spawns exist but none admit `actor`, falls back to the usual start (`fallBackOf`) so gating a spawn never locks
+ *  visitors out of the world (that is `@world.access`'s job). */
+export function atASpawn(st, p, opts = {}) {
   const all = spawnsOf(st);
   if (!all.length) return true;
-  return all.filter((s) => spawnAdmits(st, s, { actor, w }))
-    .some((s) => Math.hypot(s.pos[0] - p[0], s.pos[1] - p[1], s.pos[2] - p[2]) <= s.radius);
+  const allowed = all.filter((s) => spawnAdmits(st, s, opts));
+  if (!allowed.length) {
+    const fb = fallBackOf(st, opts);
+    return !!fb && Math.hypot(fb.pos[0] - p[0], fb.pos[1] - p[1], fb.pos[2] - p[2]) <= fb.radius;
+  }
+  return allowed.some((s) => Math.hypot(s.pos[0] - p[0], s.pos[1] - p[1], s.pos[2] - p[2]) <= s.radius);
 }
 
 /** Has a body at `p` fallen out of the world (more than KILL_MARGIN below @world.bounds.min.y)? False with no bounds. A seated

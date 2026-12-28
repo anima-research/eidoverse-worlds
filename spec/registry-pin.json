@@ -2867,7 +2867,7 @@
    "group": "a group of spawn points chosen among together (≤ 80; OMI_spawn_point group)",
    "radius": "arrival radius in metres (0..100; absent 2 m)",
    "priority": "selection priority (-100..100, higher wins; absent 0)",
-   "who": "who may use this spawn: a role id, {permission}, {roles}, {people}, or 'tag:<pattern>' (absent 'basic')"
+   "who": "who may use this spawn: a role id, {permission}, {roles}, or {people} (absent 'basic')"
   },
   "units": {
    "radius": "m",
