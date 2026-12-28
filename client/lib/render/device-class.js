@@ -34,12 +34,22 @@ export function classifyDevice({ userAgent = '', adapter = null, glRenderer = ''
   return 'medium';
 }
 
+/** Graphics memory a page may use here, in MB. No browser says how much there is, so this goes by the device. An iPhone 13 is
+ *  said to end the page's graphics at about 300; the others are guesses to start from. */
+export function graphicsMemoryLimit({ userAgent: ua = '', touchPoints = 0, ...rest } = {}) {
+  if (/iPhone|iPod/i.test(ua)) return 250;
+  if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && touchPoints > 1)) return 500;   // an iPad calls itself a Mac; no Mac has a touchscreen
+  if (/OculusBrowser|Quest|Pico|Wolvic/i.test(ua)) return 1000;
+  if (/Android/i.test(ua)) return 500;
+  return classifyDevice({ userAgent: ua, ...rest }) === 'high' ? 3000 : 1500;
+}
+
 // What classifyDevice reads, gathered from the live renderer (three's WebGPURenderer after init()) and navigator.
 // WebGPU: three keeps the device, not the adapter (WebGPUBackend.init), so the info is GPUDevice.adapterInfo
 // (isFallbackAdapter lives there since Chrome 136). WebGL: the unmasked renderer string. Anything missing is left
 // out, which classifies as 'medium'.
 export function gatherDeviceInputs(renderer, nav = globalThis.navigator) {
-  const out = { userAgent: nav?.userAgent ?? '', adapter: null, glRenderer: '', backend: null };
+  const out = { userAgent: nav?.userAgent ?? '', touchPoints: nav?.maxTouchPoints ?? 0, adapter: null, glRenderer: '', backend: null };
   try {
     const be = renderer?.backend;
     if (be?.isWebGPUBackend) {

@@ -297,4 +297,15 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
   }
 }
 
+// ---- three's memory count, which the limits read (three's own Info; assets.js installs the count on the page's renderer) ----
+{
+  const { default: Info } = await import('../../client/node_modules/three/src/renderers/common/Info.js');
+  const { CompressedTexture, RGBA_S3TC_DXT5_Format } = await import('../../client/node_modules/three/build/three.module.js');
+  const { countCompressed } = await import('../../client/lib/assets.js');
+  const info = new Info(); countCompressed?.(info);
+  const t = new CompressedTexture([[256, 65536], [128, 16384], [64, 4096]].map(([w, n]) => ({ width: w, height: w, data: new Uint8Array(n) })), 256, 256, RGBA_S3TC_DXT5_Format);
+  info.createTexture(t); const loaded = info.memory.total; info.destroyTexture(t);
+  check('a compressed texture counts for the bytes it holds, and for none once it is gone', loaded === 86016 && info.memory.total === 0, `${loaded} bytes, then ${info.memory.total}`);
+}
+
 S.done();

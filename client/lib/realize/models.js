@@ -4,7 +4,8 @@ import { isMineHidden, isolatedOut } from '../edit/my-view.js';
 import { report, bus } from '../base.js';
 import { loadGLB, retainGLB, releaseGLB, evictIdleProtos, lodRecipeReady, gpuPressure,
   lodNegotiable, negotiationReady } from '../assets.js';
-import { chooseTier } from '../render/lod-policy.js';
+import { chooseTier, PRESSURE_AT } from '../render/lod-policy.js';
+import { reportSimplified, clearSimplified } from '../ui/graphics-notice.js';
 import { settings } from '../settings.js';
 import { colliders, fitCollider, removeCollider, reindexCollider, refitCollider } from '../colliders.js';
 import { registerCaster, releaseCaster, requestLight, updateRequest, releaseLight } from '../render/light-rig.js';
@@ -700,9 +701,19 @@ function execDismount(id, ent) {
 
 let lodRecipe = null;
 lodRecipeReady.then((r) => { lodRecipe = r; }).catch(() => {});
+// Once short of memory, short for the visit: what eased it is the simpler models, so easing off would load the full ones
+// again, run short again, and never stop.
+let short = false;
+function memoryPressure(quality) {
+  short ||= gpuPressure() >= PRESSURE_AT;
+  if (short && lodRecipe && quality === 'balanced') reportSimplified('memory', { what: 'distant objects', why: 'this device is short on graphics memory' });
+  else clearSimplified('memory');
+  return short ? PRESSURE_AT : 0;
+}
 function tierFor(ent, current = null) {
-  return chooseTier({ dist: entDist(ent), radius: residencyRadius(ent), quality: settings.effective('models.detail'),
-    recipe: lodNegotiable(ent?.model) ? lodRecipe : null, pressure: gpuPressure(), current, scale: ent?.scale ?? 1 });
+  const quality = settings.effective('models.detail');
+  return chooseTier({ dist: entDist(ent), radius: residencyRadius(ent), quality,
+    recipe: lodNegotiable(ent?.model) ? lodRecipe : null, pressure: memoryPressure(quality), current, scale: ent?.scale ?? 1 });
 }
 
 /** May a stand-in box take its place? It has no named nodes, so what sits on a part keeps the model. */

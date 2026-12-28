@@ -1,7 +1,7 @@
 // The device class (client/lib/render/device-class.js) as a pure table: real-looking user agents, WebGPU adapter infos
 // and ANGLE / native GL renderer strings in, 'low' | 'medium' | 'high' out. With ?autotier=1 the settings' Auto starts here,
 // so the rule that matters most is the last one: anything unrecognised is 'medium', what every machine gets without it.
-import { classifyDevice, gatherDeviceInputs } from '../../client/lib/render/device-class.js';
+import { classifyDevice, gatherDeviceInputs, graphicsMemoryLimit } from '../../client/lib/render/device-class.js';
 import { suite } from "../gate/suite.ts";
 
 const S = suite("device-class");
@@ -65,5 +65,11 @@ console.log('DEVICE CLASS — gathering from a live renderer');
   check('a throwing context classifies medium, not a crash', classifyDevice(g3) === 'medium', g3);
   check('no renderer at all classifies medium', classifyDevice(gatherDeviceInputs(null, nav)) === 'medium');
 }
+
+{ const limits = [['iPhone', { userAgent: IPHONE }, 250], ['iPad, which calls itself a Mac', { userAgent: MAC_SAFARI, touchPoints: 5 }, 500], ['Mac', { userAgent: MAC_SAFARI, touchPoints: 0 }, 1500],
+    ['Android phone', { userAgent: ANDROID }, 500], ['Quest', { userAgent: QUEST }, 1000], ['Quest in desktop mode', { userAgent: QUEST_DESKTOP_MODE }, 1000],
+    ['laptop with an Intel chip', { userAgent: WIN_EDGE, adapter: gpu('intel', 'gen-12lp') }, 1500], ['PC with an RTX card', { userAgent: WIN_EDGE, adapter: gpu('nvidia', 'lovelace') }, 3000]];
+  const wrong = limits.filter(([, input, mb]) => graphicsMemoryLimit(input) !== mb).map(([n, input, mb]) => `${n}: ${graphicsMemoryLimit(input)}, not ${mb}`);
+  check('each device has its graphics memory limit', wrong.length === 0, wrong.join('; ')); }
 
 S.done();

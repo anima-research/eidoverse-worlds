@@ -6,6 +6,7 @@ import { THREE, renderer, camera, scene } from './core.js';
 import { report, bus, CONFIG } from './base.js';
 import { versionReady } from './version.js';
 import { textureAnisotropy, statedAnisotropy } from './render/anisotropy.js';
+import { gatherDeviceInputs, graphicsMemoryLimit } from './render/device-class.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
@@ -145,7 +146,7 @@ export function resolveLoadRequest(libPath, tier = 'full') {
   const ask = askFor({ libPath: libRelOf(libPath), key: ktx2Key, capable: !!ktx2.workerConfig, recipe: lodRecipe, tier });
   return { url: ask.url, tier: ask.tier, glbKey: ask.tier === 'lod' ? `${libPath}#lod` : libPath };
 }
-/** GPU memory against the proto budget — the policy's "device pressure". */
+/** Graphics memory against this device's limit: the policy's "device pressure". */
 export const gpuPressure = () => (renderer.info?.memory?.total ?? 0) / GPU_BUDGET;
 async function negotiated(path, eligible) {
   const key = eligible && ktx2.workerConfig ? await ktx2KeyReady : null;
@@ -187,6 +188,12 @@ function textureUploadBytes(t) {
   if (!w || !h) return 4 * 1024 * 1024;
   return w * h * 4 * (t.generateMipmaps === false ? 1 : 1.33);
 }
+/** three r186 counts every compressed texture as 1 byte, so no limit on them could act. r188 counts them (mrdoob/three.js#35291). */
+export function countCompressed(info) {
+  const plain = info?._getTextureMemorySize;
+  if (plain) info._getTextureMemorySize = (t, ...rest) => (t.isCompressedTexture ? textureUploadBytes(t) : plain.call(info, t, ...rest));
+}
+countCompressed(renderer.info);
 async function primeTextures(obj, work) {
   let spent = 0;
   const aniso = textureAnisotropy(renderer);
@@ -538,7 +545,8 @@ export function releaseGLB(lib) {
   const n = (libRefs.get(lib) ?? 0) - 1;
   if (n <= 0) libRefs.delete(lib); else libRefs.set(lib, n);
 }
-const GPU_BUDGET = 1_500_000_000;
+// ?gpumb=250 tries another device's limit here
+const GPU_BUDGET = (+CONFIG.params.get('gpumb') || graphicsMemoryLimit(gatherDeviceInputs(renderer))) * 1e6;
 export async function evictIdleProtos() {
   if ((renderer.info?.memory?.total ?? 0) < GPU_BUDGET) return 0;
   let evicted = 0;
