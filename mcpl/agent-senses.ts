@@ -648,11 +648,12 @@ export class AgentSenses {
       poseOf: (id: string) => { const f = this.a.eff(id, nowMs); return f.ok ? { pos: f.pos, yaw: f.yaw, q: f.quat, scale: f.scale3 ?? f.scale } : null; },
       sizeOf: (model: string) => this.a.modelSizes.get(model) ?? null, metaOf: (model: string) => this.a.modelMetaOf(model),
     }, { ...o, told: this.told, mark: (s: string, what: string) => (what === "person" ? s : quoted(s, 500)) });
-    const L = lines.map((l: any) => l.text + (l.ids?.length ? ` ${l.ids.slice(0, 6).map((k: string) => `[${this.a.handle(k)}]`).join(" ")}${l.ids.length > 6 ? ` and ${l.ids.length - 6} more` : ""}` : "") + (l.pos ? ` (${l.pos[0].toFixed(1)}, ${l.pos[2].toFixed(1)})` : ""));
+    const unread = this.heard(this.inboxCursor).length, L = lines.map((l: any) => l.text + (l.ids?.length ? ` ${l.ids.slice(0, 6).map((k: string) => `[${this.a.handle(k)}]`).join(" ")}${l.ids.length > 6 ? ` and ${l.ids.length - 6} more` : ""}` : "") + (l.pos ? ` (${l.pos[0].toFixed(1)}, ${l.pos[2].toFixed(1)})` : ""));
+    // what was said to you comes with the people, before the furniture
+    if (unread) L.splice(lines.findLastIndex((l: any) => l.kind === "person" || l.kind === "me") + 1, 0, `${unread} new line${unread === 1 ? "" : "s"} said or done that you haven't read.`);
     if (laneLine && !this.a.joined) L.unshift(laneLine);
     const b = this.a.briefing; if (b?.consent && this.arrivalSaid !== b) { L.push(`On arrival: ${b.consent}`); this.arrivalSaid = b; }
-    const unread = this.heard(this.inboxCursor).length;
-    L.push(`${unread ? `${unread} new line${unread === 1 ? "" : "s"} said or done that you haven't read. ` : ""}${o.at || o.part === "me" ? "" : 'look {part: "more"} tells the next few, and look {at: "<name or id>"} all about one. '}${all} tells everything: also what was said, how things are used, heights, water, sky, who hears you, and the world's settings and guide.`);
+    L.push(`${o.at || o.part === "me" ? "" : 'look {part: "more"} tells the next few, and look {at: "<name or id>"} all about one. '}${all} tells everything: also what was said, how things are used, heights, water, sky, who hears you, and the world's settings and guide.`);
     return L.join("\n");
   }
 

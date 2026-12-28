@@ -15,11 +15,12 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
 const at = (x: number, z: number, more = {}, y = 0) => ({ transform: { pos: [x, y, z], q: [0, 0, 0, 1], scale: [1, 1, 1] }, ...more });
 const seat = (host: string) => ({ parent: { to: host }, transform: { pos: [0, 0.5, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, socket: { name: 'seat' }, station: { action: 'sit' } });
 const E: Record<string, any> = Object.fromEntries(Object.entries({
-  '@world': { places: { hearth: { label: 'the hearth', min: [-3, 0, -3], max: [3, 3, 3] }, gate: { at: [0, 0, -12] } } },
+  '@world': { places: { hearth: { label: 'the hearth', min: [-3, 0, -3], max: [3, 3, 3] }, gate: { at: [0, 0, -12] }, stile: { at: [0, 0, -20] } } },
   bench: at(-4, 0, { label: 'Bench', model: 'store/b.glb', description: 'A long oak bench. Somebody has carved a heron into it.' }), 'bench-seat': seat('bench'),
   lamp: at(0, 6, { label: 'Lamp', description: 'Brass.' }), 'chair-1': at(3, 3), 'seat-1': seat('chair-1'), 'chair-2': at(4, 4), 'seat-2': seat('chair-2'),
   secret: at(2, 0, { label: 'Trapdoor', description: 'Hidden.', hidden: true }), rock: at(9, 0, { label: 'Rock', model: 'store/r.glb' }), pebble: at(9, 1, { model: 'store/r.glb' }),
   far1: at(20, 0, { label: 'Statue', description: 'A heron.' }), far2: at(-45, 0, { label: 'Tower', description: 'Tall.' }),
+  bell: at(-5, 0, { label: 'Bell', sound: { src: 'eidoverse/assets/bell.mp3', volume: 1, radius: 40 } }), rain: at(6, 0, { label: 'Rain', sound: { src: 'eidoverse/assets/rain.mp3', volume: 0.1, spatial: false, description: 'rain on canvas' } }), brook: at(0, 9, { sound: { src: 'eidoverse/assets/brook.mp3', volume: 0.5, radius: 40 } }),
 }).map(([id, c]) => [id, { born: 0, c }]));
 const st: any = { entities: E };
 const geom: any = { 'store/b.glb': { size: [4, 1, 1], center: [0, 0.5, 0] } };
@@ -28,10 +29,17 @@ const world = (over = {}) => ({ st, now: 0, me: { pos: [0, 0, 0], yaw: 0, seat: 
 const words = (r: any) => r.lines.map((l: any) => l.text).join(' ');
 
 { const told = new Set<string>(), first = words(describe(world(), { told }));
-  check('the first answer: the room and what you face, the people, what is close by its nearest side, chairs of no name as one line, ways on, and what was left out',
-    first === 'You\'re in “the hearth”. You face “Lamp”, 6 metres off. Ada, 2 o\'clock, 3 metres, facing you. Somebody you blocked, 6 o\'clock, 5 metres. “Bench”, 3 o\'clock, 2 metres. Somewhere to sit, 2 of them, nearest 11 o\'clock, 4 metres. Ways on: “gate”, 6 o\'clock, 10 metres. 2 more things and 2 things nobody has described.', first);
+  check('the first answer in its order: the room, the people, what you face, what is close by its nearest side as far as 70 words allow, both ways on, the loudest sound and where it is, and what was left out',
+    first === 'You\'re in “the hearth”. Ada, 2 o\'clock, 3 metres, facing you. Somebody you blocked, 6 o\'clock, 5 metres. You face “Lamp”, 6 metres off. “Bench”, 3 o\'clock, 2 metres. Ways on: “gate”, 6 o\'clock, 10 metres; “stile”, 6 o\'clock, 20 metres. You hear “Bell”, 3 o\'clock, 5 metres, and 2 other sounds. 4 more things and 2 things nobody has described.', first);
   const more = words(describe(world(), { part: 'more', told })), last = words(describe(world(), { part: 'more', told }));
-  check('…"more" goes on from there, and says when that was all', /^“Statue”, 9 o'clock, 20 metres\. “Tower”, 3 o'clock, 45 metres\. 2 things/.test(more) && /^That was everything/.test(last), { more, last });
+  check('…"more" goes on from there, chairs of no name as one line, and says when that was all', /^Somewhere to sit, 2 of them, nearest 11 o'clock, 4 metres\. “Statue”, 9 o'clock, 20 metres\. “Tower”, 3 o'clock, 45 metres\. 2 things/.test(more) && /^That was everything/.test(last), { more, last });
+  const crowd = world({ people: ['Ada', 'Bo', 'Cy', 'Dee', 'Eli'].map((id, i) => ({ id, pose: pose(-1 - i, 1) })) }), met = new Set<string>(), one = words(describe(crowd, { told: met })), two = words(describe(crowd, { part: 'more', told: met }));
+  check('the people the first answer only counts are who "more" starts with', /And 2 more people\./.test(one) && !/Dee|Eli/.test(one) && /^Dee, .* Eli, .*“Statue”/.test(two) && !/Ada|Bo\b|Cy/.test(two), { one, two });
+  const every = describe(world(), { part: 'all' }), named = every.lines.flatMap((l: any) => l.ids ?? []);
+  check('everything, once: what you face is said at the top, with its id, and not again', words(every).match(/“Lamp”/g)?.length === 1 && named.filter((x: string) => x === 'lamp').length === 1 && named.includes('rock'), words(every));
+  const door = world({ people: [], st: { entities: { door: { born: 0, c: at(0, 5, { model: 'store/d.glb', openable: { open: false } }) } } }, poseOf: () => ({ pos: [0, 0, 5] }) }), seen = words(describe(door)), known = words(describe(door, { at: 'door' }));
+  check('what one thing\'s own answer says it can do is what makes it worth a word: a door that only opens', /It opens and shuts/.test(known) && !/nobody has described/.test(seen) && /by d\./.test(seen), { seen, known });
+  const quiet = words(describe(world({ st: { entities: { rain: E.rain, bell: { ...E.bell, c: { ...E.bell.c, sound: { ...E.bell.c.sound, playing: false } } }, crash: { ...E.bell, c: { ...E.bell.c, sound: { ...E.bell.c.sound, loop: false, t0: 9e5 } } } } }, now: 1e6 })));   check('a sound that is everywhere has no place, it is told in its own description, and one that is stopped, or was played once and is over, is not heard', /You hear “rain on canvas”\./.test(quiet), quiet);
   check('left and right in place of the hours', /Ada, ahead-right, 3 metres.*“Bench”, to your right, 2 metres/.test(words(describe(world(), { sides: true }))));
   const all = ['first', 'more', 'me', 'all'].map((part: any) => words(describe(world(), { part }))).join(' ') + words(describe(world(), { at: 'Trapdoor' })).replace(/Nothing here is called “Trapdoor”\.$/, '');
   check('a hidden thing is never named or counted, nor a blocked person named', !/Trapdoor|Mal\b/.test(all) && /^Nothing here/.test(words(describe(world(), { at: 'Mal' }))), all);
@@ -56,5 +64,5 @@ for (const ask of [{ part: 'first' }, { part: 'more' }, { part: 'me' }, { at: 'b
   const ask = async (a: any) => (await handleTool(ctx, 'look', a)).content?.[0]?.text ?? '';
   const short = await ask({ part: 'first' }), long = await ask({}), wrong = await handleTool(ctx, 'look', { part: 'short' });
   check('look with nothing asked is the whole look, as ever; the short one says a line is unread and how to get it, and doesn\'t mark it read',
-    /1 new line said or done that you haven't read\. .*look \{part: "all"\} tells everything: also what was said.*$/.test(short) && !/heron is back/.test(short) && /^Lane: test\nYou are "me"/.test(long) && /heron is back/.test(long) && wrong.isError === true, { short, long: long.slice(0, 300) }); }
+    /facing you\.[^\n]*\nSomebody you blocked[^\n]*\n1 new line said or done that you haven't read\.\nYou face [^]*look \{part: "all"\} tells everything: also what was said.*$/.test(short) && !/heron is back/.test(short) && /^Lane: test\nYou are "me"/.test(long) && /heron is back/.test(long) && wrong.isError === true, { short, long: long.slice(0, 300) }); }
 S.done();

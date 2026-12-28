@@ -1,14 +1,13 @@
 // describe.js — what's around somebody, in short sentences: the one description /look speaks in the browser and the look
-// tool gives an AI. Where you are and what you face, who is here, what's close, ways on, sound and weather, and how much was
+// tool gives an AI. Where you are, who is here, what you face, what's close, ways on, weather and sound, and how much was
 // left out. Pure: the caller says where things stand and what time it is. Nothing here is stored.
 import { rootOf, drawnModel, partsOf } from './protocol/objects.js';
-import { perceivable, perceivedRecord, reactionsSeen } from './protocol/perceive.js';
+import { perceivable, perceivedRecord } from './protocol/perceive.js';
 import { socketsUnder, bodyOf } from './socket-body.js';
 import { placesOf, inRegion, destinationOf, frameVolume, toWorld, names as namesPlace } from './places.js';
 import { resolveEntity } from './entity-ref.js';
 import { readOut } from './a11y.js';
 import { saysOf } from './says.js';
-import { grabOf } from './grab.js';
 import { facingRelation, relativeBearing } from './facing.js';
 import { readBodyMode } from './body-mode.js';
 import { presenceLabel } from './presence-wire.js';
@@ -18,12 +17,12 @@ import { normalizeSound, gainAt, evenGainAt } from './sound.js';
 import { modelWord } from './eido.js';
 import { graphemeList } from './text.js';
 
-/** The first answer: how many people, things and ways on it names at most, how far off is still close (m), and after how
- *  many words it stops at two things and one way on. What's left over is counted, so the whole is some 30 to 60 words. */
-export const FIRST = Object.freeze({ people: 3, things: 4, ways: 2, close: 30, words: 32 });
+/** The first answer: how many people, things and ways on it names at most, and how far off is still close (m). words: after
+ *  how many of their own the things stop; all: past how many in the whole answer no thing is added. The rest is counted. */
+export const FIRST = Object.freeze({ people: 3, things: 4, ways: 2, close: 30, words: 16, all: 70 });
 /** One helping of "more"; the longest list "all" reads out. */
 export const MORE = 6, ALL_MAX = 60;
-const FACE_DEG = 20, FACE_MAX = 60, BY_M = 6, HEAR_MIN = 0.03, UP_M = 2.5, ROOM_MAX = 80;
+const FACE_DEG = 20, FACE_MAX = 60, BY_M = 6, HEAR_MIN = 0.03, UP_M = 2.5, ROOM_MAX = 80, ONCE_MS = 30_000;   // ONCE_MS: a sound played once, whose length nobody stores, is over by then
 const WEATHER = { sunshower: "It's raining in the sun", rain: "It's raining", storm: "There's a storm", cyclone: "There's a cyclone", darkstorm: "There's a dark storm" };
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v) && v.purged !== true;
@@ -79,14 +78,15 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
   const nameOf = (id) => { const c = rec(id) ?? {}; if (typeof c.label === 'string' && c.label.trim()) return mark(clip(c.label, 80), 'name');
     const m = modelName(id); if (m && m !== 'thing') return m;
     const b = seatsOf(id).map((s) => bodyOf(s.station))[0];
-    return b ? (b.action === 'sit' ? 'somewhere to sit' : `something to ${b.action}`) : isObj(c.text) ? 'a sign' : isObj(c.picture) ? 'a picture' : isObj(c.video) ? 'a video' : isObj(c.reactions) ? 'something to use' : 'something'; };
+    return b ? (b.action === 'sit' ? 'somewhere to sit' : `something to ${b.action}`) : isObj(c.text) ? 'a sign' : isObj(c.picture) ? 'a picture' : isObj(c.video) ? 'a video' : readAs(id).can.length ? 'something to use' : 'something'; };
 
-  // ── what counts: what a thing DOES, not how deep it sits. You can use it, sit on it or read it, or somebody described it
-  const uses = (id, c) => (isObj(c.reactions) && Object.keys(reactionsSeen(c.reactions)).length > 0) || isObj(c.openable) || !!grabOf(c) || seatsOf(id).length > 0;
+  // ── what counts: what a thing DOES, not how deep it sits. You can use it, sit on it or read it, or somebody described it.
+  // a11y.js readOut says what it can do, here and in one's own answer: a component it learns to read counts at once
+  const readAs = (id, c = perceivedRecord(st, id) ?? {}) => ({ c, ...readOut(c, { sockets: seatsOf(id) }) });
   const said = (c) => typeof c.description === 'string' && !!c.description.trim();
   const things = []; let undescribed = 0, unplaced = 0;
   for (const id of Object.keys(E)) { const c = rec(id); if (id === '@world' || c?.socket || !perceivable(st, id)) continue;
-    const use = uses(id, c), read = isObj(c.text) || isObj(c.story) || isObj(c.picture) || isObj(c.video), told1 = said(c);
+    const use = readAs(id).can.length > 0, read = isObj(c.text) || isObj(c.story) || isObj(c.picture) || isObj(c.video), told1 = said(c);
     const worth = use || read || told1; if (!worth && !(at && (c.label || c.model)) && (rootOf(rec, id) !== id || !drawnModel(id, rec, kids) && !isObj(c.mesh))) continue;
     const p = w.poseOf(id); if (!p?.pos) { unplaced++; continue; }
     if (!worth) { undescribed++; if (part !== 'all' && !at) continue; }
@@ -109,18 +109,20 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
     if (!t.box) { const ps = kids(t.id).map((k) => w.poseOf(k)?.pos).filter(Boolean); if (ps.length < 4) return null; lo = [0, 1, 2].map((i) => Math.min(...ps.map((p) => p[i]))); hi = [0, 1, 2].map((i) => Math.max(...ps.map((p) => p[i]))); }
     const [x, y, z] = me.pos; return hi[0] - lo[0] >= 3 && hi[2] - lo[2] >= 3 && (!t.box || hi[1] > y + 1.5) && x >= lo[0] && x <= hi[0] && z >= lo[2] && z <= hi[2] && y >= lo[1] - 1 && Math.max(hi[0] - lo[0], hi[2] - lo[2]) <= ROOM_MAX ? { area: (hi[0] - lo[0]) * (hi[2] - lo[2]), holds: things.filter((o) => o.worth && o.mid[0] >= lo[0] && o.mid[0] <= hi[0] && o.mid[2] >= lo[2] && o.mid[2] <= hi[2]).length } : null; };
   const around = things.map((t) => [t, inside(t)]).filter((x) => x[1]).sort((a, b) => b[1].holds - a[1].holds || a[1].area - b[1].area).map((x) => x[0]);
-  const spoken = new Set(around.map((t) => t.id));   // what I'm in isn't also "beside me"
+  const spoken = new Set();   // what the sentences about me have already named, so that no list says it again
   const where = (t) => (around.includes(t) ? 'around you' : way(t.pos, t.box)) + (isObj(rec(t.id)?.motion) && !rec(t.id).motion.part ? ', moving' : '');
   const close = things.filter((t) => t.worth && !spoken.has(t.id)).sort((a, b) => b.score - a.score);
   const seat = me.seat && E[me.seat] ? rec(me.seat)?.parent?.to ?? me.seat : null;
-  const mine = () => { const byThing = close.filter((t) => t.d <= BY_M && t.id !== seat).sort((a, b) => a.d - b.d)[0], byPlace = places.find((x) => x.d <= BY_M);
+  const mine = () => { const byThing = close.filter((t) => t.d <= BY_M && t.id !== seat && !around.includes(t)).sort((a, b) => a.d - b.d)[0], byPlace = places.find((x) => x.d <= BY_M);
     const by = byPlace && !(byThing?.d < byPlace.d) ? byPlace.name : byThing ? nameOf(byThing.id) : null;
     const room = here[0]?.name ?? (around[0] ? nameOf(around[0].id) : null);
-    if (!room && by) spoken.add(by === byPlace?.name ? byPlace.key : byThing.id);
-    return cap(seat ? `you're on ${nameOf(seat)}${room ? `, in ${room}` : ''}` : room ? `you're in ${room}` : by ? `you're by ${by}` : 'nothing with a name is near you'); };
+    const it = seat ?? (here[0] ? null : around[0]?.id ?? (by ? (by === byPlace?.name ? byPlace.key : byThing.id) : null)); if (seat && !here[0] && around[0]) spoken.add(around[0].id); if (it) spoken.add(it);
+    const text = cap(seat ? `you're on ${nameOf(seat)}${room ? `, in ${room}` : ''}` : room ? `you're in ${room}` : by ? `you're by ${by}` : 'nothing with a name is near you'), ids = [...spoken].filter((k) => E[k]);
+    return { text, line: { kind: 'me', text: `${text}.`, ...(ids.length ? { ids } : {}) } }; };
   const faced = () => { const out = [...close.filter((t) => t.d >= 1.5), ...places.map((x) => ({ ...x, place: x }))].filter((t) => t.d >= 1.5 && t.d <= FACE_MAX && Number.isFinite(me.yaw) && !spoken.has(t.key ?? t.id)
       && [t.pos, t.mid ?? t.pos].some((p) => ((p[0] - me.pos[0]) * Math.sin(me.yaw) + (p[2] - me.pos[2]) * Math.cos(me.yaw)) / far(p) > Math.cos((FACE_DEG * Math.PI) / 180))).sort((a, b) => a.d - b.d)[0];
-    if (!out) return null; spoken.add(out.key ?? out.id); told.add(out.key ?? out.id); return { ...out, name: out.name ?? nameOf(out.id) }; };
+    if (!out) return null; spoken.add(out.key ?? out.id); const name = out.name ?? nameOf(out.id);
+    return { ...out, name, line: { kind: out.place ? 'way' : 'thing', text: `You face ${name}, ${metres(out.d)} off.`, ...(out.place ? {} : { ids: [out.id] }), pos: out.mid ?? out.pos } }; };
 
   // ── the lines
   const person = (p) => { const pos = Array.isArray(p.pose?.p) && p.pose.p.length >= 3 && p.pose.p.every(Number.isFinite) ? p.pose.p : null, who = p.blocked ? 'somebody you blocked' : mark(p.id, 'person');
@@ -130,47 +132,54 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
     const doing = on ? `on ${nameOf(on)}` : down ? 'lying down' : mode === 'sit' || /^sit/.test(clipIs ?? '') ? 'sitting' : mode === 'swim' ? 'swimming' : mode === 'fly' ? 'flying' : clipIs === 'walk' ? 'walking' : clipIs === 'run' ? 'running' : null;
     const faces = down ? null : facingRelation(me.pos, pos, p.pose.yaw), pres = presenceLabel({ presence: p.presence ?? p.pose.presence, stalled: p.stalled });
     return { d: far(pos), line: { kind: 'person', text: `${cap([who, way(pos), doing, faces, pres === 'present' ? null : pres].filter(Boolean).join(', '))}.`, pos } }; };
-  const people = () => w.people.map(person).sort((a, b) => a.d - b.d);
+  const met = (p) => `person ${p.id}`;   // as `told` keeps them, apart from ids of things
+  const people = () => w.people.map((p) => ({ key: met(p), ...person(p) })).sort((a, b) => a.d - b.d);
+  const meet = (x) => { told.add(x.key); return x.line; };
+  const count = (n, one, many = `${one}s`) => (n ? [`${n} more ${n === 1 ? one : many}`] : []);
   /** Things of one name are one line: "3 chairs" said once, at the nearest. */
   const grouped = (ts) => { const by = new Map(); for (const t of ts) { const n = nameOf(t.id); (by.get(n) ?? by.set(n, []).get(n)).push(t); } return [...by].map(([name, all]) => ({ name, all: all.sort((a, b) => a.d - b.d) })); };
   const thingLine = ({ name, all }) => { for (const t of all) told.add(t.id);
     return { kind: 'thing', text: `${cap(`${name}, ${all.length > 1 ? `${all.length} of them, nearest ` : ''}${where(all[0])}`)}.`, ids: all.map((t) => t.id), pos: all[0].mid }; };
   const wayLine = (x) => { told.add(x.key); return { kind: 'way', text: `${cap(x.name)}, ${way(x.pos)}.`, pos: x.pos }; };
-  const leftOver = (ts) => { const more = ts.filter((t) => t.worth && !told.has(t.id) && !spoken.has(t.id)).length, ways = places.filter((x) => !told.has(x.key)).length;
-    const bits = [more ? `${more} more thing${more === 1 ? '' : 's'}` : '', ways ? `${ways} more place${ways === 1 ? '' : 's'}` : '', undescribed ? `${undescribed} thing${undescribed === 1 ? '' : 's'} nobody has described` : '', unplaced ? `${unplaced} that can't be placed yet` : ''].filter(Boolean);
+  const leftOver = (unmet = 0) => { const more = close.filter((t) => !told.has(t.id)).length, ways = places.filter((x) => !told.has(x.key)).length;
+    const bits = [...count(unmet, 'person', 'people'), ...count(more, 'thing'), ...count(ways, 'place'), undescribed ? `${undescribed} thing${undescribed === 1 ? '' : 's'} nobody has described` : '', unplaced ? `${unplaced} that can't be placed yet` : ''].filter(Boolean);
     return { lines: bits.length ? [{ kind: 'left', text: `${cap(list(bits))}.` }] : [], left: { things: more, undescribed } }; };
 
   if (at) return one(at);
-  if (part === 'me') { const f = faced();
+  if (part === 'me') { const m = mine(), f = faced();
     const turn = COMPASS[Math.round(((Math.atan2(Math.sin(me.yaw), -Math.cos(me.yaw)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8];
-    return { lines: [{ kind: 'me', text: `${mine()}${here.length > 1 ? `, which is in ${here.slice(1).map((x) => x.name).join(', in ')}` : ''}.` }, ...(Number.isFinite(me.yaw) ? [{ kind: 'me', text: `You face ${turn}${f ? `, towards ${f.name}, ${metres(f.d)} off` : ''}.` }] : []),
+    return { lines: [{ ...m.line, text: `${m.text}${here.length > 1 ? `, which is in ${here.slice(1).map((x) => x.name).join(', in ')}` : ''}.` }, ...(Number.isFinite(me.yaw) ? [{ kind: 'me', text: `You face ${turn}${f ? `, towards ${f.name}, ${metres(f.d)} off` : ''}.` }] : []),
       { kind: 'me', text: `You stand at x ${me.pos[0].toFixed(1)}, z ${me.pos[2].toFixed(1)}, height ${me.pos[1].toFixed(1)}.` }], left: { things: 0, undescribed } }; }
-  if (part === 'more') { const lines = grouped(close.filter((t) => !told.has(t.id))).slice(0, MORE).map(thingLine);
+  if (part === 'more') { const unmet = people().filter((x) => !told.has(x.key)), lines = unmet.slice(0, MORE).map(meet);
+    lines.push(...grouped(close.filter((t) => !told.has(t.id))).slice(0, MORE - lines.length).map(thingLine));
     for (const x of places) if (lines.length < MORE && !told.has(x.key)) lines.push(wayLine(x));
     if (!lines.length) lines.push({ kind: 'left', text: "That was everything here that you can use or read, or that somebody has described." });
-    const rest = leftOver(close); return { lines: [...lines, ...rest.lines], left: rest.left }; }
+    const rest = leftOver(Math.max(0, unmet.length - MORE)); return { lines: [...lines, ...rest.lines], left: rest.left }; }
   told.clear();
-  if (part === 'all') { const f = faced(), first = { kind: 'me', text: `${mine()}.${f ? ` You face ${f.name}, ${metres(f.d)} off.` : ''}` };
-    const rows = [...people().map((x) => x.line), ...grouped([...things].sort((a, b) => a.d - b.d)).map(thingLine), ...places.map(wayLine)];
-    if (!w.people.length) rows.unshift({ kind: 'person', text: 'Nobody else is here.' });
-    const over = rows.length - ALL_MAX; return { lines: [first, ...rows.slice(0, ALL_MAX), ...(over > 0 ? [{ kind: 'left', text: `And ${over} more lines, farther off.` }] : [])], left: { things: 0, undescribed } }; }
-
-  const lines = [], f0 = mine(), f = faced(); lines.push({ kind: 'me', text: `${f0}.${f ? ` You face ${f.name}, ${metres(f.d)} off.` : ''}`, ...(f?.id && !f.place ? { ids: [f.id] } : {}), ...(f ? { pos: f.mid ?? f.pos } : {}) });
-  const ps = people(); lines.push(...ps.slice(0, FIRST.people).map((x) => x.line));
-  if (!ps.length) lines.push({ kind: 'person', text: 'Nobody else is here.' });
-  if (ps.length > FIRST.people) lines.push({ kind: 'person', text: `And ${ps.length - FIRST.people} more ${ps.length - FIRST.people === 1 ? 'person' : 'people'}.` });
-  const full = () => lines.reduce((n, l) => n + l.text.split(' ').length, 0) >= FIRST.words, near4 = [];
-  for (const g of grouped(close.filter((t) => !spoken.has(t.id) && t.d <= FIRST.close)).slice(0, FIRST.things)) { if (near4.length >= 2 && full()) break; const l = thingLine(g); near4.push([g.all[0].d, l]); lines.push(l); }
-  lines.splice(-near4.length || lines.length, near4.length, ...near4.sort((a, b) => a[0] - b[0]).map((x) => x[1]));
-  const ways = places.filter((x) => !spoken.has(x.key)).slice(0, full() ? 1 : FIRST.ways);
-  if (ways.length) { const l = ways.map(wayLine); lines.push({ kind: 'way', text: `Ways on: ${l.map((x) => x.text.slice(0, -1)).join('; ')}.` }); }
-  const heard = Object.keys(E).filter((id) => isObj(rec(id)?.sound) && perceivable(st, id)).map((id) => { const s = normalizeSound(rec(id).sound), p = w.poseOf(id)?.pos; if (!s || !p || s.playing === false) return null;
-    const d = Math.hypot(...[0, 1, 2].map((i) => p[i] - me.pos[i])), g = (s.spatial === false ? evenGainAt(d, s.radius) : gainAt(d, s.near, s.radius)) * (s.volume ?? 1);
-    return g > HEAR_MIN ? { g, name: s.description ? mark(clip(s.description, 80), 'text') : nameOf(id) } : null; }).filter(Boolean).sort((a, b) => b.g - a.g);
-  const sky = w.sky ? WEATHER[effectiveSky(w.sky, now)?.weather] : null;
-  if (heard.length || sky) lines.push({ kind: 'sense', text: [sky, heard.length ? `You hear ${heard[0].name}` : null].filter(Boolean).map((s) => `${s}.`).join(' ') });
+  const m = mine(), f = faced(), ps = people(), nobody = ps.length ? [] : [{ kind: 'person', text: 'Nobody else is here.' }];
   for (const k of spoken) told.add(k);
-  const rest = leftOver(close); return { lines: [...lines, ...rest.lines], left: rest.left };
+  if (part === 'all') { const rows = [...ps.map(meet), ...(f ? [f.line] : []), ...grouped(things.filter((t) => !spoken.has(t.id)).sort((a, b) => a.d - b.d)).map(thingLine), ...places.filter((x) => !spoken.has(x.key)).map(wayLine)], over = rows.length - ALL_MAX;
+    return { lines: [m.line, ...nobody, ...rows.slice(0, ALL_MAX), ...(over > 0 ? [{ kind: 'left', text: `And ${over} more lines, farther off.` }] : [])], left: { things: 0, undescribed } }; }
+
+  const lines = [m.line, ...nobody, ...ps.slice(0, FIRST.people).map(meet)];
+  if (ps.length > FIRST.people) lines.push({ kind: 'person', text: `And ${count(ps.length - FIRST.people, 'person', 'people')[0]}.` });
+  if (f) lines.push(f.line);
+  const ways = places.filter((x) => !spoken.has(x.key)).slice(0, FIRST.ways).map(wayLine);
+  const after = [];
+  if (ways.length) after.push({ kind: 'way', text: `Ways on: ${ways.map((l) => l.text.slice(0, -1)).join('; ')}.` });
+  const heard = Object.keys(E).filter((id) => isObj(rec(id)?.sound) && perceivable(st, id)).map((id) => { const s = normalizeSound(rec(id).sound).sound, p = w.poseOf(id)?.pos; if (!s || !p || !s.playing || !s.loop && !(now - s.t0 < ONCE_MS)) return null;
+    const d = Math.hypot(...[0, 1, 2].map((i) => p[i] - me.pos[i])), g = (s.spatial === false ? evenGainAt(d, s.radius) : gainAt(d, s.near, s.radius)) * (s.volume ?? 1);
+    return g > HEAR_MIN ? { g, id, pos: s.spatial === false ? null : p, name: s.description ? mark(clip(s.description.replace(/\.$/, ''), 80), 'text') : nameOf(id) } : null; }).filter(Boolean).sort((a, b) => b.g - a.g);
+  const sky = w.sky ? WEATHER[effectiveSky(w.sky, now)?.weather] : null;
+  const [loud, ...others] = heard;
+  if (sky) after.push({ kind: 'sense', text: `${sky}.` });
+  if (loud) after.push({ kind: 'sense', text: `You hear ${loud.name}${loud.pos ? `, ${way(loud.pos)}` : ''}${others.length ? `${loud.pos ? ',' : ''} and ${others.length} other sound${others.length === 1 ? '' : 's'}` : ''}.`, ids: [loud.id], ...(loud.pos ? { pos: loud.pos } : {}) });
+  // things come last to the words and first out of them: past FIRST.all words in all, a thing is left for "more", never a person or a way
+  const size = (ls) => ls.reduce((n, l) => n + l.text.split(' ').length, 0), besides = size([...lines, ...after, ...leftOver().lines]), some = []; let n = 0;
+  for (const g of grouped(close.filter((t) => !spoken.has(t.id) && !around.includes(t) && t.d <= FIRST.close)).slice(0, FIRST.things)) {
+    const more = `${g.name}, ${g.all.length > 1 ? 'n of them, nearest ' : ''}${where(g.all[0])}`.split(' ').length; if (n >= FIRST.words || besides + n + more > FIRST.all) break; some.push(g); n += more; }
+  lines.push(...some.sort((a, b) => a.all[0].d - b.all[0].d).map(thingLine), ...after);
+  const rest = leftOver(); return { lines: [...lines, ...rest.lines], left: rest.left };
 
   // ── one thing, person or place, by name: everything a body in the room could tell about it
   function one(raw) { const q = String(raw).trim().replace(/^[«“"]+|[»”"]+$/g, ''), plain = (s) => String(s ?? '').trim().toLowerCase().replace(/^(the|an?)\s+/, ''), lq = plain(q), out = [];
@@ -187,7 +196,7 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
     if (found.length > MORE) out.push({ kind: 'left', text: `And ${found.length - MORE} more like that.` });
     if (!out.length) out.push({ kind: 'left', text: `Nothing here is called ${mark(clip(q, 80), 'text')}.` });
     return { lines: out, left: { things: 0, undescribed } }; }
-  function whole(t) { const c = perceivedRecord(st, t.id) ?? {}, r = readOut(c, { sockets: seatsOf(t.id) }), f = t.box, bits = []; told.add(t.id);
+  function whole(t) { const { c, ...r } = readAs(t.id), f = t.box, bits = []; told.add(t.id);
     bits.push(`${cap(nameOf(t.id))}, ${where(t)}.`);
     bits.push(r.description ? mark(clip(r.description, 500), 'text') : 'Nobody has described it.');
     if (f) { const s = [0, 1, 2].map((i) => f.max[i] - f.min[i]).map((v) => +v.toFixed(v < 1 ? 1 : 0)); bits.push(`About ${s[0]} by ${s[2]} metres, ${s[1]} high.`); }
