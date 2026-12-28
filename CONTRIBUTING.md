@@ -9,7 +9,7 @@ An open-source metaverse, the one that was promised: anyone can run a server, bu
 
 When you're unsure whether something belongs, ask: **does this get us closer to that?**
 
-When needs clash, we put **visitors first, world builders second, engine maintainers third, and theory last.**
+When something makes a world easier to visit or to build but gives us more to maintain, we lean towards doing it.
 
 ## Just try it
 
@@ -24,7 +24,7 @@ What is scarce isn't writing code; it's **review attention and maintaining what 
 ## Where it goes
 
 - **The engine** (`eidoverse-worlds`), if most worlds need it, or if nobody could build it cleanly without engine support.
-- **[eidoverse-extras](https://github.com/wyrdweir/eidoverse-extras)**, if it's great and only some worlds want it — a blueprint, starter avatar, script, or sky. That isn't second prize: proven things can graduate into the engine once people have lived with them.
+- **[eidoverse-extras](https://github.com/wyrdweir/eidoverse-extras)**, if it's great and only some worlds want it — a blueprint, starter avatar, script, or plugin. That isn't second prize: proven things can graduate into the engine once people have lived with them.
 - **Missing primitive?** If one small engine gap is all that stops you from building it on top, add that piece to the engine and build the rest on top.
 
 ## Tried or new
