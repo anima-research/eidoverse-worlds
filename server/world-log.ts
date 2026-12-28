@@ -97,7 +97,7 @@ export class WorldLog {
   stats = { requests: 0, writes: 0 };
   retired = false;
   private retiredAs: Any = WorldLog.RESET;
-  retire(as: Any = WorldLog.RESET) { this.retired = true; this.retiredAs = as; }
+  retire(as: Any = WorldLog.RESET) { this.retired = true; this.retiredAs = as; this.live.playValues?.close?.(); }
   private static RESET = { ok: false, refused: { code: "reset", reason: "this world was reset while the request waited; it is a new world now", fix: "reload, then send it again" } };
   static HALF_RESET = { ok: false, refused: { code: "reset", reason: "this world's reset failed partway and its log was moved aside, so this world takes no writes until the server's operator puts it back",
     fix: "sending it again won't change that; the world's senior owner may reset it again, which is safe: it finishes the erase, and the old log stays in the archive the first attempt made" } };

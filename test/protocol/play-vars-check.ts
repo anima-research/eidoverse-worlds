@@ -277,6 +277,23 @@ try {
   const guardAfterUndoDel = await rowan.request("inspect", { id: guardId });
   const restoredAfterUndoDel = guardAfterUndoDel.play?.[`${guardId}/var:bounded`] === 8;
 
+  // Type change + undo restores score; changing seenBy:'self' -> 'everyone' (+ extra edit) NEVER leaks stashed secret
+  const changeType = await rowan.request("set", { id: guardId, component: "var:bounded", value: { type: "number", min: 0, max: 10, start: 5, changedBy: "basic" } });
+  const undoType = await rowan.request("undo", { act: changeType.act });
+  const guardAfterUndoType = await rowan.request("inspect", { id: guardId });
+  const restoredAfterUndoType = guardAfterUndoType.play?.[`${guardId}/var:bounded`] === 8;
+
+  const mkSec = await rowan.request("create", {
+    components: { label: "Diary", "var:note": { type: "text", per: "person", seenBy: "self", changedBy: "basic" } },
+  });
+  const secId = mkSec.refs?.[0]?.id as string;
+  const DIARY_SECRET = "my-private-diary-entry-77";
+  await rowan.request("var", { id: secId, name: "note", value: DIARY_SECRET });
+  await rowan.request("set", { id: secId, component: "var:note", value: { type: "text", per: "person", seenBy: "everyone", changedBy: "basic" } });
+  await rowan.request("set", { id: secId, component: "var:note", value: { type: "text", per: "person", seenBy: "everyone", changedBy: "basic", maxLen: 500 } });
+  const secAfterWiden = await rowan.request("inspect", { id: secId });
+  const secretNotLeakedOnWiden = !JSON.stringify(secAfterWiden).includes(DIARY_SECRET) && !JSON.stringify(wren.playMsgs()).includes(DIARY_SECRET);
+
   // Aligned limits: ±1e9 numbers, 32 choice options, no '_' in name refusal, 16 KB MAX_ENTRY_BYTES
   const mkLimits = await rowan.request("create", {
     components: {
@@ -339,16 +356,18 @@ try {
     },
   );
   check(
-    "8. Undo restores stashed scores (tighten + delete), aligned limits (±1e9, 32 options, 16KB list), and sign/AI formatting",
+    "8. Undo restores stashed scores (tighten + delete + type), secret never leaks on seenBy widen, aligned limits (±1e9, 32 options, 16KB list), and sign/AI formatting",
     undoTighten.ok && restoredAfterUndoTighten &&
     delGuard.ok && undoDelGuard.ok && restoredAfterUndoDel &&
+    changeType.ok && undoType.ok && restoredAfterUndoType &&
+    mkSec.ok && secretNotLeakedOnWiden &&
     mkLimits.ok && bigNumRefused.refused?.code === "bounds" && tooManyChoices.refused?.code === "shape" &&
     !badUnderscore.ok && !String(badUnderscore.refused?.reason ?? "").includes("or _") &&
     hugeList.refused?.code === "bounds" &&
     signRendered === "Score: 7 (Wren, fast) {{missing}}" &&
     saidChoice === "«red»" && saidPerson === "«Wren»" && defaultZero,
     {
-      undo: { undoTighten: undoTighten.ok, restoredAfterUndoTighten, delGuard: delGuard.ok, undoDelGuard: undoDelGuard.ok, restoredAfterUndoDel },
+      undo: { undoTighten: undoTighten.ok, restoredAfterUndoTighten, delGuard: delGuard.ok, undoDelGuard: undoDelGuard.ok, restoredAfterUndoDel, restoredAfterUndoType, secretNotLeakedOnWiden },
       limits: { mkLimits: mkLimits.ok, bigNum: bigNumRefused.refused?.code, tooManyChoices: tooManyChoices.refused?.code, badUnderscore: badUnderscore.refused?.reason, hugeList: hugeList.refused?.code },
       fmt: { signRendered, saidChoice, saidPerson, defaultZero },
     },

@@ -312,10 +312,13 @@ export function varsInScope(st, id) {
   return [...names];
 }
 
+const varSig = (def) => (def ? `${def.type}|${def.of ?? ""}|${def.keep}|${def.per}|${def.seenBy}` : "");
+
 /** Reconcile play store values when entities or var:<k> definitions are edited or deleted.
- *  - Entity deleted / var:<k> deleted / incompatible def change → clear and stash (24h TTL) so undo restores scores
+ *  - Entity deleted / var:<k> deleted / incompatible def change → clear and stash (24h TTL, tagged with full definition signature)
  *  - var:<k> tightened in min/max/maxLen/options → drop & stash out-of-range entries
- *  - var:<k> restored (undo of delete or widened bounds) → restore any stashed entries that fit the new definition */
+ *  - var:<k> restored (undo of delete, type/visibility change, or widened bounds) → restore only stashed entries whose
+ *    original (type, of, keep, per, seenBy) signature matches the restored definition */
 export function onVarDefChange(w, stBefore, stAfter, ops) {
   if (!w?.play || !Array.isArray(ops) || !ops.length) return;
   const now = typeof w.now === "function" ? w.now() : Date.now();
@@ -327,7 +330,14 @@ export function onVarDefChange(w, stBefore, stAfter, ops) {
     if (actor) dirtyActors.add(actor);
     else dirtyWorld = true;
   };
-  const stashEntry = (entry) => {
+  const sigBeforeFor = (addr) => {
+    const slash = addr.indexOf("/");
+    if (slash <= 0) return "";
+    const id = addr.slice(0, slash), comp = addr.slice(slash + 1);
+    return varSig(readVarDef(stBefore?.entities?.[id]?.c?.[comp]));
+  };
+  const stashEntry = (entry, sig = sigBeforeFor(entry.addr)) => {
+    if (!sig) return;
     if (stash.size >= VAR_STASH_MAX && !stash.has(entry.addr)) {
       for (const [k, rec] of stash) if (now - rec.at > VAR_STASH_TTL_MS) stash.delete(k);
       if (stash.size >= VAR_STASH_MAX) stash.delete(stash.keys().next().value);
@@ -335,7 +345,8 @@ export function onVarDefChange(w, stBefore, stAfter, ops) {
     let rec = stash.get(entry.addr);
     if (!rec) { rec = { at: now, entries: new Map() }; stash.set(entry.addr, rec); }
     rec.at = now;
-    rec.entries.set(entry.actor ?? "", {
+    rec.entries.set(`${sig}\0${entry.actor ?? ""}`, {
+      sig,
       actor: entry.actor,
       keep: entry.keep,
       seenBy: entry.seenBy,
@@ -354,7 +365,9 @@ export function onVarDefChange(w, stBefore, stAfter, ops) {
     const rec = stash.get(addr);
     if (!rec || !nextDef) return;
     if (now - rec.at > VAR_STASH_TTL_MS) { stash.delete(addr); return; }
+    const wantSig = varSig(nextDef);
     for (const [slot, entry] of [...rec.entries]) {
+      if (entry.sig !== wantSig) continue;
       if ((nextDef.per === "person") !== (entry.actor !== null)) continue;
       if (w.play.get(addr, entry.actor)) { rec.entries.delete(slot); continue; }
       if (validateVarValue(nextDef, entry.value, stAfter) !== null) continue;
@@ -399,19 +412,16 @@ export function onVarDefChange(w, stBefore, stAfter, ops) {
         tryRestore(addr, next);
         continue;
       }
-      const sigChanged =
-        prev.type !== next.type ||
-        prev.of !== next.of ||
-        prev.keep !== next.keep ||
-        prev.per !== next.per ||
-        prev.seenBy !== next.seenBy;
+      const sigChanged = varSig(prev) !== varSig(next);
       if (sigChanged) {
         noteRemoved(w.play.clearAddr(addr));
+        tryRestore(addr, next);
       } else {
+        const prevSig = varSig(prev);
         for (const entry of w.play.entriesFor(addr)) {
           if (validateVarValue(next, entry.value, stAfter) !== null) {
             w.play.del(addr, entry.actor);
-            stashEntry(entry);
+            stashEntry(entry, prevSig);
             markDirty(entry.keep, entry.actor);
           }
         }

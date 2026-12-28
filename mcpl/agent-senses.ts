@@ -17,7 +17,7 @@ import { readBodyMode } from "../shared/body-mode.js";
 import { describeSky, effectiveSky, effectiveClock, dayPhase, hoursAt } from "../shared/forecast.js";
 import { describeParticles, emitterTransition, transitionLine } from "../shared/particles.js";
 import { saysOf } from "../shared/says.js";
-import { readVarDef, saidValue } from "../shared/vars.js";
+import { formatSignText, readVarDef, resolveVar, saidValue } from "../shared/vars.js";
 import { readOut, openAction } from "../shared/a11y.js";
 import { quoted, nameWords, WORDS_MAX } from "../shared/text.js";
 import { nameShown } from "../shared/protocol/names.js";
@@ -869,13 +869,28 @@ export class AgentSenses {
       { const gr = grabOf(c); if (gr) aff.push(`${describeGrab(gr, "it")} — act {verb: "grab", args: {id: "${this.a.handle(e.id)}"}}`); }
       if (c.motion?.type) aff.push(`in motion (${nameWords(c.motion.type)})`);
       if (c.particles) aff.push(describeParticles(c.particles));
+      const myActor = this.a.actorId ?? null;
+      const varNameOf = (id: string) => this.a.playNames.get(id) ?? this.a.people.get(id)?.name ?? null;
       { const ents = this.a.st.entities as Record<string, any>;
-        for (const line of saysOf(c, { nameOf: (x: string) => (ents[x]?.label ? quoted(ents[x].label, 80) : x), now: Date.now(), videoStates: this.a.videoStates })) aff.push(line); }
+        const signC = typeof c.text?.text === "string" && c.text.text.includes("{{") && this.a.replica?.st
+          ? {
+            ...c,
+            text: {
+              ...c.text,
+              text: formatSignText(c.text.text, (name: string) => {
+                const found = resolveVar(this.a.replica.st, e.id, name);
+                if (!found || found.resolved.seenBy === "nobody") return null;
+                const pv = this.a.getPlayValue(`${found.ownerId}/${found.comp}`, found.resolved.per === "person" ? myActor : null);
+                if (pv === undefined && found.def.start === undefined && found.resolved.seenBy !== "everyone" && found.resolved.seenBy !== "self") return null;
+                return { def: found.resolved, value: pv !== undefined ? pv : found.resolved.start };
+              }, varNameOf),
+            },
+          }
+          : c;
+        for (const line of saysOf(signC, { nameOf: (x: string) => (ents[x]?.label ? quoted(ents[x].label, 80) : x), now: Date.now(), videoStates: this.a.videoStates })) aff.push(line); }
       if (c.captions) aff.push(describeCaptions(c.captions));
       {
         const varBits: string[] = [];
-        const myActor = this.a.actorId ?? null;
-        const nameOf = (id: string) => this.a.playNames.get(id) ?? this.a.people.get(id)?.name ?? null;
         for (const [k, rawV] of Object.entries(c)) {
           if (!k.startsWith("var:") || !rawV || typeof rawV !== "object") continue;
           const def = readVarDef(rawV);
@@ -884,7 +899,7 @@ export class AgentSenses {
           const pv = this.a.getPlayValue(`${e.id}/${k}`, def.per === "person" ? myActor : null);
           if (pv === undefined && (rawV as any).start === undefined && def.seenBy !== "everyone" && def.seenBy !== "self") continue;
           const val = pv !== undefined ? pv : def.start;
-          if (val !== undefined) varBits.push(`${slug}=${saidValue(def, val, nameOf)}`);
+          if (val !== undefined) varBits.push(`${slug}=${saidValue(def, val, varNameOf)}`);
         }
         if (varBits.length) aff.push(`values: ${varBits.join(", ")}`);
       }
