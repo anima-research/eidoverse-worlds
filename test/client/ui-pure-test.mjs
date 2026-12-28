@@ -177,7 +177,7 @@ console.log('\nDWELL');
 
 // load-work.js: the note about loading that the page sends its server names nobody. The file it lands in would say who was near whom.
 {
-  const { GlobalRegistrator } = await import('@happy-dom/global-registrator'); GlobalRegistrator.register({ url: 'http://localhost/?world=t&name=p' });
+  const { GlobalRegistrator } = await import('@happy-dom/global-registrator'); GlobalRegistrator.register({ url: 'http://localhost/?world=first&name=digi' });
   const real = globalThis.setTimeout, sent = []; let post;
   try {
     globalThis.fetch = async (u, o) => { if (u === '/perflog') sent.push(o.body); return new Response('ok'); };

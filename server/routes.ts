@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync, renameSync, readdirSync, mkdirSync, appendFileSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, readdirSync, mkdirSync, appendFileSync } from "node:fs";
 import { addressOf, onThisMachine } from "./client-address.ts";
 import { sfuDiag } from "./sfu-adapter.ts";
 import { join, normalize, dirname, basename, sep } from "node:path";
@@ -103,16 +103,13 @@ export function avatarPerfParam(raw: string | null, v: string | null): AvatarPer
 }
 const PERFLOG_BYTES = envNumber("PERFLOG_MB", 5) * 1_000_000;
 const PERFLOG = join(WORLDS_DIR, ".perflogs.jsonl"), PERFLOG_OLD = join(WORLDS_DIR, ".perflogs.1.jsonl");
-const perfLogRate = new ClientLogRate();
-/** Nothing in the load notes outlives CLIENTLOG_KEEP_DAYS: a file is written to for half of it, then kept for the other half. */
-export function retirePerflogs(now: number) {
-  const half = CLIENTLOG_LIMITS.keepMs / 2; if (!half) return;
-  if (existsSync(PERFLOG_OLD) && now - statSync(PERFLOG_OLD).mtimeMs > half) unlinkSync(PERFLOG_OLD);
-  if (!existsSync(PERFLOG)) return;
-  const first = Number(/"ts":(\d+)/.exec(readFileSync(PERFLOG, "utf8").slice(0, 200))?.[1] ?? 0);
-  if (now - first > half) renameSync(PERFLOG, PERFLOG_OLD);
-}
-registerSystem({ name: "perflog-retire", everyMs: 3_600_000, fn: retirePerflogs });
+/** Drops every load note older than CLIENTLOG_KEEP_DAYS (0 keeps them), and any that doesn't start with its time. */
+registerSystem({ name: "perflog-retire", everyMs: 3_600_000, fn: (now) => {
+  if (CLIENTLOG_LIMITS.keepMs) for (const file of [PERFLOG_OLD, PERFLOG]) if (existsSync(file)) {
+    const all = readFileSync(file, "utf8"), kept = all.replace(/^.*\n?/gm, (line) => (now - Number(/^\{"ts":(\d+)/.exec(line)?.[1] ?? 0) <= CLIENTLOG_LIMITS.keepMs ? line : ""));
+    if (kept !== all) atomicWrite(file, kept);
+  }
+} });
 /** New model parses GET /geom?lib= may start (GEOM_PER_ADDRESS a minute for one address, default 60; GEOM_PER_MINUTE in
  *  all, default 600; 0 turns either off): parsed models are cached (geometry.ts, the last 256), so someone visiting a world
  *  of fewer models reaches neither. */
@@ -826,9 +823,7 @@ const ROUTES: Route[] = [
   },
   {
     match: (u, req) => u.pathname === "/perflog" && req.method === "POST",
-    handler: async ({ req, srv }) => {
-      const from = addressOf(req, srv);   // for the limit only: a note says nothing about who sent it
-      if (perfLogRate.admit(from, from) !== null) return new Response("slow down", { status: 429 });
+    handler: async ({ req }) => {
       try {
         const body = await readCapped(req, 100_000);
         if (body !== null) {
