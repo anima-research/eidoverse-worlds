@@ -158,6 +158,7 @@ function buildBatch(ctx, a, w) { {
       return all;
 } }
 const VAR_RATE_MAX = 20;
+const VAR_ACTOR_RATE_MAX = 60;
 const VAR_RATE_MS = 1000;
 function checkVarRate(w, actor, ownerId, name) {
   const now = typeof w.pace === "function" ? w.pace() : w.now();
@@ -168,6 +169,13 @@ function checkVarRate(w, actor, ownerId, name) {
       if (!ts.length) map.delete(k);
     }
   }
+  const actorKey = `${actor}\0*`;
+  let actorTs = map.get(actorKey);
+  if (!actorTs) { actorTs = []; map.set(actorKey, actorTs); }
+  while (actorTs.length && now - actorTs[0] >= VAR_RATE_MS) actorTs.shift();
+  if (actorTs.length >= VAR_ACTOR_RATE_MAX) {
+    refuse("rate", `at most ${VAR_ACTOR_RATE_MAX} variable writes per second across all variables`, "slow down and wait a moment before writing again");
+  }
   const key = `${actor}\0${ownerId}\0${name}`;
   let ts = map.get(key);
   if (!ts) { ts = []; map.set(key, ts); }
@@ -175,6 +183,7 @@ function checkVarRate(w, actor, ownerId, name) {
   if (ts.length >= VAR_RATE_MAX) {
     refuse("rate", `at most ${VAR_RATE_MAX} writes per second for ${ownerId}/var:${name}`, "slow down and wait a moment before writing again");
   }
+  actorTs.push(now);
   ts.push(now);
 }
 function canEditVarOwner(w, st, actor, ownerId, comp) {
@@ -226,25 +235,16 @@ const VAR_VERBS = {
     const bad = validateVarValue(resolved, a.value, st);
     if (bad) refuse(bad.code, `${ownerId}.${comp}: ${bad.reason}`, bad.fix);
     const addr = `${ownerId}/${comp}`;
-    if (targetActor && resolved.keep === "world") w.playValues?.loadActor?.(targetActor, st);
+    // Guests' per-person values stay in memory only (never create permanent files in players/).
+    const effKeep = targetActor && CTX.isAnon(targetActor) ? "live" : resolved.keep;
     const { changed } = w.play.set(addr, a.value, {
       actor: targetActor,
-      keep: resolved.keep,
+      keep: effKeep,
       seenBy: resolved.seenBy,
       by: actor,
       ts: Math.floor(w.now()),
     });
-    if (resolved.keep === "world") w.playValues?.markDirty?.("world", targetActor);
-    if (changed) {
-      w.emitEvent?.({
-        event: "changed",
-        from: ownerId,
-        thing: ownerId,
-        by: actor,
-        data: { var: a.name, name: a.name, address: addr, ...(targetActor ? { for: targetActor } : {}) },
-        ts: Math.floor(w.now()),
-      });
-    }
+    if (effKeep === "world") w.playValues?.markDirty?.("world", targetActor);
     const canRead = mayRead({ actor: targetActor, seenBy: resolved.seenBy }, actor, st, CTX.isAnon(actor));
     return {
       ok: true,

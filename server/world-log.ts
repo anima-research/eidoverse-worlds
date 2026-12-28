@@ -152,9 +152,8 @@ export class WorldLog {
     this.record(line);
   }
   saveStateCache() { if (!this.retired) this.live.saveCache?.(); }
-  flushPlay() { if (!this.retired) this.live.playValues?.flush?.(this.live.state()); }
+  flushPlay() { if (!this.retired) this.live.playValues?.flush?.(); }
   playSnapshotFor(actor: string | null, anon = false, reader: Any = {}, others: Iterable<Any> = []) {
-    if (actor) this.live.playValues?.loadActor?.(actor, this.live.state());
     const frame = this.live.play.snapshotFor(actor, this.live.state(), anon);
     return { ...frame, ...this.playNames(frame.values, { ...reader, actorId: actor }, others) };
   }
@@ -214,7 +213,6 @@ export class WorldLog {
     try { if (this.holdsKey() !== held) this.host?.broadcast({ type: "holds", world: this.name, holds: this.holds() }); this.forwardInbox(); }
     catch (err) { console.error(`[world:${this.name}] holds/inbox after a request failed`, err); }
     try { this.host?.regateReaches?.(); } catch (err) { console.error(`[world:${this.name}] re-gating reaches after a request failed`, err); }
-    try { this.live.playValues?.flush?.(this.live.state()); } catch (err) { console.error(`[world:${this.name}] flushing play values failed`, err); }
     try { this.host?.broadcastPlay?.(); } catch (err) { console.error(`[world:${this.name}] broadcasting play values failed`, err); }
   }
   /** A server operator's recorded repair (authority.js operatorRepair: @world's roles/access/default-role/role-defs, unban;

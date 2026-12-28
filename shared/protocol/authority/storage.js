@@ -45,21 +45,6 @@ export function worldOf(io) {
   w.play = io.play ?? createPlayStore();
   w.playValues = io.playValues ?? null;
   w.knownActor = io.knownActor ?? null;
-  w.onEvent = io.onEvent ?? null;
-  w.emitEvent = (ev) => {
-    if (!ev || typeof ev !== "object") return null;
-    const from = ev.from ?? "@world";
-    const payload = {
-      event: ev.event,
-      from,
-      thing: ev.thing !== undefined ? ev.thing : (from !== "@world" ? from : null),
-      by: ev.by ?? null,
-      data: ev.data ?? {},
-      ts: Number.isFinite(ev.ts) ? Math.floor(ev.ts) : Math.floor(w.now()),
-    };
-    if (typeof w.onEvent === "function") w.onEvent(payload);
-    return payload;
-  };
   w.workClockMs = io.workClockMs ?? null;
   w.scriptWallMs = io.scriptWallMs ?? null;
   w.presence = io.presence ?? { bodies: {}, holds: {} };

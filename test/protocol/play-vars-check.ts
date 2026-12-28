@@ -10,6 +10,7 @@ import { until, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { applyPlayMessage, getPlayValue, hasPlayValue, resetPlayValues } from "../../client/lib/play-values.js";
+import { formatSignText, readVarDef, saidValue } from "../../shared/vars.js";
 
 const S = suite("play-vars");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
@@ -261,11 +262,34 @@ try {
   const utf8Ok = await wren.request("var", { id: guardId, name: "short", value: "éé" });
   const utf8TooLong = await wren.request("var", { id: guardId, name: "short", value: "ééa" });
 
-  // Tightening max below current live value resets it
+  // Tightening max below current live value resets it, and undoing restores the stashed value
   await wren.request("var", { id: guardId, name: "bounded", value: 8 });
-  await rowan.request("set", { id: guardId, component: "var:bounded", value: { type: "int", min: 0, max: 5, start: 2, changedBy: "basic" } });
+  const tightenAct = await rowan.request("set", { id: guardId, component: "var:bounded", value: { type: "int", min: 0, max: 5, start: 2, changedBy: "basic" } });
   const guardAfterTighten = await rowan.request("inspect", { id: guardId });
   const resetAfterTighten = !(guardAfterTighten.play && `${guardId}/var:bounded` in guardAfterTighten.play);
+  const undoTighten = await rowan.request("undo", { act: tightenAct.act });
+  const guardAfterUndoTighten = await rowan.request("inspect", { id: guardId });
+  const restoredAfterUndoTighten = guardAfterUndoTighten.play?.[`${guardId}/var:bounded`] === 8;
+
+  // Deleting an entity and undoing restores its var values too
+  const delGuard = await rowan.request("delete", { id: guardId });
+  const undoDelGuard = await rowan.request("undo", { act: delGuard.act });
+  const guardAfterUndoDel = await rowan.request("inspect", { id: guardId });
+  const restoredAfterUndoDel = guardAfterUndoDel.play?.[`${guardId}/var:bounded`] === 8;
+
+  // Aligned limits: ±1e9 numbers, 32 choice options, no '_' in name refusal, 16 KB MAX_ENTRY_BYTES
+  const mkLimits = await rowan.request("create", {
+    components: {
+      label: "Limits",
+      "var:num": { type: "number", changedBy: "basic" },
+      "var:biglist": { type: "list", of: "text", changedBy: "basic" },
+    },
+  });
+  const limitsId = mkLimits.refs?.[0]?.id as string;
+  const bigNumRefused = await wren.request("var", { id: limitsId, name: "num", value: 5e12 });
+  const tooManyChoices = await rowan.request("set", { id: limitsId, component: "var:ch", value: { type: "choice", options: Array.from({ length: 33 }, (_, i) => `o${i}`) } });
+  const badUnderscore = await rowan.request("set", { id: limitsId, component: "var:bad_name", value: { type: "int" } });
+  const hugeList = await wren.request("var", { id: limitsId, name: "biglist", value: Array.from({ length: 25 }, () => "x".repeat(900)) });
 
   // Rate limit: > 20 writes/s on same (person, thing, name) -> refused `rate`
   let rateRefused: any = null;
@@ -273,6 +297,19 @@ try {
     const r = await wren.request("var", { id: guardId, name: "bounded", value: i % 5 });
     if (!r.ok) { rateRefused = r; break; }
   }
+
+  // Formatting checks: live sign interpolation + AI saidValue quoting & defaults
+  const signRendered = formatSignText(
+    "Score: {{score}} ({{champ}}, {{mode}}) {{missing}}",
+    (n: string) => n === "score" ? { def: readVarDef({ type: "int" }), value: 7 }
+      : n === "champ" ? { def: readVarDef({ type: "person" }), value: wren.id }
+      : n === "mode" ? { def: readVarDef({ type: "choice", options: ["fast", "slow"] }), value: "fast" }
+      : null,
+    (id: string) => id === wren.id ? "Wren" : null,
+  );
+  const saidChoice = saidValue(readVarDef({ type: "choice", options: ["red", "blue"] }), "red");
+  const saidPerson = saidValue(readVarDef({ type: "person" }), wren.id, (id: string) => id === wren.id ? "Wren" : null);
+  const defaultZero = readVarDef({ type: "int" })?.start === 0;
 
   check(
     "7. Refusals: unauthorized for, unknown for, seenBy:nobody hides changed/value/inspect, wrong type/bounds, unsupported forms, UTF-8 maxLen, def-change reset, 20/s rate limit",
@@ -301,11 +338,26 @@ try {
       rateRefused: rateRefused?.refused?.code,
     },
   );
+  check(
+    "8. Undo restores stashed scores (tighten + delete), aligned limits (±1e9, 32 options, 16KB list), and sign/AI formatting",
+    undoTighten.ok && restoredAfterUndoTighten &&
+    delGuard.ok && undoDelGuard.ok && restoredAfterUndoDel &&
+    mkLimits.ok && bigNumRefused.refused?.code === "bounds" && tooManyChoices.refused?.code === "shape" &&
+    !badUnderscore.ok && !String(badUnderscore.refused?.reason ?? "").includes("or _") &&
+    hugeList.refused?.code === "bounds" &&
+    signRendered === "Score: 7 (Wren, fast) {{missing}}" &&
+    saidChoice === "«red»" && saidPerson === "«Wren»" && defaultZero,
+    {
+      undo: { undoTighten: undoTighten.ok, restoredAfterUndoTighten, delGuard: delGuard.ok, undoDelGuard: undoDelGuard.ok, restoredAfterUndoDel },
+      limits: { mkLimits: mkLimits.ok, bigNum: bigNumRefused.refused?.code, tooManyChoices: tooManyChoices.refused?.code, badUnderscore: badUnderscore.refused?.reason, hugeList: hugeList.refused?.code },
+      fmt: { signRendered, saidChoice, saidPerson, defaultZero },
+    },
+  );
 
-  // Check disk files & 0600 permissions before restart
+  // Check batched disk flush & 0600 permissions before restart
   const playFile = join(WORLDS_DIR, WORLD, "play.json");
   const wrenPlayerFile = join(WORLDS_DIR, WORLD, "players", `${wren.id}.json`);
-  const filesOnDisk = existsSync(playFile) && existsSync(wrenPlayerFile);
+  const filesOnDisk = await until("batched play files flushed to disk", () => existsSync(playFile) && existsSync(wrenPlayerFile), { ms: 4000 });
   const modesOk = filesOnDisk && (process.platform === "win32" || ((statSync(playFile).mode & 0o777) === 0o600 && (statSync(wrenPlayerFile).mode & 0o777) === 0o600));
 
   // ---- 3. Server restarts: score is still 3, ephemeral is gone, Wren's secret is still Wren-only ----
@@ -340,11 +392,14 @@ try {
   const wren3 = await connectClient(srv2.port, "Wren"); openClients.push(wren3);
   const setWalked = await wren3.request("var", { id: gate, name: "walked", value: 1 });
   const counted = await until("the turnstile count broadcasts", () => rowan3.playMsgs().some((m) => m.values?.some((v: any) => v.addr === `${gate}/var:walked` && v.value === 1)), { ms: 5000 });
+  const flushedOnDisk = await until("batched play.json flush lands", () => {
+    try { return JSON.parse(readFileSync(playFile, "utf8"))?.values?.[`${gate}/var:walked`]?.value === 1; } catch { return false; }
+  }, { ms: 4000 });
   for (const c of openClients.splice(0)) c.close(); srv2.proc.kill("SIGKILL"); await srv2.proc.exited; const onDisk = JSON.parse(readFileSync(playFile, "utf8")); await srv2.close();
   srv2 = await startServer(baseEnv, SCRATCH, { from: 9760, tag: "srv4", ms: 25_000 }); if (srv2.dead) throw new Error("server #4 failed to start");
   const moss4 = await connectClient(srv2.port, "Moss"); openClients.push(moss4); const after = moss4.playMsgs().find((m) => m.full === true)?.values?.find((v: any) => v.addr === `${gate}/var:walked`);
-  check("9. a persisted counter survives a hard kill", setWalked.ok && counted && after?.value === 1, { setWalked, counted, after, onDisk });
-  check("10. what everybody shares is kept without who changed it last or when", Object.keys(onDisk.values).length > 1 && !JSON.stringify(onDisk).includes(wren.id) && Object.values<any>(onDisk.values).every((x) => !("by" in x) && !("ts" in x)), onDisk);
+  check("9. a persisted counter survives a hard kill after the 1s batch flush", setWalked.ok && counted && flushedOnDisk && after?.value === 1, { setWalked, counted, flushedOnDisk, after, onDisk });
+  check("10. what everybody shares is kept without who changed it last, when, or seenBy", Object.keys(onDisk.values).length > 1 && !JSON.stringify(onDisk).includes(wren.id) && Object.values<any>(onDisk.values).every((x) => !("by" in x) && !("ts" in x) && !("seenBy" in x)), onDisk);
 } finally {
   for (const c of openClients) c.close();
   if (srv1) await srv1.close();

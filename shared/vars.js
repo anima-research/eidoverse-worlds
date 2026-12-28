@@ -1,17 +1,19 @@
-// shared/vars.js — lean var:<k> variable semantics for C2-C3-small.
+// shared/vars.js — var:<name> variable definitions, validation, resolution, and formatting.
 // Defaults are computed on read and never materialized into stored definitions.
 // Unsupported types, keep/seenBy/changedBy forms are refused at author time.
 import { quoted } from "./text.js";
 import { isEntityId, isIdentity, utf8Len } from "./protocol/fold.js";
 import * as R from "./protocol/roles.js";
 import { objectIn } from "./protocol/objects.js";
-import { MAX_TEXT_BYTES, MAX_LIST_ITEMS } from "./play.js";
+import { MAX_TEXT_BYTES, MAX_LIST_ITEMS, MAX_ENTRY_BYTES } from "./play.js";
 
 export const VAR_KEY_RE = /^[a-z][a-z0-9-]{0,31}$/;
 export const MAX_VARS_PER_ENTITY = 64;
-export const MAX_CHOICE_OPTIONS = 64;
+export const MAX_CHOICE_OPTIONS = 32;
 export const MAX_CHOICE_OPTION_BYTES = 64;
-export const VAR_NUM_LIMIT = 1e13;
+export const VAR_NUM_LIMIT = 1e9;
+const VAR_STASH_TTL_MS = 24 * 60 * 60 * 1000;
+const VAR_STASH_MAX = 256;
 
 export const VAR_TYPES = Object.freeze(["number", "int", "bool", "text", "choice", "person", "ref", "list"]);
 export const VAR_LIST_OF = Object.freeze(["number", "int", "bool", "text", "choice", "person", "ref"]);
@@ -146,6 +148,8 @@ export function validateVarValue(def, val, st, opts = {}) {
       const bad = checkVarScalar(def.of, val[i], def, st, opts);
       if (bad) return { ...bad, reason: `an item in the list: ${bad.reason}` };
     }
+    if (utf8Len(JSON.stringify(val)) > MAX_ENTRY_BYTES)
+      return { code: "bounds", reason: `the list is larger than ${MAX_ENTRY_BYTES} UTF-8 bytes`, fix: `keep the list under ${MAX_ENTRY_BYTES} bytes` };
     return null;
   }
   return checkVarScalar(def.type, val, def, st, opts);
@@ -158,7 +162,7 @@ export function checkVarDef(st, id, comp, v, { carry = false } = {}) {
   const at = `${id}.${comp}`;
   const key = comp.slice(4);
   if (!VAR_KEY_RE.test(key))
-    return { code: "shape", reason: `${at}: variable name '${key}' must start with a–z and use a–z, 0–9, - or _ (at most 32 chars)`, fix: "e.g. var:score or var:is-open" };
+    return { code: "shape", reason: `${at}: variable name '${key}' must start with a–z and use a–z, 0–9, or - (at most 32 chars)`, fix: "e.g. var:score or var:is-open" };
   if (!v || typeof v !== "object" || Array.isArray(v))
     return { code: "shape", reason: `${at} must be an object {type, …}`, fix: "e.g. {type: 'int', keep: 'world'}" };
 
@@ -309,21 +313,63 @@ export function varsInScope(st, id) {
 }
 
 /** Reconcile play store values when entities or var:<k> definitions are edited or deleted.
- *  - Entity deleted → clearEntity
- *  - var:<k> deleted → clearAddr
- *  - var:<k> changed in type/of/keep/per/seenBy → clearAddr (resets to start, sends deletions to viewers & clears disk)
- *  - var:<k> changed in min/max/maxLen/options → drop any live entry whose value no longer fits */
+ *  - Entity deleted / var:<k> deleted / incompatible def change → clear and stash (24h TTL) so undo restores scores
+ *  - var:<k> tightened in min/max/maxLen/options → drop & stash out-of-range entries
+ *  - var:<k> restored (undo of delete or widened bounds) → restore any stashed entries that fit the new definition */
 export function onVarDefChange(w, stBefore, stAfter, ops) {
   if (!w?.play || !Array.isArray(ops) || !ops.length) return;
+  const now = typeof w.now === "function" ? w.now() : Date.now();
+  const stash = (w.__varStash ??= new Map());
   let dirtyWorld = false;
   const dirtyActors = new Set();
+  const markDirty = (keep, actor) => {
+    if (keep !== "world") return;
+    if (actor) dirtyActors.add(actor);
+    else dirtyWorld = true;
+  };
+  const stashEntry = (entry) => {
+    if (stash.size >= VAR_STASH_MAX && !stash.has(entry.addr)) {
+      for (const [k, rec] of stash) if (now - rec.at > VAR_STASH_TTL_MS) stash.delete(k);
+      if (stash.size >= VAR_STASH_MAX) stash.delete(stash.keys().next().value);
+    }
+    let rec = stash.get(entry.addr);
+    if (!rec) { rec = { at: now, entries: new Map() }; stash.set(entry.addr, rec); }
+    rec.at = now;
+    rec.entries.set(entry.actor ?? "", {
+      actor: entry.actor,
+      keep: entry.keep,
+      seenBy: entry.seenBy,
+      value: entry.value,
+      by: entry.by,
+      ts: entry.ts,
+    });
+  };
   const noteRemoved = (removed) => {
     for (const e of removed) {
-      if (e.keep === "world") {
-        if (e.actor) dirtyActors.add(e.actor);
-        else dirtyWorld = true;
-      }
+      stashEntry(e);
+      markDirty(e.keep, e.actor);
     }
+  };
+  const tryRestore = (addr, nextDef) => {
+    const rec = stash.get(addr);
+    if (!rec || !nextDef) return;
+    if (now - rec.at > VAR_STASH_TTL_MS) { stash.delete(addr); return; }
+    for (const [slot, entry] of [...rec.entries]) {
+      if ((nextDef.per === "person") !== (entry.actor !== null)) continue;
+      if (w.play.get(addr, entry.actor)) { rec.entries.delete(slot); continue; }
+      if (validateVarValue(nextDef, entry.value, stAfter) !== null) continue;
+      const keep = entry.keep === "live" && nextDef.keep === "world" ? "live" : nextDef.keep;
+      w.play.set(addr, entry.value, {
+        actor: entry.actor,
+        keep,
+        seenBy: nextDef.seenBy,
+        by: entry.by,
+        ts: entry.ts,
+      });
+      markDirty(keep, entry.actor);
+      rec.entries.delete(slot);
+    }
+    if (rec.entries.size === 0) stash.delete(addr);
   };
 
   for (const op of ops) {
@@ -331,14 +377,28 @@ export function onVarDefChange(w, stBefore, stAfter, ops) {
       noteRemoved(w.play.clearEntity(op.id));
     } else if (op.op === "delete" && typeof op.comp === "string" && op.comp.startsWith("var:")) {
       noteRemoved(w.play.clearAddr(`${op.id}/${op.comp}`));
+    } else if (op.op === "create") {
+      const comps = stAfter?.entities?.[op.id]?.c;
+      if (comps) {
+        for (const [comp, raw] of Object.entries(comps)) {
+          if (comp.startsWith("var:")) tryRestore(`${op.id}/${comp}`, readVarDef(raw));
+        }
+      }
     } else if (op.op === "set" && typeof op.comp === "string" && op.comp.startsWith("var:")) {
       const addr = `${op.id}/${op.comp}`;
       const prevRaw = stBefore?.entities?.[op.id]?.c?.[op.comp];
       const nextRaw = stAfter?.entities?.[op.id]?.c?.[op.comp];
-      if (!prevRaw || !nextRaw) continue;
-      const prev = readVarDef(prevRaw);
       const next = readVarDef(nextRaw);
-      if (!prev || !next) continue;
+      if (!next) continue;
+      if (!prevRaw) {
+        tryRestore(addr, next);
+        continue;
+      }
+      const prev = readVarDef(prevRaw);
+      if (!prev) {
+        tryRestore(addr, next);
+        continue;
+      }
       const sigChanged =
         prev.type !== next.type ||
         prev.of !== next.of ||
@@ -348,16 +408,14 @@ export function onVarDefChange(w, stBefore, stAfter, ops) {
       if (sigChanged) {
         noteRemoved(w.play.clearAddr(addr));
       } else {
-        // Re-validate every live entry against updated bounds/options/maxLen.
         for (const entry of w.play.entriesFor(addr)) {
           if (validateVarValue(next, entry.value, stAfter) !== null) {
             w.play.del(addr, entry.actor);
-            if (entry.keep === "world") {
-              if (entry.actor) dirtyActors.add(entry.actor);
-              else dirtyWorld = true;
-            }
+            stashEntry(entry);
+            markDirty(entry.keep, entry.actor);
           }
         }
+        tryRestore(addr, next);
       }
     }
   }
@@ -366,9 +424,37 @@ export function onVarDefChange(w, stBefore, stAfter, ops) {
   for (const a of dirtyActors) w.playValues?.markDirty?.("world", a);
 }
 
-/** A variable's value as an AI is told it: text is somebody's words, capped and marked as such («…»); the rest as it is. */
-export function saidValue(def, v) {
-  if (def?.type === "text" && typeof v === "string") return quoted(v);
-  if (def?.type === "list" && Array.isArray(v)) return `[${v.slice(0, 12).map((x) => saidValue({ type: def.of }, x)).join(", ")}${v.length > 12 ? `, and ${v.length - 12} more` : ""}]`;
+/** A variable's value as an AI is told it: text and choice options are somebody's words, capped and marked as such («…»);
+ *  a person id uses their display name when known. */
+export function saidValue(def, v, nameOf = null) {
+  if ((def?.type === "text" || def?.type === "choice") && typeof v === "string") return quoted(v);
+  if (def?.type === "person" && typeof v === "string") {
+    const n = typeof nameOf === "function" ? nameOf(v) : null;
+    return n ? quoted(n) : JSON.stringify(v);
+  }
+  if (def?.type === "list" && Array.isArray(v)) {
+    return `[${v.slice(0, 12).map((x) => saidValue({ type: def.of }, x, nameOf)).join(", ")}${v.length > 12 ? `, and ${v.length - 12} more` : ""}]`;
+  }
   return JSON.stringify(v);
+}
+
+const SIGN_VAR_RE = /\{\{([a-z][a-z0-9-]{0,31})\}\}/g;
+
+/** Format a plain value for a live sign (`{{name}}`). */
+export function signValue(def, v, nameOf = null) {
+  if (v === null || v === undefined) return "";
+  if (def?.type === "person" && typeof v === "string") return (typeof nameOf === "function" && nameOf(v)) || v;
+  if (def?.type === "list" && Array.isArray(v)) return v.map((x) => signValue({ type: def.of }, x, nameOf)).join(", ");
+  return String(v);
+}
+
+/** Replace `{{name}}` placeholders in a sign's text using live play values (or the var's default start).
+ *  `lookup(name)` returns `{ def, value }` or null when no var:<name> is in scope or visible. */
+export function formatSignText(template, lookup, nameOf = null) {
+  if (typeof template !== "string" || !template.includes("{{")) return template;
+  return template.replace(SIGN_VAR_RE, (whole, name) => {
+    const hit = lookup(name);
+    if (!hit) return whole;
+    return signValue(hit.def, hit.value, nameOf);
+  });
 }

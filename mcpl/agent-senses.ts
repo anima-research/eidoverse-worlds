@@ -17,7 +17,7 @@ import { readBodyMode } from "../shared/body-mode.js";
 import { describeSky, effectiveSky, effectiveClock, dayPhase, hoursAt } from "../shared/forecast.js";
 import { describeParticles, emitterTransition, transitionLine } from "../shared/particles.js";
 import { saysOf } from "../shared/says.js";
-import { saidValue } from "../shared/vars.js";
+import { readVarDef, saidValue } from "../shared/vars.js";
 import { readOut, openAction } from "../shared/a11y.js";
 import { quoted } from "../shared/text.js";
 import { lightOf } from "../shared/components.js";
@@ -828,15 +828,16 @@ export class AgentSenses {
       {
         const varBits: string[] = [];
         const myActor = this.a.actorId ?? null;
+        const nameOf = (id: string) => this.a.playNames.get(id) ?? this.a.people.get(id)?.name ?? null;
         for (const [k, rawV] of Object.entries(c)) {
           if (!k.startsWith("var:") || !rawV || typeof rawV !== "object") continue;
+          const def = readVarDef(rawV);
+          if (!def || def.seenBy === "nobody") continue;
           const slug = k.slice(4);
-          const per = (rawV as any).per ?? "world";
-          const seenBy = (rawV as any).seenBy ?? "everyone";
-          if (seenBy === "nobody") continue;
-          const pv = this.a.getPlayValue(`${e.id}/${k}`, per === "person" ? myActor : null);
-          const val = pv !== undefined ? pv : (rawV as any).start;
-          if (val !== undefined) varBits.push(`${slug}=${saidValue(rawV, val)}`);
+          const pv = this.a.getPlayValue(`${e.id}/${k}`, def.per === "person" ? myActor : null);
+          if (pv === undefined && (rawV as any).start === undefined && def.seenBy !== "everyone" && def.seenBy !== "self") continue;
+          const val = pv !== undefined ? pv : def.start;
+          if (val !== undefined) varBits.push(`${slug}=${saidValue(def, val, nameOf)}`);
         }
         if (varBits.length) aff.push(`values: ${varBits.join(", ")}`);
       }

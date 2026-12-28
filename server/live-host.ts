@@ -127,7 +127,7 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   const w: Any = worldOf({
     name, entries, getBlob, putBlob, now, pace, catalogue: opts.catalogue, rate: opts.rate, workClockMs: opts.workClockMs, scriptWallMs: opts.scriptWallMs,
     scripts: opts.scripts === undefined ? SANDBOX : opts.scripts, present: opts.present, sayFloor: opts.sayFloor, sayAudible: opts.sayAudible, scriptHearsSay: opts.scriptHearsSay, sayIsPrivate: opts.sayIsPrivate, bodyProfileOf: opts.bodyProfileOf, clearIncomingReaches: opts.clearIncomingReaches,
-    play: playValues.store, playValues, knownActor: opts.knownActor, onEvent: opts.onEvent,
+    play: playValues.store, playValues, knownActor: opts.knownActor,
     writeLine: (line: string) => appendDurable(logPath, line),
     presence: { bodies: {}, holds: {}, ...loadConsent(dir) }, savePresence: saveConsent(dir),
     custody: cv.ok ? custodyAt(custodyFile) : readOnlyCustody(custodyFile, cv.why), provenance: serverProvenance,

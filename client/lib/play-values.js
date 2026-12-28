@@ -56,9 +56,3 @@ export function onPlayChange(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
-
-/** The values held for one thing (or for all), as they came: {addr, value, actor?}. */
-export function* playEntries(id = null) {
-  if (id === null) { yield* values.values(); return; }
-  for (const k of byThing.get(id) ?? []) { const e = values.get(k); if (e) yield e; }
-}

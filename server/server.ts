@@ -1001,6 +1001,7 @@ for (const sig of ["SIGINT", "SIGTERM", ...(process.platform === "win32" ? ["SIG
         }
       }
       w.log.savePoses();
+      w.log.flushPlay();
       w.log.checkpointSim();
       w.log.saveStateCache();
     }

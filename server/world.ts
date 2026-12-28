@@ -258,8 +258,6 @@ export class World {
     if (!play?.hasPending?.()) return;
     const pending = play.takePending();
     const st = this.log.live.state();
-    // Persist dirty keep:"world" play values before broadcasting so a crash or Windows hard-kill never drops flushed scores.
-    try { this.log.live.playValues?.flush?.(st); } catch { }
     for (const c of this.clients) {
       if ((c.surface ?? "world") !== "world") continue;
       const values = play.filterPendingFor(pending, c.actorId ?? null, st, !!c.anonymous);

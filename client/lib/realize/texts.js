@@ -2,8 +2,10 @@ import { THREE, camera, renderer } from '../core.js';
 import { textureAnisotropy } from '../render/anisotropy.js';
 import { bus } from '../base.js';
 import { entities, drawnBagOf } from '../world.js';
-import { getPlayValue, onPlayChange } from '../play-values.js';
+import { net, replica } from '../net.js';
+import { getPlayValue, nameSent, onPlayChange } from '../play-values.js';
 import { layoutLines } from '../../../shared/text.js';
+import { formatSignText, resolveVar } from '../../../shared/vars.js';
 import { COMPONENTS } from '../../../shared/protocol/component-spec.js';
 
 const D = COMPONENTS.text.defaults;
@@ -75,11 +77,30 @@ function build(id, v) {
   holdExtent(root, group, p);
   signs.set(id, { v, key, group, tex, mats: [mat], geo, w: p.w, h: p.h, lines: p.lines });
 }
+function resolveSignText(id, text) {
+  if (typeof text !== 'string' || !text.includes('{{') || !replica.st) return text;
+  const myActor = typeof net.actor === 'string' ? net.actor : null;
+  return formatSignText(text, (name) => {
+    const found = resolveVar(replica.st, id, name);
+    if (!found || found.resolved.seenBy === 'nobody') return null;
+    const pv = getPlayValue(`${found.ownerId}/${found.comp}`, found.resolved.per === 'person' ? myActor : null);
+    if (pv === undefined && found.def.start === undefined && found.resolved.seenBy !== 'everyone' && found.resolved.seenBy !== 'self') return null;
+    return { def: found.resolved, value: pv !== undefined ? pv : found.resolved.start };
+  }, nameSent);
+}
 function applyFrom(id, data) {
   if (data == null || typeof data !== 'object' || typeof data.text !== 'string') { pending.delete(id); drop(id); return; }
   const liveText = getPlayValue(`${id}/text.text`, null);
-  const eff = typeof liveText === 'string' ? { ...data, text: liveText } : data;
+  const rawText = typeof liveText === 'string' ? liveText : data.text;
+  const shown = resolveSignText(id, rawText);
+  const eff = shown !== data.text ? { ...data, text: shown } : data;
   build(id, eff);
+}
+function refreshTemplateSigns() {
+  for (const id of new Set([...signs.keys(), ...pending.keys()])) {
+    const base = drawnBagOf(id)?.text;
+    if (typeof base?.text === 'string' && base.text.includes('{{')) applyFrom(id, base);
+  }
 }
 
 const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _p = new THREE.Vector3(), _c = new THREE.Vector3(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
@@ -99,15 +120,24 @@ export function tickTexts() {
   }
 }
 
-bus.on('comp', ({ id, type, data }) => { if (type === 'text') applyFrom(id, data); });
+bus.on('comp', ({ id, type, data }) => {
+  if (type === 'text') applyFrom(id, data);
+  else if (typeof type === 'string' && type.startsWith('var:')) refreshTemplateSigns();
+});
 onPlayChange((msg) => {
   if (!Array.isArray(msg?.values)) return;
+  let anyVar = msg.full === true;
   for (const item of msg.values) {
-    if (typeof item?.addr !== 'string' || !item.addr.endsWith('/text.text')) continue;
-    const id = item.addr.slice(0, -'/text.text'.length);
-    const base = drawnBagOf(id)?.text ?? signs.get(id)?.v;
-    if (base) applyFrom(id, base);
+    if (typeof item?.addr !== 'string') continue;
+    if (item.addr.endsWith('/text.text')) {
+      const id = item.addr.slice(0, -'/text.text'.length);
+      const base = drawnBagOf(id)?.text ?? signs.get(id)?.v;
+      if (base) applyFrom(id, base);
+    } else if (item.addr.includes('/var:')) {
+      anyVar = true;
+    }
   }
+  if (anyVar) refreshTemplateSigns();
 });
 bus.on('entity', ({ id, kind }) => {
   if (kind === 'remove') { pending.delete(id); drop(id); }

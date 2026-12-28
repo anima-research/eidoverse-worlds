@@ -74,15 +74,27 @@ function wireItem(entry) {
   };
 }
 
-/** Create an in-memory play overlay store with per-viewer delta tracking. */
+/** Create an in-memory play overlay store with per-viewer delta tracking and per-actor indexing. */
 export function createPlayStore() {
   /** @type {Map<string, { addr: string, value: any, actor: string | null, keep: "live" | "world", seenBy: string, by: string | null, ts: number, rev: number }>} */
   const entries = new Map();
+  /** @type {Map<string | null, Set<string>>} */
+  const byActor = new Map();
   /** @type {Map<string, { op: "set" | "del", addr: string, actor: string | null, value?: any, seenBy?: string, prevEntry: any }>} */
   const pending = new Map();
   let revSeq = 0;
-  /** Told of every entry whose value changed or went (shared/why.js). */
-  let watcher = null;
+
+  function indexAdd(actor, key) {
+    let set = byActor.get(actor);
+    if (!set) { set = new Set(); byActor.set(actor, set); }
+    set.add(key);
+  }
+  function indexDel(actor, key) {
+    const set = byActor.get(actor);
+    if (!set) return;
+    set.delete(key);
+    if (set.size === 0) byActor.delete(actor);
+  }
 
   function recordPending(key, nextOp) {
     const existing = pending.get(key);
@@ -119,7 +131,7 @@ export function createPlayStore() {
     const changed = !prev || JSON.stringify(prev.value) !== JSON.stringify(cloned) || prev.seenBy !== seenBy || prev.keep !== keep;
     const entry = { addr, value: cloned, actor, keep, seenBy, by, ts, rev: ++revSeq };
     entries.set(key, entry);
-    if (changed) watcher?.(entry);
+    indexAdd(actor, key);
     if (!opts.silent) {
       recordPending(key, { op: "set", addr, actor, value: cloned, seenBy, prevEntry: prev });
     }
@@ -131,7 +143,7 @@ export function createPlayStore() {
     const prev = entries.get(key);
     if (!prev) return false;
     entries.delete(key);
-    watcher?.(prev);
+    indexDel(actor, key);
     if (!opts.silent) {
       recordPending(key, { op: "del", addr, actor, prevEntry: prev });
     }
@@ -143,6 +155,7 @@ export function createPlayStore() {
     for (const [key, entry] of entries) {
       if (entry.addr === addr) {
         entries.delete(key);
+        indexDel(entry.actor, key);
         removed.push(entry);
         if (!opts.silent) recordPending(key, { op: "del", addr: entry.addr, actor: entry.actor, prevEntry: entry });
       }
@@ -156,6 +169,7 @@ export function createPlayStore() {
     for (const [key, entry] of entries) {
       if (entry.addr.startsWith(prefix)) {
         entries.delete(key);
+        indexDel(entry.actor, key);
         removed.push(entry);
         if (!opts.silent) recordPending(key, { op: "del", addr: entry.addr, actor: entry.actor, prevEntry: entry });
       }
@@ -165,14 +179,28 @@ export function createPlayStore() {
 
   function forgetActor(actorId, opts = {}) {
     const removed = [];
-    for (const [key, entry] of entries) {
-      if (entry.actor === actorId) {
-        entries.delete(key);
-        removed.push(entry);
-        if (!opts.silent) recordPending(key, { op: "del", addr: entry.addr, actor: entry.actor, prevEntry: entry });
-      }
+    const keys = byActor.get(actorId);
+    if (!keys) return removed;
+    for (const key of [...keys]) {
+      const entry = entries.get(key);
+      if (!entry) continue;
+      entries.delete(key);
+      removed.push(entry);
+      if (!opts.silent) recordPending(key, { op: "del", addr: entry.addr, actor: entry.actor, prevEntry: entry });
     }
+    byActor.delete(actorId);
     return removed;
+  }
+
+  function entriesForActor(actorId) {
+    const keys = byActor.get(actorId);
+    if (!keys) return [];
+    const out = [];
+    for (const key of keys) {
+      const entry = entries.get(key);
+      if (entry) out.push(entry);
+    }
+    return out;
   }
 
   function entriesFor(addr) {
@@ -232,7 +260,6 @@ export function createPlayStore() {
   }
 
   return {
-    watch: (fn) => { watcher = fn; },
     get,
     getValue,
     set,
@@ -241,6 +268,7 @@ export function createPlayStore() {
     clearEntity,
     forgetActor,
     entriesFor,
+    entriesForActor,
     entriesForEntity,
     allEntries,
     snapshotFor,
@@ -251,7 +279,7 @@ export function createPlayStore() {
 }
 
 /** Components whose play values are their own state, not something laid over a stored field. */
-export const OWN_PLAY = /^(var|timer|timeline|state-machine|trigger|stops|lever|leaderboard|tags)(:|$)/;
+export const OWN_PLAY = /^var(:|$)/;
 /** A write to the log ends what a rule had set over the very fields it changes ("openable.open"), so the newest word is what
  *  is seen; a field it leaves as it was keeps its rule's value. `touched`: addresses written on purpose though the stored value stays the same. */
 export function clearWritten(play, before, after, ops, touched = []) {
@@ -264,11 +292,11 @@ export function clearWritten(play, before, after, ops, touched = []) {
   for (const addr of touched) play.clearAddr(addr);
 }
 
-/** The people play values name (a leaderboard's rows, a person variable's), for one reader ({actorId, hides: Set of who they blocked}): nobody they
+/** The people play values name (a person variable's value or list of people), for one reader ({actorId, hides: Set of who they blocked}): nobody they
  *  blocked, and nobody of `others` (who is here) who blocked them. */
 export function namedIn(values, reader = {}, others = []) {
   const ids = new Set(); const take = (x) => { if (typeof x === "string" && PERSON_ID.test(x)) ids.add(x); };
-  for (const { addr, value } of values) { if (!Array.isArray(value)) { take(value); continue; } const board = String(addr).startsWith("@world/leaderboard:"); for (const x of value) take(board ? x?.actor : x); }
+  for (const { value } of values) { if (!Array.isArray(value)) { take(value); continue; } for (const x of value) take(x); }
   for (const id of reader.hides ?? []) ids.delete(id);
   if (reader.actorId) for (const o of others) if (o.actorId !== reader.actorId && o.hides?.has(reader.actorId)) ids.delete(o.actorId);
   return ids;

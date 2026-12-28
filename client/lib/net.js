@@ -1048,6 +1048,7 @@ async function onSnapshot(msg) {
   } else if (msg.renameRefused) { CONFIG.name = msg.you; localStorage.setItem('ew-name', msg.you);
     try { const u = new URL(location.href); if (u.searchParams.has('name')) { u.searchParams.set('name', msg.you); history.replaceState(null, '', u); } } catch { } }
   const nextWorldId = typeof msg.world === 'string' ? msg.world : null;
+  net.actor = typeof msg.actor === 'string' ? msg.actor : null;
   const nextActorId = !msg.guest && typeof msg.actor === 'string' ? msg.actor : null;
   const scopeSwitched = (onSnapshot._worldId !== undefined && onSnapshot._worldId !== nextWorldId)
     || (onSnapshot._actorId !== undefined && onSnapshot._actorId !== nextActorId);
