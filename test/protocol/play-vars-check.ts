@@ -339,7 +339,13 @@ try {
   const guestWrite = await guest.request("var", { id: guestBoxId, name: "note", value: "ephemeral-guest-note" });
   const delGuestVar = await rowan.request("delete", { id: guestBoxId, component: "var:note" });
   await rowan.request("undo", { act: delGuestVar.act });
-  await new Promise((r) => setTimeout(r, 1200));
+  // Several files are written at once, so Rowan saves twice after the undo: her second save only starts when the batch
+  // that would have held the guest's value is finished.
+  const rowanFile = join(WORLDS_DIR, WORLD, "players", `${rowan.id}.json`);
+  for (const text of ["after-undo-one", "after-undo-two"]) {
+    await rowan.request("var", { id: guestBoxId, name: "note", value: text });
+    await until(`Rowan's "${text}" is saved`, () => existsSync(rowanFile) && readFileSync(rowanFile, "utf8").includes(text), { ms: 8000 });
+  }
   const guestSaved = existsSync(join(WORLDS_DIR, WORLD, "players", `${guest.id}.json`));
   await guest.request("leave", {});
   guest.close();
