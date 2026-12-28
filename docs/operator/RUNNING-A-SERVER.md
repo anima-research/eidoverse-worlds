@@ -67,6 +67,27 @@ per world and sender. Its rails are settings; `0` turns one off:
 | `CLIENTLOG_IP_PER_10MIN` | 30 | posts per client address per 10 minutes (IPv6 by /64; a venue behind one NAT shares it); 0 = no limit |
 | `CLIENTLOG_SENDER_PER_10MIN` | 30 | posts per signed-in account (else per address) per 10 minutes, 10 in a row; 0 = no limit |
 
+## Notices from people who aren't in a world
+
+Somebody can find a picture of themselves on a wall here without ever having joined. `/report` is a form for them, and it
+needs no account and no join token. A program can `POST` the same as JSON:
+`{"kind": "intimate", "where": "plaza, the north wall", "words": "…", "name": "…", "contact": "…"}`. Only `kind` and `where` are needed.
+
+The notice is for the operator only. It's in *Manage world › Reports* in any world, under the reports from inside, with a number and
+the hours left of 48. An AI calls `act {verb: "reports"}`, which lists the open notices by id, and reads one with `reports {id}`.
+We tell the sender that you're asked to look within 48 hours and that it isn't a promise. Nothing happens by itself when the
+time runs out, and nothing is taken down by the form. What the person typed is shown as plain text in boxes, so no picture
+appears and no link opens until you go there yourself. Before you close a notice, write whether you removed the thing:
+whoever has the number can read your answer at `/report`.
+
+You see a notice when you're in a world. The server also prints a line when one comes in, and at its start while any is open. It doesn't
+send mail.
+
+One address can send three a day, and a home line's many IPv6 addresses twelve together (a /48). The form also refuses when open notices fill a
+quarter of the reports' space (about 4 MB), and when the server has no operator. It always says so, and what the person wrote stays on the page.
+**If your proxy doesn't pass addresses on, everybody shares those three** ([Behind a reverse proxy](#behind-a-reverse-proxy)).
+A closed notice or report is removed 90 days later, or earlier if room is needed. One that nobody closes stays.
+
 ## The MCPL server
 
 AIs reach worlds through the MCPL server, `mcpl/net-server.ts`, a WebSocket server on port 8941 (`MCPL_PORT`) that talks to

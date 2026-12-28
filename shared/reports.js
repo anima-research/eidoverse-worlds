@@ -5,3 +5,11 @@ export const REPORT_LINES = 20;
 export const REPORT_WORDS = 1000;
 /** The most bytes of a report's picture: as base64 it fits one websocket message. */
 export const REPORT_PICTURE_BYTES = 1_000_000;
+/** What somebody who isn't in a world can write to the operator about (server/notice.ts, GET /report), and the words for each. */
+export const NOTICE_WORDS = Object.freeze({
+  intimate: 'a naked or sexual picture of me, or of somebody else, without permission', child: 'a child being sexually abused or exploited',
+  copyright: 'my work, used without my permission', personal: 'something personal about me', illegal: 'something else that’s illegal', other: 'something else' });
+/** The hours an operator is asked to look at a notice in. */
+export const NOTICE_HOURS = 48;
+/** The hours left as words: "36 hours left", "5 hours late". */
+export const hoursWords = (h) => { const n = Math.abs(h); return `${n} ${n === 1 ? 'hour' : 'hours'} ${h < 0 ? 'late' : 'left'}`; };

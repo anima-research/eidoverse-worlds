@@ -87,6 +87,31 @@ try {
   check("the reporter is told once that it was looked at, without a name or an outcome; the reported person is told nothing",
     told.text === "Your report about Pest has been looked at." && !again.msgs.some((m) => m.type === "notice") && !/report/i.test(JSON.stringify(pest.msgs.filter((m) => m.type !== "reply"))), told);
 
+  // a notice from somebody who isn't in a world (server/notice.ts)
+  const post = async (o: Record<string, string>, addr: string, more: Record<string, string> = {}) => { const r = await fetch(`${h.BASE}/report`, { method: "POST", headers: { "x-real-ip": addr, ...more }, body: new URLSearchParams(o) }); return { status: r.status, page: await r.text() }; };
+  const NOTE = { kind: "intimate", where: '<img src="/library/store/images/0123456789abcdef.png">', words: "nobody agreed\r\n<b>to\u0007 this</b>", name: "Ann Example", contact: "ann@example.org" };
+  const numberOn = (r: { page: string }) => /class="number">([^<]+)</.exec(r.page)?.[1] ?? "none", first = await post(NOTE, "2001:db8:5:5::1"), number = numberOn(first), reloaded = numberOn(await post(NOTE, "2001:db8:5:5::2"));
+  await post({ ...NOTE, kind: "other", words: "a second one" }, "2001:db8:5:5::1");
+  const theirs = await opal.request("reports"), mine = await opal.request("reports", { id: theirs.outside?.first?.[0]?.id }), whole = await opal.request("reports", { outside: true }), said = mine.report ?? {};
+  const others = await Promise.all([olive, mod, wren].map(async (c) => JSON.stringify([await c.request("reports"), await c.request("reports", { outside: true }), await c.request("reports", { id: said.id })])));
+  const stored = JSON.parse(readFileSync(join(h.SCRATCH, "worlds", ".reports.json"), "utf8")).reports.find((r: any) => r.outside), sentTo = JSON.stringify([theirs, mine, whole]);
+  check("a notice from outside reaches the operator only, its words as typed but for control characters, marked as a stranger's, without the hash of an address, and apart from the in-world reports",
+    first.status === 200 && said.outside?.number === number && said.outside.where === NOTE.where && said.outside.contact === NOTE.contact && said.words === "nobody agreed\n<b>to this</b>" && said.hoursLeft === 47 && /stranger/.test(mine.note) && /stranger/.test(whole.note)
+      && !others.some((o) => /ann@example|Ann Example|outside":\{/.test(o)) && stored.addr && stored.block && !sentTo.includes(stored.addr) && !sentTo.includes(stored.block)
+      // listed apart, so neither can bury the other; the short list names a notice and doesn't carry its words
+      && theirs.reports.length > 1 && !theirs.reports.some((r: any) => r.outside) && whole.notices.length === 2 && whole.notices[0].id === said.id && theirs.outside.open === 2 && !JSON.stringify(theirs).includes("nobody agreed"), { status: first.status, number, mine, theirs, others });
+  const waiting = await post({ number: ` ${number.toLowerCase().replace("-", " ")} ` }, "192.0.2.1");
+  await opal.request("close-report", { id: said.id, answer: "Gone since <noon>" });
+  const done = await post({ number }, "192.0.2.1"), wrong = await post({ number: "22222-22222" }, "192.0.2.1");
+  check("the same words sent again a moment later have the same number; however it's typed, it says how things stand and then the answer, and nothing that was written; a wrong one finds nothing",
+    reloaded === number && /We asked them to by \w+day/.test(waiting.page) && /Gone since &#60;noon&#62;/.test(done.page) && !/ann@|Ann Example|nobody agreed|store\/images/.test(waiting.page + done.page) && wrong.status === 404, { reloaded, number, waiting: waiting.page.slice(-400), done: done.page.slice(-400), wrong: wrong.status });
+  const still = (r: { page: string }) => /nobody agreed\n&#60;b&#62;/.test(r.page) && !/<img|<b>to/.test(r.page);
+  const third = await post({ ...NOTE, words: "a third" }, "2001:db8:5:5::3"), fourth = await post({ ...NOTE, name: "x" }, "2001:db8:5:5::4"), foreign = await post(NOTE, "192.0.2.9", { "sec-fetch-site": "cross-site" }), plain = await post(NOTE, "192.0.2.9", { origin: "http://evil.example" });
+  const own = await post(NOTE, "192.0.2.9", { origin: h.BASE }), breaks = await post({ kind: "other", where: "I don't know", words: `${"x".repeat(3900)}${"\r\n".repeat(60)}y` }, "192.0.2.10"), long = await post({ ...NOTE, name: "n".repeat(101) }, "192.0.2.11");
+  check("whatever refuses a notice says so and keeps what was written on the page: a fourth in a day from one address, another website's form (also over plain http), a part too long, which it names",
+    [third, fourth, foreign, plain, own, breaks, long].map((r) => r.status).join() === "200,429,403,403,200,200,400" && [fourth, foreign, plain, long].every(still) && /Your name \(optional\)” is too long/.test(long.page), [third, fourth, foreign, plain, own, breaks, long].map((r) => [r.status, still(r)].join()));
+  const home = []; for (let i = 0; i < 14; i++) home.push((await post({ kind: "other", where: `w${i}` }, `2001:db8:1:${i % 7 + 2}::1`)).status);
+
   // limits
   const file = join(h.SCRATCH, "worlds", ".reports.json"), count = () => JSON.parse(readFileSync(file, "utf8")).reports.length;
   let last: any; for (let i = 0; i < 9; i++) last = await wren.request("report", { who: pest.id, reason: "other" });
@@ -94,13 +119,16 @@ try {
   const guests: any[] = [];   // five guests in turn from one IPv6 host: a new identity and a new address in its /64 each time
   for (let i = 0; i < 5; i++) { const g = await join_(`guest-a${i}zz`, WORLD, `2001:db8:1:2::${i + 1}`); guests.push([g.guest, (await g.request("report", { who: pest.id, reason: "other" })).refused?.code ?? "ok"]); g.ws.close(); }
   const other = await join_("guest-b0zz", WORLD, "2001:db8:9:9::1");
-  check("ten a day for an account; three for a guest's address, whatever name, identity or address in its /64 they come back with, and another guest may still report",
-    ninth && eleventh.refused?.code === "rate" && guests.map((g) => g.join()).join(" ") === "true,ok true,ok true,ok true,rate true,rate" && (await other.request("report", { who: pest.id, reason: "other" })).ok, { ninth, eleventh, guests });
+  check("ten a day for an account; three for a guest's address, whatever name, identity or address in its /64 they come back with, another guest may still report, and notices from outside don't count: a home line's many addresses stop at twelve of those",
+    ninth && eleventh.refused?.code === "rate" && guests.map((g) => g.join()).join(" ") === "true,ok true,ok true,ok true,rate true,rate" && home.join() === [...Array(12).fill(200), 429, 429].join() && (await other.request("report", { who: pest.id, reason: "other" })).ok, { ninth, eleventh, guests, home });
   check("the world's log holds nothing of a report", count() > 10 && !/report|please look/.test(readFileSync(join(h.SCRATCH, "worlds", WORLD, "world.jsonl"), "utf8")));
 } catch (e) { check("the suite ran to its end", false, String((e as Error)?.stack ?? e)); }
 
 // the file's size: an open report is never dropped to make room
 { process.env.WORLDS_DIR = h.SCRATCH; const { Reports } = await import("../../server/reports.ts");
+  delete process.env.SERVER_OPERATORS; const { noticePost, noticePage } = await import("../../server/notice.ts");
+  const unread = await noticePost(new Request("http://x/report", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "other", where: "plaza" }) }), null), empty = await (await noticePage()).text();
+  check("with no operator to read it, a notice is refused and the page says so before anybody writes one", unread.status === 503 && /nobody could read/.test((await unread.json()).error) && /nobody could read/.test(empty) && !/<textarea/.test(empty), unread.status);
   let t = 1; const f = join(h.SCRATCH, "small.json"), R = new Reports(f, () => t, 6000);
   const rec = (n: number, o: any = {}) => ({ id: `r${n}`, ts: t, world: "w", by: { id: `u-${n}`, name: "n" }, who: { id: "u-x", name: "x" }, reason: "other", words: "x".repeat(900), lines: [], rank: 0, forOperator: false, ...o });
   for (let i = 0; i < 5; i++) R.send(rec(i) as any, false);
@@ -108,7 +136,8 @@ try {
   const ids = () => new Reports(f, () => t, 6000).list(() => true).map((r) => r.id).sort().join();
   check("a full file refuses a new report and says so; closing one makes room", full.refused?.code === "unavailable" && room.ok && ids() === "r0,r1,r2,r4,r6" && statSync(f).size <= 6100, { full, ids: ids() });
   R.close("r0", "m", () => true); t += 91 * 24 * 3600 * 1000; R.close("r1", "m", () => true);
-  check("a closed one goes after 90 days", ids() === "r1,r2,r4,r6", ids());
+  const saved = ids(); t += 91 * 24 * 3600 * 1000; R.retire();
+  check("a closed one goes after 90 days, also when nothing new is saved; an open one stays", saved === "r1,r2,r4,r6" && ids() === "r2,r4,r6", [saved, ids()]);
   const p = join(h.SCRATCH, "pics.json"), P = new Reports(p, () => t, 6000, 1000), files = () => readdirSync(`${p}.pictures`).sort().join(), pic = new Uint8Array(400);
   const sent = [P.send(rec(1, { words: "" }) as any, false, undefined, pic), P.send(rec(2, { words: "" }) as any, false, undefined, pic), P.send(rec(3, { words: "" }) as any, false, undefined, pic), P.send(rec(4, { by: { id: "u-g", name: "g", guest: true }, words: "" }) as any, false, undefined, new Uint8Array(501))].map((r: any) => r.refused?.code ?? "ok");
   const held = files(); P.close("r1", "m", () => true); t += 91 * 24 * 3600 * 1000; P.close("r2", "m", () => true);
