@@ -748,8 +748,8 @@ copy that was updated and is published again keeps its parts' keys.
   too: whoever is at that place must admit it, whoever owns the point.
   The `reach` verb asks the same question (shared/protocol/consent.js
   `whoIsAt`). When what a body does lets it bend further than before,
-  the hands resting by it are asked about again at once. Otherwise
-  the limb is stripped from the packet and from the pose kept for late
+  the hands resting by it are asked about again at once. A limb that
+  isn't admitted is stripped from the packet and from the pose kept for late
   joiners. The relay tells the reacher what became of each limb whenever
   that changes, a yes as well as a no: `reach-shown`, `reach-refused`
   (`code`: `consent`, `out-of-range` for the world's range, `not-here`,
