@@ -5,7 +5,7 @@ import { entities, drawnBagOf } from '../world.js';
 import { net, replica } from '../net.js';
 import { getPlayValue, nameSent, onPlayChange } from '../play-values.js';
 import { layoutLines } from '../../../shared/text.js';
-import { formatSignText, resolveVar } from '../../../shared/vars.js';
+import { resolveSignVars } from '../../../shared/vars.js';
 import { COMPONENTS } from '../../../shared/protocol/component-spec.js';
 
 const D = COMPONENTS.text.defaults;
@@ -77,22 +77,11 @@ function build(id, v) {
   holdExtent(root, group, p);
   signs.set(id, { v, key, group, tex, mats: [mat], geo, w: p.w, h: p.h, lines: p.lines });
 }
-function resolveSignText(id, text) {
-  if (typeof text !== 'string' || !text.includes('{{') || !replica.st) return text;
-  const myActor = typeof net.actor === 'string' ? net.actor : null;
-  return formatSignText(text, (name) => {
-    const found = resolveVar(replica.st, id, name);
-    if (!found || found.resolved.seenBy === 'nobody') return null;
-    const pv = getPlayValue(`${found.ownerId}/${found.comp}`, found.resolved.per === 'person' ? myActor : null);
-    if (pv === undefined && found.def.start === undefined && found.resolved.seenBy !== 'everyone' && found.resolved.seenBy !== 'self') return null;
-    return { def: found.resolved, value: pv !== undefined ? pv : found.resolved.start };
-  }, nameSent);
-}
 function applyFrom(id, data) {
   if (data == null || typeof data !== 'object' || typeof data.text !== 'string') { pending.delete(id); drop(id); return; }
   const liveText = getPlayValue(`${id}/text.text`, null);
   const rawText = typeof liveText === 'string' ? liveText : data.text;
-  const shown = resolveSignText(id, rawText);
+  const shown = resolveSignVars(replica.st, id, rawText, getPlayValue, typeof net.actor === 'string' ? net.actor : null, nameSent);
   const eff = shown !== data.text ? { ...data, text: shown } : data;
   build(id, eff);
 }

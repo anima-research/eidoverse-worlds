@@ -2,9 +2,8 @@
 // Single-flight async 1s batched writes (concurrency 4) + synchronous clean-shutdown flush covering both pending and in-flight scopes;
 // atomic 0600 writes; never overwrites corrupt files; checks closed before rename so retired worlds never write stale files.
 import fs from "node:fs";
-import fsp from "node:fs/promises";
 import path from "node:path";
-import { writePrivate } from "./fs-util.ts";
+import { writePrivate, writePrivateAsync } from "./fs-util.ts";
 import { mkdirDurable } from "./durable.ts";
 import { createPlayStore, parsePlayAddr } from "../shared/play.js";
 import { readVarDef, validateVarValue } from "../shared/vars.js";
@@ -23,36 +22,6 @@ type PlayFile = {
 
 const FLUSH_INTERVAL_MS = 1000;
 const ASYNC_BATCH_CONCURRENCY = 4;
-
-async function writePrivateAsync(filePath: string, data: string, isClosed: () => boolean): Promise<boolean> {
-  const dir = path.dirname(filePath);
-  await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
-  if (isClosed()) return false;
-  const tmp = `${filePath}.tmp.${process.pid}.${Math.random().toString(36).slice(2, 8)}`;
-  const fh = await fsp.open(tmp, "w", 0o600);
-  try {
-    await fh.writeFile(data, "utf8");
-    await fh.sync();
-  } catch (e) {
-    try { await fh.close(); } catch { }
-    try { await fsp.unlink(tmp); } catch { }
-    throw e;
-  }
-  await fh.close();
-  if (isClosed()) {
-    try { await fsp.unlink(tmp); } catch { }
-    return false;
-  }
-  if (process.platform !== "win32") {
-    try { await fsp.chmod(tmp, 0o600); } catch { }
-  }
-  if (isClosed()) {
-    try { await fsp.unlink(tmp); } catch { }
-    return false;
-  }
-  await fsp.rename(tmp, filePath);
-  return true;
-}
 
 export class PlayValues {
   readonly dir: string;
@@ -140,8 +109,12 @@ export class PlayValues {
       const def = readVarDef(st?.entities?.[entId]?.c?.[compKey]);
       if (!def || def.keep !== "world") continue;
       if ((def.per === "person") !== (scopeActor !== null)) continue;
-      if (validateVarValue(def, rec.value, st) !== null) continue;
-      this.store.set(addr, rec.value, {
+      let val = rec.value;
+      // Drop gone entity ids from saved ref / list<ref> values instead of discarding the whole list on restart.
+      if (def.type === "ref" && typeof val === "string" && !st?.entities?.[val]) val = null;
+      else if (def.type === "list" && def.of === "ref" && Array.isArray(val)) val = val.filter((x) => typeof x === "string" && !!st?.entities?.[x]);
+      if (validateVarValue(def, val, st) !== null) continue;
+      this.store.set(addr, val, {
         actor: scopeActor,
         keep: "world",
         seenBy: def.seenBy,

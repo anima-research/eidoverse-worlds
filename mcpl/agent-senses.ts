@@ -17,7 +17,7 @@ import { readBodyMode } from "../shared/body-mode.js";
 import { describeSky, effectiveSky, effectiveClock, dayPhase, hoursAt } from "../shared/forecast.js";
 import { describeParticles, emitterTransition, transitionLine } from "../shared/particles.js";
 import { saysOf } from "../shared/says.js";
-import { formatSignText, readVarDef, resolveVar, saidValue } from "../shared/vars.js";
+import { readVarDef, resolveSignVars, saidValue } from "../shared/vars.js";
 import { readOut, openAction } from "../shared/a11y.js";
 import { quoted, nameWords, WORDS_MAX } from "../shared/text.js";
 import { nameShown } from "../shared/protocol/names.js";
@@ -870,22 +870,10 @@ export class AgentSenses {
       if (c.motion?.type) aff.push(`in motion (${nameWords(c.motion.type)})`);
       if (c.particles) aff.push(describeParticles(c.particles));
       const myActor = this.a.actorId ?? null;
-      const varNameOf = (id: string) => this.a.playNames.get(id) ?? this.a.people.get(id)?.name ?? null;
+      const varNameOf = (id: string) => this.a.playNameOf(id) ?? this.a.people.get(id)?.name ?? null;
       { const ents = this.a.st.entities as Record<string, any>;
         const signC = typeof c.text?.text === "string" && c.text.text.includes("{{") && this.a.replica?.st
-          ? {
-            ...c,
-            text: {
-              ...c.text,
-              text: formatSignText(c.text.text, (name: string) => {
-                const found = resolveVar(this.a.replica.st, e.id, name);
-                if (!found || found.resolved.seenBy === "nobody") return null;
-                const pv = this.a.getPlayValue(`${found.ownerId}/${found.comp}`, found.resolved.per === "person" ? myActor : null);
-                if (pv === undefined && found.def.start === undefined && found.resolved.seenBy !== "everyone" && found.resolved.seenBy !== "self") return null;
-                return { def: found.resolved, value: pv !== undefined ? pv : found.resolved.start };
-              }, varNameOf),
-            },
-          }
+          ? { ...c, text: { ...c.text, text: resolveSignVars(this.a.replica.st, e.id, c.text.text, (addr: string, act: string | null) => this.a.getPlayValue(addr, act), myActor, varNameOf) } }
           : c;
         for (const line of saysOf(signC, { nameOf: (x: string) => (ents[x]?.label ? quoted(ents[x].label, 80) : x), now: Date.now(), videoStates: this.a.videoStates })) aff.push(line); }
       if (c.captions) aff.push(describeCaptions(c.captions));

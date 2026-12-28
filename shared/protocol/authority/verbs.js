@@ -232,6 +232,11 @@ const VAR_VERBS = {
     } else if (!admits(st, actor, resolved.changedBy)) {
       refuse("read-only-var", `${ownerId}.${comp} requires role '${resolved.changedBy}' to change; ${youHold(st, actor)}`, `ask someone with the '${resolved.changedBy}' role or above`);
     }
+    const writesPublicText = (resolved.type === "text" || (resolved.type === "list" && resolved.of === "text")) && resolved.seenBy !== "self" && resolved.seenBy !== "nobody";
+    if (writesPublicText) {
+      const m = muteOf(w, actor, "chat");
+      if (m) refuse("muted", `you're muted in this world's chat${m.until !== undefined ? ` until ${new Date(m.until).toISOString()}` : ""}${m.reason ? ` (${m.reason})` : ""}`, "it ends on its own; the moderator who muted you can lift it sooner", { until: m.until ?? null });
+    }
     const bad = validateVarValue(resolved, a.value, st);
     if (bad) refuse(bad.code, `${ownerId}.${comp}: ${bad.reason}`, bad.fix);
     const addr = `${ownerId}/${comp}`;

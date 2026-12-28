@@ -61,8 +61,8 @@ export function reactionsSeen(v) {
  *  everybody who can't inspect, while the value itself reaches them.) */
 export function varSeen(v) {
   if (!isObj(v) || v.seenBy === "nobody") return undefined;
-  const { type, of, per, seenBy, changedBy, start, min, max, options, maxLen } = v, open = seenBy === undefined || seenBy === "everyone" || seenBy === "self";
-  return Object.fromEntries(Object.entries({ type, of, per, seenBy, changedBy, ...(open ? { start } : {}), min, max, options, maxLen }).filter(([, x]) => x !== undefined));
+  const { type, of, per, seenBy, changedBy, start, min, max, options, maxLen, maxItems } = v, open = seenBy === undefined || seenBy === "everyone" || seenBy === "self";
+  return Object.fromEntries(Object.entries({ type, of, per, seenBy, changedBy, ...(open ? { start } : {}), min, max, options, maxLen, maxItems }).filter(([, x]) => x !== undefined));
 }
 
 /** A perceived component's value without its references to things `sees` says no to; undefined when nothing is left. */

@@ -632,14 +632,19 @@ export function resetWorld(log: WorldLog): string {
   const arch = path.join(dir, `reset-${new Date().toISOString().replace(/[:.]/g, "-")}`);
   mkdirDurable(arch);
   dropCache(dir);
-  const logFile = path.join(dir, "world.jsonl"), poses = path.join(dir, "poses.json"); let linked = false, posesMoved = false;
+  const logFile = path.join(dir, "world.jsonl"), poses = path.join(dir, "poses.json"), playFile = path.join(dir, "play.json"), playersDir = path.join(dir, "players");
+  let linked = false, posesMoved = false, playMoved = false, playersMoved = false;
   try {
     if (fs.existsSync(logFile)) { keepCopy(logFile, path.join(arch, "world.jsonl")); linked = true; }
     if (fs.existsSync(poses)) { fs.renameSync(poses, path.join(arch, "poses.json")); posesMoved = true; }
+    if (fs.existsSync(playFile)) { fs.renameSync(playFile, path.join(arch, "play.json")); playMoved = true; }
+    if (fs.existsSync(playersDir)) { fs.renameSync(playersDir, path.join(arch, "players")); playersMoved = true; }
     syncDir(arch);
     fs.renameSync(path.join(fresh, "world.jsonl"), logFile);
   } catch (e: Any) { const err: Any = new Error(String(e?.message ?? e)); err.movedTo = arch; err.freshAt = fresh;
     if (posesMoved) try { fs.renameSync(path.join(arch, "poses.json"), poses); } catch { }
+    if (playMoved) try { fs.renameSync(path.join(arch, "play.json"), playFile); } catch { }
+    if (playersMoved) try { fs.renameSync(path.join(arch, "players"), playersDir); } catch { }
     if (linked) try { fs.unlinkSync(path.join(arch, "world.jsonl")); } catch { } try { fs.rmdirSync(arch); } catch { }
     err.logMoved = !fs.existsSync(logFile); throw err; }
   try { syncDir(dir); } catch (e) { console.warn(`[world] reset: ${dir} wasn't synced after the swap (the fresh log is in place): ${e}`); }

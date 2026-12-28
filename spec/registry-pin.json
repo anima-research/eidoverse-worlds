@@ -3750,7 +3750,8 @@
    "min": "number",
    "max": "number",
    "options": "array",
-   "maxLen": "int"
+   "maxLen": "int",
+   "maxItems": "int"
   },
   "enums": {
    "type": [
@@ -3782,17 +3783,13 @@
    ]
   },
   "ranges": {
-   "min": {
-    "min": -1000000000,
-    "max": 1000000000
-   },
-   "max": {
-    "min": -1000000000,
-    "max": 1000000000
-   },
    "maxLen": {
     "min": 1,
     "max": 1024
+   },
+   "maxItems": {
+    "min": 1,
+    "max": 64
    }
   },
   "required": [
@@ -3805,10 +3802,11 @@
    "seenBy": "'everyone': all visitors see the value ('self', 'nobody', or a role id)",
    "changedBy": "'rules': only whoever may edit the thing (or future rules) may set it (or a role id)",
    "start": "the type's zero value (0, false, '', first option, null, or [])",
-   "min": "no lower bound beyond ±1e9",
-   "max": "no upper bound beyond ±1e9",
+   "min": "no lower bound beyond finite numbers (or safe integers for int)",
+   "max": "no upper bound beyond finite numbers (or safe integers for int)",
    "options": "not a choice (required when type or of is 'choice')",
-   "maxLen": "1024 UTF-8 bytes for text, or 64 items for list"
+   "maxLen": "1024 characters for text",
+   "maxItems": "64 items for list"
   },
   "docs": {
    "type": "value type: number | int | bool | text | choice | person | ref | list",
@@ -3821,12 +3819,14 @@
    "min": "lower bound for number/int",
    "max": "upper bound for number/int",
    "options": "1..32 non-empty strings when type or of is 'choice'",
-   "maxLen": "max UTF-8 bytes for text (1..1024) or max items for list (1..64)"
+   "maxLen": "max characters for text (1..1024)",
+   "maxItems": "max items for list (1..64)"
   },
   "units": {
    "min": "value",
    "max": "value",
-   "maxLen": "bytes"
+   "maxLen": "chars",
+   "maxItems": "items"
   },
   "keyed": true
  },
