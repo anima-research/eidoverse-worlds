@@ -291,5 +291,34 @@ check("an arrival is the world's notice, with no sender facet",
     } finally { Date.now = real; } }
 }
 
+// ---------------------------------------------------------------- who is talking or typing: look says it, and my voice waits
+{
+  const { WorldAgent } = await import("../../mcpl/agent.ts");
+  const { noWorldUrl } = await import("../harness/no-world.ts");
+  const ag: any = new WorldAgent({ url: noWorldUrl(), name: "Cy" }), real = Date.now, t0 = real(); let t = 0; Date.now = () => t0 + t;
+  try {
+    for (const [id, via] of [["Bo", "desktop"], ["Flo", "phone"], ["Ada", "mcp"]]) ag.people.set(id, { id, avatar: "", pose: { p: [2, 0, 0], yaw: 0, speed: 0, clip: "idle", via } });
+    const cue = (id: string, state: string | null = null) => ag.senses.noteTyping(id, state), now = () => /Right now: (.*)\./.exec(ag.look())?.[1] ?? "";
+    const say = (id: string) => ag.senses.hearSay({ seq: ++seq, ts: Date.now(), actor: id, verb: "say", args: { text: "so then", spoken: true } }, true); let seq = 0;
+    cue("Bo", "mic"); cue("Flo"); cue("Ada"); const all = now();
+    ag.actorIds.set("Bo", "u-bo"); ag.hidden.set("u-bo", "mute", true); const muted = now(); ag.hidden.set("u-bo", "mute", false);
+    say("Flo"); const said = now(); cue("Bo", "off"); const off = now(); t = 5000; const old = now();
+    check("look says who is talking, typing and thinking; a voice I muted isn't told, a line said takes the dots down, and a cue nobody repeats goes",
+      all === "Bo is talking; Flo is typing; Ada is thinking" && muted === "Flo is typing; Ada is thinking" && said === "Bo is talking; Ada is thinking" && off === "Ada is thinking" && old === "", show([all, muted, said, off, old]));
+    // a mic left open: thirty seconds of sound (the cue flickers) and no words; words start the count again
+    const from = t; const run = (ms: number) => { for (const end = t + ms; t < end; t += 1500) { cue("Bo", "off"); cue("Bo", "mic"); } };
+    run(28_500); const talking = now(); run(3000); const open = now(); say("Bo"); run(1500); const again = now();
+    check("a mic that sends thirty seconds with no words is an open mic, not somebody talking, until words come", from === 5000 && talking === "Bo is talking" && open === "" && again === "Bo is talking", show([talking, open, again]));
+    // my voice waits for the gap: past a breath, past somebody typing (ten seconds at most), never past an AI at work
+    const wait = async (setup: () => void, step: (ms: number) => void) => { t += 60_000; setup(); const at = t;
+      await ag.senses.untilQuiet?.(async (ms: number) => { t += ms; step(t - at); }); return t - at; };
+    const breath = await wait(() => cue("Bo", "mic"), (ms) => { if (ms === 1000 || ms === 3000) cue("Bo", "off"); if (ms === 1500) cue("Bo", "mic"); });
+    const dots = await wait(() => cue("Flo"), (ms) => { if (ms % 2000 === 0) cue("Flo"); });
+    const mind = await wait(() => cue("Ada"), () => {});
+    check("my voice starts a second after the last sound, not in a breath; it waits ten seconds for somebody typing, and not for an AI's dots",
+      breath >= 3900 && breath <= 4300 && dots >= 9900 && dots <= 10_300 && mind <= 100, show({ breath, dots, mind }));
+  } finally { Date.now = real; }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

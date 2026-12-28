@@ -407,11 +407,18 @@ class Session {
   }
 
   private mediaSock: WebSocket | null = null;
+  private voiceTurn: Promise<void> = Promise.resolve();
+  private hushes = 0;
   private mediaServer: { stop: (closeActiveConnections?: boolean) => void } | null = null;
 
   private startMediaBridge(port: number) {
-    this.agent.onMedia = (frame) => {
-      try { this.mediaSock?.send(JSON.stringify(frame)); } catch { }
+    const agent = this.agent, send = (frame: unknown) => { try { this.mediaSock?.send(JSON.stringify(frame)); } catch { } };
+    // my voice waits for a gap; the words are in the chat already. A hush drops the lines still waiting, as it does the
+    // sidecar's queue
+    agent.onMedia = (frame) => {
+      if ((frame as { type?: string }).type !== "speak") return send(frame);
+      const at = this.hushes;
+      this.voiceTurn = this.voiceTurn.then(() => (at === this.hushes ? agent.senses.untilQuiet() : undefined)).then(() => { if (at === this.hushes && this.agent === agent) send(frame); });
     };
     if (this.mediaServer) {
       console.log(`[mcpl] media bridge already listening on :${port} — reusing`);
@@ -753,6 +760,7 @@ class Session {
       if (ev.kind === "say") {
         const isAddressed = !!(ev.mention || ev.addressed);
         if (cutsMeOff(ev, declares)) {
+          this.hushes++;
           if (this.mediaSock) {
             try { this.mediaSock.send(JSON.stringify({ type: "hush" })); } catch { }
           }

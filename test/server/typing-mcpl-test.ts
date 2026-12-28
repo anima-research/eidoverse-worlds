@@ -595,6 +595,16 @@ try {
       && !lookTexts.includes("you were interrupted"),
       JSON.stringify({ spkFrame, echoHit, hushBefore, hushAfterEcho, hushFrame, hostAbortRpcs }));
 
+    // 3b) claude's voice waits for whoever is talking: the words go out at once, the sidecar hears of them a second after the last sound
+    const mfQ = mediaFrames.length, waited = "I'll say this when there's a gap.", mic = (state: string) => watcher.send(JSON.stringify({ type: "typing", to: null, state }));
+    const spoke = () => mediaFrames.slice(mfQ).some((f) => f.type === "speak" && f.text === waited);
+    mic("mic"); await pause("the watcher's mic cue reaches claude", 150);
+    rpc({ jsonrpc: "2.0", id: nextId++, method: "tools/call", params: { name: "say", arguments: { text: waited } } });
+    await until("claude's line is in the world's log", () => saysIn(all).some((x) => x.text === waited), { ms: 4000 });
+    await pause("a voice that doesn't wait would have started by now", 500); const over = spoke();
+    const offAt = performance.now(); mic("off"); await until("claude's voice starts in the gap", spoke, { ms: 4000 }); const gap = performance.now() - offAt;
+    check("an AI's voice doesn't start while somebody is talking; it starts about a second after they stop", !over && gap > 800, JSON.stringify({ over, gap }));
+
     // 4) wake_on_say overheard speech wakes as chat:addressed (wake-on-say) WITHOUT sending barge-in {type:"hush"}
     const wosOnId = nextId++;
     rpc({ jsonrpc: "2.0", id: wosOnId, method: "tools/call", params: { name: "activity", arguments: { wake_on_say: true } } });
