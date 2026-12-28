@@ -529,7 +529,7 @@ export class Avatar {
     if (table?.[node.name]) {
       const P = new THREE.Matrix4();
       let o = node.parent;
-      while (o && o.isBone && table[o.name]) { P.premultiply(local(o)); o = o.parent; }
+      while (o && o !== this.vrm.scene && table[o.name]) { P.premultiply(local(o)); o = o.parent; }
       if (o && o !== this.vrm.scene) {
         this.vrm.scene.updateMatrixWorld(true);
         P.premultiply(this.vrm.scene.matrixWorld.clone().invert().multiply(o.matrixWorld));
