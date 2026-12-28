@@ -1,4 +1,5 @@
 import { isObj } from "./is.js";
+import { isIdentity } from "./fold.js";
 
 export const MUTE_MAX_MIN = 7 * 24 * 60;
 export const REASON_MAX = 500;
@@ -79,25 +80,28 @@ export const collidingIn = (defs) => (isObj(defs) ? COLLIDING_IDS.filter((id) =>
 export const isRoleId = (x) => BUILTIN_IDS.includes(x) || (typeof x === "string" && CUSTOM_ID.test(x) && !RESERVED_IDS.has(x));
 
 /** A `who`: what a thing admits. A role id (that rank or above), {permission: <name>} (anyone holding it,
- *  whatever their role is called) or {roles: [<id>…]} (exactly those roles; an owner always). The SHAPE is checked here;
+ *  whatever their role is called), {roles: [<id>…]} (exactly those roles; an owner always), or {people: [<id>…]}
+ *  (1–64 named identities; an owner always; an unknown identity matches nobody). The SHAPE is checked here;
  *  whether this world defines a named role is the authority's (checks.js). */
 export function isWhoValue(x) {
   if (typeof x === "string") return isRoleId(x);
   if (!isObj(x)) return false; const ks = Object.keys(x);
   if (ks.length === 1 && ks[0] === "permission") return Object.hasOwn(PERMISSIONS, x.permission);
   if (ks.length === 1 && ks[0] === "roles") return Array.isArray(x.roles) && x.roles.length >= 1 && x.roles.length <= 16 && x.roles.every((r) => isRoleId(r));
+  if (ks.length === 1 && ks[0] === "people") return Array.isArray(x.people) && x.people.length >= 1 && x.people.length <= 64 && x.people.every((p) => isIdentity(p));
   return false;
 }
 /** A stored who as it is read: one naming a reserved word (guest) admits owners only (never more people than it said);
  *  anything else that isn't a who is `dflt`. grabOf and bodyOf read through this. */
 export const readWho = (x, dflt) => (isWhoValue(x) ? x : namesReserved(x) ? OWNER : dflt);
 const namesReserved = (x) => (typeof x === "string" ? RESERVED_IDS.has(x) : isObj(x) && Array.isArray(x.roles) && x.roles.some((r) => RESERVED_IDS.has(r)));
-/** A who in words: "anyone" (the base rung), "builders" (that rank and up), "anyone who may build", "crew or dj". */
+/** A who in words: "anyone" (the base rung), "builders" (that rank and up), "anyone who may build", "crew or dj", "2 named people". */
 export function whoWords(raw) {
   const who = readWho(raw, raw);   // a who naming guest is said as it admits: owners
   if (typeof who === "string") return isBase(who) ? "anyone" : isOwner(who) ? "owners" : `${who}s and up`;
   if (isObj(who) && typeof who.permission === "string") return `anyone who may ${who.permission}`;
   if (isObj(who) && Array.isArray(who.roles)) return who.roles.join(" or ");
+  if (isObj(who) && Array.isArray(who.people)) return who.people.length === 1 ? who.people[0] : `${who.people.length} named people`;
   return "anyone";
 }
 /** A world's role definitions: @world.role-defs (or {} ). */

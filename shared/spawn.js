@@ -5,6 +5,7 @@ import { MOVER } from "./mover.js";
 import { KILL_MARGIN } from "./protocol/phys-const.js";
 import { CORE_RADIUS_M, DEFAULT_SPACE_M } from "./protocol/consent.js";
 import { clampBodyScale } from "./presence-wire.js";
+import { actorMeetsWho } from "./protocol/authority/rights.js";
 export { KILL_MARGIN };
 
 /** Horizontal clearance radius around one body: core radius + #524 personal-space margin (0.65 m). */
@@ -52,17 +53,41 @@ export function spawnsOf(st) {
   for (const id of Object.keys(st?.entities ?? {}).sort()) {
     const p = st.entities[id].c["spawn-point"]; if (id === "@world" || !p || typeof p !== "object" || offChain(st, id)) continue;
     const t = worldPose(st, id); if (!t || !v3(t.pos)) continue;
-    out.push({ id, pos: [...t.pos], yaw: qHeading(t.q ?? [0, 0, 0, 1]), radius: MOVER.track.spawnR, ...Object.fromEntries(["title", "team", "group"].filter((k) => typeof p[k] === "string").map((k) => [k, p[k]])) });
+    out.push({
+      id,
+      pos: [...t.pos],
+      yaw: qHeading(t.q ?? [0, 0, 0, 1]),
+      radius: Number.isFinite(p.radius) ? p.radius : MOVER.track.spawnR,
+      ...(Number.isInteger(p.priority) ? { priority: p.priority } : {}),
+      ...(p.who !== undefined ? { who: p.who } : {}),
+      ...Object.fromEntries(["title", "team", "group"].filter((k) => typeof p[k] === "string").map((k) => [k, p[k]])),
+    });
   }
   return out;
 }
 
-/** The arrival a body takes: {id, pos, yaw, radius}, or null when the world declares none. The rule: among the places that fit
- *  what is asked ({team?, group?}: a spawn-point of that team or group; @world's spawn fits only an ask of neither), @world's
- *  spawn when it is one of them, else the first by id. */
-export function spawnOf(st, { team, group } = {}) {
-  const fits = (s) => (team === undefined || s.team === team) && (group === undefined || s.group === group) && (s.id !== "@world" || (team === undefined && group === undefined));
-  return spawnsOf(st).find(fits) ?? null;
+function spawnAdmits(st, s, { actor, w } = {}) {
+  if (s.who === undefined || s.who === null) return true;
+  if (actor) return actorMeetsWho(w, st, actor, s.who, s.id);
+  return s.who === "basic";
+}
+
+/** The arrival a body takes: {id, pos, yaw, radius}, or null when the world declares none.
+ *  Filters by `{team?, group?, actor?, w?}` (`who`) and picks highest `priority`
+ *  (`@world.spawn` has priority 0 and wins ties at 0; else id order). */
+export function spawnOf(st, { team, group, actor, w } = {}) {
+  const fits = (s) => (team === undefined || s.team === team)
+    && (group === undefined || s.group === group)
+    && (s.id !== "@world" || (team === undefined && group === undefined))
+    && spawnAdmits(st, s, { actor, w });
+  const pool = spawnsOf(st).filter(fits);
+  if (!pool.length) return null;
+  let best = pool[0], bestPrio = best.priority ?? 0;
+  for (let i = 1; i < pool.length; i++) {
+    const p = pool[i].priority ?? 0;
+    if (p > bestPrio) { best = pool[i]; bestPrio = p; }
+  }
+  return best;
 }
 
 /** Where a body that fell out of the world goes back to: spawnOf's place, else the origin facing +z. Where a body sent
@@ -287,9 +312,12 @@ export function autoWalkStep(a, pos, occupied, now, ok = null) {
 
 export const outsideWorld = (B, p) => p[0] < B.min[0] || p[0] > B.max[0] || p[2] < B.min[2] || p[2] > B.max[2] || p[1] > B.max[1];
 
-/** Is `p` within an arrival place's radius (any of them)? True when the world declares none. */
-export function atASpawn(st, p) {
-  const all = spawnsOf(st); return !all.length || all.some((s) => Math.hypot(s.pos[0] - p[0], s.pos[1] - p[1], s.pos[2] - p[2]) <= s.radius);
+/** Is `p` within an arrival place's radius that admits `actor`? True when the world declares no spawns at all. */
+export function atASpawn(st, p, { actor, w } = {}) {
+  const all = spawnsOf(st);
+  if (!all.length) return true;
+  return all.filter((s) => spawnAdmits(st, s, { actor, w }))
+    .some((s) => Math.hypot(s.pos[0] - p[0], s.pos[1] - p[1], s.pos[2] - p[2]) <= s.radius);
 }
 
 /** Has a body at `p` fallen out of the world (more than KILL_MARGIN below @world.bounds.min.y)? False with no bounds. A seated

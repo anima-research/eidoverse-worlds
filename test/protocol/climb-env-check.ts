@@ -28,7 +28,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["a vertical route has no facing", "climb.js", "?? [0, 0, 1];", "?? [0, 0, 0];", ["K6"]],
   ["ends not honoured", "climb.js", "if (route.ends !== \"both\" && route.ends !== end) continue;", "", ["K7"]],
   ["spawn yaw unread", "spawn.js", "yaw: Number.isFinite(sp.yaw) ? sp.yaw : 0,", "yaw: 0,", ["K8"]],
-  ["participants may arrive only at @world.spawn", "spawn.js", "return !all.length || all.some(", "return !all.length || all.slice(0, 1).some(", ["K8"]],
+  ["participants may arrive only at @world.spawn", "spawn.js", "return all.filter((s) => spawnAdmits(st, s, { actor, w }))", "return all.slice(0, 1).filter((s) => spawnAdmits(st, s, { actor, w }))", ["K8"]],
   ["riding bodies fall out too", "spawn.js", "return !riding && !!B", "return !!B", ["K9"]],
   ["the fall is the client's word", "protocol/authority/body-verbs.js", "if (fell && B && !(me && me.at[1] < B.min[1] - KILL_MARGIN + TRACK.cap))", "if (false)", ["K13"]],
   ["a fall loses its reason on the record", "protocol/authority/body-verbs.js", "...(fell ? { reason: FELL } : {})", "", ["K9"]],

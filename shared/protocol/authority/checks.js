@@ -19,6 +19,7 @@ import { scriptCeiling } from "./scripts.js";
 import { CAPACITY_CEILING } from "./capacity.js";
 import { isNum } from "../is.js";
 import { featureOf, shapeable, tileIndex, tileOf, MAX_NAMED, MAX_TILES, SCULPT } from "../../terrain-shape.js";
+import { isValidTag, isValidTagPattern, MAX_TAGS } from "../../tags.js";
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
 
@@ -59,15 +60,30 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
   if (id === "@world" && comp === "access" && obj && v.soft !== undefined && v.max !== undefined && v.soft > v.max) refuse("bounds", `${at}.soft (${v.soft}) can't be above max (${v.max})`, "soft is the recommended capacity; max is the hard one");
   if ((id === "@world" && comp === "speech" || comp === "audio-volume") && obj && isNum(v.near) && isNum(v.radius) && v.near > v.radius)
     refuse("bounds", `${at}.near (${v.near}) can't be above radius (${v.radius})`, "near is full-volume distance; radius is where speech reaches silence");
-  const whoOk = (x, where) => { if (carry || x === undefined) return;
-    const fix = "who may: a role name (that rank or above), {permission: '<name>'} (anyone holding it), or {roles: ['<id>', …]} (exactly those)";
-    if (typeof x === "string") { if (!R.roleDef(wcS, x)) refuse("shape", `${where}.who must be a role here (${roleIds().join(", ")}; got ${JSON.stringify(x)})${R.renamedRole(wcS, x)}`, fix, { didYouMean: guess(String(x), roleIds()) }); return; }
-    if (!R.isWhoValue(x)) refuse("shape", `${where}.who must be a role name, {permission: one of ${R.PERMISSION_NAMES.join(", ")}}, or {roles: 1–16 role ids} (got ${JSON.stringify(x)})`, fix);
+  const whoOk = (x, where, tags = false) => { if (carry || x === undefined) return;
+    const fix = "who may: a role name (that rank or above), {permission: '<name>'} (anyone holding it), {roles: ['<id>', …]} (exactly those), {people: ['u-…', …]} (1–64 named people), or 'tag:<pattern>'";
+    if (typeof x === "string") {
+      if (x.startsWith("tag:") && !tags) refuse("shape", `${where}.who can't be a tag here: only owners would get in`, "an arrival place reads tags; here name a role, a permission or people");
+      if (x.startsWith("tag:")) { if (!isValidTagPattern(x.slice(4))) refuse("shape", `${where}.who: invalid tag pattern ${JSON.stringify(x)}`, "e.g. 'tag:team:red'"); return; }
+      if (!R.roleDef(wcS, x)) refuse("shape", `${where}.who must be a role here (${roleIds().join(", ")}; got ${JSON.stringify(x)})${R.renamedRole(wcS, x)}`, fix, { didYouMean: guess(String(x), roleIds()) }); return;
+    }
+    if (!R.isWhoValue(x)) refuse("shape", `${where}.who must be a role name, {permission: one of ${R.PERMISSION_NAMES.join(", ")}}, {roles: 1–16 role ids}, {people: 1–64 person ids}, or 'tag:<pattern>' (got ${JSON.stringify(x)})`, fix);
     for (const r of x.roles ?? []) if (!R.roleDef(wcS, r)) refuse("shape", `${where}.who names ${JSON.stringify(r)}, which isn't a role here (${roleIds().join(", ")})${R.renamedRole(wcS, r)}`, fix, { didYouMean: guess(String(r), roleIds()) }); };
   if (comp === "physics" && obj) whoOk(v.who, at);
   if (comp === "grabbable" && obj) whoOk(v.who, at);
   if (comp === "reactions" && obj) for (const [act, h] of Object.entries(v)) if (h && typeof h === "object") whoOk(h.who, `${at}.${act}`);
   if (comp === "station" && obj) whoOk(v.who, at);
+  if (comp === "spawn-point" && obj) whoOk(v.who, at, true);
+  if (comp === "tags") {
+    if (!Array.isArray(v)) refuse("shape", `${at} must be an array of up to ${MAX_TAGS} tag strings`, "e.g. ['ball', 'team:red']");
+    if (v.length > MAX_TAGS) refuse("bounds", `${at} holds ${v.length} tags (max ${MAX_TAGS})`, `keep tags to at most ${MAX_TAGS}`);
+    const seen = new Set();
+    for (const t of v) {
+      if (!isValidTag(t)) refuse("shape", `${at}: invalid tag ${JSON.stringify(t)} (lowercase a-z, 0-9, ':', '-', 1–32 chars)`, "e.g. 'ball' or 'team:red'");
+      if (seen.has(t)) refuse("shape", `${at}: duplicate tag '${t}'`, "list each tag once");
+      seen.add(t);
+    }
+  }
   if (comp === "transform") { if (!obj || !nums(v.pos, 3) || !nums(v.q, 4, 1.0001) || !nums(v.scale, 3, 1e3) || Object.keys(v).some((k) => !["pos", "q", "scale"].includes(k)))
     refuse("shape", `${at} must be {pos: [x,y,z], q: [x,y,z,w], scale: [x,y,z]}, finite and within bounds`, "pos within ±100 km, q a rotation, scale within ±1000");
     if (Math.hypot(...v.q) < 1e-6) refuse("shape", `${at}.q is all zeros, which isn't a rotation`, "no rotation is [0, 0, 0, 1]");
