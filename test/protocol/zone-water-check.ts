@@ -35,13 +35,13 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["attenuation as σ", "zone.js", "return c.map((x) => -Math.log(Math.max(1e-6, Math.min(1, x))) / d);", "return c.map((x) => 1 - x);", ["Z8"]],
   ["the fog's mask is the law", "zone.js", "(excludes(a, w) ? m | (1 << i) : m)", "(m | (1 << i))", ["Z10"]],
   ["the level asks the pockets", "zone.js", "return volumes.airs.some((a) => inZoneShape(q, a) && excludes(a, AT_WORLD)) ? null : level;", "return level;", ["Z11"]],
-  ["a body world-axis-aligned (mediumAt)", "water.js", "const l = w.toLocal ? w.toLocal(p) : p.map", "const l = p.map", ["Z12", "Z13"]],
+  ["a body world-axis-aligned (mediumAt)", "water.js", "const q = toLocal ? toLocal(p) : p.map", "const q = p.map", ["Z12", "Z13"]],
   ["a body's own frame dropped", "zone.js", "return { ...p, toLocal, zoneToLocal: b.toLocal,", "return { ...p, zoneToLocal: b.toLocal,", ["Z12", "Z13"]],
-  ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf, now = Date.now() } = {}) {", "export function  zonesOf(st, { poseOf, now = Date.now() } = {}) {", []],
+  ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf, now = null } = {}) {", "export function  zonesOf(st, { poseOf, now = null } = {}) {", []],
 ];
 if (argv.includes("--mutants")) await runMutants("zone-water-check", MUTANTS, {
   base: "shared",
-  tree: () => mutantTree("zmut", { copy: ["shared", "server"] }),
+  tree: () => mutantTree("zmut", { copy: ["shared", "server", "mcpl"] }),
   run: selfRunner("test/protocol/zone-water-check.ts"),
 });
 
@@ -339,38 +339,50 @@ await C("Z17", "C-0 moving 4-shape zones: mediumAt stays dry inside a cylinder w
   const hull = s.call("create", { id: "hull", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: { shape: "cylinder", radius: 2, height: 4, priority: 2 }, "water-exclusion": {} } });
   const orb = s.call("create", { id: "orb", components: { transform: tf([0, 10, 0]), zone: { shape: "sphere", radius: 3 }, water: {} } });
   // At T0 + 1000 ms, boat has moved 10 m along +X to [10, -2, 0]
-  const zNow = Z.zonesOf(s.st(), { now: T0 + 1000 }), vNow = Z.waterVolumes(zNow);
+  const zCached = Z.zonesOf(s.st()), zNow = Z.zonesAt(s.st(), zCached, T0 + 1000), vNow = Z.waterVolumes(zNow);
   const dryMoved = W.mediumAt([10, -2, 0], vNow.waters, vNow.airs)?.id ?? null;
   const wetCornerMoved = W.mediumAt([11.8, -2, 1.8], vNow.waters, vNow.airs)?.id ?? null; // outside cylinder radius 2 (1.8^2+1.8^2=6.48 > 4)
   const wetOldSpot = W.mediumAt([0, -2, 0], vNow.waters, vNow.airs)?.id ?? null;
   const wetOrbCenter = W.mediumAt([0, 10, 0], vNow.waters, vNow.airs)?.id ?? null;
   const dryOrbCorner = W.mediumAt([2.5, 12.5, 0], vNow.waters, vNow.airs)?.id ?? null; // outside sphere radius 3 (2.5^2+2.5^2=12.5 > 9)
-  // Static zones refused under motion / openable
+  // Moving physics-volume and audio-volume advance via physicsVolumesAt / audioVolumesNow
+  s.call("create", { id: "deck-slow", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: box([4, 4, 4]), "physics-volume": { kind: "speed", factor: 0.4 } } });
+  s.call("create", { id: "cabin-av", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: box([4, 4, 4]), "audio-volume": { inOut: 0, label: "Cabin" } } });
+  const pvCached = Z.physicsVolumesOf(s.st()), pvNow = Z.physicsVolumesAt(s.st(), pvCached, T0 + 1000);
+  const slowMoved = Z.speedFactorAt(pvNow, [10, -2, 0]), slowOld = Z.speedFactorAt(pvNow, [0, -2, 0]);
+  const avCached = Z.audioVolumesOf(s.st()), avNow = Z.audioVolumesNow(s.st(), avCached, T0 + 1000);
+  const cabinMoved = Z.audioVolumeAt(avNow, [10, -2, 0])?.id ?? null, cabinOld = Z.audioVolumeAt(avNow, [0, -2, 0])?.id ?? null;
+  // Static zones refused under whole-entity motion / openable, but allowed under part-only openable.part and motion:fan
   const giMoving = s.call("create", { id: "gi-bad", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: box([4, 4, 4]), "gi-volume": {} } });
   s.call("create", { id: "door", components: { transform: tf([0, 0, 0]), openable: { open: false } } });
   const rpDoor = s.call("create", { id: "rp-bad", components: { transform: tf([0, 0, 0]), parent: { to: "door" }, zone: box([4, 4, 4]), "reflection-probe": {} } });
+  s.call("create", { id: "house", components: { transform: tf([0, 0, 0]), openable: { part: "front-door", open: false }, "motion:fan": { type: "spin", axis: [0, 1, 0], speed: 1 } } });
+  const giHouse = s.call("create", { id: "gi-house", components: { transform: tf([0, 0, 0]), parent: { to: "house" }, zone: box([4, 4, 4]), "gi-volume": {} } });
   const globalExcl = s.call("create", { id: "gx", components: { transform: tf([0, 0, 0]), zone: { shape: "box", global: true }, "water-exclusion": {} } });
-  const o = { boat: show(boat), hull: show(hull), orb: show(orb), dryMoved, wetCornerMoved, wetOldSpot, wetOrbCenter, dryOrbCorner, giMoving: show(giMoving), rpDoor: show(rpDoor), globalExcl: show(globalExcl) };
+  const o = { boat: show(boat), hull: show(hull), orb: show(orb), dryMoved, wetCornerMoved, wetOldSpot, wetOrbCenter, dryOrbCorner, slowMoved, slowOld, cabinMoved, cabinOld, giMoving: show(giMoving), rpDoor: show(rpDoor), giHouse: show(giHouse), globalExcl: show(globalExcl) };
   return [boat.ok && hull.ok && orb.ok && dryMoved === null && wetCornerMoved === "sea" && wetOldSpot === "sea"
     && wetOrbCenter === "orb" && dryOrbCorner === null
-    && giMoving.refused?.code === "conflict" && rpDoor.refused?.code === "conflict" && globalExcl.refused?.code === "shape", o]; });
+    && Math.abs(slowMoved - 0.4) < 1e-6 && slowOld === 1
+    && cabinMoved === "cabin-av" && cabinOld === null
+    && giMoving.refused?.code === "conflict" && rpDoor.refused?.code === "conflict" && giHouse.ok && globalExcl.refused?.code === "shape", o]; });
 
 await C("Z18", "C-0 access.max 500, water splashes/ripples, non-humanoid splash fallback, and procedural mesh floor in mcpl/agent-ground.ts", async () => {
   const s = session();
   const accOk = s.call("set", { id: "@world", component: "access", value: { join: "anyone", max: 500, soft: 400 } });
   const accOver = s.call("set", { id: "@world", component: "access", value: { join: "anyone", max: 501 } });
   const wOk = s.call("create", { id: "pond", components: { transform: tf([0, -1, 0]), zone: { shape: "cylinder", radius: 3, height: 2 },
-    water: { splashes: { color: 0xe6f2f8, scale: 1.5, sound: "default" }, ripples: { intensity: 2 } } } });
+    water: { splashes: { scale: 1.5 }, ripples: { intensity: 2 } } } });
   const wOff = s.call("set", { id: "@world", component: "water", value: { level: 0, splashes: false, ripples: false } });
   const wBad = s.call("set", { id: "@world", component: "water", value: { level: 0, splashes: { scale: 9 } } });
+  const wUnread = s.call("set", { id: "@world", component: "water", value: { level: 0, splashes: { color: 0xe6f2f8 } } });
   // Non-humanoid body (empty parts) plunging into water triggers both splash and ripple
   const SL = await import(TREE + "shared/splash-logic.js");
   const got = { ripples: 0, splashes: 0 };
   const T = SL.makeSplashTracker(() => 0, { ripple: () => { got.ripples++; }, splash: () => { got.splashes++; } });
   for (let i = 0; i < 20; i++) T.update([{ key: "cloud", root: [0, 1 - i * 0.15, 0], height: 0.6, parts: {} }], 1 / 60);
   // Procedural mesh box floor supports a walker in mcpl/agent-ground.ts
-  const { AgentGround } = await import(TREE + "mcpl/agent-ground.ts");
-  const { navProbe, inWorld } = await import(TREE + "mcpl/physics.ts");
+  const { AgentGround } = await import(ENGINE + "/mcpl/agent-ground.ts");
+  const { navProbe, inWorld } = await import(ENGINE + "/mcpl/physics.ts");
   const world = "c0-mesh-test";
   const entities = new Map<string, any>([["deck", { id: "deck", model: "", pos: [0, 2, 0], yaw: 0, actor: "olive", mesh: { shape: "box", size: [6, 0.5, 6] } }]]);
   const ground = new AgentGround({ world, entities, mounts: new Map(), closed: false, isPart: () => false, eff: () => ({ ok: false }), serverNow: () => 0, noteMalformed: () => {}, heightAt: () => 0 } as any);
@@ -378,7 +390,7 @@ await C("Z18", "C-0 access.max 500, water splashes/ripples, non-humanoid splash 
   const probe = navProbe(() => 0);
   const topY = probe ? inWorld(world, () => probe.surfaceUnder(0, 0, 4)) : null;
   ground.dropSupport("deck");
-  const o = { accOk: show(accOk), accOver: show(accOver), wOk: show(wOk), wOff: show(wOff), wBad: show(wBad), got, topY };
-  return [accOk.ok && !accOver.ok && wOk.ok && wOff.ok && !wBad.ok && got.ripples >= 1 && got.splashes >= 1 && topY != null && Math.abs(topY - 2.5) < 0.05, o]; });
+  const o = { accOk: show(accOk), accOver: show(accOver), wOk: show(wOk), wOff: show(wOff), wBad: show(wBad), wUnread: show(wUnread), got, topY };
+  return [accOk.ok && !accOver.ok && wOk.ok && wOff.ok && !wBad.ok && !wUnread.ok && got.ripples >= 1 && got.splashes >= 1 && topY != null && Math.abs(topY - 2.5) < 0.05, o]; });
 
 console.log(`[zone-water-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

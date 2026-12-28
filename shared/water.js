@@ -30,12 +30,12 @@ export function inBox(p, box) {
   const q = box.toLocal ? box.toLocal(p) : p.map((v, i) => v - box.center[i]);
   return q.every((v, i) => Math.abs(v) <= box.size[i] / 2);
 }
-export function inZoneShape(p, z) {
+export function inZoneShape(p, z, { checkY = true, toLocal = z?.toLocal } = {}) {
   if (!z || !p) return false;
   if (z.global === true) return true;
-  const q = z.toLocal ? z.toLocal(p) : p.map((v, i) => v - z.center[i]);
+  const q = toLocal ? toLocal(p) : p.map((v, i) => v - z.center[i]);
   const shape = z.shape ?? 'box';
-  if (shape === 'box') return q.every((v, i) => Math.abs(v) <= z.size[i] / 2);
+  if (shape === 'box') return Math.abs(q[0]) <= z.size[0] / 2 && (!checkY || Math.abs(q[1]) <= z.size[1] / 2) && Math.abs(q[2]) <= z.size[2] / 2;
   if (shape === 'sphere') {
     const r = Number.isFinite(z.radius) ? z.radius : z.size[0] / 2;
     return q[0] * q[0] + q[1] * q[1] + q[2] * q[2] <= r * r;
@@ -43,7 +43,7 @@ export function inZoneShape(p, z) {
   if (shape === 'cylinder') {
     const r = Number.isFinite(z.radius) ? z.radius : z.size[0] / 2;
     const h = Number.isFinite(z.height) ? z.height : z.size[1];
-    return Math.abs(q[1]) <= h / 2 && q[0] * q[0] + q[2] * q[2] <= r * r;
+    return (!checkY || Math.abs(q[1]) <= h / 2) && q[0] * q[0] + q[2] * q[2] <= r * r;
   }
   if (shape === 'capsule') {
     const r = Number.isFinite(z.radius) ? z.radius : z.size[0] / 2;
@@ -61,31 +61,8 @@ export function mediumAt(p, waters, airs, time = 0) {
   for (let i = waters.length - 1; i >= 0; --i) {
     const w = waters[i];
     if (p[1] < w.bottom || p[1] > waveHeight(w, p[0], p[2], time)) continue;
-    const shape = w.shape ?? 'box';
-    let inside;
-    if (shape === 'box') {
-      const l = w.toLocal ? w.toLocal(p) : p.map((v, i) => v - w.center[i]);
-      inside = Math.abs(l[0]) <= w.size[0] / 2 && Math.abs(l[2]) <= w.size[2] / 2;
-    } else if (shape === 'cylinder') {
-      const l = w.zoneToLocal ? w.zoneToLocal(p) : (w.toLocal ? w.toLocal(p) : p.map((v, i) => v - w.center[i]));
-      const r = Number.isFinite(w.radius) ? w.radius : w.size[0] / 2;
-      inside = l[0] * l[0] + l[2] * l[2] <= r * r;
-    } else if (shape === 'sphere') {
-      const l = w.zoneToLocal ? w.zoneToLocal(p) : (w.toLocal ? w.toLocal(p) : p.map((v, i) => v - w.center[i]));
-      const r = Number.isFinite(w.radius) ? w.radius : w.size[0] / 2;
-      inside = l[0] * l[0] + l[1] * l[1] + l[2] * l[2] <= r * r;
-    } else if (shape === 'capsule') {
-      const l = w.zoneToLocal ? w.zoneToLocal(p) : (w.toLocal ? w.toLocal(p) : p.map((v, i) => v - w.center[i]));
-      const r = Number.isFinite(w.radius) ? w.radius : w.size[0] / 2;
-      const h = Number.isFinite(w.height) ? w.height : w.size[1];
-      const halfSeg = Math.max(0, h / 2 - r);
-      const cy = Math.max(-halfSeg, Math.min(halfSeg, l[1]));
-      const dy = l[1] - cy;
-      inside = l[0] * l[0] + dy * dy + l[2] * l[2] <= r * r;
-    } else {
-      inside = false;
-    }
-    if (inside && !dry.some(b => excludes(b, w))) return w;
+    const toLocal = (w.shape ?? 'box') === 'box' ? w.toLocal : (w.zoneToLocal ?? w.toLocal);
+    if (inZoneShape(p, w, { checkY: false, toLocal }) && !dry.some(b => excludes(b, w))) return w;
   }
   return null;
 }

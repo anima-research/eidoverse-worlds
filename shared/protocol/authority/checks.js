@@ -142,12 +142,9 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
     if (!ok) refuse("shape", `${at}.waves[${i}] is {amplitude (m, 0..5), wavelength (m, 0.1..10000), direction [x, z] (not zero), phase? (rad)}`, "e.g. waves: [{amplitude: 0.3, wavelength: 12, direction: [1, 0]}]"); });
   if (comp === "water" && obj && v.splashes !== undefined && typeof v.splashes !== "boolean") {
     const sp = v.splashes;
-    const okSound = (x) => typeof x === "string" && (x === "default" || x === "none" || /^sha256:[0-9a-f]{64}(\.[a-z0-9]{1,8})?$/i.test(x) || /^(store|eido\/sha256)\//.test(x));
-    const ok = sp && typeof sp === "object" && !Array.isArray(sp) && Object.keys(sp).every((k) => ["color", "scale", "sound"].includes(k))
-      && (sp.color === undefined || (Number.isInteger(sp.color) && sp.color >= 0 && sp.color <= 0xffffff))
-      && (sp.scale === undefined || (isNum(sp.scale) && sp.scale >= 0 && sp.scale <= 4))
-      && (sp.sound === undefined || okSound(sp.sound));
-    if (!ok) refuse("shape", `${at}.splashes is a bool or {color? (0..0xffffff), scale? (0..4), sound? ('default' | 'none' | asset path)}`, "e.g. splashes: false, or splashes: {color: 0xe6f2f8, scale: 1.2, sound: 'default'}");
+    const ok = sp && typeof sp === "object" && !Array.isArray(sp) && Object.keys(sp).every((k) => k === "scale")
+      && (sp.scale === undefined || (isNum(sp.scale) && sp.scale >= 0 && sp.scale <= 4));
+    if (!ok) refuse("shape", `${at}.splashes is a bool or {scale? (0..4)}`, "e.g. splashes: false, or splashes: {scale: 1.2}");
   }
   if (comp === "water" && obj && v.ripples !== undefined && typeof v.ripples !== "boolean") {
     const rp = v.ripples;
@@ -260,17 +257,22 @@ function restCheck(w, cap, after) {
 }
 const ZONED = ["water", "water-exclusion"];
 const STATIC_ZONES = ["gi-volume", "reflection-probe", "terrain-cutout"];
-const hasMotionOrOpenable = (c) => !!c && (c.openable !== undefined || c.motion !== undefined || Object.keys(c).some((k) => k.startsWith("motion:")));
+// Matches worldPoseAt: only whole-entity motion or whole-entity openable moves descendants (a door or fan part does not move the house).
+const hasWholeMove = (c) => !!c && (
+  (c.motion && typeof c.motion === "object" && typeof c.motion.part !== "string") ||
+  (c.openable && typeof c.openable === "object" && !c.openable.part)
+);
 const globalWater = (id, c) => c.water !== undefined && c.zone?.global === true
   && { code: "shape", reason: `${id} has water on a global zone: world-wide water goes on @world`, fix: "world-wide water goes on @world: set {id:'@world', component:'water', value: {level, …}}" };
 const zoneFix = (id, what) => `${what} on a thing needs a sibling zone {shape, size}, a box: a create carries it beside (components: {…, zone: {shape: 'box', size: [x, y, z]}}); on a thing that exists, set {id: '${id}', component: 'zone', value: {shape: 'box', size: [x, y, z]}}`;
 export function zoneRules(s, ids) {
-  let checkStaticDescendants = false;
+  const touched = new Set(ids);
+  const movedRoots = new Set();
   for (const id of ids) { const c = s.entities[id]?.c; if (!c || id === "@world") continue;
-    if (hasMotionOrOpenable(c) || (c.parent !== undefined && ancestors(s, id).some((k) => hasMotionOrOpenable(s.entities[k]?.c)))) checkStaticDescendants = true;
+    if (hasWholeMove(c) || (c.parent !== undefined && ancestors(s, id).some((k) => hasWholeMove(s.entities[k]?.c)))) movedRoots.add(id);
     const staticK = STATIC_ZONES.find((k) => c[k] !== undefined);
     if (staticK) {
-      const mover = [id, ...ancestors(s, id)].find((k) => hasMotionOrOpenable(s.entities[k]?.c));
+      const mover = [id, ...ancestors(s, id)].find((k) => hasWholeMove(s.entities[k]?.c));
       if (mover) return { code: "conflict", reason: `${id}.${staticK} cannot be under ${mover}'s motion or openable: ${staticK} must stay static`, fix: `remove motion/openable from ${mover}, or unparent ${id}` };
     }
     { const pa = c["physics-volume"];
@@ -281,7 +283,7 @@ export function zoneRules(s, ids) {
     if (c["physics-volume"] !== undefined && c.zone === undefined) return { code: "needs", reason: `${id}.physics-volume: a physics-volume on a thing needs a sibling zone {shape, ...} (its extent)`, fix: zoneFix(id, "a physics-volume") };
     // gi-volume and reflection-probe read a box zone, never a global one: a grid, and a room's picture, need an extent (client/lib/render/gi.js, shared/zone.js reflectionProbesOf)
     for (const k of ["gi-volume", "reflection-probe"])
-      if (c[k] !== undefined && !(c.zone?.shape === "box" && c.zone.global !== true)) return { code: c.zone === undefined ? "needs" : "shape", reason: `${id}.${k}: ${c[k] === undefined ? "" : c.zone === undefined ? `a ${k} on a thing needs a sibling zone {shape: 'box', size} (its extent)` : c.zone.global === true ? "it reads its zone's box, and a global zone has none" : `it reads a box zone (shape '${c.zone.shape}' isn't read)`}`, fix: zoneFix(id, `a ${k}`) };
+      if (c[k] !== undefined && !(c.zone?.shape === "box" && c.zone.global !== true)) return { code: c.zone === undefined ? "needs" : "shape", reason: `${id}.${k}: ${c.zone === undefined ? `a ${k} on a thing needs a sibling zone {shape: 'box', size} (its extent)` : c.zone.global === true ? "it reads its zone's box, and a global zone has none" : `it reads a box zone (shape '${c.zone.shape}' isn't read)`}`, fix: zoneFix(id, `a ${k}`) };
     if (c.mirror !== undefined && c.mesh?.shape !== "plane") return { code: c.mesh === undefined ? "needs" : "shape", reason: `${id}.mirror: ${c.mesh === undefined ? "a mirror needs a flat thing: a sibling mesh {shape: 'plane', size}" : `a mirror is flat, and the mesh here is a ${c.mesh?.shape}`}`,
       fix: `a create carries the plane beside it (components: {mesh: {shape: 'plane', size: [1, 0.05, 2]}, mirror: {}}); on a thing that exists, set {id: '${id}', component: 'mesh', value: {shape: 'plane', size: [x, 0.05, z]}} first, or take the mirror off before changing the shape` };
     if (c["audio-volume"] !== undefined) {
@@ -293,12 +295,15 @@ export function zoneRules(s, ids) {
     if (c.zone === undefined) return { code: "needs", reason: `${id}.${has[0]}: ${has[0]} on a thing needs a sibling zone {shape, size} (its extent)`, fix: zoneFix(id, has[0]) };
     const g = globalWater(id, c); if (g) return g;
     if (c["water-exclusion"] !== undefined && c.zone.global === true) return { code: "shape", reason: `${id}.water-exclusion cannot use a global zone`, fix: "use a bounded zone (box, sphere, capsule or cylinder)" }; }
-  if (checkStaticDescendants) {
+  if (movedRoots.size) {
     for (const [eid, ent] of Object.entries(s.entities)) {
-      if (eid === "@world") continue;
+      if (eid === "@world" || touched.has(eid)) continue;
       const staticK = STATIC_ZONES.find((k) => ent?.c?.[k] !== undefined);
       if (!staticK) continue;
-      const mover = ancestors(s, eid).find((k) => hasMotionOrOpenable(s.entities[k]?.c));
+      const anc = ancestors(s, eid);
+      // Only refuse if this edit itself touched an ancestor in the chain (never lock up an old world on unrelated edits).
+      if (!anc.some((k) => movedRoots.has(k))) continue;
+      const mover = anc.find((k) => hasWholeMove(s.entities[k]?.c));
       if (mover) return { code: "conflict", reason: `${eid}.${staticK} cannot be under ${mover}'s motion or openable: ${staticK} must stay static`, fix: `remove motion/openable from ${mover}, or unparent ${eid}` };
     }
   }

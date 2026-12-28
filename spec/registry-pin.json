@@ -2722,7 +2722,7 @@
   "docs": {
    "join": "who may come in: anyone, signed-in, or listed (people the world has granted a role, unexpired)",
    "watch": "anyone: whoever join turns away may still watch, with no body",
-   "max": "most bodies at once (1–200)",
+   "max": "most bodies at once (1–500)",
    "soft": "the recommended capacity (≤ max)",
    "minAccountDays": "an account must be at least this many days old to come in (0–365; 0 is off)"
   },
@@ -3196,7 +3196,7 @@
    "attenuationDistance": "the distance, metres, at which light has become attenuationColor (KHR_materials_volume)",
    "scatterColor": "the colour the water scatters back, linear [r, g, b] 0..1 (Unity HDRP scatteringColor)",
    "density": "how dense the water is, kg/m³; reserved: nothing reads it yet (swimming and floating don't)",
-   "splashes": "bool or {color? (0..0xffffff), scale? (0..4, default 1), sound? ('default' | 'none' | asset path)}: whether and how bodies entering or stroking the water throw splashes",
+   "splashes": "bool or {scale? (0..4, default 1)}: whether and how bodies entering or stroking the water throw splashes",
    "ripples": "bool or {intensity? (0..4, default 1)}: whether and how strongly bodies moving or resting in the water ring its surface"
   },
   "units": {

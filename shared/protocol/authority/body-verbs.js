@@ -1,5 +1,5 @@
 import { TRACK, volumeFactor, bodyScale, tokensAfter } from "../../mover.js";
-import { VOLUME_MODES, physicsVolumesOf, speedFactorAt } from "../../zone.js";
+import { VOLUME_MODES, physicsVolumesOf, physicsVolumesAt, speedFactorAt } from "../../zone.js";
 import { atASpawn, spawnsFor, fallBackOf, FELL } from "../../spawn.js";
 import { DEFAULT_WHO, grabOf, offsetOk, fitsSocket } from "../../grab.js";
 import { livePoses, ENGINES, carried, offChain } from "../sim-layer.js";
@@ -26,7 +26,10 @@ import { fliesIn, flyingWorld, gripHow, launch, recentRests, releasePos, returnH
 import { isSocketC, socketPoint } from "./sockets.js";
 import * as R from "../roles.js";
 const PHYSICS = new WeakMap();
-const physicsOf = (st) => { let a = PHYSICS.get(st.entities); if (!a) PHYSICS.set(st.entities, (a = physicsVolumesOf(st))); return a; };
+const physicsOf = (st, now = null) => {
+  let a = PHYSICS.get(st.entities); if (!a) PHYSICS.set(st.entities, (a = physicsVolumesOf(st)));
+  return now != null ? physicsVolumesAt(st, a, now) : a;
+};
 const unlockFix = (w, st, k) => { const by = lastSetterOf(w, k, "lock");
   return `${R.lockWord(lockStrength(w, st, k), wcOf(st))}${by && !by.deleted ? ` (it was locked by ${said(by.by)})` : ""} can unlock it first: delete {id: '${k}', component: 'lock'}`; };
 /** put {id, to, socket?}: the one socket of to it goes into (the free fitting one nearest your hand, within reach), or a refusal naming why. */
@@ -102,7 +105,7 @@ const EMBODIED_VERBS = {
     if (!me || a.teleport === true) {
       const mine = Object.entries(w.presence.holds).filter(([, h]) => h.by === actor).map(([id]) => id);
       if (mine.length && !fell) refuse("holding", `you're holding ${mine.join(", ")}; a teleport can't carry things`, "put it down (or walk it there) first", { at: me?.at });
-      const inSolid = solidAt(w, st, to, new Set(), null, arrivalBox(st, to, size)); if (inSolid) refuse("solid", `[${to.join(", ")}] is inside ${idSaid(inSolid)}`, "arrive somewhere a body fits", { at: me?.at });
+      const inSolid = solidAt(w, st, to, new Set(), null, arrivalBox(st, to, size, w.now())); if (inSolid) refuse("solid", `[${to.join(", ")}] is inside ${idSaid(inSolid)}`, "arrive somewhere a body fits", { at: me?.at });
       if (!may(st, actor, "build") && !back && !atASpawn(st, to, { actor }) && !(!me && whereLeft(w, st, actor, to, size))) { const all = spawnsFor(st, { actor });
         refuse("spawn", `this world's arrivals are within ${all.map((s) => `${s.radius} m of [${s.pos.join(", ")}]`).join(" or ")}`, "arrive there, then walk", { at: me?.at }); }
       rateCheck(w, actor);
@@ -113,7 +116,8 @@ const EMBODIED_VERBS = {
     }
     { if (occupantOf(w, st, actor)) { endDrivesBy(w, st, actor); st = w.state(); } }
     { const sat = occupantOf(w, st, actor); if (sat && vacateAt(w, st, actor, sat.to)) me = w.presence.bodies[actor]; if (w.presence.occupants?.[actor]) clearOccupant(w, actor); }
-    const fac = (p) => Math.max(...VOLUME_MODES.map((m) => volumeFactor(speedFactorAt(physicsOf(st), p, m))));
+    const vols = physicsOf(st, w.now());
+    const fac = (p) => Math.max(...VOLUME_MODES.map((m) => volumeFactor(speedFactorAt(vols, p, m))));
     const k = Math.max(fac(me.at), fac(to)) * bodyScale(size?.scale);
     const d = dist(me.at, to); const tokens = tokensAfter(me.tokens, now - (me.ts ?? now), k);
     if (d > tokens + 1e-9) refuse("too-fast", `that's ${r3(d)} m; right now your body can cover ${r3(tokens)} m (${r3(TRACK.speed * Math.max(1, k))} m/s, ${r3(TRACK.cap * Math.max(1, k))} m at most in one go)`, "walk there in steps, or move {to, teleport: true} (an act on the record; not while holding anything)", { at: me.at });

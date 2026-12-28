@@ -59,18 +59,25 @@ function waterInfoAt(x, z) {
   const w = state.st?.water;
   return { y: lvl, splashes: w?.splashes, ripples: w?.ripples, id: '@world' };
 }
-const anySurfaceAt = (x, z) => waterInfoAt(x, z)?.y ?? null;
+let _infoX = NaN, _infoZ = NaN, _infoVal = null;
+function cachedWaterInfoAt(x, z) {
+  if (x === _infoX && z === _infoZ) return _infoVal;
+  _infoX = x; _infoZ = z;
+  _infoVal = waterInfoAt(x, z);
+  return _infoVal;
+}
+const anySurfaceAt = (x, z) => cachedWaterInfoAt(x, z)?.y ?? null;
 
 const recent = [];   // the last few splashes and why (probes)
 const tracker = makeSplashTracker(anySurfaceAt, {
   ripple: (x, z, s) => {
-    const rp = waterInfoAt(x, z)?.ripples;
+    const rp = cachedWaterInfoAt(x, z)?.ripples;
     if (rp === false) return;
     const mul = rp && typeof rp === 'object' && Number.isFinite(rp.intensity) ? Math.max(0, Math.min(4, rp.intensity)) : 1;
     if (mul > 0) addRipple(x, z, Math.min(1, s * mul));
   },
   splash: (x, y, z, p, vx, vz, why) => {
-    const sp = waterInfoAt(x, z)?.splashes;
+    const sp = cachedWaterInfoAt(x, z)?.splashes;
     if (sp === false) return;
     const scaleMul = sp && typeof sp === 'object' && Number.isFinite(sp.scale) ? Math.max(0, Math.min(4, sp.scale)) : 1;
     if (scaleMul <= 0) return;
