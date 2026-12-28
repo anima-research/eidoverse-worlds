@@ -26,7 +26,7 @@ export function personNamed(raw, people) { const n = String(raw ?? '').trim(); r
 export function isNamed(raw, name) {
   if (typeof name !== 'string' || !name.trim()) return false;
   const n = inside(name).toLowerCase();
-  return inside(raw).toLowerCase() === n || unshown(raw).toLowerCase() === n;
+  return inside(raw).toLowerCase() === n || inside(unshown(raw)).toLowerCase() === n;
 }
 
 /** The form a filter looks for text in, both sides of it: lower case, on one line, without the marks and quotes a reader adds. */

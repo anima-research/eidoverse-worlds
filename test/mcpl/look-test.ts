@@ -504,7 +504,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     const say = async (tool: string, args: any) => (await handleTool({ agent: h } as any, tool, args))?.content?.[0]?.text ?? "", bounced: string[] = [];
     for (const n of ["Bob (owner)", "O'Neil", "🌸Sakura"]) { const q = JSON.stringify(n); if (!h.look().includes(`- ${q}: `)) bounced.push(`look ${q}`); if (await say("face", { target: q }) !== "facing") bounced.push(`face ${q}`); if ((h.destination(q) as any).label !== q) bounced.push(`move ${q}`); }
     if (!(await say("hierarchy", { filter: "«Mica's fire»" })).includes("[neil]") || !h.placeList("«the ‹‹old›› house»").includes("back door")) bounced.push("filters");
-    h.people.set(BAD, { id: BAD, avatar: "" } as any); if (loose((h.destination(BAD) as any).refusal).length) bounced.push("move, before they stand anywhere");
+    h.people.set(BAD, { id: BAD, avatar: "" } as any); { const no = [BAD, JSON.stringify(BAD)].map((q) => (h.destination(q) as any).refusal); if (!no.every((r) => /position is not known/.test(r)) || loose(no[0]).length) bounced.push(`move, before they stand anywhere: ${no}`); }
     check("a quoted name works in face and move, stays marked in what move answers, and the marks work in both filters", !bounced.length, bounced);
     h.request = async () => ({ ok: true, people: [{ id: "u-" + "a".repeat(20), name: BAD }] });
     const told = [await say("act", { verb: "block", args: { who: BAD } }), await say("act", { verb: "block", args: {} }), historyLine({ seq: 1, actor: BAD, kind: "say", body: { text: BAD, to: BAD } })].join("\n");
