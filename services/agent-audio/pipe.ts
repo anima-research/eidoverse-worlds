@@ -12,7 +12,7 @@
  *         `{type:"status"}`, `{type:"attest-mode", auto:true|false}`, `{type:"attest-after", seq, text}`.
  *       - Outbound JSON events: `{type:"say", seq, text, by}` (own world says for external TTS
  *         adapters), `{type:"heard", speaker, format, rate, pcm|opus}` (opt-in `--hear`),
- *         `{type:"aired", seq}`, `{type:"status", ...}`.
+ *         `{type:"aired", seq}`, `{type:"ended", seq, aired}` (that say is over, heard or not), `{type:"status", ...}`.
  *   - Optional stdin PCM16LE stream (`--stdio-in`).
  *   - Own-say `attest {seq, digest, gen}` sent ONLY after `RtpPacer.mark()` confirms the
  *     utterance's packets actually aired, and cancelled unconditionally by `clear()`.
@@ -116,6 +116,8 @@ export class AgentAudioPipe {
   private pendingSay: { seq: number; text: string } | null = null;
   private pendingAttestCount = 0;
   private attestedSeqs = new Set<number>();
+  /** Says whose audio was handed in and hasn't ended yet. */
+  private sounding = new Set<number>();
   private fatalExitCode: number | null = null;
   private fatalReason: string | null = null;
   private exitWaiters: Array<(r: { code: number; reason: string }) => void> = [];
@@ -427,6 +429,7 @@ export class AgentAudioPipe {
     const myClearGen = this.clearGen;
     const boundSay = sayRef !== undefined ? sayRef : this.consumePendingSay();
     const bytesPerFrame = Math.max(2, Math.round((this.cfg.inRate * this.cfg.inChannels * 2) / 50));
+    if (boundSay) this.sounding.add(boundSay.seq);
     const expectedFrames = opts?.drain === false ? 0 : Math.max(1, Math.floor(pcm.byteLength / bytesPerFrame));
     this.pendingEncodes++;
     const run = this.encodeChain.then(async () => {
@@ -455,6 +458,9 @@ export class AgentAudioPipe {
         if (this.closed || this.clearGen !== myClearGen) return;
         this.streamingPending = false;
         if (boundSay) this.scheduleAttest(boundSay, myClearGen);
+      } catch (e) {
+        if (boundSay) this.sayEnded(boundSay.seq, false);
+        throw e;
       } finally {
         this.pendingEncodes = Math.max(0, this.pendingEncodes - 1);
       }
@@ -466,6 +472,7 @@ export class AgentAudioPipe {
   /** Attest `say` once all audio already queued (in encodeChain + pacer) has finished airing. */
   attestAfter(say: { seq: number; text: string }): void {
     if (this.closed) return;
+    this.sounding.add(say.seq);
     const myClearGen = this.clearGen;
     if (this.pendingEncodes === 0) {
       this.scheduleAttest(say, myClearGen);
@@ -484,7 +491,7 @@ export class AgentAudioPipe {
     const myClearGen = this.clearGen;
     const boundSay = sayRef !== undefined ? sayRef : this.consumePendingSay();
     this.pacer.enqueue(this.packetizer.wrap(opusFrame, OPUS_FRAME_SAMPLES));
-    if (boundSay) this.scheduleAttest(boundSay, myClearGen);
+    if (boundSay) { this.sounding.add(boundSay.seq); this.scheduleAttest(boundSay, myClearGen); }
   }
 
   private consumePendingSay(): { seq: number; text: string } | null {
@@ -494,16 +501,21 @@ export class AgentAudioPipe {
   }
 
   private scheduleAttest(say: { seq: number; text: string }, myClearGen: number): void {
-    if (this.attestedSeqs.has(say.seq)) return;
+    if (this.attestedSeqs.has(say.seq)) return this.sayEnded(say.seq, true);
     this.pendingAttestCount++;
     this.pacer.mark((allDelivered) => {
       this.pendingAttestCount = Math.max(0, this.pendingAttestCount - 1);
-      if (!allDelivered || this.closed || this.clearGen !== myClearGen) return;
-      if (this.myGen == null || this.attestedSeqs.has(say.seq)) return;
+      if (!allDelivered || this.closed || this.clearGen !== myClearGen) return this.sayEnded(say.seq, false);
+      if (this.myGen == null || this.attestedSeqs.has(say.seq)) return this.sayEnded(say.seq, true);
       this.attestedSeqs.add(say.seq);
       this.sendWorld({ type: "attest", seq: say.seq, digest: sha256(say.text), gen: this.myGen });
       this.broadcastWs({ type: "aired", seq: say.seq });
+      this.sayEnded(say.seq, true);
     });
+  }
+  /** Once for every say whose audio was handed in: played out, cleared or failed. */
+  private sayEnded(seq: number, aired: boolean): void {
+    if (this.sounding.delete(seq)) this.broadcastWs({ type: "ended", seq, aired });
   }
 
   /** Immediate barge-in flush: drops every queued packet, retires any in-flight encoder so stale frames cannot
@@ -524,6 +536,7 @@ export class AgentAudioPipe {
     }
     const dropped = this.pacer.clear();
     this.pendingAttestCount = 0;
+    for (const seq of [...this.sounding]) this.sayEnded(seq, false);
     return dropped;
   }
 

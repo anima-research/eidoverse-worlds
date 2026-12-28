@@ -306,15 +306,17 @@ export class AgentSenses {
       if (v.on) return;   // the cue is sent again while they speak
       v.on = true; v.faced = [];
       this.noteFaced(v, id, this.a.people.get(id)?.pose, now);
-    } else if (state !== "off") v.dotsAt = now;
-    else if (v.on) {
+      return;
+    }
+    v.dotsAt = state === "off" ? undefined : now;   // off takes down whatever cue there was, as in a browser
+    if (state === "off" && v.on) {
       v.on = false; v.cueAt = now;
       const then = now - MIC_HANG_MS;
       v.stop = { at: now, body: (v.faced.findLast((f) => f.at <= then) ?? v.faced[0])?.body ?? null };
     }
   }
-  /** Who is talking aloud and who is typing now, of those near enough that the world tells me. Not a voice I've muted. Whoever comes through an agent server has the dots up for
-   *  their whole turn, so theirs say `thinking`. */
+  /** Who is talking aloud and who is typing now, of those near enough that the world tells me. Not a voice
+   *  I've muted. Whoever comes through an agent server has the dots up for their whole turn, so theirs say `thinking`. */
   busy(now = Date.now(), quietMs = 0): { talking: string[]; typing: string[]; thinking: string[] } {
     const out = { talking: [] as string[], typing: [] as string[], thinking: [] as string[] };
     for (const [id, v] of this.voices) {
@@ -326,10 +328,12 @@ export class AgentSenses {
     return out;
   }
   /** Whether the voice of a line I said at `from` found a gap: true when it can start without talking over anybody, false
-   *  once it's too old to say (QUIET_WAIT_MS), however long the lines before it waited. */
-  async untilQuiet(from = Date.now(), sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<boolean> {
+   *  once it's too old to say (QUIET_WAIT_MS by `clock`, however long the lines before it waited) or `dropped`. */
+  async untilQuiet({ clock = Date.now, from = clock(), dropped = () => false, sleep = (ms) => new Promise<void>((r) => setTimeout(r, ms)) }:
+    { clock?: () => number; from?: number; dropped?: () => boolean; sleep?: (ms: number) => Promise<void> } = {}): Promise<boolean> {
     for (;; await sleep(100)) {
-      const now = Date.now(), waited = now - from, b = this.busy(now, QUIET_MS);
+      if (dropped()) return false;
+      const waited = clock() - from, b = this.busy(Date.now(), QUIET_MS);
       if (waited >= QUIET_WAIT_MS) return false;
       if (!b.talking.length && (!b.typing.length || waited >= TYPING_WAIT_MS)) return true;
     }

@@ -30,6 +30,7 @@ import { toolList, handleTool, cutSpeech, INSTRUCTIONS, type ToolCtx } from "./t
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
 import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, cutsMeOff, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
+import { VoiceTurn } from "./voice-turn.ts";
 import { StreamRelay, quoteHeard } from "./stream-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { aid1Slug, type Aid1Payload } from "../server/aid1.ts";
@@ -407,24 +408,21 @@ class Session {
   }
 
   private mediaSock: WebSocket | null = null;
-  private voiceTurn: Promise<void> = Promise.resolve();
-  private hushes = 0;
+  private voice: VoiceTurn | null = null;
   private mediaServer: { stop: (closeActiveConnections?: boolean) => void } | null = null;
 
   private startMediaBridge(port: number) {
-    const agent = this.agent, send = (frame: unknown) => { try { this.mediaSock?.send(JSON.stringify(frame)); } catch { } };
-    // my voice waits for a gap; the words are in the chat already. A hush drops the lines still waiting, as it does the
-    // sidecar's queue, and a line that found no gap isn't spoken: its writer is told
+    const agent = this.agent, send = (frame: unknown) => { if (!this.mediaSock) return false; try { this.mediaSock.send(JSON.stringify(frame)); return true; } catch { return false; } };
+    this.voice?.drop();
+    // a line that found no gap isn't spoken, and its writer is told, if there is a voice program to have spoken it
+    const voice = this.voice = new VoiceTurn({
+      untilQuiet: (w) => agent.senses.untilQuiet(w),
+      send: (line) => { if (!send({ type: "speak", ...line })) return false; agent.senses.noteVoiced(line.seq); return true; },
+      unspoken: (line) => { if (this.mediaSock) this.deliver(`nobody left a gap for your voice, so this wasn't spoken aloud (it's in the chat): '${quoteHeard(line.text)}'`, { id: "world", name: agent.world }, { tags: interruptNoticeTags() }); },
+    });
     agent.onMedia = (frame) => {
       const f = frame as { type?: string; seq?: number; text?: string };
-      if (f.type !== "speak") return send(frame);
-      const at = this.hushes, said = Date.now(), dropped = () => at !== this.hushes || this.agent !== agent;
-      this.voiceTurn = this.voiceTurn.then(async () => {
-        const gap = dropped() ? false : await agent.senses.untilQuiet(said);
-        if (dropped()) return;
-        if (gap) { agent.senses.noteVoiced(Number(f.seq)); return send(frame); }
-        this.deliver(`nobody left a gap for your voice, so this wasn't spoken aloud (it's in the chat): '${quoteHeard(f.text ?? "")}'`, { id: "world", name: agent.world }, { tags: interruptNoticeTags() });
-      }).catch((e) => console.warn("[mcpl] voice turn:", (e as Error).message));
+      if (f.type === "speak") voice.say({ seq: Number(f.seq), text: String(f.text ?? "") }); else send(frame);
     };
     if (this.mediaServer) {
       console.log(`[mcpl] media bridge already listening on :${port} — reusing`);
@@ -436,7 +434,7 @@ class Session {
       fetch: (req, srv) => srv.upgrade(req) ? undefined : new Response("media bridge: websocket only", { status: 426 }),
       websocket: {
         open: (ws) => {
-          if (this.mediaSock) { try { this.mediaSock.close(4001, "replaced"); } catch {} }
+          if (this.mediaSock) { try { this.mediaSock.close(4001, "replaced"); } catch {} this.voice?.programGone(); }
           this.mediaSock = ws as never;
           console.log(`[mcpl] media sidecar attached on :${port} — asking for a credential`);
           try { this.agent.requestMediaCredential({ publish: true, subscribe: false }); }
@@ -445,12 +443,13 @@ class Session {
         message: (_ws, raw) => {
           try {
             const frame = JSON.parse(String(raw)) as { type?: string; seq?: number };
-            if (frame?.type === "aired") { this.agent.senses.noteVoiced(Number(frame.seq)); void this.attestAired(Number(frame.seq)); return; }
+            if (frame?.type === "ended") { this.voice?.ended(Number(frame.seq)); return; }
+            if (frame?.type === "aired") { this.voice?.ended(Number(frame.seq)); this.agent.senses.noteVoiced(Number(frame.seq)); void this.attestAired(Number(frame.seq)); return; }
             this.agent.sendMedia(frame as never);
           } catch (e) { console.warn("[mcpl] bad media frame:", (e as Error).message); }
         },
         close: (ws) => {
-          if (this.mediaSock === (ws as never)) this.mediaSock = null;
+          if (this.mediaSock === (ws as never)) { this.mediaSock = null; this.voice?.programGone(); }
         },
       },
       error: (e: Error) => { console.warn("[mcpl] media bridge error:", e.message); return undefined; },
@@ -479,6 +478,7 @@ class Session {
   close(opts?: { hostLost?: boolean }) {
     if (this.closed) return;
     this.closed = true;
+    this.voice?.drop();
     this.clearWait();
     clearInterval(this.seenTimer);
     this.seenTimer = undefined;
@@ -622,7 +622,7 @@ class Session {
     old.onEvent = null;
     old.onPing = null;
     old.onSaid = null;
-    old.onMedia = null;
+    old.onMedia = null; this.voice?.drop();
     old.onFatalClose = null;
     this.typing.stop();
     this.stream.stop("abort");
@@ -766,7 +766,7 @@ class Session {
       if (ev.kind === "say") {
         const isAddressed = !!(ev.mention || ev.addressed);
         if (cutsMeOff(ev, declares)) {
-          this.hushes++;
+          this.voice?.drop();
           if (this.mediaSock) {
             try { this.mediaSock.send(JSON.stringify({ type: "hush" })); } catch { }
           }
@@ -854,7 +854,7 @@ class Session {
       agent.onEvent = null;
       agent.onPing = null;
       agent.onSaid = null;
-      agent.onMedia = null;
+      agent.onMedia = null; this.voice?.drop();
       agent.onFatalClose = null;
       agent.close();
       this.attached = false;
@@ -1499,7 +1499,7 @@ class Session {
     old.onEvent = null;
     old.onPing = null;
     old.onSaid = null;
-    old.onMedia = null;
+    old.onMedia = null; this.voice?.drop();
     old.onFatalClose = null;
     this.attached = false;
     this.departed = true;

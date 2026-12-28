@@ -626,8 +626,9 @@ try {
   await pause("verify cleared utterance never attests", 300);
   const falsePerformed = human.msgs.some((m) => m.type === "performed" && m.id === "tycho-bot" && m.seq === say2.seq);
   const falseAired = local2.msgs.some((m) => m.type === "aired" && m.seq === say2.seq);
-  check("barge-in clear/hush drops queued packets and never attests cleared utterance",
-    !falsePerformed && !falseAired, JSON.stringify({ seq: say2.seq, falsePerformed, falseAired }));
+  const endings = (seq: number) => local2.msgs.filter((m) => m.type === "ended" && m.seq === seq).map((m) => m.aired).join();
+  check("barge-in clear/hush drops queued packets and never attests cleared utterance; each say is told as over once, heard or not",
+    !falsePerformed && !falseAired && endings(say1.seq) === "true" && endings(say2.seq) === "false", JSON.stringify({ seq: say2.seq, falsePerformed, falseAired, one: endings(say1.seq), two: endings(say2.seq) }));
 
   // Streaming multi-chunk back-to-back says with attest-mode {auto:false} + end-of-utterance attest-after:
   // two says arrive before any audio; each streams multiple frames then sends attest-after at its end.
