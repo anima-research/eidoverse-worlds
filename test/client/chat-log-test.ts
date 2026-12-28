@@ -83,6 +83,11 @@ logChat("keir", "tool output one", "agent", { seq: 4, ts });
 logChat("keir", "tool output two", "agent", { seq: 5, ts: ts + 100 });
 check("ordinary agent says keep their own rows", rows().length === 2, `${rows().length} rows`);
 
+// --- said aloud (ui/announce.js): what's new, by somebody else; what I said, or was said before I came, isn't
+{ const said = () => [...document.querySelectorAll("#said > div")].map((x) => x.textContent); document.getElementById("said")?.replaceChildren();
+  logChat("keir", "from yesterday", "", { seq: 5.1, ts, replay: true }); logChat("tester", "mine", "", { ts }); logChat("keir", "tester, look up", "", { ts });
+  check("a new line is said aloud with its speaker; the history a visit opens with and my own lines aren't", said().join("|") === "keir: tester, look up", said()); }
+
 // --- an interrupter breaks the continuation chain
 reset();
 logChat("keir", "I was saying —", "agent", { seq: 6, ts, spoken: true, utt: 9, t0: ts - 2000 });

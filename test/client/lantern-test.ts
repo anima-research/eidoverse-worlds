@@ -66,6 +66,13 @@ reset(); L.openCommandBar('clip'); key('Tab');
 check('a fill command on Tab fills the line and stays open', input.value === '/anim ' && L.isCommandBarOpen() && said.length === 0, JSON.stringify({ v: input.value, said }));
 L.closeCommandBar();
 
+const pointed = () => document.getElementById(input.getAttribute('aria-activedescendant') ?? '');
+L.openCommandBar('sit'); const first = input.getAttribute('aria-activedescendant'), one = pointed()?.dataset.title; input.value = 'wave'; input.dispatchEvent(new Event('input'));
+const next = input.getAttribute('aria-activedescendant'), two = pointed()?.dataset.title; key('ArrowUp');
+check('a screen reader is pointed at the chosen row: as you type (a new row each time, though its place is the same), and as you move', one === 'sit' && two === 'wave' && first !== next && pointed()?.className === 'ln-row say sel' && pointed()?.getAttribute('aria-selected') === 'true',
+  JSON.stringify({ first, one, next, two, now: pointed()?.className }));
+L.closeCommandBar();
+
 console.log('LANTERN — the hint bar steps aside while it is open');
 L.openCommandBar('');
 check('open: body.command-bar-open (the hint bar would sit on the footer: both bottom 24px)', document.body.classList.contains('command-bar-open'));

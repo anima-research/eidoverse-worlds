@@ -43,7 +43,10 @@ if (CONFIG.params.has('wgsldebug') && globalThis.GPUDevice) {
 
 export const canvas = document.createElement('canvas');
 // focusable so pointer-lock re-entry works after an Esc unlock (Chrome wants the request from a focused target)
-canvas.tabIndex = -1;
+canvas.tabIndex = 0;
+// a picture has no words of its own: named, and an application, so a screen reader leaves the walking keys to the world
+canvas.setAttribute('role', 'application');
+canvas.setAttribute('aria-label', `${CONFIG.world}, the 3D world`);
 canvas.style.outline = 'none';
 document.body.prepend(canvas);
 

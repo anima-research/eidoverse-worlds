@@ -12,6 +12,7 @@ import { floatStep, footprintSurface } from '../../../shared/buoyancy.js';
 import { heldFloor, releaseHeightHold } from '../arrival-hold.js';
 import { chat } from '../ui/chat.js';
 import { isOverlayOpen, flashHint, html } from '../ui/ui.js';
+import { focusedControl } from '../ui/keys-focus.js';
 import * as Win from '../ui/windows.js';
 import { selectClip, AIRBORNE_GRACE } from '../avatar/locomotion-clip.js';
 import { bodyModeOf } from '../../../shared/body-mode.js';
@@ -250,7 +251,7 @@ export function setPointerClaim(fn) { pointerClaimed = fn; }
 addEventListener('keydown', (e) => {
   if (inputBlocked()) return;
   noteInput('keyboard');
-  if (commandIs(e, 'panel:chat')) { chat.open(); e.preventDefault(); return; }
+  if (commandIs(e, 'panel:chat')) { if (focusedControl()) return; chat.open(); e.preventDefault(); return; }   // …it presses a control reached by keyboard
   bus.emit('key', e);   // keys: toolKeys
   // Escape is cancel only if nobody consumed it: a pop/menu/overlay closer declines default on document (before this
   // window listener), build's chain on the 'key' emit just above (Godot's _unhandled_input; Unity's used events).

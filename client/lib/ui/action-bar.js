@@ -89,7 +89,7 @@ export function initActionBar() {
       b.className = 'tile posture';
       b.dataset.posture = k;
       b.title = k;
-      b.innerHTML = emojiRenders(em) ? `<span class="tile-glyph">${em}</span>` : `<span class="tile-word">${k}</span>`;
+      b.innerHTML = emojiRenders(em) ? `<span class="tile-glyph" aria-hidden="true">${em}</span>` : `<span class="tile-word">${k}</span>`;
       b.onclick = () => { posture(k); paint(); };
       if (k === 'stand') { b.onpointerdown = () => bus.emit('escape-hold', true); b.onpointerup = b.onpointerleave = b.onpointercancel = () => bus.emit('escape-hold', false); }
       grid.appendChild(b);
@@ -102,7 +102,7 @@ export function initActionBar() {
       b.title = i < 9 ? `${name} — key ${i + 1}` : name;   // main.js binds Digit1-9 only (G2-042)
       b.dataset.baseTitle = b.title;
       const em = ANIM_ICONS[name] ?? GLYPH[name] ?? '✨';
-      b.innerHTML = emojiRenders(em) ? `<span class="tile-glyph">${escapeHtml(em)}</span>` : `<span class="tile-word">${escapeHtml(name)}</span>`;
+      b.innerHTML = emojiRenders(em) ? `<span class="tile-glyph" aria-hidden="true">${escapeHtml(em)}</span>` : `<span class="tile-word">${escapeHtml(name)}</span>`;
       b.onclick = () => { triggerAnim(name); paint(); };
       grid.appendChild(b);
       tiles.set(name, b);
