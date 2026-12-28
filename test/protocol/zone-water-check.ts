@@ -432,8 +432,26 @@ await C("Z19", "C-0 pre-existing moving gi-volume doesn't lock boat/lamp renames
     gate.syncStates(T0 + 1000, false); // starts 250 ms debounce for exit
     gate.syncStates(T0 + 1300, false); // after 250 ms debounce, standing Alice is notified she left the private room!
     const leftAfterDrift = sent.at(-1)?.zone === null && sent.at(-1)?.privacyLost === true;
-    const o = { renameBoat: show(renameBoat), renameLamp: show(renameLamp), newGi: show(newGi), enteredPriv, heldDuringFlicker, leftAfterDrift, lastMsg: sent.at(-1) };
-    return [renameBoat.ok && renameLamp.ok && newGi.refused?.code === "conflict" && enteredPriv && heldDuringFlicker && leftAfterDrift, o];
+
+    // 3. Real-clock moveTimer: without any further syncStates calls, a fast moving private room drifting past a standing listener notifies them via moveTimer alone.
+    const { until } = await import("../gate/wait.ts");
+    const s3 = session();
+    const realT0 = Date.now();
+    s3.call("create", { id: "fast-ferry", components: { transform: tf([0, 0, 0]), motion: { type: "path", points: [[0, 0, 0], [30, 0, 0]], speed: 30, loop: "once", t0: realT0 } } });
+    s3.call("create", { id: "fast-booth", components: { transform: tf([0, 0, 0]), parent: { to: "fast-ferry" }, zone: box([4, 4, 4]), "audio-volume": { inOut: 0, label: "FastCabin" } } });
+    const sent3: any[] = [];
+    const bob: any = { id: "bob", actorId: "bob", surface: "world", spectator: false, pose: { p: [0, 0, 0] }, ws: { readyState: 1, send: (raw: string) => sent3.push(JSON.parse(raw)) } };
+    const gate3 = new SpeechGate({ clients: new Set([bob]), log: { seq: 1, live: { state: () => s3.st(), entries: [] } }, isAdmin: () => false, send: (_c: any, msg: any) => sent3.push(msg) } as any);
+    let timerNotified = false;
+    try {
+      gate3.syncStates(realT0, false); // enters FastCabin and starts moveTimer; no more manual syncStates calls!
+      await until("moveTimer notifies standing listener when moving room drifts away", () => sent3.some((m) => m.zone === null && m.privacyLost === true), { ms: 3000 });
+      timerNotified = true;
+    } finally {
+      gate3.dispose();
+    }
+    const o = { renameBoat: show(renameBoat), renameLamp: show(renameLamp), newGi: show(newGi), enteredPriv, heldDuringFlicker, leftAfterDrift, timerNotified, lastMsg: sent.at(-1) };
+    return [renameBoat.ok && renameLamp.ok && newGi.refused?.code === "conflict" && enteredPriv && heldDuringFlicker && leftAfterDrift && timerNotified, o];
   } finally {
     gate.dispose();
   }
