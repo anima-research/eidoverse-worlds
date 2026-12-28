@@ -193,7 +193,7 @@ export class Nameplate {
     this._plateRest = this._measurePlateRest();
     this._plateOff = null;
     this._looked = 0;
-    this._sight = true; this._sightAt = -Infinity;
+    this._sight = false; this._sightAt = performance.now() - Math.random() * SIGHT_MS; this._shown = 0;   // plates made together don't ask together
     liveAvatars.add(this);
   }
 
@@ -206,16 +206,16 @@ export class Nameplate {
     this._looked = lookRamp(this._looked, looked, dt);
     const { lw, vis } = plateSize(d, Math.max(rk, revealEase(this._looked)), mode === 'range' ? 1 : 0);   // Always is a reveal (name-reveal.js)
     // near enough for their card, whether or not the name shows (plate-card.js)
-    const cardVis = this.label.userData.cardVis = plateSize(d, rk).vis;
+    const cardVis = this.label.userData.cardVis = Math.max(vis, plateSize(d, rk).vis);
     if (this._ownClear == null) this._ownClear = this._measureOwnClear();
-    this.label.material.opacity = vis;
     const ownHidden = this.a.ownPlateHidden;
     this.label.scale.set(lw, lw * (this.label.userData.aspect ?? 64 / 512), 1);
     this._liftPlateForView(camera);
     this.label.userData.plateClear = this._ownClear;
     const typingNow = now < this._typingUntil && (this._typingState === 'mic' || !this.bubble);
-    const inSight = !ownHidden && (Math.max(vis, cardVis) > 0.02 || typingNow) && this._inSight(now);
-    this.label.visible = Math.max(vis, cardVis) > 0.02 && inSight;
+    this._shown = Math.min(1, Math.max(0, this._shown + (cardVis > 0.02 && this._inSight(now) ? dt : -dt) / 0.1));   // past a fence it fades, it doesn't blink
+    const name = this.label.material.opacity = vis * this._shown;
+    this.label.visible = cardVis * this._shown > 0.02 && !ownHidden;
 
     if (this.bubble) {
       if (now > this.bubbleUntil) {
@@ -234,14 +234,14 @@ export class Nameplate {
     if (this.typing) this.typing.position.copy(this.label.position).y += (micLive && this.bubble) ? TYPING_OVER_BUBBLE : TYPING_LIFT;
     if (this.typing) this.typing.userData.plateClear = this._ownClear + Math.abs(this.typing.position.y - this.label.position.y);
     if (this.typing) {
-      this.typing.visible = typingNow && inSight;
+      this.typing.visible = typingNow && !ownHidden;
       if (typingNow) {
         if (now - this._typingDrawAt > 110) {
           this._typingDrawAt = now;
           drawTypingDots(this.typing, now / 1000, this._typingState);
           if (globalThis.__pillDebug) globalThis.__pillLast = { id: this.a.id, state: this._typingState, t: now };
         }
-        this.typing.material.opacity = THREE.MathUtils.clamp(1 - (d - 26) / 12, 0, 1);
+        this.typing.material.opacity = Math.min(name, THREE.MathUtils.clamp(1 - (d - 26) / 12, 0, 1));
       }
     }
   }
@@ -357,7 +357,7 @@ export class Nameplate {
    *  drawn nearer than it is (plateClear), so a wall close before it wouldn't cut it by itself. */
   _inSight(now) {
     if (now - this._sightAt < SIGHT_MS) return this._sight;
-    this._sightAt = now;
+    this._sightAt = now - (now - this._sightAt) % SIGHT_MS;   // it keeps its turn, also after a slow frame
     return (this._sight = !sightBlocked(camera.getWorldPosition(_plateEye), _plateAt.copy(this.label.position).applyMatrix4(this.a.root.matrixWorld)));
   }
 

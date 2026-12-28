@@ -387,9 +387,9 @@ console.log('walls and looking:');
   const { THREE, camera } = await import('../stubs/core-stub.mjs') as any, { Nameplate } = await import('../../client/lib/avatar/nameplate.js'), C = await import('../../client/lib/colliders.js'), { lookedAt } = await import('../../client/lib/avatar/looked-at.js'), { lookRamp } = await import('../../client/lib/avatar/plate-size.js');
   const root = new THREE.Group(), label = new THREE.Sprite(); label.position.y = 1.9;
   const from = (x: number, y: number, z: number) => { camera.position.set(x, y, z); camera.quaternion.identity(); camera.updateMatrixWorld(true); }, stand = (z: number) => { root.position.set(0, 0, z); root.updateMatrixWorld(true); };
-  const seen = () => Object.assign(Object.create(Nameplate.prototype), { a: { root }, label, _sight: null, _sightAt: -Infinity })._inSight(1);
+  const seen = () => Object.assign(Object.create(Nameplate.prototype), { a: { root }, label, _sight: null, _sightAt: 0 })._inSight(1000);
   const mesh = (w: number, h: number, d: number, at: number[], more = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial(more)); m.position.fromArray(at); return m; };
-  const put = (parts: any[], z: number, how: any = {}) => { const g = new THREE.Group(); g.add(...parts); g.position.z = z; Object.assign(g.userData, how.userData); g.updateMatrixWorld(true); C.removeCollider('t'); C.fitCollider('t', g, { localFrame: true, collide: how.collide, lib: how.lib ?? null }); if (how.then) { seen(); how.then(g); } return seen(); };
+  const put = (parts: any[], z: number, how: any = {}) => { const g = new THREE.Group(); g.add(...parts); g.position.z = z; Object.assign(g.userData, how.userData); how.turn?.(g); if (how.scale) g.scale.fromArray(how.scale); if (how.hidden) g.visible = false; g.updateMatrixWorld(true); C.removeCollider('t'); C.fitCollider('t', g, { localFrame: true, collide: how.collide }); return seen(); };
   const GLASS = { transparent: true, opacity: 0.3, depthWrite: false };
   from(0, 1.7, 0); stand(-18); const open = seen();
   // a wall as a builder places one: a block (the camera goes through it), long and thin
@@ -400,14 +400,29 @@ console.log('walls and looking:');
   // a house of one model, its front wall with a window in it: the walls stop the eye, the glass doesn't
   const house = (win: boolean) => [mesh(8, 0.1, 8, [0, 0, 0]), mesh(3, 3, 0.1, [-2.5, 1.5, 4]), mesh(3, 3, 0.1, [2.5, 1.5, 4]), mesh(2, 3, 0.1, [0, 1.5, 4], win ? GLASS : {})];
   got.window = put(house(true), -18, { collide: 'exact' }); got.houseWall = put(house(false), -18, { collide: 'exact' });
-  const { bus } = await import('../../client/lib/base.js'), turned = (g: any) => { g.children[0].material = new THREE.MeshBasicMaterial(GLASS); bus.emit('comp', { id: 't', type: 'material' }); };
-  got.madeGlass = put(wall(), -9, { ...block, lib: 'wall.glb', then: turned });
   got.chair = put([mesh(0.6, 0.1, 0.6, [0, 0.5, 0]), mesh(0.1, 2.4, 0.1, [0.25, 1.2, -0.25])], -18, { collide: 'box' });
   const ball = (r: number) => new THREE.Mesh(new THREE.SphereGeometry(r, 128, 128), new THREE.MeshBasicMaterial());   // 32,000 triangles: its box answers
-  got.big = put([ball(3)], -9, { collide: 'box' }); got.inBig = put([ball(3)], -18, { collide: 'box' }); C.removeCollider('t');
+  // a 1 m cube a builder stretched into a wall across the line, along x or (turned a quarter) along z; hidden; and one stretched far to the side of where it stands
+  const cube = () => [mesh(1, 1, 1, [0, 0.5, 0])], turn = (g: any) => { g.rotation.y = Math.PI / 2; };
+  got.stretched = put(cube(), -17.6, { ...block, scale: [10, 3, 0.1] }); got.stretchedAlongZ = put(cube(), -17.6, { ...block, scale: [0.1, 3, 10], turn }); got.hidden = put(wall(), -9, { ...block, hidden: true });
+  { const g = new THREE.Group(); g.add(mesh(1, 1, 1, [0, 0.5, 0])); g.scale.set(0.1, 3, 60); g.position.set(0, 0, -45); g.updateMatrixWorld(true); C.removeCollider('t'); C.fitCollider('t', g, { localFrame: true }); from(6, 1.7, -18); stand(-18); root.position.x = -6; root.updateMatrixWorld(true); got.farEnd = seen(); from(0, 1.7, 0); stand(-18); }
+  got.big = put([ball(3)], -9, { collide: 'box' }); got.inBig = put([ball(3)], -18, { collide: 'box' }); got.eyeInBig = put([ball(3)], 0, { collide: 'box' }); C.removeCollider('t');
   C.fitStructureBoxes('s', [{ x0: -4, x1: 4, y0: 0, y1: 3, z0: -0.1, z1: 0.1 }], { position: [0, 0, -17.6] }); got.structure = seen(); C.removeStructureBoxes('s');
-  const want = { behind: false, half: false, before: true, aslant: false, low: true, pane: true, window: true, houseWall: false, madeGlass: true, chair: true, big: false, inBig: true, structure: false };
+  const want = { behind: false, half: false, before: true, aslant: false, low: true, pane: true, window: true, houseWall: false, chair: true, stretched: false, stretchedAlongZ: false, hidden: true, farEnd: false, big: false, inBig: true, eyeInBig: true, structure: false };
   check('a name is seen or not as a whole: walls near and far, straight on and aslant, hide it; glass, a low wall, a wall behind and the chair they sit in do not', open && J(got) === J(want), J(got));
+  // the plate itself, through its own update(): each setting, near and far, looked at or not, with and without a wall
+  { const { setNamesMode, namesMode, setReveal } = await import('../../client/lib/avatar/name-reveal.js'), was = performance.now, first = namesMode(); let t = 5e6; performance.now = () => t;
+    const show = (x: number, z: number, more: any = {}) => { const body = new THREE.Group(); body.position.set(x, 0, z); body.updateMatrixWorld(true); const l = new THREE.Sprite(new THREE.SpriteMaterial()), dots = new THREE.Sprite(new THREE.SpriteMaterial()); l.position.y = 1.9; body.add(l);
+      const p = Object.assign(Object.create(Nameplate.prototype), { a: { id: 'wren', root: body, userScale: 1 }, label: l, typing: dots, bubble: null, _typingUntil: Infinity, _typingDrawAt: Infinity, _ownClear: 0.4, _looked: 0, _sight: false, _sightAt: t, _shown: 0, _placePlate() {}, _liftPlateForView() {} });
+      if (more.wall) C.fitStructureBoxes('s', [{ x0: -40, x1: 40, y0: 0, y1: 4, z0: -0.1, z1: 0.1 }], { position: [0, 0, z + 0.4] }); setReveal('key', !!more.held);
+      for (let i = 0; i < 60; i++) { t += 16.7; p.update(1 / 60, t); } C.removeStructureBoxes('s'); setReveal('key', false); t += 1000;
+      return `${l.visible && l.material.opacity > 0.9 ? 'name' : '-'} ${dots.visible && dots.material.opacity > 0 ? 'dots' : '-'} ${l.visible && l.userData.cardVis > 0.1 ? 'card' : '-'}`; };
+    const table: Record<string, string[]> = {}; from(0, 1.7, 0);
+    for (const m of ['always', 'range', 'looking', 'never']) { setNamesMode(m); t += 1000; table[m] = [show(3, -10), show(3, -10, { wall: true }), show(3, -10, { held: true }), show(3, -10, { held: true, wall: true }), show(6, -25 - 20, {}), show(0, -45)]; }
+    setNamesMode(first); performance.now = was;
+    const ALL = 'name dots card', NO = '- - -', CARD = '- - card', FAR = 'name - card';   // dots end at 38 m, as before
+    const wantT = { always: [ALL, NO, ALL, NO, FAR, FAR], range: [ALL, NO, ALL, NO, NO, NO], looking: [CARD, NO, ALL, NO, NO, FAR], never: [CARD, NO, ALL, NO, NO, NO] };
+    check('the plate in every setting: beside the crosshair at 10 m; that behind a wall; N held; N and a wall; 45 m off; 45 m off and looked at', J(table) === J(wantT), J(table)); }
   // the crosshair (no mouse has moved). Far bodies update every second or fourth frame (remotes.js)
   const run = (people: [number, number, number][], gone = 240) => { const at = people.map((p) => ({ p, v: 0, dt: 0 })), t0 = (run as any).t = ((run as any).t ?? 0) + 1e5; from(0, 1.7, 0);
     for (let f = 1; f <= 240; f++) at.forEach((o, i) => { const [x, d, every] = o.p; o.dt += 1 / 60; if (f % every || (i === 0 && f > gone)) return; o.v = lookRamp(o.v, lookedAt(o, new THREE.Vector3(x, 0, -d), new THREE.Vector3(x, 1.9, -d), d, 1, t0 + f * 16.7), o.dt); o.dt = 0; });

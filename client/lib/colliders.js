@@ -97,13 +97,20 @@ function* cellIds(x, z, includeOversized) {
 }
 const cellKey = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
 
+const _place = new THREE.Matrix4(), _quat = new THREE.Quaternion(), _foot = new THREE.Box3();
+/** Where a collider's thing is, as one matrix; a structure's box has only its position, turn and scale. */
+function matrixOf(o) {
+  if (o.isObject3D) { o.updateWorldMatrix(true, false); return o.matrixWorld; }
+  return _place.compose(o.position, o.quaternion ?? _quat.setFromAxisAngle(UP, o.rotation?.y ?? 0), o.scale);
+}
 function bucketAdd(id, entry) {
   const { obj } = entry; const { box } = frameOf(entry);
-  const s = obj.scale?.x || 1;
+  const s = obj.scale?.x || 1, foot = _foot.copy(entry.box).applyMatrix4(matrixOf(obj));   // its real one: a wall may be stretched along one side
   const r = Math.max(
+    obj.position.x - foot.min.x, foot.max.x - obj.position.x, obj.position.z - foot.min.z, foot.max.z - obj.position.z, s * Math.max(
     Math.abs(box.min.x), Math.abs(box.max.x),
-    Math.abs(box.min.z), Math.abs(box.max.z),
-  ) * s;
+    Math.abs(box.min.z), Math.abs(box.max.z)),
+  );
   entry.cells = [];
   const x0 = Math.floor((obj.position.x - r) / CELL), x1 = Math.floor((obj.position.x + r) / CELL);
   const z0 = Math.floor((obj.position.z - r) / CELL), z1 = Math.floor((obj.position.z + r) / CELL);
@@ -354,8 +361,6 @@ export function refitCollider(id) {
   decide(e, e.obj.scale?.x || 1);
   if (!suspended.has(id)) bucketAdd(id, e);
 }
-// a material of its own may make it glass, or no longer glass
-bus.on('comp', ({ id, type }) => { const e = type === 'material' ? colliders.get(id) : null; if (e) { e.sight = undefined; e.ownLook = true; } });
 bus.on('realized', ({ id, phase }) => { removeCollider(id); if (phase === 'retire') suspended.delete(id); });
 export function removeCollider(id) {
   const e = colliders.get(id);
@@ -526,7 +531,7 @@ const seeThrough = (m) => [].concat(m ?? []).every((x) => x.transparent && x.dep
  *  left out. Null for a model too big to do that for: its box stands for it. */
 function sightOf(e) {
   if (e.sight !== undefined) return e.sight;
-  const shared = e.cacheKey && !e.ownLook ? libCache.get(e.cacheKey) : null;
+  const shared = e.cacheKey ? libCache.get(e.cacheKey) : null;
   if (shared?.sight !== undefined) return (e.sight = shared.sight);
   let tris = 0, glass = false;
   e.obj.traverse((o) => { if (!o.isMesh) return; const g = o.geometry; tris += ((g.index ?? g.attributes.position)?.count ?? 0) / 3 * (o.isInstancedMesh ? o.count : 1); glass ||= seeThrough(o.material); });
@@ -535,8 +540,9 @@ function sightOf(e) {
   return e.sight;
 }
 const _sA = new THREE.Vector3(), _sB = new THREE.Vector3(), _sInv = new THREE.Matrix4();
-/** Does something solid stand between two points? Unlike the camera's test (raySegment) this counts a builder's blocks and round
- *  tall thin things, asks a model where the camera makes do with its box (somebody in a chair is inside it), and sees through glass. */
+/** Does something solid that is drawn stand between two points? Unlike the camera's test (raySegment) this counts a builder's
+ *  blocks and round tall thin things, asks a model where the camera makes do with its box (somebody in a chair is inside it), and
+ *  sees through glass. Each thing is asked in its own frame, so it may be stretched or turned any way. */
 export function sightBlocked(from, to) {
   _rsSeen.clear();
   let first = true;
@@ -545,20 +551,12 @@ export function sightBlocked(from, to) {
       if (_rsSeen.has(id)) continue;
       _rsSeen.add(id);
       const e = colliders.get(id), o = e?.obj;
-      if (!e || e.mask || !e.box || !inScope(e)) continue;
-      const F = frameOf(e), s = o.scale?.x || 1;
-      _sA.copy(from).sub(o.position); _sB.copy(to).sub(o.position);
-      if (F.yaw) { _sA.applyAxisAngle(UP, -F.yaw); _sB.applyAxisAngle(UP, -F.yaw); }
-      _sA.divideScalar(s); _sB.divideScalar(s);
-      const len = _rsD.subVectors(_sB, _sA).length();
-      if (slabT(_sA, _rsD.divideScalar(len || 1), F.box, len) === null) continue;
-      if (!o.isObject3D) return true;   // a structure's wall is its box
-      const S = sightOf(e);
-      if (!S) { if (F.box.containsPoint(_sB)) continue; return true; }
-      if (!S.bvh) continue;   // all of it glass
-      _sInv.copy(o.matrixWorld).invert(); _rsRay.origin.copy(from).applyMatrix4(_sInv);
-      const far = _rsRay.direction.copy(to).applyMatrix4(_sInv).sub(_rsRay.origin).length(); _rsRay.direction.divideScalar(far || 1);
-      if (S.bvh.raycastFirst(_rsRay, THREE.DoubleSide, 0, far)) return true;
+      if (!e || e.mask || !e.box || o.visible === false || !inScope(e)) continue;
+      _sInv.copy(matrixOf(o)).invert(); _sA.copy(from).applyMatrix4(_sInv); _sB.copy(to).applyMatrix4(_sInv);
+      const far = _rsD.subVectors(_sB, _sA).length();
+      if (slabT(_sA, _rsD.divideScalar(far || 1), e.box, far) === null) continue;
+      const S = o.isObject3D ? sightOf(e) : null;   // a structure's wall is its box
+      if (S ? S.bvh?.raycastFirst(_rsRay.set(_sA, _rsD), THREE.DoubleSide, 0, far) : !(o.isObject3D && (e.box.containsPoint(_sA) || e.box.containsPoint(_sB)))) return true;
     }
     first = false;
   }
