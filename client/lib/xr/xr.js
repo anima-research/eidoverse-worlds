@@ -253,7 +253,7 @@ const dwells = { left: makeDwell(), right: makeDwell() };
 const entSeen = { left: null, right: null };
 const bentRay = { left: { matrixWorld: new THREE.Matrix4() }, right: { matrixWorld: new THREE.Matrix4() } };
 const _sp = new THREE.Vector3(), _so = new THREE.Vector3(), _sd = new THREE.Vector3();
-const stickAlive = (h) => !!h.obj?.parent && h.obj.visible && (h.obj.material?.opacity ?? 1) >= 0.1 && !h.obj.userData?.occluded
+const stickAlive = (h) => !!h.obj?.parent && h.obj.visible && (h.obj.userData?.cardVis ?? h.obj.material?.opacity ?? 1) >= 0.1 && !h.obj.userData?.occluded
   && (typeof h.key === 'string' || h.key?.isConnected !== false);
 function rayTargets(ray, eye) {
   const panel = xrPanelsAt(ray);

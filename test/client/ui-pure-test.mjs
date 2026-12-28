@@ -161,13 +161,16 @@ console.log('\nDWELL');
 
     if (!R.err) {
       const store = new Map(); globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
-      check('always show names: off by default', !R.alwaysNames());
-      R.setAlwaysNames(true);
-      check('…on: a reveal source of its own, and persisted', R.alwaysNames() && R.revealHeld() && R.revealSources().includes('always') && store.get(R.ALWAYS_LS) === '1', JSON.stringify(R.revealSources()));
+      check('names show in range until somebody chooses', R.namesMode() === 'range' && !R.revealHeld());
+      R.setNamesMode('always');
+      check('Always: a reveal source of its own, and kept', R.revealHeld() && R.revealSources().includes('always') && store.get(R.NAMES_LS) === 'always', JSON.stringify(R.revealSources()));
       R.setReveal('key', true); R.setReveal('key', false);
-      check('…an N hold and release meanwhile leaves it on', R.revealHeld() && R.alwaysNames());
-      R.setAlwaysNames(false);
-      check('…off: gone, and stored off', !R.revealHeld() && !R.alwaysNames() && store.get(R.ALWAYS_LS) === '0');
+      check('…an N hold and release meanwhile leaves it on', R.revealHeld() && R.namesMode() === 'always');
+      R.setNamesMode('never'); const never = !R.revealHeld(); R.setReveal('key', true); const held = R.revealHeld(); R.setReveal('key', false); R.setNamesMode('sideways');
+      check('Never: nothing shows until N is held; a word that is no choice changes nothing', never && held && R.namesMode() === 'never' && store.get(R.NAMES_LS) === 'never');
+      const load = async (tag, kv) => { store.clear(); for (const [k, v] of Object.entries(kv)) store.set(k, v); return (await import(`../../client/lib/avatar/name-reveal.js?names=${tag}`)).namesMode(); };
+      const old = [await load('a', { [R.ALWAYS_LS]: '1' }), await load('b', { [R.ALWAYS_LS]: '0' }), await load('c', { [R.ALWAYS_LS]: '1', [R.NAMES_LS]: 'looking' }), await load('d', { [R.NAMES_LS]: 'toString' })];
+      check('the older switch, on, is Always; a choice made since wins; an unknown word is the default', old.join() === 'always,range,looking,range', old.join());
     }
   } finally {
     if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc); else delete globalThis.document;

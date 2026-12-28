@@ -8,8 +8,8 @@ Goal: a nameplate (and the typing pill) is hidden by scenery and by other avatar
 `depthTest: false` cured a head or a crown of hair eating its own plate, but also drew every plate through every wall.
 
 The chosen fix: the sprites are depth-tested, but a fragment-depth node (`PLATE_DEPTH`) writes their depth as if they
-stood `userData.plateClear` metres nearer the eye (platesize.js `plateClear`: the body's measured reach from the plate's
-anchor, grown past the eye while names are held). The sprite stays exactly where it is, on screen and in stereo; only
+stood `userData.plateClear` metres nearer the eye (the body's measured reach from the plate's anchor, plate-size.js
+`ownClearance`; whether a wall hides the whole name is asked apart, colliders.js `sightBlocked`). The sprite stays exactly where it is, on screen and in stereo; only
 the depth test moves. It costs early-z on a handful of sprite quads.
 
 Rejected:

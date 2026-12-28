@@ -10,13 +10,13 @@ export const REVEAL_EASE_MS = 120;
 
 const fade = (d, full, gone) => Math.min(1, Math.max(0, 1 - (d - full) / (gone - full)));
 
-/** d = world distance eye→body (m); k = reveal level 0..1 (0 = normal). → { s: size factor, lw: sprite width (m),
+/** d = world distance eye→body (m); k = reveal level 0..1 (0 = normal); `resting`: 0 when names in range don't show by themselves. → { s: size factor, lw: sprite width (m),
  *  vis: opacity 0..1 } */
-export function plateSize(d, k = 0) {
+export function plateSize(d, k = 0, resting = 1) {
   const held = Math.max(1, d / PLATE_D0);
   const s0 = Math.min(MAX_GROW, held);
   const s = s0 + (held - s0) * k;
-  const vis = fade(d, FADE_FULL, FADE_GONE) + (fade(d, REVEAL_FULL, REVEAL_GONE) - fade(d, FADE_FULL, FADE_GONE)) * k;
+  const rest = resting * fade(d, FADE_FULL, FADE_GONE), vis = rest + (fade(d, REVEAL_FULL, REVEAL_GONE) - rest) * k;
   return { s, lw: PLATE_W * s, vis };
 }
 
@@ -35,10 +35,9 @@ export function reachAbove(xyz, ay) {
   }
   return best;
 }
-/** The depth pull (m) a plate's sprite writes: its body's clearance, plus — while revealing — enough to pass the eye
- *  (the shader clamps to the near plane), so held plates draw through everything. At k ≥ 0.5 it is past the eye.
- *  `d` is the body ROOT's distance (nameplate.js), so a plate well above a near root (an eye at its feet) can fall short. */
-export const plateClear = (own, d, k = 0) => own + 2 * Math.max(0, d) * k;
+/** The level of one name that shows while its person is looked at, a frame of `dt` seconds later: quick to come, slower to go, so
+ *  that a glance past somebody doesn't make it flicker. */
+export const lookRamp = (level, on, dt) => Math.min(1, Math.max(0, level + (on ? dt / 0.12 : -dt / 0.4)));
 
 /** Linear ramp toward held (1) or released (0), from level k0 at time t0 (ms), at REVEAL_EASE_MS per full swing. */
 export const revealRamp = (held, t0, k0, now) => Math.min(1, Math.max(0, k0 + (held ? 1 : -1) * (now - t0) / REVEAL_EASE_MS));

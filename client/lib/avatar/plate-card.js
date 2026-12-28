@@ -13,6 +13,9 @@ import { declaredLabel } from '../../../shared/declares.js';
 export const HOVER_MS = DWELL_MS;
 const LEAVE_MS = 250;
 const HEAD_R = 0.14;
+/** Near enough for somebody's card, whether or not their name shows (Settings ▸ Display). A name that doesn't show can't be pointed at itself. */
+export const cardable = (lab) => !!lab?.visible && (lab.userData.cardVis ?? lab.material.opacity) >= 0.1;
+const nameShows = (lab) => lab.material.opacity >= 0.1;
 const VIA = { desktop: [fsvg('monitor', 14), 'desktop'], phone: [svg('smartphone', 14), 'phone'], vr: [fsvg('virtual-reality', 14), 'VR'], mcp: [svg('plug', 14), 'MCP'] };
 const XR_RAD_PER_PX = 0.002, XR_RASTER = 2.5, XR_GAP_PX = 10;
 
@@ -125,7 +128,7 @@ function buildXRMesh(w, h) {
 const _e = new THREE.Vector3(), _f = new THREE.Vector3(), _r = new THREE.Vector3(), _s = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 function followXR() {
   const r = d.remotes.get(cardFor), lab = r?.avatar?.label;
-  if (!lab?.visible || lab.material.opacity < 0.1) { close(); return; }
+  if (!cardable(lab)) { close(); return; }
   paint();
   const w = card.offsetWidth, h = card.offsetHeight;
   if (!w || !h) return;
@@ -161,10 +164,10 @@ export function platePick(handRay, cam, far = 40) {
   }
   for (const r of d.remotes.values()) {
     const av = r.avatar, lab = av?.label;
-    if (!lab?.visible || lab.material.opacity < 0.1 || lab.userData.occluded) continue;
+    if (!cardable(lab) || lab.userData.occluded) continue;
     _hits.length = 0; lab.raycast(_rc, _hits);
     const h = _hits[0];
-    if (h?.uv && h.distance < bestD) {
+    if (h?.uv && nameShows(lab) && h.distance < bestD) {
       lab.getWorldScale(_s);
       const slack = PLATE_GETON_RAD * h.distance;
       const hu = (lab.userData.pill ?? 0.5) / 2 + slack / _s.x;
@@ -201,7 +204,7 @@ export function aimPlate(side, id, since = performance.now()) { if (side === 'le
 
 function plateRect(av, box) {
   const lab = av?.label;
-  if (!lab?.visible || lab.material.opacity < 0.1) return null;
+  if (!cardable(lab)) return null;
   const cam = d.camera, W = d.canvas.clientWidth, H = d.canvas.clientHeight;
   lab.getWorldPosition(_v);
   _h.copy(_v).applyMatrix4(cam.matrixWorldInverse);
@@ -230,7 +233,7 @@ function hitAt(x, y) {
   for (const r of d.remotes.values()) {
     const p = r.avatar?.label?.userData.occluded ? null : plateRect(r.avatar, box);
     if (!p) continue;
-    const onPlate = x >= p.l - 3 && x <= p.r + 3 && y >= p.t - 4 && y <= p.b + 4;
+    const onPlate = nameShows(r.avatar.label) && x >= p.l - 3 && x <= p.r + 3 && y >= p.t - 4 && y <= p.b + 4;
     const onHead = p.head && Math.hypot(x - p.head.x, y - p.head.y) <= p.head.r;
     if ((onPlate || onHead) && p.depth < bestDepth) { best = r.id; bestDepth = p.depth; }
   }

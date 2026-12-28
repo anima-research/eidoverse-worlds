@@ -1,8 +1,8 @@
-// namereveal — HOLD to see every name. While held, every nameplate in range draws through everything,
-// at full legibility, out to ~60 m (plate-size.js says how); release, and they ease back. Hold, not toggle: it is a
-// glance ("who is that, over there?"), and a toggle left on is a wall of labels you forgot you asked for.
+// namereveal — when names show over people (Settings ▸ Display), and HOLD to see every name. While held, every nameplate shows
+// at full legibility, out to ~60 m (plate-size.js says how), whatever the setting; release, and they ease back. Walls hide names
+// even then (nameplate.js _inSight): in a game of hide and seek, a key that shows who is behind it would be cheating (R 12-27).
 //
-// Sources are independent — the desktop key, the "always show names" setting, a timed pulse from the action list — and the reveal is on
+// Sources are independent — the desktop key, the setting Always, a timed pulse from the action list — and the reveal is on
 // while ANY of them is; the level ramps from wherever it was, so a quick tap-release-tap never snaps.
 //
 // THE KEY: N ("names") — no Ctrl/Alt/Meta (Shift+N reveals too), bound nowhere else in the client (Alt is taken three times over, and a bare Alt
@@ -30,14 +30,21 @@ export const revealLevel = (now = nowMs()) => revealEase(rawAt(now));
 export const revealHeld = () => held;
 export const revealSources = () => [...sources];
 
-export const ALWAYS_LS = 'ew-names-always';
+/** When a name shows: to 60 m, to 30 m (as it was before there was a choice), only over somebody you look at, or not at all. */
+export const NAMES = Object.freeze({ always: 'Always', range: 'In range', looking: 'When looking at someone', never: 'Never' });
+export const NAMES_DEFAULT = 'range';
+export const NAMES_LS = 'ew-names', ALWAYS_LS = 'ew-names-always';   // the second is the older switch: "1" was Always
 const lsGet = (k) => { try { return globalThis.localStorage?.getItem(k); } catch { return null; } };
-export const alwaysNames = () => sources.has('always');
-export function setAlwaysNames(on) {
-  try { globalThis.localStorage?.setItem(ALWAYS_LS, on ? '1' : '0'); } catch { /* private mode */ }
-  setReveal('always', !!on);
+const stored = () => { const v = lsGet(NAMES_LS); return Object.hasOwn(NAMES, v ?? '') ? v : lsGet(ALWAYS_LS) === '1' ? 'always' : NAMES_DEFAULT; };
+let mode = stored();
+export const namesMode = () => mode;
+export function setNamesMode(v) {
+  if (!Object.hasOwn(NAMES, v)) return;
+  mode = v;
+  try { globalThis.localStorage?.setItem(NAMES_LS, v); } catch { /* private mode */ }
+  setReveal('always', v === 'always');
 }
-if (lsGet(ALWAYS_LS) === '1') setReveal('always', true);
+if (mode === 'always') setReveal('always', true);
 
 let pulseTimer = null;
 function pulseReveal(ms = 2000) {
@@ -63,5 +70,5 @@ if (typeof addEventListener === 'function') {
 }
 
 register({ id: 'key:names', title: 'show every name (hold)', key: keyLabel('key:names'), group: 'view',
-  keywords: ['names', 'nameplates', 'labels', 'tags', 'who', 'reveal', 'through walls'],
-  detail: `hold ${keyLabel('key:names')} — every name in range, through walls`, run: () => pulseReveal(2000) });
+  keywords: ['names', 'nameplates', 'labels', 'tags', 'who', 'reveal'],
+  detail: `hold ${keyLabel('key:names')} — everybody's name, further off than usual`, run: () => pulseReveal(2000) });
