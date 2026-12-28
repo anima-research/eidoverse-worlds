@@ -48,7 +48,7 @@ type ClientConn = {
   close: () => void;
 };
 
-async function connectClient(port: number, name: string): Promise<ClientConn> {
+async function connectClient(port: number, name: string, guest = false): Promise<ClientConn> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
   const msgs: any[] = [];
   ws.onmessage = (ev) => {
@@ -60,7 +60,7 @@ async function connectClient(port: number, name: string): Promise<ClientConn> {
     type: "join",
     world: WORLD,
     id: name,
-    agentToken: `tok-${name}`,
+    ...(guest ? {} : { agentToken: `tok-${name}` }),
     avatar: "",
     replica: true,
     hello: helloOf(),
@@ -332,10 +332,22 @@ try {
   await rowan.request("set", { id: secId, component: "var:note", value: { type: "text", per: "person", seenBy: "everyone", changedBy: "basic", maxLen: 500 } });
   const secretNotLeaked = !JSON.stringify(await rowan.request("inspect", { id: secId })).includes(DIARY) && !JSON.stringify(wren.playMsgs()).includes(DIARY);
 
+  // Guest's value on a keep:'world' per:'person' var stays keep:'live' across delete+undo (never written to disk!)
+  const mkGuestBox = await rowan.request("create", { components: { label: "GuestBox", "var:note": { type: "text", keep: "world", per: "person", changedBy: "basic" } } });
+  const guestBoxId = mkGuestBox.refs?.[0]?.id as string;
+  const guest = await connectClient(srv1.port, "guest-undo", true); openClients.push(guest);
+  const guestWrite = await guest.request("var", { id: guestBoxId, name: "note", value: "ephemeral-guest-note" });
+  const delGuestVar = await rowan.request("delete", { id: guestBoxId, component: "var:note" });
+  await rowan.request("undo", { act: delGuestVar.act });
+  await new Promise((r) => setTimeout(r, 1200));
+  const guestSaved = existsSync(join(WORLDS_DIR, WORLD, "players", `${guest.id}.json`));
+  await guest.request("leave", {});
+  guest.close();
+
   check(
-    "5. Undo-only stash: restores on undo (tighten/delete/type), clears on delete+recreate, never leaks seenBy:'self'",
-    resetAfterTighten && restoredTighten && restoredDel && restoredType && clearedOnRecreate && secretNotLeaked,
-    { resetAfterTighten, restoredTighten, restoredDel, restoredType, clearedOnRecreate, secretNotLeaked },
+    "5. Undo-only stash: restores on undo (tighten/delete/type), clears on delete+recreate, never leaks seenBy:'self' or writes guest to disk",
+    resetAfterTighten && restoredTighten && restoredDel && restoredType && clearedOnRecreate && secretNotLeaked && guestWrite.ok && !guestSaved,
+    { resetAfterTighten, restoredTighten, restoredDel, restoredType, clearedOnRecreate, secretNotLeaked, guestWrite: guestWrite.ok, guestSaved },
   );
 
   // ---- 6. Persistence across restart, hard kill, resetWorld archive, and clean 0600 disk format ----

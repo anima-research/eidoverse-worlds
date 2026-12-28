@@ -260,8 +260,8 @@ export function onVarDefChange(w, stBefore, stAfter, ops, { isUndo = false } = {
       if (entry.sig !== wantSig || (nextDef.per === "person") !== (entry.actor !== null)) continue;
       if (w.play.get(addr, entry.actor)) { rec.entries.delete(slot); continue; }
       if (validateVarValue(nextDef, entry.value, stAfter) !== null) continue;
-      w.play.set(addr, entry.value, { actor: entry.actor, keep: nextDef.keep, seenBy: nextDef.seenBy, by: entry.by, ts: entry.ts });
-      markDirty(nextDef.keep, entry.actor);
+      w.play.set(addr, entry.value, { actor: entry.actor, keep: entry.keep, seenBy: nextDef.seenBy, by: entry.by, ts: entry.ts });
+      markDirty(entry.keep, entry.actor);
       rec.entries.delete(slot);
     }
     if (rec.entries.size === 0) stash.delete(addr);
