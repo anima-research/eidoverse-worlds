@@ -10,7 +10,7 @@ import { groundChange, groundLine } from "./ground-words.ts";
 import { SHORT_STINT_MS, APPROACH_REFRACT_MS, APPROACH_RADIUS, REARM_RADIUS, APPROACH_DWELL_MS, APPROACH_STILL_MPS, APPROACH_MAX_WAIT_MS, ACTIVITY_PULSE_MS, ACTIVITY_REFRESH_MS, MOVER_MIN_M } from "./denoise.ts";
 import { waterStance } from "../shared/mover.js";
 import { foldedIn } from "../shared/wing-presence.js";
-import { presenceLabel } from "../shared/presence-wire.js";
+import { presenceLabel, MIC_HANG_MS } from "../shared/presence-wire.js";
 import { plainPose } from "../shared/hidden.js";
 import { onceAnimOf } from "../shared/once-anim.js";
 import { readBodyMode } from "../shared/body-mode.js";
@@ -62,13 +62,11 @@ export function voiceNote(pose: unknown): string {
 /** How many lines the inbox keeps, newest last (trimInbox, each tick): history and look read only the newest. */
 export const INBOX_MAX = 2000;
 
-/** The mic cue goes off this long after the last sound (client/lib/audio/mic-gate.js HANG_MS). */
-const VOICE_HANG_MS = 300;
 /** A voiced line's words follow its voice by a second or a few; one that comes later than this is judged as it comes. */
 const VOICED_LINE_MS = 10_000;
 const FACED_KEEP_MS = 1000;
 /** Somebody's voice: whether their mic is sending, where they've faced lately while it was, and where when they stopped. */
-type Voice = { on: boolean; faced: { at: number; body: BodyPose | null }[]; stop?: { at: number; body: BodyPose | null; used?: boolean } };
+type Voice = { on: boolean; faced: { at: number; body: BodyPose | null }[]; stop?: { at: number; body: BodyPose | null } };
 
 export class AgentSenses {
   constructor(readonly a: WorldAgent) {}
@@ -295,24 +293,24 @@ export class AgentSenses {
     if (state === "mic") {
       if (!v) this.voices.set(id, v = { on: false, faced: [] });
       if (v.on) return;   // the cue is sent again while they speak
-      v.on = true; v.faced = []; if (v.stop?.used) v.stop = undefined;
+      v.on = true; v.faced = [];
       this.noteFaced(v, id, this.a.people.get(id)?.pose, now);
     } else if (state === "off" && v?.on) {
       v.on = false;
-      const then = now - VOICE_HANG_MS;
+      const then = now - MIC_HANG_MS;
       v.stop = { at: now, body: (v.faced.findLast((f) => f.at <= then) ?? v.faced[0])?.body ?? null };
     }
   }
   /** Where somebody was and faced when they'd said a voiced line, whose words reach me after they've turned to someone else. */
   private facedAtStop(id: string, now = Date.now()): BodyPose | null {
-    const s = this.voices.get(id)?.stop;
-    if (!s || now - s.at > VOICED_LINE_MS) return null;
-    s.used = true;
-    return s.body;
+    const v = this.voices.get(id), s = v?.stop;
+    // still speaking: the stop is from before (a key click opens the mic too), and says nothing of this line
+    return !s || v!.on || now - s.at > VOICED_LINE_MS ? null : s.body;
   }
 
   /** Which way somebody looks, a yaw in radians, or null when nobody can tell: a headset's head; on a seat, the seat's
-   *  direction and the head's on it (shared/socket-body.js seatLook); else the way the body faces. */
+   *  direction and the head's on it (shared/socket-body.js seatLook), but for a body that comes through an agent server,
+   *  which doesn't say where its head is; else the way the body faces. */
   private lookYaw(id: string, p: any): number | null {
     if (!p || p.clip === "ragdoll" || readBodyMode(p) === "lie") return null;
     const own = Number.isFinite(p.yaw) ? (p.yaw as number) : null;
@@ -320,6 +318,7 @@ export class AgentSenses {
     if (head && own !== null) return own + qHeading(head);
     const mnt = this.a.mounts.get(id);
     if (!mnt) { const q = qNorm(p.q); return q ? qHeading(q) : own; }
+    if (p.via === "mcp") return null;
     const seat = bodyOf(this.a.socketRec(mnt.to)?.station), look = seat && seatLook(seat, p.seat?.in);
     if (!look) return null;
     const f = this.a.eff(mnt.to, this.a.serverNow()), at = f.ok ? f.yaw : own;
@@ -338,7 +337,7 @@ export class AgentSenses {
       pos = [xyz[0], xyz[1], xyz[2]];
     }
     const yaw = this.lookYaw(id, p);
-    return { id, pos, ...(yaw !== null ? { yaw } : {}) };
+    return { id, pos, ...(yaw !== null ? { yaw } : {}), ...(mnt ? { seated: true } : {}) };
   }
 
   hearSay(entry: any, live: boolean) {
@@ -393,7 +392,7 @@ export class AgentSenses {
       });
       const mention = decision.by === "mention";
       if (mention) this.a.ping({ ts, kind: "mention", who: actor, text: args.text });
-      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, mention, at, addressed: decision.addressed, addressedBy: decision.by,
+      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, mention, at, addressed: decision.addressed, addressedBy: decision.by, ...(speaker?.seated ? { seated: true } : {}),
         ...(typeof args.loudness === "number" ? { loudness: args.loudness } : {}),
         ...(typeof args.distance === "number" ? { distance: args.distance } : {}) });
     }
