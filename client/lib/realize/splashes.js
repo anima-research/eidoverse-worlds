@@ -120,6 +120,7 @@ function sample(av) {
 
 /** Once a frame, after every body has moved (main.js registers it after 'remotes'). */
 export function updateSplashes(dt) {
+  _infoX = NaN; _infoZ = NaN; _infoVal = null;
   if (waterLevel() == null && !hasEntityWaters()) tracker.update([], dt);   // no water: forget every body, so a pose from before never reads against one after
   else {
     if (!pool && !building) { building = true; void buildPool(); }

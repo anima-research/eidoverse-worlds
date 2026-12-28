@@ -73,7 +73,7 @@ function session() {
   const call = (verb: string, args: any = {}, actor = "olive") => { clock.advance(1000);
     try { return D.request(Wd(), actor, verb, args); } catch (e) { return { crashed: `${e?.constructor?.name}: ${e?.message}`.slice(0, 200) }; } };
   call("create-world", { title: name });
-  return { call, st: () => Wd().state() };
+  return { call, st: () => Wd().state(), w: () => Wd() };
 }
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 160)} | fix: ${String(r?.refused?.fix).slice(0, 120)}`);
 const box = (size: number[], extra = {}) => ({ shape: "box", size, ...extra });
@@ -392,5 +392,51 @@ await C("Z18", "C-0 access.max 500, water splashes/ripples, non-humanoid splash 
   ground.dropSupport("deck");
   const o = { accOk: show(accOk), accOver: show(accOver), wOk: show(wOk), wOff: show(wOff), wBad: show(wBad), wUnread: show(wUnread), got, topY };
   return [accOk.ok && !accOver.ok && wOk.ok && wOff.ok && !wBad.ok && !wUnread.ok && got.ripples >= 1 && got.splashes >= 1 && topY != null && Math.abs(topY - 2.5) < 0.05, o]; });
+
+await C("Z19", "C-0 pre-existing moving gi-volume doesn't lock boat/lamp renames, and SpeechGate updates standing listeners on moving private rooms while keeping the 250 ms hold", async () => {
+  // 1. Old world with a pre-existing gi-volume under a moving boat: renaming boat or lamp succeeds, adding a new gi-volume still fails.
+  const s = session();
+  s.call("create", { id: "boat", components: { transform: tf([0, 0, 0]), motion: { type: "path", points: [[0, 0, 0], [20, 0, 0]], speed: 10, loop: "once", t0: 1_000_000 } } });
+  // Simulate a pre-existing old-world lamp with gi-volume already under boat (via forkCopy, as an old log carries).
+  D.forkCopy(s.w(), "olive", { requests: [{ verb: "create", args: { id: "lamp", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: box([4, 4, 4]), "gi-volume": {} } } }] });
+  const renameBoat = s.call("set", { id: "boat", component: "label", value: "Ferry" });
+  const renameLamp = s.call("set", { id: "lamp", component: "label", value: "Lantern" });
+  const newGi = s.call("create", { id: "lamp2", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: box([4, 4, 4]), "gi-volume": {} } });
+
+  // 2. SpeechGate: moving private room preserves 250 ms hold while moving, and notifies standing listener when it drifts off them.
+  const { SpeechGate } = await import(ENGINE + "/server/speech-gate.ts");
+  const T0 = 2_000_000;
+  const s2 = session();
+  s2.call("create", { id: "ferry", components: { transform: tf([0, 0, 0]), motion: { type: "path", points: [[0, 0, 0], [20, 0, 0]], speed: 10, loop: "once", t0: T0 } } });
+  s2.call("create", { id: "booth", components: { transform: tf([0, 0, 0]), parent: { to: "ferry" }, zone: box([4, 4, 4]), "audio-volume": { inOut: 0, label: "Cabin" } } });
+  const sent: any[] = [];
+  const alice: any = { id: "alice", actorId: "alice", surface: "world", spectator: false, pose: { p: [0, 0, 0] }, ws: { readyState: 1, send: (raw: string) => sent.push(JSON.parse(raw)) } };
+  const fakeWorld: any = {
+    clients: new Set([alice]),
+    log: { seq: 1, live: { state: () => s2.st(), entries: [] } },
+    isAdmin: () => false,
+    send: (c: any, msg: any) => sent.push(msg),
+  };
+  const gate = new SpeechGate(fakeWorld);
+  try {
+    // At T0, booth is centered at x=0 (covers [-2, 2]) → Alice at [0,0,0] is inside Cabin (private)
+    gate.syncStates(T0, false);
+    const enteredPriv = sent.at(-1)?.zone?.id === "booth" && sent.at(-1)?.zone?.inOut === 0;
+    // At T0 + 100 ms, booth moved to x=1 (still covers Alice at x=0); Alice steps outside for 50 ms then check hold is NOT snapped (< 250 ms)
+    alice.pose.p = [5, 0, 0];
+    gate.syncStates(T0 + 100, false);
+    const heldDuringFlicker = sent.at(-1)?.zone?.id === "booth" && sent.at(-1)?.zone?.inOut === 0;
+    // Alice back at [0,0,0] at T0 + 150 ms (still inside booth at x=1.5), then stands still until booth drifts past her at T0 + 1000 ms (booth at x=10)
+    alice.pose.p = [0, 0, 0];
+    gate.syncStates(T0 + 150, false);
+    gate.syncStates(T0 + 1000, false); // starts 250 ms debounce for exit
+    gate.syncStates(T0 + 1300, false); // after 250 ms debounce, standing Alice is notified she left the private room!
+    const leftAfterDrift = sent.at(-1)?.zone === null && sent.at(-1)?.privacyLost === true;
+    const o = { renameBoat: show(renameBoat), renameLamp: show(renameLamp), newGi: show(newGi), enteredPriv, heldDuringFlicker, leftAfterDrift, lastMsg: sent.at(-1) };
+    return [renameBoat.ok && renameLamp.ok && newGi.refused?.code === "conflict" && enteredPriv && heldDuringFlicker && leftAfterDrift, o];
+  } finally {
+    gate.dispose();
+  }
+});
 
 console.log(`[zone-water-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

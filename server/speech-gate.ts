@@ -66,6 +66,8 @@ export class SpeechGate {
   private pendingChangedClients = new Set<Client>();
   private pendingReadersChanged = new Set<Client>();
   private geoSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private moveTimer: ReturnType<typeof setInterval> | null = null;
+  private volsNowCache: { seq: number; ts: number; vols: any[] } | null = null;
   /** speaker client → last sent zone info so a world edit removing/neutralizing a room emits an honest reach line */
   private lastZoneInfo = new WeakMap<Client, { id: string; label: string; notice: string | null; enteredNotice: string | null }>();
   /** speaker client → `inOut === 0` volume ids from the last `speech-state` actually sent (N-flicker fail-private) */
@@ -85,6 +87,7 @@ export class SpeechGate {
     if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null; }
     if (this.geoSyncTimer) { clearTimeout(this.geoSyncTimer); this.geoSyncTimer = null; }
     if (this.floodTimer) { clearTimeout(this.floodTimer); this.floodTimer = null; }
+    if (this.moveTimer) { clearInterval(this.moveTimer); this.moveTimer = null; }
   }
 
   /** Drop expired and disconnected entries from flood maps and clear stale floodNoticed flags (NIT #1 + #2). */
@@ -152,10 +155,29 @@ export class SpeechGate {
     }
   }
 
-  /** Live audio volumes at `now`: O(1) cached array when all volumes are static, updated for moving ones when any move. */
+  /** Live audio volumes at `now`: O(1) cached array when all volumes are static or for the same `now` tick. */
   private volsNow(now = Date.now()): any[] {
+    if (!this.volumes.some((v) => v.moving)) return this.volumes;
+    if (this.volsNowCache && this.volsNowCache.seq === this.cacheSeq && this.volsNowCache.ts === now) return this.volsNowCache.vols;
     const st = this.w.log?.live?.state?.();
-    return st ? audioVolumesNow(st, this.volumes, now) : this.volumes;
+    const vols = st ? audioVolumesNow(st, this.volumes, now) : this.volumes;
+    this.volsNowCache = { seq: this.cacheSeq, ts: now, vols };
+    return vols;
+  }
+
+  /** Keep a slow ZONE_DEBOUNCE_MS timer running while any audio volume moves so standing listeners learn when a room drifts off them. */
+  private syncMoveTimer() {
+    const hasMoving = this.volumes.some((v) => v.moving);
+    if (hasMoving && !this.moveTimer) {
+      this.moveTimer = setInterval(() => {
+        if (!this.w.clients.size) return;
+        this.syncStates(Date.now(), false);
+      }, ZONE_DEBOUNCE_MS);
+      if (typeof (this.moveTimer as any)?.unref === "function") (this.moveTimer as any).unref();
+    } else if (!hasMoving && this.moveTimer) {
+      clearInterval(this.moveTimer);
+      this.moveTimer = null;
+    }
   }
 
   /** Refresh cached speech config & audio-volumes from the folded world state. Returns true when cfg or volumes changed. */
@@ -299,7 +321,9 @@ export class SpeechGate {
     }
     this.cfg = nextCfg;
     this.volumes = nextVolumes;
+    this.volsNowCache = null;
     this.geoKey = nextGeoKey;
+    this.syncMoveTimer();
     const sp = st.entities?.["@world"]?.c?.spawn?.pos;
     this.spawnPos = pos3(sp) ?? [0, 0, 0];
     if ((this.cfg.proximity || this.volumes.length > 0) && this.activeSince === null) {
@@ -898,14 +922,15 @@ export class SpeechGate {
 
     let hasPendingZone = false;
     let hold = this.zoneHold.get(c);
-    // MUST #1 (#67 R7): on a geometry change, snap the hold ONLY if the held volume is gone or changed (edited/moved),
-    // OR the occupant was in open air and a volume just appeared over them. A client's own movement ALWAYS keeps the
-    // 250 ms anti-flicker debounce even if an unrelated/enclosing volume is edited mid-flicker!
-    const heldVol = hold?.id != null ? (vols.find((v) => v.id === hold!.id) ?? null) : null;
-    const heldGone = hold?.id != null && !heldVol;
-    const heldEdited = !!heldVol && hold!.sig !== volSigOne(heldVol);
+    // MUST #1 (#67 R7): on a geometry change, snap the hold ONLY if the held volume is gone or changed (edited),
+    // OR the occupant was in open air and a volume just appeared over them. Compare rest-pose signatures (`this.volumes`)
+    // so a moving volume's live pose drift never breaks the 250 ms anti-flicker hold.
+    const heldRest = hold?.id != null ? (this.volumes.find((v) => v.id === hold!.id) ?? null) : null;
+    const heldGone = hold?.id != null && !heldRest;
+    const heldEdited = !!heldRest && hold!.sig !== volSigOne(heldRest);
     const appearedOverOpen = geoChanged && hold?.id == null && rawId != null;
-    const rawSig = rawZone ? volSigOne(rawZone) : null;
+    const rawRest = rawId != null ? (this.volumes.find((v) => v.id === rawId) ?? null) : null;
+    const rawSig = rawRest ? volSigOne(rawRest) : null;
     if (!hold || heldGone || heldEdited || appearedOverOpen) {
       hold = { id: rawId, sig: rawSig, pendingId: rawId, pendingAt: now };
       this.zoneHold.set(c, hold);
@@ -920,7 +945,7 @@ export class SpeechGate {
       }
     } else {
       hold.pendingId = rawId; hold.pendingAt = now;
-      if (heldVol) hold.sig = volSigOne(heldVol);
+      if (heldRest) hold.sig = volSigOne(heldRest);
     }
 
     // a booth this listener doesn't perceive (a proxy: its id goes, its label doesn't, perceive.js PROXY_FIELDS) is named

@@ -258,22 +258,28 @@ function restCheck(w, cap, after) {
 const ZONED = ["water", "water-exclusion"];
 const STATIC_ZONES = ["gi-volume", "reflection-probe", "terrain-cutout"];
 // Matches worldPoseAt: only whole-entity motion or whole-entity openable moves descendants (a door or fan part does not move the house).
+// A paused motion still counts as moving because it can be unpaused later.
 const hasWholeMove = (c) => !!c && (
   (c.motion && typeof c.motion === "object" && typeof c.motion.part !== "string") ||
   (c.openable && typeof c.openable === "object" && !c.openable.part)
 );
+const staticMoveConflict = (state, eid) => {
+  const c = state?.entities?.[eid]?.c; if (!c || eid === "@world") return null;
+  const staticK = STATIC_ZONES.find((k) => c[k] !== undefined); if (!staticK) return null;
+  const mover = [eid, ...ancestors(state, eid)].find((k) => hasWholeMove(state.entities[k]?.c));
+  return mover ? { staticK, mover } : null;
+};
 const globalWater = (id, c) => c.water !== undefined && c.zone?.global === true
   && { code: "shape", reason: `${id} has water on a global zone: world-wide water goes on @world`, fix: "world-wide water goes on @world: set {id:'@world', component:'water', value: {level, …}}" };
 const zoneFix = (id, what) => `${what} on a thing needs a sibling zone {shape, size}, a box: a create carries it beside (components: {…, zone: {shape: 'box', size: [x, y, z]}}); on a thing that exists, set {id: '${id}', component: 'zone', value: {shape: 'box', size: [x, y, z]}}`;
-export function zoneRules(s, ids) {
+export function zoneRules(s, ids, before = null) {
   const touched = new Set(ids);
   const movedRoots = new Set();
   for (const id of ids) { const c = s.entities[id]?.c; if (!c || id === "@world") continue;
     if (hasWholeMove(c) || (c.parent !== undefined && ancestors(s, id).some((k) => hasWholeMove(s.entities[k]?.c)))) movedRoots.add(id);
-    const staticK = STATIC_ZONES.find((k) => c[k] !== undefined);
-    if (staticK) {
-      const mover = [id, ...ancestors(s, id)].find((k) => hasWholeMove(s.entities[k]?.c));
-      if (mover) return { code: "conflict", reason: `${id}.${staticK} cannot be under ${mover}'s motion or openable: ${staticK} must stay static`, fix: `remove motion/openable from ${mover}, or unparent ${id}` };
+    const hit = staticMoveConflict(s, id);
+    if (hit && !staticMoveConflict(before, id)) {
+      return { code: "conflict", reason: `${id}.${hit.staticK} cannot be under ${hit.mover}'s motion or openable: ${hit.staticK} must stay static`, fix: `remove motion/openable from ${hit.mover}, or unparent ${id}` };
     }
     { const pa = c["physics-volume"];
       if (pa?.modes !== undefined && !(Array.isArray(pa.modes) && pa.modes.length && pa.modes.every((m) => VOLUME_MODES.includes(m)))) {
@@ -298,13 +304,11 @@ export function zoneRules(s, ids) {
   if (movedRoots.size) {
     for (const [eid, ent] of Object.entries(s.entities)) {
       if (eid === "@world" || touched.has(eid)) continue;
-      const staticK = STATIC_ZONES.find((k) => ent?.c?.[k] !== undefined);
-      if (!staticK) continue;
+      const hit = staticMoveConflict(s, eid);
+      if (!hit || staticMoveConflict(before, eid)) continue;
       const anc = ancestors(s, eid);
-      // Only refuse if this edit itself touched an ancestor in the chain (never lock up an old world on unrelated edits).
       if (!anc.some((k) => movedRoots.has(k))) continue;
-      const mover = anc.find((k) => hasWholeMove(s.entities[k]?.c));
-      if (mover) return { code: "conflict", reason: `${eid}.${staticK} cannot be under ${mover}'s motion or openable: ${staticK} must stay static`, fix: `remove motion/openable from ${mover}, or unparent ${eid}` };
+      return { code: "conflict", reason: `${eid}.${hit.staticK} cannot be under ${hit.mover}'s motion or openable: ${hit.staticK} must stay static`, fix: `remove motion/openable from ${hit.mover}, or unparent ${eid}` };
     }
   }
   return null;
