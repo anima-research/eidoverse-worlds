@@ -271,22 +271,20 @@ export function onVarDefChange(w, stBefore, stAfter, ops, { isUndo = false } = {
   const deletedIds = new Set();
   for (const op of ops) if (op.op === "delete" && op.comp === undefined) deletedIds.add(op.id);
   if (deletedIds.size) {
-    for (const [entId, ent] of Object.entries(stAfter?.entities ?? {})) {
-      for (const [comp, raw] of Object.entries(ent?.c ?? {})) {
-        if (!comp.startsWith("var:")) continue;
-        const def = readVarDef(raw);
-        if (!def || (def.type !== "ref" && !(def.type === "list" && def.of === "ref"))) continue;
-        const addr = `${entId}/${comp}`;
-        for (const entry of w.play.entriesFor(addr)) {
-          if (def.type === "ref" && typeof entry.value === "string" && deletedIds.has(entry.value)) {
-            w.play.set(addr, null, { actor: entry.actor, keep: entry.keep, seenBy: entry.seenBy, by: entry.by, ts: now });
-            markDirty(entry.keep, entry.actor);
-          } else if (def.type === "list" && Array.isArray(entry.value) && entry.value.some((x) => deletedIds.has(x))) {
-            const nextList = entry.value.filter((x) => !deletedIds.has(x));
-            w.play.set(addr, nextList, { actor: entry.actor, keep: entry.keep, seenBy: entry.seenBy, by: entry.by, ts: now });
-            markDirty(entry.keep, entry.actor);
-          }
-        }
+    for (const entry of w.play.allEntries()) {
+      const slash = entry.addr.indexOf("/");
+      if (slash <= 0) continue;
+      const entId = entry.addr.slice(0, slash), comp = entry.addr.slice(slash + 1);
+      if (!comp.startsWith("var:")) continue;
+      const def = readVarDef(stAfter?.entities?.[entId]?.c?.[comp]);
+      if (!def || (def.type !== "ref" && !(def.type === "list" && def.of === "ref"))) continue;
+      if (def.type === "ref" && typeof entry.value === "string" && deletedIds.has(entry.value)) {
+        w.play.set(entry.addr, null, { actor: entry.actor, keep: entry.keep, seenBy: entry.seenBy, by: entry.by, ts: now });
+        markDirty(entry.keep, entry.actor);
+      } else if (def.type === "list" && Array.isArray(entry.value) && entry.value.some((x) => deletedIds.has(x))) {
+        const nextList = entry.value.filter((x) => !deletedIds.has(x));
+        w.play.set(entry.addr, nextList, { actor: entry.actor, keep: entry.keep, seenBy: entry.seenBy, by: entry.by, ts: now });
+        markDirty(entry.keep, entry.actor);
       }
     }
   }

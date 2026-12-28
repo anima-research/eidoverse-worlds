@@ -178,7 +178,8 @@ export function createPlayStore() {
     return values;
   }
 
-  return { get, set, del, clearAddr, clearEntity, forgetActor, entriesFor, entriesForActor, entriesForEntity, snapshotFor, hasPending, takePending, filterPendingFor };
+  const allEntries = () => [...entries.values()];
+  return { get, set, del, clearAddr, clearEntity, forgetActor, entriesFor, entriesForActor, entriesForEntity, allEntries, snapshotFor, hasPending, takePending, filterPendingFor };
 }
 
 /** Client-side cache for server-pushed `{ type: "play", full?, values, names? }` frames (shared by browser and MCPL). */
