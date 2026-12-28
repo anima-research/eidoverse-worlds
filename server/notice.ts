@@ -39,7 +39,7 @@ ${esc(said.words)}</textarea>
 }
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const stands = (n: Notice) => n.closed ? `<p>They closed it on ${day(n.closed.at)}.</p>${n.closed.answer ? `<h2>Their answer</h2><p>${esc(n.closed.answer)}</p>` : "<p>They didn't write an answer. If it's still there, please write again.</p>"}`
-  : `<p>Nobody has answered yet. We asked them to by ${day(n.askedBy)}.${Date.parse(n.askedBy) < Date.now() ? " That day has passed. You can write again." : ""}</p>`;
+  : `<p>Nobody has answered yet. We asked them to look by ${day(n.askedBy)}.${Date.parse(n.askedBy) < Date.now() ? " That day has passed. You can write again." : ""}</p>`;
 
 /** What was typed, without control characters; line breaks count once, as the browser counts them, and only the longer text has any. */
 const clean = (v: string, field: string) => { const s = v.toWellFormed().replace(/[\0-\x08\x0b-\x1f\x7f-\x9f]/g, ""); return (field === "words" ? s : s.replace(/\s+/g, " ")).trim(); };

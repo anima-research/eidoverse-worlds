@@ -104,7 +104,7 @@ try {
   await opal.request("close-report", { id: said.id, answer: "Gone since <noon>" });
   const done = await post({ number }, "192.0.2.1"), wrong = await post({ number: "22222-22222" }, "192.0.2.1");
   check("the same words sent again a moment later have the same number; however it's typed, it says how things stand and then the answer, and nothing that was written; a wrong one finds nothing",
-    reloaded === number && /We asked them to by \w+day/.test(waiting.page) && /Gone since &#60;noon&#62;/.test(done.page) && !/ann@|Ann Example|nobody agreed|store\/images/.test(waiting.page + done.page) && wrong.status === 404, { reloaded, number, waiting: waiting.page.slice(-400), done: done.page.slice(-400), wrong: wrong.status });
+    reloaded === number && /We asked them to look by \w+day/.test(waiting.page) && /Gone since &#60;noon&#62;/.test(done.page) && !/ann@|Ann Example|nobody agreed|store\/images/.test(waiting.page + done.page) && wrong.status === 404, { reloaded, number, waiting: waiting.page.slice(-400), done: done.page.slice(-400), wrong: wrong.status });
   const still = (r: { page: string }) => /nobody agreed\n&#60;b&#62;/.test(r.page) && !/<img|<b>to/.test(r.page);
   const third = await post({ ...NOTE, words: "a third" }, "2001:db8:5:5::3"), fourth = await post({ ...NOTE, name: "x" }, "2001:db8:5:5::4"), foreign = await post(NOTE, "192.0.2.9", { "sec-fetch-site": "cross-site" }), plain = await post(NOTE, "192.0.2.9", { origin: "http://evil.example" });
   const own = await post(NOTE, "192.0.2.9", { origin: h.BASE }), breaks = await post({ kind: "other", where: "I don't know", words: `${"x".repeat(3900)}${"\r\n".repeat(60)}y` }, "192.0.2.10"), long = await post({ ...NOTE, name: "n".repeat(101) }, "192.0.2.11");
