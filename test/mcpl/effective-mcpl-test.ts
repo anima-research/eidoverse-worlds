@@ -148,7 +148,7 @@ console.log("refusals (nesting and a cycle: effective-test)");
 }
 {
   const r = at("s", view({ h: { pos: [0, 0, 0], yaw: 0 }, s: { pos: [0, 0, 0], socket: { name: "grip", part: "arm" } } }, { s: { to: "h" } }));
-  check("a socket riding a model part is refused, naming its host", !r.ok && r.link === "h" && /part "arm"/.test(r.why), show(r));
+  check("a socket riding a model part is refused, naming its host", !r.ok && r.link === "h" && /part «arm»/.test(r.why), show(r));
 }
 {
   const r = at("c", view({ p: { pos: [NaN, 0, 0], yaw: 0 }, c: { pos: [0, 0, 0] } }, { c: { to: "p" } }));

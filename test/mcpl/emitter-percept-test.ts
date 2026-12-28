@@ -197,7 +197,7 @@ const SMOKE = { effect: "smoke" };
   await child("hearth-candle", { effect: "fire", scale: 0.025 }, false, [0.4, 0.9, 0]);
   const out = ag.look();
   // a thing's handle may be short ([hearth-]); the child is found by the label it was given
-  const line = (name: string) => out.split("\n").find((l) => name === "hearth" ? l.includes("[hearth] ") : l.includes(`"${name}"`)) ?? "";
+  const line = (name: string) => out.split("\n").find((l) => name === "hearth" ? l.includes("[hearth] ") : l.includes(`«${name}»`)) ?? "";
   check("look() reads the hearth's own emitter and its child's, each on its own thing",
     /emitting fire \(particles;/.test(line("hearth")) && /emitting fire \(particles;[^)]*scale 0\.025/.test(line("candle")) && line("candle").includes("mounted on hearth"), `${line("hearth")} | ${line("candle")}`);
   check("...a scaled one says how small, and one at its own size claims no scale",

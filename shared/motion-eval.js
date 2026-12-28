@@ -1,5 +1,6 @@
 import { rateOf } from './protocol/names.js';
 import { AXES } from './axes.js';
+import { quoted } from './text.js';
 import { qMul, qRotate as qApply, qAxisAngle as qAxisAngleUnit } from './rot.js';
 
 /** The rotation of `angle` radians about `axis`, which need not be unit length. */
@@ -161,7 +162,7 @@ export function evalWholeMotion(base, m, nowMs) {
       r = evalPath(m, t, base);
       break;
     default:
-      return { ok: false, why: `motion type "${m.type}" not supported here` };
+      return { ok: false, why: `motion type ${quoted(m.type, 80)} not supported here` };
   }
   if (!r.ok) return r;
   if (r.yaw == null) r.yaw = yawOfQuat(r.quat);

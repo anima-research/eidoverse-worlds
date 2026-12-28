@@ -264,7 +264,7 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   ag.history = async ({ after = -Infinity, before = Infinity, limit = 50 }: any) => { const m = all.filter((e) => e.seq > after && e.seq < before);
     const page = m.slice(-limit); return { entries: page, oldestSeq: page[0]?.seq ?? null, hasMore: m.length > page.length }; };
   const ctx = ctxOf(ag); const one = textOf(await handleTool(ctx, "catch_up", {})), two = textOf(await handleTool(ctx, "catch_up", {}));
-  ok(/^60 message/.test(one) && /line 1\n/.test(one) && /more remain/.test(one) && /^10 message/.test(two) && /line 61\n/.test(two) && /line 70$/.test(two),
+  ok(/^60 message/.test(one) && /«line 1»\n/.test(one) && /more remain/.test(one) && /^10 message/.test(two) && /«line 61»\n/.test(two) && /«line 70»$/.test(two),
     "63 70 lines: catch_up shows the first 60 and says more remain; the next shows the last 10", { one: one.slice(0, 120), two: two.slice(0, 120) }); }
 
 // kudzu M6: catch_up {limit: 0} (or a limit that isn't a number) is a page of at least one line, never a throw

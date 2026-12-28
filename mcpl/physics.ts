@@ -760,7 +760,7 @@ export class ReachBody {
       const localNormal = Array.isArray(n) && n.length === 3
         ? new T.Vector3(n[0], n[1], n[2]).transformDirection(invRoot).toArray()
         : null;
-      const solved = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal });
+      const solved = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal, start: opts.history?.tagStart ?? null });
       if (!solved.ok) return { ok: false as const, why: String(solved.why) };
       const worldShoulder = this.av.root.localToWorld(new T.Vector3(...solved.shoulder)).toArray() as number[];
       const worldTip = this.av.root.localToWorld(new T.Vector3(...solved.tip)).toArray() as number[];
@@ -774,7 +774,7 @@ export class ReachBody {
         tip: worldTip,
         mode: solved.mode,
         stretched: solved.stretched,
-        history: {},
+        history: solved.floating ? {} : { tagStart: solved.joints.map((sj: any) => sj.q) },
       };
     }
     const tw = Array.isArray(target) ? target : target.pos;

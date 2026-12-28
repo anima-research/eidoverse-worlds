@@ -529,7 +529,7 @@ export class Avatar {
     if (table?.[node.name]) {
       const P = new THREE.Matrix4();
       let o = node.parent;
-      while (o && o.isBone && table[o.name]) { P.premultiply(local(o)); o = o.parent; }
+      while (o && o !== this.vrm.scene && table[o.name]) { P.premultiply(local(o)); o = o.parent; }
       if (o && o !== this.vrm.scene) {
         this.vrm.scene.updateMatrixWorld(true);
         P.premultiply(this.vrm.scene.matrixWorld.clone().invert().multiply(o.matrixWorld));
@@ -654,6 +654,9 @@ export class Avatar {
       owner: opts.owner ?? null,
       hint: opts.hint ?? null,
       _nu: prev?._nu, _nl: prev?._nl, _nh: prev?._nh,
+      _tagStart: prev?._tagStart ?? null,
+      _tagNodes: prev?._tagNodes ?? null,
+      _tagRestPos: prev?._tagRestPos ?? null,
     });
     return true;
   }
@@ -747,8 +750,9 @@ export class Avatar {
           name: tagChain.nodes[i],
           pos: n.getWorldPosition(new THREE.Vector3()).applyMatrix4(invRoot).toArray(),
         }));
-        const out = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal });
+        const out = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal, start: r._tagStart ?? null });
         if (!out.ok) { r.bound = [out.why]; continue; }
+        if (!out.floating) r._tagStart = out.joints.map((sj) => sj.q);
         r.bound = out.bound; r.gap = out.gap; r.penetration = 0; r.palmResidual = null;
         r.solved = { hand: this.root.localToWorld(_rv4.set(...out.tip)).toArray(), mode: out.mode, stretched: out.stretched };
         const applyPos = out.floating || (typeof out.stretched === 'number' && out.stretched > 1.0001);

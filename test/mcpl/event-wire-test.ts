@@ -300,5 +300,56 @@ check("an arrival is the world's notice, with no sender facet",
     } finally { Date.now = real; } }
 }
 
+// ---------------------------------------------------------------- who is talking or typing: look says it, and my voice waits
+{
+  const { WorldAgent } = await import("../../mcpl/agent.ts");
+  const { noWorldUrl } = await import("../harness/no-world.ts");
+  const ag: any = new WorldAgent({ url: noWorldUrl(), name: "Cy" }), real = Date.now, t0 = real(); let t = 0; Date.now = () => t0 + t; ag.serverNow = () => t0 + t;
+  try {
+    for (const [id, via] of [["Bo", "desktop"], ["Flo", "phone"], ["Ada", "mcp"]]) ag.people.set(id, { id, avatar: "", pose: { p: [2, 0, 0], yaw: 0, speed: 0, clip: "idle", via } });
+    const cue = (id: string, state: string | null = null) => ag.senses.noteTyping(id, state), now = () => /Right now: (.*)\./.exec(ag.look())?.[1] ?? "";
+    const say = (id: string) => ag.senses.hearSay({ seq: ++seq, ts: Date.now(), actor: id, verb: "say", args: { text: "so then", spoken: true } }, true); let seq = 0;
+    cue("Bo", "mic"); cue("Flo"); cue("Ada"); const all = now();
+    ag.actorIds.set("Bo", "u-bo"); ag.hidden.set("u-bo", "mute", true); const muted = now(); ag.hidden.set("u-bo", "mute", false);
+    ag.actorIds.set("Flo", "u-flo"); ag.hidden.set("u-flo", "hide", true); const blocked = now(); ag.hidden.set("u-flo", "hide", false);
+    say("Flo"); const said = now(); cue("Bo", "off"); const off = now(); cue("Bo", "ear"); const ear = now(); cue("Flo"); cue("Flo", "off"); const gone = now(); t = 5000; const old = now();
+    ag.people.set("Gus", { id: "Gus", avatar: "", pose: null }); cue("Gus"); const came = now(); ag.senses.noteLeave("Gus"); ag.people.set("Gus", { id: "Gus", avatar: "", pose: null }); const back = now();
+    check("look says who is talking, typing and thinking; a voice I muted and somebody I blocked aren't told, a line said takes the dots down, listening is neither, and a cue goes when it's called off, when nobody repeats it or when they leave",
+      all === "Bo is talking; Flo is typing; Ada is thinking" && muted === "Flo is typing; Ada is thinking" && said === "Bo is talking; Ada is thinking" && off === "Ada is thinking" && old === ""
+      && blocked === "Bo is talking; Ada is thinking" && ear === off && gone === off && came === "Gus is typing" && back === "", show([all, muted, blocked, said, off, ear, gone, old, came, back]));
+    // a mic left open: thirty seconds of sound (the cue flickers) and no words; words start the count again
+    const from = t; const run = (ms: number) => { for (const end = t + ms; t < end; t += 1500) { cue("Bo", "off"); cue("Bo", "mic"); } };
+    run(28_500); const talking = now(); run(3000); const open = now(); say("Bo"); run(1500); const again = now();
+    check("a mic that sends thirty seconds with no words is an open mic, not somebody talking, until words come", from === 5000 && talking === "Bo is talking" && open === "" && again === "Bo is talking", show([talking, open, again]));
+    // my voice: one line at a time, each in a gap. The voice program takes `sec` seconds a line
+    const { VoiceTurn } = await import("../../mcpl/voice-turn.ts");
+    const spoken = (lines: string[], during: (ms: number, v: any) => void, { sec = 40, ends = true, until = 60 } = {}) => {
+      t += 60_000; const at = t, log: string[] = []; let on: { seq: number; end: number } | null = null; const s = () => (t - at) / 1000;
+      const v: any = new VoiceTurn({ busy: () => ag.senses.busy(Date.now(), 1000), unspoken: (l) => log.push(`${l.text.trim()} unspoken@${s()}`),
+        send: (l) => { log.push(`${l.text.trim()}@${s()}`); on = { seq: l.seq, end: t + sec * 1000 }; return true; } });
+      during(0, v); lines.forEach((text, i) => v.say({ seq: i + 1, text: text.padEnd(300) }));
+      while (t < at + until * 1000) { t += 100; during(t - at, v); if (on && ends && t >= on.end) { v.ended(on.seq); on = null; } v.tick(); }
+      v.drop(); v.tick(); return log.join(" "); };
+    const bo = (from: number, to: number) => (ms: number) => { if (ms >= from && ms < to && ms % 1500 === 0) cue("Bo", "mic"); if (ms % 9000 === 0) say("Bo"); if (ms === to) cue("Bo", "off"); };
+    const row = (name: string, got: string, want: string) => check(name, got === want, got);
+    row("my voice starts a second after the last sound, not in a breath", spoken(["a"], (ms) => { if (ms === 0 || ms === 1500) cue("Bo", "mic"); if (ms === 1000 || ms === 3000) cue("Bo", "off"); }), "a@4");
+    row("it waits ten seconds for somebody typing", spoken(["a"], (ms) => { if (ms % 2000 === 0) cue("Flo"); }), "a@10");
+    row("...and not for an AI's dots", spoken(["a"], () => cue("Ada")), "a@0");
+    row("the second line waits for the first to be over, and then for whoever began during it", spoken(["one", "two"], bo(10_500, 45_000), { until: 100 }), "one@0 two@46");
+    row("a long reading keeps all its lines when nobody else speaks", spoken(["a", "b", "c", "d", "e"], () => {}, { until: 210 }), "a@0 b@40 c@80 d@120 e@160");
+    row("...and when somebody never stops, the whole queue has given up after thirty seconds", spoken(["a", "b", "c"], bo(0, 1e9), { until: 160 }), "a unspoken@30 b unspoken@30 c unspoken@30");
+    row("after a hush the line that waited doesn't hold up the next answer", spoken(["old", "older"], (ms, v) => { bo(0, 6000)(ms); if (ms === 3000) { v.drop(); v.say({ seq: 9, text: "new" }); } }), "new@7");
+    row("...nor does the one being spoken", spoken(["old", "older"], (ms, v) => { if (ms === 3000) { v.drop(); v.say({ seq: 9, text: "new" }); } }), "old@0 new@3");
+    row("a voice program that never says a line is over holds up the next one for a while", spoken(["one", "two"], () => {}, { ends: false, until: 70 }), "one@0 two@60");
+    row("...one that goes away, not at all", spoken(["one", "two"], (ms, v) => { if (ms === 5000) v.programGone(); }, { ends: false, until: 10 }), "one@0 two@5");
+    // my own words, spoken twenty seconds after I said them, come back through Bo's microphone while he faces me
+    t += 60_000; const by: string[] = [], mine = "the ferry leaves when the lamp goes out"; ag.onEvent = (e: any) => { if (e.kind === "say") by.push(e.addressedBy); };
+    ag.people.get("Bo").pose = { p: [2, 0, 0], yaw: -Math.PI / 2, speed: 0, clip: "idle" }; ag.senses.noteOwnSay({ verb: "say", actor: "Cy", seq: 900, ts: Date.now(), args: { text: mine } });
+    const hear = (text: string) => ag.senses.hearSay({ seq: 1000 + ++seq, ts: Date.now(), actor: "Bo", verb: "say", args: { text, spoken: true } }, true);
+    t += 20_000; ag.senses.noteVoiced?.(900); t += 2000; hear(mine); hear("what did you say?");
+    check("the echo guard counts from when my voice went out, not from when I said the line", by.join() === "none,talk-at", by.join());
+  } finally { Date.now = real; }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

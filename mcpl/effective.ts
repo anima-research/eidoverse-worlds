@@ -1,5 +1,6 @@
 import { evalWholeMotion, openPose, qMul, qApply, qAxisAngle, yawOfQuat } from "../shared/motion-eval.js";
 import { seatGateCore, applySeatCorrection } from "../shared/seat-core.js";
+import { quoted } from "../shared/text.js";
 
 export type EffectiveView = {
   /** The folded entity, or undefined when `id` is not a thing (a body, or unknown). */
@@ -85,7 +86,7 @@ function resolve(id: string, view: EffectiveView, nowMs: number, depth: number, 
 
   const ownSock = socketOf(e);
   if (ownSock && typeof ownSock.part === "string")
-    return { ok: false, why: `socket "${ownSock.name}" rides part "${ownSock.part}" of ${m?.to ?? "its host"} — ${PART_UNAVAILABLE}`, link: m?.to ?? id };
+    return { ok: false, why: `socket ${quoted(ownSock.name, 80)} rides part ${quoted(ownSock.part, 80)} of ${m?.to ?? "its host"} — ${PART_UNAVAILABLE}`, link: m?.to ?? id };
 
   if (m) {
     if (!m.to || m.to === id) return { ok: false, why: "malformed mount (no parent)", link: id };

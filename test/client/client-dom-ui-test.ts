@@ -94,6 +94,40 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
     "JS1 a refused name: the reason is an alert, the box has the focus, and Enter hands the new name on (net.js takes it, once the old name's seat is given up)", { why, focused, entered });
 }
 
+// ---- the page speaks: what a screen reader is told (ui/announce.js), and who has the keys (ui/keys-focus.js) ----
+{
+  const { announce } = await import("../../client/lib/ui/announce.js");
+  const { flashHint, setAmbientHint } = await import("../../client/lib/ui/ui.js");
+  const { focusedControl, focusWorld } = await import("../../client/lib/ui/keys-focus.js");
+  const { openJoinScreen } = await import("../../client/lib/ui/join-screen.js");
+  const { pause } = await import("../gate/wait.ts");
+  const said = () => [...document.querySelectorAll("#said > div")].map((x) => x.textContent), fresh = () => document.getElementById("said")?.replaceChildren();
+
+  const now = Date.now; let later = 0; Date.now = () => now() + later;   // quiet spells without the waiting
+  later += 6000; announce("ready"); fresh();
+  setAmbientHint("E open the door"); setAmbientHint("X sit on the chair"); await pause("the hint settles", 450);
+  setAmbientHint(null); setAmbientHint("X sit on the chair"); await pause("the same hint settles again", 450); setAmbientHint(null);
+  flashHint("Ada is 3m away"); await pause("the answer settles", 450);
+  check("walking past two things says the hint it settled on, once, and an answer to something you did", said().join("|") === "X sit on the chair|Ada is 3m away", said());
+
+  later += 6000; fresh(); for (let i = 0; i < 9; i++) announce(`line ${i}`); announce("Bo: Jo, watch out", { sure: true });
+  check("in a crowd six lines are said, and still the one that names you", said().length === 7 && said().at(-1) === "Bo: Jo, watch out", said());
+  Date.now = now;
+
+  const world = document.createElement("canvas"); world.tabIndex = 0; world.setAttribute("role", "application"); const b = document.createElement("button"); document.body.append(world, b);
+  b.dispatchEvent(new Event("pointerdown", { bubbles: true })); b.focus(); b.dispatchEvent(new KeyboardEvent("keydown", { key: "w", bubbles: true }));
+  const clicked = focusedControl(); focusWorld(); const onWorld = document.activeElement === world && focusedControl() === null; b.focus();
+  check("a button reached by keyboard keeps its Enter and Tab; one only clicked leaves them to the world, and so does the world", clicked === null && onWorld && focusedControl() === b, { clicked: String(clicked), onWorld });
+  world.remove(); b.remove();
+
+  openJoinScreen({ roster: [{ name: "claude", path: "a" }, { name: "wren", path: "b" }], onEnter: () => {} } as any);
+  const cards = [...document.querySelectorAll<HTMLElement>('#d-roster [role="radio"]')]; cards[0].focus();
+  cards[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  check("choosing a body with the arrows marks it chosen and keeps your place on it (it rebuilt every card, which dropped the focus)",
+    document.activeElement === cards[1] && cards.map((c) => c.getAttribute("aria-checked")).join() === "false,true" && cards.map((c) => c.tabIndex).join() === "-1,0", document.activeElement?.outerHTML?.slice(0, 200));
+  document.getElementById("join-screen")!.classList.remove("open");
+}
+
 // ---- 3. bus-events (keyhint & lantern events on module bus) ----
 {
   const { bus } = await import("../../client/lib/base.js");

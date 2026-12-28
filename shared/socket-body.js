@@ -10,6 +10,7 @@ import { isNum, isObj } from './protocol/is.js';
 import { MOVER } from './mover.js';
 import { pickBesidePos, BODY_AVOID_R, BODY_SEP_M } from './spawn.js';
 import { keyLabel } from './input.js';
+import { nameWords } from './text.js';
 
 export const ANCHORS = COMPONENTS.station.enums.anchor;
 const LEAVE_BY = COMPONENTS.station.enums.leaveBy;
@@ -377,18 +378,18 @@ export function socketsIn(entities, host, opts) {
  *  seat that holds you), not a person's controls (X, get up, jump: no agent has them). */
 export function describeBody(slot, b, { forAgent = false } = {}) {
   if (!b) return `${slot}: an attach point (things only)`;
-  const pose = typeof b.pose === 'string' ? `holds ${b.pose}`
-    : Array.isArray(b.pose?.clips) ? `blends ${b.pose.clips.map((r) => r[1]).join('/')} by ${[].concat(b.pose.by).join('+')}`
-    : b.pose?.time === 'phase' ? `plays ${b.pose.clip} in step with its motion` : `holds ${b.clip}`;
+  const pose = typeof b.pose === 'string' ? `holds ${nameWords(b.pose)}`
+    : Array.isArray(b.pose?.clips) ? `blends ${b.pose.clips.map((r) => nameWords(r[1])).join('/')} by ${[].concat(b.pose.by).map((x) => nameWords(x)).join('+')}`
+    : b.pose?.time === 'phase' ? `plays ${nameWords(b.pose.clip)} in step with its motion` : `holds ${nameWords(b.clip)}`;
   const bits = [pose, b.anchor === 'surface' ? 'seated on its surface (by the body\'s seat profile)' : `${b.anchor} on the socket`];
-  const menu = Object.keys(b.poses ?? {}); if (menu.length) bits.push(`poses: ${menu.join(', ')}${b.sync ? ` (in step with the ${b.sync} group)` : ''}`);
+  const menu = Object.keys(b.poses ?? {}); if (menu.length) bits.push(`poses: ${menu.map((x) => nameWords(x)).join(', ')}${b.sync ? ` (in step with the ${nameWords(b.sync)} group)` : ''}`);
   const limbs = Object.keys(b.reach ?? {}); if (limbs.length) bits.push(`${limbs.join(' and ')} on the thing`);
   if (b.input.move === 'drive') bits.push('drives it (movement is throttle/steer)'); else if (b.input.move === 'walk') bits.push('movement shapes your pose');
   if (b.input.look === 'locked') bits.push('view locked forward'); else if (b.look.limited) bits.push(`head turns ${b.look.yaw[0]}…${b.look.yaw[1]}°`);
-  if (b.enter || b.approach) bits.push(`gets on${b.approach ? ' from its approach point' : ''}${b.enter ? ` with ${b.enter}` : ''}`);
+  if (b.enter || b.approach) bits.push(`gets on${b.approach ? ' from its approach point' : ''}${b.enter ? ` with ${nameWords(b.enter)}` : ''}`);
   if (forAgent) bits.push(b.leaveBy === 'script' ? 'lets you go when the world does (vacate {escape: true} gets you up anyway)' : 'vacate, or a move, gets you off');
   else bits.push(b.leaveBy === 'script' ? `lets you go when the world does (hold ${keyLabel('leave')} to get up anyway)` : b.leaveBy === 'menu' ? 'get up explicitly to leave' : b.leaveBy === 'jump' ? 'jump or get up to leave' : 'walk or get up to leave');
   if (b.fromSeat) bits.push('you can move here from another seat');
   if (b.who) bits.push(`${whoWords(b.who)} only`);
-  return `${slot}: ${b.action} (${bits.join('; ')})`;
+  return `${slot}: ${nameWords(b.action)} (${bits.join('; ')})`;
 }

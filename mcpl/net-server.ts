@@ -26,10 +26,13 @@ import { VisionStreamController } from "./vision-stream.ts";
 import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { makeHidden } from "../shared/hidden.js";
+import { nameShown } from "../shared/protocol/names.js";
 import { toolList, handleTool, cutSpeech, INSTRUCTIONS, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
 import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, cutsMeOff, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
+import { VoiceTurn } from "./voice-turn.ts";
+import { QUIET_MS } from "./agent-senses.ts";
 import { StreamRelay, quoteHeard } from "./stream-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { aid1Slug, type Aid1Payload } from "../server/aid1.ts";
@@ -407,11 +410,21 @@ class Session {
   }
 
   private mediaSock: WebSocket | null = null;
+  private voice: VoiceTurn | null = null;
   private mediaServer: { stop: (closeActiveConnections?: boolean) => void } | null = null;
 
   private startMediaBridge(port: number) {
-    this.agent.onMedia = (frame) => {
-      try { this.mediaSock?.send(JSON.stringify(frame)); } catch { }
+    const agent = this.agent, send = (frame: unknown) => { if (!this.mediaSock) return false; try { this.mediaSock.send(JSON.stringify(frame)); return true; } catch { return false; } };
+    this.voice?.drop();
+    // a line that found no gap isn't spoken, and its writer is told, if there is a voice program to have spoken it
+    const voice = this.voice = new VoiceTurn({
+      busy: () => agent.senses.busy(Date.now(), QUIET_MS),
+      send: (line) => { if (!send({ type: "speak", ...line })) return false; agent.senses.noteVoiced(line.seq); return true; },
+      unspoken: (line) => { if (this.mediaSock) this.deliver(`nobody left a gap for your voice, so this wasn't spoken aloud (it's in the chat): '${quoteHeard(line.text)}'`, { id: "world", name: agent.world }, { tags: interruptNoticeTags() }); },
+    });
+    agent.onMedia = (frame) => {
+      const f = frame as { type?: string; seq?: number; text?: string };
+      if (f.type === "speak") voice.say({ seq: Number(f.seq), text: String(f.text ?? "") }); else send(frame);
     };
     if (this.mediaServer) {
       console.log(`[mcpl] media bridge already listening on :${port} — reusing`);
@@ -423,7 +436,7 @@ class Session {
       fetch: (req, srv) => srv.upgrade(req) ? undefined : new Response("media bridge: websocket only", { status: 426 }),
       websocket: {
         open: (ws) => {
-          if (this.mediaSock) { try { this.mediaSock.close(4001, "replaced"); } catch {} }
+          if (this.mediaSock) { try { this.mediaSock.close(4001, "replaced"); } catch {} this.voice?.programGone(); }
           this.mediaSock = ws as never;
           console.log(`[mcpl] media sidecar attached on :${port} — asking for a credential`);
           try { this.agent.requestMediaCredential({ publish: true, subscribe: false }); }
@@ -432,12 +445,13 @@ class Session {
         message: (_ws, raw) => {
           try {
             const frame = JSON.parse(String(raw)) as { type?: string; seq?: number };
-            if (frame?.type === "aired") { void this.attestAired(Number(frame.seq)); return; }
+            if (frame?.type === "ended") { this.voice?.ended(Number(frame.seq)); return; }
+            if (frame?.type === "aired") { this.voice?.ended(Number(frame.seq)); this.agent.senses.noteVoiced(Number(frame.seq)); void this.attestAired(Number(frame.seq)); return; }
             this.agent.sendMedia(frame as never);
           } catch (e) { console.warn("[mcpl] bad media frame:", (e as Error).message); }
         },
         close: (ws) => {
-          if (this.mediaSock === (ws as never)) this.mediaSock = null;
+          if (this.mediaSock === (ws as never)) { this.mediaSock = null; this.voice?.programGone(); }
         },
       },
       error: (e: Error) => { console.warn("[mcpl] media bridge error:", e.message); return undefined; },
@@ -466,6 +480,7 @@ class Session {
   close(opts?: { hostLost?: boolean }) {
     if (this.closed) return;
     this.closed = true;
+    this.voice?.drop();
     this.clearWait();
     clearInterval(this.seenTimer);
     this.seenTimer = undefined;
@@ -609,7 +624,7 @@ class Session {
     old.onEvent = null;
     old.onPing = null;
     old.onSaid = null;
-    old.onMedia = null;
+    old.onMedia = null; this.voice?.drop();
     old.onFatalClose = null;
     this.typing.stop();
     this.stream.stop("abort");
@@ -753,6 +768,7 @@ class Session {
       if (ev.kind === "say") {
         const isAddressed = !!(ev.mention || ev.addressed);
         if (cutsMeOff(ev, declares)) {
+          this.voice?.drop();
           if (this.mediaSock) {
             try { this.mediaSock.send(JSON.stringify({ type: "hush" })); } catch { }
           }
@@ -775,7 +791,7 @@ class Session {
           ? { tags: eventTags("say", { declares, mention: !!ev.mention, addressed: true }), mentioned: true, ...sayMeta }
           : { tags: eventTags("say", { declares }), ...md });
       } else if (ev.kind === "act") {
-        if (this.channelOpen) this.deliver(`* ${ev.who} ${ev.text}`, { id: "world", name: this.agent.world },
+        if (this.channelOpen) this.deliver(`* ${nameShown(ev.who)} ${ev.text}`, { id: "world", name: this.agent.world },
           { tags: eventTags("act", { declares }), ...md });
       } else if (ev.kind === "activity") {
         if (!this.granted(CAP.channelsIncoming)) {
@@ -797,10 +813,10 @@ class Session {
           { tags: eventTags("world-change", { part: ev.part }), metadata: { worldChange: true, ...(declares ? { declares } : {}) } });
       } else if (this.channelOpen) {
         const line = ev.kind === "arrive"
-          ? `* ${ev.who} arrived in the world`
+          ? `* ${nameShown(ev.who)} arrived in the world`
           : ev.reason && ev.reason !== "left"
-            ? `* ${ev.who} ${leavePhrase(ev.reason)} (left the world)`
-            : `* ${ev.who} left the world`;
+            ? `* ${nameShown(ev.who)} ${leavePhrase(ev.reason)} (left the world)`
+            : `* ${nameShown(ev.who)} left the world`;
         const meta = ev.reason ? { metadata: { ...(declares ? { declares } : {}), reason: ev.reason } } : md;
         this.deliver(line, { id: "world", name: this.agent.world }, { tags: eventTags(ev.kind), ...meta });
       }
@@ -840,7 +856,7 @@ class Session {
       agent.onEvent = null;
       agent.onPing = null;
       agent.onSaid = null;
-      agent.onMedia = null;
+      agent.onMedia = null; this.voice?.drop();
       agent.onFatalClose = null;
       agent.close();
       this.attached = false;
@@ -1485,7 +1501,7 @@ class Session {
     old.onEvent = null;
     old.onPing = null;
     old.onSaid = null;
-    old.onMedia = null;
+    old.onMedia = null; this.voice?.drop();
     old.onFatalClose = null;
     this.attached = false;
     this.departed = true;

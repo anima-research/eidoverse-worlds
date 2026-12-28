@@ -3,6 +3,7 @@ import { list, grouped } from './actions.js';
 import { svg, has, rsvg, hasLine, fsvg, hasFill } from './icons.js';
 import { escapeHtml as esc } from './markup.js';
 import { bus } from '../base.js';
+import { focusWorld } from './keys-focus.js';
 import { moveLabel, commandIs, keyLabel } from '../../../shared/input.js';
 
 const SEEN_LS = 'ew-command-bar-seen', LEGACY_SEEN_LS = 'ew-lantern-seen';
@@ -49,7 +50,7 @@ export function closeCommandBar() {
   // would take the next Enter or Space as its own click instead of letting it reach the world's keys
   if (document.activeElement === input) {
     if (prevFocus?.isConnected && prevFocus !== input && prevFocus.matches?.('input, textarea, [contenteditable=""], [contenteditable="true"]')) prevFocus.focus();
-    else input.blur();
+    else focusWorld(input);
   }
   prevFocus = null;
   bus.emit('command-bar');
@@ -100,6 +101,10 @@ function lit(title, q) {
   return `${esc(t.slice(0, s))}<u>${esc(t.slice(s, s + q.length))}</u>${esc(t.slice(s + q.length))}`;
 }
 
+let gen = 0;   // in each row's id: a new list is a new row to a screen reader, even at the same place
+const rowId = (i) => `ln-row-${gen}-${i}`;
+/** Tell a screen reader which row is chosen: focus stays in the line you type in. */
+function pointAt() { if (rows.length) input.setAttribute('aria-activedescendant', rowId(sel)); else input.removeAttribute('aria-activedescendant'); }
 function rowHtml(r, i, q) {
   const on = i === sel;
   let act = '';
@@ -108,7 +113,7 @@ function rowHtml(r, i, q) {
   else if (on) act = moved || q.startsWith('/') ? 'Enter' : 'Tab';
   const keys = (r.badge ? `<kbd class="ln-key">${esc(r.badge)}</kbd>` : '')
     + (act ? `<kbd class="ln-do">${act}</kbd>` : '');
-  return `<div class="ln-row ${r.kind}${on ? ' sel' : ''}" role="option" data-i="${i}"${on ? ' aria-selected="true"' : ''}`
+  return `<div class="ln-row ${r.kind}${on ? ' sel' : ''}" role="option" id="${rowId(i)}" data-i="${i}" aria-selected="${on}"`
     + ` data-title="${esc(r.action?.title ?? r.title)}">`
     + `<span class="ln-ic">${iconHtml(r.icon)}</span>`
     + `<span class="ln-name"><span class="ln-title">${r.kind === 'action' ? lit(r.title, q) : esc(r.title)}</span>`
@@ -126,7 +131,7 @@ function render() {
     sel = Math.max(0, best);
   }
   sel = Math.min(sel, Math.max(0, rows.length - 1));
-  render.lastQ = q;
+  render.lastQ = q; gen++;
   let i = 0, html = '';
   for (const g of groups) {
     if (g.group) html += `<div class="ln-group">${esc(g.group)}</div>`;
@@ -134,6 +139,7 @@ function render() {
   }
   listEl.innerHTML = html || '<div class="ln-empty">No matching commands or actions</div>';
   listEl.querySelector('.ln-row.sel')?.scrollIntoView({ block: 'nearest' });
+  pointAt();
 }
 
 function select(i, byPerson) {
@@ -146,6 +152,7 @@ function select(i, byPerson) {
     el.outerHTML = rowHtml(rows[n], n, q);
   }
   listEl.querySelector('.ln-row.sel')?.scrollIntoView({ block: 'nearest' });
+  pointAt();
 }
 
 function runRow(r) {
@@ -312,10 +319,10 @@ export function initCommandBar({ submit, settleMs = COMMAND_BAR_SETTLE_MS } = {}
   root = document.createElement('div');
   root.id = 'command-bar'; root.className = 'panel'; root.hidden = true;
   root.innerHTML = `<div class="ln-head"><span class="ln-mark" aria-hidden="true">${SEARCH_MARK()}</span>`
-    + '<input class="ln-input" type="text" autocomplete="off" spellcheck="false" aria-label="Search or say anything">'
+    + '<input class="ln-input" type="text" autocomplete="off" spellcheck="false" aria-label="Search or say anything" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="ln-list" aria-describedby="ln-foot">'
     + `<kbd class="ln-esc">${esc(keyLabel('cancel'))}</kbd></div>`
-    + '<div class="ln-list" role="listbox"></div>'
-    + '<div class="ln-foot"><span><kbd>↑↓</kbd>pick</span><span><kbd>Tab</kbd>do it</span><span><kbd>Enter</kbd>say it</span>'
+    + '<div class="ln-list" id="ln-list" role="listbox" aria-label="commands and actions"></div>'
+    + '<div class="ln-foot" id="ln-foot"><span><kbd>↑↓</kbd>pick</span><span><kbd>Tab</kbd>do it</span><span><kbd>Enter</kbd>say it</span>'
     + '<span class="ln-grow"></span><span><kbd>/</kbd>commands</span></div>';
   input = root.querySelector('.ln-input');
   listEl = root.querySelector('.ln-list');

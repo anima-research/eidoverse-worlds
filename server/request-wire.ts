@@ -11,6 +11,7 @@ import { scaledMs, readMeter, authorityTime } from "./read-meter.ts";
 import { isOperator } from "./operators.ts";
 import { capture, recheck, type ReqCap } from "./request-capability.ts";
 import { isOwner, roleWords } from "../shared/protocol/roles.js";
+import { nameShown } from "../shared/protocol/names.js";
 import { UPGRADE_MESSAGES } from "./upgrade.ts";
 import { REPORT_VERBS } from "./reports.ts";
 
@@ -63,7 +64,7 @@ function recordRefusal(c: Client): boolean {
   ts.push(now); refusalTimes.set(c, ts); return true;
 }
 function modLine(w: World, by: string, verb: string, who: string) {
-  const name = directoryFor(WORLDS_DIR).nameOf(who) ?? "someone";
+  const n = directoryFor(WORLDS_DIR).nameOf(who), name = n ? nameShown(n) : "someone"; by = nameShown(by);
   return verb === "ban" ? `${by} banned ${name} from this world` : verb === "kick" ? `${by} removed ${name} from this world` : verb === "mute" ? `${by} muted ${name}`
     : verb === "unmute" ? `${by} unmuted ${name}` : verb === "warn" ? `${by} warned ${name}` : `${by} lifted the ban on ${name}`;
 }
