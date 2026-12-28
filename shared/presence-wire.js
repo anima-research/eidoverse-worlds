@@ -34,6 +34,11 @@ export function presenceLabel(p) {
   return PRESENCE_STATES.includes(p?.presence) ? p.presence : 'present';
 }
 
+/** The mic cue (`typing` with state mic, then off) goes off this long after the last sound: the mic gate's hang. */
+export const MIC_HANG_MS = 300;
+/** How long a `typing` cue stands for whoever gets it, and how often a sender repeats it while it's true. */
+export const CUE_MS = 4000, CUE_REPEAT_MS = 1500;
+
 export function voiceWire(v) {
   const o = {};
   if (typeof v?.mic === 'boolean') o.mic = v.mic;
@@ -46,8 +51,12 @@ export function applyVoiceWire(target, sample) {
   let did = false;
   if (typeof sample.mic === 'boolean') { target.mic = sample.mic; did = true; }
   if (typeof sample.hear === 'boolean') { target.hear = sample.hear; did = true; }
+  if (VIA.includes(sample.via)) target.via = sample.via;
   return did;
 }
+
+/** What somebody is here with, as their own client says it (pose `via`). Not what they can do: that's `mic` and `hear`. */
+export const VIA = Object.freeze(['desktop', 'phone', 'vr', 'mcp']);
 
 export const BODY_SCALE_MIN = 0.5, BODY_SCALE_MAX = 2;
 export const PLATE_Y_MIN = -0.3, PLATE_Y_MAX = 0.8;

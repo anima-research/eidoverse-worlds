@@ -1380,8 +1380,8 @@ if (runs("MS1", "MS2", "MS3", "MS4", "MS4b", "MS5", "MS6", "MS7", "MS8", "MS8b",
     call("bob", "create", { id: "lt", components: { light: { color: 0xffd9a0, intensity: 16, range: 10 }, transform: { pos: [7, 1, 7] } } }); const r4 = call("bob", "set", { id: "lt", component: "mesh", value: { shape: "box", size: [1, 1, 1] } });
     ok([r1, r2, r3, r4].every((r) => r.ok) && !!E("cr")?.mesh && !!E("lt")?.mesh, "MS2 components compose: a model or a light on a mesh, a mesh on a model or a light, are all taken", [r1, r2, r3, r4].map((r) => r.refused?.code ?? "ok"));
     call("bob", "delete", { id: "mb", component: "model" }); call("bob", "delete", { id: "mb", component: "light" }); }   // MS3 on: the mesh alone
-  { const r1 = call("bob", "set", { id: "mb", component: "mesh", value: { shape: "box", size: [0.01, 1, 1] } }); const r2 = call("bob", "set", { id: "mb", component: "mesh", value: { shape: "cone", size: [1, 1, 1] } });
-    ok(code(r1) === "bounds" && code(r2) === "shape" && /each must be/.test(r1.refused?.reason ?? ""), "MS3 a size outside 0.05..200 (the definition's ranges, per element) and an unknown shape are refused", [r1.refused, r2.refused]); }
+  { const r1 = call("bob", "set", { id: "mb", component: "mesh", value: { shape: "box", size: [0.0005, 1, 1] } }); const r2 = call("bob", "set", { id: "mb", component: "mesh", value: { shape: "cone", size: [1, 1, 1] } });
+    ok(code(r1) === "bounds" && code(r2) === "shape" && /each must be/.test(r1.refused?.reason ?? ""), "MS3 a size outside 0.001..200 (the definition's ranges, per element) and an unknown shape are refused", [r1.refused, r2.refused]); }
   { const r = call("bob", "create", { id: "cup", model: "ball", place: { on: "mb" } }); const y = E("cup")?.transform?.pos?.[1];
     ok(r.ok && Math.abs(y - 1) < 1e-3, "MS4 place {on} a mesh box works: it has a size, and the ball lands on its top (y = 1)", r.refused ?? E("cup")?.transform);
     const b = call("bob", "create", { id: "mb2", components: { mesh: { shape: "box", size: [2, 0.5, 2] } }, place: { beside: "mb" } }); ok(b.ok, "MS4b place {beside} works for a mesh too", b.refused); }

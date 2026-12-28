@@ -50,6 +50,11 @@ const { boxes, buildGlb } = await import("../fixtures/two-storey-fixture.ts");
   check("P1b ...the full file is kept as the one older copy", existsSync(old) && statSync(old).size === before, existsSync(old) ? statSync(old).size : null);
   await beacon(4343);
   check("P1c ...and later beacons keep landing", has(live, 4343));
+
+  const DAY = 86_400_000, now = Date.now(), { beat } = await import("../../server/tick.ts"), note = (days: number, ms: number) => JSON.stringify({ ts: now - days * DAY, ms }) + "\n";
+  writeFileSync(old, note(20, 20) + note(13, 13)); writeFileSync(live, note(15, 15) + "not json\n" + note(1, 1));
+  beat(now);
+  check("P2 the server's own hourly round drops each load note after 14 days, and keeps the younger ones beside it", readFileSync(old, "utf8") === note(13, 13) && readFileSync(live, "utf8") === note(1, 1), [readFileSync(old, "utf8"), readFileSync(live, "utf8")]);
 }
 
 // ---- 2. gz-stall (GZIP_MAX_MB skips gzipping huge avatars) ----

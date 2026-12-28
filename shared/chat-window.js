@@ -20,8 +20,8 @@ export function trimRecentChat(rc) {
 }
 
 /** One line heard: into the window (fairly trimmed) and counted. */
-export function hear(st, { actor, text, ts, seq }) {
-  (st.recentChat ??= []).push({ actor, text: String(text ?? ""), ts, seq });
+export function hear(st, { actor, text, ts, seq, lang }) {
+  (st.recentChat ??= []).push({ actor, text: String(text ?? ""), ts, seq, ...(lang ? { lang } : {}) });
   st.chatTotal = (st.chatTotal ?? 0) + 1;
   trimRecentChat(st.recentChat);
 }

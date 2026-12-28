@@ -64,7 +64,7 @@ request's deadline. A request that finds its renderer busy waits for it, first
 come first served per renderer, up to 20 seconds within the deadline; at most 16
 wait in a world (64 in all), and one past that, or still waiting at the end,
 gets 429. Missing
-renderers 503; missing participants 404; invalid images 502.
+renderers 503, or 501 where the server has no `RENDERER_TOKEN` and so can't have one; missing participants 404; invalid images 502.
 
 A failure that asking again soon can fix carries `Retry-After`: the renderer
 still loading the world, renderers busy, a frame that did not come in time, a

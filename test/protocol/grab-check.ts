@@ -885,7 +885,7 @@ const cases: Case[] = [
       const lk = s.call("vic", "look", {}).things ?? []; const seen = lk.find((t: any) => t.id === "lantern") ?? {}; const help = s.call("vic", "help", { verb: "grab" });
       const ins = s.call("olive", "inspect", { id: "lantern" });   // inspect is a builder's read (perceive.js): the owner reads it
       return { lantern: seen.grab ?? null, ball: lk.find((t: any) => t.id === "ball")?.grab ?? null, heldIn: seen.heldIn, iHeld: ins.heldIn, args: Object.keys(help.args ?? {}) }; },
-    good: (o) => /^Take the lantern \(anyone may pick it up;.*use while held: light;.*goes home when let go\)$/.test(o.lantern ?? "") && /^pick up .*anyone may pick it up/.test(o.ball ?? "") && o.heldIn === "left"
+    good: (o) => /^«Take the lantern» \(anyone may pick it up;.*use while held: light;.*goes home when let go\)$/.test(o.lantern ?? "") && /^pick up .*anyone may pick it up/.test(o.ball ?? "") && o.heldIn === "left"
       && o.iHeld === "left" && ["hand", "grip", "offset"].every((k) => o.args.includes(k)) },
   // ---------------- F: the independent review's findings (each red before its fix) ----------------
   { id: "F1", what: "a put's pos is checked (shape, reach) before snapping: a far or malformed pos never snaps into a socket across the world", run(s) { cast(s);

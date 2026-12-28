@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, readdirSync, mkdirSync, appendFileSync } from "node:fs";
-import { addressOf } from "./client-address.ts";
+import { addressOf, onThisMachine } from "./client-address.ts";
 import { sfuDiag } from "./sfu-adapter.ts";
 import { join, normalize, dirname, basename, sep } from "node:path";
 import { hexOfLibRel } from "../shared/eido.js";
@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { agentGuideResponse } from "./briefing.ts";
 import { creditsFor } from "../shared/lib-credits.js";
 import { libraryCredits } from "./model-catalogue.ts";
-import { ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, PATCH_DIR, LADDER, JOIN_TOKEN, STORE_MIN, WS_PER_ADDRESS, RECORD } from "./config.ts";
+import { ROOT, WORLDS_DIR, LIBRARY_DIR, OPT_DIR, PATCH_DIR, LADDER, JOIN_TOKEN, RENDERER_TOKEN, STORE_MIN, WS_PER_ADDRESS, RECORD } from "./config.ts";
 import { isExtrasLayout, libraryDiskPath, listLibraryFiles } from "./extras-layout.ts";
 import { framesStatus } from "./frames.ts";
 import { socketKeyOf, takeSocket, releaseSocket } from "./ws-count.ts";
@@ -23,7 +23,7 @@ import { normalizeShotFrame, normalizeShotQuality } from "../shared/shot-frame.j
 import { isRoute, markOldRoute } from "../shared/shims.js";
 import { LOD_RECIPE, lodVariantPath, lodVerdictKind, lodVerdictFinal } from "./store-variants.ts";
 import { identitySessions, usedSessionJtis, sessionFromCookie, sessionIdOf, worldCaller, crossSiteUpgrade, saveSessions, SESSION_TTL_MS, IDENTITY_ISSUER_KEY, IDENTITY_ISSUER, IDENTITY_AUDIENCE, IDENTITY_LOGIN_URL, IDENTITY_REQUIRE_LOGIN, ownOrigin } from "./auth.ts";
-import { samePrincipal } from "./caller.ts";
+import { principalStillHolds, samePrincipal } from "./caller.ts";
 import { verifyToken } from "./aid1.ts";
 import { gitAt } from "./provenance.ts";
 import { createNativeLogin } from "./native-login.ts";
@@ -41,7 +41,7 @@ import { worlds, getWorld, worldDirNamed, type World } from "./world.ts";
 import { inspects, perceivedState } from "../shared/protocol/perceive.js";
 import { viewState } from "../shared/protocol/view.js";
 import { screenshots, type ShotFormat } from "./screenshots.ts";
-import { handleUpload, optStatus, rebuildAsset, diskNearlyFull } from "./upload.ts";
+import { handleUpload, optStatus, rebuildAsset, diskNearlyFull, sniffImage, imageDims } from "./upload.ts";
 import { serveHeightmapExport, heightRange } from "./heightmap.ts";
 import { defsPayload, avatarDefs, animationDefs } from "./defs.ts";
 import { tickStats, registerSystem } from "./tick.ts";
@@ -74,8 +74,8 @@ import { readCapped, readCappedBytes } from "./request-body.ts";
 
 import { recordComponents } from "../shared/protocol/view.js";
 import { WORLD_NAME_RE } from "./limits.ts";
-import { sha256 } from "../shared/protocol/hash.js";
 import { withShaping } from "../shared/terrain-shape.js";
+import { declaresAI } from "../shared/declares.js";
 /** What the routes need from Bun's server object: the WS upgrade and the socket address (X-Real-IP's fallback). */
 export type Srv = {
   upgrade(req: Request, opts?: { data?: unknown }): boolean;
@@ -102,6 +102,14 @@ export function avatarPerfParam(raw: string | null, v: string | null): AvatarPer
   return { ...n, rank: r.rank, rankName: TIER_NAMES[r.rank], worst: r.worst, v };
 }
 const PERFLOG_BYTES = envNumber("PERFLOG_MB", 5) * 1_000_000;
+const PERFLOG = join(WORLDS_DIR, ".perflogs.jsonl"), PERFLOG_OLD = join(WORLDS_DIR, ".perflogs.1.jsonl");
+/** Drops every load note older than CLIENTLOG_KEEP_DAYS (0 keeps them), and any that doesn't start with its time. */
+registerSystem({ name: "perflog-retire", everyMs: 3_600_000, fn: (now) => {
+  if (CLIENTLOG_LIMITS.keepMs) for (const file of [PERFLOG_OLD, PERFLOG]) if (existsSync(file)) {
+    const all = readFileSync(file, "utf8"), kept = all.replace(/^.*\n?/gm, (line) => (now - Number(/^\{"ts":(\d+)/.exec(line)?.[1] ?? 0) <= CLIENTLOG_LIMITS.keepMs ? line : ""));
+    if (kept !== all) atomicWrite(file, kept);
+  }
+} });
 /** New model parses GET /geom?lib= may start (GEOM_PER_ADDRESS a minute for one address, default 60; GEOM_PER_MINUTE in
  *  all, default 600; 0 turns either off): parsed models are cached (geometry.ts, the last 256), so someone visiting a world
  *  of fewer models reaches neither. */
@@ -344,7 +352,7 @@ const ROUTES: Route[] = [
       const addr = hashedAddress(req, srv);
       const sockKey = socketKeyOf(addressOf(req, srv));
       if (!takeSocket(sockKey, WS_PER_ADDRESS)) return new Response(`your address holds too many connections: the limit is ${WS_PER_ADDRESS}`, { status: 429, headers: { "retry-after": "10" } });
-      if (srv.upgrade(req, { data: { sid: live ? sid : null, addr, sockKey } })) return undefined as unknown as Response;
+      if (srv.upgrade(req, { data: { sid: live ? sid : null, addr, sockKey, sameMachine: onThisMachine(addressOf(req, srv)) } })) return undefined as unknown as Response;
       releaseSocket(sockKey);
       return new Response("expected websocket", { status: 400 });
     },
@@ -604,6 +612,7 @@ const ROUTES: Route[] = [
       const coalesceMs = /^\d+$/.test(rawCoalesce) ? Number(rawCoalesce) : undefined;
       const r = await screenshots.request(w, follow, q.get("view") ?? "first", q.get("renderer") ?? "auto", frame, at, callerBudget, req.signal,
         { width, height, format, mode, coalesceMs });
+      if (!r.ok && r.status === 503 && !RENDERER_TOKEN) return new Response("this server has no renderer, the browser that takes the pictures: its operator would have to run one and set RENDERER_TOKEN, docs/operator/REMOTE-SCREENSHOTS.md", { status: 501, headers: { "cache-control": "no-store" } });
       if (!r.ok) return new Response(r.err, { status: r.status, headers: { "cache-control": "no-store",
         ...(r.retryAfter ? { "retry-after": String(r.retryAfter) } : {}) } });
       return new Response(r.bytes, { headers: {
@@ -695,7 +704,7 @@ const ROUTES: Route[] = [
   {
     // Discovery for travel: loaded + on-disk worlds and who is embodied where; never creates one. Behind the join door
     // (mayRead). Spectators and renderers are absent, as in-world. ONE list of people, each {id, declares?} (the word
-    // they declared at the door, PROTOCOL §6a); `agents` repeats the declared agents' ids for main's readers.
+    // they declared at the door, PROTOCOL §6a); `agents` repeats the ids of those who declared they're an AI, for older readers.
     match: (u) => u.pathname === "/worlds",
     handler: ({ req, srv }) => {
       if (!mayRead(req)) return unauthorized();
@@ -718,7 +727,7 @@ const ROUTES: Route[] = [
           access: info.label,
           you: mine,
           people: present.map((c) => ({ id: c.id, ...(c.declares ? { declares: c.declares } : {}) })),
-          agents: present.filter((c) => c.declares === "agent").map((c) => c.id),
+          agents: present.filter((c) => declaresAI(c.declares)).map((c) => c.id),
         }];
       });
       return new Response(JSON.stringify({ worlds: out }),
@@ -814,18 +823,13 @@ const ROUTES: Route[] = [
   },
   {
     match: (u, req) => u.pathname === "/perflog" && req.method === "POST",
-    handler: async ({ req, srv }) => {
+    handler: async ({ req }) => {
       try {
         const body = await readCapped(req, 100_000);
         if (body !== null) {
-          const dest = join(WORLDS_DIR, ".perflogs.jsonl");
-          if (PERFLOG_BYTES > 0 && existsSync(dest) && Bun.file(dest).size > PERFLOG_BYTES) renameSync(dest, join(WORLDS_DIR, ".perflogs.1.jsonl"));
-          {
-            const ip = addressOf(req, srv);
-            const addr = sha256(`eidoverse-perflog:${ip}`).slice(0, 24);
-            const { ts: _t, ip: _i, addr: _a, ...line } = JSON.parse(body) ?? {};
-            appendFileSync(dest, JSON.stringify({ ts: Date.now(), addr, ...line }) + "\n");
-          }
+          if (PERFLOG_BYTES > 0 && existsSync(PERFLOG) && Bun.file(PERFLOG).size > PERFLOG_BYTES) renameSync(PERFLOG, PERFLOG_OLD);
+          const { ts: _t, ip: _i, addr: _a, ...line } = JSON.parse(body) ?? {};
+          appendFileSync(PERFLOG, JSON.stringify({ ts: Date.now(), ...line }) + "\n");
         }
       } catch { }
       return new Response("ok");
@@ -854,8 +858,9 @@ const ROUTES: Route[] = [
     match: (u, req) => u.pathname === "/thumb" && req.method === "POST",
     handler: async ({ req, url }) => {
       if (url.searchParams.has("token")) return new Response("key belongs in the Authorization header", { status: 400 });
-      if (JOIN_TOKEN && !worldCaller({ req }, { allowJoinToken: true }).key)
-        return new Response("token required", { status: 401 });
+      // whoever may come in wearing a body may send its picture and its numbers, as at /rebuild and /upload
+      const sender = () => worldCaller({ req }, { allowSession: true, sessionScopes: ["worlds:join"], allowAgentToken: true, allowAid1: true, aid1Kind: "any", allowJoinToken: true }), first = sender();
+      if (JOIN_TOKEN && first.kind === "anonymous") return new Response("sign in or send the join key as a Bearer header", { status: 401 });
       const safe = (url.searchParams.get("name") ?? "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48);
       if (!safe) return new Response("name required", { status: 400 });
       const dir = join(OPT_DIR, "thumbs");
@@ -883,12 +888,17 @@ const ROUTES: Route[] = [
         atomicWrite(metaPath, JSON.stringify(meta));
       }
       const force = url.searchParams.get("force") === "1";
+      if (force && JOIN_TOKEN && !first.key) return new Response("replacing a portrait takes the join key", { status: 403 });
       if (existsSync(dest) && !force) return new Response(JSON.stringify({ ok: true, existed: true, perf: !!perf }),
         { headers: { "content-type": "application/json" } });
       const body = await readCappedBytes(req, 400_000);
       if (body === null) return new Response("thumb too large", { status: 413 });
+      if (JOIN_TOKEN && !principalStillHolds(first, sender())) return new Response("not kept: your sign-in ended while the picture was on its way", { status: 401 });
       if (body.length === 0 && perf) return new Response(JSON.stringify({ ok: true, meta: true, perf: true }), { headers: { "content-type": "application/json" } });
-      if (body.length < 8 || body[0] !== 0x89 || body[1] !== 0x50) return new Response("not a PNG", { status: 415 });
+      // a small file can unpack to gigabytes in everybody's browser: go by the size in its header (the page sends 256)
+      const px = sniffImage(body) === "png" ? imageDims(body, "png") : null;
+      if (!px) return new Response("not a PNG", { status: 415 });
+      if (Math.max(...px) > 1024) return new Response(`a portrait is at most 1024 px on a side; this is ${px[0]}×${px[1]}`, { status: 413 });
       { const no = newNameRefused(); if (no) return no; }
       writeFileSync(dest, body);
       console.log(`[thumb] ${safe} (${(body.length / 1000).toFixed(0)}KB${force ? ", forced" : ""})`);

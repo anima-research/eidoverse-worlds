@@ -4,9 +4,10 @@
 //  1. `mode: "aim"` (Multi-Aim FK): rotates each joint in the chain toward pointing its tip at the target with
 //     weighted falloff (`weights`) and per-joint angular clamps (`maxBendDeg`). Never stretches bones (covers
 //     heads, beaks, antennas, tails, ears, eyes; 1-joint aim also serves non-humanoid `gaze`).
-//  2. `mode: "ik"` (Floating Effector IK): translates/orients an unskinned floating effector (`floating: true`
-//     or `stretch: "free"`) within the hard `maxExtendM` cap (`<= MAX_REACH_EXTEND_M`). Articulated multi-node
-//     non-humanoid IK refuses honestly until a fixture needs it.
+//  2. `mode: "ik"` (Position IK): translates/orients an unskinned floating effector (`floating: true`
+//     or `stretch: "free"`) within the hard `maxExtendM` cap (`<= MAX_REACH_EXTEND_M`), or solves an
+//     articulated multi-joint chain (`N >= 2`, non-floating) via bottom-up CCD with per-joint `maxBendDeg`
+//     limits and exact segment-length preservation.
 
 import { qNorm, qMul, qConj, qRotate, qAxisAngle } from './rot.js';
 import { DEFAULT_FREE_EXTEND_M, MAX_REACH_EXTEND_M, normalizeAimWeights, normalizeBendLimits } from './body-tags.js';
@@ -182,8 +183,9 @@ export function solveAimChain({ joints, target, weights, maxBendDeg, tipOffset, 
   };
 }
 
-/** Position IK solver (`mode: "ik"`) for floating effectors (`floating: true` / `stretch: "free"`).
- *  Articulated multi-node non-humanoid chains refuse honestly for now (use `mode: "aim"` or a floating effector). */
+/** Position IK solver (`mode: "ik"`) for floating effectors (`floating: true` / `stretch: "free"`) and
+ *  articulated multi-joint non-humanoid chains (`N >= 2`, bottom-up CCD with per-joint `maxBendDeg` limits
+ *  and exact segment-length preservation). */
 export function solvePositionIK({
   joints,
   target,
@@ -194,6 +196,8 @@ export function solvePositionIK({
   contactNormal = [0, 0, 1],
   contactForward = [0, 1, 0],
   targetNormal = null,
+  iterations = 16,
+  start = null,
 }) {
   if (!Array.isArray(joints) || !joints.length || !Array.isArray(target) || target.length !== 3 || !target.every(Number.isFinite)) {
     return { ok: false, why: 'invalid IK chain or target' };
@@ -242,14 +246,87 @@ export function solvePositionIK({
   // Single-node non-floating effector: never detach — delegate to in-place aim.
   if (N === 1) return solveAimChain({ joints, target, maxBendDeg });
 
+  // Articulated multi-joint chain (N >= 2): bottom-up CCD with per-joint angular limits and zero stretch.
+  const restOff = [];
+  let totalLen = 0;
+  for (let i = 0; i < N - 1; i++) {
+    const off = vSub(joints[i + 1].pos, joints[i].pos);
+    restOff.push(off);
+    totalLen += vLen(off);
+  }
+  if (totalLen < 1e-6) {
+    return { ok: false, why: 'articulated IK chain has zero length (all joints are colocated)' };
+  }
+
+  const limitsRad = normalizeBendLimits(maxBendDeg, N).map((d) => d * DEG);
+  const localQ = Array.from({ length: N - 1 }, (_, i) => (Array.isArray(start?.[i]) && start[i].length === 4 ? unitQ(start[i]) : [0, 0, 0, 1]));
+
+  const evalFK = () => {
+    const pos = [origin];
+    const worldQ = [];
+    let curQ = [0, 0, 0, 1];
+    for (let i = 0; i < N - 1; i++) {
+      curQ = unitQ(qMul(curQ, localQ[i]));
+      worldQ.push(curQ);
+      pos.push(vAdd(pos[i], qRotate(curQ, restOff[i])));
+    }
+    worldQ.push(curQ);
+    return { pos, worldQ, tip: pos[N - 1] };
+  };
+
+  for (let iter = 0; iter < iterations; iter++) {
+    if (vDist(evalFK().tip, target) <= 1e-4) break;
+    for (let i = N - 2; i >= 0; i--) {
+      const { pos, worldQ, tip } = evalFK();
+      const pivot = pos[i];
+      const curVec = vSub(tip, pivot);
+      const wantVec = vSub(target, pivot);
+      if (vLen(curVec) < 1e-6 || vLen(wantVec) < 1e-6) continue;
+      const parentInv = qConj(i > 0 ? worldQ[i - 1] : [0, 0, 0, 1]);
+      const delta = qFromUnitVectors(qRotate(parentInv, curVec), qRotate(parentInv, wantVec));
+      const cand = unitQ(qMul(delta, localQ[i]));
+      localQ[i] = qClampAngle(cand, limitsRad[i]);
+    }
+  }
+
+  const finalState = evalFK();
+  const gap = vDist(finalState.tip, target);
+  const reached = gap <= TOUCH_GAP;
+  const hitLimit = localQ.some((q, i) => qAngleRad(q) >= limitsRad[i] - 1e-3);
+  const bound = [];
+  if (!reached) {
+    if (hitLimit) bound.push('joint-limit');
+    if (vDist(origin, target) > totalLen + TOUCH_GAP || !hitLimit) bound.push('reach');
+  }
+
   return {
-    ok: false,
-    why: 'articulated non-humanoid IK is not supported yet (declare mode: "aim" or a floating effector)',
+    ok: true,
+    mode: 'ik',
+    floating: false,
+    stretched: 1.0,
+    tip: finalState.tip,
+    gap: Math.round(gap * 10000) / 10000,
+    reached,
+    bound,
+    shoulder: origin,
+    joints: joints.map((j, i) => ({
+      name: j.name,
+      q: i < N - 1 ? localQ[i] : [0, 0, 0, 1],
+      worldQ: finalState.worldQ[i],
+      worldPos: finalState.pos[i],
+    })),
   };
 }
 
+/** A floating chain as shared/reach-meet.js takes a limb, from its nodes' world positions (anchor first), or null for a
+ *  chain that can't go to a place: one that aims, or whose nodes aren't all there. */
+export function floatingLimb(chain, points) {
+  if (chain.mode === 'aim' || chain.stretch !== 'free' || !points?.every(Boolean)) return null;
+  return { root: points[0], tip: points[points.length - 1], length: Math.min(MAX_REACH_EXTEND_M, chain.maxExtendM ?? DEFAULT_FREE_EXTEND_M) };
+}
+
 /** Dispatch one tagged chain (`bodyTags.chains[name]`) to either `solveAimChain` or `solvePositionIK`. */
-export function solveTaggedChain(chain, joints, target, { targetNormal = null, tipOffset = null } = {}) {
+export function solveTaggedChain(chain, joints, target, { targetNormal = null, tipOffset = null, start = null } = {}) {
   if (!chain || !Array.isArray(joints) || !joints.length) {
     return { ok: false, why: 'chain has no resolvable joints on this body' };
   }
@@ -272,5 +349,6 @@ export function solveTaggedChain(chain, joints, target, { targetNormal = null, t
     contactNormal: chain.contact?.normal ?? [0, 0, 1],
     contactForward: chain.contact?.forward ?? [0, 1, 0],
     targetNormal,
+    start,
   });
 }

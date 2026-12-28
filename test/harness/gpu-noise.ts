@@ -36,10 +36,11 @@ export async function askGpuGone(evaluate: (expr: string) => Promise<unknown>): 
 }
 
 /** A row a lost device can take away: "pass" when ok; else "n/a" only when `gone()` (the caller's missing precondition
- *  AND the page's own verdict) says so; else "fail". `gone` is not asked of a passing row. No OS test, unlike render-real's
- *  pixelVerdict (Windows only); narrower instead, by precondition (capnotice's rows name theirs). */
-export async function lostVerdict(ok: unknown, gone: () => Promise<boolean>): Promise<"pass" | "fail" | "n/a"> {
+ *  AND the page's own verdict) says so; else "fail". `gone` is not asked of a passing row. Only on Windows, as render-real's
+ *  pixelVerdict: elsewhere the device stays, so a lost one is a crash, and the row that saw nothing is red. */
+export async function lostVerdict(ok: unknown, gone: () => Promise<boolean>, windows = process.platform === "win32"): Promise<"pass" | "fail" | "n/a"> {
   if (ok) return "pass";
+  if (!windows) return "fail";
   return (await Promise.resolve().then(gone).catch(() => false)) === true ? "n/a" : "fail";
 }
 /** The gate's line for an n/a row (run.ts lists `OPTIONAL <id>: <why>`), as render-real's row() prints: id = the probe's file
@@ -49,6 +50,13 @@ export const lostOptional = (probeFile: string, row: string, why: string): strin
   const slug = String(row).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/, "");
   return `OPTIONAL ${probe}-${slug || "row"}: not checked, because ${why}`.slice(0, 400);
 };
+
+/** Pure: what Chrome's stderr says of a GPU process that died, in one line, or null. Not the WebGPU device headless Chrome takes
+ *  away by itself: this is a crash, and a picture read after it shows nothing. ✗, so the gate prints the line whatever the verdict. */
+export function gpuDeath(stderr: string): string | null {
+  const codes = [...String(stderr).matchAll(/GPU process exited unexpectedly: exit_code=(-?\d+)/g)].map((m) => m[1]);
+  return codes.length ? `  ✗ Chrome's GPU process died ${codes.length === 1 ? "once" : `${codes.length} times`} during this suite (exit code ${codes.join(", ")}): it may be what the other rows saw` : null;
+}
 
 /** Ask the page whether its GPU is gone (a page that can't answer: not gone, so every error counts), then filter.
  *  `note` is for the suite's last line, the only line run.ts prints of a passing suite: a green CI run then still says

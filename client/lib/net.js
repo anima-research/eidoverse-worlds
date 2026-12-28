@@ -1,4 +1,4 @@
-import { CONFIG, report, bus, nameFromJoinAck, LAST_WORLD_KEY, TAB_WORLD_KEY, pickWorld, rememberedWorlds, isWorldName } from './base.js';
+import { CONFIG, report, bus, nameFromJoinAck, setName, keepAccount, dropUnkeptAccount, LAST_WORLD_KEY, TAB_WORLD_KEY, pickWorld, rememberedWorlds, isWorldName } from './base.js';
 import { avatarMounts } from './player/mounts.js';
 import { hydrate as shadowHydrate, reset as shadowReset, state as shadowState, applyView } from './state.js';
 import { hear } from '../../shared/chat-window.js';
@@ -6,6 +6,7 @@ import { refusalText } from '../../shared/protocol/refusal.js';
 import { helloOf, refusalWords, NEWER_ENGINE } from '../../shared/protocol/hello.js';
 import { pending, P } from './render/scheduler.js';
 import { wingFoldPresence } from '../../shared/wing-presence.js';
+import { standaloneUA } from './xr/xr-layer-choice.js';
 import { presenceWire, voiceWire, bodyWire, floorStillUnder, leavePhrase, leaveReasonOf, applyPresenceWire, applyStalledWire } from '../../shared/presence-wire.js';
 import { createPoseIdleGate } from '../../shared/pose-idle.js';
 import { serverNow, localNow, noteRoundTrip, clockRtt, noteServerFloor, onClockDoubt } from './server-clock.js';
@@ -108,6 +109,7 @@ function sendSay(args) {
  *  live (a speech transcript, stt.js): never queued for a reconnect, since it would publish after the mic went off. */
 export function say(text, extra = {}) {
   const args = { text: String(text ?? ''), ...(extra.to ? { to: extra.to } : {}),
+    ...(extra.lang !== undefined ? { lang: extra.lang } : {}),
     ...(extra.spoken === true && Number.isSafeInteger(extra.utt) ? { spoken: true, utt: extra.utt, ...(Number.isFinite(extra.t0) ? { t0: extra.t0 } : {}) } : {}) };
   if (net.joined && net.ws?.readyState === 1) return sendSay(args);
   if (extra.live) return Promise.resolve({ ok: false, refused: { code: 'offline', reason: 'not connected to the world' } });
@@ -318,9 +320,9 @@ function onLog(msg) {
   const r = replica.ingest(msg.entries ?? [], msg.from ?? -1, msg.names, msg.after, msg.speech);
   if (r.resync) { console.warn(`[replica] can't continue this client's cut (${r.why}): asking for a fresh snapshot`); rejoin(); return; }
   for (const x of r.says) {
-    const e = { seq: x.seq, ts: x.ts, actor: x.actor, verb: 'say', args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(x.loudness !== undefined ? { loudness: x.loudness } : {}), ...(x.distance !== undefined ? { distance: x.distance } : {}) } };
+    const e = { seq: x.seq, ts: x.ts, actor: x.actor, verb: 'say', args: { text: x.text, ...(x.to ? { to: x.to } : {}), ...(x.lang ? { lang: x.lang } : {}), ...(x.spoken ? { spoken: true, utt: x.utt, ...(x.t0 !== undefined ? { t0: x.t0 } : {}) } : {}), ...(x.loudness !== undefined ? { loudness: x.loudness } : {}), ...(x.distance !== undefined ? { distance: x.distance } : {}) } };
     if (isHidden(x.by)) { lastSeq = Math.max(lastSeq, e.seq); continue; }
-    hear(shadowState.st, { actor: e.actor, text: x.text, ts: e.ts, seq: e.seq });
+    hear(shadowState.st, { actor: e.actor, text: x.text, ts: e.ts, seq: e.seq, lang: x.lang });
     if (e.seq > lastSeq) { lastSeq = e.seq; bus.emit('live-entry', e); noteSpeaking(e.actor); }
   }
   if (r.changed) narrate(applyView(replica.view(shadowState.st), { ts: r.ts ?? undefined }), r.actor);
@@ -383,6 +385,7 @@ export const setPoseOverride = (fn) => { poseOverride = fn; };
 // spec/PHYSICS.md §5.1: each pose sample carries its capture time on the authority's clock (once a round trip has
 // measured it) and this sender's own count; the clock is re-measured every CLOCK_MS
 let poseSeq = 0, clockTimer = null;
+const coarse = globalThis.matchMedia?.('(pointer: coarse)')?.matches ?? false, headset = standaloneUA(globalThis.navigator?.userAgent ?? '');
 const CLOCK_MS = 10_000;
 function askClock() { if (net.ws?.readyState === 1) net.ws.send(JSON.stringify({ type: 'clock', t0: localNow() })); }
 onClockDoubt(askClock);
@@ -399,6 +402,7 @@ export function sendPose(now) {
     ...(s.bodyMode ? { bodyMode: s.bodyMode } : {}),
     ...presenceWire(presence()),
     ...voiceWire(hooks.myVoice()),
+    ...(ov?.xr ? { via: 'vr' } : headset ? {} : { via: coarse ? 'phone' : 'desktop' }),   // a headset's flat browser is neither
   };
   const avatar = hooks.me();
   Object.assign(pose, bodyWire({ scale: avatar.userScale, plateY: avatar.plateY }));
@@ -599,7 +603,7 @@ export async function connect() {
       net.status = 'connecting';
       for (const raw of early.buffered) {
         let msg; try { msg = JSON.parse(raw); } catch { continue; }
-        if (msg?.type === 'error') noteRefusal(msg.error, msg.refused);
+        if (msg?.type === 'error') noteRefusal(msg.error, msg.refused ?? msg);
         if (msg?.type === 'refused') noteRefusal(refusalWords(msg), { code: msg.code });
       }
       onSocketClosed(early.closeInfo);
@@ -628,7 +632,9 @@ function wireSocket(ws) {
 }
 
 let joinRefusal = null, joinRefused = null;
-function noteRefusal(text, refused) { if (!net.joined && text) { joinRefusal = String(text); joinRefused = refused && typeof refused === 'object' ? refused : null; } }
+const nameRefused = (r) => /^name-(taken|unusable)$/.test(r?.code);
+// once in, an error is about a request, except one about the name: a new body joins again on the same socket
+function noteRefusal(text, refused) { if ((!net.joined || nameRefused(refused)) && text) { joinRefusal = String(text); joinRefused = refused && typeof refused === 'object' ? refused : null; } }
 
 function showRefusal(text) {
   net.status = 'rejected';
@@ -640,6 +646,25 @@ function showRefusal(text) {
 
 /** The last word to someone who won't be dialled again: on the splash if they never got in (a toast is under it), else a toast. */
 const sayFinal = (text) => (everJoined ? toast(text, 'warn', 60000) : showRefusal(text));
+
+/** A refused name (close 4004) in a visitor's words: what's wrong, and `hint`, how the name's owner gets in. */
+function nameRefusal(code) {
+  const name = `"${CONFIG.name}"`;
+  const next = CONFIG.authed ? 'Your name comes from the account you log in with, so change it there and then log in again.'
+    : everJoined ? 'To come back in, pick another name.' : 'Pick another name.';
+  if (code === 'name-taken') return {
+    text: `${name} ${everJoined ? 'now belongs' : 'belongs'} to somebody else on this server. ${next}`,
+    hint: 'If the name is yours, you can join with your token through your agent tools, but not from this page.' };
+  return { text: `${/[<>"]/.test(CONFIG.name) ? 'A name can\'t have < > or " in it.' : `${name} can't be used as a name here.`} ${next}`, hint: '' };
+}
+/** Come in under another name: the answer to 'bad-name'. */
+export function enterAs(name) {
+  bus.emit('renaming', { name });   // before the change: what I hold (a seat) is under the name I still have
+  setName(name);
+  try { const u = new URL(location.href); if (u.searchParams.has('name')) { u.searchParams.set('name', name); history.replaceState(null, '', u); } } catch { }
+  waitBoot('');
+  return connect();
+}
 
 function onSocketClosed(ev) {
   const sock = ev?.target ?? null;
@@ -711,6 +736,19 @@ function onSocketClosed(ev) {
       if (bounceToLogin()) return;
     }
     bus.emit('bad-key');
+    return;
+  }
+  if (ev.code === 4004) {   // who you are was refused, and would be again: never redialled
+    net.status = 'rejected';
+    bus.emit('net', net);
+    failSays();
+    if (!nameRefused(joinRefused) || CONFIG.spectate || CONFIG.renderer) {
+      sayFinal(`The server didn't let you in${joinRefusal ? `: ${joinRefusal}` : ''}. Reload to try again.`);
+      return;
+    }
+    if (!everJoined) dropUnkeptAccount();
+    waitBoot('waiting for a name');
+    bus.emit('bad-name', { ...nameRefusal(joinRefused.code), login: CONFIG.authed ? loginUrl() : null });
     return;
   }
   net.status = 'retrying';
@@ -960,8 +998,8 @@ async function handle(msg, at) {
 
     case 'error':
       if (/no voice relay/i.test(String(msg.error ?? ''))) window.__voiceRelayAbsent = true;
-      noteRefusal(msg.error, msg.refused);
-      toast(msg.refused?.code === 'consent' ? `${msg.refused.reason}. ${refusalFix(msg.refused.class, CHORD)}` : msg.error, 'warn');
+      noteRefusal(msg.error, msg.refused ?? msg);
+      if (!nameRefused(msg)) toast(msg.refused?.code === 'consent' ? `${msg.refused.reason}. ${refusalFix(msg.refused.class, CHORD)}` : msg.error, 'warn');
       bus.emit('verb-refused', { error: String(msg.error ?? '') });
       break;
   }
@@ -986,6 +1024,7 @@ async function onSnapshot(msg) {
   net.joinSeq++;
   redial.reset();
   everJoined = true;
+  if (!CONFIG.authed && !CONFIG.spectate && !CONFIG.renderer) keepAccount();
   worldSaved = false;
   net.status = 'live';
   net.downSince = null;

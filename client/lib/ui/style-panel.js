@@ -1,8 +1,8 @@
 import { makeSection } from './ui.js';
 import { bus } from '../base.js';
-import { toggleRow, colorRow, sliderRow, sectionCard } from '../edit/rows.js';
+import { selectRow, colorRow, sliderRow, sectionCard } from '../edit/rows.js';
 import { createResetGroup } from './settings-reset.js';
-import { alwaysNames, setAlwaysNames } from '../avatar/name-reveal.js';
+import { NAMES, NAMES_DEFAULT, namesMode, setNamesMode } from '../avatar/name-reveal.js';
 import { keyLabel } from '../../../shared/input.js';
 
 const LS = 'ew-style-tokens';
@@ -146,11 +146,11 @@ function setColorToken(f, hex) {
 
 export function initStylePanel() {
   applyStyleTokens();
-  makeSection('Style', (body) => {
+  makeSection('Display', (body) => {
     if (body.dataset.init) { repaintAll?.(); return; }
     body.dataset.init = '1';
     body.innerHTML = '';
-    const reset = createResetGroup('Style');
+    const reset = createResetGroup('Display');
     const swatches = [];
     const colorRows = [];
     for (const f of FIELDS) {
@@ -193,15 +193,14 @@ export function initStylePanel() {
       repaint: () => repaintDial(xrVis, xrPanelAlphaToken()),
     });
 
-    const names = toggleRow('Always show names', () => alwaysNames(), (on) => setAlwaysNames(!!on));
-    names.id = 'style-always-names';
-    names.title = `Keep nearby nameplates visible at all times (same as holding ${keyLabel('key:names')}).`;
-    const namesCb = names.querySelector('input');
+    const { row: names, select: namesSel } = selectRow('Show names', Object.entries(NAMES), namesMode(), (v) => { setNamesMode(v); reset.sync(); }, { ariaLabel: 'Show names',
+      hint: `Names over people. Always, and when looking at someone: up to 60 m away. In range: up to 30 m. Hold ${keyLabel('key:names')} to see everybody's for a moment. Walls hide names.` });
+    names.id = 'style-names';
     reset.bind(names, {
-      get: () => !!alwaysNames(),
-      def: false,
-      set: (v) => setAlwaysNames(!!v),
-      repaint: () => { namesCb.checked = !!alwaysNames(); },
+      get: () => namesMode(),
+      def: NAMES_DEFAULT,
+      set: (v) => setNamesMode(v),
+      repaint: () => { namesSel.value = namesMode(); },
     });
     body.append(
       sectionCard('Colors', ...colorRows).group,
@@ -214,8 +213,8 @@ export function initStylePanel() {
       for (const [f, inp] of swatches) inp.value = currentHex(f);
       repaintDial(vis, panelAlpha());
       repaintDial(xrVis, xrPanelAlphaToken());
-      namesCb.checked = !!alwaysNames();
+      namesSel.value = namesMode();
       reset.sync();
     };
-  }, { id: 'style', host: 'settings' });
+  }, { id: 'style', host: 'settings', keywords: ['style', 'colors', 'names', 'nameplates'] });
 }

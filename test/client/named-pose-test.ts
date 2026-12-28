@@ -57,7 +57,7 @@ async function wirePart() {
   const { WorldAgent } = await import("../../mcpl/agent.ts");
   ({ handleTool } = await import("../../mcpl/tools.ts"));
   const { scratchSequencer } = await import("../harness/harness.ts");
-  const { fixture, postureFixture } = await import("../fixtures/body-fixture.ts");
+  const { fixture, glbOf, postureFixture } = await import("../fixtures/body-fixture.ts");
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
 
@@ -158,7 +158,10 @@ async function wirePart() {
   mkdirSync(join(lib, "defs/animations"), { recursive: true });
   writeFileSync(join(lib, "fixtures/idle.vrma"), postureFixture("idle"));
   writeFileSync(join(lib, "defs/animations/idle.json"), JSON.stringify({ vrma: "fixtures/idle.vrma" }));
-  writeFileSync(join(lib, "fixtures/body.vrm"), fixture());
+  // the body's file has the wings: an agent reads its bones from it, and a body found to have none lets a held fold go
+  const winged = JSON.parse(fixture().subarray(20).toString());
+  for (const name of WING_BONES) winged.nodes[0].children.push(winged.nodes.push({ name }) - 1);
+  writeFileSync(join(lib, "fixtures/body.vrm"), glbOf(winged));
   const AVATAR = "fixtures/body.vrm", WORLD = "pose-test";
   const h = await scratchSequencer("named-pose", { worlds: [WORLD], serverEnv: { EIDOVERSE_DIR: lib, DEFS_DIR: join(lib, "defs"), SKIP_OPT_SWEEP: "1", TRUST_NAMES: "1" }, portFrom: 9640 });
   const WS = h.BASE.replace("http", "ws") + "/ws";
@@ -221,8 +224,6 @@ async function wirePart() {
     console.log("\nTHE HEADLESS OWNER (every registered name)");
     for (const r of REGISTERED) {
       const owner: any = await agent(`headless-${r.name}`);
-      owner.bodyBoneNames = ["Hip", "Spine02", "Head", ...WING_BONES];
-      owner.loadBodyBones = async () => owner.bodyBoneNames;
       owner.myRights = { role: "basic", fly: false };
       await r.headless.strike(owner);
       owner.tick();
@@ -234,11 +235,11 @@ async function wirePart() {
       owner.close();
       await settle(() => !peer.people.has(owner.name), `${r.name} headless gone`);
       const again: any = await agent(owner.name);
-      check(`${r.name}: a headless reconnect restores its own held pose`, r.headless.held(again));
+      await again.loadBodyBones();   // the restore began this read; its end is when a fold the body can't hold would go
+      check(`${r.name}: a headless reconnect restores its own held pose, and keeps it once its body is read`, r.headless.held(again));
       again.tick();
       await settle(() => sampleOf(peer, again.name)?.poses?.includes(r.name), `${r.name} after reconnect`);
       check(`${r.name}: …and its next tick still carries it`, sampleOf(peer, again.name).poses.includes(r.name));
-      again.bodyBoneNames = owner.bodyBoneNames; again.loadBodyBones = owner.loadBodyBones;
       await r.headless.release(again);
       again.tick();
       await settle(() => eq(sampleOf(peer, again.name)?.poses, []), `${r.name} headless release`);

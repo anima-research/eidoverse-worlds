@@ -4,7 +4,7 @@
 // a scene, not by which scene it is, so when the change is made they are there. A caller makes its change whether or not this
 // worked: without it the change is only slower.
 import { THREE, scene, camera, renderer } from '../core.js';
-import { warm, within, asIf, P_AMBIENT, P_GATE } from './warm-queue.js';
+import { warm, within, asIf, setCompileInto, P_AMBIENT, P_GATE } from './warm-queue.js';
 import { nextFrame } from './load-work.js';
 
 /** Put `how(next, args)` round `on[name]`; returns what takes it off again. Several may be on at once and come off in any order: if each
@@ -65,6 +65,7 @@ async function compileInto(into, start, mine) {
     await done;
   } finally { for (const f of undo) f(); }
 }
+setCompileInto(compileInto);
 /** compileAsync as the world's own pass draws, when a post effect draws it (`drawnWith()`: post.js sceneDrawnWith). Compiled as the plain renderer
  *  would draw it, a model, a body or the ground was thrown away, and made again inside the frame that first showed it. (No render target
  *  also means: not already inside compileInto, which points the renderer elsewhere.) */

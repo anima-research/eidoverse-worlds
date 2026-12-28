@@ -1,3 +1,5 @@
+import { declaresAI } from "../shared/declares.js";
+
 export const CHAT = {
   addressed: "chat:addressed",
   mention: "chat:mention",
@@ -19,11 +21,11 @@ export const CHAT = {
   system: "chat:system",
 } as const;
 
-/** §16.2's sender facet, from the sender's own word (PROTOCOL §6a): only "agent" earns chat:from-agent (hosts' wake
- *  rules read it); any other word, or none, gets no facet. Nothing is inferred ("ai" is not "agent"); the declaration
- *  always rides along verbatim as metadata.declares. */
+/** §16.2's sender facet, from the sender's own word (PROTOCOL §6a): somebody who says they're an AI earns
+ *  chat:from-agent (§16.2's name for it, which hosts' wake rules read); any other word, or none, gets no facet. The
+ *  word always rides along verbatim as metadata.declares. */
 export function senderFacet(declares: string | null | undefined): string | null {
-  return declares === "agent" ? CHAT.fromAgent : null;
+  return declaresAI(declares) ? CHAT.fromAgent : null;
 }
 
 /** This producer's own namespace (§16.1: it SHOULD match the producer's declared

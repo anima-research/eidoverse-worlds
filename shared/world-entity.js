@@ -6,13 +6,13 @@ import { fieldAt, parseEntry, limitsOf } from './edit-schema.js';
 import { R2D } from './euler.js';
 import { isGradient } from './gradient.js';
 import { TRUSTED } from './drafts.js';
-import { COMPONENTS as SPEC, materialize } from './protocol/component-spec.js';
+import { COMPONENTS as SPEC, materialize, withoutDropped } from './protocol/component-spec.js';
 import { isObj } from './protocol/is.js';
 
 export const WORLD_ID = '@world';
 export const isWorldId = (id) => id === WORLD_ID;
 
-const WEATHER_KEYS = ['weather', 'weatherK', 'transition', 'forecast', 'override'];
+const WEATHER_KEYS = ['weather', 'weatherIntensity', 'transition', 'forecast', 'override'];
 const SKY_STAMPS = ['ts', 'seq', 'by'];
 const DEFAULT_TZ = 'America/Los_Angeles';
 
@@ -82,7 +82,7 @@ const realClock = (sky) => isObj(sky) && typeof sky.tz === 'string';
  *  (ts/seq/by, the override, a forecast's epoch/seq/by). A rated clock is re-anchored at `now` (unless the patch sets
  *  hours), so the day doesn't snap back to the hour it was last authored at: the weather fold's own rule. */
 export function skyReissue(sky, patch = {}, now = 0) {
-  const base = isObj(sky) ? omit(sky, [...SKY_STAMPS, 'override', ...Object.keys(SPEC.sky.dropped ?? {})]) : {};
+  const base = isObj(sky) ? omit(withoutDropped('sky', sky), [...SKY_STAMPS, 'override']) : {};
   if (isObj(base.forecast)) base.forecast = omit(base.forecast, ['epoch', 'seq', 'by']);
   if (isObj(sky) && (sky.rate ?? 0) !== 0 && !('hours' in patch)) base.hours = round(ratedHoursAt(sky, now), 4);
   for (const [k, v] of Object.entries(patch)) { if (v === undefined) delete base[k]; else base[k] = clone(v); }
@@ -106,13 +106,13 @@ export function skyPresetOf(sky, presets) {
  *  preset's and nothing else. The Weather component is carried (the sky verb
  *  would otherwise wipe it); a preset that names weather itself wins. */
 export function pickSky(sky, preset) {
-  const weather = isObj(sky) ? pick(sky, ['weather', 'weatherK', 'transition', 'forecast']) : {};
+  const weather = isObj(sky) ? pick(sky, ['weather', 'weatherIntensity', 'transition', 'forecast']) : {};
   if (isObj(weather.forecast)) weather.forecast = omit(weather.forecast, ['epoch', 'seq', 'by']);
   return { ...clone(weather), ...omit(clone(preset) ?? {}, ['doc']) };
 }
 
 const skyOp = (args) => ({ verb: 'sky', args });
-const weatherOp = (weather, weatherK) => ({ verb: 'weather', args: { weather, ...(weatherK != null ? { weatherK } : {}) } });
+const weatherOp = (weather, weatherIntensity) => ({ verb: 'weather', args: { weather, ...(weatherIntensity != null ? { weatherIntensity } : {}) } });
 const terrainOp = (args) => OP.set(WORLD_ID, 'terrain', args);
 const grassOp = (args) => (args == null ? OP.unset(WORLD_ID, 'grass') : OP.set(WORLD_ID, 'grass', args));
 
@@ -204,7 +204,7 @@ export function worldSchema(st, live = {}) {
   const wxFields = [
     { t: 'enum', k: 'state', label: 'weather', value: eff?.weather ?? 'clear', def: 'clear', options: WEATHERS.map((v) => ({ v, label: v })), ...ro,
       ...(f && !ro.hint ? { hint: 'a forecast governs: a pick holds until the next segment boundary, then the forecast resumes' } : {}) },
-    ...(eff?.weather && eff.weather !== 'clear' ? [{ t: 'num', k: 'weatherK', label: 'weather strength', value: eff.k ?? 1, def: 1, min: 0, max: 1, step: 0.05, dp: 2, ...ro, hint: ro.hint ?? 'how much of this weather there is: a light rain at 0.4. For more than rain, pick a storm' }] : []),
+    ...(eff?.weather && eff.weather !== 'clear' ? [{ t: 'num', k: 'weatherIntensity', label: 'weather strength', value: eff.k ?? 1, def: 1, min: 0, max: 1, step: 0.05, dp: 2, ...ro, hint: ro.hint ?? 'how much of this weather there is: a light rain at 0.4. For more than rain, pick a storm' }] : []),
     ...(f ? [{ t: 'info', label: 'weather now', value: `${eff.weather ?? 'clear'} — ${eff.source === 'manual' ? `set by ${eff.by ?? '?'} until the next segment` : 'the forecast\'s'}` }] : []),
     ...(f ? [{ t: 'info', label: 'forecast', value: `seed ${f.seed ?? '?'} · ${(f.states ?? []).map((x) => (typeof x === 'string' ? x : x?.state)).join(', ')} · by ${f.by ?? '?'} — set or cleared by the authority's sky tool (its forecast)` }] : []),
     ...(f ? [{ t: 'btn', k: 'remove', label: 'stop the forecast', danger: true, hint: 'and back to clear weather', ...ro }] : []),
@@ -312,7 +312,7 @@ export function worldEditOps(st, edits, live = {}) {
   const now = live.now ?? 0;
   const schema = worldSchema(st, live);
   const errors = [];
-  let skyPatch = null, weather = null, weatherK = null, ground = null, grassPatch = null, mow = false, noSky = false, noGround = false, noWeather = false;
+  let skyPatch = null, weather = null, weatherIntensity = null, ground = null, grassPatch = null, mow = false, noSky = false, noGround = false, noWeather = false;
   let untrust = null, envPatch = null, noEnv = false, floor = null;
   for (const [key, raw] of Object.entries(edits ?? {})) {
     const f = fieldAt(schema, key);
@@ -347,7 +347,7 @@ export function worldEditOps(st, edits, live = {}) {
         else if (k === 'azimuth') skyPatch.azimuth = round(v / R2D, 6);
         else skyPatch[k] = v;
         break;
-      case 'weather': if (k === 'remove') noWeather = true; else if (k === 'weatherK') weatherK = v; else weather = v; break;
+      case 'weather': if (k === 'remove') noWeather = true; else if (k === 'weatherIntensity') weatherIntensity = v; else weather = v; break;
       case 'environment': if (k === 'remove') noEnv = true; else if (k === 'fogFollowsSky') (envPatch ??= {}).fogLightColor = null; else if (k === 'ambientUnset') (envPatch ??= {}).ambientLightColor = null;
         else (envPatch ??= {})[k] = v; break;
       case 'ground': floor = { style: v }; break;
@@ -366,8 +366,8 @@ export function worldEditOps(st, edits, live = {}) {
   if (noWeather) weather = dropForecast || noSky ? null : 'clear';
   if (noSky) { if (sky != null) ops.push(OP.unset(WORLD_ID, 'sky')); }
   else if (skyPatch || dropForecast) ops.push(skyOp(skyReissue(sky, dropForecast ? { ...skyPatch, ...Object.fromEntries(WEATHER_KEYS.map((k) => [k, undefined])) } : skyPatch, now)));
-  if (weatherK != null && !noWeather && !noSky) weather ??= effectiveSky(sky, now).weather;
-  if (weather != null) ops.push(weatherOp(weather, noWeather ? null : weatherK));
+  if (weatherIntensity != null && !noWeather && !noSky) weather ??= effectiveSky(sky, now).weather;
+  if (weather != null) ops.push(weatherOp(weather, noWeather ? null : weatherIntensity));
   if (noEnv) { if (environment != null) ops.push(OP.unset(WORLD_ID, 'environment')); }
   else if (envPatch) ops.push(OP.set(WORLD_ID, 'environment', envPatch, { merge: true }));
   if (floor) ops.push(OP.set(WORLD_ID, 'ground', floor));

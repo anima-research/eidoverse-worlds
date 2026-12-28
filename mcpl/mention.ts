@@ -1,5 +1,4 @@
-/** The "was I mentioned?" pattern: an `@` and one of the names a body answers to (its id and tokens.json display name).
- *  A bare name mentions nobody.
+/** The "was I named?" pattern, built from the names a body answers to (its id and tokens.json display name).
  *  Names arrive unvalidated from an operator-edited file: escape them, skip any that isn't a non-empty string, and
  *  use lookarounds rather than \b (which can't match after a name ending in punctuation). */
 
@@ -8,8 +7,8 @@ const TRAILING_QUALIFIER = /\s*\([^()]*\)\s*$/u;
 /** One pattern over every name a body answers to (id and display name, each also qualifier-dropped, so "@Artie"
  *  reaches "Artie (kube)"). Whole handles only (a hyphen is part of one); null when no usable name. Self-enrolled
  *  names pass dropQualifiers:false (owning a full name doesn't grant its alias). A qualified name's short form
- *  refuses a parenthetical after it ("@Artie (cloud)" is someone else). */
-export function mentionRegexFor(names: readonly unknown[], { dropQualifiers = true }: { dropQualifiers?: boolean } = {}): RegExp | null {
+ *  refuses a parenthetical after it ("@Artie (cloud)" is someone else). atOnly: the `@` is required. */
+export function mentionRegexFor(names: readonly unknown[], { dropQualifiers = true, atOnly = false }: { dropQualifiers?: boolean; atOnly?: boolean } = {}): RegExp | null {
   // keyed by lower case, first spelling kept (the id): `i` without `u` doesn't equate every toLowerCase() pair
   const forms = new Map<string, string>();
   const shorts = new Set<string>();
@@ -24,5 +23,5 @@ export function mentionRegexFor(names: readonly unknown[], { dropQualifiers = tr
   if (forms.size === 0) return null;
   const parts = [...forms].map(([key, form]) => form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
     + (shorts.has(key) ? "(?!\\s*\\([^()]*\\))" : ""));
-  return new RegExp(`(?<![\\w@-])@(?:${parts.join("|")})(?![\\w-])`, "i");
+  return new RegExp(`(?<![\\w@-])@${atOnly ? "" : "?"}(?:${parts.join("|")})(?![\\w-])`, "i");
 }

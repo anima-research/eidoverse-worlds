@@ -199,6 +199,16 @@ const doc = (over: any = {}) => ({ kind: "particle-effect", v: 1, name: "lantern
   params: { glow: { type: "number", min: 0, max: 1, to: [{ path: "emitters.0.color.alpha" }] } }, ...over });
 const em = (over: any = {}) => PE.resolveEmitter({ spawn: { amount: 64, lifetime: 1 }, ...over });
 const run = (e: any, secs: number, seed = 1) => { const s = PS.makeSim(e, { seed }); for (let t = 0; t < secs; t += 1 / 60) s.step(1 / 60); return s; };
+/** A sim whose slot reads are counted (its Uint8Arrays: which slots are live, drawn, resting): the work a walk does, on any
+ *  machine. More than `most` throws, so a walk of millions is a red row and not a wait. */
+function countedSim(e: any, o: any, most: number) {
+  const U8 = globalThis.Uint8Array, n = { reads: 0 };
+  const seen = (a: any) => new Proxy(a, {
+    get(t, k) { if (typeof k === "string" && k >= "0" && k < ":" && ++n.reads > most) throw new Error(`more than ${most} slot reads`); const v = t[k]; return typeof v === "function" ? v.bind(t) : v; },
+    set(t, k, v) { t[k] = v; return true; } });
+  try { (globalThis as any).Uint8Array = function (x: any) { return seen(new U8(x)); }; return { sim: PS.makeSim(e, o), n }; }
+  finally { globalThis.Uint8Array = U8; }
+}
 const alive = (s: any) => [...Array(s.amount).keys()].filter((i) => s.alive[i]);
 
 type Case = { id: string; what: string; run: (s: any) => any /* may return a promise: awaited */; good: (o: any) => boolean };
@@ -453,7 +463,7 @@ const cases: Case[] = [
       for (let i = 0; i < 70; i++) s.step(1 / 60); const more = alive(s).length; s.retune(c); s.step(1e-6);
       return { n0, stay, size, more, few: alive(s).length, max: Math.max(...alive(s)), same: PS.retunable(a, b), other: PS.retunable(a, { ...b, shape: { ...b.shape, type: "box" } }), rate: PS.retunable(a, em({ spawn: { amount: 40, lifetime: 1, rate: 5 } })) }; },
     good: (o) => o.n0 >= 38 && o.n0 <= 48 && o.stay && Math.abs(o.size - 0.4) < 1e-6 && o.more > 180 && o.few >= 8 && o.max < 10 && o.same && !o.other && !o.rate },
-  { id: "G9", what: "emit (Godot's emit_particle): an emitter playing off bursts count × ratio about `at`, its shape and launch × scale, plus velocity.inherit × emitterVelocity; each lives its own lifetime, not the cycle's; a full pool drops the rest and counts them, in O(1) (8 bursts of 4000 a frame into one: no walk; a 30 s preprocess of them: counted, not called), a non-finite emit or frame is refused where it enters, and an empty one takes a whole pool's worth; and the quality share is born, not hidden: a cycle at ratio 0.25 has a quarter of its particles alive", run() {
+  { id: "G9", what: "emit (Godot's emit_particle): an emitter playing off bursts count × ratio about `at`, its shape and launch × scale, plus velocity.inherit × emitterVelocity; each lives its own lifetime, not the cycle's; a full pool drops the rest and counts them, in O(1), counted in slot reads (8 bursts of 4000 a frame into one: no walk; a 30 s preprocess of them: counted, not called), a non-finite emit or frame is refused where it enters, and an empty one takes a whole pool's worth; and the quality share is born, not hidden: a cycle at ratio 0.25 has a quarter of its particles alive", run() {
       const s = PS.makeSim(em({ spawn: { amount: 8, lifetime: 0.5 }, shape: { type: "sphere", extents: [1, 1, 1] }, velocity: { direction: [0, 1, 0], spread: 0, speed: [2, 2], inherit: 0.5 }, forces: { gravity: [0, 0, 0] } }), { seed: 4 });
       s.setEmitting(false); const made = s.emit(6, { at: [10, 0, 0], scale: 0.5, emitterVelocity: [4, 0, 0] }); s.step(0.1);
       const placed = alive(s).every((i) => Math.hypot(s.pos[i * 3] - 10.2, s.pos[i * 3 + 1] - 0.1, s.pos[i * 3 + 2]) <= 0.5 + 1e-6 && Math.abs(s.vel[i * 3] - 2) < 1e-6 && Math.abs(s.vel[i * 3 + 1] - 1) < 1e-6);
@@ -462,20 +472,20 @@ const cases: Case[] = [
       const cyc = PS.makeSim(em({ spawn: { amount: 100, lifetime: 1, preprocess: 1 } }), { seed: 5 }); cyc.ratio = 0.25; cyc.step(1 / 60);
       const full = PS.makeSim(em({ spawn: { amount: 480, lifetime: 1 } }), { seed: 6 }); full.setEmitting(false);
       // a full pool refuses in O(1): 8 bursts of 4000 at 100 Hz into 4000 full slots for 10 frames, then 200000 emits into it (each was a 4000-slot walk)
-      const pool = PS.makeSim(em({ spawn: { amount: 4000, lifetime: 30, rate: 0, bursts: Array(8).fill({ count: 4000, cycles: 0, interval: 0.01 }) }, forces: { gravity: [0, 0, 0] } }), { seed: 7 });
-      const t0 = performance.now(); for (let k = 0; k < 10; k++) pool.step(1 / 60); for (let k = 0; k < 200000; k++) pool.emit(1); const ms = performance.now() - t0;
+      const { sim: pool, n: walked } = countedSim(em({ spawn: { amount: 4000, lifetime: 30, rate: 0, bursts: Array(8).fill({ count: 4000, cycles: 0, interval: 0.01 }) }, forces: { gravity: [0, 0, 0] } }), { seed: 7 }, 20 * 4000 * 10);   // 20 reads a slot a step
+      for (let k = 0; k < 10; k++) pool.step(1 / 60); const stepReads = walked.reads; for (let k = 0; k < 200000; k++) pool.emit(1); const emitReads = walked.reads - stepReads;
       // a door-legal preprocess (30 s at speedScale 10, 8 × 4000 bursts at 100 Hz) into one slot: its 960M refused births are counted, not called (was 1.4 s)
-      const pre = PS.makeSim(em({ spawn: { amount: 1, lifetime: 30, preprocess: 30, speedScale: 10, rate: 0, bursts: Array(8).fill({ count: 4000, cycles: 0, interval: 0.01 }) }, forces: { gravity: [0, 0, 0] } }), { seed: 8 });
-      const p0 = performance.now(); pre.step(0); const preMs = performance.now() - p0;
+      const { sim: pre, n: preWalked } = countedSim(em({ spawn: { amount: 1, lifetime: 30, preprocess: 30, speedScale: 10, rate: 0, bursts: Array(8).fill({ count: 4000, cycles: 0, interval: 0.01 }) }, forces: { gravity: [0, 0, 0] } }), { seed: 8 }, 20 * 901);
+      pre.step(0);
       // a non-finite emit or frame is refused where it enters: nothing is kept, and the next good one is whole
       const nan = PS.makeSim({ ...em({ spawn: { amount: 8, lifetime: 9 }, velocity: { speed: [0, 0] }, forces: { gravity: [0, 0, 0] } }), space: "world" }, { seed: 9 }); nan.setEmitting(false);
       nan.setFrame([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 0, 1]); nan.setFrame([NaN, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, NaN, 0, 0, 1]);
       const bad = [nan.emit(NaN), nan.emit(1, { at: [NaN, 0, 0] }), nan.emit(1, { scale: Infinity }), nan.emit(1, { emitterVelocity: [0, NaN, 0] })];
       const good = nan.emit(1); nan.step(1 / 60);
-      return { made, placed, more, dropped, mid, end, halved: s.emit(4), cycle: alive(cyc).length, filled: full.emit(480), refused: full.dropped, ms, pool: [alive(pool).length, pool.dropped],
-        pre: [preMs < 300, pre.dropped > 9e8], nan: { bad, good, live: alive(nan).length, at: alive(nan).map((i) => [nan.pos[i * 3], nan.pos[i * 3 + 1], nan.pos[i * 3 + 2]].every(Number.isFinite)) } }; },
-    good: (o) => o.made === 6 && o.placed && o.more === 2 && o.dropped === 4 && o.mid === 8 && o.end === 0 && o.halved === 2 && o.cycle > 15 && o.cycle <= 25 && o.filled === 480 && o.refused === 0 && o.ms < 400 && o.pool[0] === 4000 && o.pool[1] > 50000
-      && o.pre[0] && o.pre[1] && JSON.stringify(o.nan) === JSON.stringify({ bad: [0, 0, 0, 0], good: 1, live: 1, at: [true] }) },
+      return { made, placed, more, dropped, mid, end, halved: s.emit(4), cycle: alive(cyc).length, filled: full.emit(480), refused: full.dropped, reads: { step: stepReads, emit: emitReads, pre: preWalked.reads }, pool: [alive(pool).length, pool.dropped],
+        pre: pre.dropped > 9e8, nan: { bad, good, live: alive(nan).length, at: alive(nan).map((i) => [nan.pos[i * 3], nan.pos[i * 3 + 1], nan.pos[i * 3 + 2]].every(Number.isFinite)) } }; },
+    good: (o) => o.made === 6 && o.placed && o.more === 2 && o.dropped === 4 && o.mid === 8 && o.end === 0 && o.halved === 2 && o.cycle > 15 && o.cycle <= 25 && o.filled === 480 && o.refused === 0 && o.reads.step > 0 && o.reads.emit === 0 && o.reads.pre > 0 && o.pool[0] === 4000 && o.pool[1] > 50000
+      && o.pre && JSON.stringify(o.nan) === JSON.stringify({ bad: [0, 0, 0, 0], good: 1, live: 1, at: [true] }) },
   { id: "G10", what: "collision with heightfield colliders (Godot's collision_mode), in the world: a drop crossing one inside a 100 ms step hits it where the step crosses its surface and is heard (collider, place); hide ends it, rigid bounces it (bounce 0.5) and never lets it under; one that starts under it is inside it (Godot), never loose beneath, and one born under it is never drawn; an emitter 2 m up falls 2 m to a floor at world 0", run() {
       const drop = (mode: string, frameY = 0, startY = 1) => { const hits: any[] = [];
         const s = PS.makeSim(em({ spawn: { amount: 1, lifetime: 5 }, velocity: { speed: [0, 0], inherit: 1 }, collision: { mode, bounce: 0.5 } }), { seed: 1, colliders: [{ name: "floor", heightAt: (x: number) => (x > 50 ? null : 0) }], onCollision: (h: any) => hits.push({ ...h, t: s.clock }) });

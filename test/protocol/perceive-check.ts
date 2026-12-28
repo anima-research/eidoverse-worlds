@@ -153,8 +153,9 @@ async function sock(name, extra = {}) {
   ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "keep", id: name, avatar: "", replica: true, ...extra }));
   await tryUntil(`${name}'s join is answered`, () => msgs.some((m) => m.type === "snapshot" || m.type === "error"), { ms: 4000, step: 25 });
   let n = 0;
+  // 30 s: the server syncs every write to disk before it answers, and at 100 ms a sync WB4's burst of 40 needs more than 6 s
   return { ws, msgs, rep, actor: msgs.find((m) => m.type === "snapshot")?.actor ?? null, text: (k = 0) => JSON.stringify(msgs.slice(k)), send: (m) => ws.send(JSON.stringify(m)),
-    req: (verb, args = {}) => new Promise((resolve) => { const id = `q${++n}`; const t = setTimeout(() => { if (pending.delete(id)) resolve({ ok: false, timeout: true }); }, 6000);
+    req: (verb, args = {}) => new Promise((resolve) => { const id = `q${++n}`; const t = setTimeout(() => { if (pending.delete(id)) resolve({ ok: false, timeout: true }); }, 30000);
       pending.set(id, (r) => { clearTimeout(t); resolve(r); }); ws.send(JSON.stringify({ type: "request", id, verb, args })); }),
     close: () => ws.close() };
 }

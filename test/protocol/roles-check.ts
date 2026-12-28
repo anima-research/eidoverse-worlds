@@ -100,7 +100,7 @@ const MUTANTS: [string, string, string | [string, string][], string, string[]][]
   ["undo: a use that moved the thing is taken back", "protocol/authority/undo.js", " && !places(o.op, o.comp));", ");", ["IN16"]],
   ["undo: a use that wrote an inspection component is judged by its writes", "protocol/authority/undo.js", " && perceivedComp(id, o.comp) && !places(", " && !places(", ["IN12", "IN16"]],
   ["a handler's refused write is told why", "protocol/authority/gate.js", "  if (who.cap?.kind !== \"reaction\" || !CTX.seen) return admitAll(w, st, who, ops);\n", "  return admitAll(w, st, who, ops);\n", ["IN16"]],
-  ["a fallen body's arrival list names a hidden one", "protocol/authority/body-verbs.js", "(${idSaid(s.id)})`).join(\"; \")", "(${s.id})`).join(\"; \")", ["IN16"]],
+  ["a fallen body's arrival list names a hidden one", "protocol/authority/body-verbs.js", "(${idSaid(s.id)})` : \"\"}`).join(\"; \")", "(${s.id})` : \"\"}`).join(\"; \")", ["IN16"]],
   ["a contact push names the hidden wall", "protocol/authority/manipulate.js", "refuse(\"out-of-reach\", `${idSaid(hit)} is between you", "refuse(\"out-of-reach\", `${hit} is between you", ["IN16"]],
   // gate.js's `at` ("something's transform") isn't here: admit's one line answers every refused handler write first
   ["picking up names the hidden things resting on it", "protocol/authority/body-verbs.js", "set ${dependents.map(idSaid).join(\", \")} falling", "set ${dependents.join(\", \")} falling", ["IN16"]],
@@ -1299,7 +1299,7 @@ const cases: Case[] = [
       return { rank: RL.RANK, builtin: RL.BUILTIN_IDS, reserved: [...(RL.RESERVED_IDS ?? [])].sort(), freeV: RL.isRoleId?.("visitor"), freeN: RL.isRoleId?.("none"),
         custom: show(set(s, "olive", "role-defs", { visitor: { name: "Visitor", rank: 5 } })) }; },
     good: (o) => o.rank?.basic === 0 && !("member" in (o.rank ?? {})) && !("visitor" in (o.rank ?? {})) && !("none" in (o.rank ?? {})) && JSON.stringify(o.builtin) === '["basic","builder","moderator","owner"]'
-      && JSON.stringify(o.reserved) === '["banned","guest","member","owner"]' && o.freeV === true && o.freeN === true && o.custom === "ok" },
+      && JSON.stringify(o.reserved) === '["banned","everyone","guest","holder","member","nobody","occupant","owner","rules","self","team","wearer"]' && o.freeV === true && o.freeN === true && o.custom === "ok" },
   { id: "PL2", what: "a NEW world's newcomers are builders (founding writes default-role builder: starter config); a guest there holds the basic role; an owner demotes one person by hand with a grant of basic", run(s) {
       s.call("olive", "create-world", { title: s.name }); s.call("olive", "create", { id: "crate", model: "crate", place: { at: [0, 0] } });
       const dr = s.w().state().entities["@world"].c["default-role"]; const zed = eff(s, "zed")?.role, guest = eff(s, "guest-1")?.role;

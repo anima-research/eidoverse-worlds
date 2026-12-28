@@ -213,16 +213,17 @@ check("E16 setLaneEnabled(false) runs: the synth lane's track is off, and on aga
 // Under a moderator's voice mute, the server drops the voice, so roomHears() is false. Captions are chat messages, and the
 // moderator's chat mute governs those, so stt.js asks with despiteModerator, which stays true.
 // The clock is held and moved by hand: no row here may depend on performance.now() advancing between two reads.
-{ let clock = 1000;
+// It starts well after the real one: the rows above set their boundaries by that, and a slow machine is past any small number.
+{ const T0 = 1e9; let clock = T0 + 1000;
   withFakeClock({ perf: () => clock }, () => {
     synth2.audibleAt = () => clock + 1;   // the synth lane is sounding now (a frame newer than any boundary set now)
   const told = [], off = bus.on("audio:room-hears", (h) => told.push(h));
   const before = m.roomHears();
   m.roomHeardAt(); told.length = 0;   // a read looks too: the watch has seen the lane sounding, at 1000
-  clock = 1010;
+  clock = T0 + 1010;
   m.setModeratorMute(true);
   const muted = [m.roomHears(), m.roomHearsDespiteModerator()], toldAtMute = told.slice();
-  clock = 1020;
+  clock = T0 + 1020;
   const heard = [m.roomHeardAt(), m.roomHeardAt({ despiteModerator: true })];
   m.setModeratorMute(false);
   const toldAtUnmute = told.slice();
@@ -232,17 +233,17 @@ check("E16 setLaneEnabled(false) runs: the synth lane's track is off, and on aga
   check("E16c the mute and its lifting are each told on 'audio:room-hears' at once, with no timer turn between",
     JSON.stringify(toldAtMute) === "[false]" && JSON.stringify(toldAtUnmute) === "[false,true]", JSON.stringify({ toldAtMute, toldAtUnmute }));
   check("E16d roomHeardAt(): the last look that saw the room hearing (1000), and now for despiteModerator (1020: the voice still reaches the server)",
-    heard[0] === 1000 && heard[1] === 1020, JSON.stringify(heard));
+    heard[0] === T0 + 1000 && heard[1] === T0 + 1020, JSON.stringify(heard));
   // your own mute on a synth lane: the unmute is told in its own turn (the tracks are back on before the watch looks)
   told.length = 0;
-  m.toggleMute(true); clock = 1030; m.toggleMute(false);
+  m.toggleMute(true); clock = T0 + 1030; m.toggleMute(false);
   check("E16e a synth lane muted and unmuted: both told at once, the unmute in its own turn", JSON.stringify(told) === "[false,true]", JSON.stringify(told));
   // the voice stops, and the next look comes 6 s later (a stalled tab, a sleep): that look stamps nothing
   synth2.audibleAt = () => -Infinity;
-  clock = 7030;
+  clock = T0 + 7030;
   const stale = m.roomHeardAt({ despiteModerator: true });
   check("E16f a look long after the voice stopped stamps nothing: when the room last heard you stays the last look that saw it (1030)",
-    stale === 1030, String(stale));
+    stale === T0 + 1030, String(stale));
     off(); delete synth2.audibleAt;
   }); }
 // a transport whose check throws: not heard, and told to the console once (laneCarried used to swallow it, so roomHears's

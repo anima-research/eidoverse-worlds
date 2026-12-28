@@ -283,8 +283,8 @@ t('With the mic off under a moderator\'s voice mute, speech-to-text stops being 
 sttAv = true;
 t('When speech-to-text is available again, still without an event, the tooltip is repainted to say captions would post.',
   !!(await tryUntil('the words follow back', () => /captions would post/.test(tip()), { ms: 2000 })), tip());
-t('the mic tooltip says mic and hearing on/off are visible to everyone in this world, on and off (docs/reference/POSE-WIRE.md)',
-  /mic and hearing on\/off are visible to everyone in this world/.test(micTitle) && /mic and hearing on\/off are visible to everyone in this world/.test(tip()), `on="${micTitle}" off="${tip()}"`);
+t('the mic tooltip says what everyone in this world can see of it, on and off (docs/reference/POSE-WIRE.md)',
+  /everyone in this world can see if your mic and headphones are on, and if you're on a computer/.test(micTitle) && /everyone in this world can see if your mic and headphones are on, and if you're on a computer/.test(tip()), `on="${micTitle}" off="${tip()}"`);
 net.myRights = { role: 'basic' }; bus.emit('your-rights', net.myRights);
 document.querySelector('#micbtn').click();
 const clickedOn = !!(await tryUntil('a click on the HUD mic turns it on', () => !slashed() && !/^mic off/.test(tip())));

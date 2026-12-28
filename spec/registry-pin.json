@@ -376,7 +376,8 @@
   "perceived": true,
   "fields": {
    "shape": "string",
-   "size": "vec3"
+   "size": "vec3",
+   "recipe": "int"
   },
   "defaults": {
    "shape": "box",
@@ -397,17 +398,23 @@
   },
   "ranges": {
    "size": {
-    "min": 0.05,
+    "min": 0.001,
     "max": 200
+   },
+   "recipe": {
+    "min": 1,
+    "max": 1
    }
   },
   "absentMeans": {
    "origin": "the centre of its base: it stands on its own origin (every referent centres primitives; ours stands, as a model does)",
-   "ignored": "a sphere ignores size[1] and size[2], a cylinder and a capsule size[2], a plane size[1]"
+   "ignored": "a sphere ignores size[1] and size[2], a cylinder and a capsule size[2], a plane size[1]",
+   "recipe": "1: frozen initial geometry"
   },
   "docs": {
    "shape": "box, sphere, cylinder, plane (flat on the ground, drawn on both sides) or capsule; it stands on its own origin",
-   "size": "its size [x, y, z] in metres; a sphere reads x as its diameter, a cylinder or capsule x as diameter and y as height, a plane x × z"
+   "size": "its size [x, y, z] in metres; a sphere reads x as its diameter, a cylinder or capsule x as diameter and y as height, a plane x × z",
+   "recipe": "geometry recipe version (1; absent = 1, frozen for good)"
   },
   "units": {
    "size": "m"
@@ -1195,7 +1202,7 @@
   },
   "docs": {
    "move": "the move gate an untouched body has here: being shoved (a /boom's force too), dragged, carried, seated or occupied",
-   "touch": "the touch gate an untouched body has here: being touched (intimate points too) and posed",
+   "touch": "the touch gate an untouched body has here: being touched and posed (never intimate points: those are for the people on somebody's own allow list)",
    "range": "how near (m, between the two bodies) someone must be for the server to forward their knock-over, pose or grab of another body; consent still decides"
   },
   "units": {
@@ -1866,7 +1873,7 @@
    "tz": "string",
    "clouds": "string",
    "weather": "string",
-   "weatherK": "number",
+   "weatherIntensity": "number",
    "transition": "number",
    "azimuth": "number",
    "ambient": "number",
@@ -1934,7 +1941,7 @@
     "gt": 0,
     "max": 600
    },
-   "weatherK": {
+   "weatherIntensity": {
     "min": 0,
     "max": 2
    },
@@ -1945,7 +1952,7 @@
   "absentMeans": {
    "tz": "no wall clock: hours, rate and ts govern the day",
    "weather": "no authored weather (a forecast may still say one)",
-   "weatherK": "1: full intensity",
+   "weatherIntensity": "1: full intensity",
    "transition": "the renderer's own ease (30 s in a forecast)",
    "forecast": "no forecast: the authored weather holds",
    "override": "no manual weather inside the current forecast segment",
@@ -1966,7 +1973,7 @@
    "tz": "an IANA time zone: present, the world's hour is that zone's wall clock",
    "clouds": "clear | cumulus | stratus | cirrus",
    "weather": "clear | fair | sunshower | overcast | rain | storm | cyclone | darkstorm",
-   "weatherK": "the weather's intensity, 0..2",
+   "weatherIntensity": "the weather's intensity, 0..2",
    "transition": "how long a change of weather eases in, seconds",
    "azimuth": "where the sun stands round the horizon, radians (π: the default)",
    "ambient": "× this renderer's ambient curve: the sky's own hemisphere light (environment.ambientLightSkyContribution then takes its share)",
@@ -2272,7 +2279,8 @@
    "rows": "object",
    "corn": "object",
    "heading": "number",
-   "strokes": "array"
+   "strokes": "array",
+   "recipe": "int"
   },
   "ranges": {
    "width": {
@@ -2301,6 +2309,10 @@
    },
    "strokes": {
     "maxItems": 16
+   },
+   "recipe": {
+    "min": 1,
+    "max": 1
    }
   },
   "absentMeans": {
@@ -2316,7 +2328,8 @@
    "seed": "7",
    "strokes": "one stroke: the value itself (a species' own composition, corn's and sunflower's rows, still applies)",
    "preset": "no preset: the value's own strokes, else one stroke",
-   "heading": "-0.6 rad for sunflowers (they face one way together)"
+   "heading": "-0.6 rad for sunflowers (they face one way together)",
+   "recipe": "1: frozen initial geometry"
   },
   "docs": {
    "species": "what grows (a flora def: grass, corn, sunflower, galleta_dry…)",
@@ -2333,7 +2346,8 @@
    "corn": "corn's own knobs {peel?, peelChance?}",
    "heading": "the way sunflowers face, radians",
    "preset": "a named planting (defs/flora/_presets.json: mojave, …), stored by its name and composed into strokes by the reader; an unknown name is refused",
-   "strokes": "the plantings this field is made of: [{species, width, depth, center, seed, density, variant?, footprint?}] (they win over a preset)"
+   "strokes": "the plantings this field is made of: [{species, width, depth, center, seed, density, variant?, footprint?}] (they win over a preset)",
+   "recipe": "geometry recipe version (1; absent = 1, frozen for good)"
   },
   "units": {
    "width": "m",
@@ -2353,7 +2367,8 @@
    "wallT": "number",
    "slabT": "number",
    "labels": "object",
-   "levels": "array"
+   "levels": "array",
+   "recipe": "int"
   },
   "defaults": {
    "tile": 1,
@@ -2376,10 +2391,15 @@
    "slabT": {
     "gt": 0,
     "max": 10
+   },
+   "recipe": {
+    "min": 1,
+    "max": 1
    }
   },
   "absentMeans": {
-   "slabT": "0.10 m (structure.js GRID_DEFAULTS; never written by the editor)"
+   "slabT": "0.10 m (structure.js GRID_DEFAULTS; never written by the editor)",
+   "recipe": "1: frozen initial geometry"
   },
   "docs": {
    "tile": "metres a cell",
@@ -2387,7 +2407,8 @@
    "wallT": "wall thickness, metres",
    "slabT": "floor slab thickness, metres (it sits on the level's y; the walk surface is its top)",
    "labels": "room names by cell",
-   "levels": "the storeys: tiles, walls on cell edges, apertures (door, window, arch) in walls"
+   "levels": "the storeys: tiles, walls on cell edges, apertures (door, window, arch) in walls",
+   "recipe": "geometry recipe version (1; absent = 1, frozen for good)"
   },
   "units": {
    "tile": "m",
@@ -2577,9 +2598,17 @@
    "customId": "^[a-z][a-z0-9-]{0,23}$",
    "reserved": [
     "banned",
+    "everyone",
     "guest",
+    "holder",
     "member",
-    "owner"
+    "nobody",
+    "occupant",
+    "owner",
+    "rules",
+    "self",
+    "team",
+    "wearer"
    ]
   },
   "keyed": true,
@@ -2800,7 +2829,10 @@
   "fields": {
    "title": "string",
    "team": "string",
-   "group": "string"
+   "group": "string",
+   "radius": "number",
+   "priority": "int",
+   "who": "any"
   },
   "ranges": {
    "title": {
@@ -2811,18 +2843,42 @@
    },
    "group": {
     "maxLen": 80
+   },
+   "radius": {
+    "min": 0,
+    "max": 100
+   },
+   "priority": {
+    "min": -100,
+    "max": 100
    }
   },
   "absentMeans": {
    "title": "untitled",
    "team": "any team's",
-   "group": "no group"
+   "group": "no group",
+   "radius": "2 m (MOVER.track.spawnR)",
+   "priority": "0",
+   "who": "'basic': anyone with basic rank or above"
   },
   "docs": {
    "title": "its name, as a menu lists it (≤ 80)",
    "team": "the team that arrives here (≤ 80; OMI_spawn_point team)",
-   "group": "a group of spawn points chosen among together (≤ 80; OMI_spawn_point group)"
+   "group": "a group of spawn points chosen among together (≤ 80; OMI_spawn_point group)",
+   "radius": "arrival radius in metres (0..100; absent 2 m)",
+   "priority": "selection priority (-100..100, higher wins; absent 0)",
+   "who": "who may use this spawn: a role id, {permission}, {roles}, or {people} (absent 'basic')"
   },
+  "units": {
+   "radius": "m",
+   "priority": "rank"
+  },
+  "on": "thing"
+ },
+ "tags": {
+  "status": "trial",
+  "perceived": true,
+  "type": "array",
   "on": "thing"
  },
  "climb": {
@@ -3707,10 +3763,6 @@
   "perceived": false
  },
  "link": {
-  "status": "reserved",
-  "perceived": false
- },
- "tags": {
   "status": "reserved",
   "perceived": false
  },

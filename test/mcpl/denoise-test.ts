@@ -120,7 +120,7 @@ console.log("\n━━ agent: jump = one thing not two; long sits still narrate �
   np("digi", "idle");
   np("digi", "jump");
   np("digi", "idle"); // back within the stint window
-  check("jump cycle → one event, no 'gets up'", acts.length === 1 && acts[0] === 'starts "jump"', acts.join(" | "));
+  check("jump cycle → one event, no 'gets up'", acts.length === 1 && acts[0] === 'starts «jump»', acts.join(" | "));
 
   acts.length = 0;
   np("digi", "sit");
@@ -403,6 +403,17 @@ function activityOf(agent: any) {
   agent.onEvent = (ev) => { if (ev.kind === "activity") pulses.push(ev.text!); };
   clearInterval(senses.activityTimer); senses.activityTimer = null;
   return { pulses, window: (ms = ACTIVITY_PULSE_MS) => { now += ms; senses.activityPulse(); } };
+}
+
+// ann, 3 m south, faces me and mo, who stands between us: mo has the words, unless mo's talk_at is off, whatever mo declared
+for (const declares of ["ai", "fox", null]) {
+  const agent = new WorldAgent({ name: "claude", url: noWorldUrl() }); const heard: any[] = []; agent.onEvent = (ev) => { if (ev.kind === "say") heard.push(ev.addressed); };
+  const mo = (talkAt?: false) => agent.people.set("mo", { id: "mo", avatar: "", declares, pose: { p: [0.3, 0, 1.5], yaw: 0, speed: 0, clip: "idle", ...(talkAt === false ? { talkAt } : {}) } } as any);
+  (agent as any).notePose("ann", { p: [0.3, 0, 3], yaw: Math.PI, speed: 0, clip: "idle" });
+  const say = (seq: number) => (agent as any).hearSay({ verb: "say", args: { text: "are you there?" }, actor: "ann", ts: now, seq }, true);
+  mo(); say(1); mo(false); say(2);
+  check(`somebody who declared ${declares ?? "nothing"} and turned talk_at off leaves the words to whoever is behind them`, heard.join() === "false,true", heard.join());
+  agent.close();
 }
 
 console.log("\n━━ agent: activity pulse — regular wakes only while life is near ━━");

@@ -14,7 +14,7 @@ import { stillUnmade, drawWhenMade } from './lib/render/shader-prewarm.js';
 import { releaseBodyGate, armBodyGate } from './lib/render/body-gate.js';
 import { CONFIG, bus, report, tee, colorFor, emptyWorldNotice } from './lib/base.js';
 import { versionReady } from './lib/version.js';
-import { makeAvatar, makeCapsuleAvatar, ANIM_ORDER } from './lib/avatar/avatar.js';
+import { makeAvatar, makeCapsuleAvatar, settleMeetings, ANIM_ORDER } from './lib/avatar/avatar.js';
 import { commandIs, gestureOf, keyLabel } from '../shared/input.js';
 import * as Win from './lib/ui/windows.js';
 import { contributeThumbnail } from './lib/avatar/avatar-thumbnail.js';
@@ -44,7 +44,7 @@ import { tickDecals } from './lib/realize/decals.js';
 import { tickOpenables } from './lib/realize/openable.js';
 import {
   myState, updateMe, updateInput, updateSpectator, setCamYaw, setPosture, togglePhotoMode,
-  setRightsHook, setMeHook, setFolded, photoMode, setBoundsHook, setRespawnHooks, respawnMe, flying as flyingNow, capSpeed,
+  setRightsHook, setMeHook, setFolded, photoMode, setBoundsHook, setRespawnHooks, respawnMe, respawnAsked, flying as flyingNow, capSpeed,
   camView, setCamView,
 } from './lib/player/controller.js';
 import { initUsePrompt } from './lib/ui/use-prompt.js';
@@ -62,7 +62,7 @@ import { updateSplashes, throwWater, splashDebug } from './lib/realize/splashes.
 import { addRipple } from './lib/realize/ripples.js';
 import { myReachBag, myReachLimbs, myDefaultReachLimb, limbLabel, contactSpecsOf, myReachesAt, reachToward, releaseReachAt } from './lib/player/reach-net.js';
 import {
-  replica, net, connect, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
+  replica, net, connect, enterAs, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
   setPoseOverride, sendPuppet, sendAnim, builtIn,
 } from './lib/net.js';
 import { poseCommands } from './lib/debug/pose-commands.js';
@@ -83,7 +83,7 @@ import { initInstances, tickInstances } from './lib/realize/instances-draft.js';
 import { initWorldEdge } from './lib/edge.js';
 import { initEditGrid } from './lib/edit/edit-grid.js';
 import { initXR, updateXR, bindXRSelf, isPresenting, withHeadShown } from './lib/xr/xr.js';
-import { initPeople, personOf, isPhone, menuAt as personMenuAt, sheetFor as personSheet, stripFor as personStrip, badgeHtml as personBadge } from './lib/ui/people.js';
+import { initPeople, personOf, isPhone, menuAt as personMenuAt, sheetFor as personSheet, stripFor as personStrip, statusOf as personStatus, crownHtml as personCrown } from './lib/ui/people.js';
 import { initRolesPanels, openModeration, mayDebug } from './lib/ui/roles-panels.js';
 import { tickXRMirror } from './lib/xr/xr-mirror.js';
 import { ensureXRBodyHook, bindXRBodySelf, xrAvatarYaw, xrLookPitch, xrWire, xrSimActive } from './lib/xr/xr-body.js';
@@ -102,11 +102,11 @@ import { initDebug, updateDebug, toggleDebug } from './lib/debug/debug.js';
 versionReady.then((v) => console.log(v ? `[eidoverse] server build ${v.sha}${v.dirty === true ? ' (DIRTY TREE)' : v.dirty === false ? '' : ' (dirty: unknown)'} (code from ${v.commitTime}), up since ${v.startedAt}` : '[eidoverse] server build unknown (/version unavailable)'));
 import { dragSim, updateBodyDrag, dragState } from './lib/ragdoll/body-drag.js';
 import { initChat, logChat, chatXRPanel, mentionPerson } from './lib/ui/chat.js';
-import { initPlates, updatePlates } from './lib/avatar/plate-card.js';
+import { initPlates, updatePlates, plateAt, close as closePlate } from './lib/avatar/plate-card.js';
 import { bodyEngine, setBodyEngine, listBodyEngines } from './lib/ragdoll/body-sim.js';
 import { initHandActions, physicsApi, simShown, requestWithBody as handActionsRequest, moveTracked, trackedPlace } from './lib/hand-actions.js';
 import { initMods, tickMods, modsApi } from './lib/mods.js';
-import { initBoot, markPhase, finishBoot, bootDone, setBootAssets } from './lib/boot.js';
+import { initBoot, markPhase, finishBoot, bootDone, setBootAssets, whenBooted } from './lib/boot.js';
 import { protoStats, forgetBytes, loadingItems, bootBytes, vrmaBytes, CLIP_SLOTS } from './lib/assets.js';
 import { SEAT_CLIP_FILE } from '../shared/clip-defs.js';
 import { grassTiles, heightAt, hasTerrain } from './lib/terrain.js';
@@ -132,7 +132,7 @@ import {
   rosterLazy, chooseAvatar, announceWorn } from './lib/player/my-body.js';
 import {
   initLocalBody, isDowned, activeRagdoll, goLimp, getUp, updateGetUp,
-  stepRagdoll, updateMountedMe, updateSeatHint, seatLeaving,
+  stepRagdoll, updateMountedMe, updateSeatHint, seatLeaving, dismountMe,
 } from './lib/player/local-body.js';
 import { posable, pushable, setPosable, setPushable } from './lib/player/consent.js';
 import { updateVoiceMouths } from './lib/audio/voice-mouths.js';
@@ -181,7 +181,7 @@ const chatApi = initChat({
   send: (text) => say(text),
   typing: (to) => { sendTyping(to); getMe()?.setTyping(); },
   people,
-  person: { menuAt: personMenuAt, sheetFor: personSheet, stripFor: personStrip, badgeHtml: personBadge, muted: (n) => personOf(n).muted, presenting: () => isPresenting() },
+  person: { menuAt: personMenuAt, sheetFor: personSheet, stripFor: personStrip, crownHtml: personCrown, muted: (n) => personOf(n).muted, presenting: () => isPresenting() },
 });
 initPeople({
   mentionPerson,
@@ -287,6 +287,9 @@ bus.on('bad-key', () => {
   }));
 });
 
+bus.on('bad-name', ({ text, hint, login }) => openJoinScreen({ refused: { text, hint }, login, onEnter: ({ name }) => enterAs(name) }));
+bus.on('renaming', ({ name }) => { dismountMe('script'); getMe()?.setName(name); });
+
 function start() {
   connect();
   initPalette();
@@ -366,12 +369,14 @@ const remoteOccupied = (r) => {
 };
 setRespawnHooks({
   fold: () => replica.st ?? null,
+  actor: () => replica.you ?? null,
   send: (args) => handActionsRequest('move', args),
   ask: moveTracked,
   tracked: trackedPlace,
   occupied: () => [...remotes.values()].map(remoteOccupied).filter(Boolean),
   liveOccupied: () => [...remotes.values()].filter((r) => !r.stalled).map(remoteOccupied).filter(Boolean),
 });
+bus.on('arrival-refused', async () => { if ((await respawnAsked()).ok) flashHint("you're back at the start: your old spot couldn't be kept"); });   // hand-actions.js lost()
 initHandActions({ aim: () => clickUseApi.aimPoint(), myPos: () => myState.pos, me: () => getMe(), camera, editing: () => isBuilding(), photo: () => photoMode, seated: () => !!myState.seat || !!avatarMounts.get(CONFIG.name)?.to, myState: () => myState, flying: () => flyingNow(), capSpeed: (v, ms) => capSpeed(v, ms), mounts: () => avatarMounts });
 initUsePrompt({ myPos: () => myState.pos, camera, editing: () => isBuilding(), busy: () => photoMode || isDowned() });
 setInputAvailable(() => net.joined && !CONFIG.renderer);
@@ -397,14 +402,14 @@ function personAt(clientX, clientY) {
     const h = _personRay.intersectObject(target, true).find((x) => x.distance > 0.15 && visibleUpTo(x.object, av.root));
     if (h && (!best || h.distance < best.distance)) best = { id, distance: h.distance };
   }
-  return best;
+  return best ?? (lock ? null : plateAt(clientX, clientY));
 }
 initClickUse({
   editing: () => isWorkspaceOpen(),
   busy: () => photoMode || isDowned(),
   myPos: () => myState.pos,
   personAt,
-  openPersonMenu: (who, x, y) => personMenuAt(who, x, y),
+  openPersonMenu: (who, x, y) => { closePlate(); personMenuAt(who, x, y); },
   canLook: () => maySee(),
   canLookAt: (id) => canInspectThing(id),
   pickLook: (x, y) => pickVisibleAt(x, y),
@@ -415,6 +420,7 @@ initReachNet({
   myId: () => CONFIG.name,
   avatarOf: (id) => (id === CONFIG.name ? getMe() : remotes.get(id)?.avatar ?? null),
   actorOf: (id) => identities.get(id) ?? null,
+  remoteOf: (id) => remotes.get(id) ?? null,
 });
 initMods();
 initLocalBody({ logChat });
@@ -573,11 +579,12 @@ registerSystem('remotes', (dt, t, now) => {
     };
   }
   updateRemotes(dt, now, viewer);
+  settleMeetings();
 });
 registerSystem('splashes', (dt) => updateSplashes(dt));   // after every body has moved: wakes, rings, thrown water
 registerSystem('gaze', (dt, t, now) => updateGaze(myState.pos, getMe(), CONFIG.name, now));
 initPlates({ camera, canvas, scene, remotes, myPos: () => (getMe() ? myState.pos : null), presenting: () => isPresenting(),
-  mentionPerson, colorFor, personMenu: (n, x, y) => (isPhone() ? personSheet(n) : personMenuAt(n, x, y)), personStrip });
+  colorFor, personStatus, personMenu: (n, x, y) => (isPhone() ? personSheet(n) : personMenuAt(n, x, y)), personStrip });
 registerSystem('plates', (dt, t, now) => updatePlates(now));
 registerSystem('build', () => updateBuild());
 registerSystem('promote-tail', () => drainPromoteTail());
@@ -644,7 +651,8 @@ if (typeof window !== 'undefined') window.setVoice = setVoice;
   const q = CONFIG.params;
   if (q.has('tts')) {
     const port = Number(q.get('tts')) || 8927;
-    import('./lib/audio/piper-bridge.js')
+    whenBooted()   // the browser may ask the person first: not behind the loading screen, which hides why
+      .then(() => import('./lib/audio/piper-bridge.js'))
       .then((m) => m.initPiperVoice({ port }))
       .then(async (ok) => {
         console.log(ok ? `[voice] synthesized voice ready on :${port}`

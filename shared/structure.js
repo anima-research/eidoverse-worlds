@@ -1,4 +1,5 @@
 import { routeLevel, prepareWallCheck, routeGeometryFor, terrainCells, ROUTE_STEP_METRES, NON_FINITE_ENDPOINT } from './structure-route.js';
+import { nameWords } from './text.js';
 export { ROUTE_STEP_METRES };
 
 /** @typedef {{ x0:number, y0:number, z0:number, x1:number, y1:number, z1:number,
@@ -623,11 +624,11 @@ export function describeHere(plan, lx, lz, ly = 0) {
   if (!here) return null;
   const { level, room } = here;
   const w = (room.max[0] - room.min[0]).toFixed(0), d = (room.max[1] - room.min[1]).toFixed(0);
-  const name = room.label ? `the ${room.label}` : `an unnamed room (${room.id})`;
+  const name = room.label ? `the ${nameWords(room.label)}` : `an unnamed room (${room.id})`;
   const ways = openingsOf(level, room);
   const doors = ways.filter((o) => o.kind !== 'window');
   const wins = ways.filter((o) => o.kind === 'window');
-  const phrase = (o) => `a ${o.kind} on its ${o.side} to ${o.to ?? 'outside'}`;
+  const phrase = (o) => `a ${o.kind} on its ${o.side} to ${o.to == null ? 'outside' : level.rooms.some((r) => r.label === o.to) ? nameWords(o.to) : o.to}`;
   const open = openSidesOf(level, room);
   const parts = [`You are in ${name} — ${w}×${d}m, ${room.area}m².`];
   parts.push(doors.length ? `Ways out: ${doors.map(phrase).join('; ')}.`

@@ -88,7 +88,7 @@ const micIsOn = () => {
     return window.relayDiag?.().micPublished ?? micOn();
   } catch { return micOn(); }
 };
-const SHARED = '\nmic and hearing on/off are visible to everyone in this world';
+const SHARED = "\neveryone in this world can see if your mic and headphones are on, and if you're on a computer, a phone or in VR";
 const GOLD_NOTE = '. This icon turns gold while your voice is going out to the room.';
 let _indKey = null;
 function announceIndicator() {

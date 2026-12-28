@@ -307,7 +307,7 @@ await tryRow('CA', () => {
 // ===================================================================== sky: its 18 fields, radians, stamped fields refused, defaults in the registry
 await tryRow('SK', async () => {
   const K = COMPONENTS.sky;
-  const want = ['hours', 'rate', 'ts', 'tz', 'clouds', 'weather', 'weatherK', 'transition', 'azimuth', 'ambient', 'sun', 'fill', 'forecast', 'override', 'color', 'system', 'colors', 'audio'];   // color: a flat colour or a gradient (12-23; the old gradient is read as one); system, colors, audio: main's (10-28); exposure, fog → environment (12-07)
+  const want = ['hours', 'rate', 'ts', 'tz', 'clouds', 'weather', 'weatherIntensity', 'transition', 'azimuth', 'ambient', 'sun', 'fill', 'forecast', 'override', 'color', 'system', 'colors', 'audio'];   // color: a flat colour or a gradient (12-23; the old gradient is read as one); system, colors, audio: main's (10-28); exposure, fog → environment (12-07)
   check('SK1 sky has 18 fields (color, system, colors, audio joined; sun and fill kept, as main stored them (R 10-30); clock, dormantRated, world cut; weatherSeconds → transition; exposure and fog moved to environment)', keys(K.fields) === keys(Object.fromEntries(want.map((k) => [k, 1]))), Object.keys(K.fields));
   check('SK1 …azimuth in radians (default π), defaults and enums in the registry, units written', K.units?.azimuth === 'rad' && K.defaults?.azimuth === Math.PI && K.defaults?.hours === 12 && K.defaults?.clouds === 'cumulus' && K.enums?.weather?.includes('storm') && K.enums?.clouds?.includes('cirrus') && K.units?.ts === 'ms' && K.units?.transition === 's', [K.units, K.defaults]);
   {

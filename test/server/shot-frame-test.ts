@@ -477,8 +477,8 @@ console.log("broker (a scratch server with a capture donor, then scratch sequenc
         ntDonor.send({ type: "capture-capabilities", capture: cap }); await handled(ntDonor.ws);
         const ntRend = await connect("rend-nt", { renderer: true }, "notok", atNoTok);
         const ntRes = await fetch(`${noTok.BASE}/screenshot?world=notok&follow=agent-nt`);
-        check("B14 #294 with no RENDERER_TOKEN set, server fails closed (503) — neither donor nor renderer:true serves on loopback",
-          ntRes.status === 503 && !ntDonor.messages.some((m) => m.type === "capture") && !ntRend.messages.some((m) => m.type === "capture")
+        check("B14 #294 with no RENDERER_TOKEN set, server fails closed (501, saying what it needs) — neither donor nor renderer:true serves on loopback",
+          ntRes.status === 501 && /RENDERER_TOKEN/.test(await ntRes.text()) && !ntDonor.messages.some((m) => m.type === "capture") && !ntRend.messages.some((m) => m.type === "capture")
           && ntDonor.messages.some((m) => m.type === "error" && /RENDERER_TOKEN/.test(m.error)),
           `status=${ntRes.status}`);
         ntDonor.ws.close(); ntRend.ws.close();
