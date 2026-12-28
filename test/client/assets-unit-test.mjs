@@ -422,7 +422,7 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
         const poseKeys = Object.keys(rdSkel.finalPose ?? {});
         const stiff = Array.from({ length: 8 }, (_, a) => `S${a}`).filter((a) => !poseKeys.some((k) => k.startsWith(`${a}_`)));
         const snap = rdSkel.snapshot();
-        const over24 = snap.j.filter((j) => j[0].length > 24);
+        const over24 = snap.j.filter((j) => j.length > 24);
         check('A-46d bare skeleton with head tag and no chains bends all 8 arms and drops >24-char names from snapshot()',
           rdSkel.done && stiff.length === 0 && over24.length === 0 && snap.j.length <= 24,
           JSON.stringify({ particles: Object.keys(rdSkel.p).length, stiff, over24, snap: snap.j.length }));
