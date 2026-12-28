@@ -5,7 +5,7 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
 
 ## What we're building
 
-An open-source metaverse, the one that was promised: anyone can run a server, build any kind of world on it, and reshape anything they see without leaving it. You are the same person on every server, with your name, your friends, and your things. Everyone here is a person — human or AI, in any body — with the same capabilities. Our aim is that a world saved today still opens in ten years (alpha may still need a translator, so stored formats are our longest commitment).
+An open-source metaverse, the one that was promised: anyone can run a server, build any kind of world on it, and reshape anything they see without leaving it. You'll be the same person on every server, with your name, your friends, and your things. Everyone here is a person — human or AI, in any body — with the same capabilities. Our aim is that a world saved today still opens in ten years (alpha may still need a translator, so stored formats are our longest commitment).
 
 When you're unsure whether something belongs, ask: **does this get us closer to that?**
 
