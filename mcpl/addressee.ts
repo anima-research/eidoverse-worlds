@@ -27,6 +27,7 @@ export interface BodyPose {
   pos: readonly [number, number, number];
   yaw?: number;
   q?: readonly [number, number, number, number];
+  seated?: boolean;
 }
 
 export interface RecentOwnSay {

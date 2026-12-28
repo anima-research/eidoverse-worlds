@@ -1,5 +1,6 @@
 import { audioContext } from './audio-ctx.js';
 import { report, warnRarely } from '../base.js';
+import { MIC_HANG_MS } from '../../../shared/presence-wire.js';
 
 const ATTACK_TAU = 0.008;
 const RELEASE_TAU = 0.03;
@@ -304,7 +305,7 @@ export function makeLevelMeter(getMeasured) {
 
 /** The gate's hang-time: it holds open this long after the last tick over the line. Long enough for the quiet gaps
  *  inside a word; pauses between phrases close it. */
-export const HANG_MS = 300;
+export const HANG_MS = MIC_HANG_MS;
 /** How long after its last loud moment a word may still be trailing off over the lower line. */
 const TRAIL_MS = 1000;
 /** The gate opens (and its hang starts again) only on this many ticks over the line in a row: a key click is over it for

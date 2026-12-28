@@ -51,9 +51,10 @@ export function catchupReplayTags(): string[] {
 
 /** Does this say cut off what I'm saying? An @mention does, and so does somebody who faces me or says my name, unless
  *  they've said they're an AI: they wake me and let me finish. Their line is whole when it reaches me and mine may still
- *  be on its way, so two AIs in a conversation would keep cutting each other short. */
-export const cutsMeOff = (ev: { mention?: boolean; at?: boolean; addressedBy?: string }, declares?: string | null): boolean =>
-  !!ev.at || ((!!ev.mention || ev.addressedBy === "talk-at") && !declaresAI(declares));
+ *  be on its way, so two AIs in a conversation would keep cutting each other short. A look from a seat wakes me and lets me finish too:
+ *  round a fire, whoever looks into the flames faces the one opposite, whoever they mean. */
+export const cutsMeOff = (ev: { mention?: boolean; at?: boolean; addressedBy?: string; seated?: boolean }, declares?: string | null): boolean =>
+  !!ev.at || ((!!ev.mention || (ev.addressedBy === "talk-at" && !ev.seated)) && !declaresAI(declares));
 
 /** Door-side voice-floor interruption notice ("you were interrupted after: '…'"): a system notice, never speech. */
 export function interruptNoticeTags(): string[] {
