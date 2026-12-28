@@ -295,6 +295,103 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
       av.dispose();
     }
   }
+
+  // A-46 (#14): real loadVRM -> real Avatar -> real Ragdoll for articulated non-humanoid bodies
+  // Covers: (1) core bracing keeps arm roots on the body, (2) remote Avatar replaying finalPose matches owner (<1cm)
+  // even with non-identity rest rotations, (3) 8-arm octopus distributes the 24-particle cap across all 8 arms,
+  // and (4) floor-origin dumb-cloud.glb settles with its head above the floor.
+  {
+    const { Ragdoll } = await import('../../client/lib/ragdoll/ragdoll.js');
+    const fs = await import('node:fs');
+    const makeOctoGlb = (arms, segs, turned = false) => {
+      const nodes = [
+        { name: 'Top', children: [1] },
+        { name: 'Core', translation: [0, 1, 0], children: [2], extras: { eidoverse: { tags: ['root'] } } },
+        { name: 'Dome', translation: [0, 0.35, 0], extras: { eidoverse: { tags: ['head'] } } },
+      ];
+      const chains = {};
+      for (let a = 0; a < arms; a++) {
+        const th = (a * 2 * Math.PI) / arms;
+        const names = [];
+        let par = 1;
+        for (let k = 0; k < segs; k++) {
+          const r = k ? 0.16 : 0.2;
+          nodes.push({
+            ...(turned ? { rotation: [0, 0, Math.sin(0.25), Math.cos(0.25)] } : {}),
+            name: `A${a}_${k}`,
+            translation: [Math.cos(th) * r, k ? -0.04 : 0, Math.sin(th) * r],
+          });
+          const me = nodes.length - 1;
+          (nodes[par].children ??= []).push(me);
+          par = me;
+          names.push(`A${a}_${k}`);
+        }
+        chains[`arm${a}`] = { nodes: names, mode: 'ik', stretch: 1.0 };
+        nodes[par].extras = { eidoverse: { tags: [`reach:arm${a}`] } };
+      }
+      return glbOf({ asset: { version: '2.0', extras: { eidoverse: { body: { chains } } } }, scene: 0, scenes: [{ nodes: [0] }], nodes });
+    };
+    const dropBody = async (label, bytes) => {
+      fetchHandler = async (p) => /\.glb/.test(p)
+        ? new Response(bytes, { status: 200, headers: { 'content-length': String(bytes.byteLength) } })
+        : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+      const av = new Avatar(label, await loadVRM(`${label}.glb`), {}, { lamps: false });
+      av.update(0.016, 1);
+      av.root.updateMatrixWorld(true);
+      const rd = new Ragdoll(av, av.root.position.clone().set(1.5, 0, 0.5));
+      av._limp = true;
+      let n = 0, now = 100;
+      while (!rd.done && n++ < 1500) { rd.step(1 / 60); now += 16.7; av.update(1 / 60, now); }
+      av.update(1 / 60, now + 17);
+      av.root.updateMatrixWorld(true);
+      return { av, rd };
+    };
+
+    const octo2Bytes = makeOctoGlb(2, 4, true);
+    const { av: av2, rd: rd2 } = await dropBody('octo2x4turned-test', octo2Bytes);
+    const wire2 = new Avatar('octo2x4turned-wire', await loadVRM('octo2x4turned-test.glb'), {}, { lamps: false });
+    try {
+      const drawnDrift = Math.max(...Object.entries(rd2.p).map(([k, p]) => rd2.nodes[k].getWorldPosition(p.clone()).distanceTo(p)));
+      const unresolved = Object.keys(rd2.finalPose ?? {}).filter((k) => !av2._resolveBones([k]).length);
+      wire2.root.position.copy(av2.root.position);
+      wire2.root.quaternion.copy(av2.root.quaternion);
+      wire2.setPose(rd2.finalPose);
+      for (let i = 0; i < 90; i++) wire2.update(1 / 60, (i + 1) * 16.7);
+      wire2.root.updateMatrixWorld(true);
+      const wireDrift = Math.max(...Object.keys(rd2.p).map((k) => {
+        const wn = k === 'hips' ? wire2.tagNode('root') : k === 'head' ? wire2.tagNode('head') : wire2._nodeByName(k);
+        return wn.getWorldPosition(rd2.p[k].clone()).distanceTo(rd2.nodes[k].getWorldPosition(rd2.p[k].clone()));
+      }));
+      check('A-46a real Avatar octopus keeps arms braced to core and remote Avatar replaying finalPose matches owner (<1cm)',
+        rd2.done && drawnDrift < 0.05 && unresolved.length === 0 && wireDrift < 0.01,
+        JSON.stringify({ done: rd2.done, drawnDrift: +drawnDrift.toFixed(3), wireDrift: +wireDrift.toFixed(4), unresolved }));
+    } finally {
+      av2.dispose();
+      wire2.dispose();
+    }
+
+    const { av: av8, rd: rd8 } = await dropBody('octo8x5-test', makeOctoGlb(8, 5, false));
+    try {
+      const simKeys = Object.keys(rd8.p);
+      const missingArms = Array.from({ length: 8 }, (_, a) => `A${a}`).filter((a) => !simKeys.some((k) => k.startsWith(`${a}_`)));
+      check('A-46b 8-arm octopus distributes the 24-particle cap round-robin so every arm is simulated',
+        rd8.done && simKeys.length <= 24 && missingArms.length === 0,
+        JSON.stringify({ particles: simKeys.length, missingArms }));
+    } finally {
+      av8.dispose();
+    }
+
+    const cloudBytes = new Uint8Array(fs.readFileSync(new URL('../fixtures/dumb-cloud.glb', import.meta.url)));
+    const { av: avCloud, rd: rdCloud } = await dropBody('dumb-cloud-ragdoll', cloudBytes);
+    try {
+      const headY = avCloud.tagNode('head').getWorldPosition(avCloud.root.position.clone()).y;
+      check('A-46c floor-origin dumb-cloud settles with its head above the floor',
+        rdCloud.done && headY >= 0,
+        JSON.stringify({ done: rdCloud.done, headY: +headY.toFixed(3) }));
+    } finally {
+      avCloud.dispose();
+    }
+  }
 }
 
 S.done();
