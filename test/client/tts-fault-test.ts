@@ -9,7 +9,7 @@
 // no network, no real OPFS/worker — each fault is injected, not awaited.
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { tryUntil, pause } from "../gate/wait.ts";
+import { until, tryUntil, pause } from "../gate/wait.ts";
 import { suite } from "../gate/suite.ts";
 GlobalRegistrator.register();
 
@@ -201,6 +201,32 @@ console.log("\n— endpoint voice: socket death settles synthesis; queue never w
   // speak() must still return promptly with a refusal
   const after = await Promise.race([tts.speak("after death"), pause("a speak after death must answer, not hang", 3000).then(() => "HUNG")]);
   check("speak() after endpoint death returns promptly", after !== "HUNG", String(after));
+}
+
+console.log("\n— a voice program on this computer, while the browser asks whether the page may reach it —");
+{
+  const { openVoiceSocket } = await import("../../client/lib/audio/voice-program.js") as any;
+  const chip = () => document.getElementById("stchip-voice-program")?.textContent ?? null, says = () => document.getElementById("stpop")?.textContent ?? "";
+  const state = { state: "prompt" };
+  Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async ({ name }: { name: string }) => { if (name !== "loopback-network") throw new TypeError(name); return state; } } });
+  const realTimeout = globalThis.setTimeout, waits: number[] = [], socks: any[] = [];
+  (globalThis as any).WebSocket = class { readyState = 0; chipThen = chip(); constructor(readonly url: string) { socks.push(this); } close() { this.readyState = 3; } };
+  (globalThis as any).setTimeout = (fn: () => void, ms = 0, ...a: any[]) => { if (ms < 4000) return realTimeout(fn, ms, ...a); waits.push(ms); return realTimeout(() => {}, 0); };
+  try {
+    const slow = openVoiceSocket("ws://127.0.0.1:8927"); await until("the socket is asked for", () => socks.length === 1);
+    const asked = { waits: [...waits], before: socks[0].chipThen, says: says() };
+    state.state = "granted"; socks[0].onopen(); const opened = await slow === socks[0], after = chip();
+    check("while the browser asks, the page says why before it asks, waits a minute, and a slow yes still works",
+      asked.waits.join() === "60000" && /browser is asking/.test(asked.before ?? "") && /program on this computer/.test(asked.says) && opened && after === null, JSON.stringify({ asked, opened, after }));
+    state.state = "prompt"; const later = openVoiceSocket("ws://127.0.0.1:8927"); await until("the socket that waits too long is asked for", () => socks.length === 2);
+    state.state = "granted"; socks[1].onerror(); await tryUntil("it is tried again", () => socks.length === 3, { ms: 500 }); socks[2]?.onopen();
+    check("a yes so slow that the program had dropped the waiting connection still ends in a voice", await later === socks[2] && !!socks[2], JSON.stringify({ tries: socks.length - 1 }));
+    socks.length = 1;
+    state.state = "prompt"; const no = openVoiceSocket("ws://localhost:8927"); await until("the second socket is asked for", () => socks.length === 2);
+    state.state = "denied"; socks[1].onerror(); const refused = await no, told = says();
+    state.state = "granted"; const next = openVoiceSocket("ws://127.0.0.1:8927"); await until("the third socket is asked for", () => socks.length === 3); socks[2].onerror(); await next;
+    check("after a no, it says where to change that; once allowed, a missing program is given up on after 4 s", refused === null && /settings for this site/.test(told) && waits.at(-1) === 4000 && chip() === null, JSON.stringify({ refused, told, waits, chip: chip() }));
+  } finally { globalThis.setTimeout = realTimeout; delete (navigator as any).permissions; }
 }
 
 console.log("\n— panel honesty: the row's state matches the provider's —");
