@@ -354,7 +354,7 @@ function refreshCard(body, sent = null) {
 }
 function paintPlaces(body) {
   const sp = worldComp().spawn ?? null, bd = worldComp().bounds ?? null; const edit = has('editWorld');
-  const eff = sp ?? fallBackOf(replica.st) ?? DEFAULT_SPAWN;
+  const eff = sp ?? fallBackOf(replica.st, { actor: replica.you }) ?? DEFAULT_SPAWN;
   const shownPos = sp?.pos ?? eff.pos;
   const shownRad = sp?.radius ?? eff.radius ?? DEFAULT_SPAWN.radius;
   const axes = ['X', 'Y', 'Z'];

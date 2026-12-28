@@ -161,7 +161,7 @@ for (const kind of ["track", "clip"]) {
   ok(pingDelivery(P("mention", "hi"), null) === null, "mention pings ride the say event, never this path");
   const lines = [pingLine(P("mention", "come look at this")), pingLine(P("approach")), pingLine(P("depart", "walked away")), pingLine(P("depart", "is no longer nearby")),
     pingLine(P("touch", "touches your head_top (left hand)"))];
-  ok(JSON.stringify(lines) === JSON.stringify(["@ digi: come look at this", "≈ digi walked up to you", "≈ digi walked away", "≈ digi is no longer nearby",
+  ok(JSON.stringify(lines) === JSON.stringify(["@ digi: «come look at this»", "≈ digi walked up to you", "≈ digi walked away", "≈ digi is no longer nearby",
     "≈ digi touches your head_top (left hand)"]), "the pending_pings lines: mention, approach, depart (both wordings), touch", lines); }
 
 // edit pins what its plan read, taken before the plan awaits anything, so a change that lands

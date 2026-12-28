@@ -381,6 +381,56 @@ console.log('avatar.js:');
   }
 }
 
+// ---- a wall hides a name, and who is looked at
+console.log('walls and looking:');
+{
+  const { THREE, camera } = await import('../stubs/core-stub.mjs') as any, { Nameplate } = await import('../../client/lib/avatar/nameplate.js'), C = await import('../../client/lib/colliders.js'), { lookedAt } = await import('../../client/lib/avatar/looked-at.js'), { lookRamp } = await import('../../client/lib/avatar/plate-size.js');
+  const root = new THREE.Group(), label = new THREE.Sprite(); label.position.y = 1.9;
+  const from = (x: number, y: number, z: number) => { camera.position.set(x, y, z); camera.quaternion.identity(); camera.updateMatrixWorld(true); }, stand = (z: number) => { root.position.set(0, 0, z); root.updateMatrixWorld(true); };
+  const seen = () => Object.assign(Object.create(Nameplate.prototype), { a: { root }, label, _sight: null, _sightAt: 0 })._inSight(1000);
+  const mesh = (w: number, h: number, d: number, at: number[], more = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial(more)); m.position.fromArray(at); return m; };
+  const put = (parts: any[], z: number, how: any = {}) => { const g = new THREE.Group(); g.add(...parts); g.position.z = z; Object.assign(g.userData, how.userData); how.turn?.(g); if (how.scale) g.scale.fromArray(how.scale); if (how.hidden) g.visible = false; g.updateMatrixWorld(true); C.removeCollider('t'); C.fitCollider('t', g, { localFrame: true, collide: how.collide }); return seen(); };
+  const GLASS = { transparent: true, opacity: 0.3, depthWrite: false };
+  from(0, 1.7, 0); stand(-18); const open = seen();
+  // a wall as a builder places one: a block (the camera goes through it), long and thin
+  const block = { userData: { noCamCollide: true } }, wall = () => [mesh(60, 3, 0.1, [0, 1.5, 0])];
+  const got: Record<string, any> = { behind: put(wall(), -17.6, block), half: put(wall(), -9, block), before: put(wall(), -18.6, block) };
+  from(15.6, 1.7, -9); got.aslant = put(wall(), -17.6, block); from(0, 1.7, 0);
+  got.low = put([mesh(60, 1.7, 0.1, [0, 0.85, 0])], -17.6, block); got.pane = put([mesh(6, 3, 0.1, [0, 1.5, 0], GLASS)], -9, block);
+  // a house of one model, its front wall with a window in it: the walls stop the eye, the glass doesn't
+  const house = (win: boolean) => [mesh(8, 0.1, 8, [0, 0, 0]), mesh(3, 3, 0.1, [-2.5, 1.5, 4]), mesh(3, 3, 0.1, [2.5, 1.5, 4]), mesh(2, 3, 0.1, [0, 1.5, 4], win ? GLASS : {})];
+  got.window = put(house(true), -18, { collide: 'exact' }); got.houseWall = put(house(false), -18, { collide: 'exact' });
+  got.chair = put([mesh(0.6, 0.1, 0.6, [0, 0.5, 0]), mesh(0.1, 2.4, 0.1, [0.25, 1.2, -0.25])], -18, { collide: 'box' });
+  const ball = (r: number) => new THREE.Mesh(new THREE.SphereGeometry(r, 128, 128), new THREE.MeshBasicMaterial());   // 32,000 triangles: its box answers
+  // a 1 m cube a builder stretched into a wall across the line, along x or (turned a quarter) along z; hidden; and one stretched far to the side of where it stands
+  const cube = () => [mesh(1, 1, 1, [0, 0.5, 0])], turn = (g: any) => { g.rotation.y = Math.PI / 2; };
+  got.stretched = put(cube(), -17.6, { ...block, scale: [10, 3, 0.1] }); got.stretchedAlongZ = put(cube(), -17.6, { ...block, scale: [0.1, 3, 10], turn }); got.hidden = put(wall(), -9, { ...block, hidden: true });
+  { const g = new THREE.Group(); g.add(mesh(1, 1, 1, [0, 0.5, 0])); g.scale.set(0.1, 3, 60); g.position.set(0, 0, -45); g.updateMatrixWorld(true); C.removeCollider('t'); C.fitCollider('t', g, { localFrame: true }); from(6, 1.7, -18); stand(-18); root.position.x = -6; root.updateMatrixWorld(true); got.farEnd = seen(); from(0, 1.7, 0); stand(-18); }
+  got.big = put([ball(3)], -9, { collide: 'box' }); got.inBig = put([ball(3)], -18, { collide: 'box' }); got.eyeInBig = put([ball(3)], 0, { collide: 'box' }); C.removeCollider('t');
+  C.fitStructureBoxes('s', [{ x0: -4, x1: 4, y0: 0, y1: 3, z0: -0.1, z1: 0.1 }], { position: [0, 0, -17.6] }); got.structure = seen(); C.removeStructureBoxes('s');
+  const want = { behind: false, half: false, before: true, aslant: false, low: true, pane: true, window: true, houseWall: false, chair: true, stretched: false, stretchedAlongZ: false, hidden: true, farEnd: false, big: false, inBig: true, eyeInBig: true, structure: false };
+  check('a name is seen or not as a whole: walls near and far, straight on and aslant, hide it; glass, a low wall, a wall behind and the chair they sit in do not', open && J(got) === J(want), J(got));
+  // the plate itself, through its own update(): each setting, near and far, looked at or not, with and without a wall
+  { const { setNamesMode, namesMode, setReveal } = await import('../../client/lib/avatar/name-reveal.js'), was = performance.now, first = namesMode(); let t = 5e6; performance.now = () => t;
+    const show = (x: number, z: number, more: any = {}) => { const body = new THREE.Group(); body.position.set(x, 0, z); body.updateMatrixWorld(true); const l = new THREE.Sprite(new THREE.SpriteMaterial()), dots = new THREE.Sprite(new THREE.SpriteMaterial()); l.position.y = 1.9; body.add(l);
+      const p = Object.assign(Object.create(Nameplate.prototype), { a: { id: 'wren', root: body, userScale: 1 }, label: l, typing: dots, bubble: null, _typingUntil: Infinity, _typingDrawAt: Infinity, _ownClear: 0.4, _looked: 0, _sight: false, _sightAt: t, _shown: 0, _placePlate() {}, _liftPlateForView() {} });
+      if (more.wall) C.fitStructureBoxes('s', [{ x0: -40, x1: 40, y0: 0, y1: 4, z0: -0.1, z1: 0.1 }], { position: [0, 0, z + 0.4] }); setReveal('key', !!more.held);
+      for (let i = 0; i < 60; i++) { t += 16.7; p.update(1 / 60, t); } C.removeStructureBoxes('s'); setReveal('key', false); t += 1000;
+      return `${l.visible && l.material.opacity > 0.9 ? 'name' : '-'} ${dots.visible && dots.material.opacity > 0 ? 'dots' : '-'} ${l.visible && l.userData.cardVis > 0.1 ? 'card' : '-'}`; };
+    const table: Record<string, string[]> = {}; from(0, 1.7, 0);
+    for (const m of ['always', 'range', 'looking', 'never']) { setNamesMode(m); t += 1000; table[m] = [show(3, -10), show(3, -10, { wall: true }), show(3, -10, { held: true }), show(3, -10, { held: true, wall: true }), show(6, -25 - 20, {}), show(0, -45)]; }
+    setNamesMode(first); performance.now = was;
+    const ALL = 'name dots card', NO = '- - -', CARD = '- - card', FAR = 'name - card';   // dots end at 38 m, as before
+    const wantT = { always: [ALL, NO, ALL, NO, FAR, FAR], range: [ALL, NO, ALL, NO, NO, NO], looking: [CARD, NO, ALL, NO, NO, FAR], never: [CARD, NO, ALL, NO, NO, NO] };
+    check('the plate in every setting: beside the crosshair at 10 m; that behind a wall; N held; N and a wall; 45 m off; 45 m off and looked at', J(table) === J(wantT), J(table)); }
+  // the crosshair (no mouse has moved). Far bodies update every second or fourth frame (remotes.js)
+  const run = (people: [number, number, number][], gone = 240) => { const at = people.map((p) => ({ p, v: 0, dt: 0 })), t0 = (run as any).t = ((run as any).t ?? 0) + 1e5; from(0, 1.7, 0);
+    for (let f = 1; f <= 240; f++) at.forEach((o, i) => { const [x, d, every] = o.p; o.dt += 1 / 60; if (f % every || (i === 0 && f > gone)) return; o.v = lookRamp(o.v, lookedAt(o, new THREE.Vector3(x, 0, -d), new THREE.Vector3(x, 1.9, -d), d, 1, t0 + f * 16.7), o.dt); o.dt = 0; });
+    return at.map((o) => +o.v.toFixed(2)); };
+  const looks = [run([[0, 12, 2], [3, 5, 1]]), run([[0.2, 25, 4], [3, 12, 2]]), run([[0, 6, 1], [0, 12, 2]]), run([[0, 12, 1], [0, 6, 2]]), run([[0, 6, 1], [0, 12, 2]], 120).slice(1)];
+  check('looked at: whoever is in line, however far and whoever else is about; of two in line the nearer; and when they go, the one behind', J(looks) === J([[1, 0], [1, 0], [1, 0], [0, 1], [1]]), J(looks));
+}
+
 // ============================================================ the plate's size, fade and reveal against world distance (from platesize-test)
 // client/lib/avatar/plate-size.js, the function nameplate.js calls every frame: world-sized up close, capitals held at TEXT_DEG, growth
 // capped at MAX_GROW, full to 20 m and gone by 30; held (k = 1) holds TEXT_DEG uncapped to 50/60 m; the own-body clearance.
@@ -409,9 +459,6 @@ check("vis = 0 at 30 m", plateSize(30).vis === 0, JSON.stringify(plateSize(30)))
 check("vis = 0 at 60 m (stays gone)", plateSize(60).vis === 0, JSON.stringify(plateSize(60)));
 
 // ---- HOLD-TO-REVEAL -------------------------------------------------------------------------------------------
-const has = (n: string) => typeof (PS as any)[n] === "function" || typeof (PS as any)[n] === "number";
-check("reveal API exists (plateClear, ownClearance, reachAbove, revealRamp, revealEase, REVEAL_EASE_MS)",
-  ["plateClear", "ownClearance", "reachAbove", "revealRamp", "revealEase", "REVEAL_EASE_MS"].every(has));
 const P = PS as any;
 const capDegK = (d: number, k: number) => 2 * Math.atan((PLATE_CAP_H * plateSize(d, k).lw / PLATE_W) / 2 / d) * 180 / Math.PI;
 check("k = 0 is exactly the normal plate (2, 12, 25 m)", [2, 12, 25].every((d) => JSON.stringify(plateSize(d, 0)) === JSON.stringify(plateSize(d))));
@@ -424,7 +471,7 @@ check("held: fading at 55 m, gone at 60 m", plateSize(55, 1).vis > 0.3 && plateS
 check("half-held sits between (size and fade at 40 m)", plateSize(40, 0.5).s > plateSize(40, 0).s && plateSize(40, 0.5).s < plateSize(40, 1).s
   && plateSize(40, 0.5).vis > 0 && plateSize(40, 0.5).vis < 1);
 // the ramp and the ease
-if (has("revealRamp")) {
+{
   const E = P.REVEAL_EASE_MS;
   check("REVEAL_EASE_MS ≈ 120 ms", E >= 80 && E <= 200, `${E}`);
   check("ramp: press from 0 → 0.5 at half the ease, 1 at the end, clamped after", P.revealRamp(true, 0, 0, E / 2) === 0.5
@@ -435,7 +482,7 @@ if (has("revealRamp")) {
     && [0, 0.1, 0.3, 0.6, 0.9, 1].every((r, i, a) => i === 0 || P.revealEase(r) >= P.revealEase(a[i - 1])));
 }
 // the own-body clearance
-if (has("ownClearance")) {
+{
   check("clearance: an unmeasured body still clears a head (≥ 0.3 m)", P.ownClearance(0) >= 0.3 && P.ownClearance(NaN) >= 0.3);
   check("clearance: reach + margin in the middle", P.ownClearance(0.5) > 0.5 && P.ownClearance(0.5) < 0.75, `${P.ownClearance(0.5)}`);
   check("clearance: capped (a 5 m reach does not see through walls)", P.ownClearance(5) <= 1.25, `${P.ownClearance(5)}`);
@@ -447,18 +494,16 @@ if (has("ownClearance")) {
   check("reachAbove: skips hands and feet well under the plate", r < 0.8, `${r}`);
   check("reachAbove: empty → 0", P.reachAbove([], 1.95) === 0);
 }
-if (has("plateClear")) {
-  check("plateClear: not held = the body's own clearance", P.plateClear(0.6, 10, 0) === 0.6);
-  check("plateClear: held pulls past the eye (≥ d) from halfway on", P.plateClear(0.6, 10, 1) >= 10 && P.plateClear(0.6, 10, 0.5) >= 10
-    && P.plateClear(0.6, 40, 0.5) >= 40);
-  check("plateClear: monotone in k", [0, 0.2, 0.4, 0.6, 1].every((k, i, a) => i === 0 || P.plateClear(0.5, 8, k) >= P.plateClear(0.5, 8, a[i - 1])));
-}
+check("names off in range: nothing at 5 m, and holding still shows them out to 50 m", plateSize(5, 0, 0).vis === 0 && plateSize(5, 1, 0).vis === 1 && plateSize(50, 1, 0).vis === 1 && plateSize(60, 1, 0).vis === 0);
+{ let v = 0; const at = (on: boolean, ms: number) => { for (let i = 0; i < ms / 10; i++) v = P.lookRamp(v, on, 0.01); return v; };
+  const inn = at(true, 130), glance = at(false, 100), back = at(true, 40), out = at(false, 420);
+  check("a name that shows while looked at: there in an eighth of a second, still there after a tenth away, gone after 0.4 s", inn === 1 && glance > 0.7 && back === 1 && out === 0, JSON.stringify([inn, glance, back, out])); }
 
 
 // the plate's box (owner, 10-01: "only a whisper of room between the g's and the edge"): the pill is sized from the
 // glyphs' measured ink, so the padding is the same above the tallest glyph and below the lowest descender, and a name
 // of capitals and a name of descenders get the same height (the font's reference glyphs set it)
-if (typeof P.plateBox === "function") {
+{
   const ref = { asc: 31.2, desc: 9.4 };   // ~ 'Hdgjpqy' at 600 40px system-ui, measured
   const g = P.plateBox({ asc: 22, desc: 9.4, width: 210.5 }, ref), H = P.plateBox({ asc: 29.1, desc: 0, width: 140 }, ref);
   const above = (b: any, asc: number) => b.baseline - Math.ceil(asc) - b.top, below = (b: any, desc: number) => b.top + b.pillH - (b.baseline + Math.ceil(desc));
@@ -471,7 +516,7 @@ if (typeof P.plateBox === "function") {
   check("box: a name whose ink reaches past the font's (Å, emoji) grows its pill rather than touching the edge",
     above(tall, 38) >= P.PLATE_PAD_Y && below(tall, 12) >= P.PLATE_PAD_Y, JSON.stringify(tall));
   check("box: a long name is clamped to the canvas", P.plateBox({ asc: 30, desc: 9, width: 900 }, ref).pillW <= 512 - 2 * P.PLATE_MARGIN);
-} else check("plateBox exists", false);
+}
 }
 
 S.done();

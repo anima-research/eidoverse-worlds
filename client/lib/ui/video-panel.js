@@ -2,7 +2,7 @@ import { makeSection, flashHint } from './ui.js';
 import { selectRow as kitSelectRow, toggleRow as kitToggleRow, noteRow, syncReload, sectionCard, infoBadge } from '../edit/rows.js';
 import { createResetGroup } from './settings-reset.js';
 import { settings, SETTINGS } from '../settings.js';
-import { backendName, WEBGPU_XR, WEBGPU_POSSIBLE, headsetSeenRecently } from '../core.js';
+import { backendName, WEBGPU_POSSIBLE, headsetSeenRecently } from '../core.js';
 import { CONFIG, bus } from '../base.js';
 import { lodNegotiable } from '../assets.js';
 import { registerXRPanel } from '../xr/xr-panels.js';
@@ -114,14 +114,13 @@ function backendHint() {
   // HISTORY, not presence: nothing clears this when a headset is unplugged, and isSessionSupported stays
   // optimistic after one is switched off (mic-toggle.js). So the copy says what is known: a headset was USED here.
   const autoTail = headsetSeenRecently()
-    ? (WEBGPU_XR ? 'A headset has been used here before, and this browser supports WebGPU VR, so Auto uses WebGPU.'
-                 : 'A headset has been used here before, so Auto uses WebGL 2 so VR enters without reloading.')
+    ? 'A headset has been used here before, so Auto uses WebGL 2 so VR enters without reloading.'
     : (WEBGPU_POSSIBLE ? 'No headset has been used here recently, so Auto uses WebGPU.' : 'WebGPU is unavailable here, so Auto uses WebGL 2.');
   return `Using ${backend === 'webgl' ? 'WebGL 2' : 'WebGPU'}${forced ? ' (set by URL)' : ''}. ${autoTail} Applies on reload.`;
 }
 function backendWarning(row, val) {
   const w = row.querySelector('.rwarn'); if (w) w.remove();
-  if (val !== 'webgpu' || !headsetSeenRecently() || WEBGPU_XR) return;
+  if (val !== 'webgpu' || !headsetSeenRecently()) return;
   const warn = document.createElement('div'); warn.className = 'note rwarn';
   warn.style.cssText = 'margin-top:4px;opacity:.85';
   warn.textContent = '⚠ A headset has been used here, so entering VR will reload onto WebGL 2.';

@@ -1,6 +1,8 @@
 import { bus, CONFIG } from './base.js';
 import { escapeHtml } from './ui/markup.js';
-import { keyLabel, isMac, FIXED_KEYS } from '../../shared/input.js';
+import { announce } from './ui/announce.js';
+import { focusWorld } from './ui/keys-focus.js';
+import { keyLabel, moveLabel, isMac, FIXED_KEYS } from '../../shared/input.js';
 let loadingItems = () => [];
 let bootBytes = () => ({ done: 0, total: 0 });
 export function setBootAssets({ items, bytes }) {
@@ -79,6 +81,9 @@ export function paintPeg(p, root = document.getElementById('splash')) {
   }
 }
 
+// how loading sounds: its start, a word every quarter minute it takes, and arriving; the byte counts are only shown
+let spokeAt = 0;
+const SPEAK_EVERY_MS = 15_000;
 function paint() {
   if (!el || done) return;
   paintItems();
@@ -87,6 +92,7 @@ function paint() {
   const pct = Math.floor(p * 100);
   bar.style.width = `${pct}%`;
   phaseEl.textContent = waiting || currentLabel();
+  if (performance.now() - spokeAt > SPEAK_EVERY_MS) { spokeAt = performance.now(); announce(`Still loading: ${phaseEl.textContent}.`); }
   const b = bootBytes();
   const shownTotal = Math.max(b.total, b.done);
   detailEl.textContent = b.total > 0
@@ -129,7 +135,7 @@ export function initBoot({ world, name }) {
   detailEl = el.querySelector('.sp-detail');
   itemsEl = el.querySelector('.sp-items');
   const WHY = {
-    'vr-webgl': 'restarted on WebGL 2 for VR — this browser can\'t present VR from WebGPU yet (Video settings › renderer)',
+    'vr-webgl': 'restarted for VR',
     'vr': 'restarted in VR mode',
   }[CONFIG.params.get('why')];
   if (WHY) { const w = document.createElement('div'); w.className = 'sp-why'; w.textContent = WHY; el.querySelector('.sp-status')?.after(w); }
@@ -140,6 +146,7 @@ export function initBoot({ world, name }) {
   el.querySelector('.sp-name').textContent = name;
   bus.on('renaming', (r) => { el.querySelector('.sp-name').textContent = r.name; });
   startedAt = performance.now();
+  spokeAt = startedAt; announce(`Loading ${world}.`);
 
   rotateTip();
   tipTimer = setInterval(rotateTip, 5200);
@@ -177,6 +184,8 @@ export function finishBoot(reason = 'ready') {
   stopRays();
   hideTimer = setTimeout(() => { el.style.display = 'none'; }, 620);
   const total = Math.round(performance.now() - startedAt);
+  announce(reason === 'lite' ? `You're in ${CONFIG.world}: chat and who's here.` : `You're in ${CONFIG.world}. ${moveLabel().keys} to walk. ${k('panel:chat')} opens chat, and Tab from there reaches the buttons.`, { sure: true });
+  if (document.activeElement === document.body) focusWorld();
   console.log(`[boot] ready in ${total}ms (${reason})`, marks);
   bus.emit('booted', { ms: total, reason, marks });
   releaseBoot?.();

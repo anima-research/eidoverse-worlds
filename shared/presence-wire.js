@@ -34,6 +34,11 @@ export function presenceLabel(p) {
   return PRESENCE_STATES.includes(p?.presence) ? p.presence : 'present';
 }
 
+/** The mic cue (`typing` with state mic, then off) goes off this long after the last sound: the mic gate's hang. */
+export const MIC_HANG_MS = 300;
+/** How long a `typing` cue stands for whoever gets it, and how often a sender repeats it while it's true. */
+export const CUE_MS = 4000, CUE_REPEAT_MS = 1500;
+
 export function voiceWire(v) {
   const o = {};
   if (typeof v?.mic === 'boolean') o.mic = v.mic;

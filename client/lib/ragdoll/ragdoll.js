@@ -20,7 +20,6 @@ const BRACES = [
   ['hips', 'chest'],
   ['spine', 'neck'],
 ];
-const LINKS = [...BONES, ...BRACES];
 
 const MASS = {
   hips: 12, spine: 8, chest: 10, neck: 2, head: 5,
@@ -113,14 +112,97 @@ function rollRef(dir, up, frame) {
   return false;
 }
 
+/** What the solver needs to know about a body: which joints link, which brace the core, how far each bends, which bone
+ *  is drawn along which link. This is the humanoid's; nonHumanoidRig works one out from a body's tags. */
+const HUMANOID = { bones: BONES, braces: BRACES, flex: FLEX, drive: CHAINS, twistParent: TWIST_PARENT };
+
+const MAX_JOINTS = 64;   // simulated here; snapshot() hands over the first 24, which is what the server passes on
+const NON_HUMANOID_FLEX = 110;
+
+function nonHumanoidRig(avatar) {
+  const { root } = avatar;
+  root.updateMatrixWorld(true);
+  const at = (n) => n.getWorldPosition(new THREE.Vector3());
+  const tag = (t) => avatar.tagNode?.(t) ?? null;
+  const head = tag('head');
+  const limbs = Object.values(avatar.bodyTags?.chains ?? {})
+    .filter((c) => c && c.floating !== true && c.stretch !== 'free')
+    .map((c) => c.nodes.map((nm, i) => avatar._nodeByName(nm, c.nodeIndices?.[i])).filter(Boolean))
+    .filter((nodes) => nodes.length > 1);
+
+  // The core is the lowest node that carries the head and every limb: Blender puts the `root` tag on the floor, and a
+  // body turned about a floor pivot swings underground. With no candidate off the floor, the core is the bounds centre
+  // and only the limbs turn.
+  const above = [head, ...limbs.map((l) => l[0])].filter(Boolean)
+    .map((n) => { const up = []; for (let o = n; o; o = o.parent) up.push(o); return up; });
+  const shared = above.length > 1 ? above[0].find((o) => above.every((up) => up.includes(o))) : null;
+  const core = tag('pelvis')
+    ?? [shared, tag('root')].find((n) => n && at(n).y - root.position.y >= 0.15) ?? root;
+  const box = avatar.visualBounds?.(new THREE.Box3()) ?? null;
+  const boxCenter = (box && !box.isEmpty()) ? box.getCenter(new THREE.Vector3()) : null;
+  const hips = core !== root ? at(core)
+    : boxCenter ?? at(root).add(new THREE.Vector3(0, 0.5, 0));
+
+  const joints = new Map([[core, { key: 'hips', node: core, wp: hips }]]);
+  const names = new Set(['hips']);
+  const add = (node, key = node === head ? 'head' : node.name) => {
+    if (joints.size >= MAX_JOINTS || joints.has(node) || !key || names.has(key)) return;
+    names.add(key);
+    joints.set(node, { key, node, wp: at(node) });
+  };
+  const parentOf = (node) => {
+    let o = node.parent;
+    while (o && !joints.has(o)) o = o.parent;
+    return joints.get(o ?? core);
+  };
+  // Shallow joints first, so a body with more joints than MAX_JOINTS bends as many limbs as it can.
+  if (head) add(head);
+  if (limbs.length) {
+    for (let d = 0; d < Math.max(...limbs.map((l) => l.length)); d++) for (const l of limbs) if (l[d]) add(l[d]);
+  } else {
+    const queue = [root];
+    for (const o of queue) {
+      if (o.isBone && at(o).distanceTo(parentOf(o).wp) >= 0.02) add(o);
+      queue.push(...o.children);
+    }
+  }
+
+  const bones = [];
+  root.traverse((n) => { if (n !== core && joints.has(n)) bones.push([parentOf(n).key, joints.get(n).key]); });
+  const twistParent = Object.fromEntries(bones.map(([a, b]) => [b, a]));
+  const flex = bones.filter(([b]) => twistParent[b]).map(([b, c]) => [twistParent[b], b, c, NON_HUMANOID_FLEX]);
+
+  // Everything attached to the core keeps its place around it, and gives the core its up and right (_frame).
+  const spokes = bones.filter(([a]) => a === 'hips');
+  const rim = spokes.map(([, b]) => b);
+  const braces = rim.flatMap((a, i) => rim.slice(i + 1).map((b) => [a, b]));
+  const wp = Object.fromEntries([...joints.values()].map((j) => [j.key, j.wp]));
+  const up = rim.includes('head') ? 'head' : rim[0];
+  let right = null;   // the pair furthest apart across `up`
+  if (up) {
+    const axis = wp[up].clone().sub(hips).normalize();
+    let far = 1e-4;
+    for (const [a, b] of [...spokes, ...braces]) {
+      const across = _v.copy(wp[b]).sub(wp[a]).cross(axis).length();
+      if (across > far) { far = across; right = [a, b]; }
+    }
+  }
+  return { joints: [...joints.values()], bones, braces, flex, drive: bones, twistParent, up, right, box };
+}
+
 /** World positions of the simulated joints — the shape a sim is in, so the
  *  next one can be handed both it and the motion it had. */
 export function jointPositions(avatar, out = new Map()) {
   const h = avatar?.vrm?.humanoid;
-  if (!h) return out;
-  for (const j of JOINTS) {
-    const n = h.getNormalizedBoneNode(j);
-    if (n) out.set(j, n.getWorldPosition(out.get(j) ?? new THREE.Vector3()));
+  if (h) {
+    for (const j of JOINTS) {
+      const n = h.getNormalizedBoneNode(j);
+      if (n) out.set(j, n.getWorldPosition(out.get(j) ?? new THREE.Vector3()));
+    }
+    return out;
+  }
+  if (avatar?.root) {
+    for (const { key, wp } of nonHumanoidRig(avatar).joints) out.set(key, (out.get(key) ?? new THREE.Vector3()).copy(wp));
   }
   return out;
 }
@@ -169,23 +251,14 @@ export class Ragdoll extends BodyEngineBase {
         addParticle(j, node, node.getWorldPosition(new THREE.Vector3()));
       }
     }
-    // Non-humanoid fallback (§4): single bounds collider on `root` so shove/fall/settle work without VRM humanoid bones.
     this.nonHumanoid = !h;
     this._boundsRadius = null;
-    if (!Object.keys(this.p).length) {
-      avatar.root.updateMatrixWorld(true);
-      const box = avatar.visualBounds?.(new THREE.Box3()) ?? null;
-      const coreNode = avatar.tagNode?.('root') ?? avatar.root;
-      const corePos = box
-        ? box.getCenter(new THREE.Vector3())
-        : coreNode.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.5, 0));
-      if (box) {
-        const sz = box.getSize(new THREE.Vector3());
-        this._boundsRadius = Math.max(0.15, Math.min(0.6, Math.min(sz.x, sz.y, sz.z) * 0.45));
-      } else {
-        this._boundsRadius = 0.3;
-      }
-      addParticle('hips', coreNode, corePos);
+    this.rig = h ? HUMANOID : nonHumanoidRig(avatar);
+    if (this.nonHumanoid) {
+      const { joints, box } = this.rig;
+      const sz = box?.getSize(new THREE.Vector3());
+      this._boundsRadius = sz ? Math.max(0.15, Math.min(0.6, Math.min(sz.x, sz.y, sz.z) * 0.45)) : 0.25;
+      for (const { key, node, wp } of joints) addParticle(key, node, wp);
     }
     if (seedVel?.j) {
       for (const s of seedJoints(seedVel)) {
@@ -207,14 +280,13 @@ export class Ragdoll extends BodyEngineBase {
     for (const j of Object.keys(this.p)) this.iw[j] = 1 / (MASS[j] ?? 1);
     this._pinFrom = new Map();
 
-    this.links = this.nonHumanoid
-      ? []
-      : LINKS.filter(([a, b]) => this.p[a] && this.p[b])
-        .map(([a, b]) => ({
-          a, b, len: this.rest[a].distanceTo(this.rest[b]),
-          brace: BRACES.some((x) => x[0] === a && x[1] === b),
-        }))
-        .filter((l) => l.len > 1e-5);
+    this.links = [...this.rig.bones, ...this.rig.braces]
+      .filter(([a, b]) => this.p[a] && this.p[b])
+      .map((pair) => ({
+        a: pair[0], b: pair[1], len: this.rest[pair[0]].distanceTo(this.rest[pair[1]]),
+        brace: this.rig.braces.includes(pair),
+      }))
+      .filter((l) => l.len > 1e-5);
 
     this.frame = { r: new THREE.Vector3(), u: new THREE.Vector3(), f: new THREE.Vector3() };
     this._frame(this.rest);
@@ -224,7 +296,7 @@ export class Ragdoll extends BodyEngineBase {
 
     this.flex = [];
     const FLEX_MIN_LINK = 0.03;
-    if (!this.nonHumanoid) for (const [a, b, c, max] of FLEX) {
+    for (const [a, b, c, max] of this.rig.flex) {
       if (!this.rest[a] || !this.rest[b] || !this.rest[c]) continue;
       if (this.rest[b].distanceTo(this.rest[a]) < FLEX_MIN_LINK
         || this.rest[c].distanceTo(this.rest[b]) < FLEX_MIN_LINK) continue;
@@ -288,9 +360,10 @@ export class Ragdoll extends BodyEngineBase {
 
     this.drive = [];
     this.driveBy = new Map();
-    if (!this.nonHumanoid) for (const [bone, child] of CHAINS) {
+    for (const [bone, child] of this.rig.drive) {
       const bn = this.nodes[bone];
       if (!bn || !this.p[child]) continue;
+      if (this.nonHumanoid && (bn === avatar.root || this.driveBy.has(bone))) continue;
       const bwp = bn.getWorldPosition(new THREE.Vector3());
       _v.copy(this.p[child]).sub(bwp);
       if (_v.lengthSq() < 1e-8) continue;
@@ -302,13 +375,14 @@ export class Ragdoll extends BodyEngineBase {
       const restFrame = new THREE.Quaternion();
       if (!basisOf(dir, axes[ref], restFrame)) continue;
 
-      const tp = TWIST_PARENT[bone] ?? null;
-      const parentRest = tp ? this.driveBy.get(tp)?.restFrame : bodyRest;
-      if (tp && !parentRest) continue;
+      const tp = this.rig.twistParent[bone] ?? null;
+      const par = this.driveBy.get(tp);
+      if (tp && !par && !this.nonHumanoid) continue;
+      const parentRest = par?.restFrame ?? bodyRest;
       const restLocal = parentRest.clone().invert().multiply(restFrame);
 
       const d = {
-        bone, child, twistParent: tp,
+        bone, child, twistParent: par ? tp : null,
         restFrame,
         restFrameInv: restFrame.clone().invert(),
         restLocal,
@@ -334,10 +408,13 @@ export class Ragdoll extends BodyEngineBase {
 
   _frame(p) {
     const { r, u, f } = this.frame;
-    if (p.leftUpperLeg && p.rightUpperLeg) r.copy(p.leftUpperLeg).sub(p.rightUpperLeg);
+    const { up, right } = this.rig;
+    if (right) r.copy(p[right[1]]).sub(p[right[0]]);
+    else if (p.leftUpperLeg && p.rightUpperLeg) r.copy(p.leftUpperLeg).sub(p.rightUpperLeg);
     else if (p.leftUpperArm && p.rightUpperArm) r.copy(p.leftUpperArm).sub(p.rightUpperArm);
     else r.set(1, 0, 0);
-    if (p.head && p.hips) u.copy(p.head).sub(p.hips);
+    if (up) u.copy(p[up]).sub(p.hips);
+    else if (p.head && p.hips) u.copy(p.head).sub(p.hips);
     else if (p.chest && p.hips) u.copy(p.chest).sub(p.hips);
     else u.set(0, 1, 0);
     if (r.lengthSq() < 1e-10) r.set(1, 0, 0);
@@ -364,7 +441,7 @@ export class Ragdoll extends BodyEngineBase {
         : torsoR * (RADIUS_FRAC[j] ?? 0.4);
     }
 
-    this.caps = BONES
+    this.caps = this.rig.bones
       .filter(([a, b]) => this.p[a] && this.p[b])
       .map(([a, b]) => ({ a, b, r: (this.radius[a] + this.radius[b]) / 2 }));
 
@@ -658,7 +735,9 @@ export class Ragdoll extends BodyEngineBase {
    *  instead of restarting (verlet-ragdoll.md §5). Format: rig-measure.js snapshotPacker, shared with ammodoll. */
   snapshot() {
     const pack = snapshotPacker();
-    const names = this.nonHumanoid ? Object.keys(this.p).slice(0, 24) : JOINTS;
+    const names = this.nonHumanoid
+      ? Object.keys(this.p).filter((n) => n.length <= 24).slice(0, 24)
+      : JOINTS;
     for (const name of names) {
       const q = this.p[name];
       if (!q) continue;
@@ -737,7 +816,11 @@ export class Ragdoll extends BodyEngineBase {
       d.parent.getWorldQuaternion(_qpi).invert();
       _qpi.multiply(_qd);
       bn.quaternion.copy(_qpi);
-      pose[d.bone] = [+_qpi.x.toFixed(4), +_qpi.y.toFixed(4), +_qpi.z.toFixed(4), +_qpi.w.toFixed(4)];
+      // A raw bone travels as its turn from rest: the inverse of Avatar._applyRawPose, so whoever gets it sees this.
+      const rest = this.nonHumanoid ? this.avatar._rawRest?.(bn) : null;
+      if (rest) _qpi.premultiply(rest.pq).multiply(_qsi.copy(rest.rq).invert()).multiply(rest.pqInv);
+      const poseKey = this.nonHumanoid ? bn.name : d.bone;
+      if (poseKey) pose[poseKey] = [+_qpi.x.toFixed(4), +_qpi.y.toFixed(4), +_qpi.z.toFixed(4), +_qpi.w.toFixed(4)];
     }
     this.pose = pose;
     this.avatar.setPose(pose);

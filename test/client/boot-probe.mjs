@@ -176,6 +176,14 @@ try {
     checkGeometry(s3, `action bar open at ${s3.vw}x${s3.vh}`);
     barOpened = ` · action bar ${opened}: ${s3.tilesSized} tiles measured, none covered`;
   }
+  // with no picture: the arrival is said, the keys are with the world by name, Enter reaches chat and Escape comes back.
+  // (On the bare page a screen reader keeps W, S and D for itself, and nothing else here says the page is up.)
+  if (!/(^|&)(spectate|renderer)(=|&|$)/.test(QUERY)) {
+    const at = () => pg.evaluate(() => { const a = document.activeElement; return `${a.getAttribute('role') ?? a.tagName}: ${a.getAttribute('aria-label') ?? ''}`; });
+    const said = await pg.evaluate(() => document.getElementById('said')?.textContent ?? ''), world1 = await at();
+    await pg.keyboard.press('Enter'); const chatAt = await at(); await pg.keyboard.press('Escape'); const back = await at();
+    if (!/You're in staging\./.test(said) || world1 !== 'application: staging, the 3D world' || chatAt !== 'TEXTAREA: say something' || back !== world1) fail(`a screen reader's way in is broken: ${JSON.stringify({ said, world1, chatAt, back })}`);
+  }
   if (/(^|&)webgl=1(&|$)/.test(QUERY) && s.backend !== 'webgl') { fail(`?webgl=1 but backend=${s.backend}`); }
   if (wantXR && s.backend !== 'webgl') { fail(`XR boot without WebGPU-XR must ride WebGL, got backend=${s.backend}`); }
   // arrival means the BODY settled too (unless spectating): a checkReady that stops waiting for it lifts the splash early

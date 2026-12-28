@@ -106,7 +106,7 @@ import { initPlates, updatePlates, plateAt, close as closePlate } from './lib/av
 import { bodyEngine, setBodyEngine, listBodyEngines } from './lib/ragdoll/body-sim.js';
 import { initHandActions, physicsApi, simShown, requestWithBody as handActionsRequest, moveTracked, trackedPlace } from './lib/hand-actions.js';
 import { initMods, tickMods, modsApi } from './lib/mods.js';
-import { initBoot, markPhase, finishBoot, bootDone, setBootAssets } from './lib/boot.js';
+import { initBoot, markPhase, finishBoot, bootDone, setBootAssets, whenBooted } from './lib/boot.js';
 import { protoStats, forgetBytes, loadingItems, bootBytes, vrmaBytes, CLIP_SLOTS } from './lib/assets.js';
 import { SEAT_CLIP_FILE } from '../shared/clip-defs.js';
 import { grassTiles, heightAt, hasTerrain } from './lib/terrain.js';
@@ -369,6 +369,7 @@ const remoteOccupied = (r) => {
 };
 setRespawnHooks({
   fold: () => replica.st ?? null,
+  actor: () => replica.you ?? null,
   send: (args) => handActionsRequest('move', args),
   ask: moveTracked,
   tracked: trackedPlace,
@@ -650,7 +651,8 @@ if (typeof window !== 'undefined') window.setVoice = setVoice;
   const q = CONFIG.params;
   if (q.has('tts')) {
     const port = Number(q.get('tts')) || 8927;
-    import('./lib/audio/piper-bridge.js')
+    whenBooted()   // the browser may ask the person first: not behind the loading screen, which hides why
+      .then(() => import('./lib/audio/piper-bridge.js'))
       .then((m) => m.initPiperVoice({ port }))
       .then(async (ok) => {
         console.log(ok ? `[voice] synthesized voice ready on :${port}`

@@ -1,6 +1,7 @@
 // Browser lifetime/focus boundary shared by keyboard, touch, and gamepad.
 import { bus } from '../base.js';
 import { isOverlayOpen } from '../ui/ui.js';
+import { focusedControl } from '../ui/keys-focus.js';
 import { createPadInput, actions, commandIs } from '../../../shared/input.js';
 import { setDeviceMode, setXrDeviceActive, inputMode, deviceLabel } from './device-label.js';
 export { inputMode, deviceLabel };
@@ -40,7 +41,7 @@ export function clearInput() {
 }
 addEventListener('keydown', (e) => {
   if (inputBlocked() || commandIs(e, 'panel:chat')) return;   // Enter opens chat (controller.js), it is never held
-  if (e.code === 'Space') e.preventDefault();   // the page scrolls on Space otherwise
+  if (e.code === 'Space') { if (focusedControl()) return; e.preventDefault(); }   // it presses a control reached by keyboard; the page scrolls on Space otherwise
   if (!(e.ctrlKey || e.metaKey) || e.code === 'ControlLeft' || e.code === 'ControlRight') keys.add(e.code);   // a Ctrl/Cmd chord is the browser's
 });
 addEventListener('keyup', (e) => keys.delete(e.code));

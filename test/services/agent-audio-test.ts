@@ -513,6 +513,10 @@ try {
   const sawMicCue = human.msgs.some((m) => m.type === "typing" && m.id === "tycho-bot" && m.state === "mic");
   check("consented human hears agent on SFU lane (tagged tycho-bot) with typing=mic cue",
     humanGotAgent && sawMicCue, JSON.stringify({ count: humanHeard.length, sawMicCue }));
+  const micCues = () => human.msgs.filter((m) => m.type === "typing" && m.id === "tycho-bot" && m.state === "mic").length, cuesBefore = micCues();
+  const offBefore = human.msgs.filter((m) => m.type === "typing" && m.state === "off").length;
+  const again = await tryUntil("the mic cue comes again while the voice goes on", () => { local.ws.send(fakeOpus); return micCues() > cuesBefore; }, { ms: 4000 });
+  check("the mic cue is sent again while the agent speaks: whoever gets one lets it go after four seconds", again && human.msgs.filter((m) => m.type === "typing" && m.state === "off").length === offBefore, JSON.stringify({ cuesBefore, now: micCues() }));
 
   const lastPoseX = (id: string) => {
     for (let i = human.msgs.length - 1; i >= 0; i--) {
@@ -622,8 +626,9 @@ try {
   await pause("verify cleared utterance never attests", 300);
   const falsePerformed = human.msgs.some((m) => m.type === "performed" && m.id === "tycho-bot" && m.seq === say2.seq);
   const falseAired = local2.msgs.some((m) => m.type === "aired" && m.seq === say2.seq);
-  check("barge-in clear/hush drops queued packets and never attests cleared utterance",
-    !falsePerformed && !falseAired, JSON.stringify({ seq: say2.seq, falsePerformed, falseAired }));
+  const endings = (seq: number) => local2.msgs.filter((m) => m.type === "ended" && m.seq === seq).map((m) => m.aired).join();
+  check("barge-in clear/hush drops queued packets and never attests cleared utterance; each say is told as over once, heard or not",
+    !falsePerformed && !falseAired && endings(say1.seq) === "true" && endings(say2.seq) === "false", JSON.stringify({ seq: say2.seq, falsePerformed, falseAired, one: endings(say1.seq), two: endings(say2.seq) }));
 
   // Streaming multi-chunk back-to-back says with attest-mode {auto:false} + end-of-utterance attest-after:
   // two says arrive before any audio; each streams multiple frames then sends attest-after at its end.

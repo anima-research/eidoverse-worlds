@@ -1,7 +1,7 @@
 import { WORLDS_DIR } from "./config.ts";
 import { LIMITS } from "./limits.ts";
 import { sanePose } from "./pose-check.ts";
-import { gateReach, rangeRefusal } from "./reach-gate.ts";
+import { gateReach, poseNow, rangeRefusal } from "./reach-gate.ts";
 import { stepRangeTrack } from "./range-track.ts";
 import { DRAG_SILENCE_MS } from "../shared/protocol/phys-const.js";
 import { currentIncarnation } from "./transport.ts";
@@ -10,9 +10,9 @@ import { directoryFor, foldName, isMinted } from "./directory.ts";
 import { actorOf as actorIdOf, chargeBusy } from "./request-wire.ts";
 import { qNorm } from "../shared/rot.js";
 import { standingPose } from "../shared/protocol/authority/drive.js";
-import { decide as consentDecide, refusalWords, refusalFix } from "../shared/protocol/consent.js";
+import { bodyWidth, decide as consentDecide, refusalWords, refusalFix } from "../shared/protocol/consent.js";
 import { debugFor, worlds, type World, type Client, authorityNow } from "./world.ts";
-import { stateSampleError, clampBodyScale } from "../shared/presence-wire.js";
+import { stateSampleError } from "../shared/presence-wire.js";
 import { screenshots } from "./screenshots.ts";
 import * as video from "./video-sources.ts";
 import { REMOVED_VERBS } from "../shared/protocol/verb-spec.js";
@@ -34,6 +34,19 @@ const dragOf = (a: Client, b: Client, now: number) => { const d = b.gen != null 
   return d && d.by === a.gen && now - d.at <= DRAG_SILENCE_MS ? d : null; };
 const dragEnd = (a: Client, b: Client) => { if (b.gen != null) a.drags?.delete(b.gen); if (a.gen != null) b.drags?.delete(a.gen); };
 
+/** A gesture by name says no length: the longest shipped one is 13 s. Any of them eases out for a moment. */
+const NAMED_ANIM_S = 13, EASE_MS = 500;
+/** `c`'s body moves by more than its pose says from now on. */
+function noteAnim(c: Client, now: number, seconds: unknown = NAMED_ANIM_S, loop = false) {
+  const s = Number(seconds);
+  c.playingUntil = Math.max(c.playingUntil ?? 0, loop ? Infinity : now + (Number.isFinite(s) ? s : NAMED_ANIM_S) * 1000 + EASE_MS);
+}
+/** Does `change`, and if `c`'s body may now have a part further from its middle than before (whatever it was that changed), asks
+ *  again about every hand that rests by a place. */
+function widening(c: Client, change: () => void) {
+  const width = () => bodyWidth(c.bounds, poseNow(c)), was = width(); change();
+  if (width() > was) c.world?.regateReaches();
+}
 /** A consent refusal as the relay says it (an `error`): the uniform sentence and the general rule; `refused` lets a browser
  *  say the rule with its own key (client/lib/net.js). */
 const consentError = (to: string, cls: string) => JSON.stringify({ type: "error", error: `${refusalWords(to, cls)}. ${refusalFix(cls)}`, refused: { code: "consent", class: cls, reason: refusalWords(to, cls) } });
@@ -154,12 +167,13 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
   },
   "anim": ({ c, ws, now, expel }, msg) => {
     if (!c.world || c.spectator) return;
-    if (msg.stop === true) { c.world.broadcast({ type: "anim", id: c.id, stop: true }, c); return; }
+    if (msg.stop === true) { c.playingUntil = now + EASE_MS; c.world.broadcast({ type: "anim", id: c.id, stop: true }, c); return; }
     if (typeof msg.dur !== "number" || typeof msg.tracks !== "object") return;
     if (JSON.stringify(msg.tracks).length > LIMITS.ANIM_TRACKS_BYTES) {
       ws.send(JSON.stringify({ type: "error", error: "animation too large — keep custom clips small and sparse" }));
       return;
     }
+    widening(c, () => noteAnim(c, now, msg.dur, !!msg.loop));
     c.world.broadcast({ type: "anim", id: c.id, dur: msg.dur, tracks: msg.tracks, loop: !!msg.loop, replace: msg.replace !== false }, c, { skipSlow: true });   // a moment, not a fact
   },
   "puppet": ({ c, ws, now, expel }, msg) => {
@@ -360,10 +374,8 @@ export const MESSAGES: Record<string, (ctx: MsgCtx, msg: any) => void> = {
     stepRangeTrack(c, pose, now);
     gateReach(c, pose);
     const prevP = c.lastPose?.p;
-    const prevScale = clampBodyScale(c.lastPose?.scale);
-    c.lastPose = pose;
+    widening(c, () => { if (pose.anim) noteAnim(c, now); c.lastPose = pose; });
     c.world.dirty.set(c.id, pose);
-    if (clampBodyScale(pose.scale) !== prevScale) c.world.regateReaches();
     if (c.world.speechGate && (!prevP || prevP[0] !== pose.p[0] || prevP[1] !== pose.p[1] || prevP[2] !== pose.p[2])) {
       c.world.speechGate.onPoseMoved(c);
     }

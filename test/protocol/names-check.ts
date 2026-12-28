@@ -69,7 +69,7 @@ const MUTANTS: Mutant[] = [   // the shared shape (gate/mutants.ts): several edi
   ["drag is move again", "shared/protocol/consent.js", "drag: \"displace\", occupy: \"displace\", carry: \"displace\"", "drag: \"move\", occupy: \"displace\", carry: \"displace\"", ["C1"]],
   ["no presence migration at load", "shared/protocol/authority/storage.js", "if (migratePresence(w.presence)) w.presenceDirty = true;", "", ["C5"]],
   ["/worlds sorts by kind", "server/routes.ts", "people: present.map((c) => ({ id: c.id, ...(c.declares ? { declares: c.declares } : {}) })),", "people: present.filter((c) => !declaresAI(c.declares)).map((c) => c.id), agents: present.filter((c) => declaresAI(c.declares)).map((c) => c.id),", ["W1"]],
-  ["the tool says (agent)", "mcpl/tools.ts", "p.declares ? `${p.id} (${declaredLabel(p.declares)})` : p.id", "p.declares === \"agent\" ? `${p.id} (agent)` : p.id", ["W2"]],
+  ["the tool says (agent)", "mcpl/tools.ts", "p.declares ? `${nameShown(p.id)} (${declaredLabel(p.declares)})` : nameShown(p.id)", "p.declares === \"agent\" ? `${nameShown(p.id)} (agent)` : nameShown(p.id)", ["W2"]],
   ["the plate says agent", "client/lib/avatar/plate-card.js", "const where = [esc(declaredLabel(r.declares)),", "const where = [r.agent ? 'agent' : null,", ["W3"]],
   ["the description note sets agents against people", "shared/sound.js", "anyone who can\\'t hear it (or reads the world as text)", "agents and people who can\\'t hear it", ["W4"]],
   ["the agent's seat again", "mcpl/agent.ts", "mayVacate(kind: \"move\"", "mayLeaveSeat(kind: \"move\"", ["O1"]],
@@ -314,7 +314,7 @@ const cases: Case[] = [
       return { one: /people: present\.map\(\(c\) => \(\{ id: c\.id, \.\.\.\(c\.declares \? \{ declares: c\.declares \} : \{\}\) \}\)\)/.test(h), agents: (h.match(/agents: [^\n]*/) ?? [""])[0] }; },
     good: (o) => o.one && /^agents: present\.filter\(\(c\) => declaresAI\(c\.declares\)\)\.map\(\(c\) => c\.id\),/.test(o.agents) },
   { id: "W2", what: "…the worlds tool shows each id with its declared word, if any: no \"(agent)\" suffix; the agents list is not read, the count is of participants (§6a)", run() {
-      const t = readText("mcpl/tools.ts"); return { suffix: /\(agent\)`/.test(t), agentsRead: (t.match(/w\.agents/g) ?? []).length, tag: /p\.declares \? `\$\{p\.id\} \(\$\{declaredLabel\(p\.declares\)\}\)` : p\.id/.test(t) }; },
+      const t = readText("mcpl/tools.ts"); return { suffix: /\(agent\)`/.test(t), agentsRead: (t.match(/w\.agents/g) ?? []).length, tag: /p\.declares \? `\$\{nameShown\(p\.id\)\} \(\$\{declaredLabel\(p\.declares\)\}\)` : nameShown\(p\.id\)/.test(t) }; },
     good: (o) => !o.suffix && o.agentsRead === 0 && o.tag },
   { id: "W3", what: "…the browser keeps the declared word as said (no agent boolean) and its nameplate card and chat line show that word only", run() {
       const net = readText("client/lib/net.js"), rem = readText("client/lib/player/remotes.js"), pc = readText("client/lib/avatar/plate-card.js"), ch = readText("client/lib/ui/chat.js"), ix = readText("client/index.html");

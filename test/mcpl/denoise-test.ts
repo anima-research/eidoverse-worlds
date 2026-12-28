@@ -120,7 +120,7 @@ console.log("\n━━ agent: jump = one thing not two; long sits still narrate �
   np("digi", "idle");
   np("digi", "jump");
   np("digi", "idle"); // back within the stint window
-  check("jump cycle → one event, no 'gets up'", acts.length === 1 && acts[0] === 'starts "jump"', acts.join(" | "));
+  check("jump cycle → one event, no 'gets up'", acts.length === 1 && acts[0] === 'starts «jump»', acts.join(" | "));
 
   acts.length = 0;
   np("digi", "sit");

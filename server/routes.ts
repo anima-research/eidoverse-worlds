@@ -75,7 +75,6 @@ import { readCapped, readCappedBytes } from "./request-body.ts";
 
 import { recordComponents } from "../shared/protocol/view.js";
 import { WORLD_NAME_RE } from "./limits.ts";
-import { sha256 } from "../shared/protocol/hash.js";
 import { withShaping } from "../shared/terrain-shape.js";
 import { declaresAI } from "../shared/declares.js";
 /** What the routes need from Bun's server object: the WS upgrade and the socket address (X-Real-IP's fallback). */
@@ -104,6 +103,14 @@ export function avatarPerfParam(raw: string | null, v: string | null): AvatarPer
   return { ...n, rank: r.rank, rankName: TIER_NAMES[r.rank], worst: r.worst, v };
 }
 const PERFLOG_BYTES = envNumber("PERFLOG_MB", 5) * 1_000_000;
+const PERFLOG = join(WORLDS_DIR, ".perflogs.jsonl"), PERFLOG_OLD = join(WORLDS_DIR, ".perflogs.1.jsonl");
+/** Drops every load note older than CLIENTLOG_KEEP_DAYS (0 keeps them), and any that doesn't start with its time. */
+registerSystem({ name: "perflog-retire", everyMs: 3_600_000, fn: (now) => {
+  if (CLIENTLOG_LIMITS.keepMs) for (const file of [PERFLOG_OLD, PERFLOG]) if (existsSync(file)) {
+    const all = readFileSync(file, "utf8"), kept = all.replace(/^.*\n?/gm, (line) => (now - Number(/^\{"ts":(\d+)/.exec(line)?.[1] ?? 0) <= CLIENTLOG_LIMITS.keepMs ? line : ""));
+    if (kept !== all) atomicWrite(file, kept);
+  }
+} });
 /** New model parses GET /geom?lib= may start (GEOM_PER_ADDRESS a minute for one address, default 60; GEOM_PER_MINUTE in
  *  all, default 600; 0 turns either off): parsed models are cached (geometry.ts, the last 256), so someone visiting a world
  *  of fewer models reaches neither. */
@@ -819,18 +826,13 @@ const ROUTES: Route[] = [
   },
   {
     match: (u, req) => u.pathname === "/perflog" && req.method === "POST",
-    handler: async ({ req, srv }) => {
+    handler: async ({ req }) => {
       try {
         const body = await readCapped(req, 100_000);
         if (body !== null) {
-          const dest = join(WORLDS_DIR, ".perflogs.jsonl");
-          if (PERFLOG_BYTES > 0 && existsSync(dest) && Bun.file(dest).size > PERFLOG_BYTES) renameSync(dest, join(WORLDS_DIR, ".perflogs.1.jsonl"));
-          {
-            const ip = addressOf(req, srv);
-            const addr = sha256(`eidoverse-perflog:${ip}`).slice(0, 24);
-            const { ts: _t, ip: _i, addr: _a, ...line } = JSON.parse(body) ?? {};
-            appendFileSync(dest, JSON.stringify({ ts: Date.now(), addr, ...line }) + "\n");
-          }
+          if (PERFLOG_BYTES > 0 && existsSync(PERFLOG) && Bun.file(PERFLOG).size > PERFLOG_BYTES) renameSync(PERFLOG, PERFLOG_OLD);
+          const { ts: _t, ip: _i, addr: _a, ...line } = JSON.parse(body) ?? {};
+          appendFileSync(PERFLOG, JSON.stringify({ ts: Date.now(), ...line }) + "\n");
         }
       } catch { }
       return new Response("ok");
