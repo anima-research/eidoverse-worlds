@@ -17,7 +17,7 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private
 const lsDel = (k) => { try { localStorage.removeItem(k); } catch { /* private mode */ } };
 const plainList = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([id, n]) => typeof id === 'string' && typeof n === 'string')) : {});
 
-export const TOUCH_NOTICE = "Your old \u201callow posing\u201d setting couldn't carry over because Allow being posed and touched now includes being touched, so it is off. Re-enable it in Settings ▸ body.";
+export const TOUCH_NOTICE = "Your old \u201callow posing\u201d setting couldn't carry over, because Allow being posed and touched also lets people touch you. It is off; turn it on in Settings ▸ Body.";
 /** Said once to somebody who had touch on when it still opened intimate places to everybody (until 12-27). */
 export const INTIMATE_NOTICE = 'Touch has changed: people may still touch you, but intimate places are now only for people you always allow. To allow someone, open their menu and choose Always allow.';
 export const BLOCK_FOLLOW_MS = 30 * 86_400_000;

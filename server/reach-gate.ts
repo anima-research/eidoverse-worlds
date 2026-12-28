@@ -1,5 +1,5 @@
 import { CONTACT_POINTS } from "../shared/contact.js";
-import { DEFAULT_SPACE_M, namedPointClass, reachHitClass } from "../shared/protocol/consent.js";
+import { DEFAULT_SPACE_M, namedPointClass, posedExtent, reachHitClass } from "../shared/protocol/consent.js";
 import { clampBodyScale } from "../shared/presence-wire.js";
 import { limbEnd, meetingLimb } from "../shared/reach-order.js";
 import { isReachLimbName, MAX_REACH_LIMBS, normalizeReachTarget, REACH_LIMBS } from "../shared/reach-wire.js";
@@ -38,7 +38,7 @@ function bodiesAt(c: Client, pt: number[]): Hit[] {
     const op = rangePairOf(o)?.shown ?? null;
     if (!bodyLeg(o) || sameBody(c, o) || !op) continue;
     const local = worldToBodyLocal(op, pt, o.lastPose);
-    const cls = reachHitClass([0, 0, 0], local, o.bounds ?? null, spaceLocalOf(o)) as Cls | null;
+    const cls = reachHitClass([0, 0, 0], local, posedExtent(o.bounds, o.lastPose), spaceLocalOf(o)) as Cls | null;
     if (cls) out.push({ tc: o, cls, point: null, at: pt });
   }
   return out;
@@ -89,7 +89,7 @@ function touched(c: Client, pose: any, t: any): Hit[] | string {
   if (sameBody(c, tc)) return [];
   const local = worldToBodyLocal([0, 0, 0], t.p, { scale: tc.lastPose?.scale });
   const at = frameToWorld(rangePairOf(tc)?.shown ?? null, tc.lastPose, t.p);
-  const cls = reachHitClass([0, 0, 0], local, tc.bounds ?? null, spaceLocalOf(tc)) as Cls | null;
+  const cls = reachHitClass([0, 0, 0], local, posedExtent(tc.bounds, tc.lastPose), spaceLocalOf(tc)) as Cls | null;
   const own: Hit[] = cls ? [{ tc, cls, point: null, ...(at ? { at } : {}) }] : [];
   return at ? [...own, ...bodiesAt(c, at).filter((h) => h.tc !== tc && !sameBody(tc, h.tc))] : own;
 }

@@ -100,7 +100,7 @@ check('migration: a key never present is a gate never chosen (main posable alone
 check('migration carries no lists from the old keys (the switch kept per-person answers only at the authority)', JSON.stringify(was({ 'ew-body-switch': 'accept' }).allow) === '{}');
 // (fixF) main's posable '1' can't carry over (wider), so the person is told once, in plain words, and how to turn it on
 { const words = (C as any).TOUCH_NOTICE ?? '';
-  check('the notice says the old setting could not carry over, why, and where Allow being posed and touched is', /allow posing/.test(words) && /couldn't carry over/.test(words) && /being touched/.test(words) && /Settings ▸ body/.test(words) && /Allow being posed and touched/.test(words), words);
+  check('the notice says the old setting could not carry over, why, and where Allow being posed and touched is', /allow posing/.test(words) && /couldn't carry over/.test(words) && /lets people touch you/.test(words) && /Settings ▸ Body/.test(words) && /Allow being posed and touched/.test(words), words);
   check('migration: a notice is due only where main\'s posable on was not carried (not for switch refuse, not for posable off, not for nothing stored)', was({ 'ew-posable': '1' }).notice === true && was({ 'ew-body-switch': 'accept', 'ew-posable': '1' }).notice === true
     && !was({ 'ew-body-switch': 'refuse', 'ew-posable': '1' }).notice && !was({ 'ew-posable': '0' }).notice && !was({}).notice && !was({ 'ew-body-switch': 'accept' }).notice);
   const saved = store.get('ew-body-consent'); store.clear(); store.set('ew-posable', '1');

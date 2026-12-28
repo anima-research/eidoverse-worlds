@@ -329,6 +329,7 @@ try {
       }, `owner sample at scale ${String(scale)}`);
     }
     const peer = await agent("scale-peer");
+    ws.send(JSON.stringify({ type: "request", id: "by-name", verb: "consent", args: { allow: (await peer.request("consent", { move: true })).of } }));   // a point at 2× is inside its body, and by coordinates that takes the list
     await call(peer, "move", { to: [1.6, 0, 4] });
     await ownerAt(peer, 1, undefined);
 

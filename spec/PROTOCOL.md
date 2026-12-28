@@ -731,11 +731,14 @@ copy that was updated and is published again keeps its parts' keys.
   limb aimed at another body (a named point on them, a point in their
   frame, or a world point inside their body volume or wearer-owned
   personal-space bubble) relays only if that body's consent admits it as
-  `touch`, `intimate` (for `chest_front`, the waist, the hips, or
-  intimate-tier contacts), or `near` (outside the body's touch volume —
+  `touch`, `intimate` (for a named point of the intimate tier: on a
+  humanoid the chest, waist, hips, cheeks and eyes; and for any
+  coordinates inside a humanoid's coarse body volume, since the server
+  doesn't know how the body is posed), or `near` (outside the body's touch volume —
   contact receivers plus the coarse body volume, where "humanoid" means
   a rig with VRM humanoid bones, whose volume reaches the top of its
-  mesh and whose private band scales with its height — but within the wearer's `space`
+  mesh, is low and wide while its clip lies down, and is wider in a dance,
+  a stroke or a held pose — but within the wearer's `space`
   margin, 0–1.5 m in 0.01 m increments, browser slider step 0.05 m,
   default 0.35 m, 0 = off; governed by the wearer's `touch` gate and
   allow/block lists; an allowed `near` reach passes without fabricating

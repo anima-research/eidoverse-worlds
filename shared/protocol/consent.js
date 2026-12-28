@@ -2,19 +2,25 @@ import { CONTACT_POINTS, canonicalPoint, MAX_CONTACT_EXTENT_M, MIN_CONTACT_Y_M, 
 export const CLASSES = ["near", "follow", "touch", "intimate", "pose", "shove", "displace", "voice"];
 export const ENFORCED = ["near", "touch", "intimate", "pose", "shove", "displace"];
 export const GATES = ["move", "touch"];
-// The "touch" gate covers near, touch, intimate and pose, but turned on it never opens intimate (LISTED_ONLY). Personal space
-// (space: 0..1.5 m, default 0.35 m; 0 is off) enforces `near` around the body's coarse volume for coordinate reaches.
+// The "touch" gate covers near, touch, intimate and pose, but turned on it never opens intimate: only the wearer's
+// allow list does (R 12-27). Personal space (space: 0..1.5 m, default 0.35 m; 0 is off) enforces `near` around the body's coarse
+// volume for coordinate reaches.
 export const GATE_OF = Object.freeze({ shove: "move", displace: "move", near: "touch", touch: "touch", intimate: "touch", pose: "touch" });
-/** Classes no gate opens, a person's or a world's: only the wearer's allow list does (R 12-27). */
-export const LISTED_ONLY = Object.freeze(["intimate"]);
 export const DEFAULT_GATES = Object.freeze({ move: true, touch: false });
 export const DEFAULT_SPACE_M = 0.35;
 export const MAX_SPACE_M = 1.5;
 export const CORE_RADIUS_M = 0.30;
-/** The upright body the coarse volume is drawn for, metres: its top, and the private band between hips and chest. A body
- *  whose own height is known (`extent.height`) gets the band scaled to it, and a volume up to the top of what is drawn
- *  (`extent.top`): hair and ears are part of a head. */
-const CORE = Object.freeze({ height: 1.85, privateFrom: 0.8, privateTo: 1.5 });
+/** How tall the coarse volume is, metres, for a body whose own height isn't known. A known one's goes up to the top of what is
+ *  drawn (`extent.top`): hair and ears are part of a head. */
+const CORE_HEIGHT_M = 1.85;
+/** A body's volume with the shape its clip gives it. Most are upright. One that lies keeps an upright frame while what is drawn lies
+ *  flat, so its volume is low and wide; any other clip (a dance, a stroke) or a held pose may bend a body well out of its middle.
+ *  One turned by its own rotation, `q`, has a frame that turns with it. */
+export function posedExtent(extent, pose) {
+  const clip = pose?.clip ?? "idle", bent = !!pose?.pose || !/^(idle|stand|walk|run|jump|fall|sit|talk|wave|point|salute|clap|cheer)/.test(clip);
+  if (!bent) return extent ?? null;
+  return { ...(extent ?? { humanoid: true }), shape: /^(lie|lying|ragdoll)/.test(clip) && !Array.isArray(pose.q) ? "flat" : "bent" };
+}
 export const KIND_CLASS = { pose: "pose", anim: "pose", shove: "shove", drag: "displace", occupy: "displace", carry: "displace", touch: "touch" };
 const LEGACY_TIER = Object.freeze({ strangers: "everyone" });
 const LEGACY_MODE = Object.freeze({ everyone: "allow", nobody: "deny" });
@@ -46,7 +52,7 @@ export const refusalWords = (to, cls) => (cls === "near" ? `that's too close to 
  *  target's state, in words they could pass on (PROTOCOL §5). A browser passes its lantern key (`chord`) and is pointed at
  *  its own surfaces; without one (an agent: the server can't know the reader's keyboard) it names the verb. */
 export function refusalFix(cls, chord = "") {
-  if (LISTED_ONLY.includes(cls)) return `Intimate places are only for people somebody chose to always allow. To let someone touch yours, ${chord ? "open their menu and choose Always allow" : "use `consent {allow: <who>}`"}.`;
+  if (cls === "intimate") return `Intimate places are only for people somebody chose to always allow. To let someone touch yours, ${chord ? "open their menu and choose Always allow" : "use `consent {allow: <who>}`"}.${chord ? "" : " Coordinates on somebody's body count as intimate: for a hand or a shoulder, name the point."}`;
   const g = GATE_OF[classOf(cls)] === "move" ? "move" : "touch";
   const how = chord ? `Settings ▸ Body, or search '${g}' (${chord})` : `\`consent {${g}: true}\``;
   return g === "move" ? `Being moved is each person's own choice here. Change yours ${chord ? "in" : "with"} ${how}.` : `Touch is opt-in here. Opt in with ${how}.`; }
@@ -77,13 +83,16 @@ const inBodyClamp = (dx, dy, dz, margin = 0) =>
 
 /** Single signed-distance + direct-class evaluator over everything that answers touch on a body: declared contact
  *  receivers (capsules/spheres) plus its coarse body volume (clamped `meshBox` for meshed non-humanoids, else the
- *  core standing cylinder of radius CORE_RADIUS_M, from -0.05 to the top of the body). Both `pointClass` and `reachHitClass` share
+ *  core standing cylinder of radius CORE_RADIUS_M, from -0.05 to the top of the body; wider when posed: posedExtent). Both `pointClass` and `reachHitClass` share
  *  this geometry, so wings, tails, ears, and non-humanoid meshes all grow the wearer's personal-space bubble by
- *  construction. Callers convert world coordinates into body-local via `worldToBodyLocal` first. */
+ *  construction. Nobody here knows where its parts are now (sitting puts a chest where the legs were), so a point in that
+ *  cylinder counts as intimate wherever it is: the other places are touched by name. A non-humanoid mesh is what its maker
+ *  marked, the nearest mark first. Callers convert world coordinates into body-local via `worldToBodyLocal`, and the extent via
+ *  `posedExtent`, first. */
 function bodyHit(bodyAt, p, extent = null) {
   const dx = p[0] - bodyAt[0], dy = p[1] - bodyAt[1], dz = p[2] - bodyAt[2];
   if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return { dx, dy, dz, cls: null, dist: Infinity };
-  let minDist = Infinity, recD2 = Infinity, recCls = null;
+  let minDist = Infinity, recD2 = Infinity, cls = null;
   if (extent && Array.isArray(extent.receivers) && extent.receivers.length) {
     for (const r of extent.receivers) {
       const rad = typeof r.radius === "number" && r.radius > 0 ? r.radius : 0.2;
@@ -92,11 +101,10 @@ function bodyHit(bodyAt, p, extent = null) {
       if (d < minDist) minDist = d;
       if (d2 <= rad * rad && d2 < recD2) {
         recD2 = d2;
-        recCls = r.cls === "intimate" ? "intimate" : "touch";
+        cls = r.cls === "intimate" ? "intimate" : "touch";
       }
     }
   }
-  let coarseCls = null;
   const mb = extent?.humanoid === false ? extent.meshBox : null;
   if (mb && Array.isArray(mb.min) && Array.isArray(mb.max)) {
     const ox = dx < mb.min[0] ? mb.min[0] - dx : dx > mb.max[0] ? dx - mb.max[0] : 0;
@@ -104,17 +112,16 @@ function bodyHit(bodyAt, p, extent = null) {
     const oz = dz < mb.min[2] ? mb.min[2] - dz : dz > mb.max[2] ? dz - mb.max[2] : 0;
     const d = Math.hypot(ox, oy, oz);
     if (d < minDist) minDist = d;
-    if (d === 0) coarseCls = "touch";
+    if (d === 0) cls ??= "touch";
   } else {
-    const h = Math.hypot(dx, dz);
-    const dh = Math.max(0, h - CORE_RADIUS_M);
-    const k = (extent?.height > 0 ? extent.height : CORE.height) / CORE.height, top = extent?.top > 0 ? extent.top : CORE.height * k;
+    const tall = extent?.height > 0 ? extent.height : CORE_HEIGHT_M, flat = extent?.shape === "flat";
+    const dh = Math.max(0, Math.hypot(dx, dz) - (flat ? 0.6 * tall : extent?.shape === "bent" ? 0.35 * tall : CORE_RADIUS_M)), top = flat ? 0.35 * tall : extent?.top > 0 ? extent.top : tall;
     const dv = dy < -0.05 ? -0.05 - dy : dy > top ? dy - top : 0;
     const d = Math.hypot(dh, dv);
     if (d < minDist) minDist = d;
-    if (d === 0) coarseCls = h <= 0.2 && dy >= CORE.privateFrom * k && dy <= CORE.privateTo * k ? "intimate" : "touch";
+    if (d === 0) cls = "intimate";
   }
-  return { dx, dy, dz, cls: recCls ?? coarseCls, dist: minDist };
+  return { dx, dy, dz, cls, dist: minDist };
 }
 
 /** Classify a body-local coordinate hit against a body's touch volumes, clamped to the body box at query time. */
@@ -155,7 +162,7 @@ export function worldGates(v) {
  *  their connection said (server/world.ts). Nothing of a hide is kept here, and nothing in the log rests on it. */
 export const blocks = (P, to, from) => listed(P.consent?.[to], "block", from) || !!P.hides?.(to, from);
 /** What `to` says about `from` doing class `cls`: { mode: allow | deny, why }. One order, every body kind:
- *  block list, or someone they hide > allow list > (LISTED_ONLY: no) > your gate for the class > the world's body-default for that gate > DEFAULT_GATES. `gate` is
+ *  block list, or someone they hide > allow list > (intimate: no) > your gate for the class > the world's body-default for that gate > DEFAULT_GATES. `gate` is
  *  the gate that answered (null: the block list). */
 export function decide(P, from, to, cls, worldDefault) {
   cls = classOf(cls); const t = P.consent?.[to];
@@ -164,7 +171,7 @@ export function decide(P, from, to, cls, worldDefault) {
   const gate = GATE_OF[cls], wd = worldDefault ?? P.bodyDefault;
   if (!gate) return t?.closed?.[cls] ? { mode: "deny", why: `${to} said no to ${cls} before the gates (kept: migratePresence)` }
     : wd === "refuse" || wd === "ask" ? { mode: "deny", why: `this world's old default (${wd}) said no to ${cls}` } : { mode: "allow", why: `no gate covers ${cls}` };
-  if (LISTED_ONLY.includes(cls)) return { mode: "deny", gate, why: `${cls} is only for people ${to} always allows` };
+  if (cls === "intimate") return { mode: "deny", gate, why: `${cls} is only for people ${to} always allows` };
   if (typeof t?.[gate] === "boolean") return { mode: t[gate] ? "allow" : "deny", gate, why: `${to}'s ${gate} gate is ${t[gate] ? "on" : "off"}` };
   const w = worldGates(wd)[gate];
   const on = typeof w === "boolean" ? w : DEFAULT_GATES[gate];

@@ -163,7 +163,7 @@ const BODY_VERBS = {
         const prof = typeof w.bodyProfileOf === "function" ? w.bodyProfileOf(k) : null;
         const local = worldToBodyLocal(b.at, a.at, prof?.pose);
         const spaceLocal = C.spaceOf(P, k) / clampBodyScale(prof?.pose?.scale);
-        const cls = C.reachHitClass([0, 0, 0], local, prof?.bounds ?? null, spaceLocal);
+        const cls = C.reachHitClass([0, 0, 0], local, C.posedExtent(prof?.bounds, prof?.pose), spaceLocal);
         if (cls) hits.push({ to: k, cls, d: dist(b.at, a.at) });
       }
       if (!hits.length) { (P.reaches ??= {})[actor] = { at: a.at.slice() }; w.presenceDirty = true; return { ok: true, touching: null, recorded: false }; }

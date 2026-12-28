@@ -112,10 +112,19 @@ const head0 = w.log.seq;
   req(iva, "consent", { touch: true }); const k = jon.got.length;
   const open = { shoulder: at("shoulder_l"), chest: at("chest_front"), cheek: at("cheek_l"), middle: !!reachTo(jon, { p: [0, 1.2, -5] })?.reach, verb: verb("hip_l")?.refused?.class, pose: req(jon, "body", { to: iva.actorId, kind: "pose", spec: {} })?.ok };
   const said = refusals(jon, k).find((m) => m.class === "intimate" && m.point === "chest_front");
+  // by coordinates, in the world or in her own frame: her cheek, an eye, the side of her chest, a hip; and her chest and lap as she sits
+  const BARE = { cheek: [0.07, 1.6, 0.06], eye: [0.03, 1.66, 0.1], side: [0.17, 1.3, 0.14], hip: [0.22, 0.95, 0.02], sitting: [0, 0.7, 0.1], lap: [0, 0.25, 0.1] };
+  const bare = Object.entries(BARE).flatMap(([n, p]) => [[n, { p: [p[0], p[1], p[2] - 5] }], [`${n}, in her frame`, { p, space: "Iva" }]].filter(([, t]) => reachTo(jon, t)?.reach).map(([what]) => what));
+  pose(iva, { p: [0, 0, -5], yaw: 0, clip: "lie" });
+  for (const [n, z] of [["lying, hip", 0.2], ["lying, chest", -0.45], ["lying, face", -0.95]]) if (reachTo(jon, { p: [0.05, 0.25, -5 + z] })?.reach) bare.push(n);
+  for (const how of [{ clip: "swim" }, { pose: { spine: [0.5, 0, 0, 0.87] } }]) { pose(iva, { p: [0, 0, -5], yaw: 0, ...how }); if (reachTo(jon, { p: [0, 1.4, -4.5] })?.reach) bare.push(`bent, face (${Object.keys(how)})`); }
+  pose(iva, { p: [0, 0, -5], yaw: 0, clip: "lie" }); const bedside = !!reachTo(jon, { p: [1.6, 0.25, -5] })?.reach; pose(iva, { p: [0, 0, -5], yaw: 0 });
+  const atCheek = req(jon, "reach", { at: [0.07, 1.6, -4.94] })?.refused?.class;
   req(iva, "consent", { allow: jon.actorId }); const listed = { chest: at("chest_front"), verb: verb("hip_l")?.ok }; at("chest_front");
   const k2 = jon.got.length; req(iva, "consent", { unlist: jon.actorId }); w.regateReaches(); const after = { standing: !!jon.lastPose?.reach, told: refusals(jon, k2).map((m) => m.class).join(), shoulder: at("shoulder_l") };
   ok(open.shoulder && !open.chest && !open.cheek && !open.middle && open.verb === "intimate" && open.pose && /always allow/.test(said?.fix ?? "") && !/touch: true/.test(said?.fix ?? ""),
     "RG27 with Iva's touch on, a stranger's hand rests on her shoulder and not on her chest, cheek, hip or a bare point in her middle, and is told the rule for those; posing still goes by touch", { open, said });
+  ok(!bare.length && bedside && atCheek === "intimate", "RG27 …nor does a hand aimed at coordinates get to any of them, standing, sitting, bent or lying: the server can't tell what part is there, so all of her counts as intimate", { shown: bare, bedside, atCheek });
   ok(listed.chest && listed.verb && !after.standing && after.told === "intimate" && after.shoulder, "RG27 …once she always allows Jon he may, and taking him off the list ends that hand at once, and only that", { listed, after });
   // hands held out open the hand only
   req(iva, "consent", { touch: false }); pose(iva, { p: [0, 0, -5], yaw: 0, reach: { rightHand: { t: { who: "Jon", point: "hand_l" } } } }); req(jon, "consent", { touch: true }); pose(iva, { p: [0, 0, -5], yaw: 0, reach: { rightHand: { t: { who: "Jon", point: "hand_l" } } } });

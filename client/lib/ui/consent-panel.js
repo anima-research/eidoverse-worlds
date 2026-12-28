@@ -179,8 +179,9 @@ function paintTries(box) {
     nm.textContent = `${personName(t.from)} · ${t.cls}${t.n > 1 ? ` ×${t.n}` : ''} · ${new Date(t.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     row.append(nm);
     if (withLists && t.from !== 'guests') { const ctl = document.createElement('span'), n = personName(t.from); ctl.className = 'ctl';
-      for (const [list, does, title] of [['allow', 'always allow', 'Always allowed'], ['block', 'never allow', 'Never allowed']]) { if (listOf(t.from) === list) continue;
-        const b = document.createElement('button'); b.type = 'button'; b.textContent = does; b.title = `put ${n} on your ${title} list`;
+      for (const [list, title] of LISTS) { if (listOf(t.from) === list) continue;
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = title.toLowerCase().replace(/ed$/, '');
+        b.title = list === 'allow' ? `${n} may always touch and move you, intimate places too` : `put ${n} on your ${title} list`;
         b.onclick = () => { if (setListed(t.from, list, n, { guest: guests.has(t.from) })) flashHint(`${n}: ${title.toLowerCase()}`); }; ctl.append(b); }
       row.append(ctl); }
     return row;
