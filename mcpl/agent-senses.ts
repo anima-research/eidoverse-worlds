@@ -69,9 +69,7 @@ const FACED_KEEP_MS = 1000;
 /** A mic that has sent this long with no words is taken for one left open, not for somebody talking. */
 const WORDLESS_MIC_MS = 30_000;
 /** My voice starts when nobody has made a sound for this long: a breath between sentences takes the mic cue down too. */
-const QUIET_MS = 1000;
-/** The most a line of mine waits for its gap, counted from when I said it: for somebody typing, and for anybody at all. */
-const TYPING_WAIT_MS = 10_000, QUIET_WAIT_MS = 30_000;
+export const QUIET_MS = 1000;
 /** Somebody's cues. on: their mic is sending. cueAt: the last mic cue. since: sending without words since then. dotsAt: the
  *  last typing cue. faced: where they've faced lately while the mic was on; stop: where when they stopped. */
 type Voice = { on: boolean; cueAt?: number; since?: number; dotsAt?: number; faced: { at: number; body: BodyPose | null }[]; stop?: { at: number; body: BodyPose | null } };
@@ -326,17 +324,6 @@ export class AgentSenses {
       else if (v.dotsAt !== undefined && now - v.dotsAt < CUE_MS) ((this.a.people.get(id)?.pose as { via?: unknown } | null)?.via === "mcp" ? out.thinking : out.typing).push(id);
     }
     return out;
-  }
-  /** Whether the voice of a line I said at `from` found a gap: true when it can start without talking over anybody, false
-   *  once it's too old to say (QUIET_WAIT_MS by `clock`, however long the lines before it waited) or `dropped`. */
-  async untilQuiet({ clock = Date.now, from = clock(), dropped = () => false, sleep = (ms) => new Promise<void>((r) => setTimeout(r, ms)) }:
-    { clock?: () => number; from?: number; dropped?: () => boolean; sleep?: (ms: number) => Promise<void> } = {}): Promise<boolean> {
-    for (;; await sleep(100)) {
-      if (dropped()) return false;
-      const waited = clock() - from, b = this.busy(Date.now(), QUIET_MS);
-      if (waited >= QUIET_WAIT_MS) return false;
-      if (!b.talking.length && (!b.typing.length || waited >= TYPING_WAIT_MS)) return true;
-    }
   }
   /** A line of mine is being spoken aloud now, or has just been: the echo guard (addressee.ts) counts from here, not from
    *  when the words went into the chat. */

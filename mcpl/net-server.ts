@@ -31,6 +31,7 @@ import { pingDelivery, type WirePing } from "./ping-wire.ts";
 import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, cutsMeOff, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
 import { VoiceTurn } from "./voice-turn.ts";
+import { QUIET_MS } from "./agent-senses.ts";
 import { StreamRelay, quoteHeard } from "./stream-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { aid1Slug, type Aid1Payload } from "../server/aid1.ts";
@@ -416,7 +417,7 @@ class Session {
     this.voice?.drop();
     // a line that found no gap isn't spoken, and its writer is told, if there is a voice program to have spoken it
     const voice = this.voice = new VoiceTurn({
-      untilQuiet: (w) => agent.senses.untilQuiet(w),
+      busy: () => agent.senses.busy(Date.now(), QUIET_MS),
       send: (line) => { if (!send({ type: "speak", ...line })) return false; agent.senses.noteVoiced(line.seq); return true; },
       unspoken: (line) => { if (this.mediaSock) this.deliver(`nobody left a gap for your voice, so this wasn't spoken aloud (it's in the chat): '${quoteHeard(line.text)}'`, { id: "world", name: agent.world }, { tags: interruptNoticeTags() }); },
     });
