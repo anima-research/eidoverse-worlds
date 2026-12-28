@@ -9,7 +9,7 @@ const LS = 'ew-capnotice-dismissed';
 export const WEBGL = {
   label: 'WebGL 2',
   title: 'Running on WebGL 2',
-  body: 'This browser is using its WebGL 2 backend instead of WebGPU — usually a phone, an older browser, or VR on a browser without WebGPU flags. ' +
+  body: 'This browser is using its WebGL 2 backend instead of WebGPU — usually a phone, an older browser, or VR. ' +
         'The world may render a little differently. Chrome or Edge 113+, or Firefox with WebGPU enabled, get the full version.',
 };
 
