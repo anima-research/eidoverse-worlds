@@ -303,10 +303,10 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
   {
     const { Ragdoll } = await import('../../client/lib/ragdoll/ragdoll.js');
     const fs = await import('node:fs');
-    const makeOctoGlb = (arms, segs, turned = false) => {
+    const makeOctoGlb = (arms, segs, turned = false, rootOnFloor = false) => {
       const nodes = [
-        { name: 'Top', children: [1] },
-        { name: 'Core', translation: [0, 1, 0], children: [2], extras: { eidoverse: { tags: ['root'] } } },
+        { name: 'Top', children: [1], ...(rootOnFloor ? { extras: { eidoverse: { tags: ['root'] } } } : {}) },
+        { name: 'Core', translation: [0, 1, 0], children: [2], ...(rootOnFloor ? {} : { extras: { eidoverse: { tags: ['root'] } } }) },
         { name: 'Dome', translation: [0, 0.35, 0], extras: { eidoverse: { tags: ['head'] } } },
       ];
       const chains = {};
@@ -347,7 +347,7 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
       return { av, rd };
     };
 
-    const octo2Bytes = makeOctoGlb(2, 4, true);
+    const octo2Bytes = makeOctoGlb(2, 4, true, true);
     const { av: av2, rd: rd2 } = await dropBody('octo2x4turned-test', octo2Bytes);
     const wire2 = new Avatar('octo2x4turned-wire', await loadVRM('octo2x4turned-test.glb'), {}, { lamps: false });
     try {
@@ -359,12 +359,12 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
       for (let i = 0; i < 90; i++) wire2.update(1 / 60, (i + 1) * 16.7);
       wire2.root.updateMatrixWorld(true);
       const wireDrift = Math.max(...Object.keys(rd2.p).map((k) => {
-        const wn = k === 'hips' ? wire2.tagNode('root') : k === 'head' ? wire2.tagNode('head') : wire2._nodeByName(k);
+        const wn = k === 'hips' ? wire2._nodeByName(rd2.nodes.hips.name) : k === 'head' ? wire2.tagNode('head') : wire2._nodeByName(k);
         return wn.getWorldPosition(rd2.p[k].clone()).distanceTo(rd2.nodes[k].getWorldPosition(rd2.p[k].clone()));
       }));
-      check('A-46a real Avatar octopus keeps arms braced to core and remote Avatar replaying finalPose matches owner (<1cm)',
-        rd2.done && drawnDrift < 0.05 && unresolved.length === 0 && wireDrift < 0.01,
-        JSON.stringify({ done: rd2.done, drawnDrift: +drawnDrift.toFixed(3), wireDrift: +wireDrift.toFixed(4), unresolved }));
+      check('A-46a real Avatar octopus (floor root tag + turned rest arms) keeps arms braced to core and remote Avatar matches owner (<1cm)',
+        rd2.done && rd2.nodes.hips.name === 'Core' && drawnDrift < 0.05 && unresolved.length === 0 && wireDrift < 0.01,
+        JSON.stringify({ done: rd2.done, core: rd2.nodes.hips.name, drawnDrift: +drawnDrift.toFixed(3), wireDrift: +wireDrift.toFixed(4), unresolved }));
     } finally {
       av2.dispose();
       wire2.dispose();

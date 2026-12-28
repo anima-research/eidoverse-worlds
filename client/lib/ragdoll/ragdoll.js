@@ -131,7 +131,23 @@ function nonHumanoidGraph(avatar) {
   const boxCenter = (box && !box.isEmpty()) ? box.getCenter(new THREE.Vector3()) : null;
   const pelvisTag = avatar.tagNode?.('pelvis') ?? null;
   const rootTag = avatar.tagNode?.('root') ?? null;
-  const anchorNode = pelvisTag ?? rootTag ?? avatar.root;
+  // The lowest common ancestor of the head and every articulated limb's root is the body's core, even when the `root`
+  // tag sits on the floor (as Blender exports do).
+  const ancestorsOf = (n) => {
+    const list = [];
+    for (let o = n?.parent; o && o !== avatar.root && o !== avatar.vrm?.scene; o = o.parent) list.push(o);
+    return list;
+  };
+  const limbAncestors = [
+    avatar.tagNode?.('head'),
+    ...Object.values(avatar.bodyTags?.chains ?? {})
+      .filter((c) => c && c.floating !== true && c.stretch !== 'free')
+      .map((c) => findNode(c.nodes?.[0])),
+  ].filter(Boolean).map(ancestorsOf);
+  const sharedCore = limbAncestors.length > 1
+    ? (limbAncestors[0].find((o) => limbAncestors.every((l) => l.includes(o))) ?? null)
+    : null;
+  const anchorNode = pelvisTag ?? sharedCore ?? rootTag ?? avatar.root;
   const anchorPos = anchorNode.getWorldPosition(new THREE.Vector3());
   // When there is no `pelvis` tag and the `root` node sits at/near floor level, anchor `hips` at the visual bounds
   // center (matching single-sphere fallback) and keep `hips` on `avatar.root` so a floor-origin pivot doesn't swing
