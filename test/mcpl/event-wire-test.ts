@@ -126,10 +126,10 @@ check("an arrival is the world's notice, with no sender facet",
   const intTags = interruptNoticeTags();
   check("interruption notice carries chat:ambient + chat:system", has(intTags, CHAT.ambient) && has(intTags, CHAT.system), show(intTags));
 
-  check("facing you or saying your bare name, somebody cuts you off unless they've said they're an AI; an @mention does whoever says it",
+  check("facing you or saying your bare name, somebody cuts you off unless they've said they're an AI; an @mention does whoever says it; a look from a seat never does",
     cutsMeOff({ addressedBy: "talk-at" }) && cutsMeOff({ addressedBy: "talk-at" }, "human") && cutsMeOff({ mention: true }) && cutsMeOff({ mention: true }, "human")
     && ["agent", "ai"].every((w) => !cutsMeOff({ addressedBy: "talk-at" }, w) && !cutsMeOff({ mention: true }, w) && cutsMeOff({ mention: true, at: true }, w))
-    && !cutsMeOff({ addressedBy: "wake-on-say" }));
+    && !cutsMeOff({ addressedBy: "wake-on-say" }) && !cutsMeOff({ addressedBy: "talk-at", seated: true }) && cutsMeOff({ mention: true, seated: true }));
 
   const sp = (yaw: number, pos: [number, number, number] = [0, 0, 0]) => ({ id: "Rab", pos, yaw });
   const ag = (id: string, pos: [number, number, number]) => ({ id, pos, yaw: 0 });
@@ -246,6 +246,58 @@ check("an arrival is the world's notice, with no sender facet",
     && wFacing.addressed && wFacing.by === "talk-at"
     && !wEcho.addressed && wEcho.by === "none",
     JSON.stringify({ wOff, wHuman, wAgent, wFacing, wEcho }));
+}
+
+// ---------------------------------------------------------------- who somebody looks at: on a seat, in a headset, and when they stopped talking
+{
+  const { WorldAgent } = await import("../../mcpl/agent.ts");
+  const { noWorldUrl } = await import("../harness/no-world.ts");
+  const { qFromYaw } = await import("../../shared/rot.js");
+  const { cutsMeOff } = await import("../../mcpl/event-wire.ts");
+  // six seats round a fire, each facing it, 1.9 m out; I sit on seat 0 and Bo on seat 1 (Bo's head turned to me is `toMe` from the seat's own direction)
+  const at = (i: number) => { const a = (i * Math.PI) / 3; return [1.9 * Math.sin(a), 0, 1.9 * Math.cos(a)]; };
+  const facing = (i: number) => (i * Math.PI) / 3 + Math.PI, yawTo = (a: number[], b: number[]) => Math.atan2(b[0] - a[0], b[2] - a[2]);
+  const wrap = (r: number) => Math.atan2(Math.sin(r), Math.cos(r)), toMe = wrap(yawTo(at(1), at(0)) - facing(1));
+  const ring = (station: Record<string, unknown> = {}) => {
+    const ag: any = new WorldAgent({ url: noWorldUrl(), name: "Cy" }), woke: string[] = [], cut: boolean[] = [];
+    for (let i = 0; i < 6; i++) { const r = { id: `seat-${i}`, pos: at(i), yaw: facing(i), q: qFromYaw(facing(i)), scale: 1, socket: { name: "seat" }, station: { action: "sit", ...station } }; ag.entities.set(r.id, r); ag.st.entities[r.id] = r; }
+    ag.mounts.set("Cy", { to: "seat-0" });
+    ag.onEvent = (e: any) => { if (e.kind === "say") { woke.push(e.addressedBy); cut.push(cutsMeOff(e)); } };
+    const pose = (id: string, i: number, more: any = {}) => { if (!ag.people.has(id)) ag.people.set(id, { id, avatar: "", pose: null });
+      ag.senses.notePose(id, { p: at(i), yaw: 0.3, speed: 0, clip: "sitchair", ...more, seat: { to: `seat-${i}`, ...more.seat } }); };
+    let seq = 0;
+    return { ag, pose, cut, stand: (id: string, p: number[], more: any) => { ag.people.set(id, { id, avatar: "", pose: null }); ag.senses.notePose(id, { p, speed: 0, clip: "idle", ...more }); },
+      say: (text: string, more = {}) => { ag.senses.hearSay({ seq: ++seq, ts: Date.now(), actor: "Bo", verb: "say", args: { text, ...more } }, true); return woke.at(-1); } }; };
+  const seated = (aim: any, station = {}, from = 1, via = "desktop") => { const w = ring(station); w.pose("Dee", 4); w.pose("Bo", from, { via, seat: aim ? { in: aim } : {} }); return [w.say("what was that song?"), w.ag.look().split("\n").find((l: string) => l.includes("- Bo")), w.cut.at(-1)]; };
+  const rows: [string, any, any, string, number?, string?][] = [
+    ["turned to me: I'm spoken to", { aimYaw: toMe }, {}, "talk-at"],
+    ["looking into the fire: Dee, opposite, is", { aimYaw: 0 }, {}, "none"],
+    ["turned further than a neck goes: held at its limit, not me", { aimYaw: wrap(toMe + Math.PI) }, {}, "none"],
+    ["their client doesn't say where the head is: nobody", null, {}, "none"],
+    ["a seat that locks the view: straight ahead, whatever the client says", { aimYaw: toMe }, { input: { look: "locked" } }, "none"],
+    ["…which is towards me from the seat opposite", null, { input: { look: "locked" } }, "talk-at", 3],
+    ["…unless they come through an agent server: two AIs there would keep waking each other", null, { input: { look: "locked" } }, "none", 3, "mcp"]];
+  for (const [what, aim, station, want, from, via] of rows) { const [got] = seated(aim, station, from, via); check(`somebody on a seat, ${what}`, got === want, show(got)); }
+  { const [, line, cut] = seated({ aimYaw: toMe }); check("…and look says they're facing me, and it wakes me without cutting me off", /\(facing you\)/.test(String(line)) && cut === false, show([line, cut])); }
+  { const w = ring(); w.ag.mounts.delete("Cy"); w.stand("Bo", [0, 0, 2], { yaw: 1, xr: { h: qFromYaw(Math.PI - 1) } }); const back = w.say("hello?");
+    w.stand("Bo", [0, 0, 2], { yaw: Math.PI, xr: { h: qFromYaw(Math.PI / 2) } }); const aside = w.say("and this?");
+    w.stand("Bo", [0, 0, 2], { yaw: 1, clip: "lie", xr: { h: qFromYaw(Math.PI - 1) } }); const lying = w.say("mm");
+    check("in a headset the head decides, not the way the body stands; lying down, nobody is faced", back === "talk-at" && aside === "none" && lying === "none", show([back, aside, lying])); }
+  // a voiced line's words come after the voice: Bo asks me, then turns to Dee, and only then does the text arrive
+  { const w = ring(), t0 = Date.now(), cue = (state: string, ms: number) => w.ag.senses.noteTyping?.("Bo", state, t0 + ms);
+    const real = Date.now; const now = (ms: number) => { Date.now = () => t0 + ms; };
+    try {
+      w.pose("Dee", 4); now(0); w.pose("Bo", 1, { seat: { in: { aimYaw: toMe } } }); cue("mic", 0); now(1500); cue("mic", 1500);
+      now(2000); w.pose("Bo", 1, { seat: { in: { aimYaw: 0 } } }); cue("off", 2100);   // the cue goes off 300 ms after the last sound: by then Bo has turned
+      now(3000); const voiced = w.say("what was that song?", { spoken: true, utt: 1 }), typed = w.say("look at that");
+      cue("mic", 3200); now(4000); cue("off", 4000); now(4500); const next = w.say("I mean Dee", { spoken: true, utt: 2 });
+      check("a voiced line is for whoever they faced as they stopped talking; a typed one, and the next voiced one, for whoever they face then", voiced === "talk-at" && typed === "none" && next === "none", show([voiced, typed, next]));
+      // a key click opens the mic while Bo faces Dee; then he turns to me and speaks, and the words come before he's done
+      const face = (ms: number, aimYaw: number) => { now(ms); w.pose("Bo", 1, { seat: { in: { aimYaw } } }); };
+      cue("mic", 5000); cue("off", 5050); face(5200, toMe); cue("mic", 5400); now(9000); const during = w.say("do you know it?", { spoken: true, utt: 3 });
+      cue("off", 10_000); face(10_500, 0); now(20_500); const late = w.say("no matter", { spoken: true, utt: 4 });
+      check("a stop from before they began to speak says nothing of this line, nor does one more than ten seconds old", during === "talk-at" && late === "none", show([during, late]));
+    } finally { Date.now = real; } }
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
