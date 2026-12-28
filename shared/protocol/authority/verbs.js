@@ -207,7 +207,7 @@ const VAR_VERBS = {
     if (!found) {
       refuse("not-found", `no variable '${a.name}' in scope from '${a.id}'`, "check the variable name (var:<name>) on the thing, its object-root, or @world", { didYouMean: UP.guess(String(a.name), varsInScope(st, a.id)) });
     }
-    const { ownerId, comp, resolved } = found;
+    const { ownerId, component: comp, resolved } = found;
     let targetActor = null;
     if (resolved.per === "world") {
       if (a.for !== undefined) refuse("doesnt-apply", `${ownerId}.${comp} is per: 'world', not per: 'person'`, "omit 'for' when setting a world-scoped variable");

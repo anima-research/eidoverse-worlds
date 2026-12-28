@@ -43,7 +43,7 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["range before consent", "protocol/authority/body-verbs.js", "const out = farFrom(w, actor, from, who); if (out)", "const out = farFrom(w, actor, from, who); if (false)", ["F16"]],
   ["a bodiless caster is told to place a body", "protocol/authority/body-verbs.js", "${from ? \"out of this world's range\" : \"you have no body here to measure this world's range\"}", "out of this world's range", ["F17"]],
   ["a cool-down never decides", "protocol/authority/body-consent.js", "  const d = decideAs(P, from, extra.sponsor, to, cls);\n", "  const d0 = decideAs(P, from, extra.sponsor, to, cls), d = !d0.listed && P.flagged?.[`${coolKey(w, from)}:${cls}`] > now ? { mode: \"deny\" } : d0;\n", ["F14"]],
-  ["a guest's tables go when they leave", "protocol/authority/body-verbs.js", "if (CTX.isAnon(actor)) C.forgetIdentity(w.presence, actor);", "", ["F15"]],
+  ["a guest's tables go when they leave", "protocol/authority/body-verbs.js", "if (CTX.isAnon(actor)) { C.forgetIdentity(w.presence, actor); w.play?.forgetActor?.(actor); }", "", ["F15"]],
   ["CONTROL (no-op: must stay green)", "blast.js", "export function falloff(at, p, radius, power) {", "export function  falloff(at, p, radius, power) {", []],
 ];
 const runSelf = selfRunner("test/protocol/force-check.ts");

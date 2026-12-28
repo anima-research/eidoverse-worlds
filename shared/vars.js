@@ -1,6 +1,6 @@
 // shared/vars.js — var:<name> variable definitions, validation, resolution, and formatting.
 // Defaults are computed on read and never materialized into stored definitions.
-import { quoted } from "./text.js";
+import { graphemes, quoted } from "./text.js";
 import { isEntityId, isIdentity, utf8Len } from "./protocol/fold.js";
 import * as R from "./protocol/roles.js";
 import { objectIn } from "./protocol/objects.js";
@@ -76,7 +76,7 @@ export function checkVarScalar(type, val, def, st, { carry = false } = {}) {
       if (typeof val !== "string")
         return { code: "shape", reason: `expected a string, got ${kindWord(val)}`, fix: "pass a string" };
       const cap = def.type === "text" && def.maxLen !== undefined ? def.maxLen : MAX_TEXT_CHARS;
-      if (val.length > cap)
+      if (graphemes(val) > cap)
         return { code: "bounds", reason: `the text is longer than ${cap} characters`, fix: `shorten the text to at most ${cap} characters` };
       if (utf8Len(val) > MAX_ENTRY_BYTES)
         return { code: "bounds", reason: `the text is larger than ${MAX_ENTRY_BYTES} UTF-8 bytes`, fix: `shorten the text to fit under ${MAX_ENTRY_BYTES} bytes` };
@@ -196,10 +196,10 @@ export function checkVarDef(st, id, comp, v, { carry = false } = {}) {
 
 /** Resolve `var:<name>` starting at `id`, then its object-root, then `@world`. */
 export function resolveVar(st, id, name) {
-  const comp = `var:${name}`;
+  const component = `var:${name}`;
   const check = (ownerId) => {
-    const raw = st?.entities?.[ownerId]?.c?.[comp];
-    return raw && typeof raw === "object" && !Array.isArray(raw) ? { ownerId, comp, def: raw, resolved: readVarDef(raw) } : null;
+    const raw = st?.entities?.[ownerId]?.c?.[component];
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? { ownerId, component, def: raw, resolved: readVarDef(raw) } : null;
   };
   const direct = check(id);
   if (direct) return direct;
@@ -260,9 +260,8 @@ export function onVarDefChange(w, stBefore, stAfter, ops, { isUndo = false } = {
       if (entry.sig !== wantSig || (nextDef.per === "person") !== (entry.actor !== null)) continue;
       if (w.play.get(addr, entry.actor)) { rec.entries.delete(slot); continue; }
       if (validateVarValue(nextDef, entry.value, stAfter) !== null) continue;
-      const keep = entry.keep === "live" && nextDef.keep === "world" ? "live" : nextDef.keep;
-      w.play.set(addr, entry.value, { actor: entry.actor, keep, seenBy: nextDef.seenBy, by: entry.by, ts: entry.ts });
-      markDirty(keep, entry.actor);
+      w.play.set(addr, entry.value, { actor: entry.actor, keep: nextDef.keep, seenBy: nextDef.seenBy, by: entry.by, ts: entry.ts });
+      markDirty(nextDef.keep, entry.actor);
       rec.entries.delete(slot);
     }
     if (rec.entries.size === 0) stash.delete(addr);
@@ -355,7 +354,7 @@ export function resolveSignVars(st, entityId, text, getPlayVal, myActor = null, 
   return text.replace(SIGN_VAR_RE, (whole, name) => {
     const found = resolveVar(st, entityId, name);
     if (!found || found.resolved.seenBy === "nobody") return whole;
-    const pv = getPlayVal(`${found.ownerId}/${found.comp}`, found.resolved.per === "person" ? myActor : null);
+    const pv = getPlayVal(`${found.ownerId}/${found.component}`, found.resolved.per === "person" ? myActor : null);
     if (pv === undefined && found.def.start === undefined && found.resolved.seenBy !== "everyone" && found.resolved.seenBy !== "self") return whole;
     return signValue(found.resolved, pv !== undefined ? pv : found.resolved.start, nameOf);
   });

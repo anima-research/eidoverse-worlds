@@ -254,8 +254,9 @@ try {
   const wrongType = await wren.request("var", { id: guardId, name: "bounded", value: "not-int" });
   const outBounds = await wren.request("var", { id: guardId, name: "bounded", value: 99 });
 
-  // Character maxLen: 7 Japanese chars (21 UTF-8 bytes) fit in maxLen: 12; 13 chars refused!
+  // Grapheme maxLen: 7 Japanese chars & 12 sunflowers (24 UTF-16 units) fit in maxLen: 12; 13 chars refused!
   const jpOk = await wren.request("var", { id: guardId, name: "short", value: "こんにちは世界" });
+  const emojiOk = await wren.request("var", { id: guardId, name: "short", value: "🌻".repeat(12) });
   const jpTooLong = await wren.request("var", { id: guardId, name: "short", value: "あいうえおかきくけこさしす" });
   // Safe integers up to 2^53-1 (timestamps work!)
   const tsOk = await wren.request("var", { id: guardId, name: "bigtime", value: Date.now() });
@@ -286,7 +287,7 @@ try {
     nobodyWrite.ok && !("changed" in nobodyWrite) && !("value" in nobodyWrite) &&
     !(nobodyInspect.play && `${guardId}/var:hidden` in nobodyInspect.play) &&
     wrongType.refused?.code === "shape" && outBounds.refused?.code === "bounds" &&
-    jpOk.ok && jpTooLong.refused?.code === "bounds" &&
+    jpOk.ok && emojiOk.ok && jpTooLong.refused?.code === "bounds" &&
     tsOk.ok && tooManyItems.refused?.code === "bounds" && hugeList.refused?.code === "bounds" &&
     mutedText.refused?.code === "muted" && mutedList.refused?.code === "muted" && mutedSelfOk.ok &&
     rateRefused?.refused?.code === "rate",
