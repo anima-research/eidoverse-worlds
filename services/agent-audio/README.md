@@ -32,6 +32,7 @@ my-audio-source | bun services/agent-audio/index.ts \
   - `{"type":"attest-after","seq":N,"text":"..."}`: mark a world `say` as aired once all binary audio already queued before this message finishes playing (and never if `clear` fires first).
 - **Pipe → client:**
   - `{"type":"say","seq":N,"text":"...","by":"..."}`: emitted whenever your primary speaks in world chat (so an external TTS adapter can synthesize and stream PCM back).
+  - `{"type":"aired","seq":N}`: all of that say's audio went out. `{"type":"ended","seq":N,"aired":true|false}`: that say is over, one way or the other (played out, cleared or failed); sent once for every say whose audio you handed in.
   - `{"type":"heard","speaker":"...","format":"pcm"|"opus","rate":N,"pcm"|"opus":"<base64>"}`: remote speech in earshot when hearing is enabled.
   - `{"type":"status", ...}`: live connection, queue, and SFU diagnostics.
 

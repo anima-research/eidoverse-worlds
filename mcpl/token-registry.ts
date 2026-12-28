@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { saidLine } from "./ping-wire.ts";
 
 export type TokenAuth = {
   id: string; name: string; world?: string; avatar?: string;
@@ -107,14 +108,14 @@ export type WireAuthor = { id: string; name: string };
 
 /** The wire contract for "who said this", for every line a host receives, live or replayed. Admitted credentials
  *  (incl. aid1 identities absent from tokens.json) beat the registry index and outlive disconnect and a failed
- *  reload; it is identity metadata, not an authorization cache. `renderLine` prefixes the ID (world lines bare),
- *  never the display name, so a host matching its own name isn't woken by another body whose name contains it. */
+ *  reload; it is identity metadata, not an authorization cache. `renderLine` prefixes the ID and marks what they said
+ *  (saidLine; world lines bare), never the display name, so a host matching its own name isn't woken by another body whose name contains it. */
 export function wireAuthors(index: ReadonlyMap<string, string>) {
   const admitted = new Map<string, string>();
   return {
     refreshIndex: (next: ReadonlyMap<string, string>): void => { index = next; },
     rememberAuthor: ({ id, name }: WireAuthor): void => { admitted.set(id, name); },
     authorOf: (id: string): WireAuthor => ({ id, name: admitted.get(id) ?? index.get(id) ?? id }),
-    renderLine: (author: WireAuthor, text: string): string => (author.id === "world" ? text : `${author.id}: ${text}`),
+    renderLine: (author: WireAuthor, text: string): string => (author.id === "world" ? text : saidLine(author.id, text)),
   };
 }

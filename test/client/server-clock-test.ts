@@ -442,9 +442,12 @@ console.log("\n— the browser takes the clock as its server clock —\n");
   check("a sample taken 200 s late, handled 20 s after the previous one, brings the browser's estimate down by the leak for those 20 s",
     Math.abs(browserDown - LATE_LEAK) < 0.01, `down ${browserDown} ms, the leak ${LATE_LEAK} ms`);
   // a t that isn't finite (1e999 parses as Infinity) isn't a sample, through the reader too
-  const beforeOdd = [estimateAt(remotesMod.serverNow), estimateAt(rawNow)];
-  remotesMod.noteServerTime(Infinity); remotesMod.noteServerTime(-Infinity); remotesMod.noteServerTime(NaN);
-  const afterOdd = [estimateAt(remotesMod.serverNow), estimateAt(rawNow)];
+  // the clock is held still for all of it: serverNow() slews toward the best estimate as real time passes between two reads
+  const [beforeOdd, afterOdd] = heldStill((p) => {
+    const both = () => [remotesMod.serverNow(), rawNow()].map((v) => v - (performance.timeOrigin + p)), before = both();
+    for (const t of [Infinity, -Infinity, NaN]) remotesMod.noteServerTime(t);
+    return [before, both()];
+  });
   check("a t that isn't finite leaves the browser's estimates as they were", afterOdd.every((v, i) => Number.isFinite(v) && Math.abs(v - beforeOdd[i]) < 0.01),
     `before ${beforeOdd.join(", ")}, after ${afterOdd.join(", ")}`);
 
