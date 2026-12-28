@@ -89,27 +89,27 @@ try {
 
   // a notice from somebody who isn't in a world (server/notice.ts)
   const post = async (o: Record<string, string>, addr: string, more: Record<string, string> = {}) => { const r = await fetch(`${h.BASE}/report`, { method: "POST", headers: { "x-real-ip": addr, ...more }, body: new URLSearchParams(o) }); return { status: r.status, page: await r.text() }; };
-  const NOTE = { kind: "intimate", where: '<img src="/library/store/images/0123456789abcdef.png">', words: "nobody agreed\r\n<b>to\u0007 this</b>", name: "Ann Example", contact: "ann@example.org" };
+  const NOTE = { kind: "intimate", where: '<img src="/library/store/images/0123456789abcdef.png">', words: "nobody agreed\r\n<b>to\u0007\u202e\u{e0041} this</b>", name: "Ann Example", contact: "ann@example.org" };
   const numberOn = (r: { page: string }) => /class="number">([^<]+)</.exec(r.page)?.[1] ?? "none", first = await post(NOTE, "2001:db8:5:5::1"), number = numberOn(first), reloaded = numberOn(await post(NOTE, "2001:db8:5:5::2"));
   await post({ ...NOTE, kind: "other", words: "a second one" }, "2001:db8:5:5::1");
   const theirs = await opal.request("reports"), mine = await opal.request("reports", { id: theirs.outside?.first?.[0]?.id }), whole = await opal.request("reports", { outside: true }), said = mine.report ?? {};
   const others = await Promise.all([olive, mod, wren].map(async (c) => JSON.stringify([await c.request("reports"), await c.request("reports", { outside: true }), await c.request("reports", { id: said.id })])));
   const stored = JSON.parse(readFileSync(join(h.SCRATCH, "worlds", ".reports.json"), "utf8")).reports.find((r: any) => r.outside), sentTo = JSON.stringify([theirs, mine, whole]);
-  check("a notice from outside reaches the operator only, its words as typed but for control characters, marked as a stranger's, without the hash of an address, and apart from the in-world reports",
+  check("a notice from outside reaches the operator only, its words as typed but for control characters and ones nobody can see, marked as a stranger's, without the hash of an address, and apart from the in-world reports",
     first.status === 200 && said.outside?.number === number && said.outside.where === NOTE.where && said.outside.contact === NOTE.contact && said.words === "nobody agreed\n<b>to this</b>" && said.hoursLeft === 47 && /stranger/.test(mine.note) && /stranger/.test(whole.note)
       && !others.some((o) => /ann@example|Ann Example|outside":\{/.test(o)) && stored.addr && stored.block && !sentTo.includes(stored.addr) && !sentTo.includes(stored.block)
       // listed apart, so neither can bury the other; the short list names a notice and doesn't carry its words
       && theirs.reports.length > 1 && !theirs.reports.some((r: any) => r.outside) && whole.notices.length === 2 && whole.notices[0].id === said.id && theirs.outside.open === 2 && !JSON.stringify(theirs).includes("nobody agreed"), { status: first.status, number, mine, theirs, others });
   const waiting = await post({ number: ` ${number.toLowerCase().replace("-", " ")} ` }, "192.0.2.1");
-  await opal.request("close-report", { id: said.id, answer: "Gone since <noon>" });
+  const shut = await opal.request("close-report", { id: said.id, answer: "Gone since <noon>" });
   const done = await post({ number }, "192.0.2.1"), wrong = await post({ number: "22222-22222" }, "192.0.2.1");
-  check("the same words sent again a moment later have the same number; however it's typed, it says how things stand and then the answer, and nothing that was written; a wrong one finds nothing",
-    reloaded === number && /We asked them to look by \w+day/.test(waiting.page) && /Gone since &#60;noon&#62;/.test(done.page) && !/ann@|Ann Example|nobody agreed|store\/images/.test(waiting.page + done.page) && wrong.status === 404, { reloaded, number, waiting: waiting.page.slice(-400), done: done.page.slice(-400), wrong: wrong.status });
+  check("the same words sent again a moment later have the same number; however it's typed, it says how things stand and then the answer, and nothing that was written, nor does closing it; a wrong one finds nothing",
+    reloaded === number && /We asked them to look by \w+day/.test(waiting.page) && /Gone since &#60;noon&#62;/.test(done.page) && !/ann@|Ann Example|nobody agreed|store\/images/.test(waiting.page + done.page) && wrong.status === 404 && shut.ok && !/nobody agreed|ann@/.test(JSON.stringify(shut)), { shut, reloaded, number, waiting: waiting.page.slice(-400), done: done.page.slice(-400), wrong: wrong.status });
   const still = (r: { page: string }) => /nobody agreed\n&#60;b&#62;/.test(r.page) && !/<img|<b>to/.test(r.page);
-  const third = await post({ ...NOTE, words: "a third" }, "2001:db8:5:5::3"), fourth = await post({ ...NOTE, name: "x" }, "2001:db8:5:5::4"), foreign = await post(NOTE, "192.0.2.9", { "sec-fetch-site": "cross-site" }), plain = await post(NOTE, "192.0.2.9", { origin: "http://evil.example" });
-  const own = await post(NOTE, "192.0.2.9", { origin: h.BASE }), breaks = await post({ kind: "other", where: "I don't know", words: `${"x".repeat(3900)}${"\r\n".repeat(60)}y` }, "192.0.2.10"), long = await post({ ...NOTE, name: "n".repeat(101) }, "192.0.2.11");
-  check("whatever refuses a notice says so and keeps what was written on the page: a fourth in a day from one address, another website's form (also over plain http), a part too long, which it names",
-    [third, fourth, foreign, plain, own, breaks, long].map((r) => r.status).join() === "200,429,403,403,200,200,400" && [fourth, foreign, plain, long].every(still) && /Your name \(optional\)” is too long/.test(long.page), [third, fourth, foreign, plain, own, breaks, long].map((r) => [r.status, still(r)].join()));
+  const third = await post({ ...NOTE, words: "a third" }, "2001:db8:5:5::3"), fourth = await post({ ...NOTE, name: "x" }, "2001:db8:5:5::4"), foreign = await post(NOTE, "192.0.2.9", { "sec-fetch-site": "cross-site" }), plain = await post(NOTE, "192.0.2.9", { origin: "https://show.example" });
+  const breaks = await post({ kind: "other", where: "I don't know", words: `${"x".repeat(3900)}${"\r\n".repeat(60)}y` }, "192.0.2.10"), long = await post({ ...NOTE, name: "n".repeat(101) }, "192.0.2.11");
+  check("whatever refuses a notice says so and keeps what was written on the page: a fourth in a day from one address, another website's form, a part too long, which it names; an older browser behind a proxy that doesn't pass Host on isn't taken for another website",
+    [third, fourth, foreign, plain, breaks, long].map((r) => r.status).join() === "200,429,403,200,200,400" && [fourth, foreign, long].every(still) && /Your name \(optional\)” is too long/.test(long.page), [third, fourth, foreign, plain, breaks, long].map((r) => [r.status, still(r)].join()));
   const home = []; for (let i = 0; i < 14; i++) home.push((await post({ kind: "other", where: `w${i}` }, `2001:db8:1:${i % 7 + 2}::1`)).status);
 
   // limits

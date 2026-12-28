@@ -208,8 +208,8 @@ export const REPORT_VERBS: Record<string, (c: Client, w: World, args: Any) => An
   reports(c, w, args) {
     const all = store.list(mayRead(w, c)), inside = all.filter((r) => !r.outside), notices = all.filter((r) => r.outside), open = notices.filter((r) => !r.closed);
     const from = Number.isSafeInteger(args.from) && args.from > 0 ? args.from : 0, rest = (n: number) => (n > 0 ? { more: n } : {});
-    if (args.id !== undefined) { const r = all.find((x) => x.id === args.id); return r ? { ok: true, report: view(r), ...(r.outside ? { note: STRANGER } : {}) } : refuse("not-found", "there is no such report", "reports lists those you may read"); }
-    if (args.outside === true) return { ok: true, notices: notices.slice(from, from + NOTICES_PAGE).map(view), ...rest(notices.length - from - NOTICES_PAGE), note: STRANGER };
+    if (args.id !== undefined) { const r = all.find((x) => x.id === args.id); return r ? { ok: true, ...(r.outside ? { note: STRANGER } : {}), report: view(r) } : refuse("not-found", "there is no such report", "reports lists those you may read"); }
+    if (args.outside === true) return { ok: true, note: STRANGER, notices: notices.slice(from, from + NOTICES_PAGE).map(view), ...rest(notices.length - from - NOTICES_PAGE) };
     return { ok: true, reports: inside.slice(from, from + REPORTS_PAGE).map(view), ...rest(inside.length - from - REPORTS_PAGE),
       ...(open.length ? { outside: { open: open.length, first: open.slice(0, NOTICES_PAGE).map((r) => ({ id: r.id, kind: r.outside!.kind, hoursLeft: hoursLeft(r.outside!.due) })), read: "reports {id} reads one; reports {outside: true, from?} pages through them" } } : {}) };
   },
@@ -225,6 +225,6 @@ export const REPORT_VERBS: Record<string, (c: Client, w: World, args: Any) => An
     for (const o of theirs) try { o.ws.send(JSON.stringify({ type: "notice", text: lookedAt(r) })); } catch { }
     if (theirs.length) store.saw([r]);
     tellAll();
-    return { ok: true, report: view(r) };
+    return { ok: true, report: { id: r.id, closed: r.closed } };
   },
 };

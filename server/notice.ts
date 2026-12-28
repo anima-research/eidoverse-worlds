@@ -1,4 +1,3 @@
-import { ownOrigin } from "./auth.ts";
 import { addressOf } from "./client-address.ts";
 import { ipBucketKey } from "./client-log.ts";
 import { OPERATORS } from "./operators.ts";
@@ -41,15 +40,10 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { weekday
 const stands = (n: Notice) => n.closed ? `<p>They closed it on ${day(n.closed.at)}.</p>${n.closed.answer ? `<h2>Their answer</h2><p>${esc(n.closed.answer)}</p>` : "<p>They didn't write an answer. If it's still there, please write again.</p>"}`
   : `<p>Nobody has answered yet. We asked them to look by ${day(n.askedBy)}.${Date.parse(n.askedBy) < Date.now() ? " That day has passed. You can write again." : ""}</p>`;
 
-/** What was typed, without control characters; line breaks count once, as the browser counts them, and only the longer text has any. */
-const clean = (v: string, field: string) => { const s = v.toWellFormed().replace(/[\0-\x08\x0b-\x1f\x7f-\x9f]/g, ""); return (field === "words" ? s : s.replace(/\s+/g, " ")).trim(); };
-/** Sent by another website: as the browser says, else (plain http, older browsers) by an Origin that isn't this host. A program sends neither. */
-function foreign(req: Request): boolean {
-  const site = req.headers.get("sec-fetch-site"), origin = req.headers.get("origin");
-  if (site !== null) return site === "cross-site" || site === "same-site";
-  if (origin === null) return false;
-  try { const from = new URL(origin); return from.host !== req.headers.get("host") && from.origin !== ownOrigin(req); } catch { return true; }
-}
+/** What was typed, without control characters, letters nobody can see (Unicode tags) and marks that turn the text's direction round; line breaks count once, as the browser counts them, and only the longer text has any. */
+const clean = (v: string, field: string) => { const s = v.toWellFormed().replace(/[\0-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\u{e0000}-\u{e007f}]/gu, ""); return (field === "words" ? s : s.replace(/\s+/g, " ")).trim(); };
+/** Sent by another website, as the browser says. An Origin isn't compared: behind a proxy that doesn't pass Host on, that would refuse a real person for good. */
+const foreign = (req: Request) => ["cross-site", "same-site"].includes(req.headers.get("sec-fetch-site") ?? "");
 
 export const noticePage = () => form();
 /** POST /report, from the form or as JSON {kind, where, words?, name?, contact?} or {number}: answered the way it was asked. */
@@ -78,5 +72,5 @@ export async function noticePost(req: Request, srv: Srv): Promise<Response> {
   const r = sendNotice({ kind: said.kind!, where: said.where, words: said.words, name: said.name, contact: said.contact }, address);
   if (!r.ok) return no(r.status, r.why);
   return json ? Response.json({ ok: true, ...r.notice }, { headers: quiet })
-    : page("Sent", `<p>Your number is</p><p class="number">${r.notice.number}</p><p>Take a screenshot, or write it down. It's how you read their answer, on this same page.</p>${stands(r.notice)}<p><a href="/report">Back to the form</a></p>`);
+    : page("Sent", `<p>Your number is</p><p class="number">${r.notice.number}</p><p>Take a screenshot, or write it down. It's how you read their answer, on this same page.</p>${stands(r.notice)}<p>Is this a shared computer? Close this window when you have your number.</p><p><a href="/report">Back to the form</a></p>`);
 }
