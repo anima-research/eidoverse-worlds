@@ -4,6 +4,7 @@ import { micOn as meshMicOn, isMuted, micAnalyserLevel as meshMicLevel } from '.
 import { remotes, noteSpeaking } from '../player/remotes.js';
 import { sendTyping } from '../net.js';
 import { getMe } from '../player/my-body.js';
+import { CUE_REPEAT_MS } from '../../../shared/presence-wire.js';
 
 const micIsOn = () => {
   try {
@@ -35,7 +36,7 @@ function setSpeakCue(show) {
   clearInterval(_resend); _resend = null;
   const send = () => { sendTyping(null, show ? 'mic' : 'off'); getMe()?.setTyping(show ? 'mic' : null); };
   send();
-  if (show) _resend = setInterval(send, 1500);
+  if (show) _resend = setInterval(send, CUE_REPEAT_MS);
 }
 bus.on('audio:room-hears', setSpeakCue);
 

@@ -10,7 +10,7 @@ import { groundChange, groundLine } from "./ground-words.ts";
 import { SHORT_STINT_MS, APPROACH_REFRACT_MS, APPROACH_RADIUS, REARM_RADIUS, APPROACH_DWELL_MS, APPROACH_STILL_MPS, APPROACH_MAX_WAIT_MS, ACTIVITY_PULSE_MS, ACTIVITY_REFRESH_MS, MOVER_MIN_M } from "./denoise.ts";
 import { waterStance } from "../shared/mover.js";
 import { foldedIn } from "../shared/wing-presence.js";
-import { presenceLabel, MIC_HANG_MS } from "../shared/presence-wire.js";
+import { presenceLabel, CUE_MS, MIC_HANG_MS } from "../shared/presence-wire.js";
 import { plainPose } from "../shared/hidden.js";
 import { onceAnimOf } from "../shared/once-anim.js";
 import { readBodyMode } from "../shared/body-mode.js";
@@ -72,8 +72,13 @@ export const INBOX_MAX = 2000;
 /** A voiced line's words follow its voice by a second or a few; one that comes later than this is judged as it comes. */
 const VOICED_LINE_MS = 10_000;
 const FACED_KEEP_MS = 1000;
-/** Somebody's voice: whether their mic is sending, where they've faced lately while it was, and where when they stopped. */
-type Voice = { on: boolean; faced: { at: number; body: BodyPose | null }[]; stop?: { at: number; body: BodyPose | null } };
+/** A mic that has sent this long with no words is taken for one left open, not for somebody talking. */
+const WORDLESS_MIC_MS = 30_000;
+/** My voice starts when nobody has made a sound for this long: a breath between sentences takes the mic cue down too. */
+export const QUIET_MS = 1000;
+/** Somebody's cues. on: their mic is sending. cueAt: the last mic cue. since: sending without words since then. dotsAt: the
+ *  last typing cue. faced: where they've faced lately while the mic was on; stop: where when they stopped. */
+type Voice = { on: boolean; cueAt?: number; since?: number; dotsAt?: number; faced: { at: number; body: BodyPose | null }[]; stop?: { at: number; body: BodyPose | null } };
 
 export class AgentSenses {
   constructor(readonly a: WorldAgent) {}
@@ -295,19 +300,45 @@ export class AgentSenses {
     while (v.faced.length > 1 && v.faced[1]!.at <= now - FACED_KEEP_MS) v.faced.shift();   // the oldest kept is where they faced a second ago
   }
   noteTyping(id: string, state: unknown, now = Date.now()) {
-    if (id === this.a.name || !this.a.people.has(id)) return;
+    if (id === this.a.name || !this.a.people.has(id) || state === "ear") return;
     let v = this.voices.get(id);
+    if (state !== "off" && !v) this.voices.set(id, v = { on: false, faced: [] });
+    if (!v) return;
     if (state === "mic") {
-      if (!v) this.voices.set(id, v = { on: false, faced: [] });
+      if (v.since === undefined || now - (v.cueAt ?? 0) > CUE_MS) v.since = now;
+      v.cueAt = now;
       if (v.on) return;   // the cue is sent again while they speak
       v.on = true; v.faced = [];
       this.noteFaced(v, id, this.a.people.get(id)?.pose, now);
-    } else if (state === "off" && v?.on) {
-      v.on = false;
+      return;
+    }
+    v.dotsAt = state === "off" ? undefined : now;   // off takes down whatever cue there was, as in a browser
+    if (state === "off" && v.on) {
+      v.on = false; v.cueAt = now;
       const then = now - MIC_HANG_MS;
       v.stop = { at: now, body: (v.faced.findLast((f) => f.at <= then) ?? v.faced[0])?.body ?? null };
     }
   }
+  /** Who is talking aloud and who is typing now, of those near enough that the world tells me. Not a voice
+   *  I've muted. Whoever comes through an agent server has the dots up for their whole turn, so theirs say `thinking`. */
+  busy(now = Date.now(), quietMs = 0): { talking: string[]; typing: string[]; thinking: string[] } {
+    const out = { talking: [] as string[], typing: [] as string[], thinking: [] as string[] };
+    for (const [id, v] of this.voices) {
+      if (this.a.hidden.isHidden(id)) continue;
+      const lasts = v.on ? CUE_MS : quietMs;
+      if (v.cueAt !== undefined && now - v.cueAt < lasts && now - v.since! < WORDLESS_MIC_MS && !this.a.hidden.isMuted(id)) out.talking.push(id);
+      else if (v.dotsAt !== undefined && now - v.dotsAt < CUE_MS) ((this.a.people.get(id)?.pose as { via?: unknown } | null)?.via === "mcp" ? out.thinking : out.typing).push(id);
+    }
+    return out;
+  }
+  /** A line of mine is being spoken aloud now, or has just been: the echo guard (addressee.ts) counts from here, not from
+   *  when the words went into the chat. */
+  noteVoiced(seq: number) {
+    const text = this.a.ownSays.get(seq); if (text === undefined) return;
+    this.recentOwnSays = [...this.recentOwnSays.filter((s) => s.text !== text), { text, ts: this.a.serverNow() }];
+    if (this.recentOwnSays.length > 16) this.recentOwnSays.shift();
+  }
+
   /** Where somebody was and faced when they'd said a voiced line, whose words reach me after they've turned to someone else. */
   private facedAtStop(id: string, now = Date.now()): BodyPose | null {
     const v = this.voices.get(id), s = v?.stop;
@@ -361,6 +392,7 @@ export class AgentSenses {
         text: String(args?.text ?? ""),
       });
     }
+    { const v = this.voices.get(actor); if (v && live) { v.dotsAt = undefined; if (v.since !== undefined) v.since = Date.now(); } }   // their words came: not typing any more, and no open mic
     this.a.inbox.push({ ts, kind: "say", who: actor, text: args.text, seq,
       ...(typeof args.loudness === "number" ? { loudness: args.loudness } : {}),
       ...(typeof args.distance === "number" ? { distance: args.distance } : {}) });
@@ -883,6 +915,9 @@ export class AgentSenses {
           : `  * ${nameShown(m.who)} ${m.kind === "arrive" ? "arrived" : "left"}`);
       }
     }
+    const { talking, typing, thinking } = this.busy();
+    const now = [...talking.map((id) => `${nameShown(id)} is talking`), ...typing.map((id) => `${nameShown(id)} is typing`), ...thinking.map((id) => `${nameShown(id)} is thinking`)];
+    if (now.length) L.push(`\nRight now: ${now.join("; ")}.`);
     return L.join("\n");
   }
 

@@ -355,8 +355,10 @@ export class WorldAgent {
    *  encodes or holds a peer connection; it stays a text-tier participant.
    *
    *  Frames out (server→sidecar): relay-cred · sfu-offer · sfu-ice · sfu-route · voice-consent ·
-   *    surface-transition · voice-service · voice-moderated
-   *  Frames in  (sidecar→server): sfu-answer · sfu-ice · sfu-want-negotiate · sfu-pos · voice-consent
+   *    surface-transition · voice-service · voice-moderated · speak {seq, text} (one line at a time) · hush
+   *  Frames in  (sidecar→server): sfu-answer · sfu-ice · sfu-want-negotiate · sfu-pos · voice-consent;
+   *    for the door itself: aired {seq} (all of the line was heard) · ended {seq} (the line is over, spoken or not: a
+   *    sidecar sends one of them for every speak, or the next line waits until voice-turn.ts lineLimitMs)
    *  Nothing else is forwarded: a whitelist, not a pipe, so server-side
    *  validation stays the one authority (test/mcpl/manifest-test.ts). */
   onMedia: ((frame: Record<string, unknown>) => void) | null = null;

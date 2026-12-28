@@ -7,6 +7,7 @@ import { lookedAt } from './looked-at.js';
 import { sightBlocked } from '../colliders.js';
 import { crownEstimate, plateGap, plateAnchor, plateOffset, plateViewLift, STAND_SLOTS, DEAD as PLATE_DEAD } from './plate-anchor.js';
 import { plateLift } from '../../../shared/body-scale.js';
+import { CUE_MS } from '../../../shared/presence-wire.js';
 import { Fn, userData, positionView, cameraNear, cameraFar, min, viewZToPerspectiveDepth, viewZToReversedPerspectiveDepth,
   viewZToOrthographicDepth } from 'three/tsl';
 
@@ -421,7 +422,7 @@ export class Nameplate {
 
   setTyping(state) {
     if (state === null) { this._typingUntil = 0; this._typingState = null; return; }
-    this._typingUntil = performance.now() + 4000;
+    this._typingUntil = performance.now() + CUE_MS;
     this._typingState = state || null;
   }
 
