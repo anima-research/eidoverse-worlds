@@ -38,6 +38,7 @@ import { bus, CONFIG } from '../base.js';
 import { entities, bags } from '../world.js';
 import { audioContext, existingAudioContext } from '../audio/audio-ctx.js';
 import { serverNow } from '../server-clock.js';
+import { volumeWorks } from '../audio/element-volume.js';
 import { playWhenAllowed } from '../audio/audio-unlock.js';
 import { volumeFor } from '../audio/voice-consent.js';
 import { registerHandler, commitEdit } from '../edit/inspect.js';
@@ -69,7 +70,7 @@ bus.on('audio:volume', ({ cat, value }) => { if (cat === 'world' && worldBus) wo
 export const worldBusNode = () => worldGain();
 export const _worldBus = () => worldBus;
 export const _limiter = () => limiter;
-export const effectiveGain = (id) => { const h = playing.get(id); if (!h) return null; return (h.plain ? h.el.volume : h.gain.gain.value * (worldBus?.gain.value ?? volumeFor('world'))); };
+export const effectiveGain = (id) => { const h = playing.get(id); if (!h) return null; return (h.plain ? (h.el.muted ? 0 : h.el.volume) : h.gain.gain.value * (worldBus?.gain.value ?? volumeFor('world'))); };
 const _pos = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
 const _up = new THREE.Vector3();
@@ -99,9 +100,16 @@ function buildGraph(id, sound, { plain = false } = {}) {
       console.warn(`[sounds] ${id}: ${mediaTier(sound.src, 'audio').host} sends no CORS headers, so it can't be positional; playing it plainly (distance volume, no panning)`);
       teardown(id); const p = buildGraph(id, h.sound, { plain: true }); if (p.sound.playing) { seekTo(p); playWhenAllowed(p.el, `sound ${id}`); }
     }, { once: true });
-  } else el.volume = 0;
+  } else el.muted = true;
   playing.set(id, h);
   return h;
+}
+
+function setLoudness({ id, el }, v) {
+  const works = volumeWorks(), playing = !el.paused;
+  if (works) el.volume = v;
+  el.muted = v === 0 || works === null;
+  if (playing && el.paused) playWhenAllowed(el, `sound ${id}`);   // Safari may pause an element a script unmutes
 }
 
 function teardown(id) {
@@ -187,7 +195,7 @@ export function tickSounds() {
   const heard = new Set(want.slice(0, VOICES));
   for (const h of playing.values()) {
     const on = heard.has(h);
-    if (h.plain) h.el.volume = on ? Math.min(1, h.want * (worldBus?.gain.value ?? volumeFor('world'))) : 0;
+    if (h.plain) setLoudness(h, on ? Math.min(1, h.want * (worldBus?.gain.value ?? volumeFor('world'))) : 0);
     else h.gain.gain.value = on ? h.want : 0;
     if (on && h.capped) { h.capped = false; if (h.sound.playing && !h.done) { seekTo(h); playWhenAllowed(h.el, `sound ${h.id}`); } }
     else if (!on && h.want > 0 && !h.capped) { h.capped = true; try { h.el.pause(); } catch { } }

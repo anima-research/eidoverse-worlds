@@ -49,20 +49,21 @@ setLaneCarrier(sfuCarries);
  *  replays it once the credential lands. */
 export const sfuMicWanted = () => wantMic;
 
-const setMuted = (id, s) => { s.audio.muted = isMuted(id) || s.silent; };
-/** Nobody's voice at all (Hush, the voices slider at 0): iPhones ignore an element's volume, so it is muted too. */
+function setMuted(id, s) {
+  s.audio.muted = isMuted(id) || s.silent;
+  if (!s.audio.muted && s.audio.srcObject && s.audio.paused) playWhenAllowed(s.audio, id);   // Safari may pause an element a script unmutes
+}
+/** Nobody's voice at all (Hush, the voices slider at 0, out of earshot): muted, because an iPhone's volume can't be set. */
 export function sfuSilence(id, s, on) {
   if (s.silent === on) return;
   s.silent = on;
   setMuted(id, s);
-  if (!s.audio.muted && s.audio.paused) playWhenAllowed(s.audio, id);   // Safari may pause an element a script unmutes
 }
 
 function attach(id, track) {
   let s = speakers.get(id);
   if (!s) {   // silent until the bridge says how loud: that takes a body to measure from, and I may be hushed
-    s = { audio: new Audio(), wantVolume: 0, silent: true };
-    s.audio.volume = 0;
+    s = { audio: new Audio(), wantVolume: 0, level: 0, silent: true };
     speakers.set(id, s);
   }
   setMuted(id, s);

@@ -8,6 +8,7 @@ import { myState } from '../player/controller.js';
 import { state, onWorldChange } from '../state.js';
 import { statusChip, clearStatusChip } from '../ui/status-chips.js';
 import { isHushed, volumeFor, receivingVoice, maxHearingRadius } from './voice-consent.js';
+import { volumeWorks } from './element-volume.js';
 import { setGeneratorRebuildHook, synthProvider } from './voice-source.js';
 import { setModeratorMute } from './mic-state.js';
 import { audioVolumesOf, foldOfView, zoneChangeTouches } from '../../../shared/zone.js';
@@ -130,28 +131,37 @@ export function initVoiceSfu(name) {
     if (zoneChangeTouches(ev, state.st.entities, audioVolIds)) refreshSpeech();
   });
 
-  setInterval(() => {
+  const aim = () => {
     const myPos = [myState.pos.x, myState.pos.y, myState.pos.z];
     const cap = maxHearingRadius();
+    const quiet = isHushed() || volumeFor('voices') === 0;
     for (const [id, s] of sfuSpeakers()) {
+      if (quiet) { s.wantVolume = s.level = 0; continue; }   // no fade, which a slow page would stretch; also somebody whose body is away
       const r = remotes.get(id);
       if (!r?.avatar?.root || !s.audio?.srcObject) continue;
       const sp = r.avatar.root.position;
       const g = speechGain(speechCfg, audioVols, [sp.x, sp.y, sp.z], myPos, { mode: 'voice', maxHearingRadius: cap }).gain;
-      s.wantVolume = isHushed() ? 0 : g * volumeFor('voices');
+      s.wantVolume = g * volumeFor('voices');
     }
-  }, 300);
+  };
   const STEP = 60 / 700;
-  setInterval(() => {
+  const fade = () => {
+    const works = volumeWorks();
+    if (works === null) return;   // everybody arrives silent, and waits
     for (const [id, s] of sfuSpeakers()) {
       if (!s.audio?.srcObject) continue;
-      const d = s.wantVolume - s.audio.volume;
-      const next = Math.abs(d) <= STEP ? s.wantVolume : s.audio.volume + Math.sign(d) * STEP;
-      s.audio.volume = next;
-      // silent once faded out, or at once where the volume can't be set (an iPhone: it always reads 1)
-      sfuSilence(id, s, s.wantVolume === 0 && (next === 0 || Math.abs(s.audio.volume - next) > 0.01));
+      const d = s.wantVolume - s.level;
+      s.level = !works || Math.abs(d) <= STEP ? s.wantVolume : s.level + Math.sign(d) * STEP;
+      if (works) s.audio.volume = s.level;
+      sfuSilence(id, s, s.level === 0);   // by our own number, never the element's: an iPhone reads back what was written
     }
-  }, 60);
+  };
+  setInterval(aim, 300);
+  setInterval(fade, 60);
+  // inside the press itself: at once, and Safari lets a press unmute
+  const now = () => { aim(); fade(); };
+  bus.on('audio:hush', now);
+  bus.on('audio:volume', now);
 
   setInterval(paintUnconnected, 500);
 
