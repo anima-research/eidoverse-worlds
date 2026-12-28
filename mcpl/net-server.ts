@@ -26,6 +26,7 @@ import { VisionStreamController } from "./vision-stream.ts";
 import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { makeHidden } from "../shared/hidden.js";
+import { nameShown } from "../shared/protocol/names.js";
 import { toolList, handleTool, cutSpeech, INSTRUCTIONS, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
 import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, cutsMeOff, missedReadNotice } from "./event-wire.ts";
@@ -700,14 +701,14 @@ class Session {
     };
   }
 
-  private deliver(text: string, author: { id: string; name: string }, opts?: { tags?: string[]; mentioned?: boolean; metadata?: Record<string, unknown> }) {
+  private deliver(text: string, author: { id: string; name: string }, opts?: { tags?: string[]; mentioned?: boolean; metadata?: Record<string, unknown>; seq?: number | null }) {
     if (!this.attached) return;
     // channels/incoming is content injection plus wake authority (§14.1): gated on the grant (never a plain-MCP host),
     // never on a tag (§16.6)
     if (!this.granted(CAP.channelsIncoming)) return;
     // Stamp arrival time immediately and serialize deliveries per session so per-wake frames never reorder later messages.
     const arrivedIso = new Date().toISOString();
-    const rendered = wire.renderLine(author, text);
+    const rendered = wire.renderLine(author, text, opts?.seq);
     const sendNow = (extraContent: any[] = [], extraMeta: Record<string, unknown> = {}) => {
       if (!this.attached) return;
       const params: ChannelsIncomingParams = {
@@ -772,10 +773,10 @@ class Session {
         // wake without needing `@`, while tag-aware hosts read `chat:addressed` (without `chat:mention`) +
         // `metadata.addressedBy`.
         this.deliver(ev.text!, authorOf(ev.who), isAddressed
-          ? { tags: eventTags("say", { declares, mention: !!ev.mention, addressed: true }), mentioned: true, ...sayMeta }
-          : { tags: eventTags("say", { declares }), ...md });
+          ? { tags: eventTags("say", { declares, mention: !!ev.mention, addressed: true }), mentioned: true, seq: ev.seq, ...sayMeta }
+          : { tags: eventTags("say", { declares }), seq: ev.seq, ...md });
       } else if (ev.kind === "act") {
-        if (this.channelOpen) this.deliver(`* ${ev.who} ${ev.text}`, { id: "world", name: this.agent.world },
+        if (this.channelOpen) this.deliver(`* ${nameShown(ev.who)} ${ev.text}`, { id: "world", name: this.agent.world },
           { tags: eventTags("act", { declares }), ...md });
       } else if (ev.kind === "activity") {
         if (!this.granted(CAP.channelsIncoming)) {
@@ -797,10 +798,10 @@ class Session {
           { tags: eventTags("world-change", { part: ev.part }), metadata: { worldChange: true, ...(declares ? { declares } : {}) } });
       } else if (this.channelOpen) {
         const line = ev.kind === "arrive"
-          ? `* ${ev.who} arrived in the world`
+          ? `* ${nameShown(ev.who)} arrived in the world`
           : ev.reason && ev.reason !== "left"
-            ? `* ${ev.who} ${leavePhrase(ev.reason)} (left the world)`
-            : `* ${ev.who} left the world`;
+            ? `* ${nameShown(ev.who)} ${leavePhrase(ev.reason)} (left the world)`
+            : `* ${nameShown(ev.who)} left the world`;
         const meta = ev.reason ? { metadata: { ...(declares ? { declares } : {}), reason: ev.reason } } : md;
         this.deliver(line, { id: "world", name: this.agent.world }, { tags: eventTags(ev.kind), ...meta });
       }
@@ -919,7 +920,7 @@ class Session {
               { id: "world", name: attachedAgent.world }, { tags: catchupHeaderTags() });
             for (const m of missedSeq.slice(-10)) {
               this.deliver(m.text, authorOf(m.who),
-                { tags: catchupReplayTags(), mentioned: true });
+                { tags: catchupReplayTags(), mentioned: true, seq: m.seq });
             }
           }
         }
@@ -930,7 +931,7 @@ class Session {
             this.deliver(`While you were away, ${missed.length} message${missed.length === 1 ? "" : "s"} mentioned you:`,
               { id: "world", name: attachedAgent.world }, { tags: catchupHeaderTags() });
             for (const m of missed.slice(-10)) this.deliver(m.text ?? "", authorOf(m.who),
-              { tags: catchupReplayTags(), mentioned: true });
+              { tags: catchupReplayTags(), mentioned: true, seq: m.seq });
           }
         }
       }
@@ -1258,7 +1259,7 @@ class Session {
                     messageId: `hist-${m.ts}-${i}`,
                     author: authorOf(m.who),
                     timestamp: new Date(m.ts).toISOString(),
-                    content: [{ type: "text", text: wire.renderLine(authorOf(m.who), m.text ?? "") }],
+                    content: [{ type: "text", text: wire.renderLine(authorOf(m.who), m.text ?? "", m.seq) }],
                   })),
                   historyTruncated: truncated,
                 } : {}),

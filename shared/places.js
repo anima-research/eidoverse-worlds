@@ -1,4 +1,5 @@
 import { isFiniteVec3 } from "./protocol/is.js";
+import { quoted, nameWords } from "./text.js";
 
 /** @typedef {[number, number, number]} Vec3 */
 /** @typedef {{ name: string, label?: string, kind: "point" | "region" | "door" | "seat", at?: Vec3, min?: Vec3, max?: Vec3, source: "model" | "component" }} Place
@@ -127,7 +128,7 @@ export const SEAT_STANDOFF = 0.7, SEAT_HALF = 0.3;
  *  @param {PlaceHolder} e @param {Place} p @returns {Destination} */
 export function destinationOf(e, p) {
   const s = mag3(e.scale);
-  const label = `${e.name ?? e.id}/${p.name}${p.label ? ` (${p.label})` : ""}`;
+  const label = `${e.name ?? e.id}/${nameWords(p.name)}${p.label ? ` (${quoted(p.label, 80)})` : ""}`;
   if (p.kind === "region") {
     const mid = toWorld(e, [(p.min[0] + p.max[0]) / 2, p.min[1], (p.min[2] + p.max[2]) / 2]);
     const half = Math.hypot((p.max[0] - p.min[0]) * s[0], (p.max[2] - p.min[2]) * s[2]) / 2;

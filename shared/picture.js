@@ -1,5 +1,5 @@
 import { mediaTier } from './media-src.js';
-import { graphemes, graphemeList, quoted } from './text.js';
+import { graphemes, graphemeList, quoted, fileWords } from './text.js';
 
 export const PICTURE_DIR = 'eidoverse/assets/';
 export const PICTURE_STORE = 'store/images/';
@@ -65,5 +65,5 @@ export function describePicture(data) {
   if (!ok) bits.push('not shown: invalid declaration');
   if (data.lit === 'self') bits.push('self-lit');
   const tail = bits.length ? ` (${bits.join('; ')})` : '';
-  return said ? `a picture: ${quoted(said, PICTURE_DESCRIPTION_MAX)}${tail}` : `a picture (${file ?? 'no file'})${tail}`;
+  return said ? `a picture: ${quoted(said, PICTURE_DESCRIPTION_MAX)}${tail}` : `a picture (${fileWords(file ?? 'no file')})${tail}`;
 }

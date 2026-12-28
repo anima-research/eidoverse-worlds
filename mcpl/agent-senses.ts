@@ -17,7 +17,9 @@ import { describeSky, effectiveSky, effectiveClock, dayPhase, hoursAt } from "..
 import { describeParticles, emitterTransition, transitionLine } from "../shared/particles.js";
 import { saysOf } from "../shared/says.js";
 import { readOut, openAction } from "../shared/a11y.js";
-import { quoted } from "../shared/text.js";
+import { quoted, nameWords } from "../shared/text.js";
+import { nameShown } from "../shared/protocol/names.js";
+import { saidLine } from "./ping-wire.ts";
 import { lightOf } from "../shared/components.js";
 import { describeCaptions } from "../shared/captions.js";
 import { judgeAddressee, type BodyPose, type RecentOwnSay } from "./addressee.ts";
@@ -57,6 +59,15 @@ export function voiceNote(pose: unknown): string {
   if (v.xr || v.via === "vr") parts.push("in VR"); else if (v.via === "phone") parts.push("on a phone");
   return parts.length ? `; ${parts.join("; ")}` : "";
 }
+
+/** A notice of the server's with the room's name in it (shared/speech.js), the name marked as somebody's words. */
+export const labelsMarked = (line: string, labels: unknown[]) => {
+  for (const l of labels) if (typeof l === "string" && l) { const i = ["Entered ", "Left ", ". ", ""].map((p) => [p, line.indexOf(p + l)] as const).find(([p, k]) => (p ? k >= 0 : k === 0));
+    if (i) { const from = i[1] + i[0].length; return line.slice(0, from) + quoted(l, 80) + line.slice(from + l.length); } }
+  return line;
+};
+/** What a thing shows, by its model's file name: at most five words of it. */
+export const modelWords = (model: string | null) => (model ? nameWords(modelWord(model).split("_").slice(0, 5).join(" "), /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .-]*$/u) : "(empty)");
 
 /** How many lines the inbox keeps, newest last (trimInbox, each tick): history and look read only the newest. */
 export const INBOX_MAX = 2000;
@@ -106,20 +117,20 @@ export class AgentSenses {
   private activityPulse() {
     const a = this.act30;
     const msgs = [...a.says.values()].reduce((s, n) => s + n, 0);
-    const movers = [...a.moved.entries()].filter(([, d]) => d >= MOVER_MIN_M).map(([id]) => id).sort();
+    const movers = [...a.moved.entries()].filter(([, d]) => d >= MOVER_MIN_M).map(([id]) => nameShown(id)).sort();
     this.act30 = { says: new Map(), moved: new Map(), acts: 0, arrivals: 0, departures: 0, builds: 0 };
     const discrete = msgs || a.arrivals || a.departures || a.builds;
     if (!(discrete || movers.length || a.acts)) return;
     const nearby = [...this.a.people.values()]
       .filter((p) => p.id !== this.a.name && p.pose && !this.a.hidden.isHidden(p.id) &&
         Math.hypot(p.pose.p[0] - this.a.pos.x, p.pose.p[2] - this.a.pos.z) <= this.a.activityRadiusM)
-      .map((p) => p.id).sort();
+      .map((p) => nameShown(p.id)).sort();
     const now = Date.now();
     const sig = `${nearby.join(",")}|${movers.join(",")}|${a.acts > 0}`;
     if (!discrete && sig === this.lastPulse.sig && now - this.lastPulse.at < ACTIVITY_REFRESH_MS) return;
     const n = (c: number, w: string) => `${c} ${w}${c === 1 ? "" : "s"}`;
     const bits: string[] = [];
-    if (msgs) bits.push(`${n(msgs, "message")} (${[...a.says.keys()].join(", ")})`);
+    if (msgs) bits.push(`${n(msgs, "message")} (${[...a.says.keys()].map(nameShown).join(", ")})`);
     if (movers.length) bits.push(`${movers.join(", ")} moving about`);
     if (a.acts) bits.push(n(a.acts, "embodied act"));
     if (a.arrivals) bits.push(n(a.arrivals, "arrival"));
@@ -232,7 +243,7 @@ export class AgentSenses {
   private noteActs(id: string, prev: Pose | null, pose: Pose & { anim?: string; pose?: Record<string, unknown> | null }, dist = Infinity) {
     const acts: { key: string; text: string }[] = [];
     const once = onceAnimOf(pose);
-    if (once) acts.push({ key: `anim:${once}`, text: `plays ${once} (once)` });
+    if (once) acts.push({ key: `anim:${once}`, text: `plays ${nameWords(once)} (once)` });
     const prevHeld = Boolean((prev as { pose?: unknown } | null)?.pose);
     const nowHeld = Boolean(pose.pose);
     if (nowHeld && !prevHeld) acts.push({ key: "pose", text: `strikes a pose (${Object.keys(pose.pose!).length} bones held)` });
@@ -249,7 +260,7 @@ export class AgentSenses {
     if (nc !== pc) {
       if (!LOCO.has(nc)) {
         if (LOCO.has(pc)) this.nonLocoSince.set(id, Date.now());
-        acts.push({ key: `clip:${nc}`, text: nc.startsWith("sit") ? "sits down" : nc === "lie" ? "lies down" : `starts "${nc}"` });
+        acts.push({ key: `clip:${nc}`, text: nc.startsWith("sit") ? "sits down" : nc === "lie" ? "lies down" : `starts ${quoted(nc, 80)}` });
       } else if (!LOCO.has(pc)) {
         const stint = Date.now() - (this.nonLocoSince.get(id) ?? 0);
         this.nonLocoSince.delete(id);
@@ -343,8 +354,8 @@ export class AgentSenses {
         now: typeof ts === "number" && Number.isFinite(ts) ? ts : Date.now(),
       });
       const mention = decision.by === "mention";
-      if (mention) this.a.ping({ ts, kind: "mention", who: actor, text: args.text });
-      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, mention, at, addressed: decision.addressed, addressedBy: decision.by,
+      if (mention) this.a.ping({ ts, kind: "mention", who: actor, text: args.text, seq });
+      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, seq, mention, at, addressed: decision.addressed, addressedBy: decision.by,
         ...(typeof args.loudness === "number" ? { loudness: args.loudness } : {}),
         ...(typeof args.distance === "number" ? { distance: args.distance } : {}) });
     }
@@ -360,7 +371,7 @@ export class AgentSenses {
       slot.actor = actor;
       return;
     }
-    const line = transitionLine(actor, id, emitterTransition(before, after));
+    const line = transitionLine(nameShown(actor), id, emitterTransition(before, after));
     if (line) {
       this.act30.builds++;
       this.a.onEvent?.({ ts, kind: "world-change", who: actor, text: line });
@@ -377,7 +388,7 @@ export class AgentSenses {
     this.openGroundWindow(next);
   }
   private sayGround(who: string[], c: NonNullable<ReturnType<typeof groundChange>>, feet: number, ts: number) {
-    const named = who.map((w) => (w === "world" ? "Someone" : w));
+    const named = who.map((w) => (w === "world" ? "Someone" : nameShown(w)));
     const by = named.length <= 1 ? named[0] ?? "someone" : named.length === 2 ? `${named[0]} and ${named[1]}` : `${named[0]}, ${named[1]} and others`;
     const line = groundLine(by, c, { x: this.a.pos.x, z: this.a.pos.z }, this.a.activityRadiusM, feet);
     if (!line) return;
@@ -407,7 +418,7 @@ export class AgentSenses {
       this.emitterNarration.delete(id);
       const t = emitterTransition(slot.announced, slot.latest);
       if (!t) return;
-      const line = transitionLine(slot.actor, id, t);
+      const line = transitionLine(nameShown(slot.actor), id, t);
       if (line) {
         this.act30.builds++;
         this.a.onEvent?.({ ts: Date.now(), kind: "world-change", who: slot.actor, text: line });
@@ -437,8 +448,8 @@ export class AgentSenses {
       this.lastSkyKey = key;
       if (eff.weather) {
         const why = eff.source === "forecast"
-          ? ` (forecast — policy sky seq ${eff.seq ?? this.skyStamp?.seq ?? "?"} by ${eff.by ?? this.skyStamp?.by ?? "?"})`
-          : eff.source === "manual" ? ` (${eff.by ?? this.skyStamp?.by ?? "someone"} overrode the forecast — holds until the next scheduled change)` : "";
+          ? ` (forecast — policy sky seq ${eff.seq ?? this.skyStamp?.seq ?? "?"} by ${nameShown(eff.by ?? this.skyStamp?.by ?? "someone")})`
+          : eff.source === "manual" ? ` (${nameShown(eff.by ?? this.skyStamp?.by ?? "someone")} overrode the forecast — holds until the next scheduled change)` : "";
         this.a.onEvent?.({ ts: nowMs, kind: "weather", who: "world", text: `world weather: ${eff.weather}${why}` });
       }
     }
@@ -452,7 +463,7 @@ export class AgentSenses {
 
   private static readonly PING_RING = 64;
 
-  ping(p: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }) {
+  ping(p: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string; seq?: number | null }) {
     this.a.pings.push(p);
     if (this.a.pings.length > AgentSenses.PING_RING) this.a.pings.splice(0, this.a.pings.length - AgentSenses.PING_RING);
     this.a.onPing?.(p);
@@ -527,6 +538,14 @@ export class AgentSenses {
     this.inboxCursor = Math.max(this.inboxCursor, i);
   }
 
+  /** One say I heard, whole, by its number: this visit's, an earlier one's (the chat cache), or the log's as far as I may read it. */
+  async saidAt(seq: number): Promise<{ who: string; text: string; seq: number } | null> {
+    const kept = this.heard().find((m) => m.kind === "say" && m.seq === seq)
+      ?? this.a.chatCache?.readSince(this.a.snapshot?.world ?? null, this.a.actorId, seq - 1, 1, this.keeps).said.find((m) => m.seq === seq);
+    if (kept) return { who: kept.who, text: kept.text ?? "", seq };
+    const e = (await this.a.history({ after: seq - 1, before: seq + 1, limit: 1, verbs: ["say"] })).entries.find((x) => x.seq === seq);
+    return e ? { who: e.actor, text: e.args?.text ?? "", seq } : null;
+  }
   /** What was said after `seq`, oldest first: the newest `limit` of it (the log pages newest-first); `failed` when the read got no answer. */
   async missedSince(seq: number, limit = 120): Promise<{ said: { ts: number; who: string; text: string; seq: number }[]; failed?: boolean }> {
     const { entries, failed } = await this.a.history({ after: seq, limit, verbs: ["say"] });
@@ -667,7 +686,7 @@ export class AgentSenses {
     }
     if (meKnown) {
       const here = this.a.placesAt([me.x, me.y, me.z]);
-      if (here.length) L.push(`You are in ${here.map(({ entity, place }) => `${place.label ?? place.name} (${this.a.refName(entity.id)}/${place.name})`).join(", within ")}.`);
+      if (here.length) L.push(`You are in ${here.map(({ entity, place }) => `${place.label ? quoted(place.label, 80) : nameWords(place.name)} (${this.a.refName(entity.id)}/${nameWords(place.name)})`).join(", within ")}.`);
       const sight = this.a.placesInSight([me.x, me.y, me.z]);
       if (sight.lines.length || sight.more) L.push(`Places ${sight.byDistance ? `within ${PLACE_SIGHT_M} m (line of sight not checked yet: the collision modules are still loading)` : "you can see"}, nearest first: ${sight.lines.length ? sight.lines.join("; ") : "none"}${sight.more ? ` — and ${sight.more} more out of sight or farther: move {to: "?"} lists them all, nearest 200 ("?<text>" narrows)` : ""}.`);
     }
@@ -691,12 +710,12 @@ export class AgentSenses {
     const ss = this.a.speechState;
     if (ss) {
       const bits: string[] = [];
-      if (ss.zone) bits.push(`${ss.zone.label}${ss.zone.private ? " (private: people outside can't hear or read you; world owners can read the log)" : ""}`);
+      if (ss.zone) bits.push(`${quoted(ss.zone.label, 80)}${ss.zone.private ? " (private: people outside can't hear or read you; world owners can read the log)" : ""}`);
       if (ss.speakingRadius != null && ss.speakingRadius !== ss.effectiveRadius) bits.push(`speaking reach ${ss.speakingRadius}m`);
       const cap = ss.maxHearingRadius ?? ss.earmuffs;
       if (ss.effectiveRadius != null) bits.push(`hearing radius ${ss.effectiveRadius}m${cap != null ? ` (max hearing ${cap}m)` : ""}`);
       else if (ss.proximity === false) bits.push("open-air text is world-wide");
-      if (Array.isArray(ss.inRange)) bits.push(ss.inRange.length ? `can hear you: ${ss.inRange.join(", ")}` : "nobody in earshot");
+      if (Array.isArray(ss.inRange)) bits.push(ss.inRange.length ? `can hear you: ${ss.inRange.map(nameShown).join(", ")}` : "nobody in earshot");
       if (bits.length) L.push(`Speech: ${bits.join(" · ")}.`);
     }
     if (Object.keys(this.a.worldInfo).length) L.push(`World: ${JSON.stringify(this.a.worldInfo)}`);
@@ -708,10 +727,10 @@ export class AgentSenses {
       const pres = presenceLabel({ presence: (p.pose as { presence?: unknown } | null)?.presence, stalled: p.stalled });
       const presNote = `${pres !== "present" ? `; ${pres}` : ""}${this.a.hidden.isHidden(p.id) ? "; blocked by you" : this.a.hidden.isMuted(p.id) ? "; muted for you" : ""}`;
       const word = declaredLabel(p.declares), says = word ? `${word}, ` : "";
-      if (!p.pose || !xyz) { L.push(`  - ${p.id} (${says}just arrived, position unknown${presNote})`); continue; }
+      if (!p.pose || !xyz) { L.push(`  - ${nameShown(p.id)} (${says}just arrived, position unknown${presNote})`); continue; }
       const [x, , z] = xyz;
       const dx = x - me.x, dz = z - me.z;
-      const doing = { idle: "standing", walk: "walking", run: "running", sit: "sitting", sitchair: "sitting on a chair", lie: "lying down" }[p.pose.clip] ?? p.pose.clip;
+      const doing = { idle: "standing", walk: "walking", run: "running", sit: "sitting", sitchair: "sitting on a chair", lie: "lying down" }[p.pose.clip] ?? nameWords(p.pose.clip);
       const held = (p.pose as { pose?: Record<string, unknown> | null }).pose;
       const posed = held ? `, holding a pose (${Object.keys(held).length} bones)` : "";
       const winged = foldedIn(p.pose) === true ? ", wings folded" : "";
@@ -728,7 +747,7 @@ export class AgentSenses {
       const facing = !occ && !lying && Number.isFinite(p.pose.yaw)
         ? `, facing ${this.bearing(Math.sin(p.pose.yaw), Math.cos(p.pose.yaw))}${faceRel ? ` (${faceRel})` : ""}`
         : "";
-      L.push(`  - ${p.id}: ${says}${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)}${relBit} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${presNote}${winged}${occupying}${voiceNote(p.pose)}`);
+      L.push(`  - ${nameShown(p.id)}: ${says}${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)}${relBit} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${presNote}${winged}${occupying}${voiceNote(p.pose)}`);
     }
 
     // a part is told as part of its object; a thing I can't perceive (hidden, switched off) isn't there unless I inspect
@@ -747,8 +766,8 @@ export class AgentSenses {
     for (const e of detailed) {
       const f = fx.get(e.id)!;
       // an Empty (PROTOCOL §3.2) has no lib and is not a light: say so, not ""
-      const drawn = this.a.drawnModelOf(e.id); const short = (drawn ? modelWord(drawn) : "(empty)").split("_").slice(0, 5).join(" ")
-        + (typeof e?.label === "string" && e.label ? ` "${e.label}"` : "");
+      const drawn = this.a.drawnModelOf(e.id); const short = modelWords(drawn)
+        + (typeof e?.label === "string" && e.label ? ` ${quoted(e.label, 80)}` : "");
       // without inspect, the thing as I perceive it (perceive.js): my fold is already what the wire sent me, and what the
       // wire carries only for my body's simulation (its collider, a volume) is found by walking into it, not by looking
       const c = ins ? recordComponents(e) : Object.fromEntries(Object.entries(recordComponents(e)).filter(([k]) => perceivedComp(e.id, k)));
@@ -766,17 +785,17 @@ export class AgentSenses {
       else if ((col === "mesh" || col === "exact" || col === "box") && !noOwnCollider(e, this.a)) aff.push(col === "box" ? "collides as a box" : "collides as its mesh (its triangles)");
       const socks = this.a.socketsOf(e.id);
       if (socks.length) {
-        const on = (sid: string) => [...this.a.mounts.entries()].filter(([, m]) => m.to === sid).map(([rid]) => rid);
-        const lines = socks.map((x) => { const b = bodyOf(x.station); const who = on(x.id); return b ? `${describeBody(x.name, b, { forAgent: true })}${who.length ? ` — ${who.join(", ")} is on it` : ""}` : null; }).filter(Boolean);
-        const things = socks.filter((x) => !bodyOf(x.station)).map((x) => { const held = on(x.id); return `${x.name}${held.length ? ` (holding ${held.join(", ")})` : ""}`; });
+        const on = (sid: string) => [...this.a.mounts.entries()].filter(([, m]) => m.to === sid).map(([rid]) => nameShown(rid));
+        const lines = socks.map((x) => { const b = bodyOf(x.station); const who = on(x.id); return b ? `${describeBody(nameWords(x.name), b, { forAgent: true })}${who.length ? ` — ${who.join(", ")} is on it` : ""}` : null; }).filter(Boolean);
+        const things = socks.filter((x) => !bodyOf(x.station)).map((x) => { const held = on(x.id); return `${nameWords(x.name)}${held.length ? ` (holding ${held.join(", ")})` : ""}`; });
         if (lines.length) aff.push(`use it (occupy {to: "${this.a.handle(e.id)}", socket}): ${lines.join(" · ")}`);
         if (things.length) aff.push(`attach points: ${things.join(", ")}`); }
-      if (c.reactions) { const acts = Object.keys(c.reactions).filter((a) => a !== openAction(c)); if (acts.length) aff.push(`reacts to: ${acts.join(", ")}`); }
+      if (c.reactions) { const acts = Object.keys(c.reactions).filter((a) => a !== openAction(c)); if (acts.length) aff.push(`reacts to: ${acts.map((x) => nameWords(x)).join(", ")}`); }
       { const gr = grabOf(c); if (gr) aff.push(`${describeGrab(gr, "it")} — act {verb: "grab", args: {id: "${this.a.handle(e.id)}"}}`); }
-      if (c.motion?.type) aff.push(`in motion (${c.motion.type})`);
+      if (c.motion?.type) aff.push(`in motion (${nameWords(c.motion.type)})`);
       if (c.particles) aff.push(describeParticles(c.particles));
       { const ents = this.a.st.entities as Record<string, any>;
-        for (const line of saysOf(c, { nameOf: (x: string) => ents[x]?.label ?? x, now: Date.now(), videoStates: this.a.videoStates })) aff.push(line); }
+        for (const line of saysOf(c, { nameOf: (x: string) => (ents[x]?.label ? quoted(ents[x].label, 80) : x), now: Date.now(), videoStates: this.a.videoStates })) aff.push(line); }
       if (c.captions) aff.push(describeCaptions(c.captions));
       if (c.lock) aff.push(`🔒 locked (to lift the lock: edit {id: "${this.a.handle(e.id)}", set: {"flags.lock": false}}; to change the thing anyway: edit with throughLock: true; both need the right to edit the thing and, in a world with an owner, a rank of at least builder and at least the lock setter's)`);
       if (c.hidden === true) aff.push(`hidden (not drawn; edit {id: "${this.a.handle(e.id)}", set: {"flags.hidden": false}} shows it)`);
@@ -795,7 +814,7 @@ export class AgentSenses {
       const mnt = this.a.mounts.get(e.id);
       if (mnt) { const by = this.a.eff(mnt.to, nowMs); aff.push(`mounted on ${this.a.socketName(mnt.to)}${by.ok && by.moving ? ` (carried by its ${by.moving})` : ""}`); }
       const sockIds = new Set(socks.map((x) => x.id));
-      const occupants = [...this.a.mounts.entries()].filter(([oid, m]) => !sockIds.has(oid) && (m.to === e.id || sockIds.has(m.to))).map(([oid, m]) => `${oid}${sockIds.has(m.to) ? ` (${this.a.socketRec(m.to)?.name})` : ""}`);
+      const occupants = [...this.a.mounts.entries()].filter(([oid, m]) => !sockIds.has(oid) && (m.to === e.id || sockIds.has(m.to))).map(([oid, m]) => `${nameShown(oid)}${sockIds.has(m.to) ? ` (${nameWords(this.a.socketRec(m.to)?.name)})` : ""}`);
       if (occupants.length) aff.push(`carrying: ${occupants.join(", ")}`);
       if (f.ok) {
         const dx = f.pos[0] - me.x, dz = f.pos[2] - me.z;
@@ -817,9 +836,9 @@ export class AgentSenses {
       for (const m of unread.slice(-25)) {
         const tag = m.kind === "say" && m.who !== this.a.name && typeof m.loudness === "number"
           ? ` (loudness ${m.loudness}${typeof m.distance === "number" ? `, ${m.distance}m` : ""})` : "";
-        L.push(m.kind === "say" ? `  ${m.who}${tag}: ${m.text}`
-          : m.kind === "act" ? `  * ${m.who} ${m.text}`
-          : `  * ${m.who} ${m.kind === "arrive" ? "arrived" : "left"}`);
+        L.push(m.kind === "say" ? saidLine(m.who, m.text, m.seq, { tag, indent: "  " })
+          : m.kind === "act" ? `  * ${nameShown(m.who)} ${m.text}`
+          : `  * ${nameShown(m.who)} ${m.kind === "arrive" ? "arrived" : "left"}`);
       }
     }
     return L.join("\n");
@@ -890,7 +909,7 @@ export class AgentSenses {
     const placeByPatch = new Map<string, string>();
     const regions: { name: string; inside: (x: number, z: number) => boolean }[] = [];
     for (const x of this.a.placesNear([me.x, me.y, me.z])) {
-      const name = x.place.label ?? x.place.name;
+      const name = x.place.label ? quoted(x.place.label, 80) : nameWords(x.place.name);
       if (x.dest.inside) regions.push({ name, inside: x.dest.inside });
       const key = `${Math.floor(x.dest.x / LOOK_HORIZON_M)},${Math.floor(x.dest.z / LOOK_HORIZON_M)}`;
       if (!placeByPatch.has(key)) placeByPatch.set(key, name);
@@ -908,8 +927,8 @@ export class AgentSenses {
       let what: string;
       if (g.n === 1) {
         const lbl = typeof (g.one as any).label === "string" && (g.one as any).label
-          ? `"${(g.one as any).label}"`
-          : (this.a.drawnModelOf(g.one.id) ? modelWord(this.a.drawnModelOf(g.one.id)!) : "(empty)").split("_").slice(0, 5).join(" ");
+          ? quoted((g.one as any).label, 80)
+          : modelWords(this.a.drawnModelOf(g.one.id));
         what = `[${this.a.handle(g.one.id)}] ${lbl}`;
       } else {
         what = `${g.n} things`;

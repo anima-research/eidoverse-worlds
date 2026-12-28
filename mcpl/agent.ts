@@ -12,13 +12,14 @@ import type { ChatCache } from "./chat-cache.ts";
 import { type ActResult, type Entity, type Pose, bodyStructure, done, refused, isDown, RAGDOLL_ROOT_DROP, WORLD_READ_MS, isSocketRec } from "./agent-result.ts";
 export { voiceNote } from "./agent-senses.ts";
 import { clampMaxHearingRadius, stepSpeechNotice } from "../shared/speech.js";
-import { AgentSenses } from "./agent-senses.ts";
+import { AgentSenses, labelsMarked, modelWords } from "./agent-senses.ts";
 export { GLIDE_ARRIVE_M } from "./agent-flight.ts";
 import { AgentFlight, type FlightEnd } from "./agent-flight.ts";
 import { AgentReach } from "./agent-reach.ts";
 export { meshGovernor, forgetMeshCache } from "./agent-ground.ts";
 import { AgentGround, floorAtLocal } from "./agent-ground.ts";
-import { AgentPlaces } from "./agent-places.ts";
+import { AgentPlaces, unmarked } from "./agent-places.ts";
+import { quoted, nameWords } from "../shared/text.js";
 export type { ActResult } from "./agent-result.ts";
 import { mergePose } from "../shared/humanoid.js";
 import { resolveBriefing } from "../shared/briefing.js";
@@ -71,7 +72,6 @@ import { colliderFor } from "../shared/body-scale.js";
 
 import { addressHeaders } from "../server/client-address.ts";
 import { recordComponents } from "../shared/protocol/view.js";
-import { modelWord } from "../shared/eido.js";
 import { drawnModel, MEMBERSHIP, rootOf } from "../shared/protocol/objects.js";
 import { handleOf, resolveEntity } from "../shared/entity-ref.js";
 import { oldFormatWords } from "../shared/old-format.js";
@@ -226,9 +226,9 @@ export class WorldAgent {
     const station = id == null ? null : this.entities.get(id)?.station;
     return sock && typeof sock === "object" ? { id: String(id), host: this.mounts.get(String(id))?.to ?? null, name: String(sock.name ?? ""), sock, station: station && typeof station === "object" ? station : null } : null;
   }
-  socketName(id: string) { const s = this.socketRec(id); return s ? `${s.host ? this.refName(String(s.host)) : s.host} (${s.name})` : this.entities.has(id) ? this.refName(id) : id; }
+  socketName(id: string) { const s = this.socketRec(id); return s ? `${s.host ? this.refName(String(s.host)) : s.host} (${nameWords(s.name)})` : this.entities.has(id) ? this.refName(id) : id; }
   handle(id: string): string { return handleOf(id, this.entities.keys()); }
-  refName(id: string): string { const l = (this.entities.get(id) as any)?.label; if (typeof l === "string" && l.trim() && !/[/\[\]"]/.test(l)) { const r = this.thingRef(l); if ("id" in r && r.id === id) return l.trim(); } return this.handle(id); }
+  refName(id: string): string { const l = (this.entities.get(id) as any)?.label; if (typeof l === "string" && l.trim() && !/[/\[\]"«»]/.test(l)) { const r = this.thingRef(l); if ("id" in r && r.id === id) return nameWords(l.trim()); } return this.handle(id); }
   private recOf = (k: string) => { const e: any = this.entities.get(k); return e ? { ...e, parent: this.mounts.get(k) ?? null } : undefined; };
   /** The model an object draws, its own or a part's (shared/protocol/objects.js drawnModel). */
   drawnModelOf(id: string): string | null {
@@ -238,17 +238,17 @@ export class WorldAgent {
   isPart(id: string): boolean { return rootOf(this.recOf, id) !== id; }
   thingLine(id: string): string {
     const e: any = this.entities.get(id); if (!e) return `[${this.handle(id)}]`;
-    const m = this.drawnModelOf(id); const what = m ? modelWord(m).split("_").slice(0, 5).join(" ") : isSocketRec(e) ? "a socket" : "(empty)";
+    const m = this.drawnModelOf(id); const what = m ? modelWords(m) : isSocketRec(e) ? "a socket" : "(empty)";
     const up = this.mounts.get(id)?.to; const f = this.eff(id, Date.now());
-    const where = up && this.entities.has(up) ? `on ${(this.entities.get(up) as any)?.label ?? `[${this.handle(up)}]`}` : f.ok ? `at (${f.pos[0].toFixed(1)}, ${f.pos[1].toFixed(1)}, ${f.pos[2].toFixed(1)})` : "where unknown";
-    return `${typeof e.label === "string" && e.label ? `"${e.label}" ` : ""}${what} ${where} [${this.handle(id)}]`;
+    const where = up && this.entities.has(up) ? `on ${(this.entities.get(up) as any)?.label ? quoted((this.entities.get(up) as any).label, 80) : `[${this.handle(up)}]`}` : f.ok ? `at (${f.pos[0].toFixed(1)}, ${f.pos[1].toFixed(1)}, ${f.pos[2].toFixed(1)})` : "where unknown";
+    return `${typeof e.label === "string" && e.label ? `${quoted(e.label, 80)} ` : ""}${what} ${where} [${this.handle(id)}]`;
   }
   /** A thing by what an agent calls it: its id, its label, or a unique id prefix (4+, git-style).
    *  Several matching is refused with the candidates (label, what, where, handle), never resolved by picking one. A
    *  placeholder ('$x'), @world, a blueprint hash or a person's identity is not a thing name: it passes as it is.
    *  {id} | {refusal} | {none} (nothing here is called that: a caller may try a place or a person next). */
   thingRef(raw: string): { id: string } | { refusal: string } | { none: true } {
-    const q = String(raw ?? "").trim();
+    const q = unmarked(raw);
     if (!q || q.startsWith("$") || q.startsWith("@") || q.startsWith("sha256:") || /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/.test(q)) return q ? { id: q } : { none: true };
     const r = resolveEntity(q, [...this.entities.values()] as any[]);
     if ("id" in r) return { id: r.id };
@@ -345,10 +345,10 @@ export class WorldAgent {
   }
   people = new Map<string, Person>();
   inbox: InboxItem[] = [];
-  pings: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }[] = [];
+  pings: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string; seq?: number | null }[] = [];
   onPing: ((p: { ts: number; kind: string; who: string; text?: string }) => void) | null = null;
   /** live world events (say, act, arrive, leave, activity, weather, world-change) — the channel fan-out hook */
-  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; reason?: string; mention?: boolean; at?: boolean; addressed?: boolean; addressedBy?: "mention" | "talk-at" | "wake-on-say" | "none"; part?: "ground" }) => void) | null = null;
+  onEvent: ((ev: { ts: number; kind: "say" | "arrive" | "leave" | "act" | "activity" | "weather" | "world-change"; who: string; text?: string; seq?: number | null; reason?: string; mention?: boolean; at?: boolean; addressed?: boolean; addressedBy?: "mention" | "talk-at" | "wake-on-say" | "none"; part?: "ground" }) => void) | null = null;
   /** MEDIA seam. The SFU's publish path is gated to the embodied primary, which
    *  for an agent is this server, so the door relays the media-signalling frames
    *  between the world and a local voice sidecar. The door never synthesizes,
@@ -677,7 +677,7 @@ export class WorldAgent {
             this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: String(msg.text ?? "") });
             break;
           case "warned":
-            this.inbox.push({ ts: Date.now(), kind: "act", who: String(msg.by ?? "a moderator"), text: String(msg.reason ?? "").trim() ? `warned you: ${String(msg.reason).trim()}` : "warned you" });
+            this.inbox.push({ ts: Date.now(), kind: "act", who: String(msg.by ?? "a moderator"), text: String(msg.reason ?? "").trim() ? `warned you: ${quoted(msg.reason, 600)}` : "warned you" });
             break;
           case "relay-cred": case "sfu-offer": case "sfu-ice": case "sfu-route":
           case "voice-consent":
@@ -879,10 +879,11 @@ export class WorldAgent {
             break;
           }
           case "speech-state": {
-            this.speechState = msg;
+            const was = this.speechState; this.speechState = msg;
+            const labels = [msg.zone?.label, was?.zone?.label, this.lastPrivateZone?.label];
             const r = stepSpeechNotice(this.lastPrivateZone, msg, this.world);
             this.lastPrivateZone = r.next;
-            for (const line of r.lines) this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: line });
+            for (const line of r.lines) this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: labelsMarked(line, labels) });
             break;
           }
           case "reply": {
@@ -1065,7 +1066,7 @@ export class WorldAgent {
     const E = this.st.entities as Record<string, any>; const f = E[id]?.["copy-of"]?.from; if (typeof f !== "string") return null;
     const name = this.worldBlueprints()[f.replace(/^sha256:/, "")]?.name ?? f.slice(7, 19);
     let root = id; for (let i = 0; i < 64; i++) { const p = E[root]?.parent?.to; if (!p || E[p]?.["copy-of"]?.from !== f) break; root = p; }
-    return root === id ? `a copy of "${name}"` : `part "${E[id]["copy-of"].key}" of ${root} (a copy of "${name}")`;
+    return root === id ? `a copy of ${quoted(name, 80)}` : `part ${quoted(E[id]["copy-of"].key, 80)} of ${root} (a copy of ${quoted(name, 80)})`;
   }
   worldBlueprints(): Record<string, { name?: string }> {
     const w = this.replica?.st?.entities?.["@world"]?.c ?? {};
@@ -2861,7 +2862,7 @@ export class WorldAgent {
   }
   private hearSay(...a: Parameters<AgentSenses["hearSay"]>) { return this.senses.hearSay(...a); }
   checkSky(...a: Parameters<AgentSenses["checkSky"]>) { return this.senses.checkSky(...a); }
-  ping(p: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string }) { return this.senses.ping(p); }
+  ping(p: { ts: number; kind: "mention" | "approach" | "depart" | "reach" | "touch"; who: string; text?: string; seq?: number | null }) { return this.senses.ping(p); }
   takePings() { return this.senses.takePings(); }
   skipInboxThrough(seq: number) { return this.senses.skipInboxThrough(seq); }
   private purgeRedactedSays(worldId: string, seqs: number[]) {

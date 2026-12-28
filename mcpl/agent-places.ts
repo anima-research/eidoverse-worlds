@@ -3,6 +3,7 @@ import { type ActResult, type Entity, done, refused, RAGDOLL_ROOT_DROP, PLACE_SI
 import { standOn, inWorld, lineOfSight } from "./physics.ts";
 import { placesOf, inRegion, names, destinationOf, toLocal, frameVolume, type Place, type Destination, type PlaceHolder } from "../shared/places.js";
 import { shown } from "../shared/shown.js";
+import { quoted, nameWords } from "../shared/text.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
 import * as OP from "../shared/requests.js";
 import { partHint } from "./effective.ts";
@@ -12,6 +13,8 @@ import { recordComponents } from "../shared/protocol/view.js";
 const WORLD_ENTITY = "@world", PLACE_LOOK_MAX = 12, PLACE_LIST_MAX = 200;
 /** A thing with no entrance is walked up to: stopped this far short of its origin (its footprint unknown) / out from its
  *  footprint's nearest point (metres; the body's own, not the thing's). */
+/** A name as an agent hands it back: look prints a label as «the old house», and a call takes it with or without the marks. */
+export const unmarked = (s: unknown) => String(s ?? "").replace(/[«»]/g, "").trim();
 export const THING_STOP = 0.8, THING_STANDOFF = 0.5;
 
 export class AgentPlaces {
@@ -54,19 +57,19 @@ export class AgentPlaces {
     const out: { ref: string; place: Place; dest: Destination; d: number }[] = [];
     for (const { id, h, ps } of this.placeHolders()) {
       if (!h) continue;
-      for (const p of ps) { const dest = destinationOf(h, p); out.push({ ref: `${id === WORLD_ENTITY ? id : this.a.refName(id)}/${p.name}`, place: p, dest, d: Math.hypot(dest.x - from[0], dest.z - from[2]) }); }
+      for (const p of ps) { const dest = destinationOf(h, p); out.push({ ref: `${id === WORLD_ENTITY ? id : this.a.refName(id)}/${nameWords(p.name)}`, place: p, dest, d: Math.hypot(dest.x - from[0], dest.z - from[2]) }); }
     }
     return out.sort((a, b) => a.d - b.d);
   }
   private static placeLine(x: { ref: string; place: Place; dest: Destination; d: number }) {
-    return `${x.ref}${x.place.label && x.place.label !== x.place.name.replace(/_/g, " ") ? ` "${x.place.label}"` : ""} (${x.d.toFixed(1)} m, floor ${x.dest.y.toFixed(2)} m)`;
+    return `${x.ref}${x.place.label && x.place.label !== x.place.name.replace(/_/g, " ") ? ` ${quoted(x.place.label, 80)}` : ""} (${x.d.toFixed(1)} m, floor ${x.dest.y.toFixed(2)} m)`;
   }
   /** move {to: "?"}: every named place, seen or not, nearest first, at most PLACE_LIST_MAX. move {to: "?<text>"}
    *  lists only those whose "thing/place" or label holds that text (any case). */
   placeList(filter = ""): string {
-    const f = filter.trim().toLowerCase();
+    const f = unmarked(filter).toLowerCase();
     const at = this.a.myPlace();
-    const all = this.a.placesNear(at ? [at.x, at.y, at.z] : undefined).filter((x) => !f || x.ref.toLowerCase().includes(f) || (x.place.label ?? "").toLowerCase().includes(f));
+    const all = this.a.placesNear(at ? [at.x, at.y, at.z] : undefined).filter((x) => !f || unmarked(x.ref).toLowerCase().includes(f) || (x.place.label ?? "").toLowerCase().includes(f));
     if (!all.length) return f ? `no named places here whose name or label holds "${filter.trim()}" — move {to: "?"} lists them all`
       : "no named places here — a model can declare them, and name_place names a spot";
     const shown = all.slice(0, PLACE_LIST_MAX), more = all.length - shown.length;
@@ -113,7 +116,7 @@ export class AgentPlaces {
    *  or label alone (the nearest), a thing by its label, or a person (stopping
    *  short of them). A person's name never hides a thing's. */
   destination(to: string): Destination | { refusal: string } {
-    const q = to.trim();
+    const q = unmarked(to);
     if (!q) return { refusal: "move's to names nothing" };
     const me = this.a.pos, now = Date.now();
     const ci = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -121,7 +124,7 @@ export class AgentPlaces {
     const ents = [...this.a.entities.values()].filter((e) => isFiniteVec3(e.pos));
     if (slash > 0 && q.slice(0, slash) === WORLD_ENTITY) {
       const name = q.slice(slash + 1), ps = this.a.worldPlaces(), p = ps.find((x) => names(x, name));
-      return p ? destinationOf(AgentPlaces.WORLD_HOLDER, p) : { refusal: `@world has no place called "${name}"${ps.length ? ` — its places: ${ps.map((x) => x.name).join(", ")}` : ""}` };
+      return p ? destinationOf(AgentPlaces.WORLD_HOLDER, p) : { refusal: `@world has no place called "${name}"${ps.length ? ` — its places: ${ps.map((x) => nameWords(x.name)).join(", ")}` : ""}` };
     }
     const at = (e: Entity, p: Place): Destination | { refusal: string } => {
       const h = this.placeHolder(e, now);
@@ -136,7 +139,7 @@ export class AgentPlaces {
       const off = offSwitches(this.a.entities, e.id);
       if (off.length) return { refusal: `[${this.a.refName(e.id)}] is switched off${off.some((k) => k !== e.id) ? ` with [${off.filter((k) => k !== e.id).map((k) => this.a.refName(k)).join("], [")}]` : ""}: its places aren't there until it is on (look says how)` };
       const name = q.slice(slash + 1), ps = this.a.placesOn(e), p = ps.find((x) => names(x, name));
-      if (!p) return { refusal: `[${this.a.refName(e.id)}] has no place called "${name}"${ps.length ? ` — its places: ${ps.map((x) => x.name).join(", ")}` : " (it has no named places)"}` };
+      if (!p) return { refusal: `[${this.a.refName(e.id)}] has no place called "${name}"${ps.length ? ` — its places: ${ps.map((x) => nameWords(x.name)).join(", ")}` : " (it has no named places)"}` };
       return at(e, p);
     }
     const thing = (x: Entity): Destination | { refusal: string } => {

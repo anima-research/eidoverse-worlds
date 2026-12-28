@@ -176,9 +176,9 @@ console.log('\n7. the text tier — blueprints, create {from}, look() (mcpl), th
   check('create {from}: an unknown hash is an error that points at blueprints', (r as any).isError && /blueprints tool lists them/.test(txt(r)));
   const look = ag.look();
   const line = (id: string) => look.split('\n').find((l: string) => l.includes(`[${id}]`)) ?? '';
-  check('look(): a placed copy says which blueprint it is', /a copy of "Lamp"/.test(line('lampa')) && !/components: .*blueprint/.test(line('lampa')), line('lampa'));
+  check('look(): a placed copy says which blueprint it is', /a copy of «Lamp»/.test(line('lampa')) && !/components: .*blueprint/.test(line('lampa')), line('lampa'));
   const bh = ag.handle(partOf(W.view().entities, 'lampa', 'bulb'));   // look reads a part by its handle (R 10-17)
-  check('look(): a part says whose part it is', /part "bulb" of lampa/.test(line(bh)), line(bh));
+  check('look(): a part says whose part it is', /part «bulb» of lampa/.test(line(bh)), line(bh));
 }
 
 rmSync(SCRATCH, { recursive: true, force: true });

@@ -6,7 +6,7 @@
 import { mediaTier } from './media-src.js';
 import { COMPONENTS } from './protocol/component-spec.js';
 import { PICTURE_DESCRIPTION_MAX } from './picture.js';
-import { quoted } from './text.js';
+import { quoted, fileWords } from './text.js';
 
 const fin = (v) => typeof v === 'number' && Number.isFinite(v);
 const SPEC = COMPONENTS.decal;
@@ -23,5 +23,5 @@ export function describeDecal(v) {
   const said = typeof v.description === 'string' && v.description.trim() ? v.description : null;
   let file = 'no file'; if (typeof v.texture === 'string') { file = v.texture.split('/').pop(); if (/^https:/i.test(v.texture)) try { file = new URL(v.texture).hostname; } catch { file = 'a link'; } }
   const tail = decalOf(v) ? '' : ' (not shown: invalid declaration)';
-  return said ? `a decal on the surface there: ${quoted(said, PICTURE_DESCRIPTION_MAX)}${tail}` : `a decal on the surface there (${file})${tail}`;
+  return said ? `a decal on the surface there: ${quoted(said, PICTURE_DESCRIPTION_MAX)}${tail}` : `a decal on the surface there (${fileWords(file)})${tail}`;
 }

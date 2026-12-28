@@ -161,7 +161,7 @@ export function evalWholeMotion(base, m, nowMs) {
       r = evalPath(m, t, base);
       break;
     default:
-      return { ok: false, why: `motion type "${m.type}" not supported here` };
+      return { ok: false, why: `motion type ${JSON.stringify(m.type)} not supported here` };
   }
   if (!r.ok) return r;
   if (r.yaw == null) r.yaw = yawOfQuat(r.quat);

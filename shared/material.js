@@ -1,5 +1,5 @@
 import { mediaTier } from './media-src.js';
-import { graphemes, graphemeList, quoted } from './text.js';
+import { graphemes, graphemeList, quoted, fileWords, nameWords } from './text.js';
 import { PICTURE_LIT, PICTURE_DESCRIPTION_MAX } from './picture.js';
 
 export const MATERIAL_NODE_MAX = 64;
@@ -39,6 +39,6 @@ export function describeMaterial(data) {
   if (!node || mediaTier(data.texture, 'image').tier === 'bad') bits.push('not shown: invalid declaration');
   if (data.lit === 'self') bits.push('self-lit');
   const tail = bits.length ? ` (${bits.join('; ')})` : '';
-  const where = node ? ` on its ${node}` : '';
-  return said ? `an image${where}: ${quoted(said, PICTURE_DESCRIPTION_MAX)}${tail}` : `an image${where} (${file ?? 'no file'})${tail}`;
+  const where = node ? ` on its ${nameWords(node)}` : '';
+  return said ? `an image${where}: ${quoted(said, PICTURE_DESCRIPTION_MAX)}${tail}` : `an image${where} (${fileWords(file ?? 'no file')})${tail}`;
 }

@@ -613,8 +613,8 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
   await out.req("delete", { id: q2Id });
   await inQ.req("say", { text: "held-narrow-on-delete" });
   const delNotice = await tryUntil("W2 InQ gets nested Quiet2 removal reach line while still in Hall", () => inQ.since(kqDel).find((m) => m.type === "speech-state" && m.zone?.id === hallId && /Quiet2 no longer applies here — you're heard within 20 m now\./.test(m.notice ?? "")), { ms: 1500, step: 20 });
-  const agGotDel = await tryUntil("G15 WorldAgent inbox gets Quiet2 removal reach line", () => agNotice.inbox.slice(agInbox0).find((m) => /Quiet2 no longer applies here/.test(m.text)), { ms: 1500, step: 20 });
-  const agGotLeft = agNotice.inbox.slice(agInbox0).some((m) => /^Left Quiet2\.$/.test(m.text));
+  const agGotDel = await tryUntil("G15 WorldAgent inbox gets Quiet2 removal reach line", () => agNotice.inbox.slice(agInbox0).find((m) => /«Quiet2» no longer applies here/.test(m.text)), { ms: 1500, step: 20 });
+  const agGotLeft = agNotice.inbox.slice(agInbox0).some((m) => /^Left «Quiet2»\.$/.test(m.text));
   await pause("confirm removal hold blocks outQ at 15 m", 120);
   const outGotDuringDel = outQ.since(koDel).some((m) => m.type === "log" && (m.entries ?? []).some((e) => e.body?.text === "held-narrow-on-delete"));
   await out.req("delete", { id: hallId });
