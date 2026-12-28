@@ -312,18 +312,23 @@ export function autoWalkStep(a, pos, occupied, now, ok = null) {
 
 export const outsideWorld = (B, p) => p[0] < B.min[0] || p[0] > B.max[0] || p[2] < B.min[2] || p[2] > B.max[2] || p[1] > B.max[1];
 
+/** The arrival places `actor` may use (or `[fallBackOf]` when spawns exist but none admit `actor`). */
+export function spawnsFor(st, opts = {}) {
+  const all = spawnsOf(st);
+  if (!all.length) return [];
+  const allowed = all.filter((s) => spawnAdmits(st, s, opts));
+  if (allowed.length) return allowed;
+  const fb = fallBackOf(st, opts);
+  return fb ? [fb] : [];
+}
+
 /** Is `p` within an arrival place's radius that admits `actor`? True when the world declares no spawns at all.
  *  If spawns exist but none admit `actor`, falls back to the usual start (`fallBackOf`) so gating a spawn never locks
  *  visitors out of the world (that is `@world.access`'s job). */
 export function atASpawn(st, p, opts = {}) {
   const all = spawnsOf(st);
   if (!all.length) return true;
-  const allowed = all.filter((s) => spawnAdmits(st, s, opts));
-  if (!allowed.length) {
-    const fb = fallBackOf(st, opts);
-    return !!fb && Math.hypot(fb.pos[0] - p[0], fb.pos[1] - p[1], fb.pos[2] - p[2]) <= fb.radius;
-  }
-  return allowed.some((s) => Math.hypot(s.pos[0] - p[0], s.pos[1] - p[1], s.pos[2] - p[2]) <= s.radius);
+  return spawnsFor(st, opts).some((s) => Math.hypot(s.pos[0] - p[0], s.pos[1] - p[1], s.pos[2] - p[2]) <= s.radius);
 }
 
 /** Has a body at `p` fallen out of the world (more than KILL_MARGIN below @world.bounds.min.y)? False with no bounds. A seated
