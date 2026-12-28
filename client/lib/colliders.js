@@ -552,7 +552,7 @@ export function sightBlocked(from, to) {
       _rsSeen.add(id);
       const e = colliders.get(id), o = e?.obj;
       if (!e || e.mask || !e.box || o.visible === false || !inScope(e)) continue;
-      _sInv.copy(matrixOf(o)).invert(); _sA.copy(from).applyMatrix4(_sInv); _sB.copy(to).applyMatrix4(_sInv);
+      _sInv.copy(o.isObject3D ? o.matrixWorld : matrixOf(o)).invert(); _sA.copy(from).applyMatrix4(_sInv); _sB.copy(to).applyMatrix4(_sInv);
       const far = _rsD.subVectors(_sB, _sA).length();
       if (slabT(_sA, _rsD.divideScalar(far || 1), e.box, far) === null) continue;
       const S = o.isObject3D ? sightOf(e) : null;   // a structure's wall is its box
