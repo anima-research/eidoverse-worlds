@@ -178,4 +178,20 @@ console.log('\nDWELL');
   }
 }
 
+// load-work.js: the note about loading that the page sends its server names nobody. The file it lands in would say who was near whom.
+{
+  const { GlobalRegistrator } = await import('@happy-dom/global-registrator'); GlobalRegistrator.register({ url: 'http://localhost/?world=first&name=digi' });
+  const real = globalThis.setTimeout, sent = []; let post;
+  try {
+    globalThis.fetch = async (u, o) => { if (u === '/perflog') sent.push(o.body); return new Response('ok'); };
+    globalThis.setTimeout = (f, ms, ...a) => (ms === 40_000 ? (post = f, 0) : real(f, ms, ...a));   // its first note is due at 40 s
+    const W = await import('../../client/lib/render/load-work.js'), frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+    W.loadNote('vrm digi.vrm', 'pool-hit'); const w = W.beginWork('avatar Digi: the first'); w.phase('body');
+    await frame(); await frame(); for (const t = performance.now(); performance.now() - t < 220;); await frame(); await frame(); w.end();   // a freeze while Digi loads
+    post(); const n = JSON.parse(sent[0]), here = [...globalThis.__loadLog, ...globalThis.__loadJank].join();
+    check('a load note says what kind of thing loaded or froze the page, never whose; this page\'s own console keeps the names', !/digi|first/i.test(sent[0]) && n.load.length === 2
+      && n.load[1].startsWith('avatar: body') && /avatar\[body\]/.test(n.jank.join()) && /digi\.vrm/.test(here) && /during: avatar Digi/.test(here), sent[0]);
+  } finally { globalThis.setTimeout = real; await GlobalRegistrator.unregister(); }
+}
+
 S.done();

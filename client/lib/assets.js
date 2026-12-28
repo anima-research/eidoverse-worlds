@@ -237,7 +237,7 @@ export async function loadVRM(libPath, { priority = 1 } = {}) {
   const t0 = performance.now();
   const pooled = takePooledVrm(libPath);
   if (pooled) {
-    loadNote(`vrm ${libPath.split('/').pop()}: pool-hit — ${Math.round(performance.now() - t0)}ms`);
+    loadNote(`vrm ${libPath.split('/').pop()}`, `pool-hit — ${Math.round(performance.now() - t0)}ms`);
     return pooled;
   }
   const work = beginWork(`vrm ${libPath.split('/').pop()}`);
