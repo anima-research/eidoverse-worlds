@@ -370,15 +370,18 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
       wire2.dispose();
     }
 
-    const { av: av8, rd: rd8 } = await dropBody('octo8x5-test', makeOctoGlb(8, 5, false));
+    const { av: av12, rd: rd12 } = await dropBody('octo12x5-test', makeOctoGlb(12, 5, false, true));
     try {
-      const simKeys = Object.keys(rd8.p);
-      const missingArms = Array.from({ length: 8 }, (_, a) => `A${a}`).filter((a) => !simKeys.some((k) => k.startsWith(`${a}_`)));
-      check('A-46b 8-arm octopus distributes the 24-particle cap round-robin so every arm is simulated',
-        rd8.done && simKeys.length <= 24 && missingArms.length === 0,
-        JSON.stringify({ particles: simKeys.length, missingArms }));
+      const simKeys = Object.keys(rd12.p);
+      const poseKeys = Object.keys(rd12.finalPose ?? {});
+      const stiffArms = Array.from({ length: 12 }, (_, a) => `A${a}`).filter((a) =>
+        simKeys.filter((k) => k.startsWith(`${a}_`)).length < 2 || !poseKeys.some((k) => k.startsWith(`${a}_`)));
+      const snap = rd12.snapshot();
+      check('A-46b 12-arm octopus simulates up to 64 joints so every arm bends while snapshot() stays within the 24-joint wire cap',
+        rd12.done && simKeys.length <= 64 && simKeys.length > 24 && snap.j.length === 24 && stiffArms.length === 0,
+        JSON.stringify({ particles: simKeys.length, snap: snap.j.length, stiffArms }));
     } finally {
-      av8.dispose();
+      av12.dispose();
     }
 
     const cloudBytes = new Uint8Array(fs.readFileSync(new URL('../fixtures/dumb-cloud.glb', import.meta.url)));
@@ -390,6 +393,76 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
         JSON.stringify({ done: rdCloud.done, headY: +headY.toFixed(3) }));
     } finally {
       avCloud.dispose();
+    }
+
+    // A-46d: bare THREE.Bone skeleton with a `head` tag and no declared chains — all 8 arms bend, and >24-char bone names are dropped from snapshot()
+    {
+      const nodes = [
+        { name: 'SkelRoot', children: [1], extras: { eidoverse: { tags: ['root'] } } },
+        { name: 'SkelCore', translation: [0, 1, 0], children: [2] },
+        { name: 'SkelHead', translation: [0, 0.35, 0], extras: { eidoverse: { tags: ['head'] } } },
+      ];
+      const joints = [1, 2];
+      for (let a = 0; a < 8; a++) {
+        const th = (a * 2 * Math.PI) / 8;
+        let par = 1;
+        for (let k = 0; k < 3; k++) {
+          const r = k ? 0.16 : 0.2;
+          const nm = (a === 0 && k === 2) ? 'VeryLongTentacleBoneNameExceeding24Chars' : `S${a}_${k}`;
+          nodes.push({ name: nm, translation: [Math.cos(th) * r, k ? -0.04 : 0, Math.sin(th) * r] });
+          const me = nodes.length - 1;
+          (nodes[par].children ??= []).push(me);
+          joints.push(me);
+          par = me;
+        }
+      }
+      const skelGlb = glbOf({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes, skins: [{ joints }] });
+      const { av: avSkel, rd: rdSkel } = await dropBody('skel8-no-chains', skelGlb);
+      try {
+        const poseKeys = Object.keys(rdSkel.finalPose ?? {});
+        const stiff = Array.from({ length: 8 }, (_, a) => `S${a}`).filter((a) => !poseKeys.some((k) => k.startsWith(`${a}_`)));
+        const snap = rdSkel.snapshot();
+        const over24 = snap.j.filter((j) => j[0].length > 24);
+        check('A-46d bare skeleton with head tag and no chains bends all 8 arms and drops >24-char names from snapshot()',
+          rdSkel.done && stiff.length === 0 && over24.length === 0 && snap.j.length <= 24,
+          JSON.stringify({ particles: Object.keys(rdSkel.p).length, stiff, over24, snap: snap.j.length }));
+      } finally {
+        avSkel.dispose();
+      }
+    }
+
+    // A-46e: chains that start at the core node itself (floor-level root tag) still anchor on Core and keep head above ground
+    {
+      const nodes = [
+        { name: 'Top', children: [1], extras: { eidoverse: { tags: ['root'] } } },
+        { name: 'Core', translation: [0, 1, 0], children: [2] },
+        { name: 'Dome', translation: [0, 0.35, 0], extras: { eidoverse: { tags: ['head'] } } },
+      ];
+      const chains = {};
+      for (let a = 0; a < 4; a++) {
+        const th = (a * 2 * Math.PI) / 4;
+        const names = ['Core'];
+        let par = 1;
+        for (let k = 0; k < 3; k++) {
+          const r = k ? 0.16 : 0.2;
+          nodes.push({ name: `C${a}_${k}`, translation: [Math.cos(th) * r, k ? -0.04 : 0, Math.sin(th) * r] });
+          const me = nodes.length - 1;
+          (nodes[par].children ??= []).push(me);
+          par = me;
+          names.push(`C${a}_${k}`);
+        }
+        chains[`arm${a}`] = { nodes: names, mode: 'ik', stretch: 1.0 };
+      }
+      const coreChainGlb = glbOf({ asset: { version: '2.0', extras: { eidoverse: { body: { chains } } } }, scene: 0, scenes: [{ nodes: [0] }], nodes });
+      const { av: avCore, rd: rdCore } = await dropBody('core-started-chains', coreChainGlb);
+      try {
+        const headY = avCore.tagNode('head').getWorldPosition(avCore.root.position.clone()).y;
+        check('A-46e chains starting at the core node itself still pick Core as hips and keep head above ground',
+          rdCore.done && rdCore.nodes.hips.name === 'Core' && headY >= 0,
+          JSON.stringify({ core: rdCore.nodes.hips.name, headY: +headY.toFixed(3) }));
+      } finally {
+        avCore.dispose();
+      }
     }
   }
 }

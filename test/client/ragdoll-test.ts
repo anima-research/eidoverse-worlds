@@ -671,52 +671,7 @@ console.log('\npin (the grabbed joint):');
     rd.done && stretchOf(rd) < 0.10, `done=${rd.done} stretch=${(stretchOf(rd) * 100).toFixed(0)}%`);
 }
 
-// non-humanoid per-bone ragdoll (#14): articulated tentacle body falls joint-by-joint, preserves lengths, and writes pose
 {
-  const root = new THREE.Group();
-  const body = new THREE.Object3D(); body.name = 'BodyCore'; body.position.set(0, 1.0, 0); root.add(body);
-  const head = new THREE.Object3D(); head.name = 'DomeHead'; head.position.set(0, 0.35, 0); body.add(head);
-  const makeTent = (prefix: string, sx: number) => {
-    const names: string[] = [];
-    let parent: any = body;
-    for (let i = 0; i < 4; i++) {
-      const n = new THREE.Object3D();
-      n.name = `${prefix}_${i}`;
-      n.position.set(i === 0 ? sx * 0.25 : sx * 0.22, i === 0 ? 0.05 : -0.05, 0);
-      parent.add(n);
-      names.push(n.name);
-      parent = n;
-    }
-    return names;
-  };
-  const leftNodes = makeTent('TentL', 1), rightNodes = makeTent('TentR', -1);
-  root.updateMatrixWorld(true);
-  const byName = new Map<string, any>();
-  root.traverse((o: any) => { if (o.name) byName.set(o.name, o); });
-  let lastPose: any = null;
-  const nhAvatar = {
-    vrm: null,
-    root,
-    bodyTags: {
-      chains: {
-        tent_l: { nodes: leftNodes, mode: 'ik', floating: false },
-        tent_r: { nodes: rightNodes, mode: 'ik', floating: false },
-      },
-    },
-    tagNode: (t: string) => (t === 'pelvis' || t === 'root' ? body : t === 'head' ? head : null),
-    _nodeByName: (n: string) => byName.get(n) ?? null,
-    setPose: (p: any) => { lastPose = p; },
-  };
-  const rd: any = new Ragdoll(nhAvatar, new THREE.Vector3(1.2, 0, 0.4));
-  let steps = 0;
-  while (!rd.done && steps < 1200) { rd.step(1 / 60); steps++; }
-  const minY = Math.min(...Object.values(rd.p).map((p: any) => p.y));
-  const poseKeys = Object.keys(lastPose ?? {});
-  const snap = rd.snapshot();
-  check('non-humanoid articulated body simulates per-bone particles, settles above ground, preserves bone lengths, and outputs per-bone pose',
-    rd.done && rd.links.length >= 9 && stretchOf(rd) < 0.05 && minY >= -0.01 && poseKeys.length >= 6 && snap.j.length >= 10,
-    `done=${rd.done} links=${rd.links.length} stretch=${(stretchOf(rd) * 100).toFixed(1)}% minY=${minY.toFixed(3)} pose=${poseKeys.length} snap=${snap.j.length}`);
-
   // Rigid-only non-humanoid (no articulated chains) still falls back cleanly to single-sphere collider
   const cloudRoot = new THREE.Group();
   const cloudAvatar = { vrm: null, root: cloudRoot, bodyTags: { chains: { mitten: { nodes: ['Mitten'], floating: true, stretch: 'free' } } }, setPose: () => {} };
