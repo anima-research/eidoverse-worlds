@@ -124,7 +124,7 @@ export class AgentReach {
   }
   /** Why, by name, with the rule after a consent no. Never an invitation to try again (11 refused reaches, 12-13). */
   private noWords(m: any): string {
-    const id = String(m.to ?? m.by ?? ""), who = this.a.nameOfActor(id) ?? id;
+    const id = String(m.to ?? m.by ?? ""), who = nameShown(this.a.nameOfActor(id) ?? id);
     const why = m.type === "reach-revoked" ? `${who} let go of it` : String(m.why ?? "it can't be shown");
     return [id ? why.split(id).join(who) : why, m.fix].filter(Boolean).map((x) => String(x).replace(/\.?$/, ".")).join(" ");
   }
@@ -162,7 +162,7 @@ export class AgentReach {
       if (t.space === "self") return { pos: frameToWorld([this.a.pos.x, this.a.pos.y, this.a.pos.z], this.a.yaw, t.p) };
       const person = this.a.people.get(t.space);
       const pp = posePosition(person?.pose);
-      if (!person || !pp) return { err: `${t.space} is not here (or has no position yet)` };
+      if (!person || !pp) return { err: `${nameShown(t.space)} is not here (or has no position yet)` };
       return { pos: AgentReach.poseToWorld(person.pose, t.p)! };
     }
     const self = t.who === this.a.name;
@@ -171,12 +171,12 @@ export class AgentReach {
     const path = self ? this.a.avatar : (person!.avatar || DEFAULT_BODY);
     const body = this.reachBodySync(path);
     if (body === undefined) return undefined;
-    if (!body) return { err: `${self ? "your" : `${t.who}'s`} body couldn't be set up on this server (its model, or the server's skeleton solver, didn't load), so it can't check this reach` };
+    if (!body) return { err: `${self ? "your" : `${nameShown(t.who)}'s`} body couldn't be set up on this server (its model, or the server's skeleton solver, didn't load), so it can't check this reach` };
     if (self) body.poseAt([this.a.pos.x, this.a.pos.y, this.a.pos.z], this.a.yaw, this.a.heldPose ?? null, 1, this.a.clip !== "ragdoll");
     else {
       const pose = person!.pose;
       const pp = posePosition(pose);
-      if (!pp) return { err: `${t.who} has no known position yet` };
+      if (!pp) return { err: `${nameShown(t.who)} has no known position yet` };
       body.poseAt(pp, pose?.yaw ?? 0, (pose as { pose?: Record<string, number[]> | null })?.pose ?? null, pose?.scale, pose?.clip !== "ragdoll");
       const q = (pose as { q?: unknown } | null)?.q;
       if (Array.isArray(q) && q.length === 4 && q.every(Number.isFinite) && Math.hypot(...q) > 1e-6) {
@@ -184,7 +184,7 @@ export class AgentReach {
       }
     }
     const c = body.contact(t.point!, t.standoff ?? 0.02);
-    if (!c) return { err: `${t.who}'s rig has no ${t.point}` };
+    if (!c) return { err: `${nameShown(t.who)}'s rig has no ${t.point}` };
     return c;
   }
 
@@ -269,7 +269,7 @@ export class AgentReach {
       mine.asked = null;
       if (mine.no) {
         const { no } = mine;
-        return { ok: false, text: `${limbW} toward ${what}: ${had ? "no longer shown" : "not shown to anyone"} — ${no.code === "consent" ? `${this.a.nameOfActor(no.to) ?? no.to}'s consent refused it (class ${no.class}): ` : ""}${this.noWords(no)} The reach is withdrawn${had ? "" : "; nobody saw your hand there"}.` };
+        return { ok: false, text: `${limbW} toward ${what}: ${had ? "no longer shown" : "not shown to anyone"} — ${no.code === "consent" ? `${nameShown(this.a.nameOfActor(no.to) ?? no.to)}'s consent refused it (class ${no.class}): ` : ""}${this.noWords(no)} The reach is withdrawn${had ? "" : "; nobody saw your hand there"}.` };
       }
       if (this.a.reaches.get(limb) !== entry) return { ok: false, text: `${limbW} toward ${what}: this reach ended before ${mine.shown ? "it was measured" : "the world answered it"}` };
       if (!mine.shown) { mine.owed = true; unsure = "not confirmed yet: the world hasn't said whether your hand is shown, and you'll hear when it does. "; }
@@ -278,8 +278,8 @@ export class AgentReach {
     const pair = this.meetings().find((p) => p.limb === limb), read = this.reachReading?.meetings?.find((m: { limb: string }) => m.limb === limb);
     if (pair) {
       mine.told = pair.holding;
-      return { ok: true, text: `${pair.holding ? `${pair.with} ${heldWords(pair)}`
-        : apartWords(pair, read?.short || read?.why ? read : { why: "err" in res ? res.err : "the bodies are still loading" })}. reach {release: true} lets go.` };
+      return { ok: true, text: `${pair.holding ? `${nameShown(pair.with)} ${heldWords(pair)}`
+        : apartWords({ ...pair, with: nameShown(pair.with) }, read?.short || read?.why ? read : { why: "err" in res ? res.err : "the bodies are still loading" })}. reach {release: true} lets go.` };
     }
     if (res.state !== "ok") {
       const why = res.state === "err" ? res.err : "skeletons still loading; the verdict follows on the next check";

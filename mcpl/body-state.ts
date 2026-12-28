@@ -17,6 +17,8 @@ import { foldedIn } from "../shared/wing-presence.js";
 import { readBodyMode } from "../shared/body-mode.js";
 import { poseChannels } from "../shared/humanoid.js";
 import { shown } from "../shared/shown.js";
+import { nameShown } from "../shared/protocol/names.js";
+import { nameWords } from "../shared/text.js";
 
 export type PublicPose = {
   p: number[]; yaw: number; speed: number; clip: string;
@@ -40,11 +42,12 @@ export type BodyObservation = {
 export const BODY_STALE_MS = POSE_OLD_MS;
 const round = (n: number) => Math.round(n * 1000) / 1000;
 const hasClipPhase = (p: PublicPose) => Number.isFinite(p.clipTime) && p.clipTime! >= 0 && (!p.clipTimeSlot || p.clipTimeSlot === p.clip);
-const whose = (o: BodyObservation) => o.self ? "your" : `${o.who}'s`;
+const whose = (o: BodyObservation) => o.self ? "your" : `${nameShown(o.who)}'s`;
 const CLIENT_DATA = "it's in what its client publishes, so calling again changes nothing until that client publishes a usable one";
 const DETAILS = ["summary", "bones", "contacts", "all"];
 const detailRefused = (detail: unknown) => ({ ok: false, error: `detail must be summary, bones, contacts or all, so nothing was read; you sent ${shown(detail)}` });
-function meetingWords(m: Meeting): string {
+function meetingWords(meeting: Meeting): string {
+  const m = { ...meeting, with: nameShown(meeting.with) };
   if (m.state === "holding") return holdingWords(m);
   if (m.state === "apart") return `reaching for ${m.with}'s ${limbWord(m.theirs)} as it reaches back${m.short ? `, ${gapWords(m.short)}` : ", not touching yet"}`;
   return `can't be told whether it's ${holdingWords(m)} (${m.why})`;
@@ -304,7 +307,7 @@ export class BodyStateReader {
       freshness: freshness(obs), ...classifyIncomingReach(solved, entry, whyUnsolved),
     });
     const incomingTail = (rows: any[] | undefined) => (rows?.length
-      ? `, ${rows.length} incoming reach${rows.length === 1 ? "" : "es"} (${rows.map((r) => `${r.from} ${r.limb}${r.point ? `→${r.point}` : ""}: ${r.state}`).join("; ")})`
+      ? `, ${rows.length} incoming reach${rows.length === 1 ? "" : "es"} (${rows.map((r) => `${nameShown(r.from)} ${nameWords(r.limb)}${r.point ? `→${nameWords(r.point)}` : ""}: ${r.state}`).join("; ")})`
       : "");
     const base = (o: BodyObservation, incomingRows?: any[], meetingRows?: Meeting[]): any => {
       const f = freshness(o), p = o.pose, valid = !validate(o);
@@ -318,7 +321,7 @@ export class BodyStateReader {
         ok: f.status === "current", who, avatar: o.avatar || null, self: o.self,
         bodyGeneration: { scope: "this observer", value: o.generation }, freshness: f,
         frame: o.frame ?? { source: "presence" },
-        summary: `${who}: ${f.status}; ${valid ? `${readBodyMode(p) ?? "body-mode unknown"}${p!.clip ? ` (playing ${p!.clip})` : ""}${wing}${clampBodyScale(p!.scale) !== 1 ? `, ${clampBodyScale(p!.scale)}× size` : ""} at (${p!.p.map(round).join(", ")}), ${count} published bone override(s)${unreadable.length ? ` (${unreadable.length} unreadable: ${unreadable.join(", ")})` : ""}, ${Object.keys(reaches).length} held reach(es)${meetings.map((m) => `, ${meetingWords(m)}`).join("")}${incomingTail(incoming)}` : "pose unknown"}.`,
+        summary: `${nameShown(who)}: ${f.status}; ${valid ? `${readBodyMode(p) ?? "body-mode unknown"}${p!.clip ? ` (playing ${nameWords(p!.clip)})` : ""}${wing}${clampBodyScale(p!.scale) !== 1 ? `, ${clampBodyScale(p!.scale)}× size` : ""} at (${p!.p.map(round).join(", ")}), ${count} published bone override(s)${unreadable.length ? ` (${unreadable.length} unreadable: ${unreadable.map((b) => nameWords(b)).join(", ")})` : ""}, ${Object.keys(reaches).length} held reach(es)${meetings.map((m) => `, ${meetingWords(m)}`).join("")}${incomingTail(incoming)}` : "pose unknown"}.`,
         root: valid ? { position: [...p!.p], yaw: wrapDeg(p!.yaw * R2D), forward: new THREE.Vector3(0, 0, 1).applyQuaternion(rootQ(p!)).toArray() } : null,
         scale: clampBodyScale(p?.scale),
         bodyMode: readBodyMode(p), clip: p?.clip ?? null, posture: p?.clip ?? null,
