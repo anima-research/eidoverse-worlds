@@ -18,7 +18,7 @@ import { declaredLabel } from './declares.js';
 import { effectiveSky } from './forecast.js';
 import { normalizeSound, gainAt, evenGainAt } from './sound.js';
 import { modelWord, modelName } from './eido.js';
-import { quoted } from './text.js';
+import { nameWords, quoted } from './text.js';
 
 /** The first answer: how many people, things and ways on it names at most, and how far off is still close (m).
  *  words: past how many in the whole answer no thing is added. The rest is counted. */
@@ -77,7 +77,7 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
   const nameOf = (id) => { const c = rec(id) ?? {}; if (typeof c.label === 'string' && c.label.trim()) return quoted(c.label, 80);
     const m = drawnWords(id); if (m && m !== 'thing') return modelName(m);
     const b = seatsOf(id).map((s) => bodyOf(s.station))[0];
-    return b ? (b.action === 'sit' ? 'somewhere to sit' : `something to ${b.action}`) : isObj(c.text) ? 'a sign' : isObj(c.picture) ? 'a picture' : isObj(c.video) ? 'a video' : readAs(id).can.length ? 'something to use' : 'something'; };
+    return b ? (b.action === 'sit' ? 'somewhere to sit' : `something to ${nameWords(b.action)}`) : isObj(c.text) ? 'a sign' : isObj(c.picture) ? 'a picture' : isObj(c.video) ? 'a video' : readAs(id).can.length ? 'something to use' : 'something'; };
 
   // ── what counts: what a thing DOES, not how deep it sits. You can use it, sit on it or read it, or somebody described it.
   // a11y.js readOut says what it can do, here and in one's own answer: a component it learns to read counts at once
@@ -111,7 +111,7 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
   const spoken = new Set();   // what the sentences about me have already named, so that no list says it again
   const where = (t) => (around.includes(t) ? 'around you' : way(t.pos, t.box)) + (isObj(rec(t.id)?.motion) && !rec(t.id).motion.part ? ', moving' : '');
   const close = things.filter((t) => t.worth && !spoken.has(t.id)).sort((a, b) => b.score - a.score);
-  const seat = me.seat && E[me.seat] ? rec(me.seat)?.parent?.to ?? me.seat : null;
+  const sat = me.seat && E[me.seat] ? rec(me.seat)?.parent?.to ?? me.seat : null, seat = sat && perceivable(st, sat) ? sat : null;
   const mine = () => { const byThing = close.filter((t) => t.d <= BY_M && t.id !== seat && !around.includes(t)).sort((a, b) => a.d - b.d)[0], byPlace = places.find((x) => x.d <= BY_M);
     const by = byPlace && !(byThing?.d < byPlace.d) ? byPlace.name : byThing ? nameOf(byThing.id) : null;
     const room = here[0]?.name ?? (around[0] ? nameOf(around[0].id) : null);
