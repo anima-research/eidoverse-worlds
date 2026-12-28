@@ -3,9 +3,12 @@
 // left out. Pure: the caller says where things stand and what time it is. Nothing here is stored.
 import { rootOf, drawnModel, partsOf } from './protocol/objects.js';
 import { perceivable, perceivedRecord } from './protocol/perceive.js';
-import { socketsUnder, bodyOf } from './socket-body.js';
+import { socketsUnder, bodyOf, lookYaw } from './socket-body.js';
 import { placesOf, inRegion, destinationOf, frameVolume, toWorld, names as namesPlace } from './places.js';
-import { isNamed, resolveEntity } from './entity-ref.js';
+import { isNamed, resolveEntity, searchForm, unshown } from './entity-ref.js';
+import { nameShown } from './protocol/names.js';
+import { qHeading } from './rot.js';
+import { compass } from './water-kind.js';
 import { readOut } from './a11y.js';
 import { saysOf } from './says.js';
 import { facingRelation, relativeBearing } from './facing.js';
@@ -14,22 +17,20 @@ import { presenceLabel } from './presence-wire.js';
 import { declaredLabel } from './declares.js';
 import { effectiveSky } from './forecast.js';
 import { normalizeSound, gainAt, evenGainAt } from './sound.js';
-import { modelWord } from './eido.js';
-import { graphemeList } from './text.js';
+import { modelWord, modelName } from './eido.js';
+import { quoted } from './text.js';
 
-/** The first answer: how many people, things and ways on it names at most, and how far off is still close (m). words: after
- *  how many of their own the things stop; all: past how many in the whole answer no thing is added. The rest is counted. */
-export const FIRST = Object.freeze({ people: 3, things: 4, ways: 2, close: 30, words: 16, all: 70 });
+/** The first answer: how many people, things and ways on it names at most, and how far off is still close (m).
+ *  words: past how many in the whole answer no thing is added. The rest is counted. */
+const FIRST = Object.freeze({ people: 3, things: 4, ways: 2, close: 30, words: 70 });
 /** One helping of "more"; the longest list "all" reads out. */
-export const MORE = 6, ALL_MAX = 60;
+const MORE = 6, ALL_MAX = 60;
 const FACE_DEG = 20, FACE_MAX = 60, BY_M = 6, HEAR_MIN = 0.03, UP_M = 2.5, ROOM_MAX = 80, ONCE_MS = 30_000;   // ONCE_MS: a sound played once, whose length nobody stores, is over by then
 const WEATHER = { sunshower: "It's raining in the sun", rain: "It's raining", storm: "There's a storm", cyclone: "There's a cyclone", darkstorm: "There's a dark storm" };
-const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v) && v.purged !== true;
 const cap = (s) => s.replace(/^[a-z]/, (c) => c.toUpperCase());
 const list = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
 const metres = (d) => { const n = d < 10 ? Math.max(1, Math.round(d)) : Math.round(d / 5) * 5; return `${n} metre${n === 1 ? '' : 's'}`; };
-const clip = (s, max) => { const g = graphemeList(String(s ?? '').replace(/\s+/g, ' ').trim()); return g.slice(0, max).join('') + (g.length > max ? '…' : ''); };
 
 /** Which way `to` is for somebody at `from` facing `yaw`: "2 o'clock" (12 is ahead), or with `sides` "to your right". */
 export function direction(from, yaw, to, sides = false) {
@@ -47,13 +48,11 @@ export function direction(from, yaw, to, sides = false) {
  *   poseOf: (id: string) => {pos: number[], q?: number[], yaw?: number, scale?: any} | null,
  *   sizeOf?: (model: string) => {size: number[], center?: number[]} | null, metaOf?: (model: string) => any, now: number, sky?: any}} w
  *   st: the fold, as this reader has it. me.yaw: where they look. sizeOf: a model's box, as the server sends it ("geom").
- * @param {{part?: 'first' | 'more' | 'me' | 'all', at?: string, told?: Set<string>, sides?: boolean,
- *   mark?: (words: string, what: 'name' | 'person' | 'text' | 'file') => string}} o
+ * @param {{part?: 'first' | 'more' | 'me' | 'all', at?: string, told?: Set<string>, sides?: boolean}} o
  *   told: what this reader was told since their last first answer (kept by the caller; "more" goes on from it).
- *   mark: how somebody's own words (what: their name for a thing or place, a person's name, a text, a model's file name) are set off from ours.
- * @returns {{lines: Line[], left: {things: number, undescribed: number}}}
+ * @returns {Line[]}
  */
-export function describe(w, { part = 'first', at = '', told = new Set(), sides = false, mark = (s, what) => (what === 'person' || what === 'file' ? s : `“${s}”`) } = {}) {
+export function describe(w, { part = 'first', at = '', told = new Set(), sides = false } = {}) {
   const { st, me, now } = w, E = st?.entities ?? {}, rec = (id) => E[id]?.c;
   const kidsOf = new Map(); for (const id of Object.keys(E)) { const p = E[id]?.c?.parent?.to; if (p) (kidsOf.get(p) ?? kidsOf.set(p, []).get(p)).push(id); }
   const kids = (id) => kidsOf.get(id) ?? [];
@@ -73,10 +72,10 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
         min = min ? min.map((m, i) => Math.min(m, v[i])) : v; max = max ? max.map((m, i) => Math.max(m, v[i])) : v; } }
     return min && min.every(Number.isFinite) && max.every(Number.isFinite) ? { min, max } : null; };
   const near = (p, box) => (box ? [Math.min(box.max[0], Math.max(box.min[0], me.pos[0])), (box.min[1] + box.max[1]) / 2, Math.min(box.max[2], Math.max(box.min[2], me.pos[2]))] : p.pos);
-  const modelName = (id) => { const m = drawnModel(id, rec, kids); return m ? modelWord(m).replace(/[^\p{L}\p{M}\p{N} .']+/gu, ' ').replace(/\s+\d+$/, '').trim().split(/\s+/).slice(0, 5).join(' ') : ''; };
+  const drawnWords = (id) => { const m = drawnModel(id, rec, kids); return m ? modelWord(m).replace(/[^\p{L}\p{M}\p{N} .']+/gu, ' ').replace(/\s+\d+$/, '').trim().split(/\s+/).slice(0, 5).join(' ') : ''; };
   const seatsOf = (id) => socketsUnder(id, kids, rec).filter((s) => bodyOf(s.station));
-  const nameOf = (id) => { const c = rec(id) ?? {}; if (typeof c.label === 'string' && c.label.trim()) return mark(clip(c.label, 80), 'name');
-    const m = modelName(id); if (m && m !== 'thing') return mark(m, 'file');
+  const nameOf = (id) => { const c = rec(id) ?? {}; if (typeof c.label === 'string' && c.label.trim()) return quoted(c.label, 80);
+    const m = drawnWords(id); if (m && m !== 'thing') return modelName(m);
     const b = seatsOf(id).map((s) => bodyOf(s.station))[0];
     return b ? (b.action === 'sit' ? 'somewhere to sit' : `something to ${b.action}`) : isObj(c.text) ? 'a sign' : isObj(c.picture) ? 'a picture' : isObj(c.video) ? 'a video' : readAs(id).can.length ? 'something to use' : 'something'; };
 
@@ -99,7 +98,7 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
   for (const id of Object.keys(E)) if (id !== '@world' && (rec(id)?.places || w.metaOf && rec(id)?.model) && perceivable(st, id)) { const p = w.poseOf(id); if (p?.pos) holders.push([id, { id, ...p }]); }
   for (const [id, h] of holders) for (const p of placesOf(rec(id)?.model ? w.metaOf?.(rec(id).model) : null, rec(id)?.places)) {
     if (p.kind === 'seat' || /^arrive_/.test(p.name)) continue;
-    const dest = destinationOf(h, p), name = mark(clip(p.label ?? p.name.replace(/_/g, ' '), 80), 'name'), x = { key: `${id}/${p.name}`, id, p, name, pos: [dest.x, dest.y, dest.z], d: far([dest.x, 0, dest.z]) };
+    const dest = destinationOf(h, p), name = quoted(p.label ?? p.name.replace(/_/g, ' '), 80), x = { key: `${id}/${p.name}`, id, p, name, pos: [dest.x, dest.y, dest.z], d: far([dest.x, 0, dest.z]) };
     if (inRegion(h, p, me.pos)) here.push({ ...x, vol: frameVolume(h) * [0, 1, 2].reduce((v, i) => v * (p.max[i] - p.min[i]), 1) }); else places.push(x); }
   here.sort((a, b) => a.vol - b.vol); places.sort((a, b) => a.d - b.d);
 
@@ -124,42 +123,43 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
     if (!out) return null; spoken.add(out.key ?? out.id); const name = out.name ?? nameOf(out.id);
     return { ...out, name, line: { kind: out.place ? 'way' : 'thing', text: `You face ${name}, ${metres(out.d)} off.`, ...(out.place ? {} : { ids: [out.id] }), pos: out.mid ?? out.pos } }; };
 
-  // ── the lines
-  const person = (p) => { const pos = Array.isArray(p.pose?.p) && p.pose.p.length >= 3 && p.pose.p.every(Number.isFinite) ? p.pose.p : null, who = p.blocked ? 'somebody you blocked' : mark(p.id, 'person');
-    if (!pos) return { d: Infinity, line: { kind: 'person', text: `${cap(who)}, just arrived.` } };
-    if (p.blocked) return { d: far(pos), line: { kind: 'person', text: `${cap(who)}, ${way(pos)}.`, pos } };
-    const mode = readBodyMode(p.pose), clipIs = p.pose.clip, down = clipIs === 'ragdoll' || mode === 'lie' || clipIs === 'lie', on = p.seat && E[p.seat] ? rec(p.seat)?.parent?.to ?? p.seat : null;
+  // ── the lines. Who somebody is: their name as nameShown gives it, its first letter as they wrote it
+  const whoIs = (p) => (p.blocked ? 'somebody you blocked' : nameShown(p.id));
+  const person = (p) => { const pos = Array.isArray(p.pose?.p) && p.pose.p.length >= 3 && p.pose.p.every(Number.isFinite) ? p.pose.p : null, who = p.blocked ? cap(whoIs(p)) : whoIs(p);
+    if (!pos) return { d: Infinity, line: { kind: 'person', text: `${who}, just arrived.` } };
+    if (p.blocked) return { d: far(pos), line: { kind: 'person', text: `${who}, ${way(pos)}.`, pos } };
+    const mode = readBodyMode(p.pose), clipIs = p.pose.clip, down = clipIs === 'ragdoll' || mode === 'lie' || clipIs === 'lie', host = p.seat && E[p.seat] ? rec(p.seat).parent?.to ?? p.seat : null, on = host && perceivable(st, host) ? host : null, sq = host && w.poseOf(p.seat);
     const doing = on ? `on ${nameOf(on)}` : down ? 'lying down' : mode === 'sit' || /^sit/.test(clipIs ?? '') ? 'sitting' : mode === 'swim' ? 'swimming' : mode === 'fly' ? 'flying' : clipIs === 'walk' ? 'walking' : clipIs === 'run' ? 'running' : null;
-    const faces = down ? null : facingRelation(me.pos, pos, p.pose.yaw), pres = presenceLabel({ presence: p.presence ?? p.pose.presence, stalled: p.stalled });
-    return { d: far(pos), line: { kind: 'person', text: `${cap([who, way(pos), doing, faces, pres === 'present' ? null : pres].filter(Boolean).join(', '))}.`, pos } }; };
+    const faces = facingRelation(me.pos, pos, lookYaw(p.pose, host && { station: rec(p.seat).station, yaw: sq ? sq.yaw ?? qHeading(sq.q) : null })), pres = presenceLabel({ presence: p.presence ?? p.pose.presence, stalled: p.stalled });
+    return { d: far(pos), line: { kind: 'person', text: `${[who, way(pos), doing, faces, pres === 'present' ? null : pres].filter(Boolean).join(', ')}.`, pos } }; };
   const met = (p) => `person ${p.id}`;   // as `told` keeps them, apart from ids of things
   const people = () => w.people.map((p) => ({ key: met(p), ...person(p) })).sort((a, b) => a.d - b.d);
   const meet = (x) => { told.add(x.key); return x.line; };
   const count = (n, one, many = `${one}s`) => (n ? [`${n} more ${n === 1 ? one : many}`] : []);
   /** Things of one name are one line: "3 chairs" said once, at the nearest. */
   const grouped = (ts) => { const by = new Map(); for (const t of ts) { const n = nameOf(t.id); (by.get(n) ?? by.set(n, []).get(n)).push(t); } return [...by].map(([name, all]) => ({ name, all: all.sort((a, b) => a.d - b.d) })); };
-  const thingLine = ({ name, all }) => { for (const t of all) told.add(t.id);
-    return { kind: 'thing', text: `${cap(`${name}, ${all.length > 1 ? `${all.length} of them, nearest ` : ''}${where(all[0])}`)}.`, ids: all.map((t) => t.id), pos: all[0].mid }; };
+  const thingText = ({ name, all }) => `${cap(`${name}, ${all.length > 1 ? `${all.length} of them, nearest ` : ''}${where(all[0])}`)}.`;
+  const thingLine = (g) => { const { all } = g; for (const t of all) told.add(t.id);
+    return { kind: 'thing', text: thingText(g), ids: all.map((t) => t.id), pos: all[0].mid }; };
   const wayLine = (x) => { told.add(x.key); return { kind: 'way', text: `${cap(x.name)}, ${way(x.pos)}.`, pos: x.pos }; };
   const leftOver = (unmet = 0) => { const more = close.filter((t) => !told.has(t.id)).length, ways = places.filter((x) => !told.has(x.key)).length;
     const bits = [...count(unmet, 'person', 'people'), ...count(more, 'thing'), ...count(ways, 'place'), undescribed ? `${undescribed} thing${undescribed === 1 ? '' : 's'} nobody has described` : '', unplaced ? `${unplaced} that can't be placed yet` : ''].filter(Boolean);
-    return { lines: bits.length ? [{ kind: 'left', text: `${cap(list(bits))}.` }] : [], left: { things: more, undescribed } }; };
+    return bits.length ? [{ kind: 'left', text: `${cap(list(bits))}.` }] : []; };
 
   if (at) return one(at);
   if (part === 'me') { const m = mine(), f = faced();
-    const turn = COMPASS[Math.round(((Math.atan2(Math.sin(me.yaw), -Math.cos(me.yaw)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8];
-    return { lines: [{ ...m.line, text: `${m.text}${here.length > 1 ? `, which is in ${here.slice(1).map((x) => x.name).join(', in ')}` : ''}.` }, ...(Number.isFinite(me.yaw) ? [{ kind: 'me', text: `You face ${turn}${f ? `, towards ${f.name}, ${metres(f.d)} off` : ''}.` }] : []),
-      { kind: 'me', text: `You stand at x ${me.pos[0].toFixed(1)}, z ${me.pos[2].toFixed(1)}, height ${me.pos[1].toFixed(1)}.` }], left: { things: 0, undescribed } }; }
+    return [{ ...m.line, text: `${m.text}${here.length > 1 ? `, which is in ${here.slice(1).map((x) => x.name).join(', in ')}` : ''}.` }, ...(Number.isFinite(me.yaw) ? [{ kind: 'me', text: `You face ${compass(Math.sin(me.yaw), Math.cos(me.yaw))}${f ? `, towards ${f.name}, ${metres(f.d)} off` : ''}.` }] : []),
+      { kind: 'me', text: `You stand at x ${me.pos[0].toFixed(1)}, z ${me.pos[2].toFixed(1)}, height ${me.pos[1].toFixed(1)}.` }]; }
   if (part === 'more') { const unmet = people().filter((x) => !told.has(x.key)), lines = unmet.slice(0, MORE).map(meet);
     lines.push(...grouped(close.filter((t) => !told.has(t.id))).slice(0, MORE - lines.length).map(thingLine));
     for (const x of places) if (lines.length < MORE && !told.has(x.key)) lines.push(wayLine(x));
     if (!lines.length) lines.push({ kind: 'left', text: "That was everything here that you can use or read, or that somebody has described." });
-    const rest = leftOver(Math.max(0, unmet.length - MORE)); return { lines: [...lines, ...rest.lines], left: rest.left }; }
+    return [...lines, ...leftOver(Math.max(0, unmet.length - MORE))]; }
   told.clear();
   const m = mine(), f = faced(), ps = people(), nobody = ps.length ? [] : [{ kind: 'person', text: 'Nobody else is here.' }];
   for (const k of spoken) told.add(k);
   if (part === 'all') { const rows = [...ps.map(meet), ...(f ? [f.line] : []), ...grouped(things.filter((t) => !spoken.has(t.id)).sort((a, b) => a.d - b.d)).map(thingLine), ...places.filter((x) => !spoken.has(x.key)).map(wayLine)], over = rows.length - ALL_MAX;
-    return { lines: [m.line, ...nobody, ...rows.slice(0, ALL_MAX), ...(over > 0 ? [{ kind: 'left', text: `And ${over} more lines, farther off.` }] : [])], left: { things: 0, undescribed } }; }
+    return [m.line, ...nobody, ...rows.slice(0, ALL_MAX), ...(over > 0 ? [{ kind: 'left', text: `And ${over} more lines, farther off.` }] : [])]; }
 
   const lines = [m.line, ...nobody, ...ps.slice(0, FIRST.people).map(meet)];
   if (ps.length > FIRST.people) lines.push({ kind: 'person', text: `And ${count(ps.length - FIRST.people, 'person', 'people')[0]}.` });
@@ -169,39 +169,39 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
   if (ways.length) after.push({ kind: 'way', text: `Ways on: ${ways.map((l) => l.text.slice(0, -1)).join('; ')}.` });
   const heard = Object.keys(E).filter((id) => isObj(rec(id)?.sound) && perceivable(st, id)).map((id) => { const s = normalizeSound(rec(id).sound).sound, p = w.poseOf(id)?.pos; if (!s || !p || !s.playing || !s.loop && !(now - s.t0 < ONCE_MS)) return null;
     const d = Math.hypot(...[0, 1, 2].map((i) => p[i] - me.pos[i])), g = (s.spatial === false ? evenGainAt(d, s.radius) : gainAt(d, s.near, s.radius)) * (s.volume ?? 1);
-    return g > HEAR_MIN ? { g, id, pos: s.spatial === false ? null : p, name: s.description ? mark(clip(s.description.replace(/\.$/, ''), 80), 'text') : nameOf(id) } : null; }).filter(Boolean).sort((a, b) => b.g - a.g);
+    return g > HEAR_MIN ? { g, id, pos: s.spatial === false ? null : p, name: s.description ? quoted(s.description.replace(/\.$/, ''), 80) : nameOf(id) } : null; }).filter(Boolean).sort((a, b) => b.g - a.g);
   const sky = w.sky ? WEATHER[effectiveSky(w.sky, now)?.weather] : null;
   const [loud, ...others] = heard;
   if (sky) after.push({ kind: 'sense', text: `${sky}.` });
   if (loud) after.push({ kind: 'sense', text: `You hear ${loud.name}${loud.pos ? `, ${way(loud.pos)}` : ''}${others.length ? `${loud.pos ? ',' : ''} and ${others.length} other sound${others.length === 1 ? '' : 's'}` : ''}.`, ids: [loud.id], ...(loud.pos ? { pos: loud.pos } : {}) });
-  // things come last to the words and first out of them: past FIRST.all words in all, a thing is left for "more", never a person or a way
-  const size = (ls) => ls.reduce((n, l) => n + l.text.split(' ').length, 0), besides = size([...lines, ...after, ...leftOver().lines]), some = []; let n = 0;
+  // things come last to the words and first out of them: past FIRST.words in all, a thing is left for "more", never a person or a way
+  const size = (ls) => ls.reduce((n, l) => n + l.text.split(' ').length, 0), some = []; let n = size([...lines, ...after, ...leftOver()]);
   for (const g of grouped(close.filter((t) => !spoken.has(t.id) && !around.includes(t) && t.d <= FIRST.close)).slice(0, FIRST.things)) {
-    const more = `${g.name}, ${g.all.length > 1 ? 'n of them, nearest ' : ''}${where(g.all[0])}`.split(' ').length; if (n >= FIRST.words || besides + n + more > FIRST.all) break; some.push(g); n += more; }
+    n += size([{ text: thingText(g) }]); if (n > FIRST.words) break; some.push(g); }
   lines.push(...some.sort((a, b) => a.all[0].d - b.all[0].d).map(thingLine), ...after);
-  const rest = leftOver(); return { lines: [...lines, ...rest.lines], left: rest.left };
+  return [...lines, ...leftOver()];
 
   // ── one thing, person or place, by name: everything a body in the room could tell about it
-  function one(raw) { const q = String(raw).trim().replace(/^[«“"]+|[»”"]+$/g, ''), plain = (s) => String(s ?? '').trim().toLowerCase().replace(/^(the|an?)\s+/, ''), lq = plain(q), out = [];
-    const listOf = things.map((t) => ({ id: t.id, label: rec(t.id)?.label })), r = resolveEntity(q, listOf);
+  function one(raw) { const q = unshown(raw), plain = (s) => searchForm(s).replace(/^(the|an?)\s+/, ''), lq = plain(q), out = [];
+    const listOf = things.map((t) => ({ id: t.id, label: rec(t.id)?.label })), r = resolveEntity(raw, listOf);
     let hits = r.id ? [r.id] : r.ambiguous ? r.ambiguous.map((x) => x.id) : [];
-    const persons = w.people.filter((p) => !p.blocked && isNamed(raw, p.id)), spots = [...here, ...places].filter((x) => x.key.toLowerCase() === q.toLowerCase() || namesPlace(x.p, q));
+    const persons = w.people.filter((p) => !p.blocked && isNamed(raw, p.id)), spots = [...here, ...places].filter((x) => x.key.toLowerCase() === q.toLowerCase() || namesPlace(x.p, raw));
     if (!hits.length) hits = things.filter((t) => plain(rec(t.id)?.label) === lq).map((t) => t.id);   // "Orb" is "the Orb"
-    if (!hits.length && !persons.length && !spots.length) hits = things.filter((t) => `${rec(t.id)?.label ?? ''} ${modelName(t.id)}`.toLowerCase().includes(lq)).map((t) => t.id);
-    for (const p of persons) { const l = person(p).line, word = declaredLabel(p.declares); out.push(word ? { ...l, text: `${l.text} They say they are: ${mark(word, 'text')}.` } : l); }
+    if (!hits.length && !persons.length && !spots.length) hits = things.filter((t) => searchForm(`${rec(t.id)?.label ?? ''} ${drawnWords(t.id)}`).includes(lq)).map((t) => t.id);
+    for (const p of persons) { const l = person(p).line, word = declaredLabel(p.declares); out.push(word ? { ...l, text: `${l.text} They say they are: ${quoted(word)}.` } : l); }
     for (const x of spots.slice(0, 3)) out.push(here.includes(x) ? { kind: 'way', text: `You're in ${x.name}.`, pos: x.pos } : wayLine(x));
     const found = hits.map((id) => things.find((t) => t.id === id)).sort((a, b) => a.d - b.d);
     if (found.length === 1 || found.length && !out.length && found[0].d < 1) out.push(whole(found.shift()));
     for (const t of found.slice(0, MORE)) out.push(thingLine({ name: nameOf(t.id), all: [t] }));
     if (found.length > MORE) out.push({ kind: 'left', text: `And ${found.length - MORE} more like that.` });
-    if (!out.length) out.push({ kind: 'left', text: `Nothing here is called ${mark(clip(q, 80), 'text')}.` });
-    return { lines: out, left: { things: 0, undescribed } }; }
+    if (!out.length) out.push({ kind: 'left', text: `Nothing here is called ${quoted(q, 80)}.` });
+    return out; }
   function whole(t) { const { c, ...r } = readAs(t.id), f = t.box, bits = []; told.add(t.id);
     bits.push(`${cap(nameOf(t.id))}, ${where(t)}.`);
-    bits.push(r.description ? mark(clip(r.description, 500), 'text') : 'Nobody has described it.');
+    bits.push(r.description ? quoted(r.description, 500) : 'Nobody has described it.');
     if (f) { const s = [0, 1, 2].map((i) => f.max[i] - f.min[i]).map((v) => +v.toFixed(v < 1 ? 1 : 0)); bits.push(`About ${s[0]} by ${s[2]} metres, ${s[1]} high.`); }
     if (r.can.length) bits.push(`It ${list(r.can)}.`);
-    const on = w.people.filter((p) => p.seat && (p.seat === t.id || rec(p.seat)?.parent?.to === t.id)).map((p) => (p.blocked ? 'somebody you blocked' : mark(p.id, 'person'))); if (on.length) bits.push(`${cap(list(on))} ${on.length > 1 ? 'are' : 'is'} on it.`);
+    const on = w.people.filter((p) => p.seat && (p.seat === t.id || rec(p.seat)?.parent?.to === t.id)).map(whoIs); if (on.length) bits.push(`On it now: ${list(on)}.`);
     const { text, story, picture, video, sound } = c; for (const s of saysOf({ text, story, picture, video, sound }, { nameOf: (x) => (E[x] ? nameOf(x) : x), now })) bits.push(`${cap(s)}.`);
     const state = r.state.filter((s) => !/playing a sound|silent/.test(s)); if (state.length) bits.push(`Now: ${state.join(', ')}.`);
     const parts = partsOf(rec, kids, t.id).filter((k) => things.some((x) => x.id === k && x.worth)); if (parts.length) bits.push(`On or in it: ${list(parts.slice(0, MORE).map(nameOf))}${parts.length > MORE ? `, and ${parts.length - MORE} more` : ''}.`);

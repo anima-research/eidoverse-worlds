@@ -174,7 +174,7 @@ check("SH1 every read of one entity's own geometry in the authority is the index
 const NAME_OK: [string, string, string][] = [
   ["mcpl/tools.ts", "return `[${ag.handle(e.id)}]${c.label", "a hierarchy row is one entity, and a part has its own row"],
   ["mcpl/tools.ts", "const hit = (e: any) =>", "the hierarchy's search matches each entity's row"],
-  ["shared/describe.js", "hits = things.filter((t) => `${rec(t.id)?.label", "look's search matches a thing's own label, or its model as drawnModel gives it (modelName)"],
+  ["shared/describe.js", "hits = things.filter((t) => searchForm(`${rec(t.id)?.label", "look's search matches a thing's own label, or its model as drawnModel gives it (drawnWords)"],
   ["shared/protocol/sandbox.js", "slug(isEido(comps.model)", "a new id's slug, from the components being created"],
 ];
 const nameFiles = [...filesIn("shared", /\.js$/), ...filesIn("client/lib", /\.js$/), ...filesIn("mcpl", /\.ts$/)];

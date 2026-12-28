@@ -27,7 +27,7 @@ function heading() { (renderer.xr?.isPresenting ? renderer.xr.getCamera() : came
 /** The answer to `ask` ({part, at}) as text: one line, or a line each for a list. */
 export function lookAround({ part = 'first', at = '' } = {}) {
   if (!net.joined || !replica.st) return 'This world hasn\'t loaded yet.';
-  const { lines } = describe({
+  const lines = describe({
     st: replica.st, now: serverNow(), sky: state.st?.sky, me: { pos: myState.pos.toArray(), yaw: heading(), seat: avatarMounts.get(CONFIG.name)?.to ?? null },
     people: [...remotes.values()].map((r) => ({ id: r.id, pose: r.buf[r.buf.length - 1] ?? null, stalled: r.stalled, presence: r.presence, declares: r.declares, blocked: isHidden(r.id), seat: avatarMounts.get(r.id)?.to ?? null })),
     poseOf, sizeOf: modelSize,

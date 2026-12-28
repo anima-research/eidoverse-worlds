@@ -46,7 +46,6 @@ const foldWorld = (ag: any): Record<string, any> => {
   return out;
 };
 import { type ActResult, type WorldAgent, WALK_ARGS_REASON } from "./agent.ts";
-import { modelName } from "./agent-senses.ts";
 import type { Destination } from "../shared/places.js";
 import { normalizeShotFrame, normalizeShotQuality, shotRenderLine, SHOT_QUALITY } from "../shared/shot-frame.js";
 import { envName, oldRouteOf } from "../shared/shims.js";
@@ -333,7 +332,7 @@ for (const n of Object.keys(ANNOTATIONS)) if (!TOOL_ROWS.some((t) => t.name === 
 import { recordComponents } from "../shared/protocol/view.js";
 import { perceivedComp } from "../shared/protocol/perceive.js";
 import { bodyStructure, noOwnCollider } from "./agent-result.ts";
-import { modelWord } from "../shared/eido.js";
+import { modelWord, modelName } from "../shared/eido.js";
 import { OBJECT_ROOTS } from "../shared/protocol/features.js";
 import { WINGS_FOLDED } from "../shared/wing-presence.js";
 import { ANIM_BODY, ANIM_MODES } from "../shared/anim-modes.js";
