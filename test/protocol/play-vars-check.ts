@@ -11,6 +11,7 @@ import { suite } from "../gate/suite.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
 import { applyPlayMessage, getPlayValue, hasPlayValue, resetPlayValues } from "../../client/lib/play-values.js";
 import { formatSignText, readVarDef, saidValue } from "../../shared/vars.js";
+import { PlayValues } from "../../server/play-values.ts";
 
 const S = suite("play-vars");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
@@ -419,6 +420,31 @@ try {
   const moss4 = await connectClient(srv2.port, "Moss"); openClients.push(moss4); const after = moss4.playMsgs().find((m) => m.full === true)?.values?.find((v: any) => v.addr === `${gate}/var:walked`);
   check("9. a persisted counter survives a hard kill after the 1s batch flush", setWalked.ok && counted && flushedOnDisk && after?.value === 1, { setWalked, counted, flushedOnDisk, after, onDisk });
   check("10. what everybody shares is kept without who changed it last, when, or seenBy", Object.keys(onDisk.values).length > 1 && !JSON.stringify(onDisk).includes(wren.id) && Object.values<any>(onDisk.values).every((x) => !("by" in x) && !("ts" in x) && !("seenBy" in x)), onDisk);
+
+  // ---- 11. Shutdown mid-flush saves all pending + in-flight scopes; retired world never writes stale file ----
+  const shutDir = join(SCRATCH, "mid-shutdown");
+  const pvShut = new PlayValues(shutDir);
+  const shutActors = Array.from({ length: 16 }, (_, i) => `u-${"a".repeat(18)}${String(i).padStart(2, "0")}`);
+  for (let i = 0; i < shutActors.length; i++) {
+    pvShut.store.set("@world/var:pts", i + 1, { actor: shutActors[i], keep: "world", seenBy: "self", silent: true });
+    pvShut.markDirty("world", shutActors[i]);
+  }
+  const shutAsync = pvShut.flushAsync();
+  pvShut.flush();
+  await shutAsync;
+  const shutSaved = shutActors.every((a, i) => {
+    try { return JSON.parse(readFileSync(join(shutDir, "players", `${a}.json`), "utf8"))?.values?.["@world/var:pts"]?.value === i + 1; } catch { return false; }
+  });
+  check("11. shutdown flush mid-async-write saves every pending and in-flight player file", shutSaved, { count: shutActors.length });
+
+  const retDir = join(SCRATCH, "retired-world");
+  const pvRet = new PlayValues(retDir);
+  pvRet.store.set("@world/var:score", 99, { actor: null, keep: "world", seenBy: "everyone", silent: true });
+  pvRet.markDirty("world", null);
+  const retAsync = pvRet.flushAsync();
+  pvRet.close();
+  await retAsync;
+  check("12. retired world (close() mid-flush) does not write stale play.json", !existsSync(join(retDir, "play.json")));
 } finally {
   for (const c of openClients) c.close();
   if (srv1) await srv1.close();

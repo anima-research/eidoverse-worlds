@@ -1,6 +1,6 @@
 // server/play-values.ts — server-side play-overlay persistence (<worldDir>/play.json and players/<actorId>.json).
-// Async 1s batched writes (capped concurrency, per-file in-flight guard) + synchronous clean-shutdown flush;
-// atomic 0600 writes; never silently overwrites corrupt files; stops timer on retire/close.
+// Single-flight async 1s batched writes (concurrency 4) + synchronous clean-shutdown flush covering both pending and in-flight scopes;
+// atomic 0600 writes; never overwrites corrupt files; checks closed before rename so retired worlds never write stale files.
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -24,9 +24,10 @@ type PlayFile = {
 const FLUSH_INTERVAL_MS = 1000;
 const ASYNC_BATCH_CONCURRENCY = 4;
 
-async function writePrivateAsync(filePath: string, data: string): Promise<void> {
+async function writePrivateAsync(filePath: string, data: string, isClosed: () => boolean): Promise<boolean> {
   const dir = path.dirname(filePath);
   await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
+  if (isClosed()) return false;
   const tmp = `${filePath}.tmp.${process.pid}.${Math.random().toString(36).slice(2, 8)}`;
   const fh = await fsp.open(tmp, "w", 0o600);
   try {
@@ -38,10 +39,19 @@ async function writePrivateAsync(filePath: string, data: string): Promise<void> 
     throw e;
   }
   await fh.close();
+  if (isClosed()) {
+    try { await fsp.unlink(tmp); } catch { }
+    return false;
+  }
   if (process.platform !== "win32") {
     try { await fsp.chmod(tmp, 0o600); } catch { }
   }
+  if (isClosed()) {
+    try { await fsp.unlink(tmp); } catch { }
+    return false;
+  }
   await fsp.rename(tmp, filePath);
+  return true;
 }
 
 export class PlayValues {
@@ -54,7 +64,8 @@ export class PlayValues {
   private dirtyActors = new Set<string>();
   private wedgedFiles = new Set<string>();
   private loggedWedged = new Set<string>();
-  private inFlight = new Set<string>();
+  private inFlightScopes = new Set<string | null>();
+  private flushing = false;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
 
@@ -64,7 +75,7 @@ export class PlayValues {
     this.playersDir = path.join(worldDir, "players");
   }
 
-  /** Stop the background flush timer and prevent future async writes (e.g. when a world is retired). */
+  /** Stop the background flush timer and prevent any pending or in-flight async rename (e.g. when a world is retired). */
   close() {
     this.closed = true;
     if (this.flushTimer) {
@@ -190,65 +201,76 @@ export class PlayValues {
     return true;
   }
 
-  /** Non-blocking batched flush: writes up to ASYNC_BATCH_CONCURRENCY dirty files at a time without stalling the event loop. */
-  async flushAsync(): Promise<void> {
-    if (this.closed) return;
-    const jobs: Array<{ filePath: string; scopeActor: string | null }> = [];
-    if (this.worldDirty && !this.inFlight.has(this.worldFile) && !this.isWedged(this.worldFile)) {
-      this.worldDirty = false;
-      jobs.push({ filePath: this.worldFile, scopeActor: null });
+  private takeNextChunk(): Array<{ filePath: string; scopeActor: string | null }> {
+    const chunk: Array<{ filePath: string; scopeActor: string | null }> = [];
+    if (this.worldDirty && chunk.length < ASYNC_BATCH_CONCURRENCY) {
+      if (!this.isWedged(this.worldFile)) {
+        this.worldDirty = false;
+        chunk.push({ filePath: this.worldFile, scopeActor: null });
+      }
     }
     for (const actorId of [...this.dirtyActors]) {
+      if (chunk.length >= ASYNC_BATCH_CONCURRENCY) break;
       const filePath = this.playerFile(actorId);
-      if (this.inFlight.has(filePath) || this.isWedged(filePath)) continue;
+      if (this.isWedged(filePath)) continue;
       this.dirtyActors.delete(actorId);
-      jobs.push({ filePath, scopeActor: actorId });
+      chunk.push({ filePath, scopeActor: actorId });
     }
-    if (!jobs.length) {
-      if (this.hasRetryableDirty()) this.scheduleFlush();
-      return;
-    }
+    return chunk;
+  }
 
+  /** Single-flight non-blocking batched flush: pulls each chunk off the dirty sets right when its write starts. */
+  async flushAsync(): Promise<void> {
+    if (this.closed || this.flushing) return;
+    this.flushing = true;
     let failed = false;
-    for (let i = 0; i < jobs.length; i += ASYNC_BATCH_CONCURRENCY) {
-      if (this.closed) return;
-      const chunk = jobs.slice(i, i + ASYNC_BATCH_CONCURRENCY);
-      await Promise.all(chunk.map(async ({ filePath, scopeActor }) => {
-        if (this.closed) return;
-        this.inFlight.add(filePath);
-        try {
-          const data = this.buildPayload(scopeActor);
-          await writePrivateAsync(filePath, data);
-        } catch (e: any) {
-          failed = true;
-          if (scopeActor) this.dirtyActors.add(scopeActor);
-          else this.worldDirty = true;
-          console.error(`[play-values] failed to write ${filePath}: ${e?.message ?? e}`);
-        } finally {
-          this.inFlight.delete(filePath);
-        }
-      }));
-    }
-
-    if (!this.closed && (failed || this.hasRetryableDirty())) {
-      this.scheduleFlush();
+    try {
+      while (!this.closed) {
+        const chunk = this.takeNextChunk();
+        if (!chunk.length) break;
+        await Promise.all(chunk.map(async ({ filePath, scopeActor }) => {
+          if (this.closed) return;
+          this.inFlightScopes.add(scopeActor);
+          try {
+            const data = this.buildPayload(scopeActor);
+            await writePrivateAsync(filePath, data, () => this.closed);
+          } catch (e: any) {
+            failed = true;
+            if (!this.closed) {
+              if (scopeActor) this.dirtyActors.add(scopeActor);
+              else this.worldDirty = true;
+            }
+            console.error(`[play-values] failed to write ${filePath}: ${e?.message ?? e}`);
+          } finally {
+            this.inFlightScopes.delete(scopeActor);
+          }
+        }));
+      }
+    } finally {
+      this.flushing = false;
+      if (!this.closed && (failed || this.hasRetryableDirty())) {
+        this.scheduleFlush();
+      }
     }
   }
 
-  /** Synchronous flush for clean process shutdown (server/server.ts SIGINT/SIGTERM). */
+  /** Synchronous flush for clean process shutdown: closes async writes and flushes all dirty + in-flight scopes. */
   flush() {
+    this.closed = true;
     if (this.flushTimer) {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
-    if (this.worldDirty) {
-      if (this.writeScopeSync(this.worldFile, null)) {
-        this.worldDirty = false;
-      }
-    }
-    for (const actorId of [...this.dirtyActors]) {
-      if (this.writeScopeSync(this.playerFile(actorId), actorId)) {
-        this.dirtyActors.delete(actorId);
+    const scopes = new Set<string | null>();
+    if (this.worldDirty) scopes.add(null);
+    for (const actorId of this.dirtyActors) scopes.add(actorId);
+    for (const scope of this.inFlightScopes) scopes.add(scope);
+
+    for (const scope of scopes) {
+      const filePath = scope === null ? this.worldFile : this.playerFile(scope);
+      if (this.writeScopeSync(filePath, scope)) {
+        if (scope === null) this.worldDirty = false;
+        else this.dirtyActors.delete(scope);
       }
     }
   }
