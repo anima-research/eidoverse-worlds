@@ -1,10 +1,10 @@
 import { CONTACT_POINTS } from "../shared/contact.js";
-import { DEFAULT_SPACE_M, namedPointClass, reachHitClass } from "../shared/protocol/consent.js";
+import { DEFAULT_SPACE_M, whoIsAt } from "../shared/protocol/consent.js";
 import { clampBodyScale } from "../shared/presence-wire.js";
 import { limbEnd, meetingLimb } from "../shared/reach-order.js";
 import { isReachLimbName, MAX_REACH_LIMBS, normalizeReachTarget, REACH_LIMBS } from "../shared/reach-wire.js";
 import { bodyBreakOf, bodyRangeOf, BODY_REACH, HAND_Y } from "../shared/protocol/phys-const.js";
-import { worldToBodyLocal } from "../shared/rot.js";
+import { bodyOf } from "../shared/socket-body.js";
 import type { Client } from "./world.ts";
 import { rangeDistBetween, rangeDistToPoint, rangePairOf } from "./range-track.ts";
 
@@ -12,37 +12,17 @@ type Cls = "near" | "touch" | "intimate";
 type Hit = { tc: Client; cls: Cls; point: string | null; at?: number[] };
 
 const DEFAULT_REACH_LIMBS: ReadonlySet<string> = new Set(REACH_LIMBS);
-const fin3 = (p: unknown): p is number[] => Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === "number" && Number.isFinite(n));
 const bodyLeg = (o: Client) => !o.spectator && (o.surface ?? "world") === "world";
-const sameBody = (c: Client, o: Client) => o === c || (!!c.actorId && o.actorId === c.actorId);
-const spaceLocalOf = (o: Client) => {
-  const m = o.world?.log && o.actorId ? o.world.log.consentSpaceOf(o.actorId) : DEFAULT_SPACE_M;
-  return m / clampBodyScale(o.lastPose?.scale);
-};
-function frameToWorld(origin: readonly number[] | null, pose: any, local: number[]): number[] | null {
-  if (!fin3(origin)) return null;
-  const p = origin, l = local;
-  const q = pose?.q;
-  if (Array.isArray(q) && q.length === 4 && q.every((n: unknown) => typeof n === "number" && Number.isFinite(n))) {
-    const n = Math.hypot(q[0], q[1], q[2], q[3]) || 1, x = q[0] / n, y = q[1] / n, z = q[2] / n, w = q[3] / n;
-    const cx = y * l[2] - z * l[1], cy = z * l[0] - x * l[2], cz = x * l[1] - y * l[0];
-    const dx = y * cz - z * cy, dy = z * cx - x * cz, dz = x * cy - y * cx;
-    return [p[0] + l[0] + 2 * (w * cx + dx), p[1] + l[1] + 2 * (w * cy + dy), p[2] + l[2] + 2 * (w * cz + dz)];
-  }
-  const yaw = Number(pose?.yaw) || 0, c = Math.cos(yaw), sn = Math.sin(yaw);
-  return [p[0] + l[0] * c + l[2] * sn, p[1] + l[1], p[2] - l[0] * sn + l[2] * c];
+/** `o`'s pose with what the relay knows besides: whether something plays on it still, and the clip of the seat it is on. */
+export function poseNow(o: Client): Record<string, any> | null {
+  const pose = o.lastPose as Record<string, any> | null | undefined; if (!pose) return null;
+  const seat = pose.seat?.to, on = seat ? bodyOf(o.world?.log?.live?.state?.()?.entities?.[seat]?.c?.station) : null;
+  return { ...pose, playing: Date.now() < (o.playingUntil ?? 0), ...(seat ? { clip: pose.seat.pose || typeof on?.pose !== "string" ? "seat" : on.pose } : {}) };
 }
-function bodiesAt(c: Client, pt: number[]): Hit[] {
-  const out: Hit[] = [];
-  for (const o of c.world?.clients ?? []) {
-    const op = rangePairOf(o)?.shown ?? null;
-    if (!bodyLeg(o) || sameBody(c, o) || !op) continue;
-    const local = worldToBodyLocal(op, pt, o.lastPose);
-    const cls = reachHitClass([0, 0, 0], local, o.bounds ?? null, spaceLocalOf(o)) as Cls | null;
-    if (cls) out.push({ tc: o, cls, point: null, at: pt });
-  }
-  return out;
-}
+/** Everybody here, as whoIsAt asks for them: where each is shown, and `c`'s own body in the pose being judged. */
+type Body = { key: string; at: any; pose: any; contacts: any; bounds: any; space: number; tc: Client };
+const bodyFor = (o: Client, pose: any = poseNow(o)): Body => ({ key: o.actorId ?? `leg:${o.id}`, at: rangePairOf(o)?.shown ?? null, pose, contacts: o.contacts, bounds: o.bounds,
+  space: o.world?.log && o.actorId ? o.world.log.consentSpaceOf(o.actorId) : DEFAULT_SPACE_M, tc: o });
 /** The world's range (@world.body-default.range), asked before consent so an answer out of range reads the same whatever
  *  `tc`'s gates. Measures the farther of each body's speed-bounded `tracked` and peer-visible `shown` positions so both
  *  must be in range. `held`: a drag under way, measured against the break distance instead (phys-const.js BODY_BREAK). */
@@ -71,27 +51,14 @@ const legNamed = (c: Client, name: string) => [...(c.world?.clients ?? [])].find
 
 export type ReachHit = Hit;
 
-/** The bodies a target rests on, or why there is no such place. */
+/** The bodies a target rests on (shared/protocol/consent.js whoIsAt), or why there is no such place. */
 function touched(c: Client, pose: any, t: any): Hit[] | string {
-  if (t.who !== undefined) {
-    if (t.who === c.id) return [];
-    const tc = legNamed(c, t.who); if (!tc) return `nobody called ${t.who} is here`;
-    if (sameBody(c, tc)) return [];
-    const np = namedPointClass(t.point, tc.contacts ?? CONTACT_POINTS); if (!np) return `${tc.id}'s body has no ${t.point}`;
-    return [{ tc, cls: np.cls as Cls, point: np.point }];
-  }
-  if (t.space === undefined) return bodiesAt(c, t.p);
-  if (t.space === "self" || t.space === c.id) {
-    const at = frameToWorld(rangePairOf(c)?.shown ?? null, pose, t.p);
-    return at ? bodiesAt(c, at) : "the world doesn't know where you are yet";
-  }
-  const tc = legNamed(c, t.space); if (!tc) return `nobody called ${t.space} is here`;
-  if (sameBody(c, tc)) return [];
-  const local = worldToBodyLocal([0, 0, 0], t.p, { scale: tc.lastPose?.scale });
-  const at = frameToWorld(rangePairOf(tc)?.shown ?? null, tc.lastPose, t.p);
-  const cls = reachHitClass([0, 0, 0], local, tc.bounds ?? null, spaceLocalOf(tc)) as Cls | null;
-  const own: Hit[] = cls ? [{ tc, cls, point: null, ...(at ? { at } : {}) }] : [];
-  return at ? [...own, ...bodiesAt(c, at).filter((h) => h.tc !== tc && !sameBody(tc, h.tc))] : own;
+  const whose = t.who ?? t.space, me = whose === c.id || (t.who === undefined && whose === "self"), tc = me ? c : whose === undefined ? null : legNamed(c, whose);
+  if (whose !== undefined && !tc) return `nobody called ${whose} is here`;
+  const bodies = [...(c.world?.clients ?? [])].filter((o) => o !== c && bodyLeg(o)).map((o) => bodyFor(o));
+  const r: any = whoIsAt(bodies, bodyFor(c, pose).key, { owner: tc && (me ? bodyFor(c, pose) : bodies.find((b) => b.tc === tc)), p: t.p, standoff: t.standoff, ...(t.who !== undefined ? { point: t.point } : {}) });
+  if (r.no) return r.no === "point" ? `${me ? "your" : `${tc!.id}'s`} body has no ${t.point}` : `the world doesn't know where ${me ? "you are" : `${tc!.id} is`} yet`;
+  return r.hits.map((h: any) => ({ tc: h.body.tc, cls: h.cls, point: h.point, ...(h.at ? { at: h.at } : {}) }));
 }
 
 /** Which bodies each valid limb in `pose.reach` currently touches (direct body/named hits, excluding `near` keep-away buffers). */
@@ -185,7 +152,7 @@ export function gateReach(c: Client, pose: Record<string, unknown>, { quiet = fa
     told.set(limb, now);
     if (quiet ? last && last.verdict !== now.verdict : last?.aim !== now.aim || last.verdict !== now.verdict) {
       const heard = now.n !== undefined || no?.code === "consent" || no?.code === "let-go";
-      if (heard && t && t.who === undefined && !pointAnswer(c)) {   // said by a later packet, as it stands then
+      if (heard && t && (t.who === undefined || t.who === c.id) && !pointAnswer(c)) {   // said by a later packet, as it stands then
         told.set(limb, last?.aim === now.aim ? last : { ...now, verdict: "" });
       } else if (heard) {
         const about = { limb, ...(now.n !== undefined ? { n: now.n } : {}) };

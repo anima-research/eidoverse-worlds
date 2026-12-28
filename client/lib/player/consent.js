@@ -2,7 +2,7 @@ import { GATES, DEFAULT_GATES, DEFAULT_SPACE_M, MAX_SPACE_M, CONSENT_SHAPE } fro
 export { GATES, DEFAULT_GATES, DEFAULT_SPACE_M, MAX_SPACE_M };
 export const GATE_WORDS = {
   move: { label: 'Allow being moved', tip: 'Allow others to shove, blast (/boom), drag, carry, or seat your body. On, unless this world sets its own default.' },
-  touch: { label: 'Allow being posed and touched', tip: 'Allow others to touch (including intimate areas), reach into your personal space, or pose you. Off, unless this world sets its own default.' },
+  touch: { label: 'Allow being posed and touched', tip: 'Allow others to touch you, reach into your personal space, or pose you. Intimate places stay closed except to people you always allow. Off, unless this world sets its own default.' },
 };
 export const SPACE_WORDS = {
   label: 'Personal space',
@@ -17,7 +17,9 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private
 const lsDel = (k) => { try { localStorage.removeItem(k); } catch { /* private mode */ } };
 const plainList = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([id, n]) => typeof id === 'string' && typeof n === 'string')) : {});
 
-export const TOUCH_NOTICE = "Your old \u201callow posing\u201d setting couldn't carry over because Allow being posed and touched now includes touch and intimate areas, so it is off. Re-enable it in Settings ▸ body.";
+export const TOUCH_NOTICE = "Your old \u201callow posing\u201d setting couldn't carry over, because Allow being posed and touched also lets people touch you. It is off; turn it on in Settings ▸ Body.";
+/** Said once to somebody who had touch on when it still opened intimate places to everybody (until 12-27). */
+export const INTIMATE_NOTICE = 'Touch has changed: people may still touch you, but intimate places are now only for people you always allow. To allow someone, open their menu and choose Always allow.';
 export const BLOCK_FOLLOW_MS = 30 * 86_400_000;
 export const BLOCK_FOLLOW_WORDS = `follows you into worlds you visit from this browser for ${BLOCK_FOLLOW_MS / 86_400_000} days, and stays in each world until you remove it`;
 const OPS = ['allow', 'block', 'unlist'];
@@ -32,7 +34,7 @@ export function readStored(get = lsGet, now = Date.now()) {
       : [...Object.entries(block).map(([id, name]) => ({ op: 'block', id, name, at: now, world: null, acked: [] })),
         ...(Array.isArray(raw.unlist) ? raw.unlist.filter((id) => typeof id === 'string') : []).map((id) => ({ op: 'unlist', id, name: id, at: now, world: null, acked: [] }))];
     const opened = Object.fromEntries(GATES.filter((g) => typeof raw.opened?.[g] === 'string').map((g) => [g, raw.opened[g]]));
-    return { move: bool(raw.move), touch: bool(raw.touch), space: validSpace(raw.space), allow, block, queue, notice: raw.notice === true, opened };
+    return { move: bool(raw.move), touch: bool(raw.touch), space: validSpace(raw.space), allow, block, queue, notice: raw.touch === true && !raw.listedOnly ? 'intimate' : raw.notice ?? false, opened };
   }
   const sw = get('ew-body-switch'), pushable = get('ew-pushable'), posable = get('ew-posable');
   const state = { move: undefined, touch: undefined, space: undefined, allow: {}, block: {}, queue: [], notice: false, opened: {} };
@@ -44,15 +46,15 @@ export function readStored(get = lsGet, now = Date.now()) {
 
 let current = readStored();
 const guests = new Set();
-const save = () => { lsSet(KEY, JSON.stringify({ v: CONSENT_SHAPE, move: current.move, touch: current.touch, ...(typeof current.space === 'number' ? { space: current.space } : {}), ...(current.notice ? { notice: true } : {}), ...(Object.keys(current.opened ?? {}).length ? { opened: current.opened } : {}),
+const save = () => { lsSet(KEY, JSON.stringify({ v: CONSENT_SHAPE, listedOnly: true, move: current.move, touch: current.touch, ...(typeof current.space === 'number' ? { space: current.space } : {}), ...(current.notice ? { notice: current.notice } : {}), ...(Object.keys(current.opened ?? {}).length ? { opened: current.opened } : {}),
   allow: Object.fromEntries(Object.entries(current.allow).filter(([id]) => !guests.has(id))), block: Object.fromEntries(Object.entries(current.block).filter(([id]) => !guests.has(id))),
   queue: current.queue.filter((q) => !guests.has(q.id)) }));
   for (const [g, k] of [['move', 'ew-pushable'], ['touch', 'ew-posable']]) { if (typeof current[g] === 'boolean') lsSet(k, current[g] ? '1' : '0'); else lsDel(k); } };
 save();
 const listeners = new Set();
 const changed = () => { save(); for (const fn of listeners) fn(current); };
-/** the migration's notice (TOUCH_NOTICE) the first time it's asked for, then null; taken is remembered */
-export function takeNotice() { if (!current.notice) return null; current = { ...current, notice: false }; save(); return TOUCH_NOTICE; }
+/** what there is to tell once about an older setting, the first time it's asked for, then null; taken is remembered */
+export function takeNotice() { const { notice } = current; if (!notice) return null; current = { ...current, notice: false }; save(); return notice === 'intimate' ? INTIMATE_NOTICE : TOUCH_NOTICE; }
 /** the join line the join screen says (an agent's is the briefing's `consent`, server/briefing.ts): my two gates, that
  *  everyone's start the same, and where mine are; `chord` is the lantern's key */
 export const introWords = (chord) => `Everyone starts with ${GATE_WORDS.move.label} (on) and ${GATE_WORDS.touch.label} (off), unless a world sets its own. Change yours in Settings ▸ Body or search 'touch' (${chord}).`;

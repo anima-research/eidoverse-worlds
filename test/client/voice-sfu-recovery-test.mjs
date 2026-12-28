@@ -25,7 +25,7 @@ mock.module(M('net.js'), () => ({
   sendTyping: () => {}, sendMaxHearingRadius: () => {}, requestHistory: () => {},
 }));
 mock.module(M('ui/chat.js'), () => ({ logChat: () => {} }));
-mock.module(M('audio/audio-unlock.js'), () => ({ playWhenAllowed: () => {} }));
+mock.module(M('audio/audio-unlock.js'), () => ({ playWhenAllowed: (a) => { a.start?.(); } }));
 const remotes = new Map();
 mock.module(M('player/remotes.js'), () => ({ remotes }));
 mock.module(M('player/controller.js'), () => ({ myState: { pos: { x: 0, y: 0, z: 0 } } }));
@@ -274,13 +274,42 @@ t('After live-socket rejoin, the bridge builds a fresh connection, keeps the old
   await pause('the volume loops have looked at the voice that came back', 700); const stillSilent = silent(); setHidden('u-hesperus', 'mute', false, 'hesperus');
   t('Someone muted for me goes silent at once and stays silent when their voice comes back; unmuted, they are heard.',
     heard && nowSilent && stillSilent && silent() === false, JSON.stringify({ heard, nowSilent, stillSilent, after: silent() }));
-  // an iPhone ignores an element's volume (it always reads 1): Hush and the voices slider at 0 have to mute it
+  // An iPhone, as WebKit's HTMLMediaElement::setVolume has it: a written volume reads back until a later task puts the old
+  // one back. A 0 written while a voice is starting keeps it silent for good (bugs.webkit.org 335012).
+  class IPhoneAudio {
+    #volume = 1; #muted = false; playsAt = 1; paused = true; starting = false; srcObject = null; pausesOnUnmute = false;
+    get volume() { return this.#volume; }
+    set volume(v) { const old = this.#volume; if (v === old) return; this.#volume = v; if (this.starting && v === 0) this.playsAt = 0; this.back ??= realSetTimeout(() => { this.#volume = old; this.back = null; }); }
+    get muted() { return this.#muted; }
+    set muted(on) { if (this.#muted && !on && this.pausesOnUnmute) this.paused = true; this.#muted = on; }
+    start() { if (!this.paused) return; this.paused = false; this.playsAt = this.#volume; this.starting = true; realSetTimeout(() => { this.starting = false; }, 600); }
+    pause() { this.paused = true; }
+    get heard() { return !this.paused && !this.#muted && this.playsAt > 0; }
+  }
+  const DesktopAudio = globalThis.Audio;
+  globalThis.Audio = IPhoneAudio;
+  const { lookAtVolume } = await import('../../client/lib/audio/element-volume.js').catch(() => ({}));
+  const looking = lookAtVolume?.();
   const { setHush, setVolume } = await import('../../client/lib/audio/voice-consent.js');
-  Object.defineProperty(sfuSpeakerEntries().find(([id]) => id === 'hesperus')[1].audio, 'volume', { configurable: true, get: () => 1, set() {} });
-  const ios = {}; setHush(true); ios.hush = await becomes(true); bus.emit('roster', {}); ios.roster = silent();
-  setHush(false); ios.unhush = await becomes(false); setVolume('voices', 0); ios.zero = await becomes(true); setVolume('voices', 1); ios.up = await becomes(false);
-  t('On an iPhone, Hush and the voices slider at 0 silence people, a roster change keeps them silent, and undoing either brings them back.',
+  const body = { x: 0, y: 0, z: 0 };
+  pc.ontrack({ track: { kind: 'audio', readyState: 'live' }, streams: [{ id: 'digi' }] });   // speaks before the page has looked
+  const digi = sfuSpeakerEntries().find(([id]) => id === 'digi')[1].audio;
+  const hears = async (on) => !!(await tryUntil(`digi is ${on ? 'heard' : 'silent'}`, () => digi.heard === on, { ms: 2000, step: 20 }));
+  const stays = async () => { await pause('the volume loops have had several looks', 700); return !digi.heard; };
+  const ios = {};
+  await looking; await pause('their body loads while their voice starts', 200); remotes.set('digi', { avatar: { root: { position: body } } });
+  ios.starts = await hears(true); await pause('a fade, where there is one, is over', 900);
+  setHush(true); ios.hushAtOnce = !digi.heard; bus.emit('roster', {}); ios.hushStays = await stays();
+  setHush(false); ios.unhushAtOnce = digi.heard;
+  setVolume('voices', 0); ios.zero = !digi.heard && await stays(); setVolume('voices', 1); ios.up = digi.heard;
+  body.x = 500; ios.far = await hears(false); body.x = 0; ios.near = await hears(true);
+  remotes.set('digi', {}); setHush(true); ios.hushNoBody = !digi.heard; remotes.set('digi', { avatar: { root: { position: body } } }); setHush(false);
+  digi.pausesOnUnmute = true;
+  useIdentities((n) => (n === 'digi' ? 'u-digi' : null));
+  setHidden('u-digi', 'mute', true, 'digi'); ios.muted = !digi.heard; setHidden('u-digi', 'mute', false, 'digi'); ios.unmuted = digi.heard;
+  t('On an iPhone, Hush, the voices slider at 0, distance and a mute each silence a voice, and undoing each brings it back.',
     Object.values(ios).every(Boolean), JSON.stringify(ios));
+  globalThis.Audio = DesktopAudio; await lookAtVolume?.();
   remotes.clear();
   bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: null });
   pc = await credential('turn:after-drop');

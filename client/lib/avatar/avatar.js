@@ -1644,7 +1644,7 @@ export async function makeAvatar(id, libPath, { urgent = false, posture = null }
     }
     work.phase('compile');
     if (vrmWarmed(vrm)) {
-      loadNote(`avatar ${id}: compile skipped — pooled body, pipelines already warm`);
+      loadNote(`avatar ${id}`, 'compile skipped — pooled body, pipelines already warm');
     } else {
       // through the warm conductor (warm-queue.js), mesh by mesh with a frame between: the body's MToon set in one
       // gulp is a compile stall. frustumCulled off defeats the compile walk's culling while the body is detached.

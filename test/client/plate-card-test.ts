@@ -153,4 +153,8 @@ pt("pointerdown", 1200, 650, 1000);
 check("phone: a tap elsewhere closes it", !st().open, st());
 pt("pointerdown", p.x, p.y, 2000); pt("pointerup", p.x, p.y, 2000 + 650);
 check("phone: a 650 ms press is not a tap", !st().open, st());
+{ // a name that doesn't show (Settings ▸ Display): its person still has their card, and the empty air where it would be hasn't
+  const { label: lab, head } = remotes.get("nearmute").avatar, v = head.getWorldPosition(new THREE.Vector3()).project(camera), on = (y: number, t: number) => { PC.close(); move(1200, 650); PC.updatePlates(t); PC.updatePlates(t + 900); move(p.x, y); PC.updatePlates(t + 1000); PC.updatePlates(t + 1000 + PC.HOVER_MS); return st().open; };
+  lab.userData.cardVis = 1; lab.material.opacity = 0; const onName = on(p.y, 50_000), onHead = on((1 - v.y) / 2 * 720, 60_000); lab.userData.cardVis = 0.05; PC.updatePlates(70_000); const far = st().open;
+  check("with their name off, somebody's card opens on their head, not on the empty place above it, and closes out of range", !onName && onHead && !far, [onName, onHead, far]); }
 S.done();

@@ -12,7 +12,8 @@ export const colliders = new Map();
 const HIP = 0.95;
 
 const NON_SOLID = Object.freeze({ nonSolid: true });
-function buildExact(obj) {
+/** A thing's triangles as one tree, in its own frame; `skip(material)`: meshes to leave out. */
+function buildExact(obj, skip = null) {
   obj.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert();
   const geoms = [];
@@ -21,6 +22,7 @@ function buildExact(obj) {
     if (o.userData?.collision === false || o.userData?.isGizmo) return;
     if (!o.isMesh || !o.geometry?.attributes?.position) return;
     meshes++;
+    if (skip?.(o.material)) return;
     for(let parent=o;parent&&parent!==obj.parent;parent=parent.parent)
       if(parent.userData?.collision===false)return;
     const relative = new THREE.Matrix4().multiplyMatrices(inv,o.matrixWorld);
@@ -95,13 +97,20 @@ function* cellIds(x, z, includeOversized) {
 }
 const cellKey = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
 
+const _place = new THREE.Matrix4(), _quat = new THREE.Quaternion(), _foot = new THREE.Box3();
+/** Where a collider's thing is, as one matrix; a structure's box has only its position, turn and scale. */
+function matrixOf(o) {
+  if (o.isObject3D) { o.updateWorldMatrix(true, false); return o.matrixWorld; }
+  return _place.compose(o.position, o.quaternion ?? _quat.setFromAxisAngle(UP, o.rotation?.y ?? 0), o.scale);
+}
 function bucketAdd(id, entry) {
   const { obj } = entry; const { box } = frameOf(entry);
-  const s = obj.scale?.x || 1;
+  const s = obj.scale?.x || 1, foot = _foot.copy(entry.box).applyMatrix4(matrixOf(obj));   // its real one: a wall may be stretched along one side
   const r = Math.max(
+    obj.position.x - foot.min.x, foot.max.x - obj.position.x, obj.position.z - foot.min.z, foot.max.z - obj.position.z, s * Math.max(
     Math.abs(box.min.x), Math.abs(box.max.x),
-    Math.abs(box.min.z), Math.abs(box.max.z),
-  ) * s;
+    Math.abs(box.min.z), Math.abs(box.max.z)),
+  );
   entry.cells = [];
   const x0 = Math.floor((obj.position.x - r) / CELL), x1 = Math.floor((obj.position.x + r) / CELL);
   const z0 = Math.floor((obj.position.z - r) / CELL), z1 = Math.floor((obj.position.z + r) / CELL);
@@ -507,6 +516,51 @@ export function raySegment(origin, dir, far, ignoreId = null) {
     }
   }
   return bestT === Infinity ? null : bestT;
+}
+
+/** The cells a line on the ground passes through, in order. */
+function* cellsAlong(ax, az, bx, bz) {
+  let x = Math.floor(ax / CELL), z = Math.floor(az / CELL), n = Math.abs(Math.floor(bx / CELL) - x) + Math.abs(Math.floor(bz / CELL) - z);
+  const dx = bx - ax, dz = bz - az, sx = Math.sign(dx), sz = Math.sign(dz), stepX = CELL / Math.abs(dx), stepZ = CELL / Math.abs(dz);
+  let tx = sx ? ((x + (sx > 0)) * CELL - ax) / dx : Infinity, tz = sz ? ((z + (sz > 0)) * CELL - az) / dz : Infinity;
+  for (yield [x, z]; n > 0; n--) { if (tx < tz) { x += sx; tx += stepX; } else { z += sz; tz += stepZ; } yield [x, z]; }
+}
+const SIGHT_TRIS = 20_000;   // building the tree of a bigger model would be felt as a hitch
+const seeThrough = (m) => [].concat(m ?? []).every((x) => x.transparent && x.depthWrite === false);
+/** What stops the eye in a thing: its own triangles, as a tree built the first time and shared by the copies of one model; glass
+ *  left out. Null for a model too big to do that for: its box stands for it. */
+function sightOf(e) {
+  if (e.sight !== undefined) return e.sight;
+  const shared = e.cacheKey ? libCache.get(e.cacheKey) : null;
+  if (shared?.sight !== undefined) return (e.sight = shared.sight);
+  let tris = 0, glass = false;
+  e.obj.traverse((o) => { if (!o.isMesh) return; const g = o.geometry; tris += ((g.index ?? g.attributes.position)?.count ?? 0) / 3 * (o.isInstancedMesh ? o.count : 1); glass ||= seeThrough(o.material); });
+  e.sight = e.exact && (!glass || tris > SIGHT_TRIS) ? e.exact : tris > SIGHT_TRIS ? null : buildExact(e.obj, seeThrough);
+  if (shared) shared.sight = e.sight;
+  return e.sight;
+}
+const _sA = new THREE.Vector3(), _sB = new THREE.Vector3(), _sInv = new THREE.Matrix4();
+/** Does something solid that is drawn stand between two points? Unlike the camera's test (raySegment) this counts a builder's
+ *  blocks and round tall thin things, asks a model where the camera makes do with its box (somebody in a chair is inside it), and
+ *  sees through glass. Each thing is asked in its own frame, so it may be stretched or turned any way. */
+export function sightBlocked(from, to) {
+  _rsSeen.clear();
+  let first = true;
+  for (const [cx, cz] of cellsAlong(from.x, from.z, to.x, to.z)) {
+    for (const id of cellIds(cx, cz, first)) {
+      if (_rsSeen.has(id)) continue;
+      _rsSeen.add(id);
+      const e = colliders.get(id), o = e?.obj;
+      if (!e || e.mask || !e.box || o.visible === false || !inScope(e)) continue;
+      _sInv.copy(o.isObject3D ? o.matrixWorld : matrixOf(o)).invert(); _sA.copy(from).applyMatrix4(_sInv); _sB.copy(to).applyMatrix4(_sInv);
+      const far = _rsD.subVectors(_sB, _sA).length();
+      if (slabT(_sA, _rsD.divideScalar(far || 1), e.box, far) === null) continue;
+      const S = o.isObject3D ? sightOf(e) : null;   // a structure's wall is its box
+      if (S ? S.bvh?.raycastFirst(_rsRay.set(_sA, _rsD), THREE.DoubleSide, 0, far) : !(o.isObject3D && (e.box.containsPoint(_sA) || e.box.containsPoint(_sB)))) return true;
+    }
+    first = false;
+  }
+  return false;
 }
 
 const _brO = new THREE.Vector3(), _brRay = new THREE.Ray(), _brPost = new THREE.Box3();

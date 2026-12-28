@@ -129,7 +129,7 @@ export function initBoot({ world, name }) {
   detailEl = el.querySelector('.sp-detail');
   itemsEl = el.querySelector('.sp-items');
   const WHY = {
-    'vr-webgl': 'restarted on WebGL 2 for VR — this browser can\'t present VR from WebGPU yet (Video settings › renderer)',
+    'vr-webgl': 'restarted for VR',
     'vr': 'restarted in VR mode',
   }[CONFIG.params.get('why')];
   if (WHY) { const w = document.createElement('div'); w.className = 'sp-why'; w.textContent = WHY; el.querySelector('.sp-status')?.after(w); }

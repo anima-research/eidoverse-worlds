@@ -1202,7 +1202,7 @@
   },
   "docs": {
    "move": "the move gate an untouched body has here: being shoved (a /boom's force too), dragged, carried, seated or occupied",
-   "touch": "the touch gate an untouched body has here: being touched (intimate points too) and posed",
+   "touch": "the touch gate an untouched body has here: being touched and posed (never intimate points: those are for the people on somebody's own allow list)",
    "range": "how near (m, between the two bodies) someone must be for the server to forward their knock-over, pose or grab of another body; consent still decides"
   },
   "units": {

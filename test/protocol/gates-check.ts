@@ -9,14 +9,14 @@ const check = (id: string, what: string, ok: boolean, got?: unknown) => { ok ? p
 const P = (): any => ({ consent: Object.create(null) });
 const set = (p: any, a: any) => C.setConsent(p, "me", a);
 const d = (p: any, cls: string, wd?: unknown, from = "pal") => C.decide(p, from, "me", cls, wd).mode;
-const MOVE = ["shove", "displace"], TOUCH = ["touch", "intimate", "pose"];
+const MOVE = ["shove", "displace"], TOUCH = ["touch", "intimate", "pose"], OPENED = ["near", "touch", "pose"];   // OPENED: what touch on opens; intimate is for the allow list
 const all = (p: any, cs: string[], want: string, wd?: unknown) => cs.every((c) => d(p, c, wd) === want);
 const modes = (p: any, wd?: unknown) => Object.fromEntries([...MOVE, ...TOUCH].map((c) => [c, d(p, c, wd)]));
 
 // ---- G: the gates ----
 { const p = P(); check("G1", "nothing chosen, no world default: move on (shove, displace allowed), touch off (touch, intimate, pose refused)", all(p, MOVE, "allow") && all(p, TOUCH, "deny"), modes(p)); }
 { const p = P(); const r = set(p, { move: false }); check("G2", "move off refuses shove and displace, and nothing under touch changes", r.ok && all(p, MOVE, "deny") && all(p, TOUCH, "deny"), { r, m: modes(p) }); }
-{ const p = P(); const r = set(p, { touch: true }); check("G3", "touch on allows touch, intimate and pose; move stays on", r.ok && all(p, TOUCH, "allow") && all(p, MOVE, "allow"), { r, m: modes(p) }); }
+{ const p = P(); const r = set(p, { touch: true }); check("G3", "touch on allows near, touch and pose; intimate stays no for anybody not on the allow list; move stays on", r.ok && all(p, OPENED, "allow") && d(p, "intimate") === "deny" && all(p, MOVE, "allow"), { r, m: modes(p) }); }
 { const p = P(); set(p, { move: false, touch: true }); check("G4", "pose is under touch, never move: move off and touch on allows a pose and refuses a shove", d(p, "pose") === "allow" && d(p, "shove") === "deny" && d(p, "displace") === "deny", modes(p)); }
 { const p = P(); set(p, { move: true, touch: false }); check("G5", "…and move on, touch off allows a drag (displace: carry, occupy too) and refuses a pose", d(p, "displace") === "allow" && d(p, "pose") === "deny", modes(p)); }
 { check("G6", "the gate of each enforced class, and nothing else: shove/displace → move, near/touch/intimate/pose → touch; drag, occupy and carry are displace", JSON.stringify(C.GATE_OF) === JSON.stringify({ shove: "move", displace: "move", near: "touch", touch: "touch", intimate: "touch", pose: "touch" }) && ["drag", "occupy", "carry"].every((k) => C.KIND_CLASS[k] === "displace") && C.KIND_CLASS.pose === "pose" && C.KIND_CLASS.anim === "pose", C.GATE_OF); }
@@ -41,7 +41,7 @@ const modes = (p: any, wd?: unknown) => Object.fromEntries([...MOVE, ...TOUCH].m
 { const p = P(); set(p, { block: "pal" }); const r = set(p, { unlist: "pal" }); check("L5", "unlist puts them back under the gates", r.ok && d(p, "shove") === "allow" && d(p, "pose") === "deny" && C.tableOf(p, "me").block.length === 0, modes(p)); }
 { const p = P(); set(p, { allow: "pal" }); check("L6", "a list answers a world default too: allow beats a world with both gates off", d(p, "pose", { move: false, touch: false }) === "allow"); }
 // ---- W: the world's body-default is the gates' default; my own gate beats it ----
-{ const p = P(); check("W1", "a world default {touch: true} opens touch for a body that never chose; move keeps its default", all(p, TOUCH, "allow", { touch: true }) && all(p, MOVE, "allow", { touch: true }), modes(p, { touch: true })); }
+{ const p = P(); check("W1", "a world default {touch: true} opens touch for a body that never chose, and never intimate; move keeps its default", all(p, OPENED, "allow", { touch: true }) && d(p, "intimate", { touch: true }) === "deny" && all(p, MOVE, "allow", { touch: true }), modes(p, { touch: true })); }
 { const p = P(); check("W2", "a world default {move: false} closes move for a body that never chose", all(p, MOVE, "deny", { move: false }) && all(p, TOUCH, "deny", { move: false }), modes(p, { move: false })); }
 { const p = P(); set(p, { touch: false }); check("W3", "my touch off beats a world default of touch on", all(p, TOUCH, "deny", { touch: true })); }
 { const p = P(); set(p, { move: true }); check("W4", "my move on beats a world default of move off", all(p, MOVE, "allow", { move: false })); }

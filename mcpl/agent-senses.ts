@@ -1,6 +1,7 @@
 import type { WorldAgent, Person } from "./agent.ts";
 import { bodyOf } from "../shared/components.js";
-import { describeBody, resolveSeat } from "../shared/socket-body.js";
+import { describeBody, resolveSeat, seatLook } from "../shared/socket-body.js";
+import { qNorm, qHeading } from "../shared/rot.js";
 import { grabOf, describeGrab } from "../shared/grab.js";
 import { type Entity, type Pose, bodyStructure, noOwnCollider, offSwitches, solidOffRecord, isSocketRec, posePosition, PLACE_SIGHT_M } from "./agent-result.ts";
 import { briefingLines } from "../shared/briefing.js";
@@ -9,7 +10,7 @@ import { groundChange, groundLine } from "./ground-words.ts";
 import { SHORT_STINT_MS, APPROACH_REFRACT_MS, APPROACH_RADIUS, REARM_RADIUS, APPROACH_DWELL_MS, APPROACH_STILL_MPS, APPROACH_MAX_WAIT_MS, ACTIVITY_PULSE_MS, ACTIVITY_REFRESH_MS, MOVER_MIN_M } from "./denoise.ts";
 import { waterStance } from "../shared/mover.js";
 import { foldedIn } from "../shared/wing-presence.js";
-import { presenceLabel } from "../shared/presence-wire.js";
+import { presenceLabel, CUE_MS, MIC_HANG_MS } from "../shared/presence-wire.js";
 import { plainPose } from "../shared/hidden.js";
 import { onceAnimOf } from "../shared/once-anim.js";
 import { readBodyMode } from "../shared/body-mode.js";
@@ -68,6 +69,17 @@ export const modelWords = (model: string | null) => (model ? modelName(modelWord
 
 /** How many lines the inbox keeps, newest last (trimInbox, each tick): history and look read only the newest. */
 export const INBOX_MAX = 2000;
+
+/** A voiced line's words follow its voice by a second or a few; one that comes later than this is judged as it comes. */
+const VOICED_LINE_MS = 10_000;
+const FACED_KEEP_MS = 1000;
+/** A mic that has sent this long with no words is taken for one left open, not for somebody talking. */
+const WORDLESS_MIC_MS = 30_000;
+/** My voice starts when nobody has made a sound for this long: a breath between sentences takes the mic cue down too. */
+export const QUIET_MS = 1000;
+/** Somebody's cues. on: their mic is sending. cueAt: the last mic cue. since: sending without words since then. dotsAt: the
+ *  last typing cue. faced: where they've faced lately while the mic was on; stop: where when they stopped. */
+type Voice = { on: boolean; cueAt?: number; since?: number; dotsAt?: number; faced: { at: number; body: BodyPose | null }[]; stop?: { at: number; body: BodyPose | null } };
 
 export class AgentSenses {
   constructor(readonly a: WorldAgent) {}
@@ -154,6 +166,7 @@ export class AgentSenses {
     p.bodyGeneration ??= ++this.a.bodyGenerationCounter;
     this.a.people.set(id, p);
     if (hidden) return;
+    { const v = this.voices.get(id); if (v?.on) this.noteFaced(v, id, pose, now); }
     if (id !== this.a.name) this.a.reaching.noteReachEvents(id, prev, pose);
     const xyz = posePosition(pose);
     if (!xyz) return;
@@ -223,7 +236,7 @@ export class AgentSenses {
 
   noteLeave(id: string, reason?: string) {
     this.a.reaching.theirHands(id, this.a.people.get(id)?.pose, null);
-    this.a.people.delete(id);
+    this.a.people.delete(id); this.voices.delete(id);
     if (this.a.bodySeats.delete(id)) this.a.mounts.delete(id);
     this.a.bodyReader?.forget(id);
     this.lastNear.delete(id);
@@ -281,6 +294,75 @@ export class AgentSenses {
     }
   }
 
+  /** Who has spoken aloud near me, by the world's mic cue (`typing` with state mic, then off). */
+  voices = new Map<string, Voice>();
+  private noteFaced(v: Voice, id: string, pose: unknown, now: number) {
+    v.faced.push({ at: now, body: this.bodyPoseOf(id, pose) });
+    while (v.faced.length > 1 && v.faced[1]!.at <= now - FACED_KEEP_MS) v.faced.shift();   // the oldest kept is where they faced a second ago
+  }
+  noteTyping(id: string, state: unknown, now = Date.now()) {
+    if (id === this.a.name || !this.a.people.has(id) || state === "ear") return;
+    let v = this.voices.get(id);
+    if (state !== "off" && !v) this.voices.set(id, v = { on: false, faced: [] });
+    if (!v) return;
+    if (state === "mic") {
+      if (v.since === undefined || now - (v.cueAt ?? 0) > CUE_MS) v.since = now;
+      v.cueAt = now;
+      if (v.on) return;   // the cue is sent again while they speak
+      v.on = true; v.faced = [];
+      this.noteFaced(v, id, this.a.people.get(id)?.pose, now);
+      return;
+    }
+    v.dotsAt = state === "off" ? undefined : now;   // off takes down whatever cue there was, as in a browser
+    if (state === "off" && v.on) {
+      v.on = false; v.cueAt = now;
+      const then = now - MIC_HANG_MS;
+      v.stop = { at: now, body: (v.faced.findLast((f) => f.at <= then) ?? v.faced[0])?.body ?? null };
+    }
+  }
+  /** Who is talking aloud and who is typing now, of those near enough that the world tells me. Not a voice
+   *  I've muted. Whoever comes through an agent server has the dots up for their whole turn, so theirs say `thinking`. */
+  busy(now = Date.now(), quietMs = 0): { talking: string[]; typing: string[]; thinking: string[] } {
+    const out = { talking: [] as string[], typing: [] as string[], thinking: [] as string[] };
+    for (const [id, v] of this.voices) {
+      if (this.a.hidden.isHidden(id)) continue;
+      const lasts = v.on ? CUE_MS : quietMs;
+      if (v.cueAt !== undefined && now - v.cueAt < lasts && now - v.since! < WORDLESS_MIC_MS && !this.a.hidden.isMuted(id)) out.talking.push(id);
+      else if (v.dotsAt !== undefined && now - v.dotsAt < CUE_MS) ((this.a.people.get(id)?.pose as { via?: unknown } | null)?.via === "mcp" ? out.thinking : out.typing).push(id);
+    }
+    return out;
+  }
+  /** A line of mine is being spoken aloud now, or has just been: the echo guard (addressee.ts) counts from here, not from
+   *  when the words went into the chat. */
+  noteVoiced(seq: number) {
+    const text = this.a.ownSays.get(seq); if (text === undefined) return;
+    this.recentOwnSays = [...this.recentOwnSays.filter((s) => s.text !== text), { text, ts: this.a.serverNow() }];
+    if (this.recentOwnSays.length > 16) this.recentOwnSays.shift();
+  }
+
+  /** Where somebody was and faced when they'd said a voiced line, whose words reach me after they've turned to someone else. */
+  private facedAtStop(id: string, now = Date.now()): BodyPose | null {
+    const v = this.voices.get(id), s = v?.stop;
+    // still speaking: the stop is from before (a key click opens the mic too), and says nothing of this line
+    return !s || v!.on || now - s.at > VOICED_LINE_MS ? null : s.body;
+  }
+
+  /** Which way somebody looks, a yaw in radians, or null when nobody can tell: a headset's head; on a seat, the seat's
+   *  direction and the head's on it (shared/socket-body.js seatLook), but for a body that comes through an agent server,
+   *  which doesn't say where its head is; else the way the body faces. */
+  private lookYaw(id: string, p: any): number | null {
+    if (!p || p.clip === "ragdoll" || readBodyMode(p) === "lie") return null;
+    const own = Number.isFinite(p.yaw) ? (p.yaw as number) : null;
+    const head = qNorm(p.xr?.h);
+    if (head && own !== null) return own + qHeading(head);
+    const mnt = this.a.mounts.get(id);
+    if (!mnt) { const q = qNorm(p.q); return q ? qHeading(q) : own; }
+    if (p.via === "mcp") return null;
+    const seat = bodyOf(this.a.socketRec(mnt.to)?.station), look = seat && seatLook(seat, p.seat?.in);
+    if (!look) return null;
+    const f = this.a.eff(mnt.to, this.a.serverNow()), at = f.ok ? f.yaw : own;
+    return at === null ? null : at + look.yaw;
+  }
   private bodyPoseOf(id: string, p: any): BodyPose | null {
     const mnt = this.a.mounts.get(id);
     let pos: [number, number, number] | null = null;
@@ -293,11 +375,8 @@ export class AgentSenses {
       if (!Array.isArray(xyz) || xyz.length !== 3 || !xyz.every((n: unknown) => typeof n === "number" && Number.isFinite(n))) return null;
       pos = [xyz[0], xyz[1], xyz[2]];
     }
-    const lying = p?.clip === "ragdoll" || readBodyMode(p) === "lie";
-    const noFace = !!mnt || lying;
-    const q = !noFace && Array.isArray(p?.q) && p.q.length === 4 ? (p.q as [number, number, number, number]) : undefined;
-    const yaw = !noFace && typeof p?.yaw === "number" && Number.isFinite(p.yaw) ? p.yaw : undefined;
-    return { id, pos, ...(q ? { q } : {}), ...(yaw !== undefined ? { yaw } : {}) };
+    const yaw = this.lookYaw(id, p);
+    return { id, pos, ...(yaw !== null ? { yaw } : {}), ...(mnt ? { seated: true } : {}) };
   }
 
   hearSay(entry: any, live: boolean) {
@@ -314,6 +393,7 @@ export class AgentSenses {
         text: String(args?.text ?? ""),
       });
     }
+    { const v = this.voices.get(actor); if (v && live) { v.dotsAt = undefined; if (v.since !== undefined) v.since = Date.now(); } }   // their words came: not typing any more, and no open mic
     this.a.inbox.push({ ts, kind: "say", who: actor, text: args.text, seq,
       ...(typeof args.loudness === "number" ? { loudness: args.loudness } : {}),
       ...(typeof args.distance === "number" ? { distance: args.distance } : {}) });
@@ -323,7 +403,8 @@ export class AgentSenses {
         this.act30.says.set(actor, (this.act30.says.get(actor) ?? 0) + 1);
       const at = this.a.isMe(args.to) || this.a.mentionsMe(String(args.text), true);
       const explicitMention = at || this.a.mentionsMe(String(args.text));
-      const speaker = this.bodyPoseOf(actor, pp);
+      const spoken = args.spoken === true;
+      const speaker = (spoken ? this.facedAtStop(actor) : null) ?? this.bodyPoseOf(actor, pp);
       const mePlace = this.myPlace();
       const selfPose: BodyPose | null = mePlace
         ? { id: this.a.name, pos: [mePlace.x, mePlace.y, mePlace.z], yaw: this.a.yaw }
@@ -336,7 +417,6 @@ export class AgentSenses {
         const bp = this.bodyPoseOf(oid, person.pose);
         if (bp) others.push(bp);
       }
-      const spoken = args.spoken === true;
       const decision = judgeAddressee({
         speakerId: String(actor ?? ""),
         speaker,
@@ -352,7 +432,7 @@ export class AgentSenses {
       });
       const mention = decision.by === "mention";
       if (mention) this.a.ping({ ts, kind: "mention", who: actor, text: args.text });
-      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, mention, at, addressed: decision.addressed, addressedBy: decision.by,
+      this.a.onEvent?.({ ts, kind: "say", who: actor, text: args.text, mention, at, addressed: decision.addressed, addressedBy: decision.by, ...(speaker?.seated ? { seated: true } : {}),
         ...(typeof args.loudness === "number" ? { loudness: args.loudness } : {}),
         ...(typeof args.distance === "number" ? { distance: args.distance } : {}) });
     }
@@ -758,14 +838,12 @@ export class AgentSenses {
       const moded = ((m) => (m && m !== "stand" ? `, ${m === "sit" ? "sitting" : m === "lie" ? "lying down" : m === "swim" ? "swimming" : m === "fly" ? "flying" : "falling"}` : ""))(mode);
       const occ = this.a.mounts.get(p.id);
       const occupying = occ ? ` — on ${this.a.socketName(occ.to)}${this.a.seatSuffix(p.id, occ)}` : "";
-      const lying = p.pose.clip === "ragdoll" || mode === "lie";
       const rel = meKnown && Number.isFinite(selfYaw) ? relativeBearing([me.x, me.y, me.z], selfYaw, xyz) : null;
       const relBit = rel ? ` (${rel})` : "";
-      const faceRel = meKnown && !occ && !lying && Number.isFinite(p.pose.yaw)
-        ? facingRelation([me.x, me.y, me.z], xyz, p.pose.yaw)
-        : null;
-      const facing = !occ && !lying && Number.isFinite(p.pose.yaw)
-        ? `, facing ${this.bearing(Math.sin(p.pose.yaw), Math.cos(p.pose.yaw))}${faceRel ? ` (${faceRel})` : ""}`
+      const looks = this.lookYaw(p.id, p.pose);
+      const faceRel = meKnown && looks !== null ? facingRelation([me.x, me.y, me.z], xyz, looks) : null;
+      const facing = looks !== null
+        ? `, facing ${this.bearing(Math.sin(looks), Math.cos(looks))}${faceRel ? ` (${faceRel})` : ""}`
         : "";
       L.push(`  - ${nameShown(p.id)}: ${says}${meKnown ? `${Math.hypot(dx, dz).toFixed(1)}m ${this.bearing(dx, dz)}${relBit} ` : ""}at (${x.toFixed(1)}, ${z.toFixed(1)}), ${doing}${facing}${posed}${moded}${presNote}${winged}${occupying}${voiceNote(p.pose)}`);
     }
@@ -861,6 +939,9 @@ export class AgentSenses {
           : `  * ${nameShown(m.who)} ${m.kind === "arrive" ? "arrived" : "left"}`);
       }
     }
+    const { talking, typing, thinking } = this.busy();
+    const now = [...talking.map((id) => `${nameShown(id)} is talking`), ...typing.map((id) => `${nameShown(id)} is typing`), ...thinking.map((id) => `${nameShown(id)} is thinking`)];
+    if (now.length) L.push(`\nRight now: ${now.join("; ")}.`);
     return L.join("\n");
   }
 
