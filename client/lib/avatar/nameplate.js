@@ -4,7 +4,7 @@ import { stroke as strokeIcon } from '../ui/icons.js';
 import { plateSize, lookRamp, revealEase, ownClearance, reachAbove, plateBox, CLEAR_MIN, PLATE_W } from './plate-size.js';
 import { namesMode, revealLevel } from './name-reveal.js';
 import { lookedAt } from './looked-at.js';
-import { thingWithin } from '../colliders.js';
+import { sightBlocked } from '../colliders.js';
 import { crownEstimate, plateGap, plateAnchor, plateOffset, plateViewLift, STAND_SLOTS, DEAD as PLATE_DEAD } from './plate-anchor.js';
 import { plateLift } from '../../../shared/body-scale.js';
 import { Fn, userData, positionView, cameraNear, cameraFar, min, viewZToPerspectiveDepth, viewZToReversedPerspectiveDepth,
@@ -172,8 +172,8 @@ function drawTypingDots(sprite, t, state) {
   }
   sprite.material.map.needsUpdate = true;
 }
-const SIGHT_MS = 60;
-const _plateEye = new THREE.Vector3(), _plateAt = new THREE.Vector3(), _plateTo = new THREE.Vector3();
+const SIGHT_MS = 80;
+const _plateEye = new THREE.Vector3(), _plateAt = new THREE.Vector3();
 
 /** One body's nameplate, bubble and typing pill. `a` is the Avatar that owns them (a piece never imports its owner). */
 export class Nameplate {
@@ -193,6 +193,7 @@ export class Nameplate {
     this._plateRest = this._measurePlateRest();
     this._plateOff = null;
     this._looked = 0;
+    this._sight = true; this._sightAt = -Infinity;
     liveAvatars.add(this);
   }
 
@@ -203,16 +204,18 @@ export class Nameplate {
     const mode = namesMode(), rk = revealLevel(), at = this.label.position;
     const looked = mode === 'looking' && this.a.id !== CONFIG.name && lookedAt(this, this.a.root.position, _plateAt.copy(at).applyMatrix4(this.a.root.matrixWorld), d, this.a.userScale ?? 1, now);
     this._looked = lookRamp(this._looked, looked, dt);
-    const { lw, vis } = plateSize(d, Math.max(rk, revealEase(this._looked)), mode === 'range' || mode === 'always' ? 1 : 0);
+    const { lw, vis } = plateSize(d, Math.max(rk, revealEase(this._looked)), mode === 'range' ? 1 : 0);   // Always is a reveal (name-reveal.js)
     // near enough for their card, whether or not the name shows (plate-card.js)
-    const near = this.label.userData.near = plateSize(d, rk).vis;
+    const cardVis = this.label.userData.cardVis = plateSize(d, rk).vis;
     if (this._ownClear == null) this._ownClear = this._measureOwnClear();
     this.label.material.opacity = vis;
     const ownHidden = this.a.ownPlateHidden;
-    this.label.visible = Math.max(vis, near) > 0.02 && !ownHidden;
     this.label.scale.set(lw, lw * (this.label.userData.aspect ?? 64 / 512), 1);
     this._liftPlateForView(camera);
-    this.label.userData.plateClear = this._clearHere(this.label);
+    this.label.userData.plateClear = this._ownClear;
+    const typingNow = now < this._typingUntil && (this._typingState === 'mic' || !this.bubble);
+    const inSight = !ownHidden && (Math.max(vis, cardVis) > 0.02 || typingNow) && this._inSight(now);
+    this.label.visible = Math.max(vis, cardVis) > 0.02 && inSight;
 
     if (this.bubble) {
       if (now > this.bubbleUntil) {
@@ -227,12 +230,11 @@ export class Nameplate {
     }
 
     const micLive = this._typingState === 'mic';
-    const typingNow = now < this._typingUntil && (micLive || !this.bubble);
     if (typingNow && !this.typing) { this.typing = makeTypingSprite(); this.a.root.add(this.typing); }
     if (this.typing) this.typing.position.copy(this.label.position).y += (micLive && this.bubble) ? TYPING_OVER_BUBBLE : TYPING_LIFT;
-    if (this.typing) this.typing.userData.plateClear = this._clearHere(this.typing, this._ownClear + Math.abs(this.typing.position.y - this.label.position.y));
+    if (this.typing) this.typing.userData.plateClear = this._ownClear + Math.abs(this.typing.position.y - this.label.position.y);
     if (this.typing) {
-      this.typing.visible = typingNow && !ownHidden;
+      this.typing.visible = typingNow && inSight;
       if (typingNow) {
         if (now - this._typingDrawAt > 110) {
           this._typingDrawAt = now;
@@ -351,14 +353,12 @@ export class Nameplate {
     if (d > 0) lab.position.copy(this.a.root.worldToLocal(_lvP.addScaledVector(_lvU, d)));
   }
 
-  /** How far toward the eye `sprite` is drawn, so that its own body's hair doesn't cut it: never past a thing in between, or the
-   *  name of somebody close behind a wall would show on the wall. What the wall hides is then the depth test's to say (not glass). */
-  _clearHere(sprite, clear = this._ownClear) {
-    const u = sprite.userData, now = performance.now();
-    if (sprite.visible === false || now - (u.sightAt ?? -Infinity) < SIGHT_MS) return Math.min(clear, u.sight ?? Infinity);
-    const at = _plateAt.copy(sprite.position).applyMatrix4(this.a.root.matrixWorld), hit = thingWithin(at, _plateTo.subVectors(camera.getWorldPosition(_plateEye), at).normalize(), clear);
-    u.sightAt = now; u.sight = hit == null ? Infinity : Math.max(0, hit - 0.02);
-    return Math.min(clear, u.sight);
+  /** May my name be seen from here? One answer for all of it, by a line from the eye to its middle, a few times a second: it is
+   *  drawn nearer than it is (plateClear), so a wall close before it wouldn't cut it by itself. */
+  _inSight(now) {
+    if (now - this._sightAt < SIGHT_MS) return this._sight;
+    this._sightAt = now;
+    return (this._sight = !sightBlocked(camera.getWorldPosition(_plateEye), _plateAt.copy(this.label.position).applyMatrix4(this.a.root.matrixWorld)));
   }
 
   _measureOwnClear() {

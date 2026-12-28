@@ -14,7 +14,7 @@ export const HOVER_MS = DWELL_MS;
 const LEAVE_MS = 250;
 const HEAD_R = 0.14;
 /** Near enough for somebody's card, whether or not their name shows (Settings ▸ Display). A name that doesn't show can't be pointed at itself. */
-export const cardable = (lab) => !!lab?.visible && (lab.userData.near ?? lab.material.opacity) >= 0.1;
+export const cardable = (lab) => !!lab?.visible && (lab.userData.cardVis ?? lab.material.opacity) >= 0.1;
 const nameShows = (lab) => lab.material.opacity >= 0.1;
 const VIA = { desktop: [fsvg('monitor', 14), 'desktop'], phone: [svg('smartphone', 14), 'phone'], vr: [fsvg('virtual-reality', 14), 'VR'], mcp: [svg('plug', 14), 'MCP'] };
 const XR_RAD_PER_PX = 0.002, XR_RASTER = 2.5, XR_GAP_PX = 10;

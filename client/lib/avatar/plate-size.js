@@ -10,13 +10,13 @@ export const REVEAL_EASE_MS = 120;
 
 const fade = (d, full, gone) => Math.min(1, Math.max(0, 1 - (d - full) / (gone - full)));
 
-/** d = world distance eye→body (m); k = reveal level 0..1 (0 = normal); `near`: 0 when names in range aren't shown. → { s: size factor, lw: sprite width (m),
+/** d = world distance eye→body (m); k = reveal level 0..1 (0 = normal); `resting`: 0 when names in range don't show by themselves. → { s: size factor, lw: sprite width (m),
  *  vis: opacity 0..1 } */
-export function plateSize(d, k = 0, near = 1) {
+export function plateSize(d, k = 0, resting = 1) {
   const held = Math.max(1, d / PLATE_D0);
   const s0 = Math.min(MAX_GROW, held);
   const s = s0 + (held - s0) * k;
-  const rest = near * fade(d, FADE_FULL, FADE_GONE), vis = rest + (fade(d, REVEAL_FULL, REVEAL_GONE) - rest) * k;
+  const rest = resting * fade(d, FADE_FULL, FADE_GONE), vis = rest + (fade(d, REVEAL_FULL, REVEAL_GONE) - rest) * k;
   return { s, lw: PLATE_W * s, vis };
 }
 

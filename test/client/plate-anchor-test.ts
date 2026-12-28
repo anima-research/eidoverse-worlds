@@ -384,22 +384,36 @@ console.log('avatar.js:');
 // ---- a wall hides a name, and who is looked at
 console.log('walls and looking:');
 {
-  const { THREE, camera } = await import('../stubs/core-stub.mjs') as any, { Nameplate } = await import('../../client/lib/avatar/nameplate.js'), C = await import('../../client/lib/colliders.js'), { lookedAt } = await import('../../client/lib/avatar/looked-at.js');
-  camera.position.set(0, 1.7, 0); camera.quaternion.identity(); camera.updateMatrixWorld(true);
-  const root = new THREE.Group(); root.position.set(0, 0, -5); root.updateMatrixWorld(true);
-  const plate = Object.assign(Object.create(Nameplate.prototype), { a: { root } }), clear = () => { const l = new THREE.Sprite(); l.position.y = 1.9; return plate._clearHere(l, 0.9); };
-  // a wall as a builder places one, which the camera's own test goes through (a block, and a tall thin thing): 0.4 m before the name
-  const wall = new THREE.Group(), slab = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 0.1)); slab.position.y = 1.5; wall.add(slab); wall.userData.noCamCollide = true;
-  const put = (z: number) => { wall.position.set(0, 0, z); wall.updateMatrixWorld(true); C.fitCollider('wall', wall, { localFrame: true }); return clear(); };
-  const open = clear(), behind = put(-4.55), infront = put(-5.6), far = put(-3); C.removeCollider('wall');
-  const chair = new THREE.Group(), seat = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.1, 0.6)), post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.4, 0.1)); seat.position.y = 0.5; post.position.set(0.25, 1.2, -0.25); chair.add(seat, post); chair.position.set(0, 0, -5); chair.updateMatrixWorld(true);
-  C.fitCollider('chair', chair, { collide: 'box', localFrame: true }); const seated = clear(); C.removeCollider('chair');
-  check('a name is drawn toward the eye past its own hair, but never past a wall right in front of its person; a chair they sit in, whose box holds the name, is no wall', open === 0.9 && behind > 0.3 && behind < 0.4 && infront === 0.9 && far === 0.9 && seated === 0.9, J({ open, behind, infront, far, seated }));
-  // the crosshair (no mouse has moved): the nearest of those in line, a frame later; nobody beside it
-  const at = (o: any, x: number, d: number, t: number) => lookedAt(o, new THREE.Vector3(x, 0, -d), new THREE.Vector3(x, 1.9, -d), d, 1, t), near = {}, back = {}, aside = {};
-  for (const o of [[near, 0.2, 5], [back, 0, 9], [aside, 1, 5]] as any) at(o[0], o[1], o[2], 1);
-  const seen = ([[back, 0, 9], [near, 0.2, 5], [aside, 1, 5]] as any).map((o: any) => at(o[0], o[1], o[2], 2));
-  check('looked at: the nearest person under the crosshair, one at a time', seen.join() === 'false,true,false', seen.join());
+  const { THREE, camera } = await import('../stubs/core-stub.mjs') as any, { Nameplate } = await import('../../client/lib/avatar/nameplate.js'), C = await import('../../client/lib/colliders.js'), { lookedAt } = await import('../../client/lib/avatar/looked-at.js'), { lookRamp } = await import('../../client/lib/avatar/plate-size.js');
+  const root = new THREE.Group(), label = new THREE.Sprite(); label.position.y = 1.9;
+  const from = (x: number, y: number, z: number) => { camera.position.set(x, y, z); camera.quaternion.identity(); camera.updateMatrixWorld(true); }, stand = (z: number) => { root.position.set(0, 0, z); root.updateMatrixWorld(true); };
+  const seen = () => Object.assign(Object.create(Nameplate.prototype), { a: { root }, label, _sight: null, _sightAt: -Infinity })._inSight(1);
+  const mesh = (w: number, h: number, d: number, at: number[], more = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial(more)); m.position.fromArray(at); return m; };
+  const put = (parts: any[], z: number, how: any = {}) => { const g = new THREE.Group(); g.add(...parts); g.position.z = z; Object.assign(g.userData, how.userData); g.updateMatrixWorld(true); C.removeCollider('t'); C.fitCollider('t', g, { localFrame: true, collide: how.collide, lib: how.lib ?? null }); if (how.then) { seen(); how.then(g); } return seen(); };
+  const GLASS = { transparent: true, opacity: 0.3, depthWrite: false };
+  from(0, 1.7, 0); stand(-18); const open = seen();
+  // a wall as a builder places one: a block (the camera goes through it), long and thin
+  const block = { userData: { noCamCollide: true } }, wall = () => [mesh(60, 3, 0.1, [0, 1.5, 0])];
+  const got: Record<string, any> = { behind: put(wall(), -17.6, block), half: put(wall(), -9, block), before: put(wall(), -18.6, block) };
+  from(15.6, 1.7, -9); got.aslant = put(wall(), -17.6, block); from(0, 1.7, 0);
+  got.low = put([mesh(60, 1.7, 0.1, [0, 0.85, 0])], -17.6, block); got.pane = put([mesh(6, 3, 0.1, [0, 1.5, 0], GLASS)], -9, block);
+  // a house of one model, its front wall with a window in it: the walls stop the eye, the glass doesn't
+  const house = (win: boolean) => [mesh(8, 0.1, 8, [0, 0, 0]), mesh(3, 3, 0.1, [-2.5, 1.5, 4]), mesh(3, 3, 0.1, [2.5, 1.5, 4]), mesh(2, 3, 0.1, [0, 1.5, 4], win ? GLASS : {})];
+  got.window = put(house(true), -18, { collide: 'exact' }); got.houseWall = put(house(false), -18, { collide: 'exact' });
+  const { bus } = await import('../../client/lib/base.js'), turned = (g: any) => { g.children[0].material = new THREE.MeshBasicMaterial(GLASS); bus.emit('comp', { id: 't', type: 'material' }); };
+  got.madeGlass = put(wall(), -9, { ...block, lib: 'wall.glb', then: turned });
+  got.chair = put([mesh(0.6, 0.1, 0.6, [0, 0.5, 0]), mesh(0.1, 2.4, 0.1, [0.25, 1.2, -0.25])], -18, { collide: 'box' });
+  const ball = (r: number) => new THREE.Mesh(new THREE.SphereGeometry(r, 128, 128), new THREE.MeshBasicMaterial());   // 32,000 triangles: its box answers
+  got.big = put([ball(3)], -9, { collide: 'box' }); got.inBig = put([ball(3)], -18, { collide: 'box' }); C.removeCollider('t');
+  C.fitStructureBoxes('s', [{ x0: -4, x1: 4, y0: 0, y1: 3, z0: -0.1, z1: 0.1 }], { position: [0, 0, -17.6] }); got.structure = seen(); C.removeStructureBoxes('s');
+  const want = { behind: false, half: false, before: true, aslant: false, low: true, pane: true, window: true, houseWall: false, madeGlass: true, chair: true, big: false, inBig: true, structure: false };
+  check('a name is seen or not as a whole: walls near and far, straight on and aslant, hide it; glass, a low wall, a wall behind and the chair they sit in do not', open && J(got) === J(want), J(got));
+  // the crosshair (no mouse has moved). Far bodies update every second or fourth frame (remotes.js)
+  const run = (people: [number, number, number][], gone = 240) => { const at = people.map((p) => ({ p, v: 0, dt: 0 })), t0 = (run as any).t = ((run as any).t ?? 0) + 1e5; from(0, 1.7, 0);
+    for (let f = 1; f <= 240; f++) at.forEach((o, i) => { const [x, d, every] = o.p; o.dt += 1 / 60; if (f % every || (i === 0 && f > gone)) return; o.v = lookRamp(o.v, lookedAt(o, new THREE.Vector3(x, 0, -d), new THREE.Vector3(x, 1.9, -d), d, 1, t0 + f * 16.7), o.dt); o.dt = 0; });
+    return at.map((o) => +o.v.toFixed(2)); };
+  const looks = [run([[0, 12, 2], [3, 5, 1]]), run([[0.2, 25, 4], [3, 12, 2]]), run([[0, 6, 1], [0, 12, 2]]), run([[0, 12, 1], [0, 6, 2]]), run([[0, 6, 1], [0, 12, 2]], 120).slice(1)];
+  check('looked at: whoever is in line, however far and whoever else is about; of two in line the nearer; and when they go, the one behind', J(looks) === J([[1, 0], [1, 0], [1, 0], [0, 1], [1]]), J(looks));
 }
 
 // ============================================================ the plate's size, fade and reveal against world distance (from platesize-test)
@@ -430,9 +444,6 @@ check("vis = 0 at 30 m", plateSize(30).vis === 0, JSON.stringify(plateSize(30)))
 check("vis = 0 at 60 m (stays gone)", plateSize(60).vis === 0, JSON.stringify(plateSize(60)));
 
 // ---- HOLD-TO-REVEAL -------------------------------------------------------------------------------------------
-const has = (n: string) => typeof (PS as any)[n] === "function" || typeof (PS as any)[n] === "number";
-check("reveal API exists (lookRamp, ownClearance, reachAbove, revealRamp, revealEase, REVEAL_EASE_MS)",
-  ["lookRamp", "ownClearance", "reachAbove", "revealRamp", "revealEase", "REVEAL_EASE_MS"].every(has));
 const P = PS as any;
 const capDegK = (d: number, k: number) => 2 * Math.atan((PLATE_CAP_H * plateSize(d, k).lw / PLATE_W) / 2 / d) * 180 / Math.PI;
 check("k = 0 is exactly the normal plate (2, 12, 25 m)", [2, 12, 25].every((d) => JSON.stringify(plateSize(d, 0)) === JSON.stringify(plateSize(d))));
@@ -445,7 +456,7 @@ check("held: fading at 55 m, gone at 60 m", plateSize(55, 1).vis > 0.3 && plateS
 check("half-held sits between (size and fade at 40 m)", plateSize(40, 0.5).s > plateSize(40, 0).s && plateSize(40, 0.5).s < plateSize(40, 1).s
   && plateSize(40, 0.5).vis > 0 && plateSize(40, 0.5).vis < 1);
 // the ramp and the ease
-if (has("revealRamp")) {
+{
   const E = P.REVEAL_EASE_MS;
   check("REVEAL_EASE_MS ≈ 120 ms", E >= 80 && E <= 200, `${E}`);
   check("ramp: press from 0 → 0.5 at half the ease, 1 at the end, clamped after", P.revealRamp(true, 0, 0, E / 2) === 0.5
@@ -456,7 +467,7 @@ if (has("revealRamp")) {
     && [0, 0.1, 0.3, 0.6, 0.9, 1].every((r, i, a) => i === 0 || P.revealEase(r) >= P.revealEase(a[i - 1])));
 }
 // the own-body clearance
-if (has("ownClearance")) {
+{
   check("clearance: an unmeasured body still clears a head (≥ 0.3 m)", P.ownClearance(0) >= 0.3 && P.ownClearance(NaN) >= 0.3);
   check("clearance: reach + margin in the middle", P.ownClearance(0.5) > 0.5 && P.ownClearance(0.5) < 0.75, `${P.ownClearance(0.5)}`);
   check("clearance: capped (a 5 m reach does not see through walls)", P.ownClearance(5) <= 1.25, `${P.ownClearance(5)}`);
@@ -477,7 +488,7 @@ check("names off in range: nothing at 5 m, and holding still shows them out to 5
 // the plate's box (owner, 10-01: "only a whisper of room between the g's and the edge"): the pill is sized from the
 // glyphs' measured ink, so the padding is the same above the tallest glyph and below the lowest descender, and a name
 // of capitals and a name of descenders get the same height (the font's reference glyphs set it)
-if (typeof P.plateBox === "function") {
+{
   const ref = { asc: 31.2, desc: 9.4 };   // ~ 'Hdgjpqy' at 600 40px system-ui, measured
   const g = P.plateBox({ asc: 22, desc: 9.4, width: 210.5 }, ref), H = P.plateBox({ asc: 29.1, desc: 0, width: 140 }, ref);
   const above = (b: any, asc: number) => b.baseline - Math.ceil(asc) - b.top, below = (b: any, desc: number) => b.top + b.pillH - (b.baseline + Math.ceil(desc));
@@ -490,7 +501,7 @@ if (typeof P.plateBox === "function") {
   check("box: a name whose ink reaches past the font's (Å, emoji) grows its pill rather than touching the edge",
     above(tall, 38) >= P.PLATE_PAD_Y && below(tall, 12) >= P.PLATE_PAD_Y, JSON.stringify(tall));
   check("box: a long name is clamped to the canvas", P.plateBox({ asc: 30, desc: 9, width: 900 }, ref).pillW <= 512 - 2 * P.PLATE_MARGIN);
-} else check("plateBox exists", false);
+}
 }
 
 S.done();

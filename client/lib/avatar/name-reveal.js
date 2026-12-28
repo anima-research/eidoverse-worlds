@@ -1,6 +1,6 @@
 // namereveal — when names show over people (Settings ▸ Display), and HOLD to see every name. While held, every nameplate shows
-// at full legibility, out to ~60 m (plate-size.js says how), whatever the setting; release, and they ease back. A wall hides a name
-// always: in a game of hide and seek, a key that shows who is behind it would be cheating (R 12-27).
+// at full legibility, out to ~60 m (plate-size.js says how), whatever the setting; release, and they ease back. Walls hide names
+// even then (nameplate.js _inSight): in a game of hide and seek, a key that shows who is behind it would be cheating (R 12-27).
 //
 // Sources are independent — the desktop key, the setting Always, a timed pulse from the action list — and the reveal is on
 // while ANY of them is; the level ramps from wherever it was, so a quick tap-release-tap never snaps.

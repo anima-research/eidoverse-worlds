@@ -12,7 +12,8 @@ export const colliders = new Map();
 const HIP = 0.95;
 
 const NON_SOLID = Object.freeze({ nonSolid: true });
-function buildExact(obj) {
+/** A thing's triangles as one tree, in its own frame; `skip(material)`: meshes to leave out. */
+function buildExact(obj, skip = null) {
   obj.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert();
   const geoms = [];
@@ -21,6 +22,7 @@ function buildExact(obj) {
     if (o.userData?.collision === false || o.userData?.isGizmo) return;
     if (!o.isMesh || !o.geometry?.attributes?.position) return;
     meshes++;
+    if (skip?.(o.material)) return;
     for(let parent=o;parent&&parent!==obj.parent;parent=parent.parent)
       if(parent.userData?.collision===false)return;
     const relative = new THREE.Matrix4().multiplyMatrices(inv,o.matrixWorld);
@@ -352,6 +354,8 @@ export function refitCollider(id) {
   decide(e, e.obj.scale?.x || 1);
   if (!suspended.has(id)) bucketAdd(id, e);
 }
+// a material of its own may make it glass, or no longer glass
+bus.on('comp', ({ id, type }) => { const e = type === 'material' ? colliders.get(id) : null; if (e) { e.sight = undefined; e.ownLook = true; } });
 bus.on('realized', ({ id, phase }) => { removeCollider(id); if (phase === 'retire') suspended.delete(id); });
 export function removeCollider(id) {
   const e = colliders.get(id);
@@ -509,34 +513,56 @@ export function raySegment(origin, dir, far, ignoreId = null) {
   return bestT === Infinity ? null : bestT;
 }
 
-const _sight = new THREE.Raycaster(), _hits = [], SIGHT_TRIS = 5000;
-const trisOf = (o) => { let n = 0; o.traverse((m) => { if (m.isMesh) n += (m.geometry.index ?? m.geometry.attributes.position)?.count / 3 || 0; }); return n; };
-/** How far along origin + dir a solid thing is drawn within `far` (about a metre), or null. Unlike the camera's test (raySegment)
- *  it counts a builder's blocks and round tall thin things, and where a box stands for a model it asks the model: somebody in a
- *  chair is inside its box. A small thing of more than SIGHT_TRIS triangles isn't asked, for its cost. */
-export function thingWithin(origin, dir, far) {
-  let best = Infinity;
-  for (const [, e] of nearColliders(origin.x, origin.z, far)) {
-    if (e.mask || !e.box) continue;
-    const F = frameOf(e), o = e.obj, s = o.scale?.x || 1, lfar = Math.min(far, best) / s;
-    _rsO.copy(origin).sub(o.position); _rsD.copy(dir);
-    if (F.yaw) { _rsO.applyAxisAngle(UP, -F.yaw); _rsD.applyAxisAngle(UP, -F.yaw); }
-    _rsO.divideScalar(s);
-    if (F.exact?.bvh) {
-      _rsRay.origin.copy(_rsO); _rsRay.direction.copy(_rsD);
-      const hit = F.exact.bvh.raycastFirst(_rsRay, THREE.DoubleSide);
-      if (hit && hit.distance <= lfar) best = hit.distance * s;
-      continue;
+/** The cells a line on the ground passes through, in order. */
+function* cellsAlong(ax, az, bx, bz) {
+  let x = Math.floor(ax / CELL), z = Math.floor(az / CELL), n = Math.abs(Math.floor(bx / CELL) - x) + Math.abs(Math.floor(bz / CELL) - z);
+  const dx = bx - ax, dz = bz - az, sx = Math.sign(dx), sz = Math.sign(dz), stepX = CELL / Math.abs(dx), stepZ = CELL / Math.abs(dz);
+  let tx = sx ? ((x + (sx > 0)) * CELL - ax) / dx : Infinity, tz = sz ? ((z + (sz > 0)) * CELL - az) / dz : Infinity;
+  for (yield [x, z]; n > 0; n--) { if (tx < tz) { x += sx; tx += stepX; } else { z += sz; tz += stepZ; } yield [x, z]; }
+}
+const SIGHT_TRIS = 20_000;   // building the tree of a bigger model would be felt as a hitch
+const seeThrough = (m) => [].concat(m ?? []).every((x) => x.transparent && x.depthWrite === false);
+/** What stops the eye in a thing: its own triangles, as a tree built the first time and shared by the copies of one model; glass
+ *  left out. Null for a model too big to do that for: its box stands for it. */
+function sightOf(e) {
+  if (e.sight !== undefined) return e.sight;
+  const shared = e.cacheKey && !e.ownLook ? libCache.get(e.cacheKey) : null;
+  if (shared?.sight !== undefined) return (e.sight = shared.sight);
+  let tris = 0, glass = false;
+  e.obj.traverse((o) => { if (!o.isMesh) return; const g = o.geometry; tris += ((g.index ?? g.attributes.position)?.count ?? 0) / 3 * (o.isInstancedMesh ? o.count : 1); glass ||= seeThrough(o.material); });
+  e.sight = e.exact && (!glass || tris > SIGHT_TRIS) ? e.exact : tris > SIGHT_TRIS ? null : buildExact(e.obj, seeThrough);
+  if (shared) shared.sight = e.sight;
+  return e.sight;
+}
+const _sA = new THREE.Vector3(), _sB = new THREE.Vector3(), _sInv = new THREE.Matrix4();
+/** Does something solid stand between two points? Unlike the camera's test (raySegment) this counts a builder's blocks and round
+ *  tall thin things, asks a model where the camera makes do with its box (somebody in a chair is inside it), and sees through glass. */
+export function sightBlocked(from, to) {
+  _rsSeen.clear();
+  let first = true;
+  for (const [cx, cz] of cellsAlong(from.x, from.z, to.x, to.z)) {
+    for (const id of cellIds(cx, cz, first)) {
+      if (_rsSeen.has(id)) continue;
+      _rsSeen.add(id);
+      const e = colliders.get(id), o = e?.obj;
+      if (!e || e.mask || !e.box || !inScope(e)) continue;
+      const F = frameOf(e), s = o.scale?.x || 1;
+      _sA.copy(from).sub(o.position); _sB.copy(to).sub(o.position);
+      if (F.yaw) { _sA.applyAxisAngle(UP, -F.yaw); _sB.applyAxisAngle(UP, -F.yaw); }
+      _sA.divideScalar(s); _sB.divideScalar(s);
+      const len = _rsD.subVectors(_sB, _sA).length();
+      if (slabT(_sA, _rsD.divideScalar(len || 1), F.box, len) === null) continue;
+      if (!o.isObject3D) return true;   // a structure's wall is its box
+      const S = sightOf(e);
+      if (!S) { if (F.box.containsPoint(_sB)) continue; return true; }
+      if (!S.bvh) continue;   // all of it glass
+      _sInv.copy(o.matrixWorld).invert(); _rsRay.origin.copy(from).applyMatrix4(_sInv);
+      const far = _rsRay.direction.copy(to).applyMatrix4(_sInv).sub(_rsRay.origin).length(); _rsRay.direction.divideScalar(far || 1);
+      if (S.bvh.raycastFirst(_rsRay, THREE.DoubleSide, 0, far)) return true;
     }
-    const t = slabT(_rsO, _rsD, F.box, lfar);
-    if (t === null) continue;
-    if (!o.isObject3D) { best = t * s; continue; }   // a structure's wall is its box
-    if ((e.tris ??= trisOf(o)) > SIGHT_TRIS) continue;
-    _sight.set(origin, dir); _sight.far = Math.min(far, best); _hits.length = 0;
-    _sight.intersectObject(o, true, _hits);
-    if (_hits.length) best = _hits[0].distance;
+    first = false;
   }
-  return best === Infinity ? null : best;
+  return false;
 }
 
 const _brO = new THREE.Vector3(), _brRay = new THREE.Ray(), _brPost = new THREE.Box3();

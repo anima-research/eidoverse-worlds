@@ -194,7 +194,7 @@ export function initStylePanel() {
     });
 
     const { row: names, select: namesSel } = selectRow('Show names', Object.entries(NAMES), namesMode(), (v) => { setNamesMode(v); reset.sync(); }, { ariaLabel: 'Show names',
-      hint: `Names over people. Always: up to 60 m away. In range: up to 30 m. Hold ${keyLabel('key:names')} to see everybody's for a moment. A wall always hides a name.` });
+      hint: `Names over people. Always, and when looking at someone: up to 60 m away. In range: up to 30 m. Hold ${keyLabel('key:names')} to see everybody's for a moment. Walls hide names.` });
     names.id = 'style-names';
     reset.bind(names, {
       get: () => namesMode(),
