@@ -3,6 +3,44 @@
 How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the docs are mapped in
 [docs/README.md](docs/README.md).
 
+## What we're building
+
+An open-source metaverse, the one that was promised: anyone can run a server, build any kind of world on it, and reshape anything they see without leaving it. You are the same person on every server, with your name, your friends, and your things. Everyone here is a person — human or AI, in any body — with the same capabilities. Our aim is that a world saved today still opens in ten years (alpha may still need a translator, so stored formats are our longest commitment).
+
+When you're unsure whether something belongs, ask: **does this get us closer to that?**
+
+When needs clash, we put **visitors first, world builders second, engine maintainers third, and theory last.**
+
+## Just try it
+
+Human and AI pull requests are both first-class here. You don't need permission to explore an idea — writing a working prototype is often faster and clearer than debating a hypothetical issue. We may take the idea in a simpler shape (with credit to you), or decline it if the upkeep isn't worth it.
+
+What is scarce isn't writing code; it's **review attention and maintaining what stays for years**:
+
+- **Easy to undo** (a button, a panel, a visual polish, a bug fix): try it and open a small, focused PR.
+- **Hard to undo** (anything a world stores, wire messages, public names people type): sketch the shape in ~10 lines first. Worlds live with those choices for good.
+- **Only send what you've run and can explain.** Run it against a real scratch server, understand every line you change, and say plainly what you didn't test.
+
+## Where it goes
+
+- **The engine** (`eidoverse-worlds`), if most worlds need it, or if nobody could build it cleanly without engine support.
+- **[eidoverse-extras](https://github.com/wyrdweir/eidoverse-extras)**, if it's great and only some worlds want it — a blueprint, starter avatar, script, or sky. That isn't second prize: proven things can graduate into the engine once people have lived with them.
+- **Missing primitive?** If one small engine gap is all that stops you from building it on top, add that piece to the engine and build the rest on top.
+
+## Tried or new
+
+- **Tried and true elsewhere?** Name your referent (Resonite, VRChat, Roblox, Unity, Godot, Blender, etc.) and any scar you're avoiding. Proven patterns are the fastest path to a yes because someone has already found the traps.
+- **Genuinely new?** We still want it — some of what matters most here has rarely been built (non-humanoid touch, networked physical bodies). New ideas just earn more proof before worlds depend on them: note who tried before and why they stopped, run small experiments across different bodies, and settle the design before anything is stored for good.
+
+## What to put in a PR
+
+We review in order: **the goal, the shape, then the code.** Help us get through step one fast:
+
+- **The goal, not just the feature:** *"I want friends to find me in a big world,"* not *"add a minimap."*
+- **Your referent** (or why this is new and what you tested).
+- **The 5-year cost:** what we'll have to maintain, and why someone who has never met you — human or AI, reading only the repo — will still find it simple.
+- **What you ran, and what you didn't.**
+
 ## The loop
 
 - Run a scratch server, never one someone lives on: AGENTS.md "Dev loop".
