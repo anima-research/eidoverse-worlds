@@ -296,7 +296,7 @@ export class BodyStateReader {
         if (holding) return { ...m, state: "holding" };
         const old = [o, them].find((x) => freshness(x).status !== "current");
         const why = old ? validate(old) ?? `${whose(old)} last pose is too old to go by`
-          : headset([o, limb], [them, theirs]) ?? (unsolved ?? (solved && !(a?.ok && b?.ok) ? a?.why ?? b?.why ?? `${id}'s body can't be read here` : null));
+          : headset([o, limb], [them, theirs]) ?? (unsolved ?? (solved && !(a?.ok && b?.ok) ? a?.why ?? b?.why ?? `${nameShown(id)}'s body can't be read here` : null));
         if (why) return { ...m, state: "unknown", why };
         return { ...m, state: "apart", ...(a?.tip && b?.tip ? { short: {
           sideways: round(Math.hypot(a.tip[0] - b.tip[0], a.tip[2] - b.tip[2])), height: round(Math.abs(a.tip[1] - b.tip[1])) } } : {}) };
@@ -467,17 +467,17 @@ export class BodyStateReader {
           const body = loaded.get(e.t.who)?.body;
           target = body?.contact(e.t.point, e.t.standoff ?? 0.02);
           if (!target) why = body
-            ? `${e.t.who}'s rig has no usable ${e.t.point}, so this reach can't be solved; body_state {who: ${JSON.stringify(e.t.who)}, detail: "contacts"} shows the points it has`
-            : unloaded.has(e.t.who) ? `${e.t.who}'s body can't be read here, so this reach can't be checked: ${unloaded.get(e.t.who)}`
-            : `${e.t.who}'s body can't be read here now (${skipped.get(e.t.who) ?? "it isn't present"}), so this reach can't be checked`;
+            ? `${nameShown(e.t.who)}'s rig has no usable ${e.t.point}, so this reach can't be solved; body_state {who: ${JSON.stringify(e.t.who)}, detail: "contacts"} shows the points it has`
+            : unloaded.has(e.t.who) ? `${nameShown(e.t.who)}'s body can't be read here, so this reach can't be checked: ${unloaded.get(e.t.who)}`
+            : `${nameShown(e.t.who)}'s body can't be read here now (${skipped.get(e.t.who) ?? "it isn't present"}), so this reach can't be checked`;
         }
         else if (!e.t.space) target = e.t.p;
         else {
           const other = e.t.space === "self" ? null : observe(e.t.space), unread = other && validate(other);
           const frame = e.t.space === "self" ? actorPose : other && freshness(other).status === "current" ? other.pose : null;
           if (frame) target = rootPoint(e.t.p, frame);
-          else why = unread ? `${e.t.space}'s body can't be read here, so a point in their frame can't be placed: ${unread}`
-            : `${e.t.space}'s body has no current reading on this server, so a point in their frame can't be placed now`;
+          else why = unread ? `${nameShown(e.t.space)}'s body can't be read here, so a point in their frame can't be placed: ${unread}`
+            : `${nameShown(e.t.space)}'s body has no current reading on this server, so a point in their frame can't be placed now`;
         }
         const key = reachKey(owner, limb), prior = this.solveHistory.get(key), at = Date.now();
         const history = prior?.generation === actor.observation.generation && sameReach(prior.entry, e) ? prior : null;

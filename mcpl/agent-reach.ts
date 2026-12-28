@@ -167,7 +167,7 @@ export class AgentReach {
     }
     const self = t.who === this.a.name;
     const person = self ? null : this.a.people.get(t.who!);
-    if (!self && !person) return { err: `nobody called "${t.who}" is present` };
+    if (!self && !person) return { err: `nobody called ${shown(t.who)} is present` };
     const path = self ? this.a.avatar : (person!.avatar || DEFAULT_BODY);
     const body = this.reachBodySync(path);
     if (body === undefined) return undefined;
@@ -249,7 +249,7 @@ export class AgentReach {
       const person = this.a.people.get(t.who);
       if (!person) {
         const names = [...this.a.people.keys()].filter((n) => n !== this.a.name).slice(0, 12);
-        return { ok: false, text: `nobody called "${t.who}" is here${names.length ? ` (present: ${names.map(nameShown).join(", ")})` : ""}` };
+        return { ok: false, text: `nobody called ${shown(t.who)} is here${names.length ? ` (present: ${names.map(nameShown).join(", ")})` : ""}` };
       }
       if (!this.a.joined) await this.reachBodyFor(person.avatar || DEFAULT_BODY);
     }
