@@ -1,3 +1,5 @@
+import { bodyToWorld, worldToBodyLocal } from "../rot.js";
+import { clampBodyScale } from "../presence-wire.js";
 import { CONTACT_POINTS, canonicalPoint, MAX_CONTACT_EXTENT_M, MIN_CONTACT_Y_M, MAX_CONTACT_Y_M } from "../contact.js";
 export const CLASSES = ["near", "follow", "touch", "intimate", "pose", "shove", "displace", "voice"];
 export const ENFORCED = ["near", "touch", "intimate", "pose", "shove", "displace"];
@@ -122,6 +124,33 @@ export const pointClass = (bodyAt, p, extent = null, pose = null) => bodyHit(bod
 export function reachHitClass(bodyAt, p, extent = null, spaceM = 0, pose = null) {
   const h = bodyHit(bodyAt, p, extent, pose);
   return h.cls ?? (spaceM > 0 && Number.isFinite(h.dist) && h.near(spaceM) && h.dist <= spaceM ? "near" : null);
+}
+
+/** How far from its middle a body may have a part now, in world metres: when it grows, a hand resting there is asked about again. */
+export const bodyWidth = (extent, pose) => partsWithin(extent, pose) * Math.max(1, (extent?.height ?? 0) / CORE_HEIGHT_M) * clampBodyScale(pose?.scale);
+/** Who a hand touches: the one question, for the relay (server/reach-gate.ts) and for the authority's `reach` alike.
+ *  `bodies`: everybody here as {key: whose body, at: root [x, y, z] or null, pose: presence, contacts, bounds, space: world metres};
+ *  `me`: the reacher's key. The target is {owner, point, standoff?} (a named point of the body `owner`), {owner, p} (a place in that
+ *  body's frame) or {p} (a place in the world). A named point is on its owner by its own class. Every target is also a place, and
+ *  whoever is at that place is touched too: a point an avatar's maker put beside the body may lie on somebody else.
+ *  → {point?, hits: [{body, cls, point, at?}]}, the owner first and never the reacher, or {no: "point" | "place"}. */
+export function whoIsAt(bodies, me, { owner = null, point, standoff = 0, p }) {
+  const hits = [], named = point === undefined ? null : namedPointClass(point, owner.contacts ?? CONTACT_POINTS);
+  let at = p;
+  if (point !== undefined) {
+    if (!named) return { no: "point" };
+    if (owner.key !== me) hits.push({ body: owner, cls: named.cls, point: named.point });
+    const spec = owner.contacts?.[named.point]; if (!spec?.at) return { point: named.point, hits };
+    at = spec.at.map((v, i) => v * clampBodyScale(owner.pose?.scale) + standoff * (spec.out?.[i] ?? 0));
+  }
+  if (owner) at = bodyToWorld(owner.at, owner.pose, at);
+  if (!at) return { no: "place" };
+  for (const b of bodies) {
+    if (b.key === me || !b.at || (named && b.key === owner.key)) continue;
+    const cls = reachHitClass([0, 0, 0], worldToBodyLocal(b.at, at, b.pose), b.bounds ?? null, b.space / clampBodyScale(b.pose?.scale), b.pose);
+    if (cls && !(named && cls === "near")) hits.push({ body: b, cls, point: null, at });
+  }
+  return { ...(named ? { point: named.point } : {}), hits };
 }
 
 /** Effective wearer-owned personal-space margin in world metres (0 = off, default DEFAULT_SPACE_M). Private to `who`. */

@@ -415,7 +415,10 @@ export function bodyProfileFromGltf(gltf, anchorCtx, { strict = anchorCtx?.stric
     // where a point that isn't on the body itself is, in the body's frame at rest (server/reach-gate.ts `touched`). A standard point on
     // an arm or a leg is left out: it is wherever that limb is
     const spot = spec && (spec.how === 'declared' || !/^(left|right)/.test(spec.bone ?? '')) ? contactAnchorPosition(spec, anchorCtx)?.at : null;
-    if (spot && !(humanoid && Math.hypot(spot[0], spot[2]) <= 0.3)) spec.at = spot;
+    if (spot && !(humanoid && Math.hypot(spot[0], spot[2]) <= 0.3)) {
+      const tip = contactAnchorPosition({ ...spec, offset: (spec.offset ?? [0, 0, 0]).map((v, i) => v + (spec.normal?.[i] ?? 0)) }, anchorCtx)?.at;
+      spec.at = spot; spec.out = normVec3(tip?.map((v, i) => v - spot[i])) ?? [0, 0, 0];   // the way a standoff goes
+    }
     const include = spec?.how === 'declared' || (!humanoid && spec?.how === 'bounds');
     if (!include) continue;
     if (!spec.bone && !spec.node && spec.nodeIndex === undefined && !fin3(spec.offset)) continue;

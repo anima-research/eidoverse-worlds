@@ -130,7 +130,7 @@ const head0 = w.log.seq;
   const rig = (headY, contacts = {}, body = null) => { const g = { asset: { version: "2.0", extras: { eidoverse: { contacts, ...(body ? { body } : {}) } } }, scenes: [{ nodes: [0] }], nodes: [{ name: "Hips", translation: [0, headY / 2, 0], children: [1] }, { name: "Head", translation: [0, headY / 2, 0] }],
     extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 }, head: { node: 1 } } } } } }; return bodyProfileFromGltf(g, contactAnchorCtxForGltf(g)); };
   const pia = person("Pia", "pi", her), max = person("Mab", "mb", [her[0] + 1.2, 0, her[2]]), ted = person("Ted", "td", [her[0] + 1.2, 0, her[2] + 1.2]), lie = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
-  req(pia, "consent", { touch: true }); max.contacts = ted.contacts = rig(1.6, { lure: { offset: [-1.2, 1.3, 0.1], tier: "social" }, clear: { offset: [0.8, 1.3, 0], tier: "social" } }).contacts;
+  req(pia, "consent", { touch: true }); max.contacts = ted.contacts = rig(1.6, { lure: { offset: [-1.2, 1.3, 0.1], tier: "social" }, clear: { offset: [0.8, 1.3, 0], tier: "social" }, off: { offset: [-0.8, 1.3, 0], normal: [-1, 0, 0], tier: "social" } }).contacts;
   const seat = "chair:seat"; w.log.live.state().entities[seat] = { c: { station: { action: "sit" } } };   // the relay reads what a seat says from the state; nothing here is about the log
   const ROWS: [string, any, number[], number[]][] = [
     ["stands: cheek", {}, [0.07, 1.6, 0.06], [0.75, 1, 0]], ["stands: side of the chest", {}, [0.17, 1.3, 0.14], [0.75, 1, 0]], ["stands: hip", {}, [0.22, 0.95, 0.02], [0.75, 1, 0]],
@@ -148,7 +148,7 @@ const head0 = w.log.seq;
   for (const [what, more, on, off] of ROWS) { pia.playingUntil = 0; put(more); ask(what, more, on, false); ask(`${what} (beside her)`, more, off, true); }
   // a gesture is sent once and plays on; a track of her own until it is stopped
   const now = Date.now; let t = now(); Date.now = () => t; pia.playingUntil = 0; try { put({ anim: "cheer" }); put({}); t += 5000; ask("a gesture, 5 s on", {}, [0, 1.6, -0.43], false); t += 9000; ask("a gesture, over", {}, [0, 1.6, -0.43 - 0.3], true);
-    const play = (m) => MESSAGES["anim"]({ c: pia, ws: pia.ws, now: t, expel() {} }, { type: "anim", ...m }); reachTo(max, { p: world([0, 1.3, 0.73], {}) }); const rested = !!max.lastPose.reach; play({ dur: 2, tracks: {}, loop: true }); if (!rested || max.lastPose.reach) bad.push("a hand beside her as she starts to move: it stays"); idle0(max); t += 60_000; ask("a loop of her own", {}, [0, 1.3, 0.6], false); play({ stop: true }); t += 1000; ask("...stopped", {}, [0, 1.3, 0.73], true);
+    const play = (m) => MESSAGES["anim"]({ c: pia, ws: pia.ws, now: t, expel() {} }, { type: "anim", ...m }); reachTo(max, { p: world([0, 1.3, 0.73], {}) }); const rested = !!max.lastPose.reach; play({ dur: 2, tracks: {}, loop: true }); if (!rested || max.lastPose.reach) bad.push("a hand rests beside her, then a track of hers starts: it stays"); idle0(max); t += 60_000; ask("a loop of her own", {}, [0, 1.3, 0.6], false); play({ stop: true }); t += 1000; ask("...stopped", {}, [0, 1.3, 0.73], true);
   } finally { Date.now = now; pia.playingUntil = 0; max.reachPoints = []; }
   // bodies of other sizes and makers
   const wearing = (what, prof, on, off) => { Object.assign(pia, { contacts: prof.contacts, bounds: prof.bounds }); put({}); ask(what, {}, on, false); if (off) ask(`${what} (beside)`, {}, off, true); };
@@ -156,8 +156,20 @@ const head0 = w.log.seq;
   wearing("a file that can't be read", { contacts: {}, bounds: FAIL_CLOSED_BODY_BOUNDS }, [0.5, 1.2, 0.3], null);
   Object.assign(pia, { contacts: undefined, bounds: undefined }); put({});
   // a point some avatar's maker put beside its body: my own, or somebody else's
-  req(ted, "consent", { touch: true }); pose(ted, { p: [her[0] + 1.2, 0, her[2]], yaw: 0 }); commitFrames(ted);
-  for (const [who, point, want] of [["Mab", "lure", false], ["Ted", "lure", false], ["Mab", "clear", true], ["Ted", "clear", true], ["Mab", "chest_front", true]] as any) if (shown({ who, point }) !== want) bad.push(`${who}'s point ${point}`);
+  req(ted, "consent", { touch: true }); pose(ted, { p: [her[0] + 1.2, 0, her[2]], yaw: 0 }); commitFrames(ted); req(ted, "move", { to: [her[0] + 1.2, 0, her[2]] });
+  for (const [who, point, want] of [["Mab", "lure", false], ["Ted", "lure", false], ["Mab", "clear", true], ["Ted", "clear", true], ["Mab", "chest_front", true]] as any)
+    for (const [door, yes] of [["relay", shown({ who, point })], ["verb", req(max, "reach", { who: people[who].actorId, point })?.ok === true]] as any) if (yes !== want) bad.push(`${who}'s point ${point}, ${door}: ${yes ? "shown" : "refused"}`);
+  // the hand may stay off a point by up to 20 cm along its normal: clear of her, and into her
+  for (const [standoff, want] of [[0.02, true], [0.2, false]] as any) if (shown({ who: "Mab", point: "off", standoff }) !== want) bad.push(`a point 40 cm from her, ${standoff} m off it`);
+  // a place counts for whoever else is there: a point of hers goes by its name, however she bends; and nobody's space is asked about by name
+  Object.assign(pia, { contacts: rig(1.6, { off: { offset: [-0.8, 1.3, 0], tier: "social" } }).contacts }); put({ clip: "somersault" }); if (!shown({ who: "Pia", point: "off" })) bad.push("a friendly point of hers, by name, while she bends: refused"); pia.contacts = undefined; put({});
+  req(pia, "consent", { touch: false }); if (!shown({ who: "Mab", point: "off" })) bad.push("my own point in her personal space: refused"); req(pia, "consent", { touch: true });
+  // a reach that is refused leaves no touch on record behind it
+  req(max, "reach", { who: pia.actorId, point: "shoulder_l" }); const onRecord = () => w.log.live.presence.reaches?.[max.actorId]?.to, was = onRecord(); req(max, "reach", { who: pia.actorId, point: "chest_front" }); if (was !== pia.actorId || onRecord()) bad.push(`the record after a refused reach: ${was} then ${onRecord()}`);
+  // allowed while she stands, then she does something else: asked again at once, by nothing but her own packet
+  for (const [what, more] of [...ROWS.filter(([w]) => /^(runs|sits|on a|lies: |jumps|a clip|a gesture|holds|swims|a joint|the seat)/.test(w)).map(([w, m]) => [w, m]), ["grows", { scale: 1.8 }]] as any) {
+    pia.playingUntil = 0; put({}); reachTo(max, { p: world([0, 1, 0.34], {}) }); const rested = !!max.lastPose.reach; put(more); if (!rested || max.lastPose.reach) bad.push(`a hand rests beside her, then she ${what}: ${rested ? "it stays" : "it never rested"}`); idle0(max); }
+  pia.playingUntil = 0; put({});
   ok(!bad.length, "RG29 touch on, by coordinates or by a point beside some body: her intimate places are refused however she stands, sits, lies or moves, and what is clear of her is not", bad);
   // touch off, as everybody starts: the space she keeps doesn't grow when she lies down or swims
   req(pia, "consent", { touch: false }); const cup = [{ clip: "lie" }, { clip: "swim" }].map((more, i) => { put(more); return shown({ p: world(i ? [0, 0.5, -1.25] : [0.75, 0.5, 0], {}) }); });

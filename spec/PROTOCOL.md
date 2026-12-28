@@ -745,7 +745,10 @@ copy that was updated and is published again keeps its parts' keys.
   a touch; only `target === reacher` is exempt as self-touch, so a
   coordinate reach into your own body still counts against a neighbor's
   bubble). A named point that its maker put beside the body is a place
-  too: whoever is at that place must admit it, whoever owns the point. Otherwise
+  too: whoever is at that place must admit it, whoever owns the point.
+  The `reach` verb asks the same question (shared/protocol/consent.js
+  `whoIsAt`). When what a body does lets it bend further than before,
+  the hands resting by it are asked about again at once. Otherwise
   the limb is stripped from the packet and from the pose kept for late
   joiners. The relay tells the reacher what became of each limb whenever
   that changes, a yes as well as a no: `reach-shown`, `reach-refused`
