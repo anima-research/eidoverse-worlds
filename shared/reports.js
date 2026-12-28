@@ -9,6 +9,14 @@ export const REPORT_PICTURE_BYTES = 1_000_000;
 export const NOTICE_WORDS = Object.freeze({
   intimate: 'a naked or sexual picture of me, or of somebody else, without permission', child: 'a child being sexually abused or exploited',
   copyright: 'my work, used without my permission', personal: 'something personal about me', illegal: 'something else that’s illegal', other: 'something else' });
+/** What somebody who chose `intimate` may tick, and never has to. */
+export const GOOD_FAITH_WORDS = 'This is me, or I act for them. I say this in good faith, and it’s true as far as I know.';
+/** An operator turns the form's sending part off for this long; then it's on again by itself. */
+export const FORM_OFF_HOURS = 24;
+export const FORM_OFF_WORDS = `When too many messages come, you can turn off the form for people outside. It comes back by itself after ${FORM_OFF_HOURS} hours. Until then the page shows your mail address and says what to write. People can still look up a number.`;
+export const FORM_NEEDS_EMAIL = 'The form for people outside can’t be turned off yet, because there’s no mail address to show instead. Set REPORT_EMAIL and restart the server.';
+/** For whoever answers a report. */
+export const ANSWER_WORDS = 'Whoever sent it may read your answer. Put no keys, names or other people’s words in it.';
 /** The hours an operator is asked to look at a notice in. */
 export const NOTICE_HOURS = 48;
 /** The hours left as words: "36 hours left", "5 hours late". */
