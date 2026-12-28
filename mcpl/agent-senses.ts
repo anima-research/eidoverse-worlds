@@ -17,7 +17,7 @@ import { describeSky, effectiveSky, effectiveClock, dayPhase, hoursAt } from "..
 import { describeParticles, emitterTransition, transitionLine } from "../shared/particles.js";
 import { saysOf } from "../shared/says.js";
 import { readOut, openAction } from "../shared/a11y.js";
-import { quoted, nameWords } from "../shared/text.js";
+import { quoted, nameWords, WORDS_MAX } from "../shared/text.js";
 import { nameShown } from "../shared/protocol/names.js";
 import { saidLine } from "./ping-wire.ts";
 import { lightOf } from "../shared/components.js";
@@ -836,7 +836,7 @@ export class AgentSenses {
       for (const m of unread.slice(-25)) {
         const tag = m.kind === "say" && m.who !== this.a.name && typeof m.loudness === "number"
           ? ` (loudness ${m.loudness}${typeof m.distance === "number" ? `, ${m.distance}m` : ""})` : "";
-        L.push(m.kind === "say" ? saidLine(m.who, m.text, m.seq, { tag, indent: "  " })
+        L.push(m.kind === "say" ? saidLine(m.who, m.text, m.seq, { tag, indent: "  ", max: WORDS_MAX })
           : m.kind === "act" ? `  * ${nameShown(m.who)} ${m.text}`
           : `  * ${nameShown(m.who)} ${m.kind === "arrive" ? "arrived" : "left"}`);
       }

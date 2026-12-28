@@ -476,14 +476,16 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   const sent = [wire.renderLine(wire.authorOf(BAD), BAD, 7), pingLine(P("mention", BAD)), pingLine(P("approach")), pingLine(P("touch", "touches your hand")), pingDelivery(P("approach"), null)!.text, pingDelivery(P("depart"), null)!.text].join("\n");
   check("a push and a ping: the same", !loose(sent).length, loose(sent).join("\n     "));
 
-  // a poem keeps its lines; a long line is cut, and catch_up {seq} reads all of it without moving the reader's place
+  // a poem keeps its lines; look cuts a long line, and catch_up {seq} reads all of it without moving the reader's place; what is sent as it's said is whole
   const poem = "Rain on the roof,\n  and nobody home.\n\nA lamp.", long = "word ".repeat(400).trim();
   check("a poem keeps its lines, each behind a |", saidLine("Ann", poem, 8) === "Ann: «Rain on the roof,\n|   and nobody home.\n| \n| A lamp.»", saidLine("Ann", poem, 8));
   check("a plain name stays bare, any other is quoted", saidLine("Zoë-2", "hi") === "Zoë-2: «hi»" && saidLine("Bob (owner)", "hi") === '"Bob (owner)": «hi»');
   const L = world({}); L.senses.hearSay({ seq: 41, ts: 1, actor: "Ann", verb: "say", args: { text: long } }, true);
   const cut = L.look().split("\n").at(-1)!, ctx: any = { agent: L, cursor: { caughtUpTo: 90 } };
   const whole = (await handleTool(ctx, "catch_up", { seq: 41 }))?.content?.[0]?.text ?? "";
-  check("a long line is cut at 600 with the way to read on, and that way gives all of it", cut.length < 760 && cut.includes("catch_up {seq: 41}") && whole.includes(`«${long}»`) && ctx.cursor.caughtUpTo === 90, { cut, whole: whole.slice(0, 80) });
+  const pushed = [wire.renderLine(wire.authorOf("Ann"), long, 41), pingLine({ ts: 1, kind: "mention", who: "Ann", text: long, seq: 41 })];
+  check("a push and a mention carry all of a long message", pushed.every((l) => l.endsWith(`Ann: «${long}»`)), pushed.map((l) => l.slice(-90)).join("\n     "));
+  check("look cuts a long line at 600 with the way to read on, and that way gives all of it", cut.length < 760 && cut.includes("catch_up {seq: 41}") && whole.includes(`«${long}»`) && ctx.cursor.caughtUpTo === 90, { cut, whole: whole.slice(0, 80) });
   // on write: a label and a caption's speaker are one line
   check("a label or a stage's speaker with a line break is refused when it's written", ["label", "stage"].every((c) => /one line/.test(schemaRefusal(c, c === "label" ? "a\nb" : { speaker: "a\nb" }) ?? "")) && schemaRefusal("label", "Mica's fire") === null);
   const carried = (() => { try { schemaCheck("label", "label", "a\nb", { carry: true }); return true; } catch { return false; } })();
