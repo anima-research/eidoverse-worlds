@@ -21,7 +21,7 @@
 //       on two tokens is one account); a refused one proves nobody
 //   CS  two sections share these letters: a cookie upgrade to /ws from another site's page is refused (CS1–CS3, review
 //       full-260 L7), and a collision's tag on a display name carries nothing of the account, the same each time (CS1)
-//   NM  a typed name with markup characters is refused at the door; M3 the perf beacon keeps no raw address
+//   NM  a typed name with markup characters is refused at the door; M3 a load note keeps nothing of the address
 //   SA  stored accounts (bans, the directory, sessions) outside the account shapes are refused at boot, named, kept on disk
 //   AU  POST /auth makes sessions for people only: an agent kind, a non-human: sub, a login without worlds:join|spectate refused
 //   AC  one agent credential is one account at the ws join, httpCaller, provenAccount; /auth refuses it (accounts review 10-28)
@@ -798,14 +798,14 @@ if (runs()) { for (const bad of [`<img src=x onerror="alert(1)">`, "Ann<b>", "x>
   ok(checkDisplayName("Ann<b>", { typed: true }).refused && checkDisplayName("Ann<b>", { typed: false }).name === "Ann\u2039b\u203A", "NM a name the identity service gave (not typed here) gets look-alikes (\u2039 \u203A) instead of its owner being turned away — never deleted, which could empty it or make a reserved name (upstream #224 review)",
     [checkDisplayName("Ann<b>", { typed: true }), checkDisplayName("Ann<b>", { typed: false })]); }
 
-// ---- M3: the perf beacon keeps no raw address (security pass 3) ----
+// ---- M3: a load note keeps nothing of the address it came from, not even hashed: an IPv4 address can be worked back from its hash ----
 if (runs("M3")) { const r = await fetch(`http://127.0.0.1:${srv.port}/perflog`, { method: "POST", headers: { "x-real-ip": "203.0.113.77" }, body: JSON.stringify({ kind: "load", ms: 1234 }) });
   const f = path.join(W, ".perflogs.jsonl"), read = () => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "");
   await tryUntil("the beacon line is written", () => /"ms":1234/.test(read()), { ms: 3000, step: 20 });
   const txt = read();
   const last = txt.trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)).at(-1);
   ok(r.ok && last?.ms === 1234, "(M3 setup) the beacon line was written", [r.status, last]);
-  ok(!txt.includes("203.0.113.77") && last && !("ip" in last) && /^[0-9a-f]{16,}$/.test(String(last.addr ?? "")), "M3 /perflog stores a hashed address, never the raw IP", last); }
+  ok(last && Object.keys(last).sort().join() === "kind,ms,ts", "M3 /perflog adds the time to a note and nothing else", last); }
 
 // ---- LC: the world's live state is behind the same door as a join ----
 if (runs()) { const SF = path.join(root, "nc-sessions.json"), sid = "e".repeat(64);

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync, renameSync, readdirSync, mkdirSync, appendFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, readdirSync, mkdirSync, appendFileSync, statSync, unlinkSync } from "node:fs";
 import { addressOf, onThisMachine } from "./client-address.ts";
 import { sfuDiag } from "./sfu-adapter.ts";
 import { join, normalize, dirname, basename, sep } from "node:path";
@@ -74,7 +74,6 @@ import { readCapped, readCappedBytes } from "./request-body.ts";
 
 import { recordComponents } from "../shared/protocol/view.js";
 import { WORLD_NAME_RE } from "./limits.ts";
-import { sha256 } from "../shared/protocol/hash.js";
 import { withShaping } from "../shared/terrain-shape.js";
 import { declaresAI } from "../shared/declares.js";
 /** What the routes need from Bun's server object: the WS upgrade and the socket address (X-Real-IP's fallback). */
@@ -103,6 +102,17 @@ export function avatarPerfParam(raw: string | null, v: string | null): AvatarPer
   return { ...n, rank: r.rank, rankName: TIER_NAMES[r.rank], worst: r.worst, v };
 }
 const PERFLOG_BYTES = envNumber("PERFLOG_MB", 5) * 1_000_000;
+const PERFLOG = join(WORLDS_DIR, ".perflogs.jsonl"), PERFLOG_OLD = join(WORLDS_DIR, ".perflogs.1.jsonl");
+const perfLogRate = new ClientLogRate();
+/** Nothing in the load notes outlives CLIENTLOG_KEEP_DAYS: a file is written to for half of it, then kept for the other half. */
+export function retirePerflogs(now: number) {
+  const half = CLIENTLOG_LIMITS.keepMs / 2; if (!half) return;
+  if (existsSync(PERFLOG_OLD) && now - statSync(PERFLOG_OLD).mtimeMs > half) unlinkSync(PERFLOG_OLD);
+  if (!existsSync(PERFLOG)) return;
+  const first = Number(/"ts":(\d+)/.exec(readFileSync(PERFLOG, "utf8").slice(0, 200))?.[1] ?? 0);
+  if (now - first > half) renameSync(PERFLOG, PERFLOG_OLD);
+}
+registerSystem({ name: "perflog-retire", everyMs: 3_600_000, fn: retirePerflogs });
 /** New model parses GET /geom?lib= may start (GEOM_PER_ADDRESS a minute for one address, default 60; GEOM_PER_MINUTE in
  *  all, default 600; 0 turns either off): parsed models are cached (geometry.ts, the last 256), so someone visiting a world
  *  of fewer models reaches neither. */
@@ -817,17 +827,14 @@ const ROUTES: Route[] = [
   {
     match: (u, req) => u.pathname === "/perflog" && req.method === "POST",
     handler: async ({ req, srv }) => {
+      const from = addressOf(req, srv);   // for the limit only: a note says nothing about who sent it
+      if (perfLogRate.admit(from, from) !== null) return new Response("slow down", { status: 429 });
       try {
         const body = await readCapped(req, 100_000);
         if (body !== null) {
-          const dest = join(WORLDS_DIR, ".perflogs.jsonl");
-          if (PERFLOG_BYTES > 0 && existsSync(dest) && Bun.file(dest).size > PERFLOG_BYTES) renameSync(dest, join(WORLDS_DIR, ".perflogs.1.jsonl"));
-          {
-            const ip = addressOf(req, srv);
-            const addr = sha256(`eidoverse-perflog:${ip}`).slice(0, 24);
-            const { ts: _t, ip: _i, addr: _a, ...line } = JSON.parse(body) ?? {};
-            appendFileSync(dest, JSON.stringify({ ts: Date.now(), addr, ...line }) + "\n");
-          }
+          if (PERFLOG_BYTES > 0 && existsSync(PERFLOG) && Bun.file(PERFLOG).size > PERFLOG_BYTES) renameSync(PERFLOG, PERFLOG_OLD);
+          const { ts: _t, ip: _i, addr: _a, ...line } = JSON.parse(body) ?? {};
+          appendFileSync(PERFLOG, JSON.stringify({ ts: Date.now(), ...line }) + "\n");
         }
       } catch { }
       return new Response("ok");

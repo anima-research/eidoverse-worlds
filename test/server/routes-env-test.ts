@@ -50,6 +50,15 @@ const { boxes, buildGlb } = await import("../fixtures/two-storey-fixture.ts");
   check("P1b ...the full file is kept as the one older copy", existsSync(old) && statSync(old).size === before, existsSync(old) ? statSync(old).size : null);
   await beacon(4343);
   check("P1c ...and later beacons keep landing", has(live, 4343));
+
+  const DAY = 86_400_000, now = Date.now(), { retirePerflogs } = await import("../../server/routes.ts");
+  retirePerflogs(now + 6 * DAY); const early = has(live, 4343) && existsSync(old);
+  retirePerflogs(now + 8 * DAY); const moved = !existsSync(live) && has(old, 4343); utimesSync(old, (now + 0.5 * DAY) / 1000, (now + 0.5 * DAY) / 1000);
+  retirePerflogs(now + 13 * DAY);
+  check("P2 no load note outlives 14 days: a file is set aside after 7 and deleted 7 days after its last line", early && moved && !existsSync(old), { early, moved, gone: !existsSync(old) });
+  const codes: number[] = []; for (let i = 0; i < 12; i++) codes.push((await beacon(5000 + i)).status);
+  check("P3 one address can't fill the file: its notes are refused past the limit, and another's still land", codes.includes(429) && !has(live, 5011) &&
+    (await route(new Request("http://x/perflog", { method: "POST", body: '{"ms":6000}' }), { requestIP: () => ({ address: "198.51.100.9" }) } as any)).status === 200 && has(live, 6000), codes);
 }
 
 // ---- 2. gz-stall (GZIP_MAX_MB skips gzipping huge avatars) ----
