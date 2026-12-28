@@ -1,15 +1,12 @@
 import { THREE } from '../core.js';
 import { avatarMounts, mountTransform, componentMapOf, entities, findPart, seatSocket } from '../world.js';
 import { hostRestToLivePartWorld } from '../parts.js';
-import { bodyOf, evalPose, choosePose, reachWins } from '../../../shared/socket-body.js';
+import { bodyOf, evalPose, choosePose, reachWins, seatLook } from '../../../shared/socket-body.js';
 import { socketSignals } from './socket-signals.js';
 import { xrHandWorld } from '../xr/xr-body.js';
 
-const D2R = Math.PI / 180;
-const NECK = { yaw: [-110, 110], pitch: [-60, 70] };
 const EASE_ON = 0.35, WALK = 1.4, ENTER_WAIT = 2;
 const smooth = (u) => u * u * (3 - 2 * u);
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 const _p = new THREE.Vector3(), _a = new THREE.Vector3(), _q = new THREE.Quaternion(), _qa = new THREE.Quaternion();
 const _mv = new THREE.Vector3(), _mq = new THREE.Quaternion();
@@ -99,13 +96,7 @@ export function driveOccupied(av, occupantId, { dt, nowMs, path = null, local = 
   st.stage = stage;
   av.postureSlot = body.clip;
 
-  const aim = m.in;
-  if (body.input.look === 'locked') av.setSeatLook({ yaw: 0, pitch: 0 });
-  else if (aim && Number.isFinite(aim.aimYaw)) {
-    const lim = (r, n) => [Math.max(r[0], n[0]) * D2R, Math.min(r[1], n[1]) * D2R];
-    const [y0, y1] = lim(body.look.yaw, NECK.yaw), [p0, p1] = lim(body.look.pitch, NECK.pitch);
-    av.setSeatLook({ yaw: Math.min(y1, Math.max(y0, wrap(aim.aimYaw))), pitch: Math.min(p1, Math.max(p0, aim.aimPitch ?? 0)) });
-  } else av.setSeatLook(null);
+  av.setSeatLook(seatLook(body, m.in));
 
   av._seatArms ??= {};
   for (const [limb, r] of Object.entries(body.reach)) {

@@ -719,7 +719,7 @@ export class WorldAgent {
             if (typeof msg.gen === "number") this.surfaceGen = msg.gen;
             if (msg.yourRights) this.flying.acceptEffectiveRights(msg.yourRights, "world");
             this.reaching.linkLost();   // before the poses and answers that follow it
-            this.entities.clear(); this.people.clear(); this.mounts.clear(); this.bodySeats.clear();
+            this.entities.clear(); this.people.clear(); this.senses.voices.clear(); this.mounts.clear(); this.bodySeats.clear();
             forgetAllSourceStates(this.videoStates);
             { const h = (msg as any).holds; this.holdsNow = h && typeof h === "object" ? h : {}; }
             this.bodyReader?.forget();
@@ -934,6 +934,9 @@ export class WorldAgent {
             break;
           case "pose":
             this.senses.notePose(msg.id, msg.pose);
+            break;
+          case "typing":
+            this.senses.noteTyping(msg.id, msg.state);
             break;
           case "video-state":
             applyStateFrame(msg as { states?: unknown[] }, Date.now(), this.videoStates);
