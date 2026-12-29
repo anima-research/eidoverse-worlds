@@ -185,7 +185,7 @@ if (runAttempt && runAttempt > 1) console.log(`  attempt   ${runAttempt} (rerun:
 if (argv.includes("--plan") && !shard) { console.log("protocol gate: --plan goes with --shard I/N (it says what that shard would run)"); process.exit(2); }
 if (shard && argv.includes("--plan")) { console.log(`  suites    ${assigned.join(" ")}`); process.exit(0); }   // the split, said and nothing run (shard-check P7 reads it)
 const RUNTIMES: Record<string, { found: string | null; declared?: string; where?: string }> = {};   // for --receipt
-const RULES = { major: ["same major", "major must match"], "min-major": ["same or newer major", "major must be the same or newer"], "not-older": ["newer, same major", "must be that or a newer one of the same major"] } as const;
+const RULES = { major: ["same major", "major must match"], "min-major": ["same or newer major", "major must be the same or newer"], "not-older": ["newer, same major", "major must match"] } as const;
 const runtime = (label: string, found: string | null, want: string | undefined, rule: keyof typeof RULES, extra = "") => {
   RUNTIMES[label] = { found, declared: want, where: extra || undefined };
   if (!want) { problems.push(`package.json engines has no "${label}"`); return; }
@@ -194,7 +194,8 @@ const runtime = (label: string, found: string | null, want: string | undefined, 
   const cmp = w.map((n, i) => (f[i] ?? 0) - n).find((d) => d) ?? 0;   // below 0: older than declared
   const ok = rule === "min-major" ? f[0] >= w[0] : f[0] === w[0] && (rule === "major" || cmp >= 0);
   console.log(`  ${label.padEnd(9)} ${found.padEnd(11)} declared ${want}${ok ? (cmp === 0 ? "" : `  (note: not the tested ${w.join(".")}; ${RULES[rule][0]}: accepted)`) : "  MISMATCH"}${extra ? `  ${extra}` : ""}`);
-  if (!ok) problems.push(`${label} ${found} does not match the declared ${want} (${RULES[rule][1]})`);
+  if (!ok && rule === "not-older" && cmp < 0) problems.push(`${label} ${found} is older than the declared ${want}: run \`${label} upgrade\``);
+  else if (!ok) problems.push(`${label} ${found} does not match the declared ${want} (${RULES[rule][1]})`);
 };
 // PATH's separator and Windows' executable extensions (PATHEXT) differ by OS
 const EXTS = process.platform === "win32" ? ["", ...(process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").map((e) => e.toLowerCase())] : [""];

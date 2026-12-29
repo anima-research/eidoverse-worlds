@@ -215,13 +215,13 @@ check("PG5 a zombie in the group is not counted as left running", suiteMembers(7
   const root = fileURLToPath(new URL("../../", import.meta.url)), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg56-")), [M, m, p] = Bun.version.match(/\d+/g)!.map(Number);
   const ask = (want: string) => { const j = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")); j.engines.bun = want; fs.writeFileSync(path.join(tmp, "package.json"), JSON.stringify(j));
     const r = spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), "hygiene"], { encoding: "utf8", timeout: 60_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } }), out = (r.stdout ?? "") + (r.stderr ?? "");
-    const line = out.match(/^  bun .*$/m)?.[0] ?? `no bun line: ${out.slice(-300)}`, refused = /^  - bun \S+ does not match the declared/m.test(out);
-    return refused && /MISMATCH/.test(line) ? "refused" : refused || /MISMATCH/.test(line) ? `half: ${line}` : /accepted\)/.test(line) ? "noted" : /declared/.test(line) ? "exact" : line; };
+    const line = out.match(/^  bun .*$/m)?.[0] ?? `no bun line: ${out.slice(-300)}`, refused = out.match(/^  - bun \S+ (is older than the declared \S+: run `bun upgrade`|does not match the declared)/m)?.[1];
+    return refused && /MISMATCH/.test(line) ? (/upgrade/.test(refused) ? "upgrade" : "refused") : refused || /MISMATCH/.test(line) ? `half: ${line}` : /accepted\)/.test(line) ? "noted" : /declared/.test(line) ? "exact" : line; };
   let got: string[] = [];
   try { for (const f of ["test/gate", "mcpl/package.json", "services/caption-bot/package.json", "server/proc-group.ts"]) fs.cpSync(path.join(root, f), path.join(tmp, f), { recursive: true });
     got = [`${M}.${m}.${p}`, `${M}.${m}.${p + 1}`, `${M}.${m + 1}.0`, `${M}.0.0`, `${M + 1}.0.0`, `${M - 1}.99.99`].map(ask); } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-  check("PG56 the preflight takes the declared bun or a newer one of its major (said in a note), and refuses an older patch, an older minor and another major",
-    JSON.stringify(got) === JSON.stringify(["exact", "refused", "refused", "noted", "refused", "refused"]), got); }
+  check("PG56 the preflight takes the declared bun or a newer one of its major (said in a note), and refuses another major and an older one, saying to upgrade when it's older",
+    JSON.stringify(got) === JSON.stringify(["exact", "upgrade", "upgrade", "noted", "upgrade", "refused"]), got); }
 { // the siblings are the gate's: every file: spec that takes one points into .siblings/ (gitignored), the lockfiles
   // agree, run.ts never resolves beside the checkout, and the deploy installs through the same --siblings
   const src = (f: string) => fs.readFileSync(new URL(f, import.meta.url), "utf8"), root = fileURLToPath(new URL("../../", import.meta.url));
