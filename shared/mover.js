@@ -127,18 +127,20 @@ export function bodyBox(p, scale = 1, level = null) {
   const feet = level != null && Number.isFinite(level) ? level + (MOVER.swim.climb - MOVER.body.clear) * s : p[1];
   return { min: [p[0] - r, feet + MOVER.body.clear * s, p[2] - r], max: [p[0] + r, feet + MOVER.body.height * s, p[2] + r] };
 }
+/** Step height at `scale`: small avatars keep the full 0.4 m so standard stairs stay walkable; larger bodies step higher. */
+export const stepFor = (scale = 1) => MOVER.body.step * Math.max(1, clampScale(scale));
 /** The body's capsule for a client's collider pass: radius and height for its size. */
 export function capsule(scale = 1) {
   const s = clampScale(scale);
-  return { r: MOVER.body.radius * s, tall: MOVER.body.height * s, step: MOVER.body.step * s };
+  return { r: MOVER.body.radius * s, tall: MOVER.body.height * s, step: stepFor(s) };
 }
 
 /** The floor rule, one line, every caller: a floor at `top` is walked onto when it is no more than a step above the
  *  feet at y (any floor below is stepped down onto). */
-export const floorOk = (y, top, scale = 1) => top <= y + MOVER.body.step * clampScale(scale) + 1e-9;
+export const floorOk = (y, top, scale = 1) => top <= y + stepFor(scale) + 1e-9;
 
 /** A ledge a body can climb onto with a mantle (the client's jump-at-a-wall): above a step, up to its height. */
-export const canMantle = (reach, scale = 1) => { const s = clampScale(scale); return reach > MOVER.body.step * s && reach <= MOVER.body.height * s; };
+export const canMantle = (reach, scale = 1) => { const s = clampScale(scale); return reach > stepFor(s) && reach <= MOVER.body.height * s; };
 
 /** This close to the target (in the ground plane) is arrived. */
 export function arrived(pos, target, tolerance = MOVER.arrive.tolerance) {

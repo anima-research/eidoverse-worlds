@@ -80,7 +80,9 @@ if (M) {
     const steep = stepWalk({ pos: [0, 0, 0], dir: [1, 0], dt: 0.1, run: true }, { floorAt: (x) => 2 * x }); ok(steep.blocked === null && near(steep.pos[1], 0.8), "M2 a run up a steep slope is no ledge, however far a stride rises", steep);
     const no9 = stepWalk({ pos: [0, 0, 0.95], dir: [0, 1], dt: 0.1 }, ledge(0.45)); ok(no9.blocked?.by === "ledge" && near(no9.blocked.top, 0.45) && no9.pos.join() === "0,0,0.95" && no9.moved === 0, "M2 a 0.45 m ledge is a wall: the body stays put and the step says why", no9);
     const down = stepWalk({ pos: [0, 0.7, 1.5], dir: [0, -1], dt: 1 }, ledge(0.7)); ok(down.blocked === null && near(down.pos[1], 0), "M2 stepping off it is free (any drop)", down);
-    const small = stepWalk({ pos: [0, 0, 0.95], dir: [0, 1], dt: 0.1, scale: 0.5 }, ledge(0.25)); ok(small.blocked?.by === "ledge", "M2 a 50% body's step is 0.2 m: 0.25 m is a wall to it", small);
+    const smallOk = stepWalk({ pos: [0, 0, 0.95], dir: [0, 1], dt: 0.1, scale: 0.5 }, ledge(0.35));
+    const smallNo = stepWalk({ pos: [0, 0, 0.95], dir: [0, 1], dt: 0.1, scale: 0.5 }, ledge(0.45));
+    ok(smallOk.blocked === null && near(smallOk.pos[1], 0.35) && smallNo.blocked?.by === "ledge", "M2 a 50% body keeps the 0.4 m step floor for standard stairs (0.35 m stepped, 0.45 m a wall)", { smallOk, smallNo });
     const keep = stepWalk({ pos: [0, 2.5, 0], dir: [1, 0], dt: 0.1 }, {}); ok(near(keep.pos[1], 2.5), "M2 no floorAt: y is kept (the client's collider pass owns it)");
     const unk = stepWalk({ pos: [0, 2.5, 0], dir: [1, 0], dt: 0.1 }, { floorAt: () => NaN }); ok(near(unk.pos[1], 2.5), "M2 an unknown floor keeps y too");
     void flat;
@@ -393,7 +395,7 @@ if (M) {
     const up1 = agree("shelf", "hal", [2, 0], [10, 0], envF, { claim, h: hF });
     ok(climbed(up1), `G6 [${claim}] a scale-1 body at the same ledge: the walk stops, and it may climb it`, up1);
     const lo5 = agree("shelf", "ivy", [-2, 0], [-10, 0], envF, { claim, h: hF, body: { scale: 0.5 } });
-    ok(climbed(lo5), `G6 [${claim}] a scale-0.5 body at a 0.3 m ledge (its step is 0.2 m): the same`, lo5);
+    ok(lo5.accepted && near(lo5.seen.maxY, 0.3, 1e-3) && lo5.at[0] < -9.9, `G6 [${claim}] a scale-0.5 body keeps the 0.4 m step floor and walks up a 0.3 m ledge: accepted by both`, lo5);
   }
   // a flat world (no terrain): crates 0.6 and 1.2 m tall
   call("flat2", "olive", "create-world", { title: "flat2" });

@@ -649,7 +649,7 @@ export function frameOf(e) {
 export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = MOVER.body.height, climbs = tall >= MOVER.body.height) {
   blockedTop = null; touched.clear();
   let ground = terrainAt(pos.x, pos.z);
-  const step = (climbs ? MOVER.body.step * (tall / MOVER.body.height) : Math.min(MOVER.body.step, tall * 0.3)) + 1e-4;   // (a height read back from single precision)
+  const step = (climbs ? MOVER.body.step * Math.max(1, tall / MOVER.body.height) : Math.min(MOVER.body.step, tall * 0.3)) + 1e-4;   // (a height read back from single precision; small avatars keep 0.4 m for standard stairs)
   const boxStep = climbs ? step : 0.08;
   // a surface with no sides can't stop anybody, so one too high to step onto lifts the body where a wall would hold it
   const sideless = climbs ? MOVER.body.clear * (tall / MOVER.body.height) : step;
