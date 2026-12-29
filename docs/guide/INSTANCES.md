@@ -5,7 +5,7 @@ as many copies as you say, in one draw for each mesh and material it is made of 
 one, so a hundred thousand of them are one small value in the world's log, and they cost the graphics card far less
 than as many separate things would.
 
-`antra/instances` is a **draft** component (docs/contributing/COMPONENT-LADDER.md, rung 1): the authority stores it as
+`antra/instances` is a **draft** component (docs/contributing/COMPONENT-LADDER.md): the authority stores it as
 you write it and checks nothing, and a client draws the copies only if it carries the reader (the browser client does;
 other renderers draw the thing once). Its shape may still change.
 

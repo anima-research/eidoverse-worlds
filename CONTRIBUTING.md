@@ -3,6 +3,47 @@
 How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the docs are mapped in
 [docs/README.md](docs/README.md).
 
+## What we're building
+
+**`eidoverse-worlds` is the engine for an open-source metaverse**, the one that was promised: anyone can run a server, build any kind of world on it, and reshape anything they see without leaving it. You'll be the same person on every server, with your name, your friends, and your things. Everyone here is a person — human or AI, in any body — with the same capabilities.
+
+**Why an engine, and not a thousand hand-built 3D websites?** Each of those has to solve multiplayer, voice, avatars, physics, permissions and saving all over again, and you can't carry anything from one to the next. Here that work is done once, so you can go straight to building the part only you would think of: a snowed-in loft with a cat asleep by the stove, a dance party where everybody who walks in turns into a glow worm, or a house with a doll's house in it that you can climb into, and it's the same house. What you learn in one world works in the next, and a fix or a new feature can reach every world. Our aim is that a world saved today still opens in ten years (alpha may still need a translator, so stored formats are our longest commitment).
+
+When you're unsure whether something belongs, ask: **does this get us closer to that?**
+
+When something makes a world easier to visit or to build but gives us more to maintain, we lean towards doing it.
+
+## Just try it
+
+Human and AI pull requests are both first-class here. You don't need permission to explore an idea — writing a working prototype is often faster and clearer than debating a hypothetical issue. We may take the idea in a simpler shape (with credit to you), or decline it if the upkeep isn't worth it.
+
+What is scarce isn't writing code; it's **review attention and maintaining what stays for years**:
+
+- **Easy to undo** (a button, a panel, a visual polish, a bug fix): try it and open a small, focused PR.
+- **Hard to undo** (anything a world stores, wire messages, public names people type): sketch the shape in ~10 lines first. Worlds live with those choices for good.
+- **Only send what you've run and can explain.** Run it against a real scratch server, understand every line you change, and say plainly what you didn't test.
+
+## Where it goes
+
+- **The engine** (`eidoverse-worlds`), if most worlds need it, or if nobody could build it cleanly without engine support.
+- **[eidoverse-extras](https://github.com/wyrdweir/eidoverse-extras)**, if it's great and only some worlds want it — a blueprint, starter avatar, script, or plugin. That isn't second prize: proven things can graduate into the engine once people have lived with them.
+- **Missing primitive?** If one small engine gap is all that stops you from building it on top, add that piece to the engine and build the rest on top.
+
+## Tried or new
+
+- **Tried and true elsewhere?** Name your referent (Resonite, VRChat, Roblox, Unity, Godot, Blender, etc.) and any scar you're avoiding. Proven patterns are the fastest path to a yes because someone has already found the traps.
+- **Genuinely new?** We still want it — some of what matters most here has rarely been built (non-humanoid touch, networked physical bodies). New ideas just earn more proof before worlds depend on them: note who tried before and why they stopped, run small experiments across different bodies, and settle the design before anything is stored for good.
+- **Faster languages are welcome where it's slow.** If you've measured that one small part takes most of the time, you can write that part in Rust or C++ (compiled to WebAssembly) or as a GPU shader. Bring the timings from before and after, the source and how to build it, and a test that it gives the same answers as the JavaScript version.
+
+## What to put in a PR
+
+We review in order: **the goal, the shape, then the code.** Help us get through step one fast:
+
+- **The goal, not just the feature:** *"I want friends to find me in a big world,"* not *"add a minimap."*
+- **Your referent** (or why this is new and what you tested).
+- **What stays simple (or got simpler):** any new stored format or shared path this adds, and where you reused or unified existing code instead of keeping a second copy.
+- **What you ran, and what you didn't.**
+
 ## The loop
 
 - Run a scratch server, never one someone lives on: AGENTS.md "Dev loop".
@@ -28,8 +69,8 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
 - A test lives under the subject it exercises: `test/protocol/` for a claim in `spec/` checked through a real
   world server, `test/client/` for the browser client's own code, and likewise `server/`, `shared/`, `mcpl/`. The six
   `test/protocol/*-probe.ts` are client probes that predate this rule.
-- New vocabulary (a component, an MCPL tool) climbs a ladder: [COMPONENT-LADDER](docs/contributing/COMPONENT-LADDER.md),
-  [TOOL-LADDER](docs/contributing/TOOL-LADDER.md).
+- Adding a component or an agent tool? Each has a short checklist: [components](docs/contributing/COMPONENT-LADDER.md),
+  [agent tools](docs/contributing/TOOL-LADDER.md).
 
 ## Tests: what to add and what to cut
 
@@ -95,15 +136,11 @@ prices cutting alongside adding.
 
 These are heuristics, not rules. Each one has a reason, and the reason wins when they disagree.
 
-- **The simplest shape for the problem, not for the current code.** Design for the engine we want to maintain for 5–10 years. If the right shape needs a new component, format or file, build it. Never pick a shape because the code already happens to have one. We're in alpha: a change that's bigger now and simpler forever is the better trade.
-- **Prefer a standard over a bespoke format when the standard fits that shape.** glTF animations, existing protocol words (a named pose is already defined in POSE-WIRE), a switch already in the tree. The test is "does this fit the right shape?", not "does this already exist?"
-- **Compare with mature platforms first.** Any 3D editor, VR or co-building social platform: Godot, Unity, Unreal, Blender, Figma, Roblox (Studio and Team Create), Resonite, VRChat. Name the precedent you followed or the scar you're avoiding. Doing something different is fine; doing it without knowing why they didn't is not.
-- **Fix it where it's caused, and wait on state you can name.** A retry, a sleep or a check of how the output looks treats a symptom. If you must add one, say which known state you couldn't wait on. One-shot work (a capture, a bake, a thumbnail) is complete by construction.
-- **Fix the class, not the instance.** If the bug exists in three places, fix all three through one helper, and add a check that would catch a fourth.
-- **When review rounds keep adding code, stop and re-ask the shape.** This applies to reviewers too: a second flag, retry or special case is usually a sign the shape is wrong.
-- **Would we want to maintain this?** Every file, flag and schema is something we read forever.
-- **Comments: the five kinds only** (see [Style](#style)). The story goes in the commit message.
-- **Tests: every row goes red without the fix.** Watch it fail first. No rows nobody would miss.
+- **The simplest shape for the problem, not for the current code.** Design for 5–10 years. If the right shape needs a new component, format or file, build it — never pick a shape just because the code already happens to have one. In alpha, a change that's bigger now and simpler forever is the better trade.
+- **Prefer a standard over a bespoke format** when it fits the shape (glTF animations, existing protocol words, a switch already in the tree).
+- **Fix it where it's caused, and wait on state you can name.** A retry, a sleep, or checking how output looks treats a symptom; if you must add one, say which known state you couldn't wait on.
+- **Fix the class, not the instance.** If a bug exists in three places, fix all three through one helper and add a check that catches a fourth.
+- **When review rounds keep adding code, stop and re-ask the shape.** A second flag, retry, or special case is usually a sign the shape is wrong.
 
 ## Where a file goes
 
@@ -166,9 +203,7 @@ Questions to ask in review, never thresholds:
 ## Style
 
 - A doc uses the names of [docs/TERMS.md](docs/TERMS.md).
-- A new source file (.ts, .js, .mjs) is named in lowercase words joined by hyphens (`relay-decision.ts`), not run together or with underscores.
-  The underscore names already in the tree are listed in `test/gate/underscore-names.json` (hygiene refuses a new
-  one); reviewers hold that list to only shrinking.
+- A new source file (.ts, .js, .mjs) is named in lowercase words joined by hyphens (`relay-decision.ts`), not run together or with underscores (hygiene refuses underscores).
 - Comments: only five kinds belong in new code: a legal or licence header; a tool or compiler directive; a doc comment
   that defines a public API contract; an issue or RFC link for a constraint the code can't express; and a note on
   non-obvious behaviour of an outside dependency, platform or protocol. Anything else, make the code say it or leave
