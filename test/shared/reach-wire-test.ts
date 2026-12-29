@@ -227,6 +227,19 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     ],
     extensions: { VRMC_vrm: { humanoid: { humanBones: { chest: { node: 0 } } } } },
   });
+  // a rig whose head joint is at y stands y + 0.13 m tall (rig.js stature); its body volume scales with it
+  const tall = (y: number, crown = 0) => profileOf({ asset: { version: '2.0' }, scenes: [{ nodes: [0] }], nodes: [{ name: 'Hips', translation: [0, y / 2, 0], children: [1] }, { name: 'Head', translation: [0, y / 2, 0] }, ...(crown ? [{ name: 'Hair', mesh: 0 }] : [])],
+    ...(crown ? { scenes: [{ nodes: [0, 2] }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ min: [-0.2, 0, -0.2], max: [0.2, crown, 0.2] }] } : {}),
+    extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 }, head: { node: 1 } } } } } }).bounds;
+  const HEIGHTS: [string, number, number, string | null][] = [['1 m: over its head', 0.87, 1.2, null], ['1 m: its head', 0.87, 0.95, 'intimate'], ['1 m: its knees', 0.87, 0.3, 'intimate'],
+    ['2.5 m: its head', 2.37, 2.4, 'intimate'], ['2.5 m: over its head', 2.37, 2.6, null]];
+  const offH = HEIGHTS.filter(([, head, y, want]) => pointClass([0, 0, 0], [0, y, 0], tall(head)) !== want);
+  check("a body's volume follows its own height, and by coordinates all of it counts as intimate", !offH.length, JSON.stringify(offH.map(([what, head, y]) => [what, pointClass([0, 0, 0], [0, y, 0], tall(head))])));
+  // hair, ears and big heads rise far above the head joint: somebody's hand up there is on their head
+  const chibi = tall(0.55, 1.2);
+  check('the volume reaches the top of what is drawn (at most twice the height by the bones)',
+    pointClass([0, 0, 0], [0, 1.15, 0], chibi) === 'intimate' && pointClass([0, 0, 0], [0, 1.25, 0], chibi) === null
+    && tall(0.87, 3.5).top === 2, JSON.stringify(chibi));
   check('#14 receiver capsules cover wings without claiming empty air in front of them',
     pointClass([0, 0, 0], [1.5, 1.4, -0.2], winged.bounds) === 'touch'
     && pointClass([0, 0, 0], [1.2, 1.4, 0.1], winged.bounds) === null);
@@ -271,7 +284,7 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     && pointClass([0, 0, 0], [0.25, 0.2, 0.9], quadProf.bounds) === 'touch'
     && pointClass([0, 0, 0], [0, 1.4, 0.9], quadProf.bounds) === 'touch'
     && pointClass([0, 0, 0], [0, 1.0, -1.1], quadProf.bounds) === 'touch'
-    && pointClass([0, 0, 0], [0, 0.5, 0], meshlessProf.bounds) === 'touch');
+    && pointClass([0, 0, 0], [0, 0.5, 0], meshlessProf.bounds) === 'intimate');
   // R5 S1: a receiver whose tip extends past ±2.5 m still gates its in-clamp parent chain segments while rejecting past-clamp points
   const overTailNodes: any[] = [{ name: 'Hips', translation: [0, 1.0, 0], children: [1] }];
   for (let i = 1; i <= 6; i++) {
@@ -321,7 +334,7 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
     extensions: { VRMC_vrm: { humanoid: { humanBones: { hips: { node: 0 } } } } },
   });
   check('#14 R7 S2 full parent chain has no depth-64 cap (100-joint tail covered past core cylinder at -0.55 m, mid, and tip)',
-    pointClass([0, 0, 0], [0, 1.0, -0.55], deepTail.bounds) === 'touch'
+    pointClass([0, 0, 0], [0, 1.0, -0.55], deepTail.bounds) === 'touch' && pointClass([0, 0, 0], [0, 1.0, -0.1], deepTail.bounds) === 'intimate'   // its root is inside the body
     && pointClass([0, 0, 0], [0, 1.0, -1.20], deepTail.bounds) === 'touch'
     && pointClass([0, 0, 0], [0, 1.0, -2.40], deepTail.bounds) === 'touch');
   // R7 S4: a chain with an ancestor at 400 m stays strictly inside the clamp (never captures 100 m or 3.0 m)
@@ -338,7 +351,7 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
   check('#14 R7 S4 chain ancestor at 400 m stays clamped to the body box (100 m and 3.0 m stay null; in-clamp tip stays gated)',
     pointClass([0, 0, 0], [100, 1.0, 0], anc400.bounds) === null
     && pointClass([0, 0, 0], [3.0, 1.0, 0], anc400.bounds) === null
-    && pointClass([0, 0, 0], [0.2, 1.0, 0], anc400.bounds) === 'touch');
+    && pointClass([0, 0, 0], [0.2, 1.0, 0], anc400.bounds) !== null && pointClass([0, 0, 0], [0.35, 1.0, 0], anc400.bounds) === 'touch');
   // M2: Y half of the query-time clamp (+400 m spire and below -0.5 m) + NaN guard + yaw-only worldToBodyLocal sign parity
   const ySpire = profileOf({
     asset: { version: '2.0' },
@@ -440,7 +453,7 @@ console.log('\n#14 body-advertised contact points (contactsFromGltf, fail-closed
   const wingBounds = { humanoid: true, receivers: [{ pts: [[1.6, 1.2, 0]], radius: 0.15, cls: 'touch' }] };
   check('#14 Slice 2 reachHitClass grows bubble from declared receivers (wings/tails/ears) + coarse body (cyl & meshBox), direct first, 0/NaN off',
     reachHitClass([0, 0, 0], [0, 1.2, 0], null, 0.35) === 'intimate'
-    && reachHitClass([0, 0, 0], [0.25, 1.0, 0], null, 0.35) === 'touch'
+    && reachHitClass([0, 0, 0], [0.25, 1.0, 0], null, 0.35) === 'intimate'
     && reachHitClass([0, 0, 0], [0.50, 1.0, 0], null, 0.35) === 'near'
     && reachHitClass([0, 0, 0], [0.64, 1.0, 0], null, 0.35) === 'near'
     && reachHitClass([0, 0, 0], [0.66, 1.0, 0], null, 0.35) === null

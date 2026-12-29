@@ -7,7 +7,7 @@
 //      flat unrecognised-tag warnings, and MAX_CHAINS enforcement.
 //   2. Unified reach primitives (shared/body-reach.js): floating-mitten IK (`stretch: "free"`, hard cap,
 //      2-axis palm + cuff orientation), weighted multi-aim FK antenna with per-joint clamps (zero stretch,
-//      exact 3D worldQ), 1-joint gaze aim, and honest refusal of unsupported articulated non-humanoid IK.
+//      exact 3D worldQ), 1-joint gaze aim, and articulated multi-joint CCD IK (2-bone to N-joint chains).
 //   3. Creator gesture layering (Bug 2): separate gesture AnimationMixer applies 100% weight on shared
 //      joints while un-animated joints pass through the underlying base clip cleanly.
 //   4. Live Three-Cloud Acceptance: uploads `test/fixtures/dumb-cloud.glb` (plus Bug 1 regression proving
@@ -250,13 +250,79 @@ function makeGlbFromJson(obj: unknown): Uint8Array {
     && mitHardCap.ok === true && Math.abs(mitHardCap.tip[2] - 3.06) < 0.01,
     { mitFar, mitHardCap });
 
-  const articulatedRefusal = solvePositionIK({
-    joints: [{ name: "Shoulder", pos: [0, 1.0, 0] }, { name: "Elbow", pos: [0, 0.7, 0] }, { name: "Wrist", pos: [0, 0.4, 0] }],
-    target: [0, 0.25, 0],
-    stretch: 1.0,
-  });
-  check("unsupported articulated non-humanoid IK refuses honestly instead of silently fabricating stretch",
-    articulatedRefusal.ok === false && articulatedRefusal.why.includes("not supported"), articulatedRefusal);
+  // Articulated multi-joint CCD IK (2-bone arm, 5-joint tentacle, bend limits, unreachable target, collinear fold-back)
+  const armJoints = [
+    { name: "Shoulder", pos: [0, 1.0, 0] },
+    { name: "Elbow", pos: [0, 0.7, 0] },
+    { name: "Wrist", pos: [0, 0.4, 0] },
+  ];
+  const armHit = solvePositionIK({ joints: armJoints, target: [0.35, 0.75, 0.15], stretch: 1.0, maxBendDeg: 140 });
+  const segLen = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const armLengthsOk = armHit.ok && Math.abs(segLen(armHit.joints[0].worldPos, armHit.joints[1].worldPos) - 0.3) < 1e-5
+    && Math.abs(segLen(armHit.joints[1].worldPos, armHit.joints[2].worldPos) - 0.3) < 1e-5;
+  check("articulated 2-bone non-humanoid IK reaches an in-range target with exact segment lengths and zero stretch",
+    armHit.ok === true && armHit.mode === "ik" && armHit.floating === false && armHit.stretched === 1.0
+    && armHit.reached === true && armHit.gap <= 0.01 && armLengthsOk,
+    { gap: armHit.gap, bound: armHit.bound, armLengthsOk });
+
+  const tentacleJoints = Array.from({ length: 5 }, (_, i) => ({ name: `Tent_${i}`, pos: [0, 1.0 + i * 0.2, 0] }));
+  const tentHit = solvePositionIK({ joints: tentacleJoints, target: [0.45, 1.35, 0.25], stretch: 1.0, maxBendDeg: 90 });
+  const tentSegsOk = tentHit.ok && [0, 1, 2, 3].every((i) => Math.abs(segLen(tentHit.joints[i].worldPos, tentHit.joints[i + 1].worldPos) - 0.2) < 1e-5);
+  const tentFar = solvePositionIK({ joints: tentacleJoints, target: [0, 3.0, 0], stretch: 1.0, maxBendDeg: 90 });
+  const tentStiff = solvePositionIK({ joints: tentacleJoints, target: [0.5, 1.0, 0], stretch: 1.0, maxBendDeg: 10 });
+  const tentFold = solvePositionIK({ joints: armJoints, target: [0, 0.8, 0], stretch: 1.0, maxBendDeg: 160 });
+  check("articulated N-joint IK solves a 5-joint tentacle, preserves bone lengths, handles collinear fold-back, and reports reach/joint-limit bounds",
+    tentHit.ok && tentHit.reached && tentHit.gap <= 0.01 && tentSegsOk
+    && tentFar.ok && !tentFar.reached && tentFar.bound.includes("reach") && Math.abs(tentFar.gap - 1.2) < 0.02
+    && tentStiff.ok && !tentStiff.reached && tentStiff.bound.includes("joint-limit")
+    && tentFold.ok && tentFold.reached && tentFold.gap <= 0.01,
+    { tentHit: { gap: tentHit.gap, segs: tentSegsOk }, tentFar: { gap: tentFar.gap, bound: tentFar.bound }, tentStiff: { gap: tentStiff.gap, bound: tentStiff.bound }, tentFold: { gap: tentFold.gap, bound: tentFold.bound } });
+
+  // End-to-end Three.js bone hierarchy check (mirrors avatar.js worldQ * baseRootQ application with non-identity rest poses)
+  {
+    const THREE = await import("../../client/node_modules/three/build/three.module.js");
+    const root = new THREE.Group();
+    const s = new THREE.Object3D(); s.name = "S"; s.position.set(0, 1.0, 0); s.rotation.set(0.2, 0.3, -0.1);
+    const e = new THREE.Object3D(); e.name = "E"; e.position.set(0, -0.35, 0); e.rotation.set(-0.15, 0.1, 0.2);
+    const w = new THREE.Object3D(); w.name = "W"; w.position.set(0, -0.35, 0);
+    root.add(s); s.add(e); e.add(w); root.updateMatrixWorld(true);
+    const nodes = [s, e, w];
+    const baseQs = new Map(nodes.map((n) => [n, n.getWorldQuaternion(new THREE.Quaternion())]));
+    const js = nodes.map((n) => ({ name: n.name, pos: n.getWorldPosition(new THREE.Vector3()).toArray() }));
+    const tgt = [0.32, 0.72, 0.22];
+    const out = solvePositionIK({ joints: js, target: tgt, stretch: 1.0, maxBendDeg: 140 });
+    for (const sj of out.joints) {
+      const n = nodes.find((x) => x.name === sj.name)!;
+      const wantQ = new THREE.Quaternion(...sj.worldQ).multiply(baseQs.get(n)!);
+      n.parent!.updateMatrixWorld(true);
+      const pQ = n.parent!.getWorldQuaternion(new THREE.Quaternion());
+      n.quaternion.copy(pQ.invert().multiply(wantQ).normalize());
+      n.updateMatrixWorld(true);
+    }
+    const tipNow = w.getWorldPosition(new THREE.Vector3()).toArray();
+    const err = segLen(tipNow, tgt);
+    check("articulated IK worldQ rotates a real Three.js bone hierarchy (with non-identity rest poses) onto the target",
+      out.ok && out.reached && err <= 0.01, { err, tipNow, tgt });
+  }
+
+  // Warm-start continuity: a 6-joint tentacle tracking a moving target with `start` remembers last frame's bend with 0 flips
+  {
+    const six = Array.from({ length: 6 }, (_, i) => ({ name: `T${i}`, pos: [0, 1.0 + i * 0.16, 0] }));
+    let start: number[][] | null = null;
+    let maxJumpDeg = 0;
+    const qDeg = (a: number[], b: number[]) => 2 * Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]))) * (180 / Math.PI);
+    for (let k = 0; k < 60; k++) {
+      const th = (k / 59) * Math.PI * 1.2;
+      const tgt = [0.35 * Math.cos(th), 1.32 + 0.18 * Math.sin(th * 2), 0.35 * Math.sin(th)];
+      const res = solvePositionIK({ joints: six, target: tgt, stretch: 1.0, maxBendDeg: 140, start });
+      if (start && res.ok) {
+        for (let i = 0; i < 5; i++) maxJumpDeg = Math.max(maxJumpDeg, qDeg(start[i], res.joints[i].q));
+      }
+      start = res.ok ? res.joints.map((j) => j.q) : null;
+    }
+    check("warm-starting articulated IK from last frame's bend eliminates joint flips on a moving target (6 joints, 60 steps)",
+      maxJumpDeg < 15, { maxJumpDeg: +maxJumpDeg.toFixed(2) });
+  }
 
   const antJoints = [
     { name: "Antenna_1", pos: [0, 1.43, 0] },

@@ -82,7 +82,7 @@ try {
     check("…while exactly the cap is read (answered 422 on its content, not 413)", r.status === 422 && !r.text.includes("proposal exceeds"), `${r.status} ${r.text.slice(0, 120)}`);
 
     const thumb = join(env.OPT_DIR, "thumbs", "capthumb.png");
-    const png = (n: number) => { const b = new Uint8Array(n); b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); return b; };
+    const png = (n: number) => { const b = new Uint8Array(n); b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 1, 0, 0, 0, 1, 0].slice(0, n)); return b; };
     r = await post("/thumb?name=capthumb", png(400_001), KEY);
     check("/thumb one byte over 400 000: 413 \"thumb too large\", nothing written", r.status === 413 && /thumb too large/.test(r.text) && !existsSync(thumb), `${r.status} ${r.text.slice(0, 80)} written=${existsSync(thumb)}`);
     r = await post("/thumb?name=capthumb", png(400_000), KEY);

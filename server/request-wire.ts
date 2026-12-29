@@ -11,6 +11,7 @@ import { scaledMs, readMeter, authorityTime } from "./read-meter.ts";
 import { isOperator } from "./operators.ts";
 import { capture, recheck, type ReqCap } from "./request-capability.ts";
 import { isOwner, roleWords } from "../shared/protocol/roles.js";
+import { nameShown } from "../shared/protocol/names.js";
 import { UPGRADE_MESSAGES } from "./upgrade.ts";
 import { REPORT_VERBS } from "./reports.ts";
 
@@ -63,7 +64,7 @@ function recordRefusal(c: Client): boolean {
   ts.push(now); refusalTimes.set(c, ts); return true;
 }
 function modLine(w: World, by: string, verb: string, who: string) {
-  const name = directoryFor(WORLDS_DIR).nameOf(who) ?? "someone";
+  const n = directoryFor(WORLDS_DIR).nameOf(who), name = n ? nameShown(n) : "someone"; by = nameShown(by);
   return verb === "ban" ? `${by} banned ${name} from this world` : verb === "kick" ? `${by} removed ${name} from this world` : verb === "mute" ? `${by} muted ${name}`
     : verb === "unmute" ? `${by} unmuted ${name}` : verb === "warn" ? `${by} warned ${name}` : `${by} lifted the ban on ${name}`;
 }
@@ -220,13 +221,13 @@ export const REQUEST_MESSAGES: Record<string, (ctx: Ctx, msg: Any) => void> = {
     }).catch((e) => { console.error(`[world:${w.name}] copy → "${to}" by ${c.id} failed server-side:`, e); err("that copy failed server-side — it has been logged"); });
   },
   "world-found": ({ c, ws }, msg) => {
-    const err = (e: string) => ws.send(JSON.stringify({ type: "error", error: e, about: "world-found" }));
+    const err = (e: string, code?: string) => ws.send(JSON.stringify({ type: "error", error: e, ...(code ? { code } : {}), about: "world-found" }));
     if (!c.world) return err("join a world first");
     if (c.spectator) return err("spectators can't found worlds — join embodied");
     if (c.anonymous || !c.account) return err("founding a world needs a signed-in account (a guest's world would have no one to own it)");
     const name = String(msg.name ?? "").trim().slice(0, 64);
-    const r = foundOwnedWorld(name, actorOf(c), c.account, typeof msg.title === "string" ? msg.title : undefined, worldExists);
-    if (!r.ok) return err(r.err);
+    const r = foundOwnedWorld(name, actorOf(c), c.account, typeof msg.title === "string" ? msg.title : undefined, worldExists, Date.now(), msg.template);
+    if (!r.ok) return err(r.err, r.code);
     console.log(`[world:${name}] founded by ${c.id} (${c.account}) from ${c.world.name}`);
     ws.send(JSON.stringify({ type: "world-founded", name, worldId: r.worldId }));
   },

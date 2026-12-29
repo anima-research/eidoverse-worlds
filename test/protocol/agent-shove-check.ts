@@ -11,8 +11,8 @@
 //        the walk arrives, and the body left the straight line to get there (the navgrid's value for what isn't shoveable)
 //   AS6  a HEAVY dynamic tall crate (2000 kg: a walking body's shove slides it less than the shover's own "it moved") in
 //        the path: routed round as AS5's is — no shove, the walk arrives off the straight line (review r4 F1a)
-//   AS7  a light crate, passable when the walk is planned, locked while the body walks to it: the authority calls it
-//        solid, and the walk re-plans once with it as an obstacle and arrives round it (review r4 F1b)
+//   AS7  a light crate, passable when the walk is planned, locked just after the authority refused the step into it: no shove
+//        may come, so the walk re-plans round it as soon as it is there, and arrives (review r4 F1b)
 //   AS8  AS7's re-planned walk superseded by a new move, which is then stopped: neither walk reports the first walk's
 //        crate (the re-plan's answer is written only while it is still the walk under way; review r5 F1)
 //   AS9  AS7's crate, unlocked where it stands: the walk plans through it again (a misjudged mark holds only while its lock, physics and
@@ -24,6 +24,9 @@
 //   AS13 a child thing with no physics shape: its destination is its world position; a label two things share is refused with both (r6 L2; R 10-17)
 //   AS14 a misjudged crate rescaled in place is judged afresh (pure; review r6 L3)
 //   AS15 a rejoin keeps the gates the agent chose with consent: what it closed stays closed
+//   AS17 a heavy loose lamp (a thin post under a wide cap: the feet fit beside the post, the authority's box is solid): the feet never pass what
+//        the authority allowed, and no walk says it arrived where the world doesn't have the body
+//   AS18 a crate made where the body stands pushes it out, and the next walk meets its corner: nothing to shove, so it goes round without waiting
 //   AS16 a walk asked while the track's speed allowance is spent waits for it to refill and arrives
 // @ts-nocheck
 import fs from "node:fs";
@@ -42,12 +45,13 @@ const S = suite("agentshove-check", { cap: 700 }), { ok } = S;
 const T = (r) => r?.content?.[0]?.text ?? "";
 const { supportShape } = await import("../../mcpl/physics.ts");
 
-async function writeBoxGlb(file, [sx, sy, sz]) {
+async function writeBoxGlb(file, ...sizes) {   // each [x, y, z] standing at the origin, or [x, y, z, up]
   const { Document, NodeIO } = await import("@gltf-transform/core");
   const doc = new Document(); const buf = doc.createBuffer();
-  const x = sx / 2, z = sz / 2;
-  const P = [[-x, 0, -z], [x, 0, -z], [x, sy, -z], [-x, sy, -z], [-x, 0, z], [x, 0, z], [x, sy, z], [-x, sy, z]];
-  const F = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [3, 7, 6], [3, 6, 2], [0, 4, 7], [0, 7, 3], [1, 2, 6], [1, 6, 5]];
+  const P = [], F = [];
+  for (const [sx, sy, sz, up = 0] of sizes) { const x = sx / 2, z = sz / 2, b = P.length;
+    P.push([-x, up, -z], [x, up, -z], [x, up + sy, -z], [-x, up + sy, -z], [-x, up, z], [x, up, z], [x, up + sy, z], [-x, up + sy, z]);
+    F.push(...[[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [3, 7, 6], [3, 6, 2], [0, 4, 7], [0, 7, 3], [1, 2, 6], [1, 6, 5]].map((f) => f.map((k) => k + b))); }
   const pos = doc.createAccessor().setType("VEC3").setArray(new Float32Array(P.flat())).setBuffer(buf);
   const idx = doc.createAccessor().setType("SCALAR").setArray(new Uint16Array(F.flat())).setBuffer(buf);
   doc.createScene().addChild(doc.createNode("box").setMesh(doc.createMesh().addPrimitive(doc.createPrimitive().setAttribute("POSITION", pos).setIndices(idx))));
@@ -63,6 +67,7 @@ await Promise.all([
   writeBoxGlb(path.join(OPT, "test/post.glb"), [0.3, 1.2, 0.3]),
   writeBoxGlb(path.join(OPT, "test/table.glb"), [2, 0.8, 2]),
   writeBoxGlb(path.join(OPT, "test/cup.glb"), [0.1, 0.12, 0.1]),
+  writeBoxGlb(path.join(OPT, "test/lamp.glb"), [0.12, 2.8, 0.12], [1.4, 0.4, 1.4, 2.6]),
 ]);
 const env = (extra = {}) => ({ ...process.env, WORLDS_DIR: W, OPT_DIR: OPT, SKIP_OPT_SWEEP: "1", HOST: "127.0.0.1",
   BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", JOIN_TOKEN: "", SERVER_OPERATORS: "", TRUST_NAMES: "1", EIDO_FLIGHT_REHEARSAL: "", SESSIONS_PATH: path.join(root, "sessions.json"), ...extra });
@@ -129,7 +134,13 @@ try {
     const fitted = (ids) => until(`${ids.join(", ")} fitted`, () => ids.every((id) => supportShape(`${ag.world}/${N(id)}`)), { ms: 8000, step: 25 });
     // sample the body while a walk is under way (the walk's own timeout ends it)
     const whileWalking = (walking, each) => until("the walk ends", () => { each(); return !walking(); }, { ms: 120_000, step: 30 });
-    return { world, ag, ann, HEP, phys, N, mk, crate, call, shoves, anyPunt, posOf, settle, shaped, fitted, whileWalking };
+    // the walk went round what refused its step, with the time limit on waiting for a shove taken away: only the knowledge that none is coming ends it
+    const goesRound = async () => {
+      const b = await tryUntil("the walk is up against it", () => ag.walkGate?.blocker, { ms: 4000, step: 5 }); if (b) b.until = Infinity;
+      const went = !!b && !!await tryUntil("the walk goes round", () => ag.walkPlan?.replanned, { ms: 8000, step: 10 });
+      if (!went) await call("stop", {});
+      return went; };
+    return { goesRound, world, ag, ann, HEP, phys, N, mk, crate, call, shoves, anyPunt, posOf, settle, shaped, fitted, whileWalking };
   }
 
   const [y1, y2, y3, y4] = await Promise.all(YARDS.map(openYard));
@@ -151,12 +162,12 @@ try {
   );
 
   // Per-scenario buffers so parallel worlds replay in exact AS1..AS16 order
-  const R = Object.fromEntries(["AS1", "AS2", "AS3", "AS4", "AS5", "AS6", "AS7", "AS8", "AS9", "AS10", "AS16", "AS15", "AS12", "AS13"].map((k) => [k, mkRec()]));
+  const R = Object.fromEntries(["AS1", "AS2", "AS3", "AS4", "AS5", "AS6", "AS7", "AS8", "AS9", "AS10", "AS16", "AS15", "AS12", "AS13", "AS17", "AS18"].map((k) => [k, mkRec()]));
 
   const outcomes = await Promise.allSettled([
     // ---- yard-1: AS1, AS4, AS16, AS15 ----
     (async () => {
-      const { ag, N, call, shoves, anyPunt, posOf, settle, whileWalking } = y1;
+      const { ag, N, crate, call, shoves, anyPunt, posOf, settle, shaped, fitted, goesRound, whileWalking } = y1;
       // AS1
       { const rec = R.AS1;
         const m0 = await call("move", { to: [0, 0] }); rec.ok(!m0.isError, "(AS1 setup) the agent stands at the origin", T(m0));
@@ -222,6 +233,14 @@ try {
         rec.ok(closed?.ok && ag.joined && sent.length > 0 && sent.every((a) => a?.move !== true) && after?.table?.move === false,
           "AS15 (R 10-28) a rejoin keeps the agent's gates: it never sends a closed one open, and it is closed after the replay", { closed, joined: ag.joined, sent, table: after?.table });
         rec.ok(between?.ok && between.table?.move === false, "AS15 …and closed before it: the authority's table, read by the replay before it sends anything, already has move false", { between: between?.table ?? between }); }
+      // AS18
+      { const rec = R.AS18;
+        const m0 = await call("move", { to: [-8, 0] }), x0 = ag.pos.x, z0 = ag.pos.z; rec.ok(!m0.isError, "(AS18 setup) the agent stands where the crate goes", T(m0));
+        const r = await crate("under", "test/tallcrate.glb", [x0 + 0.13, 0, z0 - 0.1], {}, 30); await shaped(["under"]); await fitted(["under"]);
+        const out = await tryUntil("the crate pushes the body out", () => ag.pos.x < x0 - 0.3, { ms: 4000, step: 10 });
+        rec.ok(r.ok && out, "(AS18 setup) a light tall crate made there pushes it out sideways", { r, at: ag.pos });
+        const w = call("move", { to: [x0 + 0.13, z0 - 2.1] }), went = await goesRound(), t = T(await w);
+        rec.ok(went && anyPunt("under").length === 0 && /^arrived/.test(t) && /under was in the way: you walked round it/.test(t), "AS18 a walk that meets its corner, with nothing to shove, goes round without waiting and doesn't speak of a shove", { went, t, punts: anyPunt("under") }); }
     })(),
 
     // ---- yard-2: AS2, AS3, AS12, AS13 ----
@@ -302,16 +321,35 @@ try {
         rec.ok(/^arrived/.test(t), "AS6 a 2000 kg dynamic crate in the path: the walk arrives", t);
         rec.ok(shoves("heavy").length === 0, "AS6 …with no shove", shoves("heavy").map((e) => e.body));
         rec.ok(off > 0.3, "AS6 …routed round it: the body left the straight line", { off }); }
+      // AS17
+      { const rec = R.AS17;
+        const r = await crate("lamp", "test/lamp.glb", [8.5, 0, 3], {}, 2000); rec.ok(r.ok, "(AS17 setup) a 2000 kg loose lamp", r);
+        await shaped(["lamp"]); await fitted(["lamp"]);
+        const m0 = await call("move", { to: [8, 0] }); rec.ok(!m0.isError, "(AS17 setup) the agent stands south of the lamp", T(m0));
+        let past = 0, walking = true;
+        const w = call("move", { to: [8, 3] }).finally(() => { walking = false; });
+        await whileWalking(() => walking, () => { if (ag.trackAt) past = Math.max(past, ag.pos.z - Math.max(ag.trackAt[2], ag.walkGate?.permit?.[2] ?? -Infinity)); });
+        const t = T(await w), apart = Math.hypot(ag.pos.x - ag.trackAt[0], ag.pos.z - ag.trackAt[2]);
+        rec.ok(past < 0.05 && apart < 0.05 && !/^arrived/.test(t), "AS17 walking in beside the post: the feet stay where the world has the body, and the walk doesn't say it arrived", { past, apart, t }); }
       // AS8
       { const rec = R.AS8;
+        // AS17 leaves the body where this crate goes: it steps clear first. A crate made on top of it pushes it out sideways, and the walk
+        // to [8, 0] may then find the crate unmoveable before anything is locked
+        const m0 = await call("move", { to: [8, 0] }); rec.ok(!m0.isError, "(AS8 setup) the agent stands south of where the crate goes", T(m0));
         const r = await crate("late2", "test/tallcrate.glb", [8, 0, 2], {}, 30); rec.ok(r.ok, "(AS8 setup) a light tall crate", r);
         await shaped(["late2"]); await fitted(["late2"]);
-        const m0 = await call("move", { to: [8, 0] }); rec.ok(!m0.isError, "(AS8 setup) the agent stands south of it", T(m0));
+        // planned through the crate, and its first step isn't asked for until the agent has seen the lock: the order is held, not raced
+        const send = ag.request; let release; const seen = new Promise((go) => { release = go; });
+        ag.request = async (verb, args, ...rest) => { if (verb === "move") await seen; return send(verb, args, ...rest); };
         const wA = call("move", { to: [8, 5] });
         await tryUntil("the walk has a target", () => ag.target, { ms: 1000, step: 10 });
+        const through = !!ag.target && !!ag.walkPlan?.passable.has(N("late2"));
         const lk = await ann.req("set", { id: "late2", component: "lock", value: true });
-        await tryUntil("the re-planned walk is under way", () => /late2 wouldn't move/.test(ag.lastWalkNote ?? ""), { ms: 4000, step: 10 });
-        rec.ok(lk.ok && /late2 wouldn't move/.test(ag.lastWalkNote ?? ""), "(AS8 setup) locked mid-walk: the re-planned walk is under way", { lk, note: ag.lastWalkNote });
+        await tryUntil("the agent sees the lock", () => ag.replica?.st?.entities?.[N("late2")]?.c?.lock, { ms: 4000, step: 10 });
+        ag.request = send; release();
+        const replanned = () => !!ag.walkDone && !!ag.walkPlan?.replanned && /late2 was in the way/.test(ag.lastWalkNote ?? "");
+        await tryUntil("the re-planned walk is under way", replanned, { ms: 4000, step: 10 });
+        rec.ok(through && lk.ok && replanned(), "(AS8 setup) locked mid-walk: the re-planned walk is under way", { through, lk, note: ag.lastWalkNote, walking: !!ag.walkDone, at: ag.pos });
         const wB = call("move", { to: [14, 0] });
         await tryUntil("the new move is the walk under way", () => ag.walkPlan?.x === 14 && ag.walkPlan?.z === 0, { ms: 2000, step: 5 });
         const state = { lastWalkRefusal: ag.lastWalkRefusal, walkStopReason: ag.walkStopReason };
@@ -321,28 +359,35 @@ try {
         const tB = T(await wB);
         rec.ok(!/late2/.test(tB), "AS8 …and stopped, it does not report the first walk's crate", tB);
         rec.ok(!/solid|late2 is in the way/.test(tA), "AS8 …nor does the superseded walk claim the authority refused it", tA);
-        // G6-092: and what each did say: neither arrived; each ended as an interrupted walk (superseded, then stopped)
-        rec.ok(/^walk interrupted/.test(tA) && /^you called stop, so the walk ended/.test(tB), "AS8 …the first ended as an interrupted walk, the second says that stop ended it", { tA, tB }); }
+        // G6-092: and what each did say: neither arrived; each says what ended it (a newer walk, then stop)
+        rec.ok(/^a newer walk took over/.test(tA) && /^you called stop, so the walk ended/.test(tB), "AS8 …the first says a newer walk took over, the second says that stop ended it", { tA, tB }); }
     })(),
 
     // ---- yard-4: AS7, AS9, AS10 ----
     (async () => {
-      const { ag, ann, N, crate, call, shoves, posOf, shaped, fitted, whileWalking } = y4;
+      const { ag, ann, N, crate, call, shoves, posOf, shaped, fitted, goesRound, whileWalking } = y4;
       // AS7
       { const rec = R.AS7;
         const r = await crate("late", "test/tallcrate.glb", [0, 0, 2], {}, 30); rec.ok(r.ok, "(AS7 setup) a light tall crate", r);
         await shaped(["late"]); await fitted(["late"]);
         const m0 = await call("move", { to: [0, 0] }); rec.ok(!m0.isError, "(AS7 setup) the agent stands south of it", T(m0));
+        // the step up to the crate, asked for once the first is refused, is held until the agent has seen the lock: the order is held, not raced
+        const send = ag.request; let release; const seen = new Promise((go) => { release = go; });
+        ag.request = async (verb, args, ...rest) => { if (verb === "move" && ag.walkGate?.blocker) await seen; return send(verb, args, ...rest); };
         let off = 0, walking = true;
         const w = call("move", { to: [0, 5] }).finally(() => { walking = false; });
-        await tryUntil("the walk has a target", () => ag.target, { ms: 1000, step: 10 });
         const planned = !!ag.target && Math.abs(ag.target.x) < 1e-6;   // planned straight through it (it was passable)
+        const refused = await tryUntil("the step into it is refused", () => ag.walkGate?.blocker, { ms: 4000, step: 5 });
         const lk = await ann.req("set", { id: "late", component: "lock", value: true });
-        rec.ok(planned && lk.ok, "(AS7 setup) the walk planned straight through it, then it was locked", { planned, target: ag.target, lk });
+        await tryUntil("the agent sees the lock", () => ag.replica?.st?.entities?.[N("late")]?.c?.lock, { ms: 4000, step: 10 });
+        ag.request = send; release();
+        rec.ok(planned && refused && lk.ok, "(AS7 setup) the walk planned straight through it, its step into it was refused, then it was locked", { planned, target: ag.target, lk });
+        const round = goesRound();
         await whileWalking(() => walking, () => { off = Math.max(off, Math.abs(ag.pos.x)); });
         const t = T(await w);
-        rec.ok(/^arrived/.test(t), "AS7 a crate made un-shoveable mid-walk: the walk re-plans round it and arrives", t);
-        rec.ok(/late wouldn't move for your shove/.test(t), "AS7 …and says why it went round", t);
+        const went = await round;
+        rec.ok(went && /^arrived/.test(t), "AS7 a crate locked just after its step was refused: the walk re-plans round it without waiting, and arrives", { went, t });
+        rec.ok(/late was in the way: you walked round it/.test(t), "AS7 …and says why it went round, without speaking of a shove", t);
         rec.ok(off > 0.3, "AS7 …the body left the straight line", { off }); }
       // AS9 (same world & agent as AS7: unlocks AS7's `late` crate in place)
       { const rec = R.AS9;
@@ -377,7 +422,7 @@ try {
   ]);
 
   // Replay all parallel results in exact original AS1..AS16 order, interleaved with pure AS11 and AS14
-  for (const k of ["AS1", "AS2", "AS3", "AS4", "AS5", "AS6", "AS7", "AS8", "AS9", "AS10", "AS16", "AS15"]) R[k].replay();
+  for (const k of ["AS1", "AS2", "AS3", "AS4", "AS5", "AS6", "AS7", "AS8", "AS9", "AS10", "AS16", "AS15", "AS17", "AS18"]) R[k].replay();
 
   // AS11 (pure: a body that never joins) — a stall blames only a thing the stride presses INTO
   { const stallAgainst = (at) => {

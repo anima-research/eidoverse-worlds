@@ -68,7 +68,7 @@ try {
   const snap = await join("yard");
   const near = msgs.slice(snap + 1, snap + 4).map((m, i) => ({ m, dt: at[snap + 1 + i] - at[snap] }));
   const vs = near.find((x) => x.m.type === "video-state");
-  ok(snap >= 0 && !!vs && vs.dt < 200 && vs.m.admitted?.includes?.("solstice") && !JSON.stringify(vs.m).includes(String(fake.port)),
+  ok(snap >= 0 && !!vs && vs.dt < 200 && vs.m.admitted?.includes?.("solstice") && !JSON.stringify(vs.m).includes(`:${fake.port}`),
     "J1 a join is told the video sources' state with its snapshot (inside 200 ms), not at the next 5 s poll",
     { after: near.map((x) => `${x.m.type}@${x.dt}ms`), admitted: vs?.m.admitted });
 
@@ -113,7 +113,8 @@ try {
 
   // J4: every message of the session, the snapshots, replies, answers, closes and state frames included
   const all = msgs.map((m) => JSON.stringify(m)).join("\n");
-  const leaks = [String(fake.port), "/whep", READKEY].filter((x) => all.includes(x));
+  // the port as an address or a field has it (`:61453`): its bare digits are also in some clock times (1798316561453, 12-26)
+  const leaks = [`:${fake.port}`, "/whep", READKEY].filter((x) => all.includes(x)).map((x) => all.slice(Math.max(0, all.indexOf(x) - 60), all.indexOf(x) + 60));
   ok(msgs.some((m) => m.type === "video-answer") && msgs.some((m) => m.type === "video-closed") && leaks.length === 0,
     "J4 no message the viewer received names the appliance (its port, a WHEP path) or the read key", { messages: msgs.length, leaks });
   done(S.fail ? 1 : 0);

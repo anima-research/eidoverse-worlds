@@ -43,7 +43,7 @@ const ROWS: Record<string, () => Promise<Result>> = {
   // a new name's portrait is taken (the route's guard: at 0, "names held >= max" must not refuse every name)
   THUMBS_MAX: async () => {
     const { route } = await import("../../server/routes.ts");
-    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]); const st: number[] = [];
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 1, 0, 0, 0, 1, 0]); const st: number[] = [];
     for (const n of ["z-one", "z-two", "z-three"]) st.push((await route(new Request("http://x/thumb?name=" + n, { method: "POST", body: png }), {} as Srv)).status);
     return { ok: st.every((x) => x === 200), detail: st };
   },

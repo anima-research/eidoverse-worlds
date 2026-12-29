@@ -127,16 +127,16 @@ try {
   check('edit sends (one batch: the label and the light)', /sent batch .*"component":"label","value":"the porch lamp"/.test(toolText(ed)) && /"component":"light"/.test(toolText(ed)), toolText(ed));
   let ins2: any = null;
   await tryUntil('the fold echoes the edit', async () => { ins2 = await rpc('tools/call', { name: 'inspect', arguments: { id: LAMP } }); return /light\.intensity = 20$/m.test(toolText(ins2)) && /porch lamp/.test(toolText(ins2)); }, { ms: 6000, step: 200 });
-  check('…and the fold came back with 20 and the label', /light\.intensity = 20$/m.test(toolText(ins2)) && /"the porch lamp"/.test(toolText(ins2)), toolText(ins2).slice(0, 160));
+  check('…and the fold came back with 20 and the label', /light\.intensity = 20$/m.test(toolText(ins2)) && /«the porch lamp»/.test(toolText(ins2)), toolText(ins2).slice(0, 160));
   // (a lamp is a thing: it has a heading, so pos.yaw is no longer the field it lacks)
   const bad = await rpc('tools/call', { name: 'edit', arguments: { id: LAMP, set: { 'light.flicker': 2 } } });
   check('a field a light does not have is refused by name, nothing sent, marked isError', /refused: light\.flicker/.test(toolText(bad)) && !/sent/.test(toolText(bad)) && bad.result?.isError === true, toolText(bad));
   const hier = await rpc('tools/call', { name: 'hierarchy', arguments: {} });
-  check('hierarchy lists the lamp with its label (an Empty with a light component)', new RegExp(`\\[${LAMP.slice(0, 4)}[^\\]]*\\] "the porch lamp" (model · )?(empty · )?light`).test(toolText(hier)), toolText(hier).slice(0, 300));
+  check('hierarchy lists the lamp with its label (an Empty with a light component)', new RegExp(`\\[${LAMP.slice(0, 4)}[^\\]]*\\] «the porch lamp» (model · )?(empty · )?light`).test(toolText(hier)), toolText(hier).slice(0, 300));
   const hf = await rpc('tools/call', { name: 'hierarchy', arguments: { filter: 'nothing-like-this' } });
   check('a filter with no match says so', /no placed thing matches/.test(toolText(hf)), toolText(hf));
   const lk = await rpc('tools/call', { name: 'look', arguments: {} });
-  check('look() carries the label too', /"the porch lamp"/.test(toolText(lk)), toolText(lk).slice(0, 200));
+  check('look() carries the label too', /«the porch lamp»/.test(toolText(lk)), toolText(lk).slice(0, 200));
 
   // one line of stdin is one message: a call as long as upload's largest file is read and answered (the sdk's own cap,
   // 10 MiB a line, closes the transport for good on a longer one). These bytes are no model, so the world's store

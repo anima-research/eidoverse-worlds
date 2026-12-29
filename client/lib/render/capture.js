@@ -3,6 +3,7 @@ import { renderWorld } from './render.js';
 import { armShadowCache } from './shadow-cache.js';
 import { settleExposure, drawStill } from './post.js';
 import { settleMirrors } from './mirrors.js';
+import { showUnmade } from './shader-prewarm.js';
 
 const FORMAT_MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
 const _prevSize = new THREE.Vector2();
@@ -54,7 +55,7 @@ export function captureFrame(opts = null) {
   }
   try {
     armShadowCache(performance.now());   // a map dirtied since the last frame is redrawn for this pose (shadow-cache SN1)
-    settleExposure();   // a still takes its converged exposure at once, never a frame of an eye still adapting (post.js)
+    showUnmade(); settleExposure();   // a still takes its converged exposure at once, never a frame of an eye still adapting (post.js)
     // A deferred shader link skips its object's draw (sync-gate.js), and the frame sent is the only one: so the draw
     // runs in the sync gate's one-shot scope, where every link (except a giant > 400 KB program) completes before draw.
     // Under TAA the still is its draws averaged (post.js drawStill), every one of them in that scope.

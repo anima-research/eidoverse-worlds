@@ -574,7 +574,10 @@ export async function browserBench(name: string, opts: ScratchOptions & { headed
     removeEventListener(type: string, fn: (ev: { data: string }) => void) { if (type === "message") cwsListeners.delete(fn); },
   };
   const cspViolations: string[] = browser.cspViolations;
+  let lost: string[] = [];   // what the page on screen asked for and didn't get, since its last navigation
   page._listen((m: any) => {
+    const e = m.method === "Log.entryAdded" ? m.params.entry : null, why = e?.source === "network" && /net::\S+/.exec(e.text)?.[0];
+    if (m.method === "Page.frameNavigated" && !m.params.frame.parentId) lost = []; else if (why) lost.push(`${String(e.url).replace(run.BASE, "")} (${why})`);
     if (BENCH_RECORD_METHODS.has(m.method)) record("browser.events.jsonl", m);
     if (cwsListeners.size) {
       const ev = { data: JSON.stringify(m) };
@@ -636,19 +639,22 @@ export async function browserBench(name: string, opts: ScratchOptions & { headed
     }
     // Mark the previous document so repeat boot() navigations on the same page can never match the old window's flags.
     await evalJson("globalThis.__ewBootPrev = true").catch(() => {});
+    const t0 = performance.now();
     await cdp.send("Page.navigate", { url });
     let ok = false;
     if (wait === "sections") {
       ok = !!(await tryUntil("the client's sections", async () => (await evalJson("!globalThis.__ewBootPrev && document.querySelectorAll('.sec').length >= 4").catch(() => false)) === true, { ms, step: 250 }));
     } else {
-      const t0 = Date.now();
       // Engine flag first: importing /lib/net.js while main.js's module graph is still loading can stall the first poll.
       const up = await tryUntil("the client's engine", async () => (await evalJson("!globalThis.__ewBootPrev && globalThis.__ewEngineUp === true").catch(() => false)) === true, { ms, step: 200 });
       if (up) {
-        const left = Math.max(1000, ms - (Date.now() - t0));
+        const left = Math.max(1000, ms - (performance.now() - t0));
         ok = !!(await tryUntil("the client joined the world (net.joined)", async () => (await evalJson("!globalThis.__ewBootPrev && import('/lib/net.js').then((n) => n.net.joined === true)").catch(() => false)) === true, { ms: left, step: 200 }));
       }
     }
+    // the gate keeps a failed suite's ✗ lines: this one says why, where the caller's row says only that it didn't
+    if (!ok) console.log(`  ✗ boot: gave up after ${((performance.now() - t0) / 1000).toFixed(0)} s. The loading screen says ${JSON.stringify(await evalJson("document.querySelector('.sp-phase')?.textContent ?? null").catch((e) => `nothing: ${e.message}`))}; ${lost.length
+      ? `${lost.length} request(s) failed: ${lost.slice(0, 5).join(", ")}` : "no request failed"}`);
     if (splashBypass && ok) {
       await evalJson(`(() => { const s = document.querySelector('#splash'); if (s) s.style.pointerEvents = 'none'; return true; })()`).catch(() => {});
     }

@@ -253,7 +253,7 @@ const dwells = { left: makeDwell(), right: makeDwell() };
 const entSeen = { left: null, right: null };
 const bentRay = { left: { matrixWorld: new THREE.Matrix4() }, right: { matrixWorld: new THREE.Matrix4() } };
 const _sp = new THREE.Vector3(), _so = new THREE.Vector3(), _sd = new THREE.Vector3();
-const stickAlive = (h) => !!h.obj?.parent && h.obj.visible && (h.obj.material?.opacity ?? 1) >= 0.1 && !h.obj.userData?.occluded
+const stickAlive = (h) => !!h.obj?.parent && h.obj.visible && (h.obj.userData?.cardVis ?? h.obj.material?.opacity ?? 1) >= 0.1 && !h.obj.userData?.occluded
   && (typeof h.key === 'string' || h.key?.isConnected !== false);
 function rayTargets(ray, eye) {
   const panel = xrPanelsAt(ray);
@@ -1067,17 +1067,17 @@ export async function initXR() {
 
   slots[0] ??= makeHand(0); slots[1] ??= makeHand(1);
   hands.left ??= slots[0]; hands.right ??= slots[1];
-  warm('xr hands', async () => {
+  warm('xr hands', async (alive) => {
     const dots = [hands.left?.dot, hands.right?.dot].filter(Boolean);
     for (const d of dots) { d.visible = true; setSurfaceDotKind(d, 'click'); d.userData.parts.rim.visible = d.userData.parts.core.visible = true; }
     const meshes = []; rig.traverse((o) => { if (o.isMesh) meshes.push(o); });
-    try { for (const m of meshes) { m.frustumCulled = false; try { await renderer.compileAsync(m, camera, scene); } catch { } } }
+    try { for (const m of meshes) { m.frustumCulled = false; try { await renderer.compileAsync(m, camera, scene); } catch { } alive(); } }
     finally { for (const d of dots) { setSurfaceDotKind(d, 'dot'); if (d.parent === rig) d.visible = false; } }
   }, { p: P_AMBIENT });
 
   { let tries = 0; const iv = setInterval(() => { warmXRPipelines(); if (xrWarmed || ++tries > 240) clearInterval(iv); }, 500); }
   registerXrGlyph({
-    // core.js picks the backend that can present (WebGL until Chrome's WebGPU-XR ships unflagged)
+    // core.js picks the backend that presents (WebGL, unless the address asks for WebGPU)
     onclick: () => {
       if (presenting) { leaveVR('visor'); return; }
       // just after a leave, a controller trigger IS a click wherever the pointer sits: refuse re-entry for 1.5 s
@@ -1090,14 +1090,14 @@ export async function initXR() {
   function visorEnter() {
     if (XR_BOOT) { enterVR(); return; }
     if (!renderer.backend?.isWebGPUBackend) { tee('[xr] visor: enter in place (WebGL, no reload)'); enterVR(); return; }
-    tee('[xr] visor: WebGPU backend — asking before the reload onto WebGL');
+    tee('[xr] visor: WebGPU backend — asking before the reload');
     confirmCenter({
       title: 'Restart the page for VR?',
-      body: "This browser can't show VR from its WebGPU renderer yet, so entering VR reloads the page on WebGL 2. Unsaved typing in panels is lost.",
+      body: 'Entering VR reloads this page. Unsaved typing in panels is lost.',
       ok: 'Restart in VR', cancel: 'Not now',
     }).then((yes) => {
       if (!yes) { tee('[xr] visor: reload declined'); return; }
-      toast('restarting on WebGL 2 for VR', 'info', 4000);
+      toast('restarting for VR', 'info', 4000);
       tee('[xr] visor: reload (vr-webgl)');
       const u = new URL(location.href); u.searchParams.set('xr', '1'); u.searchParams.set('why', 'vr-webgl');
       setTimeout(() => { location.href = u; }, 300);

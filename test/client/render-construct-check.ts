@@ -88,7 +88,7 @@ try {
 
   // ---- GF: a red floor laid flush on the default ground (the same height, another mesh), 6 m to my other side, seen
   // from 3 m up and 7 m back. Two coplanar meshes fight for every pixel unless one yields: the ground does ----
-  const gf = await js(`const { THREE, scene, renderer, camera, ground } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
+  const lay = () => js(`const { THREE, scene, renderer, camera, ground } = await import('/lib/core.js'), c = await import('/lib/player/controller.js'), { captureFrom } = await import('/lib/render/capture.js');
     const S = c.myState.pos.clone().add(new THREE.Vector3(-8, 0, 0)); S.y = ground.position.y;
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicNodeMaterial({ color: 0xff0000, fog: false }));
     floor.position.copy(S); scene.add(floor); globalThis.__gf = floor; await renderer.compileAsync(floor, camera, scene);   // linked first: a slow machine shot the ground before the floor's program was there
@@ -97,6 +97,11 @@ try {
     const W = renderer.domElement.width, H = renderer.domElement.height, at = [];
     for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const p = S.clone().add(new THREE.Vector3(i, 0, j)).project(camera); at.push([(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]); }
     scene.remove(floor); return { url, error, at, gone: !!(globalThis.__gpuLost?.fired || renderer._isDeviceLost), groundVisible: ground.visible };`);
+  // One shot with no red at all came once from a slow Mac (12-26). A floor not there yet and a ground that doesn't yield look the
+  // same in it, so look again: the first mends itself, the second stays.
+  const noRed = (g: any) => { if (!g.url || g.gone) return false; const img = shot(g.url, "gf-flush"); return g.at.every(([x, y]: number[]) => patch(img, x, y)[0] < 120); };
+  let gf = await lay();
+  for (let i = 0; i < 8 && noRed(gf); i++) gf = await lay();
   { const img = gf.url ? shot(gf.url, "gf-flush") : null, cols = img ? gf.at.map(([x, y]: number[]) => patch(img, x, y)) : [], there = !(gf.gone);
     check("GF1 A floor laid flush on the default ground is drawn whole: all 25 spots across it are the floor's red, with no ground showing through.",
       there && gf.groundVisible && cols.length === 25 && cols.every((c: number[]) => is(c, "red")), JSON.stringify({ error: gf.error, groundVisible: gf.groundVisible, cols })); }

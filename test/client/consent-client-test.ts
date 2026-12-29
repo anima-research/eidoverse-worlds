@@ -54,11 +54,11 @@ const authority = () => { const P: any = { consent: { me: { switch: 'accept', ov
 
 // 1. the gates and lists, as the authority takes them
 check('a fresh client: Allow being moved on, Allow being posed and touched off (the defaults)', C.gate('move') && !C.gate('touch') && landed('pal', 'shove') === 'allow' && landed('pal', 'pose') === 'deny');
-for (const [g, on, cls, want] of [['move', false, 'shove', 'deny'], ['move', false, 'displace', 'deny'], ['touch', true, 'pose', 'allow'], ['touch', true, 'intimate', 'allow']] as const) {
+for (const [g, on, cls, want] of [['move', false, 'shove', 'deny'], ['move', false, 'displace', 'deny'], ['touch', true, 'pose', 'allow'], ['touch', true, 'intimate', 'deny']] as const) {
   C.setGate(g, on); check(`${g} ${on ? 'on' : 'off'} lands: a stranger's ${cls} is ${want}`, landed('pal', cls) === want, landed('pal', cls)); }
 check('…and touch on never opens move (pose is touch, a shove is move)', landed('pal', 'pose') === 'allow' && landed('pal', 'shove') === 'deny');
 C.setGate('move', false); C.setGate('touch', false);
-check('Always allow: a person on my allow list may, with both switches off', C.setListed('u-wren', 'allow', 'Wren') && landed('u-wren', 'shove') === 'allow' && landed('u-wren', 'pose') === 'allow' && landed('pal', 'pose') === 'deny');
+check('Always allow: a person on my allow list may, with both switches off', C.setListed('u-wren', 'allow', 'Wren') && landed('u-wren', 'shove') === 'allow' && landed('u-wren', 'pose') === 'allow' && landed('u-wren', 'intimate') === 'allow' && landed('pal', 'pose') === 'deny');
 C.setGate('move', true); C.setGate('touch', true);
 check('Never allow: a person on my block list may not, with both switches on', C.setListed('u-wren', 'block', 'Wren') && landed('u-wren', 'shove') === 'deny' && landed('u-wren', 'pose') === 'deny' && landed('pal', 'pose') === 'allow');
 check('…and a person is on one list at a time (block took Wren off allow)', C.listOf('u-wren') === 'block' && C.listed('allow').length === 0 && JSON.stringify(C.listed('block')) === JSON.stringify([{ id: 'u-wren', name: 'Wren' }]));
@@ -87,10 +87,10 @@ for (const [kv, want, why] of [
   [{ 'ew-body-switch': 'refuse' }, '-/-', 'switch refuse → both off'],
   [{ 'ew-body-switch': 'ask' }, '-/-', 'switch ask → both off (F3, R 10-28 16:02: ask was no until yes)'],
   [{ 'ew-body-switch': 'accept' }, 'move/-', 'switch accept → Move on, Touch its default (off)'],
-  [{ 'ew-body-switch': 'accept', 'ew-posable': '1' }, 'move/-', 'switch accept with main\'s posable on → Touch off (posable was posing only; Allow being posed and touched is touch and intimate too)'],
+  [{ 'ew-body-switch': 'accept', 'ew-posable': '1' }, 'move/-', 'switch accept with main\'s posable on → Touch off (posable was posing only; Allow being posed and touched is touch too)'],
   [{ 'ew-body-switch': 'refuse', 'ew-posable': '1', 'ew-pushable': '1' }, '-/-', 'switch refuse beats main\'s on keys: an opt-out is never lost'],
   [{ 'ew-pushable': '0' }, '-/-', 'main pushable off → Move off'],
-  [{ 'ew-posable': '1' }, 'move/-', 'main posable on → Touch off (never wider: main\'s posable never opened touch or intimate)'],
+  [{ 'ew-posable': '1' }, 'move/-', 'main posable on → Touch off (never wider: main\'s posable never opened touch)'],
   [{ 'ew-pushable': '0', 'ew-posable': '1' }, '-/-', 'main pushable off, posable on → Move off, Touch off'],
   [{ 'ew-pushable': '1' }, 'move/-', 'main pushable on → Move on (as main: shove and drag), Touch its default'],
   [{}, 'move/-', 'nothing stored → the defaults'],
@@ -100,7 +100,7 @@ check('migration: a key never present is a gate never chosen (main posable alone
 check('migration carries no lists from the old keys (the switch kept per-person answers only at the authority)', JSON.stringify(was({ 'ew-body-switch': 'accept' }).allow) === '{}');
 // (fixF) main's posable '1' can't carry over (wider), so the person is told once, in plain words, and how to turn it on
 { const words = (C as any).TOUCH_NOTICE ?? '';
-  check('the notice says the old setting could not carry over, why, and where Allow being posed and touched is', /allow posing/.test(words) && /couldn't carry over/.test(words) && /intimate/.test(words) && /Settings ▸ body/.test(words) && /Allow being posed and touched/.test(words), words);
+  check('the notice says the old setting could not carry over, why, and where Allow being posed and touched is', /allow posing/.test(words) && /couldn't carry over/.test(words) && /lets people touch you/.test(words) && /Settings ▸ Body/.test(words) && /Allow being posed and touched/.test(words), words);
   check('migration: a notice is due only where main\'s posable on was not carried (not for switch refuse, not for posable off, not for nothing stored)', was({ 'ew-posable': '1' }).notice === true && was({ 'ew-body-switch': 'accept', 'ew-posable': '1' }).notice === true
     && !was({ 'ew-body-switch': 'refuse', 'ew-posable': '1' }).notice && !was({ 'ew-posable': '0' }).notice && !was({}).notice && !was({ 'ew-body-switch': 'accept' }).notice);
   const saved = store.get('ew-body-consent'); store.clear(); store.set('ew-posable', '1');
@@ -113,6 +113,14 @@ check('migration carries no lists from the old keys (the switch kept per-person 
   store.clear(); store.set('ew-posable', '1'); const M3 = await import('../../client/lib/player/consent.js?fixF=unseen');
   const M4 = await import('../../client/lib/player/consent.js?fixF=unseen2');   // a reload before anything took the notice
   check('…a notice not yet taken survives a reload (said once, never zero times)', M4.takeNotice?.() === words && M3 !== M4, store.get('ew-body-consent'));
+  store.clear(); if (saved) store.set('ew-body-consent', saved); }
+// touch used to open intimate places to everybody: whoever chose touch on before 12-27 is told once what changed, and nobody else
+{ const saved = store.get('ew-body-consent'), page = async (kv: Record<string, string>, tag: string) => { store.clear(); for (const [k, v] of Object.entries(kv)) store.set(k, v); return import(`../../client/lib/player/consent.js?intimate=${tag}`); };
+  const on = { 'ew-body-consent': '{"v":4,"touch":true,"allow":{},"block":{}}' }, A = await page(on, 'a'), first = A.takeNotice(), again = A.takeNotice();
+  const A2 = await import('../../client/lib/player/consent.js?intimate=a2'), off = await page({ 'ew-body-consent': '{"v":4,"touch":false,"allow":{},"block":{}}' }, 'b'), fresh = await page({}, 'c');
+  const offSaid = off.takeNotice(), freshSaid = fresh.takeNotice(); fresh.setGate('touch', true); const later = await import('../../client/lib/player/consent.js?intimate=c2');
+  check('somebody with touch on is told once that intimate places are now for people they always allow; not again after a reload, nor with touch off, nor who turns it on from now on', first === A.INTIMATE_NOTICE && /intimate/.test(first) && /always allow/.test(first)
+    && again === null && A2.takeNotice() === null && A2.gate('touch') && offSaid === null && freshSaid === null && later.takeNotice() === null, JSON.stringify([first, again, offSaid, freshSaid]));
   store.clear(); if (saved) store.set('ew-body-consent', saved); }
 { const src = await Bun.file(new URL('../../client/lib/player/local-body.js', import.meta.url)).text();
   check('…and the page says it: localbody takes the notice at start and toasts it (not on a renderer)', /if \(!\(CONFIG\.renderer \|\| CONFIG\.spectate\)\) \{ const told = takeNotice\(\); if \(told\) toast\(told,/.test(src)); }
@@ -176,6 +184,8 @@ const run = async (reply: (n: number) => any, want = T({ move: false })) => {
   const old = reachRefusedWords?.({ type: 'reach-refused', to: 'u-wren', class: 'touch', code: 'cool-down', why: 'u-me is on a cool-down for touch', fix: 'this lifts by itself' }, () => null, 'Ctrl K');
   check('my refused reach is said to me: by name, then the rule with my own key (never their state, never a raw id or a cool-down)',
     said === "your hand toward Wren wasn't shown to anyone: Wren isn't taking touch right now. Touch is opt-in here. Opt in with Settings ▸ Body, or search 'touch' (Ctrl K)." && old === said.replace(/Wren/g, 'someone'), `${said} | ${old}`);
+  const other = [[{ type: 'reach-revoked', by: 'u-wren' }, true], [{ type: 'reach-refused', to: 'u-wren', code: 'out-of-range', why: 'Wren is 9.0 m away' }, false]].map(([m, had]: any) => reachRefusedWords(m, () => 'Wren', 'Ctrl K', had));
+  check('…and any other no says its own cause, never consent', JSON.stringify(other) === JSON.stringify(["your hand toward Wren isn't shown any more: Wren let go of it", "your hand toward Wren wasn't shown to anyone: Wren is 9.0 m away"]), other.join(' | '));
   const q = [0, 0, 0.38, 0.92];
   const pose = bodyActAsPuppet({ type: 'body', from: 'u-wren', kind: 'pose', cls: 'pose', consent: 'allowed', spec: { head: q } });
   check('a delivered pose (spec: bones) is a replacing puppet pose', JSON.stringify(pose) === JSON.stringify({ pose: { head: q }, merge: false }), JSON.stringify(pose));

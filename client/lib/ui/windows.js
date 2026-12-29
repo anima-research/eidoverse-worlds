@@ -1,5 +1,6 @@
 import { bus } from '../base.js';
 import { commandIs } from '../../../shared/input.js';
+import { focusedControl } from './keys-focus.js';
 
 const LS = (id) => `ew-frame-${id}`;
 
@@ -205,6 +206,11 @@ function fitsDefaults() {
   return innerWidth - 16 >= Math.max(widest, sideBySide, centredRow) && innerHeight - 16 >= tallest + bar;
 }
 
+// Chat opens by itself, even where the other panels don't fit, except on a touch screen: there it covers the walking stick
+// and jump. In the lite client chat is the whole page, so it is always up, and what 3D saved doesn't apply.
+const isLite = () => globalThis.__ewLite === true;
+const startsHidden = (id) => (id === 'chat' ? !isLite() && !!globalThis.matchMedia?.('(pointer: coarse)').matches : !fitsDefaults());
+
 /**
  * @param id       stable key for the saved layout
  * @param opts     { title, x, y, w, h, minW, minH, resizable, closable, hidden, onResize, className }
@@ -224,6 +230,7 @@ export function makeFrame(id, opts = {}) {
   const root = document.createElement('div');
   root.className = `frame panel ${className}`;
   root.dataset.frame = id;
+  root.setAttribute('role', 'region'); root.setAttribute('aria-label', title);   // a screen reader's landmark
 
   const head = document.createElement('div');
   head.className = 'fr-head';
@@ -249,7 +256,7 @@ export function makeFrame(id, opts = {}) {
     y: saved?.y ?? resolveAnchor(opts.y, h, innerHeight),
     w: saved?.w ?? w,
     h: saved?.h ?? h,
-    hidden: /\bedit\b/.test(className) ? true : saved?.hidden ?? (hidden || (id !== 'chat' && !fitsDefaults())),
+    hidden: /\bedit\b/.test(className) ? true : id === 'chat' && isLite() ? false : saved?.hidden ?? (hidden || startsHidden(id)),
     autoHidden: saved?.autoHidden ?? false,
     underDock: saved?.underDock ?? false,
     placed: saved?.placed === true,
@@ -315,7 +322,7 @@ export function makeFrame(id, opts = {}) {
     hide() { state.hidden = true; state.autoHidden = false; paint(); save(); return api; },
     toggle() { state.hidden ? api.show() : api.hide(); return api; },
     get visible() { return !state.hidden; },
-    setTitle(t) { ttl.textContent = t; return api; },
+    setTitle(t) { ttl.textContent = t; root.setAttribute('aria-label', t); return api; },
     badge(html) {
       let b = head.querySelector('.fr-badge');
       const dk = document.querySelector(`#dock button[data-toggles="${id}"]`);
@@ -335,7 +342,7 @@ export function makeFrame(id, opts = {}) {
         x: resolveAnchor(opts.x, w, innerWidth),
         y: resolveAnchor(opts.y, h, innerHeight),
         w, h,
-        hidden: hidden || (id !== 'chat' && !fitsDefaults()),
+        hidden: hidden || startsHidden(id),
       });
       commitRest();
       fitted = true; fit();
@@ -368,6 +375,7 @@ export function makeFrame(id, opts = {}) {
     if (edge && r.left < edge) root.style.left = `${Math.round(Math.min(edge + 8, Math.max(8, innerWidth - r.width - 8)))}px`;
   }
   function save() {
+    if (id === 'chat' && isLite()) return;
     localStorage.setItem(LS(id), JSON.stringify({ ...state, x: rest.x, y: rest.y, w: rest.w, h: rest.h, vw: rest.vw, vh: rest.vh }));
   }
   let vrSize = null;
@@ -620,7 +628,7 @@ const escClaims = [];
 export function claimEscape(fn) { escClaims.push(fn); }
 addEventListener('keydown', (e) => {
   if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (escapeIsClaimed()) return;
+  if (escapeIsClaimed() || focusedControl()) return;   // from a control reached by keyboard, Tab goes to the next one
   e.preventDefault();
   const did = panelsToggle();
   bus.emit('esc-quiet', did);

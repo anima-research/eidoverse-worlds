@@ -243,6 +243,13 @@ try {
     ok('…Switch lands in the lite client and REMEMBERS it (ew-lite=1), address clean', await landedAfter(p, true, () => p.locator('#confirm-center .cc-ok').click()) && await p.evaluate(() => localStorage.getItem('ew-lite') === '1'));
     { const e = await realErrs(p); ok('no page errors on the desktop retry (beyond headless GPU noise)', e.real.length === 0, e.d); } await ctx.close();
   }
+  { // one module's request dropped (the network blinked mid-load): the page loads again by itself (index.html's watchdog)
+    const ctx = await b.newContext(DESK); const p = await ctx.newPage(); let dropped = 0;
+    await p.route(/lib\/ui\/chat\.js/, (r) => (dropped++ ? r.continue() : r.abort()));
+    await p.goto(`${O}/?world=busy&name=blink&key=${K}&lite=1`);
+    ok('a module lost on the way loads again by itself, and the page starts', !!(await tryUntil('the page starts', () => p.evaluate(() => globalThis.__ewEngineUp === true), { ms: 15000 })), `asked for ${dropped}×`);
+    await ctx.close();
+  }
 } catch (e) { fail++; console.log('PROBE FAILED', e.message); } finally { await b.close(); await world.close(); }
 const noiseNote = noiseDropped ? ` · GPU noise: ${noiseDropped} dropped, gpuGone true` : '';   // a page drops noise only once gone (realErrors)
 console.log(fail ? `${fail} failed${noiseNote}` : `all green${noiseNote}`); process.exit(fail ? 1 : 0);

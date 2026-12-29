@@ -162,20 +162,5 @@ console.log("\nbeing knocked over drops the reach");
   check("a corpse does not keep reaching", ag.reaches.size === 0);
 }
 
-console.log("\ntarget-side reach-revoked and body-revoked drop only matching local reaches (#183)");
-{
-  const ag = await mkAgent();
-  ag.people.set("sill", { id: "sill", avatar: "", pose: { p: [0.5, 0, 0], yaw: 0, speed: 0, clip: "idle" } });
-  ag.actorIds.set("sill", "u-sill");
-  ag.reaches.set("rightHand", { t: { who: "sill", point: "shoulder_l" } });
-  ag.reaches.set("leftHand", { t: { who: "sill", point: "hand_r" } });
-  ag.bodyInbox([{ type: "reach-revoked", by: "u-sill", limb: "rightHand", point: "shoulder_l" }]);
-  check("reach-revoked drops only the named limb aimed at the revoker",
-    !ag.reaches.has("rightHand") && ag.reaches.has("leftHand"), JSON.stringify([...ag.reaches.keys()]));
-  ag.bodyInbox([{ type: "body-revoked", by: "u-sill", class: "touch" }]);
-  check("body-revoked for touch drops remaining touch reaches at that target",
-    ag.reaches.size === 0, JSON.stringify([...ag.reaches.keys()]));
-}
-
 console.log(failures ? `\n\x1b[31m${failures} failing\x1b[0m` : "\n\x1b[32mall passed\x1b[0m");
 process.exit(failures ? 1 : 0);

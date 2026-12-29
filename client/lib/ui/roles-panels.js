@@ -259,7 +259,7 @@ function paintAccess(body) {
     const noRole = () => (d === 'invite-only' || d === 'watch' ? [...new Set(identities.values())].filter((id) => !listedIn(worldComp(), id, serverNow())).length : 0);
     // counted again once it is answered: someone who arrived while it was asked is asked about too
     for (let told = 0, out = noRole(); out > told; told = out, out = noRole())
-      if (!(await confirmCenter({ title: 'Restrict access?', body: `${out} ${out === 1 ? 'person' : 'people'} here ${out === 1 ? 'has' : 'have'} no role and will have to leave${d === 'watch' ? ' (they may watch)' : ''}.`, ok: 'Restrict it', cancel: 'Keep it open' }))) return;
+      if (!(await confirmCenter({ title: 'Restrict access?', body: `${out} ${out === 1 ? 'person' : 'people'} here ${out === 1 ? 'has' : 'have'} no role and will have to leave${d === 'watch' ? ' (they may watch)' : ''}.`, ok: 'Restrict it', cancel: 'Keep it open', safe: true }))) return;
     const ops = accessModeWrites(d, worldComp()).map((w) => ({ verb: 'set', args: { id: '@world', component: w.component, value: w.value } }));
     act(ops.length === 1 ? ops[0].verb : 'batch', ops.length === 1 ? ops[0].args : { requests: ops, label: `access: ${d}` }, `access: ${d}`).then(() => paintAccess(body)); }; });
   body.querySelectorAll('[data-k]').forEach((x) => { x.addEventListener('keydown', (e) => e.stopPropagation()); x.onchange = () => {
@@ -338,7 +338,7 @@ function refreshCard(body, sent = null) {
 }
 function paintPlaces(body) {
   const sp = worldComp().spawn ?? null, bd = worldComp().bounds ?? null; const edit = has('editWorld');
-  const eff = sp ?? fallBackOf(replica.st) ?? DEFAULT_SPAWN;
+  const eff = sp ?? fallBackOf(replica.st, { actor: replica.you }) ?? DEFAULT_SPAWN;
   const shownPos = sp?.pos ?? eff.pos;
   const shownRad = sp?.radius ?? eff.radius ?? DEFAULT_SPAWN.radius;
   const axes = ['X', 'Y', 'Z'];
@@ -359,17 +359,17 @@ function paintPlaces(body) {
   const spawnDirty = () => posDirty() || radDirty();
   body.querySelector('[data-save]')?.addEventListener('click', () => {
     const pos = read('spawn'), radius = radInput().value.trim(), min = read('min'), max = read('max');
-    if (pos === 'partial') return toast('Spawn: fill in x, y and z (or leave all three empty)', 'warn');
-    if (min === 'partial' || max === 'partial' || (min === null) !== (max === null)) return toast('Bounds: fill in all six numbers (or leave them all empty for no bounds)', 'warn');
-    if (pos === null && radius !== '' && (sp || spawnDirty())) return toast('Spawn: a radius needs a place (x, y, z)', 'warn');
+    // what's in Manage world is never deleted from here: emptied boxes are a slip (component-spec.js, above `bounds`)
+    if (pos === 'partial' || (pos === null && sp)) return toast(sp ? 'Spawn: a world keeps its spawn point, so fill in x, y and z' : 'Spawn: fill in x, y and z (or leave all three empty)', 'warn');
+    if (min === 'partial' || max === 'partial' || (min === null) !== (max === null) || (min === null && bd)) return toast(bd ? 'Bounds: a world keeps its bounds, so fill in all six numbers' : 'Bounds: fill in all six numbers (or leave them all empty for no bounds)', 'warn');
+    if (pos === null && radius !== '' && spawnDirty()) return toast('Spawn: a radius needs a place (x, y, z)', 'warn');
     const ops = [];
     if (pos && spawnDirty()) {
       const val = { pos };
       if (radDirty() || !sp || sp.radius !== undefined) val.radius = radius !== '' ? Number(radius) : null;
       ops.push({ verb: 'set', args: { id: '@world', component: 'spawn', value: val, merge: true } });
-    } else if (pos === null && sp) ops.push({ verb: 'delete', args: { id: '@world', component: 'spawn' } });
+    }
     if (min) ops.push({ verb: 'set', args: { id: '@world', component: 'bounds', value: { min, max } } });
-    else if (bd) ops.push({ verb: 'delete', args: { id: '@world', component: 'bounds' } });
     if (!ops.length) return toast('Places: nothing to save', 'info');
     act('batch', { requests: ops, label: 'places' }, 'places', () => paintPlaces(body));
   });

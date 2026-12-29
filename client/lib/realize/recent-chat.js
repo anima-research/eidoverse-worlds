@@ -5,7 +5,7 @@ import { logChat } from '../ui/chat.js';
  *  every entry here carries its real seq. */
 export function replayRecentChat() {
   for (const m of state.st?.recentChat ?? []) {
-    logChat(m.actor, m.text, '', { seq: m.seq, ts: m.ts });
+    logChat(m.actor, m.text, '', { replay: true, seq: m.seq, ts: m.ts, ...(typeof m.lang === 'string' && m.lang ? { lang: m.lang } : {}) });
   }
 }
 

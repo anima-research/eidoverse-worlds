@@ -69,7 +69,7 @@ export async function foldGpuStop(pg) {
  *  `lost(name, ok, extra, gone)`: a row a lost graphics device takes away (windows-latest's headless WebGPU drops the
  *  device ~0.4 s after boot). It is red as any row, unless it failed AND `gone()` says so (lostVerdict, gpu-noise.ts):
  *  `gone` names the row's missing precondition and asks the page (`async () => gpu === null && await askGpuGone(…)`).
- *  Then n/a, never a pass, with an OPTIONAL line run.ts lists, and done() names how many. No OS test. */
+ *  Then n/a, never a pass, with an OPTIONAL line run.ts lists, and done() names how many. Only on Windows: elsewhere the row is red. */
 export function checker() {
   const S = suite('probe');
   let lostRows = 0;

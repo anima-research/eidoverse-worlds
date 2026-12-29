@@ -158,7 +158,7 @@ const policyArgs = {
   const p = normalizePolicy(pre.forecast)!;
   const segAtOverride = segmentAt(p, T0 + 20 * MIN);
   const tOverride = T0 + 20 * MIN;
-  entries.push({ verb: "weather", args: { weather: "darkstorm", weatherK: 1.2, weatherSeconds: 10 }, ts: tOverride, seq: 101, actor: "digi" });
+  entries.push({ verb: "weather", args: { weather: "darkstorm", weatherIntensity: 1.2, weatherSeconds: 10 }, ts: tOverride, seq: 101, actor: "digi" });
 
   // plane A — an incremental fold
   let live: any = null;

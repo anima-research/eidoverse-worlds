@@ -490,7 +490,7 @@ console.log("\nmesh (a parametric body with no model):");
   const cube = { pos: [0, 0, 0], yaw: 0, actor: "r", ts: 1, mesh: { shape: "box", size: [1, 2, 3] }, label: "box" };
   const s = inspectSchema(cube, "m1", { materials: [{ slot: "surface", name: "surface", color: 0x9a9a9a, roughness: 0.8, metalness: 0, opacity: 1, emissive: 0 }] });
   const G = s.groups.map((g) => g.group);
-  check("a mesh thing: a mesh card (shape + size x/y/z) and the Material card (every thing with meshes), no raw-JSON twin", G.includes("mesh") && G.includes("hmat") && !fieldAt(s, "comp.mesh") && fieldAt(s, "mesh.shape")?.value === "box" && fieldAt(s, "mesh.size.y")?.value === 2 && fieldAt(s, "mesh.size.x")?.min === 0.05 && fieldAt(s, "mesh.size.x")?.max === 200, JSON.stringify(G));
+  check("a mesh thing: a mesh card (shape + size x/y/z) and the Material card (every thing with meshes), no raw-JSON twin", G.includes("mesh") && G.includes("hmat") && !fieldAt(s, "comp.mesh") && fieldAt(s, "mesh.shape")?.value === "box" && fieldAt(s, "mesh.size.y")?.value === 2 && fieldAt(s, "mesh.size.x")?.min === 0.001 && fieldAt(s, "mesh.size.x")?.max === 200, JSON.stringify(G));
   check("the Material card names its one slot 'surface'", s.groups.find((g) => g.group === "hmat")?.fields.some((f: any) => f.k === "own|surface"));
   const r = editOps(cube, "m1", { "mesh.size.x": "+=0.5", "mesh.shape": "cylinder" });
   const v = val(r, "mesh");
@@ -509,6 +509,8 @@ console.log("\nmesh (a parametric body with no model):");
   // light hangs half a metre over its top; a plane's at 0.55
   const gr = editOps(cube, "m1", { "comp.+": "Grabbable" }), so = editOps(cube, "m1", { "comp.+": "Sockets" }), co = editOps(cube, "m1", { "comp.+": "Collider" }, {});
   check("Add ▸ Grabbable and Collider on a mesh thing write their component; Sockets is its own gesture (none says 'needs a model')", sets(gr, "grabbable").length === 1 && !gr.errors.length && !/needs a model/.test(so.errors[0] ?? "") && sets(co, "collider").length === 1 && !co.errors.length, JSON.stringify([gr.errors, so.errors, co.errors, gr.choice ?? null, so.choice ?? null]));
+  const lay = (v: string) => (sets(editOps({ ...cube, collider: { shape: "box", layer: [5] } }, "m1", { "collider.layer": v }), "collider")[0] as any)?.args?.value;
+  check("the Collider card's layer row writes a list, numbers as numbers and names as names, beside its shape; emptied, it goes; a layer said twice counts once, and a space makes no second one", JSON.stringify([lay("3, walls, 3"), lay(" "), lay("big walls")]) === JSON.stringify([{ shape: "box", layer: [3, "walls"] }, { shape: "box" }, { shape: "box", layer: ["big walls"] }]), JSON.stringify([lay("3, walls, 3"), lay(" "), lay("big walls")]));
   const lt = editOps(cube, "m1", { "comp.+": "Light" }); const ly = flat(lt.ops).find((o: any) => o.verb === "create")?.args.components?.transform?.pos?.[1];
   const pl = editOps({ ...cube, mesh: { shape: "plane", size: [4, 0.05, 4] } }, "p1", { "comp.+": "Light" }); const py = flat(pl.ops).find((o: any) => o.verb === "create")?.args.components?.transform?.pos?.[1];
   check("Add ▸ Light on a 2 m box childs the bulb at 2.5; on a plane at 0.55", ly === 2.5 && py === 0.55, JSON.stringify([ly, py]));

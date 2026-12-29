@@ -71,6 +71,11 @@ build.setBuildMode(true, { quiet: true });
 check('a quiet caller (holdGhost/armSocketPlacement) is gated too', build.isBuilding() === false);
 check('...but quietly, as asked', stub.hints.length === h1, JSON.stringify(stub.hints.slice(h1)));
 
+// a click only puts a held thing down in edit mode, so someone who can't enter it is told so and holds nothing
+const hHold = stub.hints.length;
+await build.holdGhost('@light', 'light');
+check('picking a thing to place without build rights holds nothing, and says why', !build.hasGhost() && stub.hints.slice(hHold).some((t: string) => /builder permissions/.test(t)), JSON.stringify({ held: build.hasGhost(), said: stub.hints.slice(hHold) }));
+
 // KeyB routes through toggleBuildMode: for basic, opens read-only mode (NOT full builder mode)
 build.toggleBuildMode();
 check('KeyB/toggleBuildMode never enters builder mode for basic', build.isBuilding() === false);

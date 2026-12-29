@@ -142,8 +142,9 @@ const CLK = await imp("client/lib/server-clock.js");
 { const ahead = 60_000; const l0 = typeof CLK.localNow === "function" ? CLK.localNow() : 0;
   // the server's clock runs 60 s ahead; a round trip of 40 ms, symmetric
   if (typeof CLK.noteRoundTrip === "function") { CLK.noteRoundTrip(l0, l0 + 20 + ahead, l0 + 40); for (let i = 0; i < 20; i++) CLK.noteServerTime(CLK.localNow() + ahead - 150); }
-  const off = CLK.serverNow() - CLK.localNow?.();
-  ok("CK1", typeof CLK.noteRoundTrip === "function" && Math.abs(off - ahead) < 5, "a round trip sets the offset (t − midpoint); one-way frame stamps, late by their delay, don't drag it", off - ahead);
+  // read between two looks at the local clock: a pause of this machine widens the bracket and never looks like an error
+  const before = CLK.localNow?.(), there = CLK.serverNow(), off = [there - CLK.localNow?.(), there - before];
+  ok("CK1", typeof CLK.noteRoundTrip === "function" && off[0] < ahead + 5 && off[1] > ahead - 5, "a round trip sets the offset (t − midpoint); one-way frame stamps, late by their delay, don't drag it", off.map((x) => x - ahead));
   const st = (p, f) => (typeof PW.sampleTime === "function" ? PW.sampleTime(p, f) : null);
   ok("CK2", st({ t: 1000 }, 1040) === 1000 && st({ t: 5000 }, 1040) === 1040 && st({ t: -1e9 }, 1040) === 1040 && st({}, 1040) === 1040 && st({ t: "x" }, 1040) === 1040,
     "a receiver draws a sample at its own capture time when it's sane against the frame's, else at the frame's", [st({ t: 1000 }, 1040), st({ t: 5000 }, 1040)]);

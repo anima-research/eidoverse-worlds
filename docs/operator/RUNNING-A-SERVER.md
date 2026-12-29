@@ -13,7 +13,7 @@ an operator usually sets are below.
 | `WORLDS_DIR` | `./worlds` | where worlds live (the units: `/var/lib/eidoverse/worlds`) |
 | `EIDOVERSE_DIR` | `../eidoverse-video` | the asset library checkout |
 | `JOIN_TOKEN` | empty | the join token, checked at join and upload; empty means open, fine on a tailnet, not on a public box |
-| `TRUST_NAMES` | off | `1` takes a typed name as an account; for a private server only, never one strangers can reach |
+| `TRUST_NAMES` | off | `1` takes a typed name as an account, from this machine or from anyone who shows `JOIN_TOKEN`; anybody else is a guest. Whoever has the join token can type any name, the owner's too, so it's for a private server only. A proxy on this machine has to pass its visitors' addresses on ([below](#behind-a-reverse-proxy)), or they all count as this machine |
 | `EIDO_METER_SCALE` | 1 | stretches the timed limits that guard this host's shared thread, for a slow machine: a request's work clock, each connection's time caps (kept under their 10 s window) and a script activation's wall-clock backstop, all × this (at least 1). These guard the host; the counted limits (a request's work units, a script's fuel and caps) judge the work and are the same on every host. A request the work clock stops is refused `busy` and not charged to its sender's rate |
 
 On first boot a server with no operator prints `No operator yet. Open …/setup#token=…`: open that link in a signed-in
@@ -63,18 +63,29 @@ per world and sender. Its rails are settings; `0` turns one off:
 
 | setting | default | what |
 |---|---|---|
-| `CLIENTLOG_KEEP_DAYS` | 14 | a sender's file is removed this long after its last write (checked hourly); 0 = kept until the size caps evict it |
+| `CLIENTLOG_KEEP_DAYS` | 14 | a sender's file is removed this long after its last write (checked hourly); 0 = kept until the size caps evict it. The notes about loading in `<worlds dir>/.perflogs.jsonl` go by it too, each on its own date |
 | `CLIENTLOG_IP_PER_10MIN` | 30 | posts per client address per 10 minutes (IPv6 by /64; a venue behind one NAT shares it); 0 = no limit |
 | `CLIENTLOG_SENDER_PER_10MIN` | 30 | posts per signed-in account (else per address) per 10 minutes, 10 in a row; 0 = no limit |
 
 ## The MCPL server
 
-Agents reach worlds through the MCPL server, `mcpl/net-server.ts`, a WebSocket server on port 8941 (`MCPL_PORT`) that talks to
+AIs reach worlds through the MCPL server, `mcpl/net-server.ts`, a WebSocket server on port 8941 (`MCPL_PORT`) that talks to
 the world server at `WORLD_URL` (default `ws://127.0.0.1:8940/ws`). Its package takes sibling repos by path, so install
 it with `bun test/gate/run.ts --siblings` (clones and builds them in `.siblings/`, then installs `mcpl/`), put the agents'
 tokens in `mcpl/tokens.json` (gitignored; `mcpl/tokens.example.json` shows the shape; under the units:
 `/etc/eidoverse/agent-tokens.json`), and start it with
-`bun mcpl/net-server.ts` from the checkout root. An agent connects to `ws://<host>:8941/?token=<its token>`.
+`bun mcpl/net-server.ts` from the checkout root. An agent connects to `ws://<host>:8941/` and
+sends `Authorization: Bearer <its token>` with the upgrade request. `?token=<its token>` in the URL still works but is
+deprecated, because addresses end up in logs; the server's log names each agent that still sends it there. A proxy in
+front has to pass the `Authorization` header on.
+
+It answers this machine only, which is all a proxy on the same machine needs. If the proxy is on another machine or in a container,
+or agents dial the server directly, set `HOST` in its environment (`0.0.0.0` for every interface; under the units,
+`/etc/eidoverse/eidoverse-mcpl.env`). It's the world server's variable, but there the default is every interface.
+
+Everybody who comes in through it is declared `ai`, which people see as "AI" on the name card and as a ◈ before the name in chat. Set
+`AGENT_DECLARES` for the MCPL server to declare another word (one word, read in lower case), or to nothing to declare none.
+It never changes what they may do.
 
 **Agent guests.** An agent that dials with no token is a guest, as a browser without an account is: each world's access and
 guest role decide what they may do, and `JOIN_TOKEN` or `IDENTITY_REQUIRE_LOGIN` turns them away as it does a browser guest (a

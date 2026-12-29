@@ -27,9 +27,9 @@ import { standingYFromLyingRoot, ROOT_BELOW_FLOOR } from "../../shared/presence-
 import { readSupport } from "../../shared/body-state.js";
 function settledPose(pose: unknown): Record<string, unknown> | null {
   if (!pose) return null;
-  const { mic: _mic, hear: _hear, t: _t, seq: _seq, support: _support, v: _v, ...still } = withoutOnceAnim(pose as Record<string, unknown>);
+  const { mic: _mic, hear: _hear, via: _via, t: _t, seq: _seq, support: _support, v: _v, ...still } = withoutOnceAnim(pose as Record<string, unknown>);
   if (still.clip === "ragdoll") {
-    still.clip = "idle"; delete still.pose;
+    still.clip = "idle"; delete still.pose; delete still.reach;
     const p = still.p as number[] | undefined;
     if (Array.isArray(p) && p.length === 3 && readSupport(pose) !== "none")
       still.p = [p[0], standingYFromLyingRoot(p[1], { floor: still.floor, scale: still.scale }), p[2]];
@@ -139,13 +139,13 @@ const ck = (n: string, got: unknown, want: unknown) => ok(JSON.stringify(got) ==
   const src = await Bun.file(new URL("../../server/server.ts", import.meta.url)).text();
   ck("server still defines settledPose", /function settledPose\(/.test(src), true);
   { const body = (src.match(/function settledPose\([^]*?\n\}\n/)?.[0] ?? "").split("\n").filter((l) => !/^\s*\/\//.test(l)).join(" ").replace(/\s+/g, " ").trim();
-    ck("the real function is this mirror, statement for statement", body, "function settledPose(pose: unknown): Record<string, unknown> | null { if (!pose) return null; const { mic: _mic, hear: _hear, t: _t, seq: _seq, support: _support, v: _v, ...still } = withoutOnceAnim(pose as Record<string, unknown>); if (still.clip === \"ragdoll\") { still.clip = \"idle\"; delete still.pose; const p = still.p as number[] | undefined; if (Array.isArray(p) && p.length === 3 && readSupport(pose) !== \"none\") still.p = [p[0], standingYFromLyingRoot(p[1], { floor: still.floor, scale: still.scale }), p[2]]; } delete still.floor; return still; }"); }
+    ck("the real function is this mirror, statement for statement", body, "function settledPose(pose: unknown): Record<string, unknown> | null { if (!pose) return null; const { mic: _mic, hear: _hear, via: _via, t: _t, seq: _seq, support: _support, v: _v, ...still } = withoutOnceAnim(pose as Record<string, unknown>); if (still.clip === \"ragdoll\") { still.clip = \"idle\"; delete still.pose; delete still.reach; const p = still.p as number[] | undefined; if (Array.isArray(p) && p.length === 3 && readSupport(pose) !== \"none\") still.p = [p[0], standingYFromLyingRoot(p[1], { floor: still.floor, scale: still.scale }), p[2]]; } delete still.floor; return still; }"); }
   ck("the ragdoll rule is still in the real function",
      /still\.clip === "ragdoll".*still\.clip = "idle".*delete still\.pose/s.test(src), true);
   // its statements themselves, comments between them allowed: a condition
   // added around the call, or another guard on the position, fails this
   ck("the real function stands a lying body by the shared rule, with its floor and scale",
-     /if \(still\.clip === "ragdoll"\) \{\s*still\.clip = "idle"; delete still\.pose;\s*(?:\/\/[^\n]*\s*)*const p = still\.p as number\[\] \| undefined;\s*if \(Array\.isArray\(p\) && p\.length === 3 && readSupport\(pose\) !== "none"\)\s*still\.p = \[p\[0\], standingYFromLyingRoot\(p\[1\], \{ floor: still\.floor, scale: still\.scale \}\), p\[2\]\];\s*\}\s*delete still\.floor;\s*return still;/.test(src), true);
+     /if \(still\.clip === "ragdoll"\) \{\s*still\.clip = "idle"; delete still\.pose; delete still\.reach;\s*(?:\/\/[^\n]*\s*)*const p = still\.p as number\[\] \| undefined;\s*if \(Array\.isArray\(p\) && p\.length === 3 && readSupport\(pose\) !== "none"\)\s*still\.p = \[p\[0\], standingYFromLyingRoot\(p\[1\], \{ floor: still\.floor, scale: still\.scale \}\), p\[2\]\];\s*\}\s*delete still\.floor;\s*return still;/.test(src), true);
   ck("the real function drops mic and hear",
      /function settledPose\([^]*?const \{[^}]*\bmic: _\w+[^}]*\bhear: _\w+[^}]*\.\.\.still \}/.test(src), true);
   ck("the real function drops the once anim (pose.anim, either key)",

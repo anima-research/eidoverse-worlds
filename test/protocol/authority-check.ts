@@ -1002,7 +1002,7 @@ if (runs("UR6")) { const nw = callAt("noopundo"); nw("ann", "create-world", { ti
     "UR6 a request whose ops changed nothing (set + delete of a component the thing lacked) is stepped over by a bare undo, which undoes the act before; undo {act} of it says it changed nothing", { nop: nop.act, u: u.undid ?? u.refused, direct: direct.refused }); }
 
 // ---- HG: a hung thing swings from the underside of what's above it, and everyone reads the same hinge (Rowan) ----
-if (runs("HG1", "HG2", "HG3", "HG4")) { const hw = callAt("hinge");
+if (runs("HG1", "HG2", "HG3", "HG4", "HG5")) { const hw = callAt("hinge");
   const { evalWholeMotion, qApply } = await import("../../shared/motion-eval.js");
   hw("ann", "create-world", { title: "hinge" });   // a new world has object roots: the hang moves the origin
   hw("ann", "create", { id: "frame", model: "swing-frame", components: { transform: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } } });
@@ -1027,8 +1027,10 @@ if (runs("HG1", "HG2", "HG3", "HG4")) { const hw = callAt("hinge");
   const swung = seatNow ? Math.hypot(...seatNow.map((v, i) => v - seatRest[i])) : 0;
   ok(fixed && fixed.every((v, i) => Math.abs(v - (base.pos[i] + piv[i])) < 1e-6) && Math.abs(mid.quat[3]) < 0.9999 && swung > 0.1, "HG3 the renderer's (and look's) evaluator swings ABOUT it: mid-swing, the hinge point hasn't moved, and the seat below it has", { mid, fixed, swung });
   hw("ann", "create", { id: "seat2", model: "swing-seat", components: { transform: { pos: [5, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] }, pivot: { pos: [0, 9, 0] } } });
-  hw("ann", "place", { id: "seat2", hang: "frame", height: 0.45, along: 0.5 });
-  ok(JSON.stringify(W().entities.seat2?.c.pivot?.pos) === "[0,9,0]", "HG4 a pivot someone already set is left alone by a hang"); }
+  const under = hw("ann", "place", { id: "seat2", hang: "frame", height: 0.45, along: 0.5 }), said = (x) => (x.notes ?? []).some((n) => /nothing of frame is right above/.test(n.why ?? ""));
+  ok(JSON.stringify(W().entities.seat2?.c.pivot?.pos) === "[0,9,0]", "HG4 a pivot someone already set is left alone by a hang");
+  const past = hw("ann", "create", { id: "seat3", model: "swing-seat", place: { hang: "frame", height: 0.45, along: 5 } });
+  ok(past.ok && said(past) && !said(under) && !said(r), "HG5 hung past the end of the frame, with nothing above it, the reply says it has no hinge", { past: past.notes ?? past.refused, r: r.notes }); }
 
 // ---- SW: a push (old-vs-new review 10-06 #5) — the impulse kind, reserved at the shape audit (10-16) and open again since
 // Mica 10-31 (decision row 19): a builder writes it, use swings the seat, and the v1 mapping a translated world carries ----
@@ -1378,8 +1380,8 @@ if (runs("MS1", "MS2", "MS3", "MS4", "MS4b", "MS5", "MS6", "MS7", "MS8", "MS8b",
     call("bob", "create", { id: "lt", components: { light: { color: 0xffd9a0, intensity: 16, range: 10 }, transform: { pos: [7, 1, 7] } } }); const r4 = call("bob", "set", { id: "lt", component: "mesh", value: { shape: "box", size: [1, 1, 1] } });
     ok([r1, r2, r3, r4].every((r) => r.ok) && !!E("cr")?.mesh && !!E("lt")?.mesh, "MS2 components compose: a model or a light on a mesh, a mesh on a model or a light, are all taken", [r1, r2, r3, r4].map((r) => r.refused?.code ?? "ok"));
     call("bob", "delete", { id: "mb", component: "model" }); call("bob", "delete", { id: "mb", component: "light" }); }   // MS3 on: the mesh alone
-  { const r1 = call("bob", "set", { id: "mb", component: "mesh", value: { shape: "box", size: [0.01, 1, 1] } }); const r2 = call("bob", "set", { id: "mb", component: "mesh", value: { shape: "cone", size: [1, 1, 1] } });
-    ok(code(r1) === "bounds" && code(r2) === "shape" && /each must be/.test(r1.refused?.reason ?? ""), "MS3 a size outside 0.05..200 (the definition's ranges, per element) and an unknown shape are refused", [r1.refused, r2.refused]); }
+  { const r1 = call("bob", "set", { id: "mb", component: "mesh", value: { shape: "box", size: [0.0005, 1, 1] } }); const r2 = call("bob", "set", { id: "mb", component: "mesh", value: { shape: "cone", size: [1, 1, 1] } });
+    ok(code(r1) === "bounds" && code(r2) === "shape" && /each must be/.test(r1.refused?.reason ?? ""), "MS3 a size outside 0.001..200 (the definition's ranges, per element) and an unknown shape are refused", [r1.refused, r2.refused]); }
   { const r = call("bob", "create", { id: "cup", model: "ball", place: { on: "mb" } }); const y = E("cup")?.transform?.pos?.[1];
     ok(r.ok && Math.abs(y - 1) < 1e-3, "MS4 place {on} a mesh box works: it has a size, and the ball lands on its top (y = 1)", r.refused ?? E("cup")?.transform);
     const b = call("bob", "create", { id: "mb2", components: { mesh: { shape: "box", size: [2, 0.5, 2] } }, place: { beside: "mb" } }); ok(b.ok, "MS4b place {beside} works for a mesh too", b.refused); }

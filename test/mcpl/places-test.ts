@@ -130,7 +130,7 @@ try {
       R.g1.check("...but not a room behind walls (the upper room is out of sight from the front lawn)", !/tower\/upstairs/.test(sightLine), sightLine);
       const all = await tool("move", { to: "?" });
       R.g1.check("move {to: \"?\"} lists the named places, seen or not (up to 200), and moves nothing",
-        /tower\/upstairs "the upper room"/.test(all) && /tower\/hall "the hall"/.test(all) && /tower\/front_door/.test(all) && near(a.pos.z, 7, 0.05), all);
+        /tower\/upstairs «the upper room»/.test(all) && /tower\/hall «the hall»/.test(all) && /tower\/front_door/.test(all) && near(a.pos.z, 7, 0.05), all);
       R.g1.check("...move's to: \"?\" too (walk_to's words)", /tower\/upstairs/.test(await tool("move", walkWords({ to: "?" }))));
 
       let r = await tool("move", walkWords({ to: "tower", run: true }));
@@ -139,7 +139,7 @@ try {
       R.g1.check("move {to} thing/room reaches the room, on its own floor — up the stair",
         /arrived at tower\/upstairs/.test(r) && near(a.pos.y, gy + UPPER) && a.pos.x < 1.55, `${r} ${at()}`);
       const look1 = await tool("look", {});
-      R.g1.check("...and look says which room the body is in", /You are in the upper room \(tower\/upstairs\)/.test(look1),
+      R.g1.check("...and look says which room the body is in", /You are in «the upper room» \(tower\/upstairs\)/.test(look1),
         look1.split("\n").find((l) => l.startsWith("You are in")) ?? "(no 'You are in' line)");
       r = await tool("move", walkWords({ to: "the hall", run: true }));
       R.g1.check("a place's label alone works (the nearest thing that has it)", /arrived at tower\/hall/.test(r) && near(a.pos.y, gy + FLOOR) && Math.abs(a.pos.x) < 3, `${r} ${at()}`);

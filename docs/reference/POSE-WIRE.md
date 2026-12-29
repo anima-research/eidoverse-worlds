@@ -28,6 +28,7 @@ rest kept.
 | `pins`, `reach`, presence | | see their modules (`shared/reach-wire.js`, `shared/presence-wire.js`) |
 | `xr` | object | **tracked head + hands (C18, 2026-09-06)** — below |
 | `mic`, `hear` | boolean | this body's mic is live / it is hearing voices — **shared with everyone in the world**, below |
+| `via` | string | what this body's person is here with: `desktop` \| `phone` \| `vr` \| `mcp`; **shared like `mic`**, below |
 | `t` | number | this sample's **capture time** on the world's authority clock (ms; spec/PHYSICS.md §5.1). A browser sends it once a `clock` round trip has measured the offset, the agent server once a frame or a `clock` answer has arrived; receivers interpolate at it when it's sane against the frame (not after the frame's `t`, not older than 1 s), else at the frame's `t`. A live reading: never remembered for late joiners |
 | `seq` | integer ≥ 0 | the sender's own count of samples. A live reading, like `t` |
 
@@ -67,16 +68,19 @@ sockets (`mcpl/agent.ts` keeps the raw pose in `people`, and `look`, in `mcpl/ag
   them, or hushed the room all read the same. That is the disclosure the owner accepted.
 - **Live only.** The server never remembers them: `settledPose` (server.ts) strips both, so a late joiner's
   `present` roster and a returning sender's `restore` carry neither; the next live frame does.
-- **Absent = unknown.** A client that predates this sends neither field; receivers show "not shared" and never
+- **Absent = unknown.** A client that predates this sends neither field; receivers say nothing about it and never
   assume "can't hear you". The fence (`server/pose-check.ts`) drops a non-boolean field and keeps the rest of the pose.
 - **Display is narrower than the data: hover only** (owner, 2026-10-02). Nothing is drawn beside a nameplate; mic
   and headphones appear only in the hover card (`client/lib/avatar/plate-card.js`): "mic on/off", "headphones on/off", and
-  in VR or not. In VR, a laser resting on a plate is the hover. The headphone toggle gates voice only (mic and TTS, not
+  what they're here with (`via`). In VR, a laser resting on a plate is the hover. The headphone toggle gates voice only (mic and TTS, not
   world sound), so an always-on mark mattered only to someone speaking aloud. Agents get it in words: `look`
   (mcpl/agent-senses.ts `voiceNote`) says e.g. "headphones off: they won't hear anything spoken aloud, yours included, but
   they still see chat text", or "mic on: they may be talking aloud", or "in VR"; no claim when the client didn't say. None of this narrows the field itself, which reaches the whole world.
-- **The UI says so.** The HUD mic and headphone tooltips end with "mic and hearing on/off are visible to everyone
-  in this world" (`client/lib/audio/mic-toggle.js`).
+- **The UI says so.** The HUD mic and headphone tooltips end with "everyone in this world can see if your mic and
+  headphones are on, and if you're on a computer, a phone or in VR" (`client/lib/audio/mic-toggle.js`).
+- **`via`** is the client's own word for what somebody is here with, and never a claim about what they can do: somebody on
+  `mcp` may well hear voices. A browser says `vr` while a session runs, and nothing in a headset's flat browser; an unknown
+  word is dropped. Live only and never remembered, like `mic`.
 - **No per-person opt-out yet.** A sharing switch (or server-scoped nearby state) would be a later change; it would
   need to stop sending and have peers already holding a value forget it: absence reads as unknown only to someone who
   never got one (`applyVoiceWire` leaves the last value in place when a frame omits the field).

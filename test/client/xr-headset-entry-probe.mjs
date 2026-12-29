@@ -48,10 +48,10 @@ async function windowsOff() {
   } finally { await close(); }
 }
 
-// ── H1: the harness explains a page that can't boot (runs on a no-WebGL Windows host too) ──
+// ── H1: the harness explains a page that can't boot (runs on a no-WebGL Windows host too). lite=0: the page stays, where it would go to the lite client ──
 async function h1() {
   const nb = await launchBrowser({ args: ['--disable-webgl'], viewport: { width: 320, height: 180 } }); let err = null;
-  try { const pg = await nb.page(); await iwerInit(pg, { cloud: 'off' }); await pg.goto(`${world.origin}/?world=staging&name=xrnogl&key=${world.key}&xr=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  try { const pg = await nb.page(); await iwerInit(pg, { cloud: 'off' }); await pg.goto(`${world.origin}/?world=staging&name=xrnogl&key=${world.key}&xr=1&lite=0`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await visorShown(pg, { timeout: 120000 }); } catch (e) { err = e; } finally { try { await nb.browser.close(); } catch {} }
   // the null-context message comes only from visorShown's own check, not from its timeout ("never shown")
   check('H1 no WebGL: visorShown fails on the null context, not at its timeout, and names it', !!err && /WebGL 2 context is null/.test(err.message) && !/never shown/.test(err.message), String(err?.message ?? err).slice(0, 300));

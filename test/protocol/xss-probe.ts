@@ -94,6 +94,9 @@ try {
       ["S4 release", "puppet", { by: SVG, pose: {} }, "released your pose"],
     ];
     await evalJson(`import('/lib/player/consent.js').then((m) => (m.setPosable(true), true))`);   // a renamed setter throws, not a silent skip
+    // the world has my yes before anyone poses me, as it does for real: it refuses a pose till then. A pose put on the bus
+    // sooner is let go again when the answer from before the yes comes in, and that hint covers S3's (macOS 12-25, Ubuntu 12-26)
+    check("S (setup) the world has heard that I may be posed", await waitFor(`import('/lib/player/consent.js').then((m) => m.posable() && m.bodyTable().opened.length === 0)`));
     for (const [name, ev, msg, words] of cases) {
       await emit(ev, msg);
       const fired = await waitFor(`${hint}.includes(${JSON.stringify(words)})`, 3000);
@@ -206,7 +209,7 @@ try {
     await evalJson(`(async () => { (await import('/lib/ui/windows.js')).getFrame('settings')?.show(); document.getElementById('sec-body-tab')?.click(); return true; })()`);
     const panel = await evalJson(`(() => { const b = [...document.querySelectorAll('#sec-body input[type=checkbox][data-gate]')]; return b.map((x) => ({ g: x.dataset.gate, on: x.checked, tip: x.title, label: x.closest('.row')?.querySelector('.nm')?.textContent })); })()`);
     check("K4 Settings ▸ body is two checkboxes, Allow being moved and Allow being posed and touched, reading the gates", JSON.stringify(panel?.map((x: any) => [x.g, x.on, x.label])) === JSON.stringify([["move", false, "Allow being moved"], ["touch", false, "Allow being posed and touched"]]), panel);
-    check("K5 …each with a tooltip saying in plain words what it covers", /shove/.test(panel?.[0]?.tip ?? "") && /drag/.test(panel?.[0]?.tip ?? "") && /carry/.test(panel?.[0]?.tip ?? "") && /seat|sit/.test(panel?.[0]?.tip ?? "") && /touch/.test(panel?.[1]?.tip ?? "") && /intimate/.test(panel?.[1]?.tip ?? "") && /pose/.test(panel?.[1]?.tip ?? ""), panel);
+    check("K5 …each with a tooltip saying in plain words what it covers", /shove/.test(panel?.[0]?.tip ?? "") && /drag/.test(panel?.[0]?.tip ?? "") && /carry/.test(panel?.[0]?.tip ?? "") && /seat|sit/.test(panel?.[0]?.tip ?? "") && /touch/.test(panel?.[1]?.tip ?? "") && /intimate/i.test(panel?.[1]?.tip ?? "") && /pose/.test(panel?.[1]?.tip ?? ""), panel);
     await evalJson(`(() => { const b = document.querySelector('#sec-body input[data-gate=move]'); b.checked = true; b.dispatchEvent(new Event('change')); return true; })()`);
     check("K6 ticking Allow being moved in the panel lands at the authority", await waitFor(`${tbl}.then((t) => t && t.move === true)`, 5000), await evalJson(tbl));
   });
@@ -228,7 +231,7 @@ try {
     const items = () => evalJson(`import('/lib/ui/people.js').then((m) => { m.menuAt('Wren', 180, 120); const r = [...document.querySelectorAll('.sp-ctx .sp-ctx-item')].map((b) => b.textContent); return r; })`);
     const press = (label: string) => evalJson(`import('/lib/ui/people.js').then((m) => { m.menuAt('Wren', 180, 120); const b = [...document.querySelectorAll('.sp-ctx .sp-ctx-item')].find((x) => x.textContent.replace(/^✓ /, '') === ${JSON.stringify(label)}); b?.click(); return !!b; })`);
     const rows0 = await items();
-    check("L1 right-click Wren: a heading saying what the choice is about, then Always allow / Never allow / Default, ✓ on Default, and nothing that asks", rows0?.join("|").endsWith("Let Wren touch and move you:|Always allow|Never allow|✓ Default") && !rows0?.some((x: string) => /ask|this once|Not now|Consent ▸/.test(x)), rows0);
+    check("L1 right-click Wren: a heading saying what the choice is about, then Always allow / Never allow / Default, ✓ on Default, what my switches make Default (move on, touch off), and nothing that asks", rows0?.join("|").endsWith("Let Wren touch and move you:|Always allow|Never allow|✓ Default: move only") && !rows0?.some((x: string) => /ask|this once|Not now|Consent ▸/.test(x)), rows0);
     const pose = { to: victim, kind: "pose", spec: { head: [0, 0, 0, 1] } };
     check("(L2 setup) with my touch gate off, Wren's pose is refused", (await wreq("body", pose))?.refused?.code === "consent");
     check("L2 Always allow: pressed, it lands at the authority as my allow list", await press("Always allow") && await waitFor(`${tbl}.then((t) => t && t.allow.includes(${JSON.stringify(wrenActor)}))`, 5000), await evalJson(tbl));
@@ -243,7 +246,7 @@ try {
     await evalJson(`(() => { document.querySelector('#sec-body [data-list=block][data-id=${JSON.stringify(wrenActor)}] button').click(); return true; })()`);
     check("L5 the panel's remove takes Wren off at the authority, and the switches answer them again (a shove lands)", await waitFor(`${tbl}.then((t) => t && !t.block.includes(${JSON.stringify(wrenActor)}) && !t.allow.includes(${JSON.stringify(wrenActor)}))`, 5000) && (await wreq("body", { to: victim, kind: "shove" }))?.ok === true && await evalJson(`!document.querySelector('#sec-body [data-list]')`), await evalJson(tbl));
     await press("Always allow"); await waitFor(`${tbl}.then((t) => t && t.allow.length > 0)`, 5000);
-    check("L6 Default from the menu takes them off too", await press("Default") && await waitFor(`${tbl}.then((t) => t && !t.allow.length && !t.block.length)`, 5000), await evalJson(tbl));
+    check("L6 Default from the menu takes them off too", await press("Default: move only") && await waitFor(`${tbl}.then((t) => t && !t.allow.length && !t.block.length)`, 5000), await evalJson(tbl));
     await evalJson(`import('/lib/edit/field-panels.js').then((m) => (m.closeContextMenu(), true))`);
     wren.ws.close();
   });

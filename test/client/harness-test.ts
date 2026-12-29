@@ -27,7 +27,7 @@ const quietRejects = async (ev: (e: string) => Promise<any>, seen: () => string[
 };
 const quiet = (r: any) => r.barrier && r.thrown.every((t: any) => t === true) && !r.exceptionThrown.length && !r.unhandledrejection.length;
 if (mode === 'assertion') {
-  const { evalJson, cleanup, SCRATCH } = await scratchBench('harness-assertion', { portFrom: 9010 });
+  const { evalJson, cleanup, SCRATCH, boot, cdp, cws, BASE } = await scratchBench('harness-assertion', { portFrom: 9010 });
   const { check } = mkCheck();
   await evalJson(`console.warn('retained-console-sentinel'); setTimeout(() => { throw Error('retained-runtime-sentinel'); }, 0);`);
   await until('the runtime sentinel is recorded', () => { try { return readFileSync(join(SCRATCH, 'browser.events.jsonl'), 'utf8').includes('retained-runtime-sentinel'); } catch { return false; } }, { ms: 5000 });
@@ -38,6 +38,10 @@ if (mode === 'assertion') {
   check('evalJson returns the answer when a GC runs just after the page settles', viaEval === 42, String(viaEval));
   const viaEvalRej = await quietRejects(evalJson, () => { try { return readFileSync(join(SCRATCH, 'browser.events.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"Runtime.exceptionThrown"')); } catch { return []; } });
   check('evalJson: a rejecting evaluate writes no page error', quiet(viaEvalRej), JSON.stringify(viaEvalRej));
+  // a page that never boots, one of its requests lost
+  cws.addEventListener('message', (ev) => { const m = JSON.parse(ev.data); if (m.method === 'Fetch.requestPaused') void cdp.send('Fetch.failRequest', { requestId: m.params.requestId, errorReason: 'ConnectionFailed' }); });
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/lost.js' }] });
+  await boot(`${BASE}/health`, { ms: 1500, init: "fetch('/lost.js').catch(() => {});" });
   check('intentional assertion failure', false);
   await cleanup(); // must preserve evidence even on this ordinary path
   process.exit(1);
@@ -168,6 +172,8 @@ Bun.serve({ port: Number(process.env.PORT), hostname: '127.0.0.1', fetch: () => 
       } else {
         const events = readFileSync(join(dir, 'browser.events.jsonl'), 'utf8');
         check('browser process output is retained', existsSync(join(dir, 'browser.stderr.log')) && existsSync(join(dir, 'browser.log')));
+        const named = /✗ boot: gave up after \d+ s.*1 request\(s\) failed: \/lost\.js \(net::ERR_CONNECTION_FAILED\)/.test(out);
+        check('a boot that gave up names the request the page lost', named, named ? '' : out.slice(-600));
         check('browser console, runtime and evaluate errors survive', ['retained-console-sentinel','retained-runtime-sentinel','retained-eval-sentinel'].every(s => events.includes(s)));
         check('evaluate exceptions are thrown to the caller', /✓[^\n]*evalJson surfaces exceptionDetails/.test(out));
         check('evalJson returns the answer when a GC runs just after the page settles', /✓[^\n]*evalJson returns the answer when/.test(out), out.split('\n').find((l) => l.includes('evalJson returns the answer')) ?? out.slice(-400));
@@ -453,6 +459,54 @@ else { // a closed terminal (SIGHUP) takes a probe's owned world with it, as Ctr
   catch (e) { got = { threw: String(e) }; } finally { await b.close(); srv.stop(true); }
   check("gpu-noise: asking a page that never loaded core.js whether its GPU is gone loads nothing (no _r, no canvas) and says not gone",
     got?.gone === false && got?.r === false && got?.canvases === 0, JSON.stringify(got));
+}
+{ // a suite the gate kills leaves only what it printed: the browser harness says, as it goes, what the suite is waiting for
+  const { connectBrowser } = await import('../harness/cdp-pw.mjs');
+  const said: string[] = [], real = console.error; console.error = (l) => { said.push(String(l)); };
+  const b = await connectBrowser({ sayMs: 200 });
+  try { const pg = await b.page(); void pg.evaluate('new Promise(() => { /* a hung import */ })').catch(() => {});
+    await tryUntil('a line about the hung call', () => said.some((l) => /hung import/.test(l)), { ms: 10_000 }); }
+  finally { await b.close(); console.error = real; }
+  check('cdp-pw: a suite waiting on the page says so as it goes, naming the call that never answered', said.some((l) => /^\[browser\] \d+ s since launch: \d+ calls answered, waiting \d+ s for Runtime\.evaluate new Promise.*hung import/.test(l)), JSON.stringify(said.slice(-2)));
+}
+{ // a browser that stops answering before any page is loaded is a launch that failed: said, and started afresh once. The browser
+  // here is a fake: it answers `takes` calls of its nth launch, then nothing
+  const name = 'cdp-pw: a browser that stops answering at its first page is named, killed and started afresh, once';
+  if (process.platform === 'win32') na(name, 'the fake browser is a script with a #! line');
+  else {
+    const { connectBrowser } = await import('../harness/cdp-pw.mjs');
+    const dir = mkdtempSync(join(tmpdir(), 'fake-browser-')), exe = join(dir, 'chrome'), pids = join(dir, 'pids');
+    writeFileSync(exe, `#!${process.execPath}
+const fs = require('fs'), port = +process.argv.map((a) => /debugging-port=(.*)/.exec(a)?.[1]).find(Boolean);
+fs.appendFileSync(${JSON.stringify(pids)}, process.pid + '\\n'); let left = JSON.parse(process.env.FAKE_TAKES)[fs.readFileSync(${JSON.stringify(pids)}, 'utf8').trim().split('\\n').length - 1];
+Bun.serve({ port, hostname: '127.0.0.1', fetch: (r, s) => s.upgrade(r) ? undefined : Response.json({ webSocketDebuggerUrl: 'ws://127.0.0.1:' + port + '/' }),
+  websocket: { message(ws, m) { const { id, method } = JSON.parse(m); if (left-- <= 0) return; ws.send(JSON.stringify({ id, result: { browserContextId: 'c', targetId: 't', sessionId: 's' } })); if (method === 'Browser.close') setTimeout(() => process.exit(0), 20); } } });
+`, { mode: 0o755 });
+    const run = async (takes: number[]) => {
+      rmSync(pids, { force: true }); process.env.FAKE_TAKES = JSON.stringify(takes); const said: string[] = [], real = console.log; console.log = (l) => { said.push(String(l)); };
+      let threw = ''; try { const b = await connectBrowser({ exe, firstMs: 1500 }); try { await b.page(); } finally { await b.close(); } } catch (e) { threw = String(e); } finally { console.log = real; delete process.env.FAKE_TAKES; }
+      const all = readFileSync(pids, 'utf8').trim().split('\n').map(Number), alive = all.filter((p) => { try { process.kill(p, 0); return true; } catch { return false; } }).length;
+      return { launches: all.length, alive, threw, flaky: said.filter((l) => l.startsWith('FLAKY browser-launch: ') && /Emulation\.setDeviceMetricsOverride: timed out/.test(l)).length };
+    };
+    const good = await run([999]), once = await run([7, 999]), twice = await run([7, 7]); rmSync(dir, { recursive: true, force: true });
+    check(name, good.launches === 1 && !good.threw && good.flaky === 0 && once.launches === 2 && !once.threw && once.flaky === 1 && once.alive === 0
+      && twice.launches === 2 && twice.flaky === 1 && /stopped answering before any page was loaded/.test(twice.threw) && twice.alive === 0, JSON.stringify({ good, once, twice }));
+  }
+}
+{ // Windows' random local ports lose about 1 connection in 16,000 (chrome.ts WIN_FEATURES): with them off, each new connection
+  // takes the next port up. Red if a Chromium renames the feature, which nothing else here would notice
+  const name = 'chromeArgs: on Windows a page\'s new connections take one local port after another';
+  if (process.platform !== 'win32') na(name, 'only Windows has the feature');
+  else {
+    const { launchCdp } = await import('../harness/cdp-pw.mjs');
+    const ports: number[] = [], srv = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (r, sv) => { if (new URL(r.url).pathname === '/n') ports.push(sv.requestIP(r)!.port);
+      return new Response('<link rel="icon" href="data:,">', { headers: { 'content-type': 'text/html', connection: 'close' } }); } });
+    const b = await launchCdp(); let threw = '';
+    try { const pg = await b.page(); await pg.goto(`http://127.0.0.1:${srv.port}/`); await pg.evaluate(async () => { for (let i = 0; i < 40; i++) await (await fetch('/n', { cache: 'no-store' })).text(); }); }
+    catch (e) { threw = String(e); } finally { await b.close(); srv.stop(true); }
+    const near = ports.filter((p, i) => i && p > ports[i - 1] && p - ports[i - 1] <= 64).length;
+    check(name, ports.length === 40 && near >= 35, JSON.stringify({ threw, near, ports: ports.slice(0, 12) }));
+  }
 }
 console.log(`${tally.passed} passed, ${tally.failed} failed${tally.nas ? `, ${tally.nas} not applicable` : ''}`);
 process.exit(tally.failed ? 1 : 0);

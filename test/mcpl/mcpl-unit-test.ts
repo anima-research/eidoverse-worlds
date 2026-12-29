@@ -129,19 +129,19 @@ for (const kind of ["track", "clip"]) {
   ok(/vacate \{escape: true\}/.test(script) && !/hold X|get up|jump/.test(script + any) && /vacate, or a move/.test(any), "the door's seat lines say vacate", [script, any]);
   ok(/hold X/.test(describeBody("seat", bodyOf({ leaveBy: "script" }))), "a person's still says hold X (the control)"); }
 
-// a sender who declares "agent" is tagged chat:from-agent again (hosts' wake rules read it); "ai" or no
-// word gets no facet, and the word itself still rides along as declares
+// somebody who says they're an AI is tagged chat:from-agent (hosts' wake rules read it), whether their software says "ai" or
+// the older "agent"; another word, or none, gets no facet, and the word itself always rides along as declares
 { const { pingDelivery } = await import("../../mcpl/ping-wire.ts"); const { MCPL_ADVERTISEMENT, senderFacet } = await import("../../mcpl/declaration.ts");
   const P = (kind: string) => ({ ts: 1, kind, who: "digi", text: "touches your head_top (left hand)" }) as any;
-  ok(["approach", "depart", "touch", "reach"].every((k) => pingDelivery(P(k), "agent")!.tags.includes("chat:from-agent")), "a declared agent's pings carry chat:from-agent");
-  ok(!JSON.stringify([pingDelivery(P("touch"), "ai"), pingDelivery(P("touch"), null)]).includes("from-agent") && pingDelivery(P("touch"), "ai")!.declares === "ai", "\"ai\" or no word: no facet, the word as sent");
-  ok(senderFacet("agent") === "chat:from-agent" && senderFacet("Agent") === null && senderFacet(null) === null, "senderFacet reads the word \"agent\" itself, nothing near it");
+  for (const w of ["ai", "agent"]) ok(["approach", "depart", "touch", "reach"].every((k) => pingDelivery(P(k), w)!.tags.includes("chat:from-agent") && pingDelivery(P(k), w)!.declares === w), `"${w}": every ping carries chat:from-agent, and the word as sent`);
+  ok(!JSON.stringify([pingDelivery(P("touch"), "fox"), pingDelivery(P("touch"), null)]).includes("from-agent") && pingDelivery(P("touch"), "fox")!.declares === "fox", "another word, or none: no facet, the word as sent");
+  ok(senderFacet("AI") === "chat:from-agent" && ["agents", "aide", "", null].every((w) => senderFacet(w) === null), "senderFacet reads the whole word, nothing near it");
   // house 6340433633: the tag lists say and act are sent with (net-server.ts's onEvent reaches these through event-wire.ts eventTags)
   const { speechTags } = await import("../../mcpl/declaration.ts") as any; const has = (l: string[] | undefined, t: string) => !!l?.includes(t);
-  const say = speechTags?.("say", "agent", false), knock = speechTags?.("say", "agent", true), act = speechTags?.("act", "agent"), plain = [speechTags?.("say", "ai", false), speechTags?.("act", null)];
+  const say = speechTags?.("say", "ai", false), knock = speechTags?.("say", "agent", true), act = speechTags?.("act", "ai"), plain = [speechTags?.("say", "fox", false), speechTags?.("act", null)];
   ok(has(say, "chat:from-agent") && has(say, "chat:ambient") && has(knock, "chat:from-agent") && has(knock, "chat:mention") && has(knock, "chat:addressed") && !has(knock, "chat:ambient")
     && has(act, "chat:from-agent") && has(act, "eidoverse:act") && has(act, "chat:ambient") && plain.every((l) => Array.isArray(l) && !has(l, "chat:from-agent")),
-    "say (ambient and addressed) and act from a declared agent carry chat:from-agent; \"ai\" or no word, none", { say, knock, act, plain });
+    "say (ambient and addressed) and act from a declared AI carry chat:from-agent; another word, or none, doesn't", { say, knock, act, plain });
   ok(JSON.stringify(MCPL_ADVERTISEMENT).includes("chat:from-agent"), "the advertisement lists chat:from-agent among the core tags it emits"); }
 
 // a ping's channel frame (ping-wire.ts): approach, reach and touch address you; depart is ambient and a system notice;
@@ -154,14 +154,14 @@ for (const kind of ["track", "clip"]) {
   const d = pingDelivery(P("depart", "walked away"), null)!, n = pingDelivery(P("depart", "is no longer nearby"), null)!;
   ok(d.tags.includes(CHAT.ambient) && d.tags.includes(CHAT.system) && d.tags.includes(EIDO.depart) && !d.tags.includes(CHAT.addressed) && d.mentioned === undefined
     && d.text === "* digi walked away" && n.text === "* digi is no longer nearby", "depart is ambient + system, never addressed or mentioned, in the agent's own who-moved words", [d, n]);
-  const r = pingDelivery(P("reach", "reaches toward your shoulder_l (right hand)"), null)!, t = pingDelivery(P("touch", "touches your head_top (left hand)"), "ai")!;
+  const r = pingDelivery(P("reach", "reaches toward your shoulder_l (right hand)"), null)!, t = pingDelivery(P("touch", "touches your head_top (left hand)"), "fox")!;
   ok(r.tags.includes(CHAT.addressed) && r.tags.includes(EIDO.reach) && r.mentioned === true && r.text === "* digi reaches toward your shoulder_l (right hand)"
     && t.tags.includes(CHAT.addressed) && t.tags.includes(EIDO.touch) && t.mentioned === true, "reach and touch are addressed + mentioned, worded by the agent", [r, t]);
   ok(r.declares === undefined && ![...r.tags, ...t.tags].some((x: string) => /from-/.test(x)), "an undeclared sender carries no declares, and no from- tag is read from a word", [r, t]);
   ok(pingDelivery(P("mention", "hi"), null) === null, "mention pings ride the say event, never this path");
   const lines = [pingLine(P("mention", "come look at this")), pingLine(P("approach")), pingLine(P("depart", "walked away")), pingLine(P("depart", "is no longer nearby")),
     pingLine(P("touch", "touches your head_top (left hand)"))];
-  ok(JSON.stringify(lines) === JSON.stringify(["@ digi: come look at this", "≈ digi walked up to you", "≈ digi walked away", "≈ digi is no longer nearby",
+  ok(JSON.stringify(lines) === JSON.stringify(["@ digi: «come look at this»", "≈ digi walked up to you", "≈ digi walked away", "≈ digi is no longer nearby",
     "≈ digi touches your head_top (left hand)"]), "the pending_pings lines: mention, approach, depart (both wordings), touch", lines); }
 
 // edit pins what its plan read, taken before the plan awaits anything, so a change that lands
@@ -290,11 +290,11 @@ for (const [status, err] of [["ran", false], ["nothing", false], ["would-run", f
   } }
 
 // worlds counts participants: an undeclared one is counted as no kind, never as human (PROTOCOL §6a, AGENTS.md Words)
-{ const list = { worlds: [{ name: "w", loaded: true, people: [{ id: "a" }, { id: "b", declares: "agent" }, { id: "c", declares: "ai" }], agents: ["b"] }] };
+{ const list = { worlds: [{ name: "w", loaded: true, people: [{ id: "a" }, { id: "b", declares: "agent" }, { id: "c", declares: "ai" }, { id: "d", declares: "fox" }], agents: ["b", "c"] }] };
   const srv = Bun.serve({ port: 0, fetch: () => Response.json(list) });
   const o: any = await handleTool({ agent: { httpBase: `http://127.0.0.1:${srv.port}`, readHeaders: {}, world: "w" } } as any, "worlds", {});
   srv.stop(true); const line = String(o?.content?.[0]?.text ?? "").split("\n").find((l) => l.startsWith("- w")) ?? "";
-  ok(/: 3 participants: a, b \(agent\), c \(ai\)/.test(line) && !/human/.test(line), "worlds counts 3 participants with each one's own word, and calls nobody human", line); }
+  ok(/: 4 participants: a, b \(AI\), c \(AI\), d \(fox\)/.test(line) && !/human/.test(line), "worlds counts 4 participants, reads both AIs as AI and another word as said, and calls nobody human", line); }
 
 // a server that resets mid-body (headers sent, then the socket destroyed) is a read cut off, not a body that isn't
 // JSON or geometry: worlds and measure say the connection closed and that a retry may work

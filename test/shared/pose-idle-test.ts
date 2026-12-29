@@ -96,7 +96,7 @@ const basePose = (over: Record<string, unknown> = {}) => ({
   ag.sendPoseNow({ now: 3300 + POSE_KEEPALIVE_MS });
   ag.poseGate.reset();
   ag.sendPoseNow({ now: 3300 + POSE_KEEPALIVE_MS + 100 });
-  check("M3 WorldAgent talkAt, force=true (syncPoseFence), keepalive, and reset each send immediately",
+  check("M3 WorldAgent talkAt, force=true (a reach), keepalive, and reset each send immediately",
     sent.length === 6 && sent[2].pose.talkAt === false, { sent: sent.length });
 
   // the server's clock is an hour ahead of this machine's, and its frames take 40 ms to arrive

@@ -87,10 +87,10 @@ export const MAX_GROUP = 1 + Math.floor(CLAIM_MS / (1.5 * RELAY_MS)) * RELAY_PER
 /** Why a drag of `n` things (over MAX_GROUP) didn't start. */
 export const tooManyHint = (n) => `This drag would move ${n} things, but one drag moves at most ${MAX_GROUP}, so that everyone watching can see each one move. Nothing was moved.`;
 
-/** The world point a world-axes turn of `ids` goes about: unless `individual`, the average of their pivot points (each
- *  one's `pivot` comp, else its origin). Null for one thing, in object axes, or with `individual`: each turns about its own. */
-export function turnAbout(ids, space, individual) {
-  if (space !== 'world' || individual || ids.length < 2) return null;
+/** The world point a turn or a resize of `ids` goes about: unless `individual`, the average of their pivot points (each
+ *  one's `pivot` comp, else its origin). Null for one thing, or with `individual`: each goes about its own. */
+export function groupCentre(ids, individual) {
+  if (individual || ids.length < 2) return null;
   const c = new THREE.Vector3(); let n = 0;
   for (const id of ids) {
     const o = entities.get(id); if (!o) continue;
@@ -99,6 +99,8 @@ export function turnAbout(ids, space, individual) {
   }
   return n ? c.divideScalar(n) : null;
 }
+/** …a turn's: only in world axes. In object axes each thing turns about its own. */
+export const turnAbout = (ids, space, individual) => (space === 'world' ? groupCentre(ids, individual) : null);
 
 /** The turn that shows a thing's own axes in the world: its carrier's world frame times its own turn, leaving out its own
  *  size (so a mirrored thing's handles aren't folded by 180°), made orthonormal (a stretched carrier skews them). Under a
@@ -134,7 +136,7 @@ export function planeMove(ray, hold, at) {
 
 /** Take the start of a drag of `ids` (the grabbed thing first): each one's own position, turn and size, and its pivot. A
  *  thing whose object is gone already stays in, marked gone: the release then writes nothing. `about`: the world point a
- *  world-axes turn goes about (turnAbout), or null for each thing's own pivot. */
+ *  world-axes turn or a resize goes about (groupCentre), or null for each thing's own pivot. */
 export function begin(ids, about = null) {
   if (!ids.length || !entities.get(ids[0])) return null;
   const items = ids.map((id) => {
@@ -166,6 +168,14 @@ function place(o, it, d, about) {
     o.quaternion.premultiply(turnOf(_a, _dq));
   } else if (d.scale) {
     o.scale.multiply(d.scale);
+    if (about) {   // its pivot moves from or to the centre by the same ratio, along the handles' axes
+      _v.copy(it.pivot).multiply(it.s).applyQuaternion(it.q).add(it.p).applyMatrix4(_mp).sub(about);
+      if (d.axes) _v.applyQuaternion(_dq.copy(d.axes).invert());
+      _v.multiply(d.scale);
+      if (d.axes) _v.applyQuaternion(d.axes);
+      o.position.copy(_v.add(about).applyMatrix4(_inv.copy(_mp).invert())).sub(_x.copy(it.pivot).multiply(o.scale).applyQuaternion(it.q));
+      return;
+    }
     o.position.add(_v.copy(it.s).sub(o.scale).multiply(it.pivot).applyQuaternion(it.q));
   }
 }
@@ -177,7 +187,9 @@ const sample = (id, o, extra = {}) => { const p = o.position, q = o.quaternion;
  *    { move: Vector3 }                 each moves by it, in the world
  *    { turn: Quaternion }              each turns by it in world axes, about `about` (begin's), else about its own pivot
  *    { turn: Quaternion, local: true } each turns by it in its own axes, about its own pivot
- *    { scale: Vector3 }                each one's size times it, per axis in its own axes, about its own pivot
+ *    { scale: Vector3, axes? }         each one's size times it, per axis in its own axes, about its own pivot; with
+ *                                      `about`, its pivot also moves from or to that point by it, along `axes` (the
+ *                                      handles' turn in the world; not needed for a ratio alike on all three)
  *  Others see it at pose cadence: the grabbed thing every RELAY_MS, and RELAY_PER_TICK of the rest in turn. */
 export function pose(st, d) {
   if (!st || !d) return;

@@ -161,10 +161,11 @@ try {
   // the control: the card body's click reaches the handler, and that handler holds a ghost. The ghost is the real model's
   // load, whose time is the host's (4.8 s alone, 7.5 s at 6× CPU; over 15 s in a loaded 16-shard gate, 12-14): one deadline
   // sized for a load, not for a click
-  await pg.evaluate(() => document.querySelector('#sec-build .grid .card span').click());
+  // it holds one only for someone who may build (build.js holdGhost), so this guest wears a builder's rights for the click
+  await pg.evaluate(async () => { const { net } = await import('./lib/net.js'); globalThis.__guest = net.myRights; net.myRights = { role: 'builder', permissions: ['build', 'inspect'] }; document.querySelector('#sec-build .grid .card span').click(); });
   const bodyAsks = await placeAsks();
   const bodyClick = bodyAsks === 1 && !!(await pw('a click on the card body holds a ghost (the model loads first)', async () => (await import('./lib/edit/build.js')).hasGhost(), undefined, 90000));
-  await pg.evaluate(async () => (await import('./lib/edit/build.js')).cancelGhost());
+  await pg.evaluate(async () => { const b = await import('./lib/edit/build.js'); b.cancelGhost(); b.setBuildMode(false, { quiet: true }); (await import('./lib/net.js')).net.myRights = globalThis.__guest; });
   console.log('   chip clicks → placement?', JSON.stringify(chipClicks), '| card body → placement asks', bodyAsks, ', ghost?', bodyClick);
   check('a real click on the pill, a LOD/⚠ chip, or ↻ never starts a placement', Object.values(chipClicks).every((v) => v === false), chipClicks);
   check('…while a click on the card itself still does (the control)', bodyClick === true, bodyClick);

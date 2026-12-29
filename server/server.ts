@@ -93,13 +93,13 @@ function sfuPrimaryFor(w: World, c: Client): Client | null {
 
 function settledPose(pose: unknown): Record<string, unknown> | null {
   if (!pose) return null;
-  // mic/hear are a live reading re-sent every packet; remembered, a client would replay a voice state its new session
+  // mic/hear/via are a live reading re-sent every packet; remembered, a client would replay a voice state its new session
   // never had
   // t/seq: a sample's capture time and count (spec/PHYSICS.md §5.1) belong to that one sample, never to a remembered body
   // support, v: what held it up and how it moved then; a body that comes back reads both from the world
-  const { mic: _mic, hear: _hear, t: _t, seq: _seq, support: _support, v: _v, ...still } = withoutOnceAnim(pose as Record<string, unknown>);
+  const { mic: _mic, hear: _hear, via: _via, t: _t, seq: _seq, support: _support, v: _v, ...still } = withoutOnceAnim(pose as Record<string, unknown>);
   if (still.clip === "ragdoll") {
-    still.clip = "idle"; delete still.pose;
+    still.clip = "idle"; delete still.pose; delete still.reach;
     const p = still.p as number[] | undefined;
     if (Array.isArray(p) && p.length === 3 && readSupport(pose) !== "none")
       still.p = [p[0], standingYFromLyingRoot(p[1], { floor: still.floor, scale: still.scale }), p[2]];
@@ -153,14 +153,14 @@ function departClient(w: World, c: Client, reason: LeaveReason, auxCloseReason: 
     if (c.spectator) retireRelayLeg(w, c.id);
   }
   if (wasIn && !c.spectator) {
-    if (!sameIdTakeover) {
-      try {
-        if (c.lastPose && c.actorId && !c.anonymous) {
-          const tracked = c.rangeTrack?.at;
-          w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
-        }
+    try {
+      if (c.lastPose && c.actorId && !c.anonymous) {
+        const tracked = c.rangeTrack?.at;
+        w.rememberPose(c.actorId, tracked ? { ...c.lastPose, p: [tracked[0], tracked[1], tracked[2]] } : c.lastPose);
       }
-      catch (err) { console.error(`[world:${w.name}] rememberPose for ${c.id} on ${reason}`, err); }
+    }
+    catch (err) { console.error(`[world:${w.name}] rememberPose for ${c.id} on ${reason}`, err); }
+    if (!sameIdTakeover) {
       if (c.actorId && c.rangeTrack) w.saveDepartedRange(c.actorId, c.rangeTrack);
       w.dirty.delete(c.id);
       w.broadcast({ type: "leave", id: c.id, reason });
@@ -292,14 +292,14 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
     {
       const n = checkDisplayName(c.id, { typed: !auth });
       if (n.refused) {
-        ws.send(JSON.stringify({ type: "error", error: n.refused }));
+        ws.send(JSON.stringify({ type: "error", code: "name-unusable", error: n.refused }));
         ws.close(4004, "name has markup");
         return null;
       }
       c.id = n.name;
     }
     if (!c.id || /^(world|\*|system|sim)$/i.test(c.id) || /^script:/i.test(c.id) || /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/i.test(c.id)) {
-      ws.send(JSON.stringify({ type: "error", error: `that name is reserved for the world itself` }));
+      ws.send(JSON.stringify({ type: "error", code: "name-unusable", error: `that name is reserved for the world itself` }));
       ws.close(4004, "reserved name");
       return null;
     }
@@ -352,11 +352,13 @@ function admitJoin(c: Client, ws: { send(d: string): void; close(code?: number, 
       const reservedAs = [...at.names].find((n) => foldName(n) === foldName(c.id)) ?? null;
       if (reservedAs && account !== `agent:token:${reservedAs}`) {
         console.log(`[perm] join refused: "${c.id}" is a reserved agent name (no proof of that enrolment)`);
-        ws.send(JSON.stringify({ type: "error", error: `"${c.id}" is a reserved agent name` }));
+        ws.send(JSON.stringify({ type: "error", code: "name-taken", error: `"${c.id}" is a reserved agent name` }));
         c.ws.close?.(4004, "reserved name");
         return null;
       }
-      if (!account && TRUST_NAMES) { const keep = typeof msg.account === "string" ? checkDisplayName(msg.account.trim().slice(0, LIMITS.ID_LEN), { typed: false }).name : "";
+      // a typed name is an account for whoever shows the join key, or is on this machine; anybody else is a guest
+      const trusted = TRUST_NAMES && (c.sameMachine || worldCaller({ token: String(msg.token ?? "") }, { allowJoinToken: true }).key);
+      if (!account && trusted) { const keep = typeof msg.account === "string" ? checkDisplayName(msg.account.trim().slice(0, LIMITS.ID_LEN), { typed: false }).name : "";
         account = `local:${(keep || c.id).toLowerCase()}`; }
       if (c.account !== undefined && c.account !== account) {
         ws.send(JSON.stringify({ type: "error", error: "this connection already joined as someone else — reconnect to join as another identity" }));
@@ -484,6 +486,7 @@ function installJoin(c: Client, w: World) {
     }
     c.gen = ++GEN;
     c.legGen = w.legGen();
+    c.reachTold = undefined;   // whoever joins again (another body, a resync) has forgotten the answers, so each hand gets one again
     c.lastHeardAt = Date.now();
     c.stallProbedAt = undefined;
     c.stalled = false;
@@ -560,6 +563,7 @@ function buildSnapshot(w: World, c: Client) {
       ...(c.renameRefused ? { renameRefused: c.renameRefused } : {}),
       ...(c.sub ? { yourSub: c.sub } : {}),
       gen: c.gen,
+      voice: relayEnabled(),
       yourSurfaces: [...w.clients]
         .filter(x => x !== c && x.id === c.id && (x.surface ?? "world") !== "world")
         .map(x => ({ surface: x.surface, gen: x.gen })),
@@ -630,9 +634,10 @@ const server = Bun.serve({
       try {
         const c: Client = { id: `anon-${nextClientNum++}`, ws, world: null, avatar: "", lastPose: null, spectator: false,
           msgs: newBucket(2 * MSG_RATE), lastHeardAt: Date.now() };
-        const data = (ws as unknown as { data?: { sid?: string | null; addr?: string } }).data;
+        const data = (ws as unknown as { data?: { sid?: string | null; addr?: string; sameMachine?: boolean } }).data;
         c.sid = data?.sid ?? null;
         c.addr = data?.addr ?? null;
+        c.sameMachine = data?.sameMachine === true;
         c.addrBucket = data?.sockKey ? sha256(`eidoverse-addr:${data.sockKey}`).slice(0, 24) : null;
         clients.set(ws, c);
       } catch (err) {
@@ -1007,8 +1012,9 @@ for (const sig of ["SIGINT", "SIGTERM", ...(process.platform === "win32" ? ["SIG
 console.log(`eidoverse-worlds world server on http://${HOST}:${PORT}`);
 console.log(`  library: ${LIBRARY_DIR}`);
 console.log(`  worlds:  ${WORLDS_DIR}`);
+console.log(relayEnabled() ? "  voice:   on" : "  voice:   off — nobody can talk aloud here. Set VOICE_TRANSPORT=sfu to turn it on (docs/operator/SFU-OPERATOR.md).");
 { const t = mintSetupToken(); if (t) console.log(`  ${setupLine(t)}`); }
-if (TRUST_NAMES) console.log(`  ⚠ TRUST_NAMES=1: a typed name IS an account here (local:<name>). Private servers only: anyone who can reach ${HOST}:${PORT} can be anyone.`);
+if (TRUST_NAMES) console.log(`  ⚠ TRUST_NAMES=1: a typed name is an account here (local:<name>), ${JOIN_TOKEN ? "for anyone with the join key: they can type any name, the owner's too" : "on this machine only; from anywhere else it's a guest's, until you set JOIN_TOKEN"}. Private servers only.`);
 if (!JOIN_TOKEN) console.log("  ⚠ NO JOIN_TOKEN — the server is OPEN. Fine on a tailnet, wrong on a public box.");
 if (!existsSync(join(ROOT, "client", "node_modules", "three"))) {
   console.log("  ⚠ client/node_modules is MISSING — browsers will hang at the splash. Run: cd client && bun install");

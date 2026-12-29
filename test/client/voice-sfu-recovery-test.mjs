@@ -12,7 +12,8 @@
 import { fileURLToPath } from "node:url";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { mock } from "bun:test";
-import { until, tryUntil } from "../gate/wait.ts";
+import { until, tryUntil, pause } from "../gate/wait.ts";
+import { withFakeClock } from "../harness/fake-clock.ts";
 GlobalRegistrator.register({ url: "http://localhost/?world=t&name=p" });
 const M = (p) => fileURLToPath(new URL(`../../client/lib/${p}`, import.meta.url));
 
@@ -24,8 +25,9 @@ mock.module(M('net.js'), () => ({
   sendTyping: () => {}, sendMaxHearingRadius: () => {}, requestHistory: () => {},
 }));
 mock.module(M('ui/chat.js'), () => ({ logChat: () => {} }));
-mock.module(M('audio/audio-unlock.js'), () => ({ playWhenAllowed: () => {} }));
-mock.module(M('player/remotes.js'), () => ({ remotes: new Map() }));
+mock.module(M('audio/audio-unlock.js'), () => ({ playWhenAllowed: (a) => { a.start?.(); } }));
+const remotes = new Map();
+mock.module(M('player/remotes.js'), () => ({ remotes }));
 mock.module(M('player/controller.js'), () => ({ myState: { pos: { x: 0, y: 0, z: 0 } } }));
 const node = () => ({ connect() {}, disconnect() {} });
 mock.module(M('audio/audio-ctx.js'), () => ({
@@ -70,7 +72,7 @@ for (const level of ['warn', 'error']) {
 
 const { bus } = await import('../../client/lib/base.js');
 const { initVoiceSfu } = await import('../../client/lib/audio/voice-sfu-bridge.js');
-const { sfuMic, sfuDiagClient, sfuSpeakerEntries } = await import('../../client/lib/audio/voice-sfu.js');
+const { sfuMic, sfuMicWanted, sfuDiagClient, sfuSpeakerEntries } = await import('../../client/lib/audio/voice-sfu.js');
 const { receivingVoice, setReceiveVoice } = await import('../../client/lib/audio/voice-consent.js');
 
 let ok = 0, bad = 0;
@@ -226,6 +228,20 @@ const republishedSwap = await tryUntil('mic re-published on the post-swap connec
 t('After live-socket rejoin, the bridge builds a fresh connection, keeps the old one silent, and re-publishes the mic.',
   pc !== prevPc && prevPc.closed && waiting().length === 0 && !!republishedSwap && pc.added[0].label === 'gated', show());
 
+// ── the mic is on and voice has no connection: a chip says so, once a normal reconnect has had its time ────────────────
+{
+  const chip = () => !!document.getElementById('stchip-voice');
+  const shows = (on) => tryUntil(`the chip is ${on ? 'there' : 'gone'}`, () => chip() === on, { ms: 3000, step: 20 });
+  pc.connectionState = 'connecting';
+  await pause("the chip has had two looks at the lost connection", 1200);
+  const early = chip();
+  await withFakeClock({ perf: (real) => real() + 6000 }, () => shows(true));
+  const late = chip();
+  pc.conn('connected'); await shows(false); const back = chip();
+  t('With the mic on and voice unconnected, a chip says so after a few seconds, not at once, and goes when voice is back.',
+    !early && late && !back, JSON.stringify({ early, late, back }));
+}
+
 // ── returning speaker on a reused SFU transceiver (drop -> rejoin without a second ontrack) ────────────────────────────
 {
   const FakeMS = globalThis.MediaStream ?? class { constructor(tracks) { this.tracks = tracks; } getTracks() { return this.tracks; } };
@@ -244,14 +260,57 @@ t('After live-socket rejoin, the bridge builds a fresh connection, keeps the old
   // Replacing pc (sfuConnect / sfuClose) clears old speakerTracks so a stale track from a closed pc is never re-attached.
   // muted for me: playing now, and again when they come back
   const { setHidden, useIdentities } = await import('../../client/lib/hidden.js');
-  const silent = () => sfuSpeakerEntries().find(([id]) => id === 'hesperus')?.[1].audio.muted;
+  const voiceOf = () => sfuSpeakerEntries().find(([id]) => id === 'hesperus')?.[1].audio, silent = () => voiceOf()?.muted;
+  const becomes = async (on) => !!(await tryUntil(`the voice is ${on ? 'silent' : 'heard'}`, () => silent() === on, { ms: 2000, step: 20 }));
+  // I may be hushed, or 60 m away: nothing plays before their body is here to measure from
+  await pause('the volume loops have had several looks at somebody without a body', 700);
+  const early = [silent(), voiceOf().volume];
+  remotes.set('hesperus', { avatar: { root: { position: { x: 0, y: 0, z: 0 } } } });
+  t('Somebody whose body is still loading is silent, and heard once it is here.', early[0] === true && early[1] === 0 && await becomes(false), JSON.stringify(early));
   useIdentities((n) => (n === 'hesperus' ? 'u-hesperus' : null));
   const heard = silent() === false; setHidden('u-hesperus', 'mute', true, 'hesperus'); const nowSilent = silent();
   bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: null });
   bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: 3 });
-  const stillSilent = silent(); setHidden('u-hesperus', 'mute', false, 'hesperus');
+  await pause('the volume loops have looked at the voice that came back', 700); const stillSilent = silent(); setHidden('u-hesperus', 'mute', false, 'hesperus');
   t('Someone muted for me goes silent at once and stays silent when their voice comes back; unmuted, they are heard.',
     heard && nowSilent && stillSilent && silent() === false, JSON.stringify({ heard, nowSilent, stillSilent, after: silent() }));
+  // An iPhone, as WebKit's HTMLMediaElement::setVolume has it: a written volume reads back until a later task puts the old
+  // one back. A 0 written while a voice is starting keeps it silent for good (bugs.webkit.org 335012).
+  class IPhoneAudio {
+    #volume = 1; #muted = false; playsAt = 1; paused = true; starting = false; srcObject = null; pausesOnUnmute = false;
+    get volume() { return this.#volume; }
+    set volume(v) { const old = this.#volume; if (v === old) return; this.#volume = v; if (this.starting && v === 0) this.playsAt = 0; this.back ??= realSetTimeout(() => { this.#volume = old; this.back = null; }); }
+    get muted() { return this.#muted; }
+    set muted(on) { if (this.#muted && !on && this.pausesOnUnmute) this.paused = true; this.#muted = on; }
+    start() { if (!this.paused) return; this.paused = false; this.playsAt = this.#volume; this.starting = true; realSetTimeout(() => { this.starting = false; }, 600); }
+    pause() { this.paused = true; }
+    get heard() { return !this.paused && !this.#muted && this.playsAt > 0; }
+  }
+  const DesktopAudio = globalThis.Audio;
+  globalThis.Audio = IPhoneAudio;
+  const { lookAtVolume } = await import('../../client/lib/audio/element-volume.js').catch(() => ({}));
+  const looking = lookAtVolume?.();
+  const { setHush, setVolume } = await import('../../client/lib/audio/voice-consent.js');
+  const body = { x: 0, y: 0, z: 0 };
+  pc.ontrack({ track: { kind: 'audio', readyState: 'live' }, streams: [{ id: 'digi' }] });   // speaks before the page has looked
+  const digi = sfuSpeakerEntries().find(([id]) => id === 'digi')[1].audio;
+  const hears = async (on) => !!(await tryUntil(`digi is ${on ? 'heard' : 'silent'}`, () => digi.heard === on, { ms: 2000, step: 20 }));
+  const stays = async () => { await pause('the volume loops have had several looks', 700); return !digi.heard; };
+  const ios = {};
+  await looking; await pause('their body loads while their voice starts', 200); remotes.set('digi', { avatar: { root: { position: body } } });
+  ios.starts = await hears(true); await pause('a fade, where there is one, is over', 900);
+  setHush(true); ios.hushAtOnce = !digi.heard; bus.emit('roster', {}); ios.hushStays = await stays();
+  setHush(false); ios.unhushAtOnce = digi.heard;
+  setVolume('voices', 0); ios.zero = !digi.heard && await stays(); setVolume('voices', 1); ios.up = digi.heard;
+  body.x = 500; ios.far = await hears(false); body.x = 0; ios.near = await hears(true);
+  remotes.set('digi', {}); setHush(true); ios.hushNoBody = !digi.heard; remotes.set('digi', { avatar: { root: { position: body } } }); setHush(false);
+  digi.pausesOnUnmute = true;
+  useIdentities((n) => (n === 'digi' ? 'u-digi' : null));
+  setHidden('u-digi', 'mute', true, 'digi'); ios.muted = !digi.heard; setHidden('u-digi', 'mute', false, 'digi'); ios.unmuted = digi.heard;
+  t('On an iPhone, Hush, the voices slider at 0, distance and a mute each silence a voice, and undoing each brings it back.',
+    Object.values(ios).every(Boolean), JSON.stringify(ios));
+  globalThis.Audio = DesktopAudio; await lookAtVolume?.();
+  remotes.clear();
   bus.emit('surface-transition', { actor: 'hesperus', surface: 'voice-relay', gen: null });
   pc = await credential('turn:after-drop');
   pc.conn('connected');
@@ -259,6 +318,16 @@ t('After live-socket rejoin, the bridge builds a fresh connection, keeps the old
   const noStaleRestore = !sfuDiagClient().speakers.some((s) => s.id === 'hesperus');
   t('When a dropped speaker returns on a reused transceiver (no second ontrack), the page drops playback while gone, re-attaches the live track on return, and clears remembered tracks when pc is replaced.',
     sawFirst && droppedClean && restored && noStaleRestore, JSON.stringify({ sawFirst, droppedClean, restored, noStaleRestore, diag: sfuDiagClient().speakers }));
+}
+
+// ── the server came back with voice switched off: no asking, no chip, and the mic doesn't wait to go live by itself ──────
+{
+  await sfuMic(true); const asks = credAsks, wanted = sfuMicWanted();
+  window.__voiceRelayAbsent = true; bus.emit('rejoin-sent'); net.joinSeq = (net.joinSeq ?? 0) + 1; bus.emit('net', net);
+  await withFakeClock({ perf: (real) => real() + 6000 }, () => pause('the chip has had two looks', 1200));
+  t('Where voice is off, the page asks for no connection, shows no "not connected" chip, and lets go of the mic.',
+    wanted && credAsks === asks && !document.getElementById('stchip-voice') && !sfuMicWanted(), JSON.stringify({ wanted, asked: credAsks - asks, chip: !!document.getElementById('stchip-voice'), mic: sfuMicWanted() }));
+  delete window.__voiceRelayAbsent;
 }
 
 console.log(`\n${ok} ok, ${bad} failed`);

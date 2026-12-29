@@ -21,7 +21,7 @@ try {
     const got: Record<string, string[]> = {};
     const sock = (id: string, buffered: number) => ({ id, ws: { send: (s: string) => { (got[id] ??= []).push(JSON.parse(s).stop ? "stop" : "anim"); }, getBufferedAmount: () => buffered } });
     const me = sock("me", 0), quick = sock("quick", 0), slow = sock("slow", 10_000_000);
-    const world = { clients: new Set([me, quick, slow]), sight: { frameFor: (_: unknown, m: unknown) => m }, broadcast: World.prototype.broadcast } as any;
+    const world = { clients: new Set([me, quick, slow]), sight: { frameFor: (_: unknown, m: unknown) => m }, broadcast: World.prototype.broadcast, regateReaches() {} } as any;
     const c = Object.assign(me, { world, spectator: false }) as any;
     const ctx = { c, ws: c.ws, now: Date.now(), expel: () => {} } as any;
     MESSAGES["anim"](ctx, { dur: 1, tracks: { hips: [[0, 0, 0, 1]] } });

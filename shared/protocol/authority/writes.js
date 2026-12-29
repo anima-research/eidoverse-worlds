@@ -253,7 +253,7 @@ function buildSet(ctx, a) {
   if (!isComponent(a.component)) refuse("shape", `'${a.component}' isn't a component name`, "§3.1: [a-z][a-z0-9-]*, optionally <domain>/, @<n> and :<key> (ASCII only)", { didYouMean: guess(String(a.component), Object.keys(COMPONENTS)) });
   const lt = lastTouch(ctx.w, a.id, a.component); const base = a.base === undefined ? undefined : versionSeq(ctx.w, a.base, "base");
   if (base !== undefined && lt && lt.seq > base) refuse("stale", `${a.id}.${a.component} changed since version ${base}: ${said(lt.actor)} set it at ${lt.seq}`, a.merge ? `inspect {id: '${a.id}'} for the current value and its new version, then re-send with that base` : `inspect {id: '${a.id}'} for the current value and version, then decide; or re-send without base and with merge: true to change only your fields`, { version: lt.seq, by: lt.actor });
-  if (a.base === undefined && !a.merge && lt && lt.actor !== ctx.actor && a.component in e.c) ctx.notes.push({ id: a.id, component: a.component, overwrote: { by: lt.actor, seq: lt.seq }, why: "you replaced someone else's value without a base version; send base (from inspect) to be refused instead if it changed" });
+  if (a.base === undefined && !a.merge && lt && lt.actor !== ctx.actor && a.component in e.c) ctx.notes.push({ id: a.id, component: a.component, overwrote: { by: lt.actor, seq: lt.seq }, why: "you replaced someone else's value" });
   let v = a.merge ? merge7396(a.component === "sky" ? withoutDropped("sky", e.c.sky) : e.c[a.component], writtenRoles(a.id, a.component, a.value)) : a.value;
   if (a.component === "parent") {
     if (v?.to && !ctx.st.entities[v.to]) refuse("not-found", `no thing called '${v.to}'`, "check the id: didYouMean lists the closest, and look shows what's around you", { didYouMean: guessEntity(v.to, ctx.st) });
@@ -495,7 +495,7 @@ function buildPlace(ctx, a) {
         for (const [k, c, v] of plan.kidComps) ops.push(setOp(k, c, v));
         ctx.notes.push({ id: a.id, hinge: { y: r3(tie), why: `${a.id} hangs from the underside of ${a.hang} above it. Its origin is now at the hinge${bid ? `, and its model or mesh is in a part called ${bid}` : ""}` }, ...(bid ? { body: bid } : {}) });
       }
-    }
+    } else ctx.notes.push({ id: a.id, why: `nothing of ${a.hang} is right above the top of ${a.id}, so it has no hinge: it stays where it was put, and would swing about its own origin. along moves it under a beam` });
   }
   ctx.notes.push({ id: a.id, placed: { pos: at, restsAt: r3(restsAt), ...(a.lying ? { lying: true } : {}), yawDeg: r3(yaw * 180 / Math.PI), on: support, ridesWith: a.attach && support !== "ground" ? support : null }, ...(relaxed.length ? { relaxed } : {}) });
   ctx.refs.add(a.id);

@@ -3,10 +3,11 @@ import { net, identities, guests, sendRequest, replica } from '../net.js';
 import { contextMenu, closeContextMenu } from '../edit/field-panels.js';
 import * as R from '../../../shared/protocol/roles.js';
 import { plainRefusal } from '../../../shared/protocol/refusal.js';
-import { listOf, setListed, BLOCK_FOLLOW_WORDS } from '../player/consent.js';
+import { listOf, setListed, gate, BLOCK_FOLLOW_WORDS } from '../player/consent.js';
 import { moderatorHeader } from './chat.js';
 import { reportForm } from './reportform.js';
 import { isHidden, isMuted, setHidden, blockWords } from '../hidden.js';
+import { svg } from './icons.js';
 
 let deps = { mentionPerson: () => {}, presenting: () => false, openModLog: () => {}, toast: () => {}, reach: null };
 export function initPeople(d) { deps = { ...deps, ...d }; }
@@ -27,13 +28,26 @@ function menuFor(display) {
   const me = myself(), them = personOf(display);
   if (!them.id && !them.me) return [{ id: 'mention', label: 'Mention' }, ...reachItems(display)];
   const hiddenByMe = isHidden(them.id);
-  const items = R.personActions(me, them, { muted: them.muted, hiddenByMe, mutedByMe: isMuted(them.id) });
+  const role = { id: 'role-line', dim: true, label: `Role: ${them.name}${them.anon ? ' (a guest)' : ''}` };
+  const items = [role, ...R.personActions(me, them, { muted: them.muted, hiddenByMe, mutedByMe: isMuted(them.id) })];
   if (them.me) return items;
   if (hiddenByMe) return [...items, { id: 'hidden-line', dim: true, label: `${display} can't touch or move you while blocked` }];
   return [...items, ...reachItems(display), { id: 'consent-head', dim: true, label: `Let ${display} touch and move you:` }, ...consentItems(them.id)];
 }
-export const badgeHtml = (display, esc) => { const b = R.badgeOf(personOf(display));
-  return b ? `<span class="who-badge" data-tone="${b.tone}">${esc(b.text)}</span>` : ''; };
+/** What a card says about them. Their role, unless it's basic (`role`, `owner`). What they may do to you now (`lets`: on|off by your own switches, always|never when you listed them; null once
+ *  blocked, which covers it), and in words who has muted or blocked them (`said`). Never what they have set for you: a card
+ *  that showed it would tell people who has blocked them. */
+export function statusOf(display) {
+  const them = personOf(display); if (!them.id || them.me) return { said: [], lets: null };
+  const role = { role: R.badgeOf(them)?.text ?? null, owner: isOwner(them) };
+  if (isHidden(them.id)) return { ...role, said: ['blocked by you'], lets: null };
+  const listed = { allow: 'always', block: 'never' }[listOf(them.id)], now = (g) => listed ?? (gate(g) ? 'on' : 'off');
+  return { ...role, said: [isMuted(them.id) && 'muted by you', them.muted && 'muted by a moderator'].filter(Boolean), lets: { touch: now('touch'), move: now('move') } };
+}
+const isOwner = (p) => !p.anon && R.isOwner(p);
+/** The one role a list of names marks. Everybody's is in their menu. */
+export const crownHtml = (display) => (isOwner(personOf(display))
+  ? `<span class="who-crown" role="img" aria-label="Owner" title="Owner">${svg('crown', 13)}</span>` : '');
 export const isPhone = () => (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches) || innerWidth <= 600;
 
 const DURATIONS = [[10, '10 min'], [60, '1 hour'], [1440, '1 day'], [10080, '7 days'], [43200, '30 days']];
@@ -82,14 +96,14 @@ const cardAnchor = (surface) => {
 };
 const isCardSurface = (surface) => surface === 'card' || !!(surface && typeof surface === 'object' && surface.card);
 
+const menuHead = (words) => { const h = document.createElement('div'); h.className = 'sp-ctx-head'; h.textContent = words; return h; };
 /** Desktop: the house context menu at (x, y). */
 export function menuAt(display, x, y) {
   const items = menuFor(display);
-  contextMenu(x, y, items.map((it) => ({ k: it.id, label: it.label, ...(it.dim ? { title: it.label } : {}), ...(it.danger || ['kick', 'ban'].includes(it.id) ? { danger: true } : {}) })),
+  contextMenu(x, y, [menuHead(display), ...items.map((it) => ({ k: it.id, label: it.label, ...(it.dim ? { title: it.label } : {}), ...(it.danger || ['kick', 'ban'].includes(it.id) ? { danger: true } : {}) }))],
     (k) => { const it = items.find((i) => i.id === k); if (!it?.dim && k !== 'rank-line') act(k, display, { card: { x, y } }); });
   const m = document.querySelector('.sp-ctx'); m?.setAttribute('data-person', display);
   const bs = m?.querySelectorAll('.sp-ctx-item') ?? []; items.forEach((it, i) => { if ((it.id === 'rank-line' || it.dim) && bs[i]) { bs[i].classList.add('dim'); bs[i].disabled = true; } });
-  const head = document.createElement('div'); head.className = 'sp-ctx-head'; head.textContent = display; m?.prepend(head);
   return m;
 }
 /** Phone: a bottom sheet, the menu as large rows; an act's form replaces the rows in the same sheet. */
@@ -173,22 +187,13 @@ function reachItems(display) {
     out.push({ id: 'reach-none', label: 'This body has nothing to reach with', dim: true });
     return out;
   }
-  const refused = R0.refusedFor?.(display);
-  if (refused) {
-    const what = refused.cls === 'intimate' ? 'intimate touch' : 'touch';
-    out.push({ id: 'reach-refused-line', label: `${display} isn't taking ${what} right now`, dim: true });
-    out.push({ id: 'reach', label: 'Try reaching again ▸' });
-    return out;
-  }
   out.push({ id: 'reach', label: 'Touch / Reach ▸' });
   return out;
 }
 function openSubmenu(title, items, choose, surface, closeOnPick = true) {
   if (isCardSurface(surface)) {
     const { x, y } = cardAnchor(surface);
-    const m = contextMenu(x, y, items, choose);
-    const head = document.createElement('div'); head.className = 'sp-ctx-head'; head.textContent = title; m?.prepend(head);
-    return m;
+    return contextMenu(x, y, [menuHead(title), ...items], choose);
   }
   const host = surface === 'sheet' ? sheet().body : surface.strip;
   host.innerHTML = '';
@@ -228,16 +233,18 @@ function reachPointMenu(display, limb, surface) {
 }
 
 const LIST_ITEMS = [['consent-allow', 'allow', 'Always allow'], ['consent-block', 'block', 'Never allow'], ['consent-default', null, 'Default']];
+/** What Default comes to now: my two switches, the ones that answer anyone on neither list. */
+const defaultWords = () => (gate('touch') ? (gate('move') ? 'both' : 'touch only') : gate('move') ? 'move only' : 'neither');
 function consentItems(id) {
   const now = listOf(id);
-  return LIST_ITEMS.map(([k, list, label]) => ({ id: k, label: `${now === list ? '✓ ' : ''}${label}`, ...(list === 'block' ? { danger: true } : {}) }));
+  return LIST_ITEMS.map(([k, list, label]) => ({ id: k, label: `${now === list ? '✓ ' : ''}${label}${list ? '' : `: ${defaultWords()}`}`, ...(list === 'block' ? { danger: true } : {}) }));
 }
 function listPerson(item, display) {
   const them = personOf(display); if (!them.id || them.me) return false;
   const list = LIST_ITEMS.find(([k]) => k === item)?.[1] ?? null;
   const changed = setListed(them.id, list, display, { guest: them.anon });
   const visit = them.anon && list ? ' — for this visit: a guest has no account to remember them by, so it ends when they leave (your gates cover everyone)' : '';
-  if (changed) deps.toast((list === 'allow' ? `${display} may always do things with your body, whatever your switches say` : list === 'block' ? `${display} may never do anything with your body${them.anon ? '' : `: ${BLOCK_FOLLOW_WORDS}`}` : `your switches answer ${display} again`) + visit, 'info', visit ? 8000 : undefined);
+  if (changed) deps.toast((list === 'allow' ? `${display} may always touch and move you, intimate places too, whatever your switches say` : list === 'block' ? `${display} may never do anything with your body${them.anon ? '' : `: ${BLOCK_FOLLOW_WORDS}`}` : `your switches answer ${display} again`) + visit, 'info', visit ? 8000 : undefined);
   bus.emit('roster');
   return changed;
 }

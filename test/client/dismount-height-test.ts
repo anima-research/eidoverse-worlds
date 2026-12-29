@@ -18,7 +18,7 @@ const STUBS: Record<string, string> = {
   base: `export const CONFIG = { name: 'me' }; export const bus = { on() {}, emit() {} };`,
   controller: `import * as THREE from ${JSON.stringify(THREE_PATH)};
     export const myState = { pos: new THREE.Vector3(), yaw: 0, speed: 0, clip: 'idle' };
-    export const camYaw = 0, camPitch = 0; export const setCamYaw = () => {}; export const updateFollowCamera = () => {};
+    export const camYaw = 0, camPitch = 0; export const setCamYaw = () => {}; export const updateFollowCamera = () => {}; export const restingHead = () => null;
     export const postures = []; export const setPosture = (p) => postures.push(p); export const landMe = () => {}; export const setOccupyHook = () => {}; export const setMountedHook = () => {}; export const setCarriedHook = () => {}; export const handBack = () => {}; export const releaseFlight = () => {}; export const movedBy = () => {}; export const setStumbleHook = () => {}; export const setRespawnHooks = () => {}; export const occupiedPositions = () => globalThis.__dm.occupied ?? [];
     globalThis.__dm.ctl = { myState, postures };`,
   world: `export const avatarMounts = new Map(); export const entities = new Map(); export const bags = {}; export const componentMapOf = () => null;
@@ -42,7 +42,7 @@ const STUBS: Record<string, string> = {
   'ui/ui': `export const toast = () => {}; export const flashHint = () => {}; export const setAmbientHint = () => {}; export const html = (s, ...v) => s.reduce((a, x, i) => a + x + (v[i] ?? ''), '');`,
   consent: `export const posable = () => false; export const pushable = () => false; export const bodyTable = () => ({}); export const onConsentChange = () => {}; export const noteHeld = () => {}; export const forget = () => {}; export const landed = () => {}; export const useWorld = () => {}; export const takeNotice = () => null;`,
   'consent-sync': `export const makeConsentSync = () => ({});`,
-  'reach-net': `export const clearMyReach = () => {}; export const clearMyReachesAt = () => false; export const noteReachRefused = () => {};`,
+  'reach-net': `export const clearMyReach = () => {}; export const reachAnswered = () => null;`,
   'my-body': `export let me = null; export const getMe = () => globalThis.__dm.me ?? null; export const myBodyPrefs = () => ({});`,
   'get-up': `export const floorUnderLyingBody = () => 0; export const standingYWithoutAvatar = () => 0;`,
   colliders: `export const raySegment = (...a) => (globalThis.__dm.raySegment ? globalThis.__dm.raySegment(...a) : null);`,

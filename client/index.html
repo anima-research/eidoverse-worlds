@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -62,7 +62,7 @@
      glass legibility collapses over bright scenes, so the floor is one
      user-ownable number away. /panels <0.3-1> sets it, persisted. */
   --panel-a:   0.7;
-  /* --xr-panel-a is the VR quads' panel alpha (Settings › Style › VR panel
+  /* --xr-panel-a is the VR quads' panel alpha (Settings › Display › VR
      opacity; dom-quad.js). 1 = opaque, as VR panels always were: a quad has
      no viewport under it for the desktop's glass to tint. */
   --xr-panel-a: 1;
@@ -586,9 +586,9 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
    a faint wash instead. .ping's background is declared later and still wins. */
 .chat-log .line.me { background: rgba(255,255,255,.04); border-radius: 3px; }
 .chat-log .line.declared .who[data-declares]::after { content: ' · ' attr(data-declares); color: var(--dim); font-size: var(--fs-xs); font-weight: normal; }
-/* an agent is marked as on main: a small ◈ before the name, not a word after it (decision row 10, R 10-30) */
-.chat-log .line.declared .who[data-declares="agent"]::before { content: '◈ '; color: var(--warn); font-size: var(--fs-xs); }
-.chat-log .line.declared .who[data-declares="agent"]::after { content: none; }
+/* an AI is marked as on main: a small ◈ before the name, not a word after it (decision row 10, R 10-30) */
+.chat-log .line.declared .who[data-declares="AI"]::before { content: '◈ '; color: var(--warn); font-size: var(--fs-xs); }
+.chat-log .line.declared .who[data-declares="AI"]::after { content: none; }
 .chat-log .line.sys { color: var(--dim); font-style: italic; }
 .chat-log .line.hist-note {
   border-bottom: 1px dashed var(--edge); padding-bottom: 4px; margin-bottom: 4px;
@@ -714,6 +714,7 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
 .card:hover span { -webkit-line-clamp: 4; }
 .card.on { background: color-mix(in srgb, var(--brand) 18%, transparent); border-color: var(--brand); }
 .card.on span { color: var(--brand); }
+#join-screen .card.on::after { content: "✓"; content: "✓" / ""; position: absolute; top: 8px; right: 8px; width: 20px; height: 20px; border-radius: 50%; background: var(--brand); color: #101b1a; font: 700 13px/20px sans-serif; }   /* the chosen body, by more than colour */
 
 .row { display: flex; align-items: center; gap: 7px; font-size: var(--fs-sm); color: var(--dim); }
 /* min-widths, not fixed: 'sweepPhase' overran a 42px label and '0.29411' a 34px readout (live, 09-04) */
@@ -1084,6 +1085,8 @@ body.read-only-inspect canvas { cursor: pointer; }
 }
 #loading { padding: 7px 10px; font-size: var(--fs-sm); color: var(--warn); white-space: pre; display: none; }
 #loading.on { display: block; }
+/* said, not shown: the line a screen reader reads (ui/announce.js) */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #toasts { display: flex; flex-direction: column; gap: 5px; align-items: flex-end; z-index: 60; }   /* same tier as #hintbar: temporary, possibly urgent, outranks the chrome */
 /* floating chrome carries a thin outline so it separates from whatever the
    world is drawing behind it (live, 09-04): toasts, hint bar, chat gear pop, hud pops */
@@ -1443,6 +1446,7 @@ body.altgrab .frame:active { cursor: grabbing; }
 #join-screen .sheet h2 { margin: 16px 0 8px; }
 #join-screen .sheet h2:first-child { margin-top: 0; }
 #join-screen .sheet label { margin-bottom: 4px; }
+#join-screen .sheet .refused { margin: 0; font-size: var(--fs); line-height: 1.5; overflow-wrap: anywhere; }
 #join-screen .sheet label input::placeholder { color: color-mix(in srgb, var(--dim) 70%, transparent); }
 #join-screen .sheet label input { background: var(--well); border: 1px solid var(--edge); border-radius: 7px; color: var(--fg); }
 #join-screen .sheet label input:focus { outline: none; border-color: color-mix(in srgb, var(--brand) 60%, var(--edge)); }
@@ -1549,8 +1553,9 @@ html:not(.lite) body.photo > :not(canvas):not(video):not(audio):not(script):not(
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 .stchip .st-label { display: block; min-width: 0; line-height: 1; overflow: hidden; text-overflow: ellipsis; }
-#hudstatus.compact .stchip { padding: 0 5px; gap: 0; }
-#hudstatus.compact .stchip .st-label { display: none; }
+/* short of room, the amber chips shrink to their icon; a red one keeps its words */
+#hudstatus.compact .stchip:not([data-level="err"]) { padding: 0 5px; gap: 0; flex: none; }
+#hudstatus.compact .stchip:not([data-level="err"]) .st-label { display: none; }
 .stchip[data-level="err"] { --c: var(--err); color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, transparent); }
 .stchip svg { opacity: .65; flex: none; display: block; }
 .stchip:hover, .stchip[aria-expanded="true"] { color: var(--c); border-color: color-mix(in srgb, var(--c) 65%, transparent); background: color-mix(in srgb, var(--c) 10%, var(--chip)); }
@@ -1587,32 +1592,40 @@ html:not(.lite) body.photo > :not(canvas):not(video):not(audio):not(script):not(
    on a touch screen. The status-chip popover's recipe in the neutral edge instead of amber: nothing here is a caveat.
    z 9: a thing in the world, so every panel (windows.js Z_LO 10 … 25) and all chrome sit over it as it follows. */
 #platecard {
-  position: fixed; z-index: 9; min-width: 150px; max-width: min(220px, calc(100vw - 16px)); box-sizing: border-box;
-  padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); line-height: 1.35;
+  position: fixed; z-index: 9; width: max-content; max-width: min(290px, calc(100vw - 16px)); box-sizing: border-box;
+  padding: 6px 9px; display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-sm); line-height: 1.35;
   border-radius: 8px; border: 1px solid var(--edge-hi); background: rgb(var(--panel-rgb) / .94);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); pointer-events: auto;
   animation: platecard-in .12s ease-out;
 }
 @keyframes platecard-in { from { opacity: 0; } }
 #platecard[hidden] { display: none; }
-#platecard .pc-head { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; min-width: 0; }
+#platecard .pc-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 #platecard .pc-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 #platecard .pc-name { font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 #platecard .pc-pres { font-size: var(--fs-xs); color: var(--dim); flex: none; }
 #platecard .pc-pres[data-presence="away"] { color: var(--attn); }
 #platecard .pc-pres[data-presence="busy"] { color: var(--err); }
-#platecard .pc-row { display: flex; align-items: center; gap: 6px; color: var(--dim); }
-#platecard .pc-row svg { flex: none; opacity: .8; }
-#platecard .pc-row[data-on="true"] { color: var(--fg); }
-#platecard .pc-row[data-on="true"] svg { color: var(--ok); opacity: 1; }
-#platecard .pc-where { margin-left: auto; padding-left: 8px; font-size: var(--fs-xs); color: var(--dim); flex: none; }
+#platecard .pc-icons { display: flex; gap: 7px; margin-left: 5px; flex: none; }
+#platecard .pc-icon { display: flex; color: var(--dim); }
+#platecard .pc-icon[data-on="true"] { color: var(--ok); }
+#platecard .pc-icon[data-k="owner"] { color: var(--attn); }
+#platecard .pc-line { color: var(--dim); }
+#platecard .pc-line [data-on="true"] { color: var(--fg); }
+#platecard .pc-said { color: var(--attn); }
+/* what they may do to you: an outline is your own switches, a filled one is set for this person */
+#platecard .pc-lets { display: grid; grid-template-columns: repeat(2, max-content); gap: 4px 6px; margin-top: 3px; font-size: var(--fs-xs); }
+#platecard .pc-lets > .pc-line { grid-column: 1 / -1; }
+#platecard .pc-chip { display: flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--edge-hi); color: var(--dim); }
+#platecard .pc-chip b { font-weight: 600; }
+#platecard .pc-chip[data-s="on"] { border-color: var(--ok); color: var(--ok); }
+#platecard .pc-chip[data-s="always"] { background: var(--ok); border-color: var(--ok); color: rgb(var(--panel-rgb)); }
+#platecard .pc-chip[data-s="never"] { background: var(--err); border-color: var(--err); color: rgb(var(--panel-rgb)); }
 #platecard .pc-btns { display: flex; gap: 6px; margin-top: 4px; }
 #platecard .pc-btns button { padding: 4px 10px; font-size: var(--fs-xs); }
 /* VR: the same card rasterised onto a quad beside the plate (plate-card.js). The quad has no world behind it to blur or
-   see through, so it is opaque like the VR panels; no fade-in (a raster taken mid-fade would keep it); the "message"
-   button opens a desktop tab, so it is not drawn there. */
+   see through, so it is opaque like the VR panels; no fade-in (a raster taken mid-fade would keep it). */
 #platecard[data-xr] { animation: none; backdrop-filter: none; -webkit-backdrop-filter: none; background: rgb(var(--panel-rgb)); }
-#platecard[data-xr] .pc-btns { display: none; }
 
 #touch { position: fixed; inset: 0; z-index: 3; display: none; pointer-events: none; }
 body.touch #touch { display: block; }
@@ -1855,6 +1868,7 @@ body.touch #touch { display: block; }
 .sp-pick-cell.on { outline: 2px solid currentColor; outline-offset: 1px; position: relative; z-index: 1; }
 .sp-pick-hex { width: 7.5em; font: inherit; font-family: ui-monospace, monospace; }
 .sp-tree-row .sp-item-label { font-weight: 500; }
+.sp-item-id { flex: 0 1 auto; min-width: 0; color: var(--e-dim, var(--dim)); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* ---- build mode: the look (DESIGN-SPEC 2026-09-30, for R: "dark gray, utilitarian — Resonite/Godot/
    Blender/Maya"). The chrome is grey; the WORLD is the only colour. Colour in the chrome means one of:
    selection/focus (accent), an axis (x/y/z), danger, or a driven value.
@@ -2054,7 +2068,7 @@ body.edit-workspace .frame.docked input[type=text], body.edit-workspace .frame.d
 .sp-tree-row .sp-row-on, .frame.edit .sp-tree-row input.sp-row-on { flex: none; width: 14px; height: 14px; margin: 0 6px 0 0; cursor: pointer; align-self: center; }
 .sp-tree-row .sp-row-on.gap { display: inline-block; visibility: hidden; }
 .sp-tree-row .sp-row-on:disabled { cursor: default; opacity: .55; }
-.sp-tree-row.off .sp-item-label, .sp-tree-row.off .sp-item-sub { opacity: .45; }
+.sp-tree-row.off .sp-item-label, .sp-tree-row.off .sp-item-sub, .sp-tree-row.off .sp-item-id { opacity: .45; }
 .sp-tree .sp-eye.on { position: relative; }
 .frame.edit .sp-tree .sp-eye.on { color: var(--e-mine); }
 .sp-tree .sp-eye.on::after { content: ''; position: absolute; right: 1px; bottom: 1px; width: 5px; height: 5px; border-radius: 50%; background: var(--e-mine, #b08ad8); }
@@ -2512,7 +2526,7 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     globalThis.__ewRetryKey = retryKey;   // boot.js and lite-choice.js clear it with the trip key
     globalThis.__ewTripKey = tripKey;   // boot.js disarms the same key
 
-    const decideLite = ({ params, stored, lastBootDied, retried, deviceMemory, gpuApi, mobile }) => {
+    const decideLite = ({ params, stored, lastBootDied, retried, deviceMemory, gpuApi, gpuFailed, mobile }) => {
       // 0. A RENDERER IS NEVER LITE. A ?renderer page exists to draw (the /screenshot renderers that
       //    deploy/render-watchdog.ts keeps), and a lite one is a renderer that cannot render. The
       //    watchdog kills its renderer for a living and a kill runs no pagehide, so the tripwire
@@ -2523,6 +2537,9 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
       //    way back for someone whose device just died mid-boot. (Only a renderer
       //    outranks it: rule 0.)
       if (params.has('lite')) return { lite: params.get('lite') !== '0', why: 'url' };
+      // 1b. The full client just tried to start 3D here and couldn't (lite-choice.js noGpuToLite): it was tried,
+      //     so it outranks a saved "3D", which would only try it again.
+      if (gpuFailed) return { lite: true, why: 'gpu-failed' };
       // 2. The last full boot armed the tripwire and never came back to clear it.
       //    Whatever killed it — RAM, GPU, an OS that reaped the tab — this device has
       //    DEMONSTRATED it cannot, which beats every guess below. It is also the only
@@ -2611,6 +2628,18 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
     };
     globalThis.__ewTripIsCrash = tripIsCrash;   // test seam
 
+    // A browser can carry the WebGL API and still not draw (acceleration off, a blocked driver), so WebGL is asked for
+    // a context. WebGPU can only be asked asynchronously: core.js finds out, and comes back here if there is nothing.
+    const makesContext = () => {
+      try {
+        const gl = document.createElement('canvas').getContext('webgl2');
+        gl?.getExtension('WEBGL_lose_context')?.loseContext();   // given back: a page may hold only a few
+        return !!gl;
+      } catch { return false; }
+    };
+    let gpuFailed = false;   // for one load, so a browser that has 3D again next time gets it
+    try { gpuFailed = sessionStorage.getItem('ew-no-gpu') === '1'; sessionStorage.removeItem('ew-no-gpu'); } catch { /* storage blocked */ }
+
     const params = new URLSearchParams(location.search);
     const now = Date.now();
     let stored = null, lastBootDied = false, retried = false;
@@ -2633,7 +2662,8 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
       lastBootDied,
       retried,
       deviceMemory: navigator.deviceMemory ?? 0,
-      gpuApi: ('gpu' in navigator) || !!globalThis.WebGL2RenderingContext,
+      gpuApi: ('gpu' in navigator) || makesContext(),
+      gpuFailed,
       mobile: isMobile(navigator),
     });
     globalThis.__ewLite = lite;
@@ -2707,9 +2737,8 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
 .who-badge[data-tone="owner"] { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 55%, transparent); background: color-mix(in srgb, var(--brand) 12%, transparent); }
 .who-badge[data-tone="mod"] { color: var(--attn); border-color: color-mix(in srgb, var(--attn) 55%, transparent); background: color-mix(in srgb, var(--attn) 12%, transparent); }
 .who-badge[data-tone="guest"] { font-style: italic; }
-/* in a narrow column the NAME keeps its room and the badge gives way first (it shrinks 4× as fast, down to its first letters) */
+.who-crown { flex: none; display: inline-flex; margin-left: -2px; color: var(--attn); }
 .chat-side-list .who-row .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: min(6ch, 50%); flex: 0 1 auto; }
-.chat-side-list .who-row .who-badge { flex: 0 6 auto; min-width: 1.4em; padding: 0 4px; }
 .chat-side-list .who-row[aria-haspopup] { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }   /* a long-press is the person menu, not text selection */
 .who-muted { flex: none; margin-left: 3px; color: var(--err); font-size: var(--fs-xs); }
 .rf-lines { max-height: 220px; overflow: auto; padding: 6px 8px; border: 1px solid var(--edge); border-radius: 6px; font-size: var(--fs-xs); overflow-wrap: anywhere; }
@@ -2757,8 +2786,6 @@ try { const o = JSON.parse(localStorage.getItem('ew-style-tokens') || '{}');
 #person-sheet .pm-close { align-self: stretch; min-height: 44px; }
 #platecard .pc-more { padding: 4px 10px; font-weight: 700; letter-spacing: .1em; }
 #platecard .pm-strip { margin: 4px 0 0; }
-#platecard[data-xr] .pc-btns { display: flex; }
-#platecard[data-xr] .pc-btns button[data-act="mention"] { display: none; }
 .rp-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--edge); }
 .sec-card > .rp-row:first-child, .rp-list > .rp-row:first-child { padding-top: 0; }
 .sec-card > .rp-row:last-child, .rp-list > .rp-row:last-child { border-bottom: none; padding-bottom: 0; }
@@ -2831,7 +2858,7 @@ input[type=checkbox]:focus-visible { outline: 1px solid var(--edge-hi); outline-
 #confirm-center .cc-ok { background: var(--brand-deep); color: var(--ink-on-brand, var(--bg)); border: 1px solid var(--brand); font-weight: 600; }
 #confirm-center .cc-alt { background: var(--chip); color: var(--fg); border: 1px solid var(--edge); }
 #confirm-center .cc-danger { background: #5a2424; color: #ffd9d4; border: 1px solid #b0524a; font-weight: 600; }
-#confirm-center .cc-btns button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+#confirm-center .cc-btns button:focus-visible, #confirm-center .cc-no:focus { outline: 2px solid var(--brand); outline-offset: 2px; }
 #confirm-center .cc-btns.cc-many { flex-wrap: wrap; }
 #confirm-center .cc-input { min-height: 32px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--edge-hi); background: var(--chip); color: var(--fg); font: 14px var(--font); }
 
@@ -2894,31 +2921,32 @@ html.lite #lite-action-host #menu-button.emark svg { width: 30px; height: 30px; 
 
 /* The token prompt. A first-time token-gated participant has no other way in, and the full
    client is not an option for the device this exists for. */
-#lite-token {
-  position: fixed; inset: 0; z-index: 90;
+#lite-door {
+  position: fixed; inset: 0; z-index: 96;   /* over the lite banner (.capnotice), which would cover its top on a short screen */
   display: flex; align-items: center; justify-content: center;
   padding: 16px; background: rgb(0 0 0 / .72);
 }
-.lite-token-card {
+.lite-door-card {
   display: flex; flex-direction: column; gap: 10px;
   width: 100%; max-width: 320px; padding: 18px;
   background: var(--panel); border: 1px solid var(--edge-hi);
   border-radius: 12px; box-shadow: var(--rim);
 }
-.lite-token-title { color: var(--fg); font-size: 16px; font-weight: 600; }
-.lite-token-msg { color: var(--dim); font-size: var(--fs-sm, 12px); line-height: 1.4; }
-.lite-token-key {
-  min-height: 44px; padding: 8px 10px; font-size: 16px;   /* 16px: iOS zooms a smaller field */
+.lite-door-title { color: var(--fg); font-size: 16px; font-weight: 600; }
+.lite-door-hint { color: var(--dim); font-size: var(--fs-sm, 12px); line-height: 1.4; }
+.lite-door-why { color: var(--fg); font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.lite-door-card .lite-door-box {
+  min-height: 44px; padding: 8px 10px; font-size: 16px;   /* 16px: iOS zooms a smaller field; two classes, to outrank the page's text-box rule */
   background: var(--well); color: var(--fg);
   border: 1px solid var(--edge); border-radius: 8px;
 }
-.lite-token-key:focus { outline: none; border-color: var(--brand); }
-.lite-token-go {
+.lite-door-card .lite-door-box:focus { outline: none; border-color: var(--brand); }
+.lite-door-go {
   min-height: 44px; font-size: 15px; cursor: pointer;
   background: var(--brand-deep); color: var(--bg);
   border: 1px solid var(--brand); border-radius: 8px; font-weight: 600;
 }
-.lite-token-login { color: var(--brand); font-size: var(--fs-sm, 12px); text-align: center; }
+.lite-door-login { color: var(--brand); font-size: var(--fs-sm, 12px); text-align: center; }
 
 /* The chat frame is the whole view here: no world behind it to leave room for. */
 html.lite .frame.panel { max-width: 100%; }
@@ -2945,7 +2973,7 @@ html.lite .frame.panel { max-width: 100%; }
   <div class="sp-sub">stepping into <b class="sp-world">a world</b> as <b class="sp-name">…</b></div>
   <div class="sp-bar"><div class="sp-bar-fill"></div></div>
   <div class="sp-status"><span class="sp-phase">waking the engine</span><span class="sp-detail"></span></div>
-  <div class="sp-items" aria-live="polite"></div>
+  <div class="sp-items"></div>
   <div class="sp-tip"></div>
   <button class="sp-skip">go in anyway →</button>
 </div>
@@ -2972,7 +3000,7 @@ html.lite .frame.panel { max-width: 100%; }
 
 <div id="trayzone">
   <div id="loading" class="panel"></div>
-  <div id="toasts" aria-live="polite"></div>
+  <div id="toasts"></div>
 </div>
 
 <div id="hintbar" class="panel"></div>
@@ -2991,7 +3019,8 @@ html.lite .frame.panel { max-width: 100%; }
   // WebGPU) would otherwise leave this splash saying "waking the engine"
   // forever. So any uncaught error or rejection before the engine marks
   // itself up is shown ON the splash, and twenty silent seconds earn a
-  // diagnosis hint. core.js sets __ewEngineUp after renderer.init() (module
+  // diagnosis hint. One of the page's modules not arriving (the network blinked) isn't an error on window: the entry
+  // <script> hears it, and the page loads once more when the server answers. core.js sets __ewEngineUp after renderer.init() (module
   // resolution AND the GPU both proven); lite.js sets it for itself.
   (() => {
     const phase = () => document.querySelector('.sp-phase');
@@ -3001,20 +3030,36 @@ html.lite .frame.panel { max-width: 100%; }
       el.textContent = msg;
       el.style.color = '#ff9d8a';
     };
-    addEventListener('error', (e) => fail(
-      `the engine failed to load — ${e.message || (e.target && e.target.src) || 'see the console'}`));
-    addEventListener('unhandledrejection', (e) => fail(
-      `the engine failed to start — ${(e.reason && e.reason.message) || e.reason || 'see the console'}`));
+    addEventListener('error', (e) => { told = true; fail(
+      `the engine failed to load — ${e.message || 'see the console'}`); });
+    // A reload, not a second import: the browser may hand back the failed module from memory. Not before the server
+    // answers, or a page that is still offline is swapped for the browser's own error page. Once, then the words.
+    let told = false;   // the real reason is up: the timers below only guess
+    const RETRY = 'ew-load-retried';
+    document.addEventListener('load', (e) => { if (e.target.id === 'entry') try { sessionStorage.removeItem(RETRY); } catch { /* storage blocked */ } }, true);
+    addEventListener('error', (e) => {
+      if (e.target.id !== 'entry') return;
+      let again = false;
+      try { again = sessionStorage.getItem(RETRY) !== '1'; if (again) sessionStorage.setItem(RETRY, '1'); else sessionStorage.removeItem(RETRY); } catch { /* storage blocked: no way to count, so no retry */ }
+      told = true;
+      if (!again) return fail("part of this page didn't arrive. Reload to try again");
+      fail('the connection dropped while this page was loading. It will try again as soon as it can');
+      const ask = () => fetch(e.target.src, { cache: 'no-store', signal: AbortSignal.timeout?.(8000) })
+        .then((r) => { if (r.status < 500) location.reload(); else throw r; }).catch(() => setTimeout(ask, 2000));
+      setTimeout(ask, 1000);
+    }, true);
+    addEventListener('unhandledrejection', (e) => { told = true; fail(
+      `the engine failed to start — ${(e.reason && e.reason.message) || e.reason || 'see the console'}`); });
     // An XR boot (?xr=1) asks for an XR-compatible GL context inside renderer.init(), and that call
     // blocks on the OpenXR runtime: SteamVR started after Chrome, or a runtime mid-handshake, hangs the
     // engine before ANY module can report. Name it early.
     const xrBoot = new URLSearchParams(location.search).has('xr');
     if (xrBoot) setTimeout(() => {
-      if (globalThis.__ewEngineUp) return;
+      if (globalThis.__ewEngineUp || told) return;
       fail('VR boot: waiting on the headset runtime for an XR-compatible GPU context (8 s). If SteamVR started after Chrome: chrome://restart, then this link again. To get in without VR, drop xr=1 from the URL.');
     }, 8000);
     setTimeout(() => {
-      if (globalThis.__ewEngineUp) return;
+      if (globalThis.__ewEngineUp || told) return;
       fail(xrBoot
         ? 'still no XR-compatible context after 20 s — chrome://restart with SteamVR already running, or drop xr=1 from the URL. Open the browser console to see what init is waiting on.'
         : 'still waking after 20 s — try reloading, or open the browser console for details. The client needs WebGPU or WebGL 2 (current Chrome or Firefox).');
@@ -3029,6 +3074,7 @@ html.lite .frame.panel { max-width: 100%; }
   (() => {
     const s = document.createElement('script');
     s.type = 'module';
+    s.id = 'entry';   // the watchdog above listens for it
     s.src = globalThis.__ewLite ? './lite.js' : './main.js';
     document.body.appendChild(s);
   })();

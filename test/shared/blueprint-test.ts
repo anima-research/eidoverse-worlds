@@ -54,8 +54,8 @@ let HV = '';   // the record's hash, "sha256:<hex>"
   const hex = HV.replace(/^sha256:/, '');
   check('publish {from, name}: one act, the record\'s hash in its notes, the blueprints entry @world blueprints:<hex> = {name, parts}', r.ok && /^sha256:[0-9a-f]{64}$/.test(HV) && J(libOf(W)[hex]) === J({ name: 'Lamp', parts: 2 }), J([r.refused, r.notes, libOf(W)]));
   const rec = W.getBlob(HV);
-  check('the record: the thing and what is attached, root at the origin (its place is the copy\'s), parts keyed, the publisher named',
-    rec.name === 'Lamp' && rec.root === 'lamp' && rec.by === 'bld' && J(rec.parts.map((p: any) => p.key)) === J(['lamp', 'bulb'])
+  check('the record: the thing and what is attached, root at the origin (its place is the copy\'s), parts keyed, zero person IDs inside the hashed blob',
+    rec.name === 'Lamp' && rec.root === 'lamp' && !('by' in rec) && J(rec.parts.map((p: any) => p.key)) === J(['lamp', 'bulb'])
     && J(rec.parts[0].components.transform.pos) === J([0, 0, 0]) && !rec.parts[0].components.parent && rec.parts[1].components.parent?.to === 'lamp'
     && near(rec.parts[1].components.transform.pos, [0, 1.2, 0], 0) && rec.parts[0].components.label === 'a lamp' && rec.parts[1].components.light.intensity === 4, J(rec));
   check('…the world is untouched by publishing (the lamp stays where it stands)', near(W.rec('lamp').pos, [7, 0, 7], 0) && W.rec('bulb').parent?.to === 'lamp');
@@ -94,6 +94,15 @@ let HV = '';   // the record's hash, "sha256:<hex>"
   W.call('create', { id: 'lamp-3', from: HV, at: { pos: [2, 0, 0] } }, 'bld');
   W.call('set', { id: partOf(W.view().entities, 'lamp-2', 'bulb'), component: 'light', value: { color: 0xffffff, intensity: 2, range: 3 } }, 'bld');
   check('an edit to one copy\'s part changes that copy only, and the record stays as published', E()[partOf(E(), 'lamp-2', 'bulb')].light.intensity === 2 && E()[partOf(E(), 'lamp-3', 'bulb')].light.intensity === 4 && W.getBlob(HV).parts[1].components.light.intensity === 4);
+  // a script's scope may list "self" beside other things: the thing it is on, whichever copy that is
+  const src = W.call('upload', { text: 'world.on("use", () => world.set("self", "label", "on"));\n' }).src;
+  W.call('set', { id: 'lamp', component: 'script:glow', value: { src, scope: { ids: ['self', 'bulb'], comps: ['label'] }, on: ['use'] } });
+  const pub = W.call('publish', { from: 'lamp', name: 'Glowing lamp' }), H = pub.notes?.find((n: any) => n.record)?.record;
+  const made = [W.call('create', { id: 'lamp-4', from: H }), W.call('create', { id: 'lamp-5', from: 'lamp' })];
+  const told = W.call('lint');
+  const scopes = ['lamp-4', 'lamp-5'].map((id) => W.view().entities[id]?.['script:glow']?.scope.ids);
+  check('a script that lists "self" with another part publishes, and a copy and a duplicate of its thing each keep "self" and name their own part, with no link said to be lost or to name nothing', pub.ok && made.every((r) => r.ok && !/"(unbound|keptLinks)"/.test(J(r))) && told.ok && !/"dangling"/.test(J(told))
+    && scopes.every((x, i) => x?.length === 2 && x[0] === 'self' && x[1] !== 'bulb' && W.view().entities[x[1]]?.parent?.to === `lamp-${4 + i}`), J({ refused: pub.refused, made, told, scopes }));
 }
 {
   // a deeper design: a scaled base with a box collider, a tilted half-scale arm, a locked shade with a spin, and a glow
@@ -167,9 +176,9 @@ console.log('\n7. the text tier — blueprints, create {from}, look() (mcpl), th
   check('create {from}: an unknown hash is an error that points at blueprints', (r as any).isError && /blueprints tool lists them/.test(txt(r)));
   const look = ag.look();
   const line = (id: string) => look.split('\n').find((l: string) => l.includes(`[${id}]`)) ?? '';
-  check('look(): a placed copy says which blueprint it is', /a copy of "Lamp"/.test(line('lampa')) && !/components: .*blueprint/.test(line('lampa')), line('lampa'));
+  check('look(): a placed copy says which blueprint it is', /a copy of «Lamp»/.test(line('lampa')) && !/components: .*blueprint/.test(line('lampa')), line('lampa'));
   const bh = ag.handle(partOf(W.view().entities, 'lampa', 'bulb'));   // look reads a part by its handle (R 10-17)
-  check('look(): a part says whose part it is', /part "bulb" of lampa/.test(line(bh)), line(bh));
+  check('look(): a part says whose part it is', /part «bulb» of lampa/.test(line(bh)), line(bh));
 }
 
 rmSync(SCRATCH, { recursive: true, force: true });

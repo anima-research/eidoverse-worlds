@@ -109,7 +109,7 @@ const light = () => ({ pos: [0, 1, 0], light: { color: 0xffd9a0, intensity: 16, 
 {
   const mesh = (m: any, more: any = {}) => ({ pos: [0, 0, 0], actor: "t", ts: 1, mesh: m, ...more });
   check("a malformed mesh (unknown shape) reads as absent, never a throw", readMesh({ shape: "cone" }) === null && readMesh("box") === null && meshKeyOf(mesh({ shape: "cone", size: [1, 1, 1] })) === null);
-  check("readMesh clamps a size to 0.05..200 and fills a missing size with 1", JSON.stringify(readMesh({ shape: "sphere", size: [0.001, 999, 2] })?.size) === "[0.05,200,2]" && JSON.stringify(readMesh({ shape: "box" })?.size) === "[1,1,1]");
+  check("readMesh clamps a size to 0.001..200 and fills a missing size with 1", JSON.stringify(readMesh({ shape: "sphere", size: [0.0001, 999, 2] })?.size) === "[0.001,200,2]" && JSON.stringify(readMesh({ shape: "box" })?.size) === "[1,1,1]");
   const changed = planReconcile({ a: mesh({ shape: "sphere", size: [1, 1, 1] }) }, new Map([["a", { model: null }]] as any));
   check("a shape change under the same id plans nothing (the frame reshapes its mesh in place)", changed.retire.length === 0 && changed.create.length === 0);
   const flip = planReconcile({ a: mesh({ shape: "box", size: [1, 1, 1] }, { model: "x.glb" }) }, new Map([["a", { model: null }]] as any));

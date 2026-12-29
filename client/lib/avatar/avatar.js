@@ -5,8 +5,8 @@ import { report, angleDelta } from '../base.js';
 import { swimPose, usesSwimPose } from '../../../shared/swim-pose.js';
 import { defsRegistry } from '../defs.js';
 import { bodyRuntimeFor, bodyDefFor, capEmissive } from './body-runtime.js';
-import { measureChain, solveChain } from './reach-bone.js';
-import { solveTaggedChain, solveAimChain } from '../../../shared/body-reach.js';
+import { measureChain, solveChain, limbOf, palmOf } from './reach-bone.js';
+import { solveTaggedChain, solveAimChain, floatingLimb } from '../../../shared/body-reach.js';
 import { REACH_CHAINS } from '../../../shared/joints.js';
 import { attachLamps, releaseOwner, updateRequest, glowScale, registerCaster, releaseCaster, casterCasting, shadowsOn, lampCasts, sunOrSpotReaches } from '../render/light-rig.js';
 import { RENDER_LAYER_BODY } from '../render/casters.js';
@@ -75,7 +75,7 @@ const _sa1 = new THREE.Vector3(), _sa2 = new THREE.Vector3();
 const _sl1 = new THREE.Quaternion(), _sl2 = new THREE.Quaternion(), _sl3 = new THREE.Quaternion();
 const CLIP_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,47}$/;
 const clipFile = (slot) => (slot === 'sitchair' ? SEAT_CLIP_FILE : slot);
-const hasFile = (slot) => CLIP_NAME_RE.test(String(slot)) && slot !== 'ragdoll' && !SWIM_CLIPS.includes(slot);   // those are simulated or drawn
+const hasFile = (slot) => typeof slot === 'string' && CLIP_NAME_RE.test(slot) && slot !== 'ragdoll' && !SWIM_CLIPS.includes(slot);   // those are simulated or drawn
 
 const LAMP_FLOOR = 0.03;
 const LAMP_PEAK = 0.62;
@@ -128,6 +128,16 @@ function makeGhostMarker() {
   m.userData.isBody = true;
   m.raycast = () => {};
   return m;
+}
+
+let waiting = [];
+/** Finish the frames that waited, once every body has moved. A tracked arm is drawn first: the other hand comes to it. Then
+ *  the limbs that meet, then those that reach for somebody whose own arm may be one of them. */
+export function settleMeetings() {
+  const all = waiting.sort((a, b) => a.turn - b.turn); waiting = [];
+  for (const { av, dt, now } of all) {
+    if (!av._disposed) try { av.settle(dt, now); } catch (e) { report('reach', e); }   // one body's trouble doesn't hold up the others'
+  }
 }
 
 export class Avatar {
@@ -519,7 +529,7 @@ export class Avatar {
     if (table?.[node.name]) {
       const P = new THREE.Matrix4();
       let o = node.parent;
-      while (o && o.isBone && table[o.name]) { P.premultiply(local(o)); o = o.parent; }
+      while (o && o !== this.vrm.scene && table[o.name]) { P.premultiply(local(o)); o = o.parent; }
       if (o && o !== this.vrm.scene) {
         this.vrm.scene.updateMatrixWorld(true);
         P.premultiply(this.vrm.scene.matrixWorld.clone().invert().multiply(o.matrixWorld));
@@ -640,9 +650,13 @@ export class Avatar {
       lastWrist: prev?.lastWrist ?? null,
       relation: opts.relation ?? null,
       palm: opts.palm !== false,
+      meets: opts.meets ?? null,
       owner: opts.owner ?? null,
       hint: opts.hint ?? null,
       _nu: prev?._nu, _nl: prev?._nl, _nh: prev?._nh,
+      _tagStart: prev?._tagStart ?? null,
+      _tagNodes: prev?._tagNodes ?? null,
+      _tagRestPos: prev?._tagRestPos ?? null,
     });
     return true;
   }
@@ -656,8 +670,38 @@ export class Avatar {
   /** What each live reach achieved last frame (a hand may not have got there). */
   reachStatus() {
     const out = {};
-    for (const [k, r] of this._reach ?? []) out[k] = { weight: r.weight, gap: r.gap ?? null, bound: r.bound, penetration: r.penetration ?? null, palmResidual: r.palmResidual ?? null };
+    for (const [k, r] of this._reach ?? []) out[k] = { weight: r.weight, gap: (this.trackedArms?.[k] ? this._trackedGap(k, r) : r.gap) ?? null, bound: r.bound, penetration: r.penetration ?? null, palmResidual: r.palmResidual ?? null };
     return out;
+  }
+
+  /** An arm a headset tracks isn't where its reach was solved: how far its palm is from what it reaches for. */
+  _trackedGap(key, r) {
+    const to = typeof r.target === 'function' ? r.target() : r.target, at = this.palmNow(key)?.pos;
+    return to && at ? Math.hypot(...(to.pos ?? to).map((v, i) => v - at[i])) : null;
+  }
+
+  /** Does one of my limbs meet somebody else's (reach-net.js)? */
+  meeting() {
+    if (!this._limp) for (const r of this._reach?.values() ?? []) if (r.meets?.()) return true;
+    return false;
+  }
+
+  /** Note where my meeting limbs are without the reach, for both sides to work out the place from. */
+  _noteFreeLimbs() {
+    restoreReachNodes(this);
+    this.root.updateMatrixWorld(true);
+    for (const [key, r] of this._reach) r.free = r.meets?.() ? this._limbNow(key) : null;
+  }
+  /** A limb at this instant's pose, as shared/reach-meet.js takes it, or null for one that can't go to a given place. */
+  _limbNow(key) {
+    const ch = this._measureChain(key), tag = !ch && this.bodyTags?.ok ? this.bodyTags.chains?.[key] : null;
+    if (ch) return limbOf(ch);
+    return tag ? floatingLimb(tag, tag.nodes.map((nm, i) => this._nodeByName(nm, tag.nodeIndices?.[i])?.getWorldPosition(new THREE.Vector3()).toArray())) : null;
+  }
+  /** My palm as drawn, {pos, normal}, or a floating limb's tip, {pos}; null for a limb without one. */
+  palmNow(key) {
+    const ch = this._measureChain(key), tip = ch ? null : this._limbNow(key)?.tip;
+    return ch ? palmOf(ch) : tip ? { pos: tip } : null;
   }
 
   _applyReach(dt, now) {
@@ -706,8 +750,9 @@ export class Avatar {
           name: tagChain.nodes[i],
           pos: n.getWorldPosition(new THREE.Vector3()).applyMatrix4(invRoot).toArray(),
         }));
-        const out = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal });
+        const out = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal, start: r._tagStart ?? null });
         if (!out.ok) { r.bound = [out.why]; continue; }
+        if (!out.floating) r._tagStart = out.joints.map((sj) => sj.q);
         r.bound = out.bound; r.gap = out.gap; r.penetration = 0; r.palmResidual = null;
         r.solved = { hand: this.root.localToWorld(_rv4.set(...out.tip)).toArray(), mode: out.mode, stretched: out.stretched };
         const applyPos = out.floating || (typeof out.stretched === 'number' && out.stretched > 1.0001);
@@ -748,7 +793,7 @@ export class Avatar {
       const palm = (r.palm !== false && normal && normal.length === 3 && normal.every(Number.isFinite))
         ? { dir: [-normal[0], -normal[1], -normal[2]] } : null;
       const hint = typeof r.hint === 'function' ? r.hint() : r.hint;
-      const out = solveChain(ch, this, tw, r.lastElbow, { palm, lastPick: r.lastPick, lastSwivel: r.lastSwivel, lastTwist: r.lastTwist, lastWrist: r.lastWrist, lastGap: r.lastGap, dt,
+      const out = solveChain(ch, this, tw, r.lastElbow, { palm, lastPick: r.lastPick, lastSwivel: r.lastSwivel, lastTwist: r.lastTwist, lastWrist: r.lastWrist, lastGap: r.lastGap, dt, meet: raw?.meet === true,
         ...(Array.isArray(hint) && hint.length === 3 && hint.every(Number.isFinite) ? { hintWorld: hint } : {}) });
       if (!out.ok) { r.bound = [out.why]; continue; }
       r.bound = out.res.bound; r.gap = out.res.gap; r.lastPick = out.pick ?? null; r.lastSwivel = out.swivelUsed ?? null; r.penetration = out.penetration ?? 0; r.lastElbow = out.elbowOffset;
@@ -1363,6 +1408,7 @@ export class Avatar {
     if (!this.vrm.lookAt && !this._limp && this.face?._hasGaze && this.face.gazeGoal) {
       const gazeNode = this.tagNode('gaze') ?? this.tagNode('head');
       if (gazeNode) {
+        this._composeBegin(gazeNode);   // from the clip's pose, never from last frame's look
         this.root.updateMatrixWorld(true);
         const inv = this.root.matrixWorld.clone().invert();
         const origin = gazeNode.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv).toArray();
@@ -1402,6 +1448,15 @@ export class Avatar {
     if (this._seatHold && !this._limp) this._applySeatHold(dt);
     if (this._holdPose && !this._limp) this._applyHoldPose(dt);
 
+    const meets = this.meeting(), waits = meets || (!this._limp && [...this._reach?.values() ?? []].some((r) => r.relation?.who && r.relation.who !== this._reachOwner));
+    if (meets) this._noteFreeLimbs();
+    if (waits) waiting.push({ av: this, dt, now, turn: this.trackedArms ? 0 : meets ? 1 : 2 }); else this.settle(dt, now);
+  }
+
+  /** The rest of the frame, from the reach on. A body that reaches for another waits for it until every body has its pose
+   *  (settleMeetings). */
+  settle(dt, now) {
+    const BC = globalThis.__ewBC ?? (() => {});
     BC('av:reach');
     if (this._reach?.size && !this._limp) this._applyReach(dt, now);
     else if (this._limp && this._reach?.size) { restoreReachNodes(this); this._reach.clear(); }
@@ -1593,11 +1648,11 @@ export async function makeAvatar(id, libPath, { urgent = false, posture = null }
     }
     work.phase('compile');
     if (vrmWarmed(vrm)) {
-      loadNote(`avatar ${id}: compile skipped — pooled body, pipelines already warm`);
+      loadNote(`avatar ${id}`, 'compile skipped — pooled body, pipelines already warm');
     } else {
       // through the warm conductor (warm-queue.js), mesh by mesh with a frame between: the body's MToon set in one
       // gulp is a compile stall. frustumCulled off defeats the compile walk's culling while the body is detached.
-      await warm(`avatar ${id}`, async () => {
+      await warm(`avatar ${id}`, async (alive) => {
         const meshes = [];
         vrm.scene.traverse((o) => { if (o.isMesh) meshes.push(o); });
         for (const mesh of meshes) {
@@ -1605,7 +1660,7 @@ export async function makeAvatar(id, libPath, { urgent = false, posture = null }
           mesh.frustumCulled = false;
           try { await renderer.compileAsync(mesh, camera, scene).catch(() => {}); }
           finally { mesh.frustumCulled = culled; }
-          await nextFrame();
+          await nextFrame(); alive();
         }
       }, { p: urgent ? P_GATE : undefined });
       markVrmWarmed(vrm);

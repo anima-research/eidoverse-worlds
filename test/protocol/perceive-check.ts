@@ -153,8 +153,9 @@ async function sock(name, extra = {}) {
   ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "keep", id: name, avatar: "", replica: true, ...extra }));
   await tryUntil(`${name}'s join is answered`, () => msgs.some((m) => m.type === "snapshot" || m.type === "error"), { ms: 4000, step: 25 });
   let n = 0;
+  // 30 s: the server syncs every write to disk before it answers, and at 100 ms a sync WB4's burst of 40 needs more than 6 s
   return { ws, msgs, rep, actor: msgs.find((m) => m.type === "snapshot")?.actor ?? null, text: (k = 0) => JSON.stringify(msgs.slice(k)), send: (m) => ws.send(JSON.stringify(m)),
-    req: (verb, args = {}) => new Promise((resolve) => { const id = `q${++n}`; const t = setTimeout(() => { if (pending.delete(id)) resolve({ ok: false, timeout: true }); }, 6000);
+    req: (verb, args = {}) => new Promise((resolve) => { const id = `q${++n}`; const t = setTimeout(() => { if (pending.delete(id)) resolve({ ok: false, timeout: true }); }, 30000);
       pending.set(id, (r) => { clearTimeout(t); resolve(r); }); ws.send(JSON.stringify({ type: "request", id, verb, args })); }),
     close: () => ws.close() };
 }
@@ -224,7 +225,7 @@ if (runs("WB3")) {
   const proxied = ag.replica?.st?.entities?.[ledge]?.c?.hidden === true && !ag.replica.st.entities[ledge].c.label;
   let under = null; try { await tryUntil("the floor holds Vee up", () => !!(under = ag.ground.storeyUnder(20, 20, 3)), { ms: 4000, step: 50 }); } catch {}
   const look = ag.look(), tree = (await handleTool({ agent: ag }, "hierarchy", {})).content[0].text, insp = (await handleTool({ agent: ag }, "inspect", { id: ledge })).content[0].text;
-  const said = new RegExp(`\\b(?:${ledge}|${ag.handle?.(ledge) ?? ledge}|HIDDEN-LEDGE)\\b`);   // whole words: an id that began "bjec" was found in "object"
+  const said = new RegExp(`${ledge}|\\[${ag.handle?.(ledge) ?? ledge}\\]|HIDDEN-LEDGE`);   // its short name only as a listing gives it, [moveq]: an id can begin with a word ("move is on")
   const named = [look, tree].filter((t) => said.test(t));
   const ghostSent = !ghost || !!ag.replica?.st?.entities?.[ghost];
   ok(proxied && !!under && Math.abs(under.height - 2) < 0.25 && named.length === 0 && /no placed thing/.test(insp) && !ghostSent,

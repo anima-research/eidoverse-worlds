@@ -162,7 +162,11 @@ async function reloadThroughHold(label: string, floor: number) {
 }
 async function standAt(x: number, y: number, z: number) {
   sentPose = null;
-  await evalJson(`(async () => { const { myState } = await import('/lib/player/controller.js'); myState.pos.set(${x}, ${y}, ${z}); })()`);
+  // asked for, as /respawn asks: a body put there without asking is one the server is still walking over at its own speed
+  // (range-track.ts), and a reload remembers it partway
+  const moved = await evalJson(`(async () => { const [{ myState }, { moveTracked }] = await Promise.all([import('/lib/player/controller.js'), import('/lib/hand-actions.js')]);
+    const r = await moveTracked([${x}, ${y}, ${z}], { teleport: true }); if (r?.ok) myState.pos.set(${x}, ${y}, ${z}); return r ?? null; })()`);
+  if (!moved?.ok) await die(1, `the move to (${x}, ${y}, ${z}) was refused: ${JSON.stringify(moved)}`);
   await simWait(0.5);                                    // the controller steps it onto the floor beneath
   // wait for the presence socket to carry the settled standing pose so an immediate reload never reads the previous spot
   await need(() => sentPose != null && Math.hypot(sentPose[0] - x, sentPose[2] - z) < 0.2 && Math.abs(sentPose[1] - y) < 0.2,

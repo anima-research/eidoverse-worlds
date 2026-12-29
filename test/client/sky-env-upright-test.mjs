@@ -31,7 +31,7 @@ const renderer = {
 const bus = { on() { return () => {}; }, emit() {} };
 mock.module(lib('core.js'), () => ({ THREE, TSL, scene, renderer, camera: new THREE.PerspectiveCamera() }));
 mock.module(lib('base.js'), () => ({ bus, tee() {}, teeNow() {}, report() {}, CONFIG: { params: new URLSearchParams('') } }));
-mock.module(lib('render/warm-queue.js'), () => ({ warm: async (_n, fn) => fn(), P_AMBIENT: 0 }));
+mock.module(lib('render/warm-queue.js'), () => ({ warm: async (_n, fn) => fn(), asIf: (_o, _as, f) => f(), P_AMBIENT: 0 }));
 mock.module(lib('render/frame-budget.js'), () => ({ ask: () => true, spent() {}, turn() {}, busy: () => false }));
 
 const SB = await import(lib('sky/sky-baked.js'));
@@ -73,10 +73,10 @@ SB.adoptEnvironment();
 const blit = draws.filter((d) => d.target === env.renderTarget).pop();
 check('U1a adoptEnvironment draws into the persistent env target and puts it back', !!blit && scene.environment === env);
 const blitMesh = blit?.sc.children[0];
-const colorNode = blitMesh?.material?.colorNode;
+const reads = []; blitMesh?.material?.colorNode?.traverse((n) => { if (n.isTextureNode && !reads.includes(n)) reads.push(n); });   // inside what holds the brightness down
 // the test reads the geometry's uv: the material must sample through it (no uv node of its own)
-check('U1b the blit samples its source through the blit geometry\'s own uv', colorNode?.isTextureNode && colorNode.uvNode == null,
-  colorNode?.uvNode?.constructor?.name);
+check('U1b the blit samples its source through the blit geometry\'s own uv', reads.length === 1 && reads[0].uvNode == null,
+  reads.map((n) => n.uvNode?.constructor?.name));
 const verts = blitMesh ? clipUV(blitMesh, blit.cam) : [];
 check('U1 every env texel, drawn at clip y, samples its source at v = (1 − y)/2: the copy is upright',
   verts.length > 0 && verts.every((q) => close(q.v, (1 - q.y) / 2)), verts.map((q) => `y ${q.y.toFixed(2)} → v ${q.v.toFixed(2)}`));

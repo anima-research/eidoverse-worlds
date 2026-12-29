@@ -15,7 +15,7 @@ import { mergePose } from '../../../shared/humanoid.js';
 import { makePosedBy, mayNotPose } from '../../../shared/posed-by.js';
 import { isHidden } from '../hidden.js';
 import {
-  myState, updateFollowCamera, setPosture, setOccupyHook, setMountedHook, setCarriedHook, setStumbleHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe, handBack, releaseFlight, movedBy,
+  myState, updateFollowCamera, restingHead, setPosture, setOccupyHook, setMountedHook, setCarriedHook, setStumbleHook, setRespawnHooks, occupiedPositions, camYaw, camPitch, setCamYaw, landMe, handBack, releaseFlight, movedBy,
 } from './controller.js';
 import { camera } from '../core.js';
 import { avatarMounts, mountTransform, bags, componentMapOf, socketWorldPos, setBodySeat, entities, seatSocket, socketsOn, parentIdOf } from '../world.js';
@@ -31,7 +31,7 @@ import { pushable, bodyTable, onConsentChange, noteHeld, forget, landed, useWorl
 import { makeConsentSync } from './consent-sync.js';
 import { bodyActAsPuppet, reachRefusedWords } from './body-act.js';
 import { CHORD } from '../ui/command-bar.js';
-import { clearMyReach, clearMyReachesAt, noteReachRefused } from './reach-net.js';
+import { clearMyReach, reachAnswered } from './reach-net.js';
 import { getMe, myBodyPrefs } from './my-body.js';
 import { floorUnderLyingBody, standingYWithoutAvatar } from '../get-up.js';
 
@@ -174,7 +174,7 @@ function stepLeaving(dt) {
     me.locomotion = null;
     me.root.quaternion.slerp(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), leaving.yaw), Math.min(1, 10 * dt));
     me.setSeatBlend([[leaving.clip, 1]], u);
-    updateFollowCamera(dt, me);
+    updateFollowCamera(dt, me, false, { moving: true });
   }
   if (u >= 1) {
     me?.setSeatBlend(null); me?.root.rotation.set(0, leaving.yaw, 0);
@@ -222,11 +222,11 @@ export function updateMountedMe(dt) {
   me.root.position.copy(r.pos);
   me.root.quaternion.copy(r.q);
   if (body.input.look === 'locked') setCamYaw(r.yaw + Math.PI);
-  updateFollowCamera(dt, me, seatedFor > SETTLE_S);
+  updateFollowCamera(dt, me, seatedFor > SETTLE_S, { moving: r.stage !== 'seated', pose: `${r.pose} ${r.eval.clips.every(([n]) => me.actions?.[n])}` });
   if (body.look.up === 'socket') {
     _camQ.fromArray(r.sw.socketQ); const f = new THREE.Vector3(0, 0, 1).applyQuaternion(_camQ);
     const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(f.x, f.z)).invert().premultiply(_camQ);
-    const pivot = me.headWorldPosition(new THREE.Vector3()) ?? r.pos;
+    const pivot = restingHead() ?? me.headWorldPosition(new THREE.Vector3()) ?? r.pos;
     camera.getWorldDirection(_camD);
     _camO.copy(camera.position).sub(pivot).applyQuaternion(tilt);
     camera.position.copy(pivot).add(_camO);
@@ -346,7 +346,7 @@ export function stepRagdoll(dt) {
       myState.floor = { y: floorUnderLyingBody(me), root: me.root.position.toArray() };
     }
   } else if (downed && !beingDragged()) movedBy(dt);
-  if (me) updateFollowCamera(dt, me, true);
+  if (me) updateFollowCamera(dt, me, true, { moving: !!(ragdoll || dragSnap) });
 }
 
 function beginDraggedMode(by) {
@@ -464,8 +464,6 @@ function applyShove(lean, by) {
   if (by) flashHint(`${by} knocked you over`);
 }
 
-/** my reach was refused at the relay: say so (the rule, with my key) and let go of that limb, as an agent's door does */
-function reachRefused(m, nameOf) { toast(reachRefusedWords(m, nameOf, CHORD), 'info', 8000); clearMyReach(typeof m.limb === 'string' ? m.limb : null); }
 export function initLocalBody({ logChat: logChatFn }) {
   logChat = logChatFn;
 
@@ -487,27 +485,9 @@ export function initLocalBody({ logChat: logChatFn }) {
     }
     const nameOf = (a) => (typeof a === 'string' ? ([...identities].find(([, id]) => id === a)?.[0] ?? a) : null);
     for (const m of Array.isArray(msg?.messages) ? msg.messages : []) {
-      if (m?.type === 'reach-refused') {
-        const toName = [...identities].find(([, id]) => id === m.to)?.[0] ?? null;
-        if (toName) {
-          clearMyReachesAt(toName, typeof m.limb === 'string' ? m.limb : null);
-          if (m.class === 'touch' || m.class === 'intimate') noteReachRefused(toName, m.class);
-        }
-        reachRefused(m, () => toName);
-        continue;
-      }   // never a raw id
-      if (m?.type === 'reach-revoked') {
-        const byName = [...identities].find(([, id]) => id === m.by)?.[0] ?? null;
-        const dropped = byName ? clearMyReachesAt(byName, typeof m.limb === 'string' ? m.limb : null) : [];
-        if (dropped.length) toast(`${byName ?? 'someone'} cleared your incoming reach`, 'info', 4000);
-        continue;
-      }
-      if (m?.type === 'body-revoked' && (m.class === 'touch' || m.class === 'intimate')) {
-        const byName = [...identities].find(([, id]) => id === m.by)?.[0] ?? null;
-        if (byName) {
-          clearMyReachesAt(byName);
-          noteReachRefused(byName, m.class);
-        }
+      if (m?.type === 'reach-shown' || m?.type === 'reach-refused' || m?.type === 'reach-revoked') {
+        const mine = reachAnswered(m);
+        if (mine && m.type !== 'reach-shown') toast(reachRefusedWords(m, (a) => [...identities].find(([, id]) => id === a)?.[0], CHORD, mine.had), 'info', 8000);
         continue;
       }
       const p = bodyActAsPuppet(m); if (!p) continue;

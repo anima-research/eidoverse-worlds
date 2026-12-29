@@ -12,6 +12,7 @@ import { floatStep, footprintSurface } from '../../../shared/buoyancy.js';
 import { heldFloor, releaseHeightHold } from '../arrival-hold.js';
 import { chat } from '../ui/chat.js';
 import { isOverlayOpen, flashHint, html } from '../ui/ui.js';
+import { focusedControl } from '../ui/keys-focus.js';
 import * as Win from '../ui/windows.js';
 import { selectClip } from '../avatar/locomotion-clip.js';
 import { keepsPosture, supportOf, V_MAX } from '../../../shared/body-state.js';
@@ -38,7 +39,7 @@ import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, autoWalkStep, BODY_SI
 import { yawTowardNearest } from '../../../shared/facing.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
 import { groundStep } from '../../../shared/ground-step.js';
-import { easeEye, makeEyeEase, resetEye } from './eye-ease.js';
+import { easeEye, makeEyeEase, resetEye, makeEyeRest, restEye } from './eye-ease.js';
 
 let flight = null, flightCfg = null, flightProv = null;
 let lastFlightEnd = null;
@@ -297,7 +298,7 @@ export function setPointerClaim(fn) { pointerClaimed = fn; }
 addEventListener('keydown', (e) => {
   if (inputBlocked()) return;
   noteInput('keyboard');
-  if (commandIs(e, 'panel:chat')) { chat.open(); e.preventDefault(); return; }
+  if (commandIs(e, 'panel:chat')) { if (focusedControl()) return; chat.open(); e.preventDefault(); return; }   // …it presses a control reached by keyboard
   bus.emit('key', e);   // keys: toolKeys
   // Escape is cancel only if nobody consumed it: a pop/menu/overlay closer declines default on document (before this
   // window listener), build's chain on the 'key' emit just above (Godot's _unhandled_input; Unity's used events).
@@ -856,17 +857,26 @@ export function updateMe(dt, me) {
 
 const STANDING_CLIPS = new Set(['idle', 'walk', 'run', 'jump', 'climb']);
 const _headWp = new THREE.Vector3(), eyeEase = makeEyeEase();
+const _rootQ = new THREE.Quaternion();
+let eyeRest = makeEyeRest();
+/** The point first person looks from while I sit, lie or hold a pose (world), or null: a tilted seat turns the view about it. */
+export const restingHead = () => (eyeRest.at ? _headWp : null);
 
-/** `carried`: what moves the body isn't its own feet (local-body.js: a ride, a limp body). */
-export function updateFollowCamera(dt, me, carried = false) {
-  if (xrPresenting()) { resetEye(eyeEase); return; }
+/** `carried`: what moves the body isn't its own feet (local-body.js: a ride, a limp body). `moving`: its head is on its way
+ *  somewhere (getting on a seat or off it, falling limp). `pose`: which of its poses a seat holds me in. */
+export function updateFollowCamera(dt, me, carried = false, { moving = false, pose = '' } = {}) {
+  if (xrPresenting()) { resetEye(eyeEase); eyeRest = makeEyeRest(); return; }
   const headY = deskEyeY(me?.userScale);
   const focus = _eye.set(myState.pos.x, myState.pos.y + headY, myState.pos.z);
   const free = isFreeCam();
   if (firstPerson && me && (myState.pose || !(STANDING_CLIPS.has(myState.clip) || standingLoop(myState.clip)))) {   // a dance doesn't shake my view
-    const hp = me.headWorldPosition(_headWp);
-    if (hp) focus.set(hp.x, hp.y + FP_EYE_LIFT, hp.z);
-  }
+    // the clip counts as another once it has loaded: until then a stand-in holds the body
+    const key = [me, me.userScale, myState.clip, !!me.actions?.[myState.clip], myState.pose ?? null, pose];
+    _rootQ.copy(me.root.quaternion);
+    const at = restEye(eyeRest, key, () => me.headWorldPosition(_headWp)?.sub(me.root.position).applyQuaternion(_rootQ.clone().invert()).toArray(), dt,
+      moving || (eyeRest.left > 0 && !!me.onceAnim));   // an anim still playing holds off the sit: its head isn't the seated one
+    if (at) { _headWp.fromArray(at).applyQuaternion(_rootQ).add(me.root.position); focus.set(_headWp.x, _headWp.y + FP_EYE_LIFT, _headWp.z); }
+  } else eyeRest = makeEyeRest();
   focus.fromArray(easeEye(eyeEase, focus.toArray(), dt, { speed: Math.max(myState.speed, Math.hypot(vel[0], vel[2])), vy: vel[1], carried: carried || !!flight || !!mantle }));
   if (free) focus.copy(freeCam.focus); else
   if (buildingNow() && !firstPerson) focus.add(editPan);
@@ -1016,15 +1026,15 @@ export function loopAnim(name) {
 let mountedHook = () => false, offToSitHook = () => false;
 /** fn: am I on a seat; offToSit: get off it and sit where that puts me, false when the seat keeps me (local-body.js dismountMe) */
 export function setMountedHook(fn, offToSit) { if (typeof fn === 'function') mountedHook = fn; if (typeof offToSit === 'function') offToSitHook = offToSit; }
-let worldFold = () => null, respawnSend = () => {}, askMove = async () => null, trackedAt = () => null, limpAt = () => null, rise = () => {}, occupiedHook = () => [], liveOccupiedHook = () => occupiedHook();
+let worldFold = () => null, actorHook = () => null, respawnSend = () => {}, askMove = async () => null, trackedAt = () => null, limpAt = () => null, rise = () => {}, occupiedHook = () => [], liveOccupiedHook = () => occupiedHook();
 export const occupiedPositions = () => occupiedHook();
 /** fold: the world's state; send: a fall's move (sent after the body lands); ask: a move asked before the body goes
  *  (client/lib/hand-actions.js moveTracked), answered {ok, at?} or {ok: false, refused}, null when nothing answered;
  *  tracked: where the authority has my body ([x, y, z], hand-actions.js trackedPlace), null when it tracks none.
  *  limp: where a limp body would stand ({x, y, z}, local-body.js standingPlace), null when it isn't limp; rise: gets it up
  *  (getUp), run only once a move is agreed, so a refused or needless one leaves it lying, as an agent's (agent.ts placeBody). */
-export function setRespawnHooks({ fold, send, ask, tracked, limp, rise: up, occupied, liveOccupied } = {}) {
-  if (typeof fold === 'function') worldFold = fold; if (typeof send === 'function') respawnSend = send; if (typeof ask === 'function') askMove = ask;
+export function setRespawnHooks({ fold, actor, send, ask, tracked, limp, rise: up, occupied, liveOccupied } = {}) {
+  if (typeof fold === 'function') worldFold = fold; if (typeof actor === 'function') actorHook = actor; if (typeof send === 'function') respawnSend = send; if (typeof ask === 'function') askMove = ask;
   if (typeof occupied === 'function') occupiedHook = occupied;
   if (typeof liveOccupied === 'function') liveOccupiedHook = liveOccupied;
   else if (typeof occupied === 'function') liveOccupiedHook = occupied;
@@ -1037,9 +1047,10 @@ function placeMe(pos, yaw = null) {
 }
 /** Put my body at the world's arrival place, spreading within radius so arrivals don't stack; with a reason, the authority records it. */
 export function respawnMe(fold = worldFold(), reason, spread = null) {
-  const explicit = fold ? spawnOf(fold) : null;
+  const who = { actor: actorHook() };
+  const explicit = fold ? spawnOf(fold, who) : null;
   const hasCrowd = !!(spread && ((spread.occupied?.length ?? 0) > 0 || (spread.arrivingSlot ?? 0) > 0));
-  const sp = fold && (reason ? fallBackOf(fold) : (explicit ?? (hasCrowd ? fallBackOf(fold) : null)));
+  const sp = fold && (reason ? fallBackOf(fold, who) : (explicit ?? (hasCrowd ? fallBackOf(fold, who) : null)));
   if (!sp) return null;
   const opts = spread ?? { occupied: occupiedHook() };
   const pos = pickSpawnPos(sp, { ...opts, bounds: fold?.entities?.['@world']?.c?.bounds ?? null });
@@ -1053,7 +1064,7 @@ export function respawnMe(fold = worldFold(), reason, spread = null) {
  *  there only when it agrees. → {ok: true, at, spawn}, or {ok: false, refused} (the authority's refusal; null when it
  *  didn't answer), or {ok: false, unloaded: true}. */
 export async function respawnAsked(fold = worldFold(), spread = null) {
-  const sp = fold && fallBackOf(fold); if (!sp) return { ok: false, unloaded: true };
+  const sp = fold && fallBackOf(fold, { actor: actorHook() }); if (!sp) return { ok: false, unloaded: true };
   const opts = spread ?? { occupied: occupiedHook() };
   const pos = pickSpawnPos(sp, { ...opts, bounds: fold?.entities?.['@world']?.c?.bounds ?? null });
   const r = await askMove(pos, { teleport: true }).catch(() => null);

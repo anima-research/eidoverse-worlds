@@ -1,38 +1,31 @@
 import { setTtsSource, setTtsEnabled } from './tts.js';
-import { report } from '../base.js';
+import { openVoiceSocket } from './voice-program.js';
 
 let ws = null, nextId = 1;
 const pending = new Map();
 
-function connect(port) {
-  return new Promise((resolve) => {
-    try { ws = new WebSocket(`ws://127.0.0.1:${port}`); }
-    catch (e) { report('piper connect', e); return resolve(false); }
-    const done = setTimeout(() => resolve(false), 4000);
-    ws.onopen = () => {
-      clearTimeout(done);
-      ws.send(JSON.stringify({ type: 'hello', name: 'voicesource', world: '' }));
-      resolve(true);
-    };
-    ws.onerror = () => { clearTimeout(done); resolve(false); };
-    ws.onclose = () => {
-      for (const [, r] of pending) r({ pcm: new Int16Array(0), sampleRate: 22050 });
-      pending.clear();
-      ws = null;
-    };
-    ws.onmessage = (ev) => {
-      let m; try { m = JSON.parse(ev.data); } catch { return; }
-      if (m.type !== 'synth-result') return;
-      const r = pending.get(m.id);
-      if (!r) return;
-      pending.delete(m.id);
-      if (!m.pcm) return r({ pcm: new Int16Array(0), sampleRate: 22050 });
-      const bin = atob(m.pcm);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      r({ pcm: new Int16Array(bytes.buffer), sampleRate: m.sampleRate || 22050 });
-    };
-  });
+async function connect(port) {
+  ws = await openVoiceSocket(`ws://127.0.0.1:${port}`);
+  if (!ws) return false;
+  ws.send(JSON.stringify({ type: 'hello', name: 'voicesource', world: '' }));
+  ws.onclose = () => {
+    for (const [, r] of pending) r({ pcm: new Int16Array(0), sampleRate: 22050 });
+    pending.clear();
+    ws = null;
+  };
+  ws.onmessage = (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.type !== 'synth-result') return;
+    const r = pending.get(m.id);
+    if (!r) return;
+    pending.delete(m.id);
+    if (!m.pcm) return r({ pcm: new Int16Array(0), sampleRate: 22050 });
+    const bin = atob(m.pcm);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    r({ pcm: new Int16Array(bytes.buffer), sampleRate: m.sampleRate || 22050 });
+  };
+  return true;
 }
 
 /** Register Piper as this body's voice. Returns false when no synthesizer is listening. */

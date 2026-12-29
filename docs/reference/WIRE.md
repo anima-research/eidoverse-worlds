@@ -32,7 +32,7 @@ client); a page from another build isn't a supported pair.
   monotonic **generation** (`gen`) — sfu-*/attest are stamped and gated by it.
 - Flags on join: `spectate` (see everything, appear as nothing, cannot
   author), `declares` (a status the participant declares, one short
-  lowercase word of its own choosing such as `"agent"` or `"ai"`: PROTOCOL §6a; optional,
+  lowercase word of its own choosing such as `"ai"`, which older software sends as `"agent"`: PROTOCOL §6a; optional,
   relayed as sent, never set from the credential or the client, never
   logged; absent is undeclared, and no word is assumed), `renderer` (invisible
   volunteer that answers `capture` requests), `clock` (send the server's time
@@ -54,7 +54,7 @@ client); a page from another build isn't a supported pair.
 |---|---|
 | 4002 | session takeover — same (id, surface) rejoined elsewhere |
 | 4003 | bad/missing join token, or login lacks scope |
-| 4004 | reserved name (world/system/sim/script:*, or a reserved agent name without its bearer) |
+| 4004 | who you are was refused; final, do not retry. A name is refused with a `code` in the `error` just before the close: `name-unusable` (world/system/sim/script:*, markup), or `name-taken` (an enrolled agent's name without its bearer). The browser then asks for another name. A bad agent credential and a second identity on one connection carry no code |
 | 4005 | a refused join, its words in the `error` sent just before the close: a malformed world name, an unusable surface name, no such world, an old-format world, a client that doesn't fold the log — final, do not retry. An old-format world and an interrupted conversion are said only to the server's operator and (an old world) its recognised owner; to anyone else they are `world-unavailable`, as a missing world (server/access.ts worldStatusFor; §F F-3). An old-format world's `error` also carries `refused {code: "old-format", reason, doc: "docs/operator/TRANSLATING-OLD-WORLDS.md", upgrade: "operator-or-owner" (or "operator-cli": re-translated on the command line), operator: <this caller is a server operator>, may: <this caller may upgrade>, owner?: "bound" \| "name" (how the caller was recognised as its owner)}` (server/upgrade.ts). The one temporary 4005 is reason `full` (the world holds as many as `@world`'s `access {max}` admits): someone leaving makes room, so the browser shows the words and redials with backoff (`shared/redial.js`: a random wait between a floor and a doubling window — at least 5 s for a full world, at most 60 s, reset only by a join the server accepts). A `WorldAgent` (mcpl/agent.ts) kept open does the same: its `connect()` rejects with the words and it dials again on that schedule. Its two ways in do not keep it open: the stdio MCP server (mcpl/server.ts) exits, and the MCPL server (mcpl/net-server.ts) ends the session, on a first join or a `travel`, so their host connects again later |
 | 4006 | banned (per-world or global) |
 | 4008 | aux leg without a living primary, or aux cap (4 distinct surfaces) |
@@ -99,7 +99,7 @@ Every message belongs to exactly one plane:
 
 | type | plane | who may send | shape (essentials) | notes |
 |---|---|---|---|---|
-| `join` | — | anyone admitted | `{world, id?, token?, avatar?, surface?, spectate?, declares?, renderer?, roam?, agentToken?, replica, session?, clock?, hello?}` | travel = leave A, join B on the same socket. Verified sessions: `id` ignored, login name wins. An embodied (`world` surface) join must say `replica: true` — it folds the log itself — or it is refused. `session`: the page's own id (8–64 of `A-Za-z0-9_-`), relayed as its presence `session` (§4). `clock: true`: the server's time comes just before the snapshot (`clock {t}`, §4). `roam` (with `renderer`): a roaming renderer the screenshot broker may send to any world (`renderer-travel`); `token` = `RENDERER_TOKEN` with `renderer` is required to serve screenshots, claim `capture`, roam, or watch closed worlds (fail closed when `RENDERER_TOKEN` is unset — uncredentialed `renderer` / `capture` claims are never served). `hello {dialect, v, features}` (exactly those keys) (shared/protocol/hello.js) is checked before any world lookup (`{type: "refused", code: "update-required", need}`), and the world's `requires` against `features` only after access (`unsupported-feature`); it is required: a join without one is refused `update-required`, and every in-repo client sends `helloOf()`. A world that doesn't exist and one the joiner may not discover answer alike: `{type: "error", code: "world-unavailable", error: "No accessible world named X."}`, close 4005 (4011 to a watcher). Join refusals: 4005 (a bad link, world-unavailable, a conversion interrupted mid-swap, a client that doesn't fold the log; 4005 "full" is transient), 4006 (moderation), 4010 (this world isn't open to you, `@world.access`), 4011 (nothing to watch yet: redial). Answers `snapshot` (§4). |
+| `join` | — | anyone admitted | `{world, id?, token?, avatar?, surface?, spectate?, declares?, renderer?, roam?, agentToken?, replica, session?, clock?, hello}` | travel = leave A, join B on the same socket. Verified sessions: `id` ignored, login name wins. A `world` surface join, a spectator's too, must say `replica: true` — it folds the log itself — or it is refused. `session`: the page's own id (8–64 of `A-Za-z0-9_-`), relayed as its presence `session` (§4). `clock: true`: the server's time comes just before the snapshot (`clock {t}`, §4). `roam` (with `renderer`): a roaming renderer the screenshot broker may send to any world (`renderer-travel`); `token` = `RENDERER_TOKEN` with `renderer` is required to serve screenshots, claim `capture`, roam, or watch closed worlds (fail closed when `RENDERER_TOKEN` is unset — uncredentialed `renderer` / `capture` claims are never served). `hello {dialect, v, features}` (exactly those keys) (shared/protocol/hello.js) is checked before any world lookup (`{type: "refused", code: "update-required", need}`), and the world's `requires` against `features` only after access (`unsupported-feature`); it is required: a join without one is refused `update-required`, and every in-repo client sends `helloOf()`. A world that doesn't exist and one the joiner may not discover answer alike: `{type: "error", code: "world-unavailable", error: "No accessible world named X."}`, close 4005 (4011 to a watcher). Join refusals: 4005 (a bad link, world-unavailable, a conversion interrupted mid-swap, a client that doesn't fold the log; 4005 "full" is transient), 4006 (moderation), 4010 (this world isn't open to you, `@world.access`), 4011 (nothing to watch yet: redial). Answers `snapshot` (§4). |
 | `leave` | — | any joined leg | `{}` | deliberate departure without closing the socket (#58): runs the exact same world cleanup as disconnect, broadcasts `{type: "leave", id, reason: "left"}` if embodied, and answers `{type: "left", world}`. Idempotent when not in a world (`world: null`). |
 | `history` | read | anyone incl. spectators | `{before?, after?, limit?≤300, verbs?, reqId?}` | pages the chat newest-first; answers `history` with `{entries, oldestSeq, hasMore, floored}`. An entry's `actor` is the speaker's name now and its `by` their identity (absent where the asker may not know it). `floored` is true when a floor is in effect for the asker (`floor !== null`), so speech from before their arrival isn't readable. It is the same on every page of a walk, including pages with `hasMore: true`, so it doesn't mean the walk has ended. Arrival-only: only lines said since the earliest arrival among this identity's connections here now (server/world.ts sayFloor), unless the asker holds read-back by effective permission (the owner, or anyone currently holding `readChat` — a server operator only by a role here — granted to a whole role by the owner's Roles toggle, or to one person by a `grantRoles` holder in People, below their own role and only with permissions they hold): they page the master log. |
 | `debug` | read | anyone incl. spectators | `{limit?, kinds?}` or `{script}` or `{scripts:true}` | the flight recorder (every refusal) + script status; answers `debug`. |
@@ -135,7 +135,7 @@ Every message belongs to exactly one plane:
 
 - `snapshot` — the join answer, flat: `{type: "snapshot", dialect, v, requires,
   world: <world id>, name: <directory name>, you, actor, gen, seq, state,
-  physics, names, holds, mine, verbs, chat: {recentChat, chatTotal, floored}, yourSurfaces,
+  physics, names, holds, mine, verbs, voice, chat: {recentChat, chatTotal, floored}, yourSurfaces,
   recording, avatars (roster), yourRights, restore, present[{id, avatar, pose,
   declares?, surfaces, session}], briefing}`. `world` is the world id, as in the log; the
   directory name is `name`; `you` is this connection's id and `actor` the id
@@ -144,7 +144,8 @@ Every message belongs to exactly one plane:
   sim layer's snapshot (what flies, from which launch); `chat` is always
   `recentChat: []`, since speech is arrival-only, `chatTotal` the master
   log's line count for an admin, else the says this reader can page back to (those since
-  their arrival), and `floored` whether an arrival floor is in effect (as on `history`). `briefing` is `{motd, consent, docs: [{title,
+  their arrival), and `floored` whether an arrival floor is in effect (as on `history`). `voice` is
+  whether this server carries voice (`VOICE_TRANSPORT`); when false, `relay-cred` is refused. `briefing` is `{motd, consent, docs: [{title,
   url, version}]}` (`consent`: the one-sentence join line on body consent): each `url` is absolute at the server's public origin when
   `IDENTITY_NATIVE_ORIGIN` (legacy fallback: `HN_NATIVE_ORIGIN`) is set to an http(s) one, and otherwise relative to the
   world server's HTTP base (resolve it against that base with a trailing `/`), and
@@ -302,8 +303,9 @@ attached to a live embodied primary of the same account) may signal on the SFU
 and `attest` alongside embodied primaries (`sfu-pos` remains primary-only since
 `SpeechGate` reads the primary body's authoritative pose); see `services/agent-audio/README.md`.
 Reach travels inside presence pose bags (`pose.reach`; the server drops a limb
-whose target isn't here or hasn't consented, `server/reach-gate.ts` gateReach, and
-relays the rest unchanged — see the amended spec/PROTOCOL.md §5).
+whose target isn't here, is out of the world's range or hasn't consented, tells the
+reacher what became of each limb, `server/reach-gate.ts` gateReach, and
+relays the rest — see the amended spec/PROTOCOL.md §5).
 
 Wire additions since the v0 freeze (each flagged in its commit):
 physics (spec/PHYSICS.md): `snapshot.physics` (the sim layer's snapshot: what flies,

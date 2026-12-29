@@ -4,7 +4,7 @@ import { FRAME_SKIP_BUFFERED, WORLDS_DIR } from "./config.ts";
 import type { FrameRecorder } from "./frames.ts";
 import { WorldLog, isWorldSaved, resetWorld } from "./world-log.ts";
 import { WorldScripts, type ScriptHost } from "./scripts.ts";
-import { gateReach, reachHitsOf } from "./reach-gate.ts";
+import { gateReach, poseNow, reachHitsOf, type ReachTold } from "./reach-gate.ts";
 import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
 import { admitMessage, newBucket, type MsgBucket } from "./msg-rate.ts";
 import { accessTrace, lookup } from "./world-index.ts";
@@ -31,10 +31,12 @@ export type Client = {
   ws: { send(data: string): void; close?(code?: number, reason?: string): void; getBufferedAmount?(): number; readyState?: number };
   world: World | null;
   lastPose: ({ p?: [number, number, number] } & Record<string, unknown>) | null | undefined;
+  /** until when a gesture or a clip of its own plays on it, ms: it is sent once, and the poses after it don't say so */
+  playingUntil?: number;
   drags?: Map<number, { by: number; at: number }>;
   avatar: string;
   spectator: boolean;
-  declares?: string;   // a status the participant declared at join (PROTOCOL §6a: its own word, e.g. "agent" or "ai"); absent = undeclared. Never inferred
+  declares?: string;   // a status the participant declared at join (PROTOCOL §6a: its own word, e.g. "ai"); absent = undeclared. Never inferred
   sid?: string | null;
   sub?: string;
   superseded?: boolean;
@@ -52,6 +54,7 @@ export type Client = {
   capture?: import("./screenshots.ts").CaptureCapability;
   account?: string | null;
   addr?: string | null;
+  sameMachine?: boolean;
   anonymous?: boolean;
   actorId?: string;
   replica?: boolean;
@@ -79,6 +82,11 @@ export type Client = {
   contacts?: Record<string, any>;
   bounds?: BodyBounds | null;
   reachLimbs?: Set<string> | null;
+  /** What this leg was last told about each limb it reaches with (reach-gate.ts). */
+  reachTold?: Map<string, ReachTold>;
+  /** The tries its limbs were at when it turned touch off (limb → ReachTold.aim): a hand out since before that is no yes. */
+  stopped?: Map<string, string>;
+  reachPoints?: number[];   // when it was last answered about a bare point (reach-gate.ts)
   /** Server-derived connection liveness (#530): wall-clock ms of last inbound WS frame, probe timestamp, and stalled state. */
   lastHeardAt?: number;
   stallProbedAt?: number;
@@ -194,6 +202,11 @@ export class World {
     }
     return cleared;
   }
+  /** Somebody turned touch off: the hands they hold out now stop being a yes (reach-gate.ts heldOut). Their page may go on
+   *  sending them until it hears. */
+  saidStop(actor: string): void {
+    for (const c of this.clients) if (c.actorId === actor && c.reachTold?.size) c.stopped = new Map([...c.reachTold].map(([limb, told]) => [limb, told.aim]));
+  }
   regateReaches(): void {
     this.gcBarriers();
     for (const c of this.clients) {
@@ -259,12 +272,13 @@ export class World {
       bodyProfileOf: (actor: string) => {
         for (const c of this.clients) {
           if (!c.spectator && (c.surface ?? "world") === "world" && c.actorId === actor) {
-            return { contacts: c.contacts ?? null, bounds: c.bounds ?? null, pose: c.lastPose ?? null };
+            return { contacts: c.contacts ?? null, bounds: c.bounds ?? null, pose: poseNow(c) };
           }
         }
         return null;
       },
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.clearIncomingReaches(target, from, limb),
+      saidStop: (actor: string) => this.saidStop(actor),
       regateReaches: () => this.regateReaches(),
       resync: (why: string) => { for (const c of this.clients) try { c.ws.close?.(1012, why); } catch { } },
     };

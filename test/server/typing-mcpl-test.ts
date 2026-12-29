@@ -515,6 +515,25 @@ try {
       /not said/i.test(bargeText1) && /not said/i.test(bargeText2) && !leakedDurable && !leakedSpeak,
       JSON.stringify({ bargeText1, bargeText2, leakedDurable, leakedSpeak }));
 
+    // 2d') An AI who faces claude and speaks wakes it and lets it finish: the streaming line stays up, and no notice comes
+    const kin = new WebSocket(watcher.url), kinMsgs: any[] = [];
+    kin.onmessage = (e) => kinMsgs.push(JSON.parse(String(e.data)));
+    await until("the kin's socket opens", () => kin.readyState === 1, { ms: 4000 });
+    kin.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "kin", avatar: "a.vrm", replica: true, declares: "agent" }));
+    await until("the kin joined", () => kinMsgs.some((m) => m.type === "snapshot"), { ms: 6000 });
+    kin.send(JSON.stringify({ type: "pose", pose: { p: [0, 0, 0], yaw: 0, speed: 0, clip: "idle" } }));
+    await until("the kin faces claude", () => all.some((m) => m.type === "frame" && m.poses?.kin?.yaw === 0), { ms: 4000 });
+    rpc({ jsonrpc: "2.0", method: "tools/input/chunk", params: { toolCallId: "tc-kin", name: "say", argument: "text", index: 0, delta: "And another thing", arguments: {} } });
+    await until("claude is mid-sentence", () => all.some((m) => m.type === "caption" && m.id === "claude" && m.text === "And another thing"), { ms: 3000 });
+    const incKin = incoming.length, capKin = all.length;
+    kin.send(JSON.stringify({ type: "request", id: "k1", verb: "say", args: { text: "I was just thinking that." } }));
+    const kinHit = await until("claude hears the kin", () => incoming.slice(incKin).find((m) => m.content?.[0]?.text?.includes("just thinking that")), { ms: 4000 });
+    await pause("an interruption would have come with it", 200);
+    check("an AI facing claude wakes it without cutting off its line",
+      kinHit?.metadata?.addressedBy === "talk-at" && !incoming.slice(incKin).some((m) => m.metadata?.interrupted) && !all.slice(capKin).some((m) => m.type === "caption" && m.id === "claude" && m.state !== "streaming"),
+      JSON.stringify({ kinHit, after: incoming.slice(incKin).map((m) => m.metadata), caps: all.slice(capKin).filter((m) => m.type === "caption") }));
+    rpc({ jsonrpc: "2.0", method: "tools/input/abort", params: { toolCallId: "tc-kin" } }); kin.close();
+
     // 2e) Operator token-row default (`talkAt: false, interruptible: false`) reaches the agent AND setting pulse_sec alone does not lock in defaults
     const hostQ = new WebSocket(`ws://127.0.0.1:${MPORT}/?token=quiet-agent-token`);
     const qResponses = new Map<number, any>();
@@ -575,6 +594,19 @@ try {
       && !!hushFrame && Object.keys(hushFrame).length === 1 && hostAbortRpcs.length === 0
       && !lookTexts.includes("you were interrupted"),
       JSON.stringify({ spkFrame, echoHit, hushBefore, hushAfterEcho, hushFrame, hostAbortRpcs }));
+
+    // 3b) claude's voice waits for whoever is talking: the words go out at once, the sidecar hears of them a second after the last sound
+    const mfQ = mediaFrames.length, stopped = "This one is waiting when you stop me.", waited = "I'll say this when there's a gap.", mic = (state: string) => watcher.send(JSON.stringify({ type: "typing", to: null, state }));
+    const spoke = (text = waited) => mediaFrames.slice(mfQ).some((f) => f.type === "speak" && f.text === text);
+    mic("mic"); await pause("the watcher's mic cue reaches claude", 150);
+    rpc({ jsonrpc: "2.0", id: nextId++, method: "tools/call", params: { name: "say", arguments: { text: stopped } } });
+    await until("the line that will be stopped is in the world's log", () => saysIn(all).some((x) => x.text === stopped), { ms: 4000 });
+    wSay("@claude, hold on!"); await until("claude is hushed", () => mediaFrames.slice(mfQ).some((f) => f.type === "hush"), { ms: 4000 });
+    rpc({ jsonrpc: "2.0", id: nextId++, method: "tools/call", params: { name: "say", arguments: { text: waited } } });
+    await until("claude's line is in the world's log", () => saysIn(all).some((x) => x.text === waited), { ms: 4000 });
+    await pause("a voice that doesn't wait would have started by now", 500); const over = spoke();
+    const offAt = performance.now(); mic("off"); await until("claude's voice starts in the gap", () => spoke(), { ms: 4000 }); const gap = performance.now() - offAt;
+    check("an AI's voice doesn't start while somebody is talking; it starts about a second after they stop, without the line they stopped", !over && gap > 800 && !spoke(stopped), JSON.stringify({ over, gap, stopped: spoke(stopped) }));
 
     // 4) wake_on_say overheard speech wakes as chat:addressed (wake-on-say) WITHOUT sending barge-in {type:"hush"}
     const wosOnId = nextId++;

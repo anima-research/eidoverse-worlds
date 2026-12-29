@@ -75,6 +75,14 @@ const enter = (target: Element | null = document.activeElement) => target?.dispa
   document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   check('a dismissal (Esc) is never held back: it is no answer', (await settled(e)) === 'stay' && !C.confirmOpen(), String(await settled(e)));
 }
+{ // a `safe` question: Enter is the no it opens on, and the yes only once Tab has gone to it
+  const a = C.confirmCenter({ title: 'Log out?', safe: true }); later(); enter();
+  const b = C.confirmCenter({ title: 'Log out?', safe: true }); later();
+  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); enter();
+  check('a safe question: Enter answers no, and Tab then Enter answers yes', (await settled(a)) === false && (await settled(b)) === true, `${await settled(a)} / ${await settled(b)}`);
+  const c = C.confirmCenter({ title: 'Log out?', safe: true }); later(); enter(document.querySelector('#confirm-center #cc-title'));
+  check('…and an Enter that lands on the card itself, on neither button, is a no', (await settled(c)) === false, String(await settled(c)));
+}
 { // (cold read) a held key: its first keydown answers the card, its auto-repeat (repeat: true) never answers the next one
   const key = (k: string, repeat: boolean) => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: k, repeat, bubbles: true, cancelable: true }));
   const a = C.confirmCenter({ title: 'A' }), b = C.confirmCenter({ title: 'B' });

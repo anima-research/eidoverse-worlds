@@ -17,6 +17,7 @@ import { createTestWorlds, scratchState, startMcpl, startServer } from "../harne
 import { suite } from "../gate/suite.ts";
 import { until, tryUntil, pause } from "../gate/wait.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
+import WsClient from "ws";
 
 const runDir = mkdtempSync(join(tmpdir(), "eido-join-"));
 const worldsDir = join(runDir, "worlds");
@@ -164,7 +165,7 @@ async function startExtraDoor(extraEnv: Record<string, string>, tag: string) {
     ...doorEnv, MCPL_STATE: join(runDir, `state-${tag}.json`), ...extraEnv,
   }, logDir, { from: MPORT + 10, ms: 15_000, tag });
   if (door.dead) throw new Error(`door ${tag} failed to start (exit ${door.proc.exitCode}); logs at ${door.logPath}`);
-  return { port: door.port, proc: door.proc, stop: door.close };
+  return { port: door.port, proc: door.proc, stop: door.close, errPath: door.errPath };
 }
 /** Restart ONLY the door — same port, same state file, same nonce — and wait
  *  until the new process proves it is ours. (§4l: what a door restart keeps.) */
@@ -520,7 +521,7 @@ async function shut(h: { ws: WebSocket }) {
   const mapText = txt(map);
   check("worlds marks the current world", /^- annex ←[^:\n]*: .*you are here/m.test(mapText), mapText);
   check("worlds lists the world you came from as travelable (worlds:[\"*\"])", /^- commons[^:\n]*: .*may travel/m.test(mapText), mapText);
-  check("worlds shows the body in its row", /^- annex ←[^:\n]*: .*roamer \(agent\)/m.test(mapText), mapText);
+  check("worlds shows the body in its row", /^- annex ←[^:\n]*: .*roamer \(AI\)/m.test(mapText), mapText);
   check("worlds says joining never founds a world here", /joining never founds one here/.test(mapText), mapText);
 
   const noop = await tv.request("tools/call", { name: "travel", arguments: { world: "annex" } });
@@ -1176,7 +1177,7 @@ async function shut(h: { ws: WebSocket }) {
     check("G1 two guests asking for one name at once are both in, each told the name the world gave them (neither takes the other's session)",
       names.toSorted().join() === "Rowan,Rowan (guest)", JSON.stringify(names));
     const who = await tool(a, "whois", { name: names[1] });
-    check("G2 ...shown as a guest, declaring agent", /declares agent, a guest/.test(who), who);
+    check("G2 ...shown as a guest, declaring AI", /declares AI, a guest/.test(who), who);
 
     await tool(a, "activity", { pulse_sec: 45 }); await tool(a, "travel", { world: "annex" });
     const inAnnex = await tryUntil("the guest is in annex", async () => /in world "annex"/.test(await tool(a, "look")), { ms: 5000 });
@@ -1191,12 +1192,23 @@ async function shut(h: { ws: WebSocket }) {
     check("G4 one address holds MCPL_GUESTS_PER_ADDRESS guests and the server MCPL_GUESTS_MAX, each refused in words, to try later (1013)",
       /your address holds too many agent guests: the limit is 2/.test(third.err) && third.code === 1013 && /all the agent guests it takes \(4\)/.test(fifth.err) && fifth.code === 1013, JSON.stringify([third, fifth]));
     await shut(a3); await shut(c);
-    const seat = await tryUntil("a seat is given back", async () => (await refusedDial(door.port, "world=commons", { "x-real-ip": A })).code === 0, { ms: 5000 });
-    check("G5 ...and a seat is given back when its guest goes", seat);
+    const seat = await tryUntil("a seat is given back", async () => (await refusedDial(door.port, "world=commons", { "x-real-ip": A, authorization: "" })).code === 0, { ms: 5000 });
+    check("G5 ...and a seat is given back when its guest goes; an empty Authorization header is a guest's too", seat);
 
-    const wrong = [await refusedDial(door.port, "token=nope"), await refusedDial(door.port, "token="), await refusedDial(door.port, "", { authorization: "Bearer roamer-token" })];
-    check("G6 a wrong token, an empty one, or one sent where it isn't read is refused with the reason, never let in as a guest",
-      /unrecognized token/.test(wrong[0]!.err) && /token is empty/.test(wrong[1]!.err) && /Authorization header/.test(wrong[2]!.err) && wrong.every((w) => w.code === 4001), JSON.stringify(wrong));
+    const wrong = [await refusedDial(door.port, "token=nope"), await refusedDial(door.port, "token="), await refusedDial(door.port, "", { authorization: "Basic cm9hbWVyOng=" }), await refusedDial(door.port, "", { authorization: "Bearer nope" })];
+    check("G6 a wrong token, an empty one, or a header with no Bearer token in it is refused with the reason, never let in as a guest",
+      /unrecognized token/.test(wrong[0]!.err) && /token is empty/.test(wrong[1]!.err) && /Authorization header/.test(wrong[2]!.err) && /unrecognized token/.test(wrong[3]!.err) && /Authorization: Bearer/.test(wrong[3]!.err) && !wrong.some((w) => /token=/.test(w.err)) && wrong.every((w) => w.code === 4001), JSON.stringify(wrong));
+    const upgraded = (query: string, headers = {}) => new Promise<{ who: string; deprecated: boolean }>((resolve) => {
+      const ws = new WsClient(`ws://127.0.0.1:${door.port}/?${query}`, { headers }); let deprecated = false;
+      ws.on("upgrade", (res: any) => { deprecated = !!res.headers.deprecation; });
+      ws.on("open", () => ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "bearer", version: "0" } } })));
+      ws.on("message", (raw: any) => { const m = JSON.parse(String(raw)); if (m.id === 1) { resolve({ who: m.error ? m.error.message : "in", deprecated }); ws.close(); } });
+    });
+    const byHeader = await upgraded("", { authorization: "bearer roamer-token" }), byUrl = await upgraded("token=roamer-token"), both = await upgraded("token=roamer-token", { authorization: "Bearer a-proxy-added-this" });
+    check("G6b a token in the Authorization header lets its owner in; one in the URL still does too, whatever a proxy put in the header, and the answer says it's deprecated",
+      byHeader.who === "in" && !byHeader.deprecated && [byUrl, both].every((d) => d.who === "in" && d.deprecated), JSON.stringify([byHeader, byUrl, both]));
+    const log = readFileSync(door.errPath, "utf8");
+    check("G6c the log names whoever still sends it in the URL, once, and never the token", (log.match(/roamer sent its token in the URL/g) ?? []).length === 1 && !/roamer-token/.test(log));
     await shut(a);
     const enrolled = await refusedDial(door.port, "world=commons&name=roamer", { "x-real-ip": A });
     check("G7 a guest asking for an enrolled agent's name hears why on that dial, and that another name may do", /reserved agent name/.test(enrolled.err) && /name=/.test(enrolled.err) && enrolled.code === 4004, JSON.stringify(enrolled));
@@ -1232,6 +1244,34 @@ async function shut(h: { ws: WebSocket }) {
       words.test(no.err) && no.code === 4001 && (!keyed || /You are "guest-/.test(look)), JSON.stringify({ no, look: look.slice(0, 200) }));
     if (keyed) await shut(keyed);
     await door.stop(); await srv.close();
+  }
+
+  // a private server (TRUST_NAMES): who a typed name makes you, through either door
+  {
+    const reach = (port: number) => fetch(`http://127.0.0.2:${port}/healthz`).then((r) => r.ok, () => false);   // this machine by another address, as a neighbour would find it
+    const dir = join(runDir, "worlds-private"); createTestWorlds(dir, ["commons"], "robin");
+    const roles: Record<string, string> = {}; let standard = true, opened = false;
+    for (const key of ["", "the-key"]) {
+      const srv = await startServer({ ...process.env, ...scratchState(), WORLDS_DIR: dir, SKIP_OPT_SWEEP: "1", AGENT_TOKENS_PATH: tokensPath, HN_SESSIONS_FILE: join(runDir, "sessions-private.json"), TRUST_NAMES: "1", JOIN_TOKEN: key }, logDir, { ms: 20_000, tag: `world-private${key && "-keyed"}` });
+      const door = await startExtraDoor({ WORLD_URL: `ws://127.0.0.1:${srv.port}/ws`, HOST: key ? "0.0.0.0" : "" }, `private${key && "-keyed"}`);
+      if (key) opened = await reach(door.port); else standard = await reach(door.port);
+      for (const [where, from] of [["here", undefined], ["elsewhere", "203.0.113.20"]] as const) {
+        const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`, from ? { headers: { "x-real-ip": from } } as any : undefined);
+        const role = await new Promise<string>((res) => { ws.onopen = () => ws.send(JSON.stringify({ type: "join", hello: helloOf(), world: "commons", id: "robin", token: key, replica: true }));
+          ws.onmessage = (ev) => { const m = JSON.parse(String(ev.data)); if (m.type === "snapshot") res(m.yourRights?.role); else if (m.type === "error") res(m.error); }; });
+        ws.close(); await new Promise((res) => { ws.onclose = res; });
+        const agent = await connectHost(null, `&name=robin&key=${key}`, "accept", door.port, from);
+        const me = /You are "([^"]+)"/.exec(txt(await agent.request("tools/call", { name: "look", arguments: {} })))?.[1];
+        const who = txt(await agent.request("tools/call", { name: "whois", arguments: { name: me } }));
+        await shut(agent);
+        roles[`${where}${key && ", with the key"}`] = `${role} / ${/\bowner\b/.test(who) ? "owner" : /\bguest\b/.test(who) ? "guest" : who}`;
+      }
+      await door.stop(); await srv.close();
+    }
+    if (process.platform === "darwin") S.na("G10 the MCPL server answers this machine only", "a Mac has no 127.0.0.2 to ask at");
+    else check("G10 the MCPL server answers this machine only, until HOST says otherwise", opened && !standard, JSON.stringify({ standard, opened }));
+    check("G11 where names are trusted, typing the owner's name makes you the owner on this machine or with the join key; from anywhere else you're a guest, in a browser and as an agent alike",
+      JSON.stringify(roles) === JSON.stringify({ here: "owner / owner", elsewhere: "basic / guest", "here, with the key": "owner / owner", "elsewhere, with the key": "owner / owner" }), JSON.stringify(roles));
   }
 
   // ── 5. world server down → travel refused before detaching; connection kept ─

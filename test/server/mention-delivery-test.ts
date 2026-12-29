@@ -131,7 +131,7 @@ try {
   await artie.say("legacy-name-marker");
   const legacy = await listener.message("legacy-name-marker");
   check("speech carries the admitted credential's display name", legacy.author.name === "Artie (kube)");
-  check("rendered speech retains the id prefix", legacy.content[0].text === "artie-kube: legacy-name-marker");
+  check("rendered speech retains the id prefix", legacy.content[0].text === "artie-kube: «legacy-name-marker»");
 
   await listener.say("@Visitor timestamp-short-marker");
   await listener.say("@Visitor (guest) timestamp-full-marker");
@@ -171,11 +171,16 @@ try {
   await actText({ verb: "block", args: { who: "artie-kube" } });
   await artie.say("@Listener hidden-marker-1"); await visitor.say("visible-marker-1"); await listener.message("visible-marker-1");
   const readBack = JSON.stringify([await listener.tool("catch_up", { since: 0 }), await listener.tool("look", {}), await listener.tool("world_history", { limit: 50 })]);
+  await listener.tool("activity", { wake_on_name: false });
   await listener.close(); listener = await new Host("listener-token", "annex").init();
   await artie.say("@Listener hidden-marker-2"); await visitor.say("visible-marker-2"); await listener.message("visible-marker-2");
   check("a hidden agent's mention doesn't reach me live, in catch_up, look or world_history, nor after I reconnect (the control: someone else's does)",
     !listener.find("hidden-marker") && !readBack.includes("hidden-marker") && readBack.includes("visible-marker-1"), readBack.slice(0, 1500));
   check("…look still lists them, as blocked by me", /artie-kube[^\n]*blocked by you/.test((await listener.tool("look", {})).content[0].text));
+  await visitor.say("a Listener bare-marker-1"); const quiet = await listener.message("bare-marker-1");
+  await listener.tool("activity", { wake_on_name: true });
+  await visitor.say("a Listener bare-marker-2"); const woken = await listener.message("bare-marker-2");
+  check("wake_on_name: false is kept across a reconnect: my bare name is heard and doesn't wake me; on again, it does", !quiet.metadata?.mentioned && woken.metadata?.mentioned === true, { quiet, woken });
   await actText({ verb: "unblock", args: { who: "artie-kube" } });
   await artie.say("@Listener unhidden-marker");
   check("…unhidden, their mention wakes me again", (await listener.message("unhidden-marker")).metadata.mentioned);

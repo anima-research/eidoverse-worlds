@@ -1,5 +1,6 @@
 import { CONFIG, bus, colorFor, assignColors } from '../base.js';
 import { mentionRx, mentionPattern } from './mention-rx.js';
+import { shortcodesFor, typeShortcode } from './shortcodes.js';
 import { lastWhy } from '../debug-log.js';
 import { initAttention, mountAttentionControls } from './attention.js';
 import { makeFrame } from './windows.js';
@@ -8,8 +9,12 @@ import { requestHistory } from '../net.js';
 import { COMMANDS, resolveCommand } from './commands/registry.js';
 import { register as registerAction } from './actions.js';
 import { escapeHtml as esc } from './markup.js';
+import { announce } from './announce.js';
+import { focusWorld } from './keys-focus.js';
 import { versionReady } from '../version.js';
+import { inEarshot } from '../earshot.js';
 import { presenceMark, presenceLabel } from '../../../shared/presence-wire.js';
+import { declaredLabel } from '../../../shared/declares.js';
 import { chatLogStore } from './chat-log-store.js';
 import { isHidden, isMuted, idFor, setHidden, hiddenPeople, blockNamed } from '../hidden.js';
 
@@ -34,7 +39,7 @@ const sentHistory = [];
 let historyIdx = -1;
 
 export function mentionsMe(text) {
-  return mentionRx(CONFIG.name).test(String(text ?? ''));
+  return mentionRx(CONFIG.name, atOnly).test(String(text ?? ''));
 }
 
 const MD_RX = /(\*\*([^*\n]+)\*\*)|(`([^`\n]+)`)|((?<![\w*])\*([^*\n]+)\*(?![\w*]))|((?<!\w)_([^_\n]+)_(?!\w))/g;
@@ -53,9 +58,9 @@ function inline(run) {
   return frag;
 }
 export const moderatorHeader = (world) => `From a moderator of world ‹${world}›, not from Eidoverse`;
-function renderBody(text, names, { links = true, bare = false } = {}) {
+function renderBody(text, names, { links = true } = {}) {
   const frag = document.createDocumentFragment();
-  const pattern = mentionPattern(names, { links, bare });
+  const pattern = mentionPattern(names, { links });
   let i = 0;
   for (const m of String(text).matchAll(pattern)) {
     if (m.index > i) frag.append(inline(text.slice(i, m.index)));
@@ -69,6 +74,8 @@ function renderBody(text, names, { links = true, bare = false } = {}) {
       a.className = 'lnk';
       frag.append(a);
       if (trail) frag.append(document.createTextNode(trail));
+    } else if (atOnly && m[2].toLowerCase() === CONFIG.name.toLowerCase()) {
+      frag.append(document.createTextNode(m[2]));
     } else {
       const s = document.createElement('span');
       const bare = m[2].replace(/^@/, '');
@@ -148,6 +155,7 @@ function persistLocalSay(who, text, meta) {
     ts: typeof meta.ts === 'number' && Number.isFinite(meta.ts) ? meta.ts : Date.now(),
     actor: who,
     text: String(text ?? ''),
+    ...(typeof meta.lang === 'string' && meta.lang ? { lang: meta.lang } : {}),
     ...(meta.spoken === true && Number.isSafeInteger(meta.utt) && meta.utt >= 0
       ? { spoken: true, utt: meta.utt, ...(typeof meta.t0 === 'number' && Number.isFinite(meta.t0) ? { t0: meta.t0 } : {}) } : {}),
   };
@@ -215,7 +223,7 @@ function seqsOf(row) {
 
 function insertHistorical(who, text, ts, seq, meta = null) {
   renderedSeqs.add(seq);
-  const line = buildLine(who, text, { ts, historical: true });
+  const line = buildLine(who, text, { ts, historical: true, ...(typeof meta?.lang === 'string' && meta.lang ? { lang: meta.lang } : {}) });
   line.dataset.seq = String(seq);
   line.dataset.author = who;
   line.dataset.tsn = String(ts ?? 0);
@@ -442,12 +450,20 @@ const pad2 = (n) => String(n).padStart(2, '0');
 
 const renderedSeqs = new Set();
 
+/** Say a new line aloud: not my own, not a blocked person's, not what was said before I came (`replay`). */
+function sayLine(who, text, meta) {
+  if (meta.replay || who === CONFIG.name || isHidden(who)) return;
+  announce(who && who !== '*' ? `${who}: ${text}` : text, { sure: mentionsMe(text) || meta.answer === true });
+}
+
+/** meta.replay: said before I came. meta.answer: the reply to something I asked, said however busy it is. */
 export function logChat(who, text, kind = '', meta = {}) {
   if (typeof meta.seq === 'number' && meta.seq >= 0) {
     if (renderedSeqs.has(meta.seq) || meta.seq <= trimmedThrough) return;
     renderedSeqs.add(meta.seq);
     persistLocalSay(who, text, meta);
   }
+  sayLine(who, text, meta);
   recent.push({ who, text: String(text).slice(0, 140), kind });
   if (recent.length > 12) recent.shift();
   bus.emit('xr:repaint');
@@ -499,29 +515,30 @@ export function logChat(who, text, kind = '', meta = {}) {
   } else logEl.appendChild(line);
   trimLog();
 
-  account(line, { who, text, merged: false,
+  account(line, { who, text, merged: false, tell: meta.tell === true,
     newlyPinged: line.dataset.kind === 'mention', wasAtBottom });
 }
 
-function account(line, { who, text, merged, newlyPinged, wasAtBottom }) {
+/** `tell`: a system line that counts as unread, since nothing else says it. */
+function account(line, { who, text, merged, newlyPinged, wasAtBottom, tell = false }) {
   const seen = frame.visible && wasAtBottom;
   if (seen) scrollToEnd();
   else {
-    if (!merged && line.dataset.kind !== 'system') unread++;
+    if (!merged && (tell || line.dataset.kind !== 'system')) unread++;
     if (newlyPinged) unreadMentions++;
     paintUnread();
   }
   if (newlyPinged) bus.emit('pinged', { who, text });
 }
 
-function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, links = true } = {}) {
+function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, links = true, lang = '' } = {}) {
   const sys = who === '*';
   const mine = who === CONFIG.name;
   const pinged = !sys && !mine && mentionsMe(text);
 
   // the label comes from live presence (the word a speaker declared at the door, spec/PROTOCOL.md §6a: any word,
-  // shown as said; none, no label), never from the log
-  const declared = sys || mine ? null : (getPeople().find((p) => p.id === who)?.declares ?? null);
+  // shown as said, an AI's as a ◈; none, no label), never from the log
+  const declared = sys || mine ? '' : declaredLabel(getPeople().find((p) => p.id === who)?.declares);
 
   const line = document.createElement('div');
   line.className = `line ${sys ? 'sys' : ''} ${mine ? 'me' : ''} ${declared ? 'declared' : ''} ${pinged ? 'ping' : ''}`;
@@ -542,7 +559,7 @@ function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, 
   const w = document.createElement('span');
   w.className = 'who';
   w.textContent = who;
-  if (typeof declared === 'string' && declared) w.dataset.declares = declared;
+  if (declared) w.dataset.declares = declared;
   if (!sys) w.style.color = colorFor(who);
   if (!sys && !mine) {
     w.onclick = () => { open(); insertMention(who); };
@@ -551,7 +568,8 @@ function buildLine(who, text, { kind = '', ts = Date.now(), historical = false, 
 
   const b = document.createElement('span');
   b.className = 'body';
-  b.append(renderBody(text, namesForHighlight(), { links, bare: sys }));
+  b.lang = typeof lang === 'string' ? lang : '';   // '' is "not known": without it the page's own English would be claimed for it
+  b.append(renderBody(text, namesForHighlight(), { links }));
 
   line.append(t, w, b);
   applyFilter(line);
@@ -631,9 +649,12 @@ function insertAtCursor(str) {
 }
 
 let acBox = null, acItems = [], acIndex = 0, acStart = -1, acKind = null;
+let acGen = 0;   // in each row's id: a new list is a new row to a screen reader, even at the same place
+const pointAC = () => inputEl.setAttribute('aria-activedescendant', `chat-ac-${acGen}-${acIndex}`);
 
 function closeAC() {
   acBox.style.display = 'none';
+  inputEl.removeAttribute('aria-activedescendant');
   acItems = []; acStart = -1; acKind = null;
 }
 
@@ -656,20 +677,24 @@ function updateAC() {
       .filter((p) => p.id.toLowerCase().includes(q) && p.id !== CONFIG.name)
       .slice(0, 8);
     return showAC(
-      hits.map((p) => ({ value: `@${p.id}`, label: p.id, hint: p.declares || 'here' })),
+      hits.map((p) => ({ value: `@${p.id}`, label: p.id, hint: declaredLabel(p.declares) || 'here' })),
       caret - at[1].length - 1, 'at',
     );
   }
+
+  const emoji = shortcodesFor(upto);
+  if (emoji) return showAC(emoji.hits.map(([name, e]) => ({ value: e, label: `${e} :${name}:` })), emoji.from, 'emoji');
   closeAC();
 }
 
 function showAC(items, start, kind) {
   if (!items.length) return closeAC();
-  acItems = items; acIndex = 0; acStart = start; acKind = kind;
+  acItems = items; acIndex = 0; acStart = start; acKind = kind; acGen++;
   acBox.innerHTML = '';
   items.forEach((it, i) => {
     const row = document.createElement('div');
     row.className = `ac-row ${i === 0 ? 'on' : ''}`;
+    row.id = `chat-ac-${acGen}-${i}`; row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(i === 0));
     row.innerHTML = `<span class="ac-l"></span><span class="ac-h"></span>`;
     row.querySelector('.ac-l').textContent = it.label;
     row.querySelector('.ac-h').textContent = it.hint ?? '';
@@ -677,12 +702,14 @@ function showAC(items, start, kind) {
     acBox.appendChild(row);
   });
   acBox.style.display = 'block';
+  pointAC();
 }
 
 function moveAC(d) {
   if (!acItems.length) return;
   acIndex = (acIndex + d + acItems.length) % acItems.length;
-  [...acBox.children].forEach((c, i) => c.classList.toggle('on', i === acIndex));
+  [...acBox.children].forEach((c, i) => { c.classList.toggle('on', i === acIndex); c.setAttribute('aria-selected', String(i === acIndex)); });
+  pointAC();
   acBox.children[acIndex]?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -694,6 +721,7 @@ function acceptAC() {
   setInput(v.slice(0, acStart) + it.value + ' ' + v.slice(caret));
   const p = acStart + it.value.length + 1;
   inputEl.setSelectionRange(p, p);
+  announce(`${it.label} is in the line`);   // it took the Enter: without a word, that sounds like it was sent
   closeAC();
 }
 
@@ -784,7 +812,7 @@ const CHAT_LOCAL = {
   me(rest, arg) { if (arg) onSend(`* ${CONFIG.name} ${arg}`); },
   who() {
     const list = getPeople().map((p) => p.id).join(', ');
-    logChat('*', `here now: ${list || 'just you'}`);
+    logChat('*', `here now: ${list || 'just you'}`, '', { answer: true });
   },
   clear() {
     logEl.innerHTML = '';
@@ -830,7 +858,7 @@ export const chat = {
     inputEl.focus();
     scrollToEnd();
   },
-  close() { setInput(''); closeAC(); inputEl.blur(); },
+  close() { setInput(''); closeAC(); focusWorld(inputEl); },
   get isOpen() { return document.activeElement === inputEl; },
   toggle() { frame.toggle(); },
   submit: (text) => { const v = String(text ?? '').trim(); if (v) submitLine(v); },
@@ -917,6 +945,7 @@ function initSidePane() {
   });
   bus.on('roster', () => { paintSide(); paintWho(); });
   bus.on('presence:me', () => { paintSide(); paintWho(); });
+  bus.on('speech-state', () => paintSide());
   setInterval(() => { if (frame?.visible && sideSt.open) paintSide(); }, 2000);
   applySide();
 }
@@ -962,10 +991,11 @@ function paintSide(force = false) {
   const others = people.filter((p) => !p.me).length;
   sideEl('head').textContent =
     others === 0 ? 'just you' : `${others} other${others === 1 ? '' : 's'} here`;
+  const earshot = (p) => { const near = p.me ? null : inEarshot(p.id); return near == null ? '' : ` title="${near ? 'in earshot' : 'out of earshot'}"`; };
   const html = people.length
-      ? people.map((p) => `<button type="button" class="who-row ${p.me ? 'self' : ''}" data-name="${esc(p.id)}"${p.me || !personUi ? '' : ' aria-haspopup="menu"'}>
+      ? people.map((p) => `<button type="button" class="who-row ${p.me ? 'self' : ''}" data-name="${esc(p.id)}"${earshot(p)}${p.me || !personUi ? '' : ' aria-haspopup="menu"'}>
           <span class="who-mark" data-presence="${esc(presenceMark(p))}" title="${esc(presenceLabel(p))}"></span>
-          <span class="n" style="color:${colorFor(p.id)}">${esc(p.id)}${p.me ? ' (you)' : ''}</span>${personUi ? personUi.badgeHtml(p.id, esc) : ''}${personUi?.muted?.(p.id) ? '<span class="who-muted" title="muted by a moderator" aria-label="muted">⊘</span>' : ''}
+          <span class="n" style="color:${colorFor(p.id)}">${esc(p.id)}${p.me ? ' (you)' : ''}</span>${personUi ? personUi.crownHtml(p.id) : ''}${personUi?.muted?.(p.id) ? '<span class="who-muted" title="muted by a moderator" aria-label="muted">⊘</span>' : ''}
           <span class="d">${p.dist == null ? '' : p.dist.toFixed(0) + 'm'}</span></button>${isHidden(p.id) ? '<div class="who-mine">blocked by you</div>' : isMuted(p.id) ? '<div class="who-mine">muted for you</div>' : ''}${stripName === p.id && personUi ? '<div class="pm-strip" data-for="' + esc(p.id) + '"></div>' : ''}`).join('')
     : '<div class="who-empty">nobody yet</div>';
   const listEl = sideEl('list');
@@ -986,6 +1016,9 @@ let chatFs = 14;
 const CMD_LS = 'ew-chat-md';
 let chatMd = true;
 try { chatMd = localStorage.getItem(CMD_LS) !== '0' } catch {}
+const CAT_LS = 'ew-chat-at-only';   // my bare name is no mention, for a name that is an ordinary word
+let atOnly = false;
+try { atOnly = localStorage.getItem(CAT_LS) === '1' } catch {}
 export const chatMarkdownOn = () => chatMd;
 try { chatFs = Math.min(20, Math.max(11, parseFloat(localStorage.getItem(CFS_LS)) || 14)) } catch {}
 function initChatGear() {
@@ -1013,6 +1046,9 @@ function initChatGear() {
       <div class="gp-row"><span>markdown</span>
         <button data-md="1" class="${chatMd ? 'on' : ''}">on</button>
         <button data-md="0" class="${!chatMd ? 'on' : ''}">off</button></div>
+      <div class="gp-row"><span>mentions</span>
+        <button data-at="0" class="${!atOnly ? 'on' : ''}" title="your name, with or without an @">my name</button>
+        <button data-at="1" class="${atOnly ? 'on' : ''}" title="for a name that is an ordinary word">only @name</button></div>
       <div class="gp-row"><span>People Here</span>
         <button data-side="left" class="${sideSt.pos === 'left' ? 'on' : ''}">left</button>
         <button data-side="right" class="${sideSt.pos !== 'left' ? 'on' : ''}">right</button></div>`;
@@ -1020,10 +1056,13 @@ function initChatGear() {
     placeGear();
   };
   pop.onclick = (e) => {
-    const fs = e.target?.dataset?.fs, sd = e.target?.dataset?.side, md = e.target?.dataset?.md;
+    const fs = e.target?.dataset?.fs, sd = e.target?.dataset?.side, md = e.target?.dataset?.md, at = e.target?.dataset?.at;
     if (md != null) {
       chatMd = md === '1';
       try { localStorage.setItem(CMD_LS, md) } catch {}
+    } else if (at != null) {
+      atOnly = at === '1';
+      try { localStorage.setItem(CAT_LS, at) } catch {}
     } else if (fs) {
       chatFs = Math.min(20, Math.max(11, chatFs + Number(fs)));
       try { localStorage.setItem(CFS_LS, String(chatFs)) } catch {}
@@ -1086,12 +1125,12 @@ export function initChat({ send, typing, people, person }) {
     <div class="chat-cols">
       <div class="chat-main">
         <div class="chat-tabs"></div>
-        <div id="chatlog" class="chat-log"></div>
+        <div id="chatlog" class="chat-log" role="log" aria-label="chat messages" aria-live="off"></div>
         <button id="chat-jump" class="chat-jump"></button>
         <div class="chat-typing"></div>
         <div class="chat-compose">
-          <div id="chat-ac" class="ac panel"></div>
-          <textarea id="chatline" rows="1" enterkeyhint="send" placeholder="say something…  @ to mention · / for commands"></textarea>
+          <div id="chat-ac" class="ac panel" role="listbox" aria-label="suggestions"></div>
+          <textarea id="chatline" rows="1" aria-label="say something" aria-autocomplete="list" aria-controls="chat-ac" enterkeyhint="send" placeholder="say something…  @ to mention · / for commands"></textarea>
           <button type="button" class="chat-gear" title="chat options" aria-expanded="false" aria-haspopup="dialog"></button>
         </div>
       </div>
@@ -1135,7 +1174,8 @@ export function initChat({ send, typing, people, person }) {
     if (logEl.scrollTop < 60) loadOlder();
   });
 
-  inputEl.addEventListener('input', () => {
+  inputEl.addEventListener('input', (e) => {
+    typeShortcode(inputEl, e);
     sizeInput();
     updateAC();
     const now = performance.now();
@@ -1179,7 +1219,7 @@ export function initChat({ send, typing, people, person }) {
       setInput('');
       historyIdx = -1;
       closeAC();
-      if (!v) { inputEl.blur(); return; }
+      if (!v) { focusWorld(inputEl); return; }
       submitLine(v);
     }
   });
@@ -1247,6 +1287,7 @@ function paintTabs() {
   const mk = (key, label) => {
     const b = document.createElement('button');
     b.className = filter === key ? 'on' : '';
+    b.setAttribute('aria-pressed', String(filter === key));
     const lbl = document.createElement('span');
     lbl.textContent = label;
     b.append(lbl);

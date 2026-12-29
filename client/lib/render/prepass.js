@@ -58,8 +58,8 @@ export function makePrePass(renderer, scene, camera) {
   const up = pre.updateBefore.bind(pre);
   pre.updateBefore = (frame) => {
     const r = frame.renderer, prev = r.getRenderObjectFunction();
-    r.setRenderObjectFunction(prePassObjects(r, prev, own));
-    try { return up(frame); } finally { r.setRenderObjectFunction(prev); }
+    r.setRenderObjectFunction(prePassObjects(r, prev, own)); const { fog, fogNode } = scene; scene.fog = scene.fogNode = null;   // it draws none, and a program's name says which fog the scene had
+    try { return up(frame); } finally { r.setRenderObjectFunction(prev); scene.fog = fog; scene.fogNode = fogNode; }
   };
   // once per draw, not once per animation frame: a still is a second draw inside one (capture.js), and three runs FRAME nodes
   // once per frame, so it would read the loop's last pose (post-pixels PXO8; the scene pass and glow do the same, PXA9)

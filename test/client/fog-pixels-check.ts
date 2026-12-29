@@ -57,19 +57,39 @@ try {
   check("FL5 looking straight down on it the share is Godot's: 1 − exp(−depth × density)", near(c.flat, share(K, 3)), JSON.stringify({ c, want: +share(K, 3).toFixed(4) }));
 
   // water: its optics take the scene's fog over, and must keep the layer; under water there is none
-  const w = await js(`const W = await import('/lib/water.js'); W.applyWater({ size: 8, water: { level: 0.4 } }, () => -3);
+  // the water's own fog is another node, so another program for everything: made ahead in a world that was dry, and worn when all are ready (__fogIs)
+  await js(`const { renderer, scene } = await import('/lib/core.js'), VV = await import('/lib/realize/water-volumes.js'), N = renderer._nodes, make = N._createNodeBuilder; globalThis.__late = [];
+    N._createNodeBuilder = function (o, m) { if (renderer._currentRenderContext && o.scene === scene && __known.has(o.object)) __late.push((m.name || m.type) + ' on ' + (o.object.name || o.object.type)); return make.call(this, o, m); };
+    globalThis.__known = new Set(); scene.traverseVisible((o) => { if (o.isMesh || o.isSprite) __known.add(o); });
+    globalThis.__fogIs = async (wet) => { for (let i = 0; i < 1500 && VV.waterDebug().enabled !== wet; i++) await new Promise((r) => requestAnimationFrame(r)); for (let i = 0; i < 6; i++) await new Promise((r) => requestAnimationFrame(r)); return VV.waterDebug().enabled === wet; }; return true;`);
+  const poured = await js(`const { scene } = await import('/lib/core.js'), W = await import('/lib/water.js'), dry = scene.fogNode; W.applyWater({ size: 8, water: { level: 0.4 } }, () => -3); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const waited = scene.fogNode === dry; const worn = await __fogIs(true); return { waited, worn, late: [...new Set(__late.splice(0))], known: __known.size };`);
+  check("FL8 the first water in a dry world: the shaders under its fog are made before it is worn, and nothing that stood there is built in a frame", poured.waited && poured.worn && poured.known > 4 && poured.late.length === 0, JSON.stringify(poured));
+  const w = await js(`const W = await import('/lib/water.js');
     // (a small sheet: its waves would stand between the eye and the ground beyond it)
     const over = await __read([0, 1.5, 0], [0, 2.5, -10], { mid: [1.5, 1.5, -9.5], ground: [18, 0, -30] }, 20);
     // two frames with the eye held a metre under the surface: what the sky's part does, and a box 3 m off with the layer and without
     const { scene, camera } = await import('/lib/core.js'), VV = await import('/lib/realize/water-volumes.js'), Sk = await import('/lib/sky/sky.js'), sunk = __box(0, -1, -3);
     const down = async () => { for (let i = 0; i < 2; i++) { camera.position.set(0, -1, 0); VV.updateWaterView(); Sk.updateSky(performance.now(), 0); } const dome = scene.children.find((c) => c.name === 'sky fog').visible; const r = await __read([0, -1, 0], [0, -1.05, -3], { sunk: [0, -1, -2.5] }, 0); return { dome, ...r }; };
     const under = await down(); await __env({}); const plain = await down(); await __env({ fogHeight: 3, fogHeightDensity: ${K} }); scene.remove(sunk); camera.position.set(0, 1.5, 0); VV.updateWaterView();
-    W.applyWater(null); const gone = await __read([0, 1.5, 0], [0, 2.5, -10], { mid: [1.5, 1.5, -9.5] }, 20); return { over, under, plain, gone, node: !!scene.fogNode };`);
+    W.applyWater(null); await __fogIs(false); const gone = await __read([0, 1.5, 0], [0, 2.5, -10], { mid: [1.5, 1.5, -9.5] }, 20); return { over, under, plain, gone, node: !!scene.fogNode };`);
   check("FL6 with water in the world the layer is still there, and still there when the water is taken away; under water there is none of it",
     near(w.over.mid, share(K, dMid)) && near(w.over.ground, share(K, Math.hypot(18, 30, 1.5)), 0.04) && near(w.gone.mid, share(K, dMid)) && w.under.dome === false && near(w.under.sunk, w.plain.sunk, 0.004) && w.plain.sunk > 0, JSON.stringify(w));
 
   const z = await js(`await __env({}); return await __read([0, 1.5, 0], [0, 2.5, -10], { mid: [1.5, 1.5, -9.5], high: [3.4, 6, -9.2] });`);
   check("FL7 with the layer taken away nothing is fogged by it", z.mid < 0.005 && z.high < 0.005, JSON.stringify(z));
+  // poured, drained and poured again while the first pour's shaders are still being made: that job is over, though water is wanted once more. Taken up
+  // again it put the fog on with what it had skipped unmade, 18 programs in one frame of 2.5 s (12-26)
+  const twice = await js(`const { renderer, scene } = await import('/lib/core.js'), W = await import('/lib/water.js'), VV = await import('/lib/realize/water-volumes.js'), compile = renderer.compileAsync, dry = scene.fogNode, jobs = [];
+    const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r)); }, pour = (on) => { W.applyWater(on ? { size: 8, water: { level: 0.4 } } : null, () => -3); VV.updateWater(); }, till = async (f) => { for (let i = 0; i < 600 && !f(); i++) await frames(1); return f(); };
+    renderer.compileAsync = (o, c, t, ...r) => { if (!t?.userData?.worldTwin) return compile.call(renderer, o, c, t, ...r); let go; const p = new Promise((q) => { go = q; }).then(() => compile.call(renderer, o, c, t, ...r)); jobs.push(go); return p; };
+    try { pour(true); const first = await till(() => jobs.length > 0), one = jobs.length; pour(false); pour(true); for (const go of jobs.splice(0)) go(); const second = await till(() => jobs.length > 0); await frames(5); const early = scene.fogNode !== dry;
+      renderer.compileAsync = compile; for (const go of jobs.splice(0)) go(); const worn = await __fogIs(true); W.applyWater(null); await __fogIs(false); return { first, one, second, early, worn }; } finally { renderer.compileAsync = compile; }`);
+  check("FL10 water poured, drained and poured again: the fog waits for the last pour's shaders, not the first's", twice.first && twice.second && !twice.early && twice.worn, JSON.stringify(twice));
+  // a world that has water is fogged by it from its first picture, by what the world says: its sheet is made later, and every program was then made again
+  const born = await js(`const S = await import('/lib/state.js'), VV = await import('/lib/realize/water-volumes.js'), was = structuredClone(S.state.st); S.hydrate({ ...was, terrain: { size: 40, amp: 1, seed: 3 }, water: { level: -20 } }); VV.updateWater();
+    const wet = VV.waterDebug().enabled; S.hydrate(was); VV.updateWater(); return { wet, dry: !VV.waterDebug().enabled };`);
+  check("FL9 a world that has water wears its fog in the first frame after the world is known, and a dry one never does", born.wet && born.dry, JSON.stringify(born));
 } catch (e: any) { check("the check ran to its end", false, String(e?.stack ?? e).slice(0, 500)); }
 console.log(`[fog-pixels-check] ${tally.passed} passed, ${tally.failed} failed${tally.note()}`);
 await bench.cleanup(tally.failed ? 1 : 0);

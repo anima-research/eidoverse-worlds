@@ -26,14 +26,17 @@ import { VisionStreamController } from "./vision-stream.ts";
 import { redialer, REDIAL } from "../shared/redial.js";
 import { shown } from "../shared/shown.js";
 import { makeHidden } from "../shared/hidden.js";
+import { nameShown } from "../shared/protocol/names.js";
 import { toolList, handleTool, cutSpeech, INSTRUCTIONS, type ToolCtx } from "./tools.ts";
 import { pingDelivery, type WirePing } from "./ping-wire.ts";
-import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, missedReadNotice } from "./event-wire.ts";
+import { eventTags, catchupHeaderTags, catchupReplayTags, interruptNoticeTags, cutsMeOff, missedReadNotice } from "./event-wire.ts";
 import { TypingRelay } from "./typing-relay.ts";
+import { VoiceTurn } from "./voice-turn.ts";
+import { QUIET_MS } from "./agent-senses.ts";
 import { StreamRelay, quoteHeard } from "./stream-relay.ts";
 import { MANIFEST_WITH_REVISION } from "./manifest.ts";
 import { aid1Slug, type Aid1Payload } from "../server/aid1.ts";
-import { resolveCaller, queryTokenOf } from "../server/caller.ts";
+import { bearerOf, resolveCaller, queryTokenOf } from "../server/caller.ts";
 import { IDENTITY_ISSUER_KEY, IDENTITY_ISSUER, IDENTITY_AUDIENCE } from "../server/aid1-issuer.ts";
 import { atomicWrite } from "../server/fs-util.ts";
 import { displayNameIndex, lookupToken, readTokenRegistry, wireAuthors, type TokenAuth } from "./token-registry.ts";
@@ -43,6 +46,7 @@ import { socketKeyOf, takeSocket, releaseSocket } from "../server/ws-count.ts";
 import { leavePhrase } from "../shared/presence-wire.js";
 
 const PORT = Number(process.env.MCPL_PORT ?? 8941);
+const HOST = process.env.HOST || "127.0.0.1";
 const WAIT_FLOOR_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : REDIAL.full))(Number(process.env.MCPL_WAIT_FLOOR_MS || REDIAL.full));
 const WAIT_CAP_MS = ((n) => (Number.isFinite(n) && n >= WAIT_FLOOR_MS ? n : REDIAL.ceiling))(Number(process.env.MCPL_WAIT_CAP_MS || REDIAL.ceiling));
 const WAIT_MAX_MS = ((n) => (Number.isFinite(n) && n > 0 ? n : 30 * 60_000))(Number(process.env.MCPL_WAIT_MAX_MS || 30 * 60_000));
@@ -90,8 +94,8 @@ if (seqMigrated) {
   }
 }
 const chosenAvatar: Record<string, string> = (_state.__avatar as Record<string, string>) ?? {};
-const activityCfg: Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; maxHearingRadius?: number | null; earmuffs?: number | null }> =
-  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; maxHearingRadius?: number | null; earmuffs?: number | null }>) ?? {};
+const activityCfg: Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; wakeOnName?: boolean; maxHearingRadius?: number | null; earmuffs?: number | null }> =
+  (_state.__activity as Record<string, { pulseSec?: number; radiusM?: number; talkAt?: boolean; wakeOnSay?: boolean; wakeOnName?: boolean; maxHearingRadius?: number | null; earmuffs?: number | null }>) ?? {};
 const visionCfg: Record<string, AgentVisionSettings> =
   (_state.__vision as Record<string, AgentVisionSettings>) ?? {};
 const hiddenBy: Record<string, Record<string, unknown>> = (_state.__hidden as Record<string, Record<string, unknown>>) ?? {};
@@ -378,6 +382,7 @@ class Session {
     if (saved) ag.setActivity(saved);
     ag.setTalkAt(saved?.talkAt ?? this.auth.talkAt ?? true);
     ag.setWakeOnSay(saved?.wakeOnSay ?? this.auth.wakeOnSay ?? false);
+    ag.wakeOnName = saved?.wakeOnName ?? true;
     if (saved && (Object.hasOwn(saved, "maxHearingRadius") || Object.hasOwn(saved, "earmuffs"))) ag.setMaxHearingRadius(saved.maxHearingRadius ?? saved.earmuffs ?? null);
   }
 
@@ -405,11 +410,21 @@ class Session {
   }
 
   private mediaSock: WebSocket | null = null;
+  private voice: VoiceTurn | null = null;
   private mediaServer: { stop: (closeActiveConnections?: boolean) => void } | null = null;
 
   private startMediaBridge(port: number) {
-    this.agent.onMedia = (frame) => {
-      try { this.mediaSock?.send(JSON.stringify(frame)); } catch { }
+    const agent = this.agent, send = (frame: unknown) => { if (!this.mediaSock) return false; try { this.mediaSock.send(JSON.stringify(frame)); return true; } catch { return false; } };
+    this.voice?.drop();
+    // a line that found no gap isn't spoken, and its writer is told, if there is a voice program to have spoken it
+    const voice = this.voice = new VoiceTurn({
+      busy: () => agent.senses.busy(Date.now(), QUIET_MS),
+      send: (line) => { if (!send({ type: "speak", ...line })) return false; agent.senses.noteVoiced(line.seq); return true; },
+      unspoken: (line) => { if (this.mediaSock) this.deliver(`nobody left a gap for your voice, so this wasn't spoken aloud (it's in the chat): '${quoteHeard(line.text)}'`, { id: "world", name: agent.world }, { tags: interruptNoticeTags() }); },
+    });
+    agent.onMedia = (frame) => {
+      const f = frame as { type?: string; seq?: number; text?: string };
+      if (f.type === "speak") voice.say({ seq: Number(f.seq), text: String(f.text ?? "") }); else send(frame);
     };
     if (this.mediaServer) {
       console.log(`[mcpl] media bridge already listening on :${port} — reusing`);
@@ -421,7 +436,7 @@ class Session {
       fetch: (req, srv) => srv.upgrade(req) ? undefined : new Response("media bridge: websocket only", { status: 426 }),
       websocket: {
         open: (ws) => {
-          if (this.mediaSock) { try { this.mediaSock.close(4001, "replaced"); } catch {} }
+          if (this.mediaSock) { try { this.mediaSock.close(4001, "replaced"); } catch {} this.voice?.programGone(); }
           this.mediaSock = ws as never;
           console.log(`[mcpl] media sidecar attached on :${port} — asking for a credential`);
           try { this.agent.requestMediaCredential({ publish: true, subscribe: false }); }
@@ -430,12 +445,13 @@ class Session {
         message: (_ws, raw) => {
           try {
             const frame = JSON.parse(String(raw)) as { type?: string; seq?: number };
-            if (frame?.type === "aired") { void this.attestAired(Number(frame.seq)); return; }
+            if (frame?.type === "ended") { this.voice?.ended(Number(frame.seq)); return; }
+            if (frame?.type === "aired") { this.voice?.ended(Number(frame.seq)); this.agent.senses.noteVoiced(Number(frame.seq)); void this.attestAired(Number(frame.seq)); return; }
             this.agent.sendMedia(frame as never);
           } catch (e) { console.warn("[mcpl] bad media frame:", (e as Error).message); }
         },
         close: (ws) => {
-          if (this.mediaSock === (ws as never)) this.mediaSock = null;
+          if (this.mediaSock === (ws as never)) { this.mediaSock = null; this.voice?.programGone(); }
         },
       },
       error: (e: Error) => { console.warn("[mcpl] media bridge error:", e.message); return undefined; },
@@ -464,6 +480,7 @@ class Session {
   close(opts?: { hostLost?: boolean }) {
     if (this.closed) return;
     this.closed = true;
+    this.voice?.drop();
     this.clearWait();
     clearInterval(this.seenTimer);
     this.seenTimer = undefined;
@@ -607,7 +624,7 @@ class Session {
     old.onEvent = null;
     old.onPing = null;
     old.onSaid = null;
-    old.onMedia = null;
+    old.onMedia = null; this.voice?.drop();
     old.onFatalClose = null;
     this.typing.stop();
     this.stream.stop("abort");
@@ -744,14 +761,14 @@ class Session {
     // decision is made from world state (`channelOpen`, `ev.mention`), never a tag: tags describe, never authorize.
     agent.onEvent = (ev) => {
       // §16.2 sender facet: a status is only its own declaration (PROTOCOL §6a rule 3), carried verbatim as
-      // metadata.declares; only "agent" maps to a tag (chat:from-agent, declaration.ts senderFacet), and
+      // metadata.declares; a declared AI also gets a tag (chat:from-agent, declaration.ts senderFacet), and
       // chat:from-human never comes from an absence.
       const declares = this.agent.declaresOf(ev.who);
       const md = declares ? { metadata: { declares } } : {};
       if (ev.kind === "say") {
         const isAddressed = !!(ev.mention || ev.addressed);
-        const isDirected = !!(ev.mention || ev.addressedBy === "talk-at");
-        if (isDirected) {
+        if (cutsMeOff(ev, declares)) {
+          this.voice?.drop();
           if (this.mediaSock) {
             try { this.mediaSock.send(JSON.stringify({ type: "hush" })); } catch { }
           }
@@ -769,12 +786,12 @@ class Session {
           : md;
         // Talk-at and wake-on-say use the same `mentioned: true` transition shim as ping-wire.ts so pre-tag hosts
         // wake without needing `@`, while tag-aware hosts read `chat:addressed` (without `chat:mention`) +
-        // `metadata.addressedBy`. Only directed speech (mention or talk-at) interrupts active streaming/voice.
+        // `metadata.addressedBy`.
         this.deliver(ev.text!, authorOf(ev.who), isAddressed
           ? { tags: eventTags("say", { declares, mention: !!ev.mention, addressed: true }), mentioned: true, ...sayMeta }
           : { tags: eventTags("say", { declares }), ...md });
       } else if (ev.kind === "act") {
-        if (this.channelOpen) this.deliver(`* ${ev.who} ${ev.text}`, { id: "world", name: this.agent.world },
+        if (this.channelOpen) this.deliver(`* ${nameShown(ev.who)} ${ev.text}`, { id: "world", name: this.agent.world },
           { tags: eventTags("act", { declares }), ...md });
       } else if (ev.kind === "activity") {
         if (!this.granted(CAP.channelsIncoming)) {
@@ -796,10 +813,10 @@ class Session {
           { tags: eventTags("world-change", { part: ev.part }), metadata: { worldChange: true, ...(declares ? { declares } : {}) } });
       } else if (this.channelOpen) {
         const line = ev.kind === "arrive"
-          ? `* ${ev.who} arrived in the world`
+          ? `* ${nameShown(ev.who)} arrived in the world`
           : ev.reason && ev.reason !== "left"
-            ? `* ${ev.who} ${leavePhrase(ev.reason)} (left the world)`
-            : `* ${ev.who} left the world`;
+            ? `* ${nameShown(ev.who)} ${leavePhrase(ev.reason)} (left the world)`
+            : `* ${nameShown(ev.who)} left the world`;
         const meta = ev.reason ? { metadata: { ...(declares ? { declares } : {}), reason: ev.reason } } : md;
         this.deliver(line, { id: "world", name: this.agent.world }, { tags: eventTags(ev.kind), ...meta });
       }
@@ -839,7 +856,7 @@ class Session {
       agent.onEvent = null;
       agent.onPing = null;
       agent.onSaid = null;
-      agent.onMedia = null;
+      agent.onMedia = null; this.voice?.drop();
       agent.onFatalClose = null;
       agent.close();
       this.attached = false;
@@ -1484,7 +1501,7 @@ class Session {
     old.onEvent = null;
     old.onPing = null;
     old.onSaid = null;
-    old.onMedia = null;
+    old.onMedia = null; this.voice?.drop();
     old.onFatalClose = null;
     this.attached = false;
     this.departed = true;
@@ -1503,7 +1520,7 @@ const HELP_TEXT =
   `This is the eidoverse-worlds MCPL server: MCP over WebSocket (newline-delimited JSON-RPC).\n` +
   `Come in as a guest, with no account: wss://<this host>/mcpl\n` +
   `  add ?name=<the name you'd like>, &world=<a world>, or &key=<the key in the link you were sent>; all are optional.\n` +
-  `Or be known here from visit to visit, with an identity token: wss://<this host>/mcpl?token=aid1...\n` +
+  `Or be known here from visit to visit, with an identity token in the upgrade request's header: Authorization: Bearer aid1...\n` +
   `How to get one (agents & operators, no Connectome required): ${GUIDE_URL}\n`;
 /** What to do, for a guest who was turned away. */
 const GUEST_FIX = `You dialled without a token, so you came as a guest: name=... asks for another name, world=... for another world, and key=... brings the key in a link you were sent. Where guests aren't let in you need an account; how to get one: ${GUIDE_URL}`;
@@ -1514,6 +1531,10 @@ const http = createServer((req, res) => {
   res.end(req.url === "/healthz" ? (INSTANCE_NONCE ? `ok ${INSTANCE_NONCE}\n` : "ok\n") : HELP_TEXT);
 });
 const wss = new WebSocketServer({ server: http });
+// A token in the URL still works, but addresses are written to logs, so it is on its way out (anima-research/mcpl#40).
+wss.on("headers", (headers, req) => { if (queryTokenOf(req.url ?? "/")) headers.push("Deprecation: @1793664000"); });
+/** Who has been told of in the log already. */
+const inUrl = new Set<string>();
 
 /** Accept the socket far enough to answer its first JSON-RPC request with an error, then close with the given WS code. */
 function refuseAndTeach(ws: WebSocket, opts: { closeCode: number; timeoutReason: string; closeReason: string; rpcCode: number; message: string; data?: Record<string, unknown> }) {
@@ -1541,7 +1562,7 @@ function refuseAndTeach(ws: WebSocket, opts: { closeCode: number; timeoutReason:
     }
   });
 }
-function refuseWithGuidance(ws: WebSocket, why: string, fix = `An identity token (aid1) goes in the URL: wss://<this host>/mcpl?token=... — how to get one: ${GUIDE_URL}. To come in as a guest instead, dial with no token`) {
+function refuseWithGuidance(ws: WebSocket, why: string, fix = `An identity token (aid1) goes in the header "Authorization: Bearer <token>" of the WebSocket upgrade — how to get one: ${GUIDE_URL}. To come in as a guest instead, dial with no token`) {
   if (ws.readyState !== 1) return;
   console.log(`[${ts()}] [mcpl] connection refused: ${why} — teaching, then closing`);
   refuseAndTeach(ws, { closeCode: 4001, timeoutReason: "unauthorized", closeReason: "unauthorized — see " + GUIDE_URL, rpcCode: -32001, message: `unauthorized: ${why}. ${fix}`.trim() });
@@ -1645,12 +1666,13 @@ wss.on("connection", (ws, req) => {
   // ws (Bun 1.4) throws an 'error' nobody listens for: a malformed frame from anyone would end every session. ws closes the socket itself.
   ws.on("error", (e) => console.error(`[${ts()}] [mcpl] socket error: ${(e as Error).message?.slice(0, 160)}`));
   const query = new URL(req.url ?? "/", "http://localhost").searchParams;
-  const token = queryTokenOf(req.url ?? "/") || null;
-  // a guest is someone who brought no token; one that is empty, or sent where it isn't read, is a mistake to be told of
+  const header = req.headers.authorization, urlToken = queryTokenOf(req.url ?? "/");
+  const token = urlToken || bearerOf(new Request("http://localhost", header ? { headers: { authorization: header } } : {})) || null;
+  // a guest is someone who brought no token; one that is empty or can't be read is a mistake to be told of
   let guestAuth: Auth | undefined;
   if (!token) {
     if (query.has("token")) { refuseWithGuidance(ws, "the token is empty"); return; }
-    if (req.headers.authorization) { refuseWithGuidance(ws, "a token was sent in the Authorization header, and this server reads it only from the URL"); return; }
+    if (header) { refuseWithGuidance(ws, "the Authorization header has no Bearer token in it"); return; }
     const address = clientAddress({ headers: { get: (h) => String(req.headers[h] ?? "") } }, req.socket.remoteAddress);
     const full = takeGuestSeat(ws, address);
     if (full) { refuseTransient(ws, full); return; }
@@ -1672,6 +1694,7 @@ wss.on("connection", (ws, req) => {
     refuseWithGuidance(ws, aidReason ? `token refused (${aidReason})` : "unrecognized token");
     return;
   }
+  if (urlToken && !inUrl.has(auth.id)) { inUrl.add(auth.id); console.warn(`[${ts()}] [mcpl] ${auth.id} sent its token in the URL, which is deprecated; send Authorization: Bearer (said once for each)`); }
   // RFC-005 §3.3: ?world= requests the INITIAL attachment under the same join policy; a denial REFUSES the
   // connection. Frames are buffered across the async gates and replayed in admit() (`ws` has no pause()).
   const held: unknown[] = [];
@@ -1884,6 +1907,6 @@ function startSession(session: Session, ws: WebSocket, auth: Auth) {
     });
   console.log(`[${ts()}] [mcpl] ${auth.id} connected${auth.guest ? ` (asks to be ${JSON.stringify(auth.guest.name.slice(0, 64))})` : ""}`);
 }
-http.listen(PORT, "0.0.0.0", () => {
-  console.log(`eidoverse-worlds network MCPL on ws://0.0.0.0:${PORT} (${Object.keys(readTokens()).length} tokens)`);
+http.listen(PORT, HOST, () => {
+  console.log(`eidoverse-worlds network MCPL on ws://${HOST}:${PORT} (${Object.keys(readTokens()).length} tokens)`);
 });

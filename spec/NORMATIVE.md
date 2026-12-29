@@ -50,9 +50,9 @@ The bone (normative): **every act on someone else's body goes through one reques
 
 | What | Rule | Status |
 |---|---|---|
-| The gates | Two per body, each on or off: `move` (shove — a `/boom`'s force too — and displace: dragged, carried, seated, occupied) and `touch` (near, touch, intimate, pose) | trial |
+| The gates | Two per body, each on or off: `move` (shove — a `/boom`'s force too — and displace: dragged, carried, seated, occupied) and `touch` (near, touch, pose). `intimate` has no gate: only the allow list opens it | trial |
 | The lists | `allow` (always yes, every class, whatever the gates say) and `block` (always no, whatever the gates say), per person, standing until changed | trial |
-| Order | `block` > `allow` > my gate for the class > the world's `body-default` for that gate > the default | trial |
+| Order | `block` > `allow` > (intimate: no) > my gate for the class > the world's `body-default` for that gate > the default | trial |
 | Default | `move` on, `touch` off; a world sets its own with `@world.body-default {move?, touch?}` | default |
 | A no | Reads the same to the requester whatever caused it (a gate, a block). The owner's own record keeps the real cause. A world's range (`@world.body-default.range`) is a separate, distance-only no, said before consent is asked at every act on another body (presence acts, the body verbs, a blast's bodies, a script's), so it reads the same whatever the gates and lists. The one exception: a drag under way was admitted in range and keeps answering to consent out to its break distance (1.5 × the range), so its dragger learns the target's gates there | **guarantee** |
 | Who sets it | Only the body's owner | **guarantee** |

@@ -137,14 +137,17 @@ export function normalizeContactSpec(raw, { defaultNode = null, defaultNodeIndex
 }
 
 /** @typedef {{name: string, pts: number[][], radius: number, cls: 'touch'|'intimate'}} ContactReceiver */
-/** @typedef {{humanoid: boolean, receivers: ContactReceiver[], meshBox?: {min: number[], max: number[]} | null}} BodyBounds */
+/** @typedef {{humanoid: boolean, receivers: ContactReceiver[], meshBox?: {min: number[], max: number[]} | null, height?: number, top?: number, ownClips?: boolean, unread?: boolean}} BodyBounds
+ *  `height`: a humanoid's height by its bones; `top`: the top of what is drawn (hair, ears, a hat), never below it, and at most twice
+ *  it: a packed or centimetre file's raw numbers can say far more. */
 
 const clampNum = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 /** Fail-closed body extent covering the full body clamp: returned when a body asset file exists on disk
- *  but fails to parse, so coordinate gating refuses touches anywhere in the clamp instead of failing open. */
+ *  but fails to parse, so a coordinate anywhere in the clamp counts as intimate (`unread`) instead of failing open. */
 export const FAIL_CLOSED_BODY_BOUNDS = Object.freeze({
   humanoid: false,
+  unread: true,
   receivers: Object.freeze([]),
   meshBox: Object.freeze({
     min: Object.freeze([-MAX_CONTACT_EXTENT_M, MIN_CONTACT_Y_M, -MAX_CONTACT_EXTENT_M]),
@@ -409,6 +412,13 @@ export function bodyProfileFromGltf(gltf, anchorCtx, { strict = anchorCtx?.stric
   /** @type {ContactReceiver[]} */
   const receivers = [];
   for (const [name, spec] of Object.entries(contacts)) {
+    // where a point that isn't on the body itself is, in the body's frame at rest (server/reach-gate.ts `touched`). A standard point on
+    // an arm or a leg is left out: it is wherever that limb is
+    const spot = spec && (spec.how === 'declared' || !/^(left|right)/.test(spec.bone ?? '')) ? contactAnchorPosition(spec, anchorCtx)?.at : null;
+    if (spot && !(humanoid && Math.hypot(spot[0], spot[2]) <= 0.3)) {
+      const tip = contactAnchorPosition({ ...spec, offset: (spec.offset ?? [0, 0, 0]).map((v, i) => v + (spec.normal?.[i] ?? 0)) }, anchorCtx)?.at;
+      spec.at = spot; spec.out = normVec3(tip?.map((v, i) => v - spot[i])) ?? [0, 0, 0];   // the way a standoff goes
+    }
     const include = spec?.how === 'declared' || (!humanoid && spec?.how === 'bounds');
     if (!include) continue;
     if (!spec.bone && !spec.node && spec.nodeIndex === undefined && !fin3(spec.offset)) continue;
@@ -446,7 +456,10 @@ export function bodyProfileFromGltf(gltf, anchorCtx, { strict = anchorCtx?.stric
   const meshBox = !humanoid && scene.meshBounds
     ? { min: scene.meshBounds.min.slice(), max: scene.meshBounds.max.slice() }
     : null;
-  const bounds = (humanoid && receivers.length === 0) ? null : { humanoid, receivers, ...(meshBox ? { meshBox } : {}) };
+  const height = (humanoid && (anchorCtx.stature?.() || (scene.meshBounds?.max[1] > 4 ? Math.min(8, scene.meshBounds.max[1]) : 0))) || null;
+  const ownClips = Object.keys(gltf?.asset?.extras?.eidoverse?.body?.clips ?? {}).length > 0;   // its idle may be anything
+  const bounds = (humanoid && receivers.length === 0 && !height && !ownClips) ? null
+    : { humanoid, receivers, ...(ownClips ? { ownClips } : {}), ...(meshBox ? { meshBox } : {}), ...(height ? { height, top: Math.min(Math.max(height, scene.meshBounds?.max[1] ?? 0), 2 * height) } : {}) };
   return { contacts, bounds };
 }
 

@@ -6,6 +6,7 @@ import path from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { ENGINE } from "../gate/common.ts";
 import { suite } from "../gate/suite.ts";
+import { tryUntil } from "../gate/wait.ts";
 
 GlobalRegistrator.register({ url: "http://localhost/?world=t" });
 localStorage.clear();
@@ -18,9 +19,9 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
   const { CONFIG, setName, setToken } = await import("../../client/lib/base.js");
   check("a first visit is a guest with no account (the premise)", /^guest-/.test(CONFIG.name) && CONFIG.account == null, JSON.stringify([CONFIG.name, CONFIG.account]));
   setName("Rab");
-  check("the door's name becomes the account", CONFIG.account === "Rab" && localStorage.getItem("ew-account") === "Rab", JSON.stringify([CONFIG.account, localStorage.getItem("ew-account")]));
+  check("the door's name becomes the account, kept only once a server lets it in", CONFIG.account === "Rab" && localStorage.getItem("ew-account") === null, JSON.stringify([CONFIG.account, localStorage.getItem("ew-account")]));
   setName("Rabbit");
-  check("…and a later rename leaves the account where it is", CONFIG.name === "Rabbit" && CONFIG.account === "Rab" && localStorage.getItem("ew-account") === "Rab", JSON.stringify([CONFIG.name, CONFIG.account]));
+  check("…and a later rename leaves the account where it is", CONFIG.name === "Rabbit" && CONFIG.account === "Rab", JSON.stringify([CONFIG.name, CONFIG.account]));
 
   const realSetItem = localStorage.setItem;
   Object.defineProperty(localStorage, "setItem", { value: () => { throw new Error("QuotaExceededError"); }, configurable: true });
@@ -77,6 +78,54 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
   } finally {
     console.warn = warn0;
   }
+}
+
+// ---- 2b. the join screen when the server refused the name ----
+{
+  document.getElementById("join-screen")!.innerHTML = '<div class="sheet"></div>';
+  const { openJoinScreen } = await import("../../client/lib/ui/join-screen.js");
+  const { CONFIG } = await import("../../client/lib/base.js");
+  let entered = "";
+  openJoinScreen({ refused: { text: '"Fox" is <taken>', hint: "" }, onEnter: ({ name }) => { entered = name; } });
+  const box = document.getElementById("d-name") as HTMLInputElement;
+  const focused = await tryUntil("the box has the focus", () => document.activeElement === box, { ms: 2000, step: 10 }), why = document.querySelector('#join-screen [role="alert"]')?.textContent;
+  box.value = "Vixen"; box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  S.ok(why === '"Fox" is <taken>' && !!focused && entered === "Vixen" && !document.querySelector("#join-screen.open") && CONFIG.name !== "Vixen",
+    "JS1 a refused name: the reason is an alert, the box has the focus, and Enter hands the new name on (net.js takes it, once the old name's seat is given up)", { why, focused, entered });
+}
+
+// ---- the page speaks: what a screen reader is told (ui/announce.js), and who has the keys (ui/keys-focus.js) ----
+{
+  const { announce } = await import("../../client/lib/ui/announce.js");
+  const { flashHint, setAmbientHint } = await import("../../client/lib/ui/ui.js");
+  const { focusedControl, focusWorld } = await import("../../client/lib/ui/keys-focus.js");
+  const { openJoinScreen } = await import("../../client/lib/ui/join-screen.js");
+  const { pause } = await import("../gate/wait.ts");
+  const said = () => [...document.querySelectorAll("#said > div")].map((x) => x.textContent), fresh = () => document.getElementById("said")?.replaceChildren();
+
+  const now = Date.now; let later = 0; Date.now = () => now() + later;   // quiet spells without the waiting
+  later += 6000; announce("ready"); fresh();
+  setAmbientHint("E open the door"); setAmbientHint("X sit on the chair"); await pause("the hint settles", 450);
+  setAmbientHint(null); setAmbientHint("X sit on the chair"); await pause("the same hint settles again", 450); setAmbientHint(null);
+  flashHint("Ada is 3m away"); await pause("the answer settles", 450);
+  check("walking past two things says the hint it settled on, once, and an answer to something you did", said().join("|") === "X sit on the chair|Ada is 3m away", said());
+
+  later += 6000; fresh(); for (let i = 0; i < 9; i++) announce(`line ${i}`); announce("Bo: Jo, watch out", { sure: true });
+  check("in a crowd six lines are said, and still the one that names you", said().length === 7 && said().at(-1) === "Bo: Jo, watch out", said());
+  Date.now = now;
+
+  const world = document.createElement("canvas"); world.tabIndex = 0; world.setAttribute("role", "application"); const b = document.createElement("button"); document.body.append(world, b);
+  b.dispatchEvent(new Event("pointerdown", { bubbles: true })); b.focus(); b.dispatchEvent(new KeyboardEvent("keydown", { key: "w", bubbles: true }));
+  const clicked = focusedControl(); focusWorld(); const onWorld = document.activeElement === world && focusedControl() === null; b.focus();
+  check("a button reached by keyboard keeps its Enter and Tab; one only clicked leaves them to the world, and so does the world", clicked === null && onWorld && focusedControl() === b, { clicked: String(clicked), onWorld });
+  world.remove(); b.remove();
+
+  openJoinScreen({ roster: [{ name: "claude", path: "a" }, { name: "wren", path: "b" }], onEnter: () => {} } as any);
+  const cards = [...document.querySelectorAll<HTMLElement>('#d-roster [role="radio"]')]; cards[0].focus();
+  cards[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  check("choosing a body with the arrows marks it chosen and keeps your place on it (it rebuilt every card, which dropped the focus)",
+    document.activeElement === cards[1] && cards.map((c) => c.getAttribute("aria-checked")).join() === "false,true" && cards.map((c) => c.tabIndex).join() === "-1,0", document.activeElement?.outerHTML?.slice(0, 200));
+  document.getElementById("join-screen")!.classList.remove("open");
 }
 
 // ---- 3. bus-events (keyhint & lantern events on module bus) ----

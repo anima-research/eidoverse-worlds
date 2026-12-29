@@ -265,6 +265,7 @@ export function xrHandWorld(side, out = _hw) {
 export function applyRemoteXR(av, xr, st, dt) {
   const vrm = av?.vrm, h = vrm?.humanoid;
   if (!h || !xr || !Array.isArray(xr.h) || xr.h.length !== 4) return;
+  av.trackedArms = null;
   qRel.fromArray(xr.h);
   applyLookChain(h, qRel, st.look, dt);
   if (!av.onceAnim) {
@@ -276,7 +277,7 @@ export function applyRemoteXR(av, xr, st, dt) {
       if (!Array.isArray(g) || g.length !== 7) { relaxArm(vrm, side, dt); continue; }
       fp.set(g[0], g[1], g[2]).applyQuaternion(facingQ).add(rootP);
       fq.set(g[3], g[4], g[5], g[6]).premultiply(facingQ);
-      solveArm(vrm, side, fp, fq, { dt, torso });
+      if (solveArm(vrm, side, fp, fq, { dt, torso })) (av.trackedArms ??= {})[side + 'Hand'] = true;
     }
   }
   const c = Array.isArray(xr.c) && xr.c.length === 4 ? xr.c : [0, 0, 0, 0];
@@ -401,6 +402,7 @@ function feetTick(vrm, av, dt) {
 
 function tickXRBody(dt) {
   dbg.ticks++;
+  { const me = getSelf(); if (me) me.trackedArms = null; }
   if (!isPresenting() && !simHead) { dbg.notPresenting++; wire.on = false; return; }
   const av = getSelf(); const vrm = av?.vrm; const h = vrm?.humanoid;
   if (vrm && vrm !== latch.vrm) { latch.vrm = vrm; latch.anchor = null; latch.broken = false; latch.follow = 0; }
@@ -492,6 +494,7 @@ function tickXRBody(dt) {
       if (gripP.distanceToSquared(rig.position) > 1e-4) ok = solveArm(vrm, side, gripP, gripQ, opts);
     }
     dbg.arms[side] = ok;
+    if (ok) (av.trackedArms ??= {})[side + 'Hand'] = true;   // this arm is where the person's own is: a reach doesn't move it
     if (ok) { fp.copy(gripP).sub(rootP).applyQuaternion(facingInv); fq.copy(facingInv).multiply(gripQ); wire[side[0]] = [...fp.toArray(), ...fq.toArray()].map(r4); }
     else relaxArm(vrm, side, dt);
   }

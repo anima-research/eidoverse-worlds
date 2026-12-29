@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestWorlds, scratchState, startServer } from "../harness/harness.ts";
 import { suite } from "../gate/suite.ts";
+import { until } from "../gate/wait.ts";
 import { verifyToken } from "../../server/aid1.ts";
 import { accountTag, nameTagKey } from "../../server/directory.ts";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -141,9 +142,13 @@ try {
   check("same nick, different person → suffixed, no takeover",
     snap(t2)?.you === `Twin-${accountTag("human:discord:5550002", nameTagKey(worldsDir))}` && t1.closedWith === null,   // a hash: none of the account's digits
     `you=${snap(t2)?.you} t1closed=${t1.closedWith}`);
+  t1.ws.send(JSON.stringify({ type: "pose", pose: { p: [2, 0, 1], yaw: 1, speed: 0, clip: "sit", anim: "wave" } }));
+  await until("the other one sees Twin sit", () => t2.msgs.some((m) => m.type === "frame" && m.poses?.Twin?.clip === "sit"), { ms: 5000 });
   const t1b = await open({}, (await auth(mint({ sub: "human:discord:5550001", name: "Twin" }))).cookie);
   check("same person re-arriving → takeover still works", snap(t1b)?.you === "Twin" && t1.closedWith === 4002,
     `t1closed=${t1.closedWith}`);
+  const back = snap(t1b)?.restore;
+  check("...and comes back where and as they are now, without the gesture they were making", back?.clip === "sit" && String(back.p) === "2,0,1" && back.anim === undefined, JSON.stringify(back));
 
   const spoof = await auth(mint({ sub: "human:discord:6660001", name: "claude" }));
   const s6 = await open({}, spoof.cookie);

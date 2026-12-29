@@ -14,10 +14,9 @@ import { audioVolumesOf, audioVolumesAt } from "../shared/zone.js";
 import { TAPER_START } from "../shared/sound.js";
 import { liveWorldPose } from "../shared/protocol/sim-layer.js";
 import { heldQNow, qAxisAngle } from "../shared/rot.js";
-import { speechConfigOf, speechGain, audioVolumeNotice, readChatRolesOf, clampMaxHearingRadius, SPEECH_DEFAULTS } from "../shared/speech.js";
+import { UNSEEN_ZONE, roomWords, speechConfigOf, speechGain, audioVolumeNotice, readChatRolesOf, clampMaxHearingRadius, SPEECH_DEFAULTS } from "../shared/speech.js";
 
 /** What a speech-state calls a booth its listener doesn't perceive. */
-const UNSEEN_ZONE = "this space";
 
 const ZONE_DEBOUNCE_MS = 250;
 export const PRIVACY_LOST_GRACE_MS = 1000;
@@ -945,9 +944,9 @@ export class SpeechGate {
       // MUST #2 + NIT #1: covers removed, disabled, moved, neutralized, AND inner nested room gone leaving a neutral outer room!
       const nowReach = this.cfg.proximity ? `within ${this.cfg.radius} m` : "across the whole world";
       if (!activeZone || activeZone.id !== prevZoneInfo.id) {
-        geomNotice = `${prevZoneInfo.label} no longer applies here — you're heard ${nowReach} now.`;
+        geomNotice = `${roomWords(prevZoneInfo.label)} no longer applies here — you're heard ${nowReach} now.`;
       } else {
-        geomNotice = `${prevZoneInfo.label} changed — you're heard ${nowReach} now.`;
+        geomNotice = `${roomWords(prevZoneInfo.label)} changed — you're heard ${nowReach} now.`;
       }
     }
     const floodNotice = flooded && !this.floodNoticed.has(c)

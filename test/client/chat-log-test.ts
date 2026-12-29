@@ -83,6 +83,11 @@ logChat("keir", "tool output one", "agent", { seq: 4, ts });
 logChat("keir", "tool output two", "agent", { seq: 5, ts: ts + 100 });
 check("ordinary agent says keep their own rows", rows().length === 2, `${rows().length} rows`);
 
+// --- said aloud (ui/announce.js): what's new, by somebody else; what I said, or was said before I came, isn't
+{ const said = () => [...document.querySelectorAll("#said > div")].map((x) => x.textContent); document.getElementById("said")?.replaceChildren();
+  logChat("keir", "from yesterday", "", { seq: 5.1, ts, replay: true }); logChat("tester", "mine", "", { ts }); logChat("keir", "tester, look up", "", { ts });
+  check("a new line is said aloud with its speaker; the history a visit opens with and my own lines aren't", said().join("|") === "keir: tester, look up", said()); }
+
 // --- an interrupter breaks the continuation chain
 reset();
 logChat("keir", "I was saying —", "agent", { seq: 6, ts, spoken: true, utt: 9, t0: ts - 2000 });
@@ -96,7 +101,7 @@ reset();
 frameStub.visible = false;
 logChat("keir", "quiet start", "agent", { seq: 9, ts, spoken: true, utt: 10 });
 const before = chat.unreadCounts?.() ?? null;
-logChat("keir", "hey @tester, look", "agent", { seq: 10, ts: ts + 300, spoken: true, utt: 10 });
+logChat("keir", "hey tester, look", "agent", { seq: 10, ts: ts + 300, spoken: true, utt: 10 });
 const after = chat.unreadCounts?.() ?? null;
 check("mention in a merged sentence counts while away",
   after && before && after.mentions === before.mentions + 1,
@@ -104,6 +109,9 @@ check("mention in a merged sentence counts while away",
 check("merged sentence does not double-count unread rows",
   after && before && after.unread === before.unread,
   JSON.stringify({ before, after }));
+logChat("*", "a notice", ""); const quiet = chat.unreadCounts?.() ?? null; logChat("*", "this world is empty", "", { tell: true });
+check("a system line isn't unread, unless nothing else says it (on a phone, the empty-world note)",
+  quiet?.unread === after?.unread && chat.unreadCounts?.().unread === quiet?.unread + 1, JSON.stringify({ after, quiet, now: chat.unreadCounts?.() }));
 frameStub.visible = true;
 
 // --- t0 reorders only inside the spoken protocol's bounded window
@@ -238,7 +246,7 @@ check("Double-clicking your own row does nothing.", !!selfRow && inpM.value === 
 // SORTING: `mentions` shows the lines that name you; `all` shows the room
 const visible = () => [...log().children].filter((l: any) => !l.classList.contains("filtered"));
 logChat("keir", "a room line", "agent", { seq: 99, ts: Date.now() });
-logChat("keir", "hey @tester, look", "agent", { seq: 100, ts: Date.now() });
+logChat("keir", "hey tester, look", "agent", { seq: 100, ts: Date.now() });
 ([...tabs().querySelectorAll(".tabscroll button")].find((b: any) => b.textContent.trim().startsWith("mentions")) as HTMLElement)?.click();
 check("`mentions` shows only the lines that name you", visible().length > 0 && visible().every((l: any) => l.dataset.kind === "mention"), visible().map((l: any) => l.dataset.kind).join(","));
 const allTab = tabs().querySelector(".tabscroll button") as HTMLElement;
@@ -327,6 +335,22 @@ console.log("\nCHAT — a mod's markup carrying the public classes is never mist
 }
 
 // --- /audio: the shipped report survives missing subsystems and names the real failures (one guarded probe each)
+{ // `:smile:` becomes the emoji as its second colon is typed; clock times, code and an undone one stay as they are
+  const box = document.querySelector("#chatline") as HTMLTextAreaElement;
+  const type = (text: string, inputType = "insertText") => { box.value = text; box.setSelectionRange(text.length, text.length); box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType })); return box.value; };
+  const cases = [["hi :+1:", "hi 👍"], [":tada:", "🎉"], ["at 10:100:", "at 10:100:"], ["`a :x:", "`a :x:"], ["x[:-1:]", "x[:-1:]"], [":nothing:", ":nothing:"]], got = cases.map(([t]) => type(t));
+  check("a shortcode typed in the chat box becomes its emoji, and nothing else does", got.join("|") === cases.map((c) => c[1]).join("|") && type("hi :+1:", "historyUndo") === "hi :+1:", got.join("|"));
+  // …and from its second letter there is a list to pick from
+  const rows = () => [...document.querySelectorAll("#chat-ac .ac-row .ac-l")].map((r) => r.textContent), open = () => (document.querySelector("#chat-ac") as HTMLElement).style.display !== "none";
+  type("look :sun"); const listed = rows(), shown = open();
+  box.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  const picked = box.value, none = [":s", "10:sun", "`:sun", ":nothing", "a: sun"].filter((t) => { type(t); return open(); });
+  check("`:sun` offers names that begin with it first, Enter puts the picked one in, and other colons open no list",
+    shown && listed.join("|") === "☀️ :sunny:|🌻 :sunflower:|😎 :sunglasses:" && picked === "look 🌻 " && !none.length && !open(), JSON.stringify({ shown, listed, picked, none }));
+  type(":thinking"); const once = rows().join("|"); type(":heart"); const heart = rows()[0]; type(":art");
+  check("an emoji with two names is listed once, and `:art` offers 🎨 before all the hearts, `:heart` ❤️ before 😍", once === "🤔 :thinking:" && heart === "❤️ :heart:" && rows()[0] === "🎨 :art:", `${once} / ${heart} / ${rows().join("|")}`);
+  type(""); box.value = "";
+}
 {
   const w = window as any;
   const audio = (install: () => void) => {
@@ -400,7 +424,12 @@ console.log('CHAT MARKDOWN — **bold** / *i* / _i_ / `code` become elements');
   const b = say('rab', '**still literal** <b>and still no element</b>');
   check('off: markdown stays literal AND markup stays literal', b.children.length === 0 && b.textContent === '**still literal** <b>and still no element</b>', b.innerHTML);
   pop.onclick!({ target: pop.querySelector('[data-md="1"]') } as any);
-  check('back on', chatMarkdownOn() === true && say('rab', '**b**').querySelector('b')?.textContent === 'b'); }
+  check('back on', chatMarkdownOn() === true && say('rab', '**b**').querySelector('b')?.textContent === 'b');
+  // the gear's mentions choice, for a name that is an ordinary word
+  const named = () => ['a tester by trade', 'hey @tester'].map((t) => { const l = say('rab', t).closest('.line') as HTMLElement; return `${l.dataset.kind}${l.querySelector('.mention.me') ? ' lit' : ''}`; }).join();
+  const both = named(); pop.onclick!({ target: pop.querySelector('[data-at="1"]') } as any); const only = named(), kept = localStorage.getItem('ew-chat-at-only');
+  pop.onclick!({ target: pop.querySelector('[data-at="0"]') } as any);
+  check('"only @name": my bare name is no mention and isn\'t lit, @ still is, and the choice is kept', both === 'mention lit,mention lit' && only === 'chat,mention lit' && kept === '1' && named() === both, `${both} | ${only} | ${kept}`); }
 
 console.log('CHAT — the VR quad\'s recent tail');
 reset();
@@ -428,10 +457,10 @@ say('rab', 'one'); say('rab', 'two');
 check('two plain lines while hidden → unread 2, mentions 0', JSON.stringify(chat.unreadCounts()) === '{"unread":2,"mentions":0}', JSON.stringify(chat.unreadCounts()));
 say('keir', 'hey @tester', 'agent');
 check('a mention → unread 3, mentions 1', JSON.stringify(chat.unreadCounts()) === '{"unread":3,"mentions":1}', JSON.stringify(chat.unreadCounts()));
-say('keir', 'over here, @Tester', 'agent');
-check('a mention in any case → mentions 2', chat.unreadCounts().mentions === 2, JSON.stringify(chat.unreadCounts()));
-say('keir', 'tester without the @, and @testers, are not mentions', 'agent');
-check('a bare name or a longer word is NOT a mention → mentions stay 2, unread 5', JSON.stringify(chat.unreadCounts()) === '{"unread":5,"mentions":2}', JSON.stringify(chat.unreadCounts()));
+say('keir', 'Tester, bare whole word', 'agent');
+check('a bare whole-word name is a mention too (case-insensitive) → mentions 2', chat.unreadCounts().mentions === 2, JSON.stringify(chat.unreadCounts()));
+say('keir', 'testers are not you', 'agent');
+check('a longer word is NOT a mention → mentions stay 2, unread 5', JSON.stringify(chat.unreadCounts()) === '{"unread":5,"mentions":2}', JSON.stringify(chat.unreadCounts()));
 say('*', 'the world turns');
 check('a system line never counts', chat.unreadCounts().unread === 5, JSON.stringify(chat.unreadCounts()));
 say('tester', 'my own line');
@@ -471,6 +500,16 @@ console.log('CHAT — People Here swaps sides');
   const realSide = cols.querySelector(':scope > .chat-side')! as HTMLElement;
   check('the pane lists who is here', /2 others here/.test(realSide.querySelector(':scope > .chat-side-head')!.textContent!) && realSide.querySelectorAll('.who-row').length === 2,
     `${realSide.querySelector(':scope > .chat-side-head')!.textContent} / ${realSide.querySelectorAll('.who-row').length} rows`);
+
+  // a declared word on a line (index.html draws AI as a ◈: parity-check P8) and beside an @name: "AI" from older and newer software, any other as said, nothing for nothing
+  roster = [{ id: 'keir', declares: 'agent' }, { id: 'wren', declares: 'ai' }, { id: 'zed', declares: 'fox' }, { id: 'rab' }];
+  const onLine = roster.map((p: any) => { say(p.id, 'hello'); return (mdRows().at(-1)!.querySelector('.who') as HTMLElement).dataset.declares ?? ''; });
+  check('a chat line carries what its speaker declared', onLine.join() === 'AI,AI,fox,', onLine.join());
+  const typing = document.querySelector('#chatline') as HTMLInputElement;
+  typing.value = '@'; typing.setSelectionRange(1, 1); typing.dispatchEvent(new Event('input', { bubbles: true }));
+  const hints = [...document.querySelectorAll('#chat-ac .ac-h')].map((h) => h.textContent).join();
+  typing.value = ''; typing.dispatchEvent(new Event('input', { bubbles: true }));
+  check('…and the names offered after an @', hints === 'AI,AI,fox,here', hints);
 
   // S1/F4: a mod's markup INSIDE the real .chat-side. Reachable: a local mod is an in-page ES module with full
   // access to the page (mods.js header), so it can mount into this very body. Planted FIRST so an unbounded lookup
@@ -582,5 +621,12 @@ console.log('MODERATOR NOTICE — a warning says where it came from, and its tex
   logChat('*', 'the house says https://eidoverse.example/docs', '', { seq: seq++, ts: Date.now() });
   check('…and an ordinary system line still links (the flag, not the kind, decides)', sysRows().at(-1)!.querySelector('a.lnk') !== null); }
 }
+
+{ // the people pane: hovering says who is in earshot, as soon as it changes, and nothing about me
+  const { bus } = await import("../stubs/chat-core-stub.mjs");
+  roster = [{ id: "me", me: true }, { id: "keir" }, { id: "mica" }]; bus.emit("roster");
+  const says = (m: object | null) => { bus.emit("speech-state", m); return [...document.querySelectorAll<HTMLElement>(".who-row[title]")].map((r) => `${r.dataset.name} ${r.title}`).join(); };
+  const seen = [says({ proximity: true, inRange: ["keir"] }), says({ proximity: false, zone: null, inRange: [] }), says(null)];
+  check("the people pane says who is in earshot, only where the world limits it", seen.join("|") === "keir in earshot,mica out of earshot||", JSON.stringify(seen)); }
 
 S.done();

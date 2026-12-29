@@ -17,3 +17,13 @@ export function chooseClient(lite) {
   if (!saved) u.searchParams.set('lite', lite ? '1' : '0');
   location.assign(u);
 }
+
+/** core.js, when 3D won't start in this browser: load the page again as the lite client, which says so. False where that
+ *  can't be done (the link asked for 3D, a renderer page, no storage to carry the news): the caller then says it. */
+export function noGpuToLite() {
+  const q = new URLSearchParams(location.search);
+  if (q.has('lite') || q.has('renderer')) return false;
+  try { sessionStorage.setItem('ew-no-gpu', '1'); if (sessionStorage.getItem('ew-no-gpu') !== '1') return false; } catch { return false; }
+  location.reload();
+  return true;
+}

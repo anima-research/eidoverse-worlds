@@ -87,7 +87,7 @@ console.log("builtIn");
     got === JSON.stringify([false, false, true, true, true, true, true, false]), got ?? r.stderr.toString().slice(0, 300));
   const main = readFileSync(join(ROOT, "client/main.js"), "utf8");
   check("main.js's empty-world notice asks builtIn, as the memory does",
-    /bus\.on\('hydrated', \(\) => \{[\s\S]{0,400}?builtIn\(worldState\.st\)\) return;\s*\n\s*logChat\('\*', emptyWorldNotice\(CONFIG\)\)/.test(main));
+    /bus\.on\('hydrated', \(\) => \{[\s\S]{0,400}?builtIn\(worldState\.st\)\) return;\s*\n\s*logChat\('\*', emptyWorldNotice\(CONFIG\)/.test(main));
 }
 
 // ---- what arriving in an empty world says ------------------------------------------------
@@ -208,8 +208,9 @@ console.log("net.js");
 // "ground": the door's yes into a world with ground and nothing placed. "authed": this page entered signed in.
 // A refusal's words reach the person as a toast or on the boot splash (boot.js refuseBoot): both are `toasts` here, and `splash` has the ones on the splash.
 type Step = "snapshot" | "fresh" | "ground" | "spawn" | "say" | "connect" | "timers" | "authed"
-  | { close: number; reason?: string } | { early: string } | { summon: string } | { set: [string, string] };
-type Out = { world: string; stored: string | null; tab: string | null; reloads: number; toasts: string[]; splash: string[]; sockets: number; authedReads: number };
+  | { close: number; reason?: string } | { error: Record<string, unknown> } | { enterAs: string } | { early: string } | { summon: string } | { set: [string, string] };
+type Out = { world: string; stored: string | null; tab: string | null; reloads: number; toasts: string[]; splash: string[]; sockets: number; authedReads: number;
+  asked: string[]; joins: string[]; status: string; account: string | null };   // `asked`: the page asks for another name; `joins`: name/account of each join sent
 function pageLoad(search: string, stored: string | null, steps: Step[], tab: string | null = null,
                   inline: { world: string; remembered: boolean } | null = null): Out {
   const L = join(ROOT, "client/lib") + "/";
@@ -224,7 +225,7 @@ function pageLoad(search: string, stored: string | null, steps: Step[], tab: str
     globalThis.sessionStorage = { getItem: (k) => smem.get(k) ?? null, setItem: (k, v) => smem.set(k, String(v)), removeItem: (k) => smem.delete(k) };
     globalThis.fetch = async () => ({ ok: false, json: async () => null });
     const sockets = [];
-    globalThis.WebSocket = class { constructor() { sockets.push(this); this.readyState = 0; } send() {} close() {} };
+    globalThis.WebSocket = class { constructor() { sockets.push(this); this.readyState = 0; } send(s) { const m = JSON.parse(s); joins.push(m.id + "/" + m.account); } close() {} };
     const timers = [];
     const realSetTimeout = globalThis.setTimeout;
     globalThis.setTimeout = (fn, ms) => { timers.push(fn); return 0; };
@@ -242,6 +243,8 @@ function pageLoad(search: string, stored: string | null, steps: Step[], tab: str
     // a live entry, the next one after what this client has folded
     const live = (e) => net._dispatch({ type: "log", from: net.replica.seq + 1, entries: [{ ts: Date.now(), actor: "helen", ...e }] });
     let boxes = 0;
+    const asked = [], joins = [];
+    (await import(L + "base.js")).bus.on("bad-name", (m) => asked.push(m.text));
     net.wireNet({ toast: (m) => toasts.push(m) });
     net.net.ws = { send() {}, readyState: 1 };
     for (const s of ${JSON.stringify(steps)}) {
@@ -256,17 +259,19 @@ function pageLoad(search: string, stored: string | null, steps: Step[], tab: str
         const ws = new globalThis.WebSocket(); ws.readyState = 1;
         globalThis.__ewEarlySocket = { ws, sent: { world: s.early, id: "helen", avatar: "", token: "", account: "helen" }, buffered: [], arrived: [], failed: false };
       }
+      else if (s.error) await net._dispatch({ type: "error", ...s.error });
+      else if (s.enterAs) { await net.enterAs(s.enterAs); sockets.at(-1).onopen(); }
       else if (s.set) mem.set(s.set[0], s.set[1]);
       else if (s === "connect") await net.connect();
-      else if (s === "timers") timers.splice(0).forEach((f) => f());
+      else if (s === "timers") { timers.splice(0).forEach((f) => f()); await new Promise((r) => realSetTimeout(r, 0)); }   // a redial opens its socket
       else if (s.summon) { CONFIG.renderer = true; CONFIG.roam = true; await net._dispatch({ type: "renderer-travel", world: s.summon }); }
       else sockets[sockets.length - 1].onclose({ code: s.close, reason: s.reason });
     }
-    console.log(JSON.stringify({ world: CONFIG.world, stored: mem.get("ew-world") ?? null, tab: smem.get("ew-world-tab") ?? null, reloads, toasts, splash, sockets: sockets.length, authedReads }));
+    console.log(JSON.stringify({ world: CONFIG.world, stored: mem.get("ew-world") ?? null, tab: smem.get("ew-world-tab") ?? null, reloads, toasts, splash, sockets: sockets.length, authedReads, asked, joins, status: net.net.status, account: mem.get("ew-account") ?? null }));
     process.exit(0);   // a join starts the clock's interval, which would keep this page open`;
   const r = Bun.spawnSync(["bun", "-e", code], { stdout: "pipe", stderr: "pipe" });
   try { return JSON.parse(r.stdout.toString().trim().split("\n").pop()!) as Out; }
-  catch { return { world: `ERROR ${r.stderr.toString().slice(0, 400)}`, stored: null, tab: null, reloads: 0, toasts: [], splash: [], sockets: 0, authedReads: 0 }; }
+  catch { return { world: `ERROR ${r.stderr.toString().slice(0, 400)}`, stored: null, tab: null, reloads: 0, toasts: [], splash: [], sockets: 0, authedReads: 0, asked: [], joins: [], status: "", account: null }; }
 }
 {
   const first = pageLoad("?world=garden", null, ["snapshot"]);
@@ -405,6 +410,35 @@ function pageLoad(search: string, stored: string | null, steps: Step[], tab: str
 
   const blip = pageLoad("", "garden", ["connect", { close: 1006 }, "timers"]);
   check("an ordinary disconnect forgets nothing", blip.stored === "garden" && blip.reloads === 0, JSON.stringify(blip));
+}
+
+// ---- a refused name (4004): never dialled again, and the person is asked for another -----------
+console.log("a refused name");
+{
+  const taken = { error: { code: "name-taken", error: `"helen" is a reserved agent name` } }, no = { close: 4004, reason: "reserved name" };
+  for (const [what, steps, words] of [
+    ["taken", [taken, no], /^"helen" belongs to somebody else/],
+    ["one nobody can use", [{ error: { code: "name-unusable", error: "that name is reserved" } }, no], /^"helen" can't be used/],
+    ["taken while I was in the world", ["snapshot", { close: 1006 }, "timers", taken, no], /^"helen" now belongs/],
+    ["taken, and refused on the socket I'm in on (a new body joins again)", ["snapshot", taken, no], /^"helen" now belongs/],
+    ["that is my login's", ["authed", taken, no], /comes from the account you log in with/],
+  ] as [string, Step[], RegExp][]) {
+    const r = pageLoad("?world=garden", null, ["connect", ...steps, "timers"]);
+    const dials = steps.includes("timers") ? 2 : 1;
+    check(`a name ${what}: the dialling ends, and the page says why and asks for another`,
+      r.sockets === dials && r.status === "rejected" && r.asked.length === 1 && words.test(r.asked[0]!) && !r.toasts.some((t) => /reserved/.test(t)), JSON.stringify(r));
+  }
+  const kept = ([["", "snapshot"], ["", taken, no], ["&spectate", "snapshot"]] as [string, ...Step[]][]).map(([q, ...steps]) => pageLoad(`?world=garden${q}`, null, ["connect", ...steps]).account);
+  check("the browser keeps an account once it's let in under it, never a refused name's or a watcher's", JSON.stringify(kept) === '["helen",null,null]', JSON.stringify(kept));
+  const other = pageLoad("?world=garden", null, ["connect", taken, no, { enterAs: "iris" }]);
+  check("another name dials at once, and gets an account of its own (the refused name's would be shared by everybody who tried it)", other.sockets === 2 && other.joins.at(-1) === "iris/iris", JSON.stringify(other));
+  for (const [when, q, before] of [["in this visit", "", ["connect", "snapshot", { close: 1006 }, "timers"]], ["on an earlier one", "&account=helen", ["connect"]]] as [string, string, Step[]][]) {
+    const back = pageLoad(`?world=garden${q}`, null, [...before, taken, no, { enterAs: "iris" }]);
+    check(`…but somebody who had been in under it, ${when}, keeps their account and what it owns`, back.joins.at(-1) === "iris/helen", JSON.stringify(back));
+  }
+  const who = pageLoad("?world=garden", null, ["connect", { error: { error: "that agent credential didn't verify" } }, { close: 4004, reason: "bad agent credential" }, "timers"]);
+  check("a refusal that isn't about the name is said, not dialled again, and asks for no name",
+    who.sockets === 1 && who.asked.length === 0 && /didn't verify/.test(who.splash.at(-1) ?? ""), JSON.stringify(who));
 }
 
 // ---- logging out forgets where you have been -------------------------------------------

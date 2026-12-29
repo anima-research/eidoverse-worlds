@@ -35,7 +35,8 @@ function ensureEnvRig() {
   blitMat = new THREE.MeshBasicNodeMaterial();
   blitMat.toneMapped = false;
   blitTexNode = TSL.texture(envRT.texture);
-  blitMat.colorNode = blitTexNode;
+  const c = blitTexNode.rgb.toVar();
+  blitMat.colorNode = TSL.vec4(c.div(TSL.max(TSL.max(c.r, TSL.max(c.g, c.b)), 1)), 1);
   blitScene.add(new THREE.Mesh(blitGeo, blitMat));
 }
 

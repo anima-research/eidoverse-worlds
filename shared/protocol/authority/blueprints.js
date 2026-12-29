@@ -43,7 +43,7 @@ function buildPublish(ctx, a, w) {
     if (id === from) { delete c.parent; c.transform = { ...c.transform, pos: [0, 0, 0] }; }
     else if (c.parent) c.parent = { ...c.parent, to: keyOf(c.parent.to) };
     return { key: keyOf(id), components: fix(id, c) }; }));
-  const record = { name: a.name ?? from, root: keyOf(from), parts, by: ctx.actor };
+  const record = { name: a.name ?? from, root: keyOf(from), parts };
   const hash = w.putBlob(record);
   ctx.notes.push({ record: hash, parts: parts.length });
   ctx.refs.add("@world");
@@ -59,7 +59,7 @@ function publishGroup(ctx, a, w, roots) {
       if (roots.includes(id)) { const t = worldT(ctx.st, id); c.transform = { ...t, pos: [r3(t.pos[0] - cx), r3(t.pos[1]), r3(t.pos[2] - cz)] }; c.parent = { to: "root" }; }
       else c.parent = { ...c.parent, to: keyOf(c.parent.to) };
       return { key: keyOf(id), components: fix(id, c) }; }))];
-  const record = { name: a.name ?? "group", root: "root", parts, by: ctx.actor };
+  const record = { name: a.name ?? "group", root: "root", parts };
   const hash = w.putBlob(record); ctx.notes.push({ record: hash, parts: parts.length, roots: roots.length }); ctx.refs.add("@world");
   return [setOp("@world", blueprintKey(hash), { name: record.name, parts: parts.length })];
 }

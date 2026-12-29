@@ -7,10 +7,10 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RtpPacket } from "werift";
+import { RtpHeader, RtpPacket } from "werift";
 import { suite } from "../gate/suite.ts";
 import { pause, tryUntil } from "../gate/wait.ts";
-import { FfmpegOpusEncoder, resolveFfmpegBin } from "../../services/agent-audio/codec.ts";
+import { FfmpegOpusDecoder, FfmpegOpusEncoder, OpusPacketizer, resolveFfmpegBin } from "../../services/agent-audio/codec.ts";
 import { runCodecPreflight } from "../../services/agent-audio/preflight.ts";
 import { AgentAudioPipe } from "../../services/agent-audio/pipe.ts";
 
@@ -248,6 +248,59 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
     try { ws.close(); } catch {}
     pipe.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// 9. Portless Ogg-over-stdin decoder: synchronous opening burst at t=0 decodes without dropping first words,
+// duplicates/late strays are dropped, swapped pairs reorder cleanly, and same-SSRC backward seq jumps + SSRC changes resync.
+{
+  const pkts: RtpPacket[] = [];
+  const enc = new FfmpegOpusEncoder((rtp) => pkts.push(rtp), { ffmpegBin: resolvedFfmpeg, inRate: 48000, inChannels: 1 });
+  const tone = new Uint8Array(48000 * 2 * 0.6);
+  const dv = new DataView(tone.buffer);
+  for (let i = 0; i < 48000 * 0.6; i++) dv.setInt16(i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / 48000) * 14000), true);
+  try {
+    await enc.encodeAndDrain(tone, 28, 4000);
+  } finally {
+    enc.close();
+  }
+
+  let pcmBytes = 0, exited = false;
+  const errors: string[] = [];
+  const dec = new FfmpegOpusDecoder(16000, (pcm) => { pcmBytes += pcm.byteLength; }, {
+    ffmpegBin: resolvedFfmpeg,
+    onError: (m) => errors.push(m),
+    onExit: () => { exited = true; },
+  });
+  try {
+    // Feed opening burst synchronously at t=0 (pipe buffers while ffmpeg starts):
+    // 0..5, swapped (7, 6), dup (7), late stray (4), 2-pkt gap (skip 8,9), 10..15,
+    // same-SSRC backward seq jump (6 frames), then new SSRC (4 frames) = 24 unique frames.
+    const uniqueSent = 24;
+    for (let i = 0; i < 6; i++) dec.feedRtp(pkts[i]!);
+    dec.feedRtp(pkts[7]!); // swapped pair (7 before 6 -> reordered, neither dropped)
+    dec.feedRtp(pkts[6]!);
+    dec.feedRtp(pkts[7]!); // duplicate (dropped)
+    dec.feedRtp(pkts[4]!); // late stray (dropped)
+    for (let i = 10; i < 16; i++) dec.feedRtp(pkts[i]!); // 2-packet gap (8, 9 skipped)
+    const sameSsrc = pkts[0]!.header.ssrc;
+    const backSeq = (pkts[15]!.header.sequenceNumber - 20000) & 0xffff;
+    for (let i = 0; i < 6; i++) {
+      dec.feedRtp(new RtpPacket(new RtpHeader({
+        payloadType: 111, sequenceNumber: (backSeq + i) & 0xffff, timestamp: (900000 + i * 960) >>> 0, ssrc: sameSsrc, marker: false,
+      }), Buffer.from(pkts[16 + i]!.payload)));
+    }
+    const rePktz = new OpusPacketizer((sameSsrc ^ 0x5555) >>> 0);
+    for (let i = 22; i < 26; i++) dec.feedRtp(rePktz.wrap(pkts[i]!.payload)); // new SSRC mid-stream
+    // Wait for all 24 unique frames (24 * 640 = 15360 B; allow small Opus decoder tail buffering).
+    const decoded = await tryUntil("portless Ogg-over-stdin decoder decodes opening burst, swapped pair, and same-SSRC seq jump",
+      () => pcmBytes >= (uniqueSent - 2) * 640, { ms: 4000 });
+    const notInflated = pcmBytes <= (uniqueSent + 1) * 640;
+    check("FfmpegOpusDecoder decodes opening burst over stdin Ogg, reorders swapped pairs, drops duplicates/strays, and resyncs same-SSRC backward seq jumps",
+      decoded && notInflated && !exited && errors.length === 0,
+      JSON.stringify({ pcmBytes, uniqueSent, notInflated, exited, errors }));
+  } finally {
+    dec.close();
   }
 }
 

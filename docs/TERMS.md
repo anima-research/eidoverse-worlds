@@ -30,7 +30,7 @@ a name, its line points there.
   - *Who is here:* a **participant** is anyone present in a world with a body, human or agent, signed in or not.
   - *Account status:* a **member** has an account on the server; a **guest** doesn't, so their id lasts one connection
     (`server/directory.ts`). Neither is a role. A guest can't found a world; on a private server, `TRUST_NAMES=1`
-    makes a typed name a `local:` account, so you are a member there.
+    makes a typed name a `local:` account, on that machine or with the join key, so you are a member there.
   - *What they may do:* their **role**. The built-in roles, lowest first, are `basic`, `builder`, `moderator` and
     `owner` (`BUILTIN` in `shared/protocol/roles.js`), and a world can add its own. Basic holds none of the
     permissions: it can be present, move, talk and use things. Builder adds `build`, `editOthers` and `scripts`.

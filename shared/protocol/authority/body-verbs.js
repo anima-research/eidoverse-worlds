@@ -1,6 +1,6 @@
 import { TRACK, volumeFactor, bodyScale, tokensAfter } from "../../mover.js";
 import { VOLUME_MODES, physicsVolumesOf, speedFactorAt } from "../../zone.js";
-import { atASpawn, spawnsOf, fallBackOf, FELL } from "../../spawn.js";
+import { atASpawn, spawnsFor, fallBackOf, FELL } from "../../spawn.js";
 import { DEFAULT_WHO, grabOf, offsetOk, fitsSocket } from "../../grab.js";
 import { livePoses, ENGINES, carried, offChain } from "../sim-layer.js";
 import { REACH, HAND_Y, MAX_HELD, KICK, BLAST, KILL_MARGIN, bodyRangeOf } from "../phys-const.js";
@@ -14,7 +14,7 @@ import { delOp, lockedC, scratch, setOp } from "./storage.js";
 import { ancestors, descendants, localFrom, qYaw, worldT } from "./math.js";
 import { familyOf, groundOf, groundReady, hitsIx, near, supportBelow, supportUnder, objectAabb, objectSurfsIx } from "./spatial.js";
 import { objectIn } from "../objects.js";
-import { admits, lastSetterOf, lockStrength, may, roleOf, youHold } from "./rights.js";
+import { admits, lastSetterOf, lockStrength, may, roleOf, wcOf, youHold } from "./rights.js";
 import { whoWords } from "../roles.js";
 import { BODY_VERBS, bodyGate, farFrom, forgetReaches, noteBlastRefusals } from "./body-consent.js";
 import { thingSaid } from "./blueprints.js";
@@ -29,7 +29,7 @@ import * as R from "../roles.js";
 const PHYSICS = new WeakMap();
 const physicsOf = (st) => { let a = PHYSICS.get(st.entities); if (!a) PHYSICS.set(st.entities, (a = physicsVolumesOf(st))); return a; };
 const unlockFix = (w, st, k) => { const by = lastSetterOf(w, k, "lock");
-  return `${R.lockWord(lockStrength(w, st, k))}${by && !by.deleted ? ` (it was locked by ${said(by.by)})` : ""} can unlock it first: delete {id: '${k}', component: 'lock'}`; };
+  return `${R.lockWord(lockStrength(w, st, k), wcOf(st))}${by && !by.deleted ? ` (it was locked by ${said(by.by)})` : ""} can unlock it first: delete {id: '${k}', component: 'lock'}`; };
 /** put {id, to, socket?}: the one socket of to it goes into (the free fitting one nearest your hand, within reach), or a refusal naming why. */
 function aimAt(w, st, id, g, a, hand) {
   if (typeof a.to !== "string" || !a.to) refuse("shape", "put's to is the thing whose socket it goes into (an id)", "put {id, to, socket?}");
@@ -77,6 +77,13 @@ function returnHeld(w, actor, id, why, how, seq) {
   if (st.entities[id]) heldEvent(w, "release", id, { by: actor, how, ...(act !== undefined ? { seq: act } : {}) });
 }
 
+/** How many people's last places a world keeps (the longest gone go first), and how far from it they may come back: the
+ *  page's own memory of the spot runs a little ahead of the last move it reported. */
+const LEFT = { max: 512, near: 2 };
+/** Does `actor` arrive where they last left (`leave` kept it, from the authority's own track and never from the client's
+ *  word), with nothing solid between the two? Then it's no way past a locked room or an arrival place. */
+const whereLeft = (w, st, actor, to, size) => { const at = w.presence.left?.[actor];
+  return !!at && dist(at, to) <= LEFT.near && !pathBlocked(w, st, at, to, size); };
 const EMBODIED_VERBS = {
   move(w, actor, a) {
     if (!Array.isArray(a.to) || a.to.length !== 3 || a.to.some((n) => !Number.isFinite(n))) refuse("shape", "move needs to: [x, y, z]", "");
@@ -91,13 +98,13 @@ const EMBODIED_VERBS = {
     if (fell && B && !(me && me.at[1] < B.min[1] - KILL_MARGIN + TRACK.cap)) refuse("doesnt-apply", me ? `your body was last at y ${r3(me.at[1])}, which isn't below this world's kill line (y ${B.min[1] - KILL_MARGIN}, ${KILL_MARGIN} m under its bounds): it hasn't fallen out` : "your body isn't in the world yet: it has nowhere to have fallen from",
       "arrive or teleport without a reason; below-bounds is for a body that fell under the kill line (@world.bounds.min.y − KILL_MARGIN)");
     if (fell && occupantOf(w, st, actor)) refuse("doesnt-apply", "a seated body rides its seat: it doesn't fall out of the world", "stand up first");
-    const home = fell ? fallBackOf(st) : null, back = !!home && home.id === null && dist(home.pos, to) <= home.radius;
-    if (fell && !back && !atASpawn(st, to)) refuse("spawn", `a body that fell is sent back to an arrival place: [${to.join(", ")}] isn't within one`, `arrive at one of: ${spawnsOf(st).map((s) => `[${s.pos.join(", ")}] (${idSaid(s.id)})`).join("; ") || "(none)"}`);
+    const home = fell ? fallBackOf(st, { actor }) : null, back = !!home && home.id === null && dist(home.pos, to) <= home.radius;
+    if (fell && !back && !atASpawn(st, to, { actor })) refuse("spawn", `a body that fell is sent back to an arrival place: [${to.join(", ")}] isn't within one`, `arrive at one of: ${spawnsFor(st, { actor }).map((s) => `[${s.pos.join(", ")}]${s.id ? ` (${idSaid(s.id)})` : ""}`).join("; ") || "(none)"}`);
     if (!me || a.teleport === true) {
       const mine = Object.entries(w.presence.holds).filter(([, h]) => h.by === actor).map(([id]) => id);
       if (mine.length && !fell) refuse("holding", `you're holding ${mine.join(", ")}; a teleport can't carry things`, "put it down (or walk it there) first", { at: me?.at });
       const inSolid = solidAt(w, st, to, new Set(), null, arrivalBox(st, to, size)); if (inSolid) refuse("solid", `[${to.join(", ")}] is inside ${idSaid(inSolid)}`, "arrive somewhere a body fits", { at: me?.at });
-      if (!may(st, actor, "build") && !back && !atASpawn(st, to)) { const all = spawnsOf(st);
+      if (!may(st, actor, "build") && !back && !atASpawn(st, to, { actor }) && !(!me && whereLeft(w, st, actor, to, size))) { const all = spawnsFor(st, { actor });
         refuse("spawn", `this world's arrivals are within ${all.map((s) => `${s.radius} m of [${s.pos.join(", ")}]`).join(" or ")}`, "arrive there, then walk", { at: me?.at }); }
       rateCheck(w, actor);
       const act = me ? w.append(requestOf(w, actor, "move", { teleport: true, ...(fell ? { reason: FELL } : {}) })) : undefined;
@@ -351,7 +358,11 @@ const EMBODIED_VERBS = {
     for (const { id, r } of out) if (!r.ok && w.presence.holds[id]?.by === actor) returnHeld(w, actor, id, r.refused?.real ?? r.refused?.code, "left");   // the true reason (a lock), not the one line a basic holder was told
     endDrivesBy(w, w.state(), actor);
     if (CTX.isAnon(actor)) C.forgetIdentity(w.presence, actor);
-    delete w.presence.bodies[actor]; forgetReaches(w.presence, actor); clearOccupant(w, actor); w.savePresence();
+    const at = w.presence.bodies[actor]?.at, left = (w.presence.left ??= {}); delete left[actor];
+    if (at && !CTX.isAnon(actor)) { left[actor] = at; for (const who of Object.keys(left).slice(0, -LEFT.max)) delete left[who]; }
+    delete w.presence.bodies[actor]; forgetReaches(w.presence, actor); clearOccupant(w, actor);
+    if (w.presence.inbox) delete w.presence.inbox[actor];   // it was for the body that left: a shove from before mustn't land on arrival
+    w.savePresence();
     return { ok: true, left: true, dropped: out.map(({ id, r }) => ({ id, ok: r.ok, ...(r.refused ? { refused: r.refused.reason } : {}) })) };
   },
   vacate(w, actor, a = {}) {

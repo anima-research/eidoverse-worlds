@@ -172,6 +172,29 @@ ok((await ann.req("set", { id: "@world", component: `roles:${bobId}`, value: { r
   ok(made.ok, "FD2 …and build in it", made.refused); there.close();
   const more = []; for (const n of ["bobs-second", "bobs-third", "bobs-fourth", "bobs-fifth"]) more.push(await bob.raw({ type: "world-found", name: n }, "world-founded", 8000));
   ok(more.every((m) => m?.type === "world-founded") && fs.existsSync(path.join(W, "bobs-fifth", "world.jsonl")), "FD3 no quota: one account founds five worlds back to back", more.map((m) => m?.error ?? m?.type));
+  // FD6: template: "empty" (default) vs "outdoor", invalid template -> "shape", and .founders.json merges keys without quota
+  const rOut = await bob.raw({ type: "world-found", name: "bobs-outdoor", title: "Bob's outdoor", template: "outdoor" }, "world-founded", 8000);
+  const rBad = await bob.raw({ type: "world-found", name: "bobs-bad-tpl", template: "desert" }, "world-founded");
+  const stEmpty = fold(logOf("bobs-place")), stOut = rOut?.type === "world-founded" ? fold(logOf("bobs-outdoor")) : null;
+  const eW = stEmpty.entities["@world"]?.c ?? {}, oW = stOut?.entities["@world"]?.c ?? {};
+  const emptyLights = Object.values(stEmpty.entities).filter((e: any) => e.c.light);
+  const outLights = stOut ? Object.values(stOut.entities).filter((e: any) => e.c.light) : null;
+  const ledger = JSON.parse(fs.readFileSync(path.join(W, ".founders.json"), "utf8"));
+  const { HANDLERS, TOOLS } = await import("../../mcpl/tools.ts");
+  const createTool = TOOLS.find((t: any) => t.name === "create");
+  let sawToolArgs: any = null;
+  const toolRes = await HANDLERS.create({ worldFound: async (opts: any) => { sawToolArgs = opts; return { ok: true, name: opts.name, worldId: "w-test" }; } } as any, { world: "bobs-mcp", title: "Bob's MCP", template: "outdoor" }, {}, "create");
+  const dryRefused = await HANDLERS.create({ worldFound: async () => { throw new Error("must not call worldFound on dry"); } } as any, { world: "bobs-dry", dry: true }, {}, "create");
+  ok(
+    eW.ground?.style === "tiles" && eW["default-role"]?.role === "builder" && eW.terrain === undefined && eW.sky === undefined && emptyLights.length === 1 &&
+    rOut?.type === "world-founded" && oW.terrain?.amplitude === 0 && oW.terrain?.size === 120 && oW.terrain?.layers?.[0]?.color === 0x769454 &&
+    oW.sky?.hours === 10 && oW.sky?.rate === 0 && oW.ground === undefined && oW.environment?.tonemapMode === "neutral" && oW.environment?.ambientLightColor === undefined &&
+    oW["default-role"]?.role === "builder" && !stOut?.entities["key-light"] && outLights?.length === 0 &&
+    rBad?.type === "error" && rBad.code === "shape" && !fs.existsSync(path.join(W, "bobs-bad-tpl")) &&
+    !!ledger["bobs-place"] && !!ledger["bobs-fifth"] && !!ledger["bobs-outdoor"] && !ledger["bobs-bad-tpl"] &&
+    createTool?.annotations?.readOnlyHint === false && !toolRes.isError && sawToolArgs?.name === "bobs-mcp" && sawToolArgs?.template === "outdoor" && dryRefused.isError,
+    "FD6 world-found defaults to 'empty' (tiles + 1 light, default-role builder), 'outdoor' writes flat terrain + 10:00 sky without key-light/ambient, invalid template refuses shape, .founders.json merges keys without quota, and MCP create {world} (readOnlyHint: false) forwards to worldFound",
+    { eW: { ground: eW.ground, defaultRole: eW["default-role"], lights: emptyLights.length }, rOut, oW: { terrain: oW.terrain, sky: oW.sky, ground: oW.ground, env: oW.environment, defaultRole: oW["default-role"], lights: outLights?.length }, rBad, ledgerKeys: Object.keys(ledger), sawToolArgs, toolRes });
   // an agent: an operator-enrolled token (mcpl/tokens.json's shape) founds like a person
   const TOK = path.join(root, "tokens.json"); fs.writeFileSync(TOK, JSON.stringify({ "tok-ash": { id: "Ash" } }));
   const A = await start({ AGENT_TOKENS_PATH: TOK });
@@ -208,10 +231,12 @@ ok(tool(["found", "fl-big", "--owner", "Fay"]).code === 0, "(FL3 setup) found fl
   await pause("a few pings before the copy starts", 300);
   const t0 = performance.now(); const fk = await fay.raw({ type: "world-fork", to: "fl-big-copy" }, "world-forked", 60000); const took = performance.now() - t0;
   going = false; await pinger;
-  const during = pings.filter((p) => p.t >= t0 && p.t <= t0 + took), worst = Math.max(...pings.map((p) => p.ms));
-  ok(built.every((x) => x === "ok") && !!jg.snapshot && fk?.type === "world-forked" && took > 500 && during.length >= 3 && pings.every((p) => p.ok) && worst < Math.max(800, took / 4),
-    "FL3 while a 20 MB world is copied, another socket in it keeps getting answers (no ping waits 800 ms, or a quarter of a slow machine's copy; a copy that held the event loop made one wait all of it)",
-    { built: built.filter((x) => x !== "ok"), fork: fk?.error ?? fk?.type, tookMs: Math.round(took), pingsDuring: during.length, worstMs: Math.round(worst), refused: pings.filter((p) => !p.ok).length, first: pings.find((p) => !p.ok)?.r });
+  const during = pings.filter((p) => p.t >= t0 && p.t + p.ms <= t0 + took);   // asked and answered while the copy ran
+  // no clock: a copy that yields between its acts lets 33 to 63 through, on a fast machine or a starved one; one that never
+  // yields 1, one that doesn't between acts 4 (both seen red, 12-26)
+  ok(built.every((x) => x === "ok") && !!jg.snapshot && fk?.type === "world-forked" && during.length >= 10 && pings.every((p) => p.ok),
+    "FL3 while a 20 MB world is copied, another socket in it keeps getting answers (ten or more, one after another, before the copy is done)",
+    { built: built.filter((x) => x !== "ok"), fork: fk?.error ?? fk?.type, tookMs: Math.round(took), answeredDuring: during.length, worstMs: Math.round(Math.max(...pings.map((p) => p.ms))), refused: pings.filter((p) => !p.ok).length, first: pings.find((p) => !p.ok)?.r });
   fay.close(); gil.close(); P.proc.kill(); }
 // FL4 / FL5: the copy yields, so the source can be reset, or its forker banned server-wide, while it runs
 const copying = (to) => { const d = fs.readdirSync(W).find((x) => x.startsWith(`.forking-${to}-`)); if (!d) return false;
