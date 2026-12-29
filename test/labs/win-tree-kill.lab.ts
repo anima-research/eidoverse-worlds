@@ -6,6 +6,7 @@
 // `taskkill /T`, which finds the tree by itself. This asks it: orphans are left naming a parent that has exited, processes are
 // started until Windows gives one of them that parent's id, and that one is tree-killed.
 // Windows 10 (19045, taskkill 10.0.19041.1), 2026-12-29: 3 of 3 strangers were spared.
+// Windows 11 (26300.10251), 2026-12-29, run by hesperus: 3 of 3 again.
 //
 // Exit: 0 every stranger was spared, 1 one was killed, 2 no answer (no id came round, or a control failed).
 // It kills only what it started: an id that any other process names as its parent is left alone.
