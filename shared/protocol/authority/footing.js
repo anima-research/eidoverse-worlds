@@ -4,7 +4,7 @@
 // the authority can't be sure of counts as something.
 import { MOVER, bodyScale } from "../../mover.js";
 import { routeOf, toWorld } from "../../climb.js";
-import { zonesOf, waterVolumes, worldLevelAt } from "../../zone.js";
+import { zonesOf, waterVolumes, worldLevelAt, mediumOf } from "../../zone.js";
 import { livePoses, worldPose } from "../sim-layer.js";
 import { CTX } from "./ctx.js";
 import { geomE } from "./catalogue.js";
@@ -22,9 +22,11 @@ const EDGE = 0.5, AROUND = 40;
 /** The water's level at a point (its volumes and zones over the world's `lv`), or null. */
 const ZONES = new WeakMap();
 function levelAt(st, lv, p) {
-  if (lv == null) return null;
   let z = ZONES.get(st.entities); if (!z) { const zs = zonesOf(st); ZONES.set(st.entities, (z = { zs, volumes: waterVolumes(zs) })); }
-  return worldLevelAt(p, z.zs, lv, { volumes: z.volumes });
+  const m = mediumOf(p, z.zs, { volumes: z.volumes });
+  if (m.medium === "water") return m.level;
+  if (z.volumes.waters.length) { const below = mediumOf([p[0], p[1] - 1, p[2]], z.zs, { volumes: z.volumes }); if (below.medium === "water") return below.level; }
+  return lv == null ? null : worldLevelAt(p, z.zs, lv, { volumes: z.volumes });
 }
 
 const LOOSE = new WeakMap();
@@ -35,7 +37,8 @@ function looseThings(st) {
   const out = [], moves = (c) => c && (c.openable || Object.keys(c).some((k) => k === "motion" || k.startsWith("motion:")));
   for (const [id, e] of Object.entries(st.entities)) { if (id === "@world") continue;
     const route = routeOf(e.c.climb), unread = e.c.model !== undefined && !geomE(e);
-    if (route || unread || moves(e.c) || ancestors(st, id).some((k) => moves(st.entities[k]?.c))) { const p = worldPose(st, id); if (p) out.push({ pos: p.pos, unsure: !route || unread || moves(e.c), route: route && route.points.map((q) => toWorld(p, q)), reach: route?.reach }); } }
+    const moving = moves(e.c) || ancestors(st, id).some((k) => moves(st.entities[k]?.c));
+    if (route || unread || moving) { const p = worldPose(st, id); if (p) out.push({ pos: p.pos, unsure: !route || unread || moving, route: route && route.points.map((q) => toWorld(p, q)), reach: route?.reach }); } }
   if (!VOLATILE.has(st.entities)) LOOSE.set(st.entities, { cat: CTX.cat, ver, out }); return out;
 }
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);

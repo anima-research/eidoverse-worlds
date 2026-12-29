@@ -1537,9 +1537,9 @@ export class WorldAgent {
         else if (!st.swimming && (this.clip === "tread" || this.clip === "swim")) this.clip = this.target ? "walk" : "idle";
       } else { this.endFloat(); if (!colliding) { this.pos.y = groundY; this.vel[1] = 0; this.grounded = true; this.stampRoot(); } }
     } else if (!feetFree) this.endFloat();
-    if (feetFree || fallingFree) [this.vel[0], this.vel[2]] = velAfter([moveX / dt, moveZ / dt], [this.pos.x - at0[0], this.pos.z - at0[2]], dt);
+    if (feetFree || (fallingFree && this.clip !== "ragdoll")) [this.vel[0], this.vel[2]] = velAfter([moveX / dt, moveZ / dt], [this.pos.x - at0[0], this.pos.z - at0[2]], dt);
     else if (this.held()) this.measureHeld();
-    else this.vel = [0, 0, 0];
+    else if (this.clip !== "ragdoll") this.vel = [0, 0, 0];
     if (this.landWaits.length && (!this.aloft() || this.held())) { if (this.held()) this.abandonWalk(FALL_TAKEN); else this.landed(); }
     if (this.flight && !this.simTicker) this.flying.flightTick(dt);
     if (!this.myOccupancy && !this.draggedBy && !this.respawning && belowWorld(this.replica?.st, [this.pos.x, this.killzY(), this.pos.z])) void this.respawnFell();

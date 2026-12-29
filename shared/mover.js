@@ -112,6 +112,7 @@ export function airVel(v, wish, { dt, steer = MOVER.air.steer }) {
 /** What a step that set out at `v` really did, [dx, dz] metres in `dt`: slower where something stopped it, never faster (a
  *  push out of a wall isn't speed). */
 export function velAfter(v, moved, dt) {
+  if (!(dt > 0)) return [v[0], v[1]];
   const did = [moved[0] / dt, moved[1] / dt], h = Math.hypot(did[0], did[1]), k = h > 0 ? Math.min(1, Math.hypot(v[0], v[1]) / h) : 0;
   return [did[0] * k, did[1] * k];
 }

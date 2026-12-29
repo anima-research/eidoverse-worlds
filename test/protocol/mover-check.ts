@@ -487,6 +487,11 @@ if (M) {
     const wings = (on) => call(W8, "olive", "set", { id: "@world", component: "roles:ann", value: { role: "basic", can: { fly: on } } }), gave = wings(true);
     const flew = track("ann", [0, 0, 0], 60, (t) => [drift(t), t < 20 ? Math.min(30, 4 * t) : Math.max(0, 30 - 2.5 * (t - 20)), 0], { fly: { until: 20, off: () => wings(false) } });
     ok(gave.ok && flew.air.length === 0 && flew.last[1] === 0, "FT6 whoever may fly hovers as they like; losing the right 30 m up and sinking at 2.5 m/s is no hover", { gave: gave.refused, flew });
+    // FT7: a raised water volume (with no @world.water) holds a swimmer up; also velAfter guards dt === 0 without NaN
+    call(W8, "olive", "create", { id: "pool", components: { transform: { pos: [0, 6, -100], q: [0, 0, 0, 1], scale: [1, 1, 1] }, zone: { shape: "box", size: [20, 6, 20] }, water: { kind: "pool" } } });
+    const swim = track("wes", [0, 7, -100], 15, (t) => [Math.sin(t), 7, -100 + Math.cos(t) - 1]);
+    const va0 = (await import(ENGINE + "shared/mover.js")).velAfter([3, -2], [0, 0], 0);
+    ok(swim.air.length === 0 && swim.moves > 3 && va0[0] === 3 && va0[1] === -2, "FT7 a raised water volume (no @world.water) holds a swimmer up, and velAfter(v, [0, 0], 0) keeps v without NaN", { swim, va0 });
   }
 
   // ---- GH a heightmap whose grid isn't here (holes r3 F3): the height law would fall back to noise (amplitude 3 here: a

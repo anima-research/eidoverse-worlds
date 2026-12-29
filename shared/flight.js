@@ -535,7 +535,7 @@ export function takeOff(cfg, state, { launchSpeed = null, boost = null, groundY 
   const run = Math.hypot(vel.x, vel.z);
   s.airspeed = launchSpeed ?? clamp(run, bestGlide(cfg).speed, cfg.polar.maxSpeed);
   if (run > 0.5) s.yaw = Math.atan2(vel.z, vel.x);
-  s.pos.y = Math.max(s.pos.y, groundY ?? 0);
+  s.pos.y = Math.max(s.pos.y, groundY ?? -Infinity);
   s.launchCarry = vel.y + sinkRate(cfg, s.airspeed); s.launchClear = false;
   s.launchV = boost; s.launchV0 = boost; s.launchT = 0;
   s.bank = 0; s.pitch = 0;

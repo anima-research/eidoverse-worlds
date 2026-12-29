@@ -221,7 +221,8 @@ for (const k in FEEL) { const n = parseFloat(CONFIG.params.get(k)); if (n >= 0) 
  *  absent: the velocity as it stands. Not `resting`: my body falls, and if a floor is right there the next step lands it. */
 export function handBack({ resting = false, v = vel } = {}) {
   if (flight) { flight = null; releaseWings(); }
-  vel = [v[0], resting ? 0 : v[1], v[2]]; movedAt = -Infinity;
+  const fin = (x) => (Number.isFinite(x) ? x : 0);
+  vel = [fin(v[0]), resting ? 0 : fin(v[1]), fin(v[2])]; movedAt = -Infinity;
   grounded = resting; airborneFor = floorGap = resting ? 0 : Infinity; jumped = false; mantle = null;
 }
 /** Flight lets go of my body, wherever it is: it goes on at the flight's velocity. */
@@ -634,6 +635,7 @@ export function updateMe(dt, me) {
   // a NaN in the accumulators (a VR stick axis on wake) would black out the view for the session: nothing below clears it
   if (!Number.isFinite(myState.speed)) myState.speed = 0;
   if (!Number.isFinite(camYaw)) camYaw = 0;
+  if (!vel.every(Number.isFinite)) vel = [0, 0, 0];
   if (!(Number.isFinite(myState.pos.x) && Number.isFinite(myState.pos.y) && Number.isFinite(myState.pos.z))) myState.pos.copy(_lastFinitePos); else _lastFinitePos.copy(myState.pos);
   movedAt = -Infinity;
   const climb = stepOnClimb(dt);
