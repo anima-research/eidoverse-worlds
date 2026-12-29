@@ -3,20 +3,21 @@ import { composePose, qRotate, qConj } from "./rot.js";
 import { scale3 } from "./scale3.js";
 import { evalWholeMotion, openPose } from "./motion-eval.js";
 import { lightDefault } from "./protocol/component-spec.js";
-import { waterParams, mediumAt, waveHeight, inBox, inZoneShape, excludes, MAX_WATER, MAX_AIR } from "./water.js";
+import { waterParams, mediumAt, waveHeight, inZoneShape, excludes, MAX_WATER, MAX_AIR } from "./water.js";
 import { TAPER_START } from "./sound.js";
-export { inZoneShape };
 
 const fin = Number.isFinite;
 const v3 = (x) => Array.isArray(x) && x.length === 3 && x.every(fin);
 const q4 = (x) => Array.isArray(x) && x.length === 4 && x.every(fin);
 const cmp = (a, b) => a.priority - b.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+/** Whether `c` has whole-entity `motion` (not a part-only `motion`). */
+export const movesWhole = (c) => !!c?.motion && typeof c.motion === "object" && typeof c.motion.type === "string" && typeof c.motion.part !== "string";
+
 /** Whether `id` or any ancestor has active whole-entity `motion` (not a part-only `motion`). */
 export function hasWholeMotion(st, id) {
   for (let k = id, n = 0; k && n < 34; k = st?.entities?.[k]?.c?.parent?.to, n++) {
-    const m = st?.entities?.[k]?.c?.motion;
-    if (m && typeof m === "object" && typeof m.type === "string" && typeof m.part !== "string" && m.paused !== true) return true;
+    if (movesWhole(st?.entities?.[k]?.c)) return true;
   }
   return false;
 }
@@ -30,10 +31,9 @@ export function worldPoseAt(st, id, now = null) {
     let pos = v3(t.pos) ? t.pos : [0, 0, 0];
     let q = q4(t.q) ? t.q : [0, 0, 0, 1];
     const s3 = scale3(t.scale ?? [1, 1, 1]);
-    const m = e.c?.motion;
     const pv = v3(e.c?.pivot?.pos) ? e.c.pivot.pos : null;
-    if (now != null && m && typeof m === "object" && typeof m.type === "string" && typeof m.part !== "string" && m.paused !== true) {
-      const r = evalWholeMotion({ pos, q, ...(pv ? { pivot: pv.map((v, i) => v * s3[i]) } : {}) }, m, now);
+    if (now != null && movesWhole(e.c)) {
+      const r = evalWholeMotion({ pos, q, ...(pv ? { pivot: pv.map((v, i) => v * s3[i]) } : {}) }, e.c.motion, now);
       if (r.ok) { pos = r.pos; q = r.quat; }
     } else {
       const o = e.c?.openable;
@@ -95,43 +95,27 @@ export function zonesOf(st, { poseOf, now = null } = {}) {
     const c = st.entities[id]?.c ?? {};
     if (id === "@world") { if (c.water && fin(c.water.level)) bodies.push({ id, global: true, priority: -Infinity, water: c.water, top: c.water.level, moving: false }); continue; }
     const wet = c.water && typeof c.water === "object", dry = c["water-exclusion"] && typeof c["water-exclusion"] === "object";
-    const shape = wet || dry ? shapeZoneOf(st, id, pose) : null; if (!shape) continue;
-    const { center, size, q, scale, toLocal, radius, height } = shape;
+    const sh = wet || dry ? shapeZoneOf(st, id, pose) : null; if (!sh) continue;
     const priority = Number.isInteger(c.zone.priority) ? c.zone.priority : 0;
     const moving = hasWholeMotion(st, id);
     if (moving) hasMoving = true;
-    if (wet) {
-      const zoneTop = center[1] + size[1] / 2, bottom = center[1] - size[1] / 2;
-      const top = fin(c.water.level) ? Math.max(bottom, Math.min(zoneTop, center[1] + c.water.level * scale[1])) : zoneTop;
-      bodies.push({ id, global: false, priority, moving, water: c.water, shape: shape.shape, center, size, ...(radius != null ? { radius } : {}), ...(height != null ? { height } : {}), q, toLocal, top, bottom });
-    } else {
-      const ids = c["water-exclusion"].bodies;
-      exclusions.push({ id, priority, moving, shape: shape.shape, center, size, ...(radius != null ? { radius } : {}), ...(height != null ? { height } : {}), q, toLocal, bodies: Array.isArray(ids) ? [...ids] : null });
-    }
+    if (wet) bodies.push({ id, global: false, priority, moving, water: c.water, ...sh, ...levels(sh, c.water) });
+    else { const ids = c["water-exclusion"].bodies; exclusions.push({ id, priority, moving, ...sh, bodies: Array.isArray(ids) ? [...ids] : null }); }
   }
   return { bodies: bodies.sort(cmp), exclusions: exclusions.sort(cmp), hasMoving };
 }
 
-/** Re-evaluate only the moving bodies/exclusions in a cached `zonesOf(st)` result at `now` (O(1) no-op when nothing moves). */
+/** A cached zonesOf / physicsVolumesOf / audioVolumesOf answer with its moving zones placed where they are at `now` (the same object when nothing moves). */
 export function zonesAt(st, cached, now) {
   if (!cached?.hasMoving || now == null) return cached;
   const pose = (id) => worldPoseAt(st, id, now);
-  const bodies = cached.bodies.map((b) => {
-    if (!b.moving) return b;
-    const sh = shapeZoneOf(st, b.id, pose); if (!sh) return b;
-    const { center, size, q, scale, toLocal, radius, height } = sh;
-    const zoneTop = center[1] + size[1] / 2, bottom = center[1] - size[1] / 2;
-    const top = fin(b.water.level) ? Math.max(bottom, Math.min(zoneTop, center[1] + b.water.level * scale[1])) : zoneTop;
-    return { ...b, center, size, q, toLocal, top, bottom, ...(radius != null ? { radius } : {}), ...(height != null ? { height } : {}) };
-  });
-  const exclusions = cached.exclusions.map((x) => {
-    if (!x.moving) return x;
-    const sh = shapeZoneOf(st, x.id, pose); if (!sh) return x;
-    const { center, size, q, toLocal, radius, height } = sh;
-    return { ...x, center, size, q, toLocal, ...(radius != null ? { radius } : {}), ...(height != null ? { height } : {}) };
-  });
-  return { bodies, exclusions, hasMoving: true };
+  const place = (v) => { const sh = v.moving ? shapeZoneOf(st, v.id, pose) : null; return sh ? { ...v, ...sh, ...(v.water ? levels(sh, v.water) : {}) } : v; };
+  return Array.isArray(cached) ? cached.map(place) : { bodies: cached.bodies.map(place), exclusions: cached.exclusions.map(place), hasMoving: true };
 }
+export { zonesAt as physicsVolumesAt, zonesAt as audioVolumesNow };
+/** A water body's surface and floor in its placed zone: its level in the thing's frame, kept inside the zone; absent, the zone's top. */
+const levels = ({ center, size, scale }, water) => { const zoneTop = center[1] + size[1] / 2, bottom = center[1] - size[1] / 2;
+  return { bottom, top: fin(water.level) ? Math.max(bottom, Math.min(zoneTop, center[1] + water.level * scale[1])) : zoneTop }; };
 
 /** The physics volumes (componentspec physics-volume on a 4-shape or global zone; Godot Area3D's overrides) in world space, in the
  *  order they apply (cmp: the last one a point is in wins): [{id, global, priority, kind, factor, modes, shape?, toLocal?, size?, radius?, height?}]
@@ -150,23 +134,13 @@ export function physicsVolumesOf(st, { poseOf, now = null } = {}) {
     if (!sh) continue;
     const moving = hasWholeMotion(st, id);
     if (moving) hasMoving = true;
-    out.push({ id, global: false, priority, moving, kind: a.kind, factor, modes, shape: sh.shape, size: sh.size, ...(sh.radius != null ? { radius: sh.radius } : {}), ...(sh.height != null ? { height: sh.height } : {}), toLocal: sh.toLocal });
+    out.push({ id, global: false, priority, moving, kind: a.kind, factor, modes, ...sh });
   }
   out.sort(cmp);
   out.hasMoving = hasMoving;
   return out;
 }
 
-/** Re-evaluate only the moving physics volumes at `now` (O(1) no-op when none move). */
-export function physicsVolumesAt(st, cached, now) {
-  if (!cached?.hasMoving || now == null) return cached;
-  const pose = (id) => worldPoseAt(st, id, now);
-  return cached.map((v) => {
-    if (!v.moving) return v;
-    const sh = shapeZoneOf(st, v.id, pose);
-    return sh ? { ...v, shape: sh.shape, size: sh.size, ...(sh.radius != null ? { radius: sh.radius } : {}), ...(sh.height != null ? { height: sh.height } : {}), toLocal: sh.toLocal } : v;
-  });
-}
 /** The reflection probes (componentspec reflection-probe on a box zone) in world space, in the order they win where they overlap:
  *  the higher zone priority, then the smaller box (Unreal's and Unity's rule: the cupboard inside the hall), then the later id
  *  (every zone's rule). Read from the world alone, so it is the same for every viewer. [{id, center, q, size, blend, weight, priority}] */
@@ -272,22 +246,11 @@ export function audioVolumesOf(st, { poseOf, now = null } = {}) {
     const audioNear = fin(a.near) && a.near > 0 ? (audioRadius != null ? Math.min(a.near, TAPER_START * audioRadius) : a.near) : null;
     const moving = hasWholeMotion(st, id);
     if (moving) hasMoving = true;
-    out.push({ id, priority, moving, label, inOut, outIn, audioNear, audioRadius, shape: sh.shape, center: sh.center, q: sh.q, size: sh.size, ...(sh.radius != null ? { radius: sh.radius } : {}), ...(sh.height != null ? { height: sh.height } : {}), toLocal: sh.toLocal });
+    out.push({ id, priority, moving, label, inOut, outIn, audioNear, audioRadius, ...sh });
   }
   out.sort(cmp);
   out.hasMoving = hasMoving;
   return out;
-}
-
-/** Re-evaluate only the moving audio volumes at `now` (O(1) no-op when none move). */
-export function audioVolumesNow(st, cached, now) {
-  if (!cached?.hasMoving || now == null) return cached;
-  const pose = (id) => worldPoseAt(st, id, now);
-  return cached.map((v) => {
-    if (!v.moving) return v;
-    const sh = shapeZoneOf(st, v.id, pose);
-    return sh ? { ...v, shape: sh.shape, center: sh.center, q: sh.q, size: sh.size, ...(sh.radius != null ? { radius: sh.radius } : {}), ...(sh.height != null ? { height: sh.height } : {}), toLocal: sh.toLocal } : v;
-  });
 }
 
 /** All audio-volumes containing world point `p`, highest-priority first. */

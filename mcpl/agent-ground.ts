@@ -11,6 +11,7 @@ import { lyingFrame } from "../shared/rot.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
 import { cellKey, halfFloored, localizePoint, nodeAtPoint, planStructure, ROUTE_STEP_METRES } from "../shared/structure.js";
 import { recordComponents } from "../shared/protocol/view.js";
+import { meshGeom, boxOfM } from "../shared/protocol/authority/catalogue.js";
 
 type CollisionMesh = { positions: Float32Array; indices: Uint32Array; building?: unknown };
 const meshCache = new Map<string, Promise<CollisionMesh | null>>();
@@ -63,21 +64,11 @@ const fillOf = (t: { area: number; x: number[]; z: number[] }) => {
 };
 const DECK_FILL = 0.45;
 const placeKey = (e: Entity) => JSON.stringify([e.pos, e.yaw ?? 0, e.scale ?? 1, e.scale3 ?? null, e.q ?? null, e.collide ?? null]);
-const MESH_SHAPES = new Set(["box", "sphere", "capsule", "cylinder", "plane"]);
-/** Local bounding box for a procedural `mesh` primitive (matches client/lib/realize/models.js meshGeometry). */
-export function proceduralMeshBox(m: any): { min: [number, number, number]; max: [number, number, number]; key: string } | null {
-  if (!m || typeof m !== "object" || Array.isArray(m) || !MESH_SHAPES.has(m.shape)) return null;
-  const raw = Array.isArray(m.size) && m.size.length === 3 && m.size.every(Number.isFinite) ? m.size : [1, 1, 1];
-  const [x, y, z] = raw.map((v: number) => Math.min(1000, Math.max(0.05, Math.abs(v))));
-  let min: [number, number, number], max: [number, number, number];
-  switch (m.shape) {
-    case "sphere": { const r = x / 2; min = [-r, 0, -r]; max = [r, x, r]; break; }
-    case "cylinder": { const r = x / 2; min = [-r, 0, -r]; max = [r, y, r]; break; }
-    case "capsule": { const r = x / 2, h = Math.max(x, y); min = [-r, 0, -r]; max = [r, h, r]; break; }
-    case "plane": { min = [-x / 2, -0.05, -z / 2]; max = [x / 2, 0, z / 2]; break; }
-    default: { min = [-x / 2, 0, -z / 2]; max = [x / 2, y, z / 2]; break; }
-  }
-  return { min, max, key: `mesh:${m.shape}:${x},${y},${z}` };
+/** A procedural `mesh`'s box in its own frame, as the authority measures it (catalogue.js meshGeom: base-centred). */
+export function proceduralMeshBox(m: any): { min: number[]; max: number[]; size: number[]; key: string } | null {
+  const g = meshGeom(m); if (!g) return null;
+  const [min, max] = boxOfM(g);
+  return { min, max, size: g.size, key: `mesh:${m.shape}:${g.size}` };
 }
 
 export class AgentGround {
@@ -392,34 +383,8 @@ export class AgentGround {
     if (!before?.model && !proc) { this.dropSupport(id); return; }
     if (solidOffRecord(before) || switchedOff(this.a.entities, id)) { this.dropSupport(id); return; }
     if (this.hasActiveMotion(before) || this.carried(id)) { this.dropSupport(id); return; }
-    if (proc) {
-      if (collisionElsewhere(before)) { this.dropSupport(id); return; }
-      const e = this.openPosed(id, this.a.entities.get(id));
-      if (!e || this.a.closed) { this.dropSupport(id); return; }
-      const s = e.scale ?? 1;
-      const s3 = Array.isArray(e.scale3) && e.scale3.length === 3 && e.scale3.every(Number.isFinite) ? e.scale3 as number[] : [s, s, s];
-      if (!isFiniteVec3(e.pos) || !Number.isFinite(s) || !Number.isFinite(e.yaw ?? 0)) {
-        if (isFiniteVec3(e.pos) || this.supportFit.get(id)?.model !== proc.key) this.dropSupport(id);
-        this.a.noteMalformed("support-sync", { id, pos: e.pos, yaw: e.yaw, scale: e.scale });
-        return;
-      }
-      this.dropSupport(id);
-      const xform = { position: e.pos, yaw: e.yaw ?? 0, scale: s, ...(Array.isArray(e.scale3) ? { scale3: s3 } : {}) };
-      const stretched = Array.isArray(e.scale3) && !(Math.abs(s3[0]) === Math.abs(s3[1]) && Math.abs(s3[1]) === Math.abs(s3[2]));
-      const st = (v: number[]) => stretched ? v.map((x, i) => x * Math.abs(s3[i])) : v;
-      const lying = Array.isArray(e.q) && e.q.length === 4 ? lyingFrame(e.q, st(proc.min), st(proc.max)) : null;
-      const bid = `${this.a.world}/${id}`;
-      if (lying) {
-        await registerSupport(this.supportHolder, bid, lying.min, lying.max,
-          stretched ? { position: e.pos, yaw: lying.yaw, scale: 1 } : { ...xform, yaw: lying.yaw });
-      } else {
-        await registerSupport(this.supportHolder, bid, proc.min, proc.max, xform);
-      }
-      this.hold(id, [bid], { ...e, model: proc.key });
-      return;
-    }
-    if (collisionElsewhere(before)) { this.dropSupport(id); await this.meshFor(before.model); return; }
-    const [g, mesh] = await Promise.all([this.geomFor(before.model), this.meshFor(before.model)]);
+    if (collisionElsewhere(before)) { this.dropSupport(id); if (!proc) await this.meshFor(before.model); return; }
+    const [g, mesh] = proc ? [{ bbox: proc }, null] : await Promise.all([this.geomFor(before.model), this.meshFor(before.model)]);
     const e = this.openPosed(id, this.a.entities.get(id));
     const askAgain = () => { if (!g && this.geomRefused.has(before.model)) this.retrySupport(id, before.model, tries); };
     if (!e) { this.dropSupport(id); return; }
@@ -457,7 +422,7 @@ export class AgentGround {
     const a3 = s3.map(Math.abs);
     const [w, h, d] = [g.bbox.size[0] * a3[0], g.bbox.size[1] * a3[1], g.bbox.size[2] * a3[2]];
     const ids: string[] = [];
-    const box = e.collide === "box", roomScale = !box && w * d >= 16 && h >= 2.2;
+    const box = e.collide === "box" || !!proc, roomScale = !box && w * d >= 16 && h >= 2.2;
     const decks = roomScale
       ? (g.topSurfaces ?? [])
           .filter((t: any) => t.area * a3[0] * a3[2] >= 1 && fillOf(t) >= DECK_FILL)
@@ -481,7 +446,7 @@ export class AgentGround {
         if (fit) ids.push(bid);
         else this.a.noteSupportSeam(id, `uneven top (lie ${(g.lie * a3[1]).toFixed(2)}m) without a usable grid${stretched ? ` (certification stretched past ${CERT_MAX_WORLD}m at ×${a3[1]} high)` : ""} — abstaining, no box`);
       } else {
-        void registerSupport(this.supportHolder, bid, g.bbox.min, g.bbox.max, xform);
+        const made = registerSupport(this.supportHolder, bid, g.bbox.min, g.bbox.max, xform); if (proc) await made;
         ids.push(bid);
       }
     } else this.a.noteSupportSeam(id, `room-scale (${w.toFixed(1)}×${d.toFixed(1)}m, ${h.toFixed(1)}m tall) with no top surface filled enough to stand on — abstaining, no decks (a browser fits its triangles)`);

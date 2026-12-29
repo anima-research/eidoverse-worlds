@@ -256,31 +256,11 @@ function restCheck(w, cap, after) {
     if (b.q && JSON.stringify(worldPose(after, id).q) !== JSON.stringify(b.q)) refuse("not-the-engine's", `${id} would rest turned ${JSON.stringify(worldPose(after, id).q)}; the engine has it at ${JSON.stringify(b.q)}`, ""); }
 }
 const ZONED = ["water", "water-exclusion"];
-const STATIC_ZONES = ["gi-volume", "reflection-probe", "terrain-cutout"];
-// Matches worldPoseAt: only whole-entity motion or whole-entity openable moves descendants (a door or fan part does not move the house).
-// A paused motion still counts as moving because it can be unpaused later.
-const hasWholeMove = (c) => !!c && (
-  (c.motion && typeof c.motion === "object" && typeof c.motion.part !== "string") ||
-  (c.openable && typeof c.openable === "object" && !c.openable.part)
-);
-const staticMoveConflict = (state, eid) => {
-  const c = state?.entities?.[eid]?.c; if (!c || eid === "@world") return null;
-  const staticK = STATIC_ZONES.find((k) => c[k] !== undefined); if (!staticK) return null;
-  const mover = [eid, ...ancestors(state, eid)].find((k) => hasWholeMove(state.entities[k]?.c));
-  return mover ? { staticK, mover } : null;
-};
 const globalWater = (id, c) => c.water !== undefined && c.zone?.global === true
   && { code: "shape", reason: `${id} has water on a global zone: world-wide water goes on @world`, fix: "world-wide water goes on @world: set {id:'@world', component:'water', value: {level, …}}" };
 const zoneFix = (id, what) => `${what} on a thing needs a sibling zone {shape, size}, a box: a create carries it beside (components: {…, zone: {shape: 'box', size: [x, y, z]}}); on a thing that exists, set {id: '${id}', component: 'zone', value: {shape: 'box', size: [x, y, z]}}`;
-export function zoneRules(s, ids, before = null) {
-  const touched = new Set(ids);
-  const movedRoots = new Set();
+export function zoneRules(s, ids) {
   for (const id of ids) { const c = s.entities[id]?.c; if (!c || id === "@world") continue;
-    if (hasWholeMove(c) || (c.parent !== undefined && ancestors(s, id).some((k) => hasWholeMove(s.entities[k]?.c)))) movedRoots.add(id);
-    const hit = staticMoveConflict(s, id);
-    if (hit && !staticMoveConflict(before, id)) {
-      return { code: "conflict", reason: `${id}.${hit.staticK} cannot be under ${hit.mover}'s motion or openable: ${hit.staticK} must stay static`, fix: `remove motion/openable from ${hit.mover}, or unparent ${id}` };
-    }
     { const pa = c["physics-volume"];
       if (pa?.modes !== undefined && !(Array.isArray(pa.modes) && pa.modes.length && pa.modes.every((m) => VOLUME_MODES.includes(m)))) {
         const off = Array.isArray(pa.modes) ? pa.modes.filter((m) => !VOLUME_MODES.includes(m)) : [];
@@ -301,16 +281,6 @@ export function zoneRules(s, ids, before = null) {
     if (c.zone === undefined) return { code: "needs", reason: `${id}.${has[0]}: ${has[0]} on a thing needs a sibling zone {shape, size} (its extent)`, fix: zoneFix(id, has[0]) };
     const g = globalWater(id, c); if (g) return g;
     if (c["water-exclusion"] !== undefined && c.zone.global === true) return { code: "shape", reason: `${id}.water-exclusion cannot use a global zone`, fix: "use a bounded zone (box, sphere, capsule or cylinder)" }; }
-  if (movedRoots.size) {
-    for (const [eid, ent] of Object.entries(s.entities)) {
-      if (eid === "@world" || touched.has(eid)) continue;
-      const hit = staticMoveConflict(s, eid);
-      if (!hit || staticMoveConflict(before, eid)) continue;
-      const anc = ancestors(s, eid);
-      if (!anc.some((k) => movedRoots.has(k))) continue;
-      return { code: "conflict", reason: `${eid}.${hit.staticK} cannot be under ${hit.mover}'s motion or openable: ${hit.staticK} must stay static`, fix: `remove motion/openable from ${hit.mover}, or unparent ${eid}` };
-    }
-  }
   return null;
 }
 // a collision layer (componentspec collider.layer, Godot's 32 numbered layers plus names)

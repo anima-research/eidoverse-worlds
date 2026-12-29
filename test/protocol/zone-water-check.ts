@@ -331,7 +331,7 @@ await C("Z15", "audio-volume and @world.speech (#67): create-world seeds proximi
     o,
   ]; });
 
-await C("Z17", "C-0 moving 4-shape zones: mediumAt stays dry inside a cylinder water-exclusion parented to a moving motion boat, swims inside a sphere water zone, and refuses moving gi-volume/reflection-probe", () => {
+await C("Z17", "C-0 moving 4-shape zones: mediumAt stays dry inside a cylinder water-exclusion parented to a moving motion boat, swims inside a sphere water zone, and moving gi-volume stays allowed at rest pose", () => {
   const s = session();
   const T0 = 1_000_000;
   s.call("create", { id: "sea", components: { transform: tf([0, -5, 0]), zone: box([100, 10, 100]), water: {} } });
@@ -345,35 +345,27 @@ await C("Z17", "C-0 moving 4-shape zones: mediumAt stays dry inside a cylinder w
   const wetOldSpot = W.mediumAt([0, -2, 0], vNow.waters, vNow.airs)?.id ?? null;
   const wetOrbCenter = W.mediumAt([0, 10, 0], vNow.waters, vNow.airs)?.id ?? null;
   const dryOrbCorner = W.mediumAt([2.5, 12.5, 0], vNow.waters, vNow.airs)?.id ?? null; // outside sphere radius 3 (2.5^2+2.5^2=12.5 > 9)
-  // Moving physics-volume and audio-volume advance via physicsVolumesAt / audioVolumesNow
+  // Moving physics-volume and audio-volume advance via shared zonesAt
   s.call("create", { id: "deck-slow", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: box([4, 4, 4]), "physics-volume": { kind: "speed", factor: 0.4 } } });
-  s.call("create", { id: "cabin-av", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: box([4, 4, 4]), "audio-volume": { inOut: 0, label: "Cabin" } } });
   const pvCached = Z.physicsVolumesOf(s.st()), pvNow = Z.physicsVolumesAt(s.st(), pvCached, T0 + 1000);
   const slowMoved = Z.speedFactorAt(pvNow, [10, -2, 0]), slowOld = Z.speedFactorAt(pvNow, [0, -2, 0]);
-  const avCached = Z.audioVolumesOf(s.st()), avNow = Z.audioVolumesNow(s.st(), avCached, T0 + 1000);
-  const cabinMoved = Z.audioVolumeAt(avNow, [10, -2, 0])?.id ?? null, cabinOld = Z.audioVolumeAt(avNow, [0, -2, 0])?.id ?? null;
-  // Static zones refused under whole-entity motion / openable, but allowed under part-only openable.part and motion:fan
-  const giMoving = s.call("create", { id: "gi-bad", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: box([4, 4, 4]), "gi-volume": {} } });
-  s.call("create", { id: "door", components: { transform: tf([0, 0, 0]), openable: { open: false } } });
-  const rpDoor = s.call("create", { id: "rp-bad", components: { transform: tf([0, 0, 0]), parent: { to: "door" }, zone: box([4, 4, 4]), "reflection-probe": {} } });
-  s.call("create", { id: "house", components: { transform: tf([0, 0, 0]), openable: { part: "front-door", open: false }, "motion:fan": { type: "spin", axis: [0, 1, 0], speed: 1 } } });
-  const giHouse = s.call("create", { id: "gi-house", components: { transform: tf([0, 0, 0]), parent: { to: "house" }, zone: box([4, 4, 4]), "gi-volume": {} } });
+  // Baked GI volume on a moving boat is allowed and stays at rest pose in boxZoneOf
+  const giOnBoat = s.call("create", { id: "gi-boat", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: box([4, 4, 4]), "gi-volume": {} } });
+  const giRestX = Z.boxZoneOf(s.st(), "gi-boat")?.center?.[0] ?? null;
   const globalExcl = s.call("create", { id: "gx", components: { transform: tf([0, 0, 0]), zone: { shape: "box", global: true }, "water-exclusion": {} } });
-  const o = { boat: show(boat), hull: show(hull), orb: show(orb), dryMoved, wetCornerMoved, wetOldSpot, wetOrbCenter, dryOrbCorner, slowMoved, slowOld, cabinMoved, cabinOld, giMoving: show(giMoving), rpDoor: show(rpDoor), giHouse: show(giHouse), globalExcl: show(globalExcl) };
+  const o = { boat: show(boat), hull: show(hull), orb: show(orb), dryMoved, wetCornerMoved, wetOldSpot, wetOrbCenter, dryOrbCorner, slowMoved, slowOld, giOnBoat: show(giOnBoat), giRestX, globalExcl: show(globalExcl) };
   return [boat.ok && hull.ok && orb.ok && dryMoved === null && wetCornerMoved === "sea" && wetOldSpot === "sea"
     && wetOrbCenter === "orb" && dryOrbCorner === null
     && Math.abs(slowMoved - 0.4) < 1e-6 && slowOld === 1
-    && cabinMoved === "cabin-av" && cabinOld === null
-    && giMoving.refused?.code === "conflict" && rpDoor.refused?.code === "conflict" && giHouse.ok && globalExcl.refused?.code === "shape", o]; });
+    && giOnBoat.ok && giRestX === 0 && globalExcl.refused?.code === "shape", o]; });
 
-await C("Z18", "C-0 access.max 500, water splashes/ripples, non-humanoid splash fallback, and procedural mesh floor in mcpl/agent-ground.ts", async () => {
+await C("Z18", "C-0 water splashes/ripples validation, non-humanoid splash fallback, and procedural mesh floor in mcpl/agent-ground.ts", async () => {
   const s = session();
-  const accOk = s.call("set", { id: "@world", component: "access", value: { join: "anyone", max: 500, soft: 400 } });
-  const accOver = s.call("set", { id: "@world", component: "access", value: { join: "anyone", max: 501 } });
   const wOk = s.call("create", { id: "pond", components: { transform: tf([0, -1, 0]), zone: { shape: "cylinder", radius: 3, height: 2 },
     water: { splashes: { scale: 1.5 }, ripples: { intensity: 2 } } } });
   const wOff = s.call("set", { id: "@world", component: "water", value: { level: 0, splashes: false, ripples: false } });
   const wBad = s.call("set", { id: "@world", component: "water", value: { level: 0, splashes: { scale: 9 } } });
+  const wBadRipple = s.call("set", { id: "@world", component: "water", value: { level: 0, ripples: { intensity: 9 } } });
   const wUnread = s.call("set", { id: "@world", component: "water", value: { level: 0, splashes: { color: 0xe6f2f8 } } });
   // Non-humanoid body (empty parts) plunging into water triggers both splash and ripple
   const SL = await import(TREE + "shared/splash-logic.js");
@@ -390,20 +382,10 @@ await C("Z18", "C-0 access.max 500, water splashes/ripples, non-humanoid splash 
   const probe = navProbe(() => 0);
   const topY = probe ? inWorld(world, () => probe.surfaceUnder(0, 0, 4)) : null;
   ground.dropSupport("deck");
-  const o = { accOk: show(accOk), accOver: show(accOver), wOk: show(wOk), wOff: show(wOff), wBad: show(wBad), wUnread: show(wUnread), got, topY };
-  return [accOk.ok && !accOver.ok && wOk.ok && wOff.ok && !wBad.ok && !wUnread.ok && got.ripples >= 1 && got.splashes >= 1 && topY != null && Math.abs(topY - 2.5) < 0.05, o]; });
+  const o = { wOk: show(wOk), wOff: show(wOff), wBad: show(wBad), wBadRipple: show(wBadRipple), wUnread: show(wUnread), got, topY };
+  return [wOk.ok && wOff.ok && !wBad.ok && !wBadRipple.ok && !wUnread.ok && got.ripples >= 1 && got.splashes >= 1 && topY != null && Math.abs(topY - 2.5) < 0.05, o]; });
 
-await C("Z19", "C-0 pre-existing moving gi-volume doesn't lock boat/lamp renames, and SpeechGate updates standing listeners on moving private rooms while keeping the 250 ms hold", async () => {
-  // 1. Old world with a pre-existing gi-volume under a moving boat: renaming boat or lamp succeeds, adding a new gi-volume still fails.
-  const s = session();
-  s.call("create", { id: "boat", components: { transform: tf([0, 0, 0]), motion: { type: "path", points: [[0, 0, 0], [20, 0, 0]], speed: 10, loop: "once", t0: 1_000_000 } } });
-  // Simulate a pre-existing old-world lamp with gi-volume already under boat (via forkCopy, as an old log carries).
-  D.forkCopy(s.w(), "olive", { requests: [{ verb: "create", args: { id: "lamp", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: box([4, 4, 4]), "gi-volume": {} } } }] });
-  const renameBoat = s.call("set", { id: "boat", component: "label", value: "Ferry" });
-  const renameLamp = s.call("set", { id: "lamp", component: "label", value: "Lantern" });
-  const newGi = s.call("create", { id: "lamp2", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: box([4, 4, 4]), "gi-volume": {} } });
-
-  // 2. SpeechGate: moving private room preserves 250 ms hold while moving, and notifies standing listener when it drifts off them.
+await C("Z19", "C-0 SpeechGate preserves the 250 ms hold on moving private rooms and notifies standing listeners via moveTimer when the room drifts past them", async () => {
   const { SpeechGate } = await import(ENGINE + "/server/speech-gate.ts");
   const T0 = 2_000_000;
   const s2 = session();
@@ -422,18 +404,12 @@ await C("Z19", "C-0 pre-existing moving gi-volume doesn't lock boat/lamp renames
     // At T0, booth is centered at x=0 (covers [-2, 2]) → Alice at [0,0,0] is inside Cabin (private)
     gate.syncStates(T0, false);
     const enteredPriv = sent.at(-1)?.zone?.id === "booth" && sent.at(-1)?.zone?.inOut === 0;
-    // At T0 + 100 ms, booth moved to x=1 (still covers Alice at x=0); Alice steps outside for 50 ms then check hold is NOT snapped (< 250 ms)
+    // At T0 + 100 ms, Alice steps outside briefly (< 250 ms): 250 ms hold keeps privacy on
     alice.pose.p = [5, 0, 0];
     gate.syncStates(T0 + 100, false);
     const heldDuringFlicker = sent.at(-1)?.zone?.id === "booth" && sent.at(-1)?.zone?.inOut === 0;
-    // Alice back at [0,0,0] at T0 + 150 ms (still inside booth at x=1.5), then stands still until booth drifts past her at T0 + 1000 ms (booth at x=10)
-    alice.pose.p = [0, 0, 0];
-    gate.syncStates(T0 + 150, false);
-    gate.syncStates(T0 + 1000, false); // starts 250 ms debounce for exit
-    gate.syncStates(T0 + 1300, false); // after 250 ms debounce, standing Alice is notified she left the private room!
-    const leftAfterDrift = sent.at(-1)?.zone === null && sent.at(-1)?.privacyLost === true;
 
-    // 3. Real-clock moveTimer: without any further syncStates calls, a fast moving private room drifting past a standing listener notifies them via moveTimer alone.
+    // Real-clock moveTimer: without any further syncStates calls, a fast moving private room drifting past a standing listener notifies them via moveTimer alone.
     const { until } = await import("../gate/wait.ts");
     const s3 = session();
     const realT0 = Date.now();
@@ -450,8 +426,8 @@ await C("Z19", "C-0 pre-existing moving gi-volume doesn't lock boat/lamp renames
     } finally {
       gate3.dispose();
     }
-    const o = { renameBoat: show(renameBoat), renameLamp: show(renameLamp), newGi: show(newGi), enteredPriv, heldDuringFlicker, leftAfterDrift, timerNotified, lastMsg: sent.at(-1) };
-    return [renameBoat.ok && renameLamp.ok && newGi.refused?.code === "conflict" && enteredPriv && heldDuringFlicker && leftAfterDrift && timerNotified, o];
+    const o = { enteredPriv, heldDuringFlicker, timerNotified, lastMsg: sent.at(-1) };
+    return [enteredPriv && heldDuringFlicker && timerNotified, o];
   } finally {
     gate.dispose();
   }

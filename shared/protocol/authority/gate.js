@@ -143,7 +143,7 @@ function admitAll(w, st, who, ops) {
   for (const op of norm) if (op.op === "set") valueCheck(s, op, { carry: CTX.forking, now: w.now(), prev: copiedPrevOf(op) ?? null });
   { const bad = socketRules(s, new Set(norm.map((o) => o.id)), st); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); } }
   if (!CTX.forking) { const bad = actionRules(s, new Set(norm.map((o) => o.id))); if (bad) { const { code, reason, fix, ...rest } = bad; refuse(code, reason, fix, rest); } }
-  if (!CTX.forking) { const bad = zoneRules(s, new Set(norm.map((o) => o.id)), st); if (bad) refuse(bad.code, bad.reason, bad.fix); }
+  if (!CTX.forking) { const bad = zoneRules(s, new Set(norm.map((o) => o.id))); if (bad) refuse(bad.code, bad.reason, bad.fix); }
   if (!CTX.forking) { const bad = colliderRules(s, new Set(norm.map((o) => o.id))); if (bad) refuse(bad.code, bad.reason, bad.fix); }
   rolesCheck(st, s, norm);
   for (const op of norm) if (op.op === "set" && op.comp.startsWith("script:") && !pauseOnly(op.value, prevOf.get(op))) installCheck(w, st, s, who, op);

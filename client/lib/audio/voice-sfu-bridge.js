@@ -13,6 +13,7 @@ import { setGeneratorRebuildHook, synthProvider } from './voice-source.js';
 import { setModeratorMute } from './mic-state.js';
 import { audioVolumesOf, audioVolumesNow, foldOfView, zoneChangeTouches } from '../../../shared/zone.js';
 import { speechConfigOf, speechGain } from '../../../shared/speech.js';
+import { serverNow } from '../server-clock.js';
 
 const send = (o) => { sendJoined(o); };
 
@@ -136,7 +137,7 @@ export function initVoiceSfu(name) {
     const myPos = [myState.pos.x, myState.pos.y, myState.pos.z];
     const cap = maxHearingRadius();
     const quiet = isHushed() || volumeFor('voices') === 0;
-    const vols = audioFold ? audioVolumesNow(audioFold, audioVols, Date.now()) : audioVols;
+    const vols = audioFold ? audioVolumesNow(audioFold, audioVols, serverNow()) : audioVols;
     for (const [id, s] of sfuSpeakers()) {
       if (quiet) { s.wantVolume = s.level = 0; continue; }   // no fade, which a slow page would stretch; also somebody whose body is away
       const r = remotes.get(id);

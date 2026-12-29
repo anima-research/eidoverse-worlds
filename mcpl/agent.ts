@@ -1060,14 +1060,14 @@ export class WorldAgent {
   private physics: { st: unknown; fold: any; a: any[] } | null = null;
   speedAt = (p: number[], mode?: string): number => {
     if (this.physics?.st !== this.st) { const fold = foldOfView(this.st); this.physics = { st: this.st, fold, a: physicsVolumesOf(fold) }; }
-    return speedFactorAt(physicsVolumesAt(this.physics.fold, this.physics.a, Date.now()), p, mode);
+    return speedFactorAt(physicsVolumesAt(this.physics.fold, this.physics.a, this.serverNow()), p, mode);
   };
   private pockets: { st: unknown; fold: any; z: any; v: any } | null = null;
   levelHere(): number | null { return this.levelAt(this.pos.x, this.pos.z); }
   levelAt(x: number, z: number): number | null {
     const level = this.water?.level; if (level == null) return null;
     if (this.pockets?.st !== this.st) { const fold = foldOfView(this.st); const zs = zonesOf(fold); this.pockets = { st: this.st, fold, z: zs, v: waterVolumes(zs) }; }
-    if (this.pockets.z.hasMoving) { const zs = zonesAt(this.pockets.fold, this.pockets.z, Date.now()); return worldLevelAt([x, this.pos.y, z], zs, level, { volumes: waterVolumes(zs) }); }
+    if (this.pockets.z.hasMoving) { const zs = zonesAt(this.pockets.fold, this.pockets.z, this.serverNow()); return worldLevelAt([x, this.pos.y, z], zs, level, { volumes: waterVolumes(zs) }); }
     return worldLevelAt([x, this.pos.y, z], this.pockets.z, level, { volumes: this.pockets.v });
   }
   copyLine(id: string): string | null {

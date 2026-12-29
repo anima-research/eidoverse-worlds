@@ -72,9 +72,8 @@ const recent = [];   // the last few splashes and why (probes)
 const tracker = makeSplashTracker(anySurfaceAt, {
   ripple: (x, z, s) => {
     const rp = cachedWaterInfoAt(x, z)?.ripples;
-    if (rp === false) return;
-    const mul = rp && typeof rp === 'object' && Number.isFinite(rp.intensity) ? Math.max(0, Math.min(4, rp.intensity)) : 1;
-    if (mul > 0) addRipple(x, z, Math.min(1, s * mul));
+    if (rp === false || (rp && typeof rp === 'object' && rp.intensity === 0)) return;
+    addRipple(x, z, s);
   },
   splash: (x, y, z, p, vx, vz, why) => {
     const sp = cachedWaterInfoAt(x, z)?.splashes;
