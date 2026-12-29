@@ -75,7 +75,7 @@ const _sa1 = new THREE.Vector3(), _sa2 = new THREE.Vector3();
 const _sl1 = new THREE.Quaternion(), _sl2 = new THREE.Quaternion(), _sl3 = new THREE.Quaternion();
 const CLIP_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,47}$/;
 const clipFile = (slot) => (slot === 'sitchair' ? SEAT_CLIP_FILE : slot);
-const hasFile = (slot) => CLIP_NAME_RE.test(String(slot)) && slot !== 'ragdoll' && !SWIM_CLIPS.includes(slot);   // those are simulated or drawn
+const hasFile = (slot) => typeof slot === 'string' && CLIP_NAME_RE.test(slot) && slot !== 'ragdoll' && !SWIM_CLIPS.includes(slot);   // those are simulated or drawn
 
 const LAMP_FLOOR = 0.03;
 const LAMP_PEAK = 0.62;
