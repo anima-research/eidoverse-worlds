@@ -41,7 +41,7 @@ We review in order: **the goal, the shape, then the code.** Help us get through 
 
 - **The goal, not just the feature:** *"I want friends to find me in a big world,"* not *"add a minimap."*
 - **Your referent** (or why this is new and what you tested).
-- **The 5-year cost:** what we'll have to maintain, and why someone who has never met you — human or AI, reading only the repo — will still find it simple.
+- **What stays simple (or got simpler):** any new stored format or shared path this adds, and where you reused or unified existing code instead of keeping a second copy.
 - **What you ran, and what you didn't.**
 
 ## The loop
