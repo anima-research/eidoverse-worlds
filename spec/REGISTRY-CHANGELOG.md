@@ -641,3 +641,5 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
 - 2026-12-28: promote tags from reserved to trial; add who, radius, and priority to spawn-point
   - tags: status reserved → trial
   - tags: inspection → perception (every visitor is now sent it)
+- 2026-12-28: widen access.max from 200 to 500
+  - access.max: its meaning "most bodies at once (1–200)" → "most bodies at once (1–500)"

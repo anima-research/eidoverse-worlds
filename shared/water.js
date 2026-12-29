@@ -30,14 +30,39 @@ export function inBox(p, box) {
   const q = box.toLocal ? box.toLocal(p) : p.map((v, i) => v - box.center[i]);
   return q.every((v, i) => Math.abs(v) <= box.size[i] / 2);
 }
+export function inZoneShape(p, z, { checkY = true, toLocal = z?.toLocal } = {}) {
+  if (!z || !p) return false;
+  if (z.global === true) return true;
+  const q = toLocal ? toLocal(p) : p.map((v, i) => v - z.center[i]);
+  const shape = z.shape ?? 'box';
+  if (shape === 'box') return Math.abs(q[0]) <= z.size[0] / 2 && (!checkY || Math.abs(q[1]) <= z.size[1] / 2) && Math.abs(q[2]) <= z.size[2] / 2;
+  if (shape === 'sphere') {
+    const r = Number.isFinite(z.radius) ? z.radius : z.size[0] / 2;
+    return q[0] * q[0] + q[1] * q[1] + q[2] * q[2] <= r * r;
+  }
+  if (shape === 'cylinder') {
+    const r = Number.isFinite(z.radius) ? z.radius : z.size[0] / 2;
+    const h = Number.isFinite(z.height) ? z.height : z.size[1];
+    return (!checkY || Math.abs(q[1]) <= h / 2) && q[0] * q[0] + q[2] * q[2] <= r * r;
+  }
+  if (shape === 'capsule') {
+    const r = Number.isFinite(z.radius) ? z.radius : z.size[0] / 2;
+    const h = Number.isFinite(z.height) ? z.height : z.size[1];
+    const halfSeg = Math.max(0, h / 2 - r);
+    const cy = Math.max(-halfSeg, Math.min(halfSeg, q[1]));
+    const dy = q[1] - cy;
+    return q[0] * q[0] + dy * dy + q[2] * q[2] <= r * r;
+  }
+  return false;
+}
 export const excludes = (b, w) => (!Array.isArray(b.bodies) || b.bodies.includes(w.id)) && !(w.priority > b.priority);
 export function mediumAt(p, waters, airs, time = 0) {
-  const dry = airs.filter(b => inBox(p, b));
+  const dry = airs.filter(b => inZoneShape(p, b));
   for (let i = waters.length - 1; i >= 0; --i) {
     const w = waters[i];
-    const l = w.toLocal ? w.toLocal(p) : p.map((v, i) => v - w.center[i]);
-    if (Math.abs(l[0]) <= w.size[0] / 2 && Math.abs(l[2]) <= w.size[2] / 2 &&
-        p[1] >= w.bottom && p[1] <= waveHeight(w, p[0], p[2], time) && !dry.some(b => excludes(b, w))) return w;
+    if (p[1] < w.bottom || p[1] > waveHeight(w, p[0], p[2], time)) continue;
+    const toLocal = (w.shape ?? 'box') === 'box' ? w.toLocal : (w.zoneToLocal ?? w.toLocal);
+    if (inZoneShape(p, w, { checkY: false, toLocal }) && !dry.some(b => excludes(b, w))) return w;
   }
   return null;
 }
