@@ -1,60 +1,45 @@
 import fs from "node:fs"; import { spawn, spawnSync } from "node:child_process";
 
-export type Row = { pid: number; pgid: number; ppid: number; zombie: boolean };
+/** `born` is when the process started, on Windows only: read for comparing within one table, so its unit doesn't matter. */
+export type Row = { pid: number; pgid: number; ppid: number; zombie: boolean; born?: number };
 
-// ---- Windows: the process table from the kernel's snapshot (the same ProcessId/ParentProcessId pairs Win32_Process reports) ----
-/** PROCESSENTRY32W on 64-bit Windows: dwSize at 0, th32ProcessID at 8, th32ParentProcessID at 32, 568 bytes in all. */
-export const PE32W = { size: 568, pid: 8, ppid: 32 } as const;
-/** One PROCESSENTRY32W's (pid, parent) as a Row. */
-export function decodeEntry(dv: DataView): Row { return { pid: dv.getUint32(PE32W.pid, true), ppid: dv.getUint32(PE32W.ppid, true), pgid: 0, zombie: false }; }
-/** Which source answered the last Windows table read: "toolhelp32" (in process) or "powershell" (Win32_Process). */
-export const winTable = { source: "" as "" | "toolhelp32" | "powershell" };
-type K32 = { CreateToolhelp32Snapshot(f: number, p: number): bigint; Process32FirstW(h: bigint, e: unknown): number; Process32NextW(h: bigint, e: unknown): number; CloseHandle(h: bigint): number; GetLastError(): number };
-let k32: { sym: K32; ptr: (b: Uint8Array) => unknown } | null | undefined;
-/** The Windows table from CreateToolhelp32Snapshot, or null when bun:ffi or kernel32 can't be had or the snapshot fails
- *  (the caller then asks PowerShell). A snapshot is a local kernel call: it doesn't wait on WMI, so it can't hang. */
-export function toolhelpTable(): Row[] | null {
+// ---- Windows: the process table from the kernel's own list, in process (the same processes Win32_Process reports) ----
+/** Which source answered the last Windows table read: "kernel" (in process) or "powershell" (Win32_Process). */
+export const winTable = { source: "" as "" | "kernel" | "powershell" };
+/** The rows of a SystemProcessInformation buffer (64-bit Windows). Each entry holds the distance to the next one at 0 (0: the
+ *  last), when it started at 32, its id at 80 and its parent's at 88. */
+export function decodeProcesses(dv: DataView): Row[] {
+  const rows: Row[] = [], n = (at: number) => Number(dv.getBigUint64(at, true));
+  for (let at = 0, next = 1; next; at += next) { next = dv.getUint32(at, true); rows.push({ pid: n(at + 80), ppid: n(at + 88), pgid: 0, zombie: false, born: n(at + 32) }); }
+  return rows;
+}
+let nt: { query(what: number, buf: unknown, size: number, need: null): number; ptr(b: Uint8Array): unknown } | null | undefined, warned = false;
+function tableFailed(why: string): null { if (!warned) { warned = true; console.error(`[procgroup] in-process Windows process table unavailable (${why}); falling back to PowerShell`); } return null; }
+/** The Windows table from NtQuerySystemInformation, or null when bun:ffi or ntdll can't be had or the call fails (the caller then
+ *  asks PowerShell). One local kernel call: it doesn't wait on WMI, so it can't hang, and it names the system's processes too. */
+export function kernelTable(): Row[] | null {
   if (process.platform !== "win32") return null;
-  if (k32 === undefined) {
-    try {
-      const { dlopen, FFIType, ptr } = require("bun:ffi");
-      const h = FFIType.u64, sym = dlopen("kernel32.dll", { CreateToolhelp32Snapshot: { args: [FFIType.u32, FFIType.u32], returns: h },
-        Process32FirstW: { args: [h, FFIType.ptr], returns: FFIType.i32 }, Process32NextW: { args: [h, FFIType.ptr], returns: FFIType.i32 }, CloseHandle: { args: [h], returns: FFIType.i32 }, GetLastError: { args: [], returns: FFIType.u32 } }).symbols as K32;
-      k32 = { sym, ptr };
-    } catch (e) { k32 = null; console.error(`[procgroup] in-process Windows process table unavailable (${(e as Error).message}); falling back to PowerShell`); }
+  if (nt === undefined) try {
+    const { dlopen, FFIType: T, ptr } = require("bun:ffi");
+    nt = { ptr, query: dlopen("ntdll.dll", { NtQuerySystemInformation: { args: [T.u32, T.ptr, T.u32, T.ptr], returns: T.i32 } }).symbols.NtQuerySystemInformation };
+  } catch (e) { nt = null; return tableFailed((e as Error).message); }
+  if (!nt) return null;
+  for (let size = 1 << 20; size <= 1 << 26; size *= 2) {
+    const buf = new Uint8Array(size), status = nt.query(5 /* SystemProcessInformation */, nt.ptr(buf), size, null) >>> 0;
+    if (status === 0) return decodeProcesses(new DataView(buf.buffer));
+    if (status !== 0xc0000004 /* STATUS_INFO_LENGTH_MISMATCH: too small */) return tableFailed(`status 0x${status.toString(16)}`);
   }
-  if (!k32) return null;
-  const snap = k32.sym.CreateToolhelp32Snapshot(0x2 /* TH32CS_SNAPPROCESS */, 0);
-  if (snap === 0xffffffffffffffffn || snap === 0n) { snapshotFailed(`CreateToolhelp32Snapshot failed, error ${k32.sym.GetLastError()}`); return null; }   // INVALID_HANDLE_VALUE
-  try {
-    const buf = new Uint8Array(PE32W.size), dv = new DataView(buf.buffer); dv.setUint32(0, PE32W.size, true);
-    const sym = k32.sym, at = k32.ptr(buf), w = walkSnapshot(() => sym.Process32FirstW(snap, at), () => sym.Process32NextW(snap, at), () => sym.GetLastError(), () => decodeEntry(dv));
-    if (!w.rows) snapshotFailed(w.why); return w.rows;
-  } finally { k32.sym.CloseHandle(snap); }
+  return tableFailed("the list is over 64 MB");
 }
-const ERROR_NO_MORE_FILES = 18;
-/** A snapshot's walk: the rows, or null with why when it stopped on anything but ERROR_NO_MORE_FILES (a table cut short
- *  would hide a suite's processes from the sweep: the caller asks PowerShell instead). The calls are passed in for tests. */
-export function walkSnapshot(first: () => number, next: () => number, lastError: () => number, read: () => Row): { rows: Row[] | null; why: string } {
-  const rows: Row[] = [];
-  for (let ok = first(); ok; ok = next()) rows.push(read());
-  const err = lastError();
-  if (err !== ERROR_NO_MORE_FILES) return { rows: null, why: `the process walk stopped after ${rows.length} entries with error ${err}, not ERROR_NO_MORE_FILES` };
-  return rows.length ? { rows, why: "" } : { rows: null, why: "the snapshot listed no process" };
-}
-let warned = false;
-/** Said once per process: a snapshot that fails here is asked of PowerShell from then on, read by read, as before. */
-function snapshotFailed(why: string) { if (!warned) { warned = true; console.error(`[procgroup] in-process Windows process table unavailable (${why}); falling back to PowerShell`); } }
 
 /** Every process on this machine, as far as this OS lets us see it. */
 export function processTable(platform: NodeJS.Platform = process.platform): Row[] {
   const proc = platform === "linux" ? procTable() : null; if (proc) return proc;
   if (platform === "win32") {
-    const t = process.platform === "win32" ? toolhelpTable() : null;
-    if (t) { winTable.source = "toolhelp32"; return t; }
+    const t = process.platform === "win32" ? kernelTable() : null;
+    if (t) { winTable.source = "kernel"; return t; }
     winTable.source = "powershell";
-    const r = spawnSync("powershell.exe", ["-NoProfile", "-Command",
-      "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"], { encoding: "utf8", timeout: 30_000 });
+    const r = spawnSync("powershell.exe", WIN_QUERY, { encoding: "utf8", timeout: 30_000 });
     if (r.error || r.status !== 0) console.error(`[procgroup] the Windows process table didn't answer (${r.error?.message ?? `exit ${r.status}`}); killing by tree only`);
     return parseWinTable(r.stdout ?? "");
   }
@@ -81,13 +66,21 @@ export function parsePsTable(out: string): Row[] {
 }
 export function parseWinTable(out: string): Row[] {
   return out.split(/\r?\n/).map((l) => l.trim().split(/\s+/)).filter((f) => f.length >= 2 && /^\d+$/.test(f[0]))
-    .map((f) => ({ pid: Number(f[0]), ppid: Number(f[1]), pgid: 0, zombie: false }));
+    .map((f) => ({ pid: Number(f[0]), ppid: Number(f[1]), pgid: 0, zombie: false, ...(f[2] && { born: Number(f[2]) }) }));
 }
 
+/** Each process's children by parent id. Windows reuses ids and never updates a parent id, so a new process can hold the number
+ *  that strangers still name as their parent. A child starts after its parent does; once the parent has gone we can't ask when
+ *  that was, but nothing we started is older than we are (`self`). Where no start is known, the parent id is believed. */
+function childrenOf(table: Row[], self: number): Map<number, number[]> {
+  const born = new Map(table.map((r) => [r.pid, r.born])), kids = new Map<number, number[]>();
+  for (const r of table) if (r.pid !== r.ppid && !(r.born! < (born.get(r.ppid) ?? born.get(self))!)) kids.set(r.ppid, [...(kids.get(r.ppid) ?? []), r.pid]);
+  return kids;
+}
 /** The live processes a suite started as `root` still has: its process group on POSIX, its process tree on Windows. */
-export function suiteMembers(root: number, table: Row[] = processTable(), platform: NodeJS.Platform = process.platform): number[] {
+export function suiteMembers(root: number, table: Row[] = processTable(), platform: NodeJS.Platform = process.platform, self = process.pid): number[] {
   if (platform !== "win32") return table.filter((r) => r.pgid === root && !r.zombie).map((r) => r.pid);
-  const kids = new Map<number, number[]>(); for (const r of table) { if (r.pid !== r.ppid) kids.set(r.ppid, [...(kids.get(r.ppid) ?? []), r.pid]); }
+  const kids = childrenOf(table, self);
   const seen = new Set<number>(), todo = [root];
   while (todo.length) { const p = todo.pop()!; for (const c of kids.get(p) ?? []) if (!seen.has(c)) { seen.add(c); todo.push(c); } }
   if (table.some((r) => r.pid === root)) seen.add(root);
@@ -115,7 +108,7 @@ function outputOf(cmd: string, args: string[], ms: number): Promise<string | nul
     c.on("error", () => end(null)); c.on("exit", (code) => end(code === 0 ? out : null));
   });
 }
-const WIN_QUERY = ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"];
+const WIN_QUERY = ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() })\" }"];
 
 /** processTable, without blocking. `query` and `ms` are for tests (a query that never answers). */
 export async function processTableAsync(platform: NodeJS.Platform = process.platform, o: { ms?: number; query?: () => Promise<string | null> } = {}): Promise<Row[]> {
@@ -123,7 +116,7 @@ export async function processTableAsync(platform: NodeJS.Platform = process.plat
 }
 async function tableOrNull(platform: NodeJS.Platform, { ms = 30_000, query }: { ms?: number; query?: () => Promise<string | null> } = {}): Promise<Row[] | null> {
   if (platform === "linux" && !query) return processTable("linux");
-  if (platform === "win32" && !query) { const t = toolhelpTable(); if (t) { winTable.source = "toolhelp32"; return t; } winTable.source = "powershell"; }   // a snapshot doesn't hang either
+  if (platform === "win32" && !query) { const t = kernelTable(); if (t) { winTable.source = "kernel"; return t; } winTable.source = "powershell"; }   // it doesn't hang either
   const ask = query ?? (() => platform === "win32" ? outputOf("powershell.exe", WIN_QUERY, ms) : outputOf("ps", ["-A", "-o", "pid=,pgid=,ppid=,stat="], ms));
   const out = await Promise.race([ask(), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
   if (out === null) { if (platform === "win32") console.error("[procgroup] the Windows process table didn't answer in time; killing by tree only"); return null; }
@@ -198,7 +191,7 @@ export function winKillPlan(root: number, table: Row[], exited: boolean, self: n
   // never ourselves or an ancestor: once the dead root's id is reused, a stale ParentProcessId can make the gate itself look like its orphan
   const byPid = new Map(table.map((r) => [r.pid, r])), mine = new Set<number>();
   for (let p: number | undefined = self; p !== undefined && !mine.has(p); p = byPid.get(p)?.ppid) mine.add(p);
-  const kids = new Map<number, number[]>(); for (const r of table) { if (r.pid !== r.ppid) kids.set(r.ppid, [...(kids.get(r.ppid) ?? []), r.pid]); }
+  const kids = childrenOf(table, self);
   const depth = new Map<number, number>(), todo: [number, number][] = [[root, 0]];
   while (todo.length) { const [p, d] = todo.shift()!; for (const c of kids.get(p) ?? []) if (!depth.has(c) && c !== root && !mine.has(c)) { depth.set(c, d + 1); todo.push([c, d + 1]); } }
   const out = [...depth.entries()].sort((x, y) => y[1] - x[1]).map(([p]) => p);
