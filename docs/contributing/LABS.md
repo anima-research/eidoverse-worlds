@@ -110,7 +110,7 @@ changes. Their anchors stay checked by the gate's `mutant-anchors-check`, so a m
 
 ## Manual checks
 
-Four checks need things that a gate host lacks, so they live in `test/labs/` and someone runs them by hand.
+Five checks need things that a gate host lacks (or take too long for one), so they live in `test/labs/` and someone runs them by hand.
 
 - `test/labs/sfu-browser.lab.mjs` sends two real Chromium bodies through the SFU. A pass on localhost proves nothing
   about WebRTC, as its header explains. Point it at a running `VOICE_TRANSPORT=sfu` server with `BASE=<url> KEY=<token>`.
@@ -124,6 +124,9 @@ Four checks need things that a gate host lacks, so they live in `test/labs/` and
   it once the world is realized, in a real browser. It needs a GPU, so a GPU-less host fails it at the first
   screenshot (docs/operator/REMOTE-SCREENSHOTS.md). The broker and the watchdog's verdict are gated (screenshots,
   render-health).
+- `test/labs/win-tree-kill.lab.ts` (Windows) asks whether `taskkill /T` kills a stranger: an old process whose dead parent's id
+  a new process now has. It gets Windows to reuse such an id, which takes about 15 s and some 25,000 short threads. Run it on a
+  Windows version nobody has tried, or when `killSuite` in `server/proc-group.ts` is doubted. Windows 10 (19045) spared it.
 
 ## Tools and repros
 
