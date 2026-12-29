@@ -69,6 +69,7 @@ import { interruptedVisitorText } from "./old-worlds.ts";
 import { roleConflictVisitorText, caseConflictOperatorText } from "./role-conflict.ts";
 import { setupPage, setupClaim } from "./setup.ts";
 import { setupOpen, isOperator } from "./operators.ts";
+import { noticePage, noticePost } from "./notice.ts";
 import { ClientLogRate, ClientLogStore, LIMITS as CLIENTLOG_LIMITS, scrub, holdsPrivateKey, boundLines } from "./client-log.ts";
 import { readCapped, readCappedBytes } from "./request-body.ts";
 
@@ -463,6 +464,8 @@ const ROUTES: Route[] = [
       });
     },
   },
+  { match: (u, req) => /^\/report\/?$/.test(u.pathname) && req.method === "GET", handler: () => noticePage() },
+  { match: (u, req) => /^\/report\/?$/.test(u.pathname) && req.method === "POST", handler: ({ req, srv }) => noticePost(req, srv) },
   { match: (u, req) => u.pathname === "/setup" && req.method === "GET" && setupOpen(), handler: () => setupPage() },
   { match: (u, req) => u.pathname === "/setup" && req.method === "POST" && setupOpen(), handler: ({ req, srv }) => setupClaim(req, srv) },
   {

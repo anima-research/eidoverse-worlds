@@ -14,6 +14,10 @@ export const IMAGE_CAP = envNumber("IMAGE_CAP_MB", 32, (n) => n >= 0) * 1_000_00
 export const RECORD = process.env.RECORD_FRAMES === "1";
 export const SKIP_OPT_SWEEP = process.env.SKIP_OPT_SWEEP === "1";
 export const TRUST_NAMES = process.env.TRUST_NAMES === "1";
+/** The operator's mail address, shown to anybody on /report and in its refusals; "" for none. */
+export const REPORT_EMAIL = (() => { const v = (process.env.REPORT_EMAIL ?? "").trim();
+  if (!v || /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(v)) return v;
+  console.warn(`[config] REPORT_EMAIL=${JSON.stringify(v)} is not a mail address, so /report shows none`); return ""; })();
 /** The tightest cgroup v2 memory.max over this process's own cgroup and its parents, or 0 for none. A systemd unit's
  *  MemoryMax= is its own cgroup's file, not the root's; in a container's cgroup namespace the root is the container's. */
 export function cgroupMemoryMax(read: (path: string) => string = (path) => readFileSync(path, "utf8")): number {

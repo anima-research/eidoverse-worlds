@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, appendFileSync, readFileS
 import { join } from "node:path";
 import { newBucket, admitMessage, type MsgBucket } from "./msg-rate.ts";
 import { envNumber } from "./limits.ts";
+import { sha256 } from "../shared/protocol/hash.js";
 
 const num = (k: string, d: number) => envNumber(k, d, (n) => Number.isInteger(n) && n >= 0);
 export const LIMITS = {
@@ -15,6 +16,8 @@ export const LIMITS = {
 };
 const WINDOW_MS = 600_000;
 
+/** An address as it is kept: scrambled, the same one always alike. Whoever runs the server could still work it out. */
+export const addressHash = (key: string) => sha256(`eidoverse-addr:${key}`).slice(0, 24);
 /** An address's bucket key: IPv4 as is, IPv6 by its /64 (one host holds a /64, so one key per host, not 2^64). */
 export function ipBucketKey(addr: string): string {
   const a = addr.replace(/%.*$/, "").toLowerCase();

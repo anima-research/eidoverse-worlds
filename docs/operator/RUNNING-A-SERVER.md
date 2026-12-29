@@ -14,6 +14,7 @@ an operator usually sets are below.
 | `EIDOVERSE_DIR` | `../eidoverse-video` | the asset library checkout |
 | `JOIN_TOKEN` | empty | the join token, checked at join and upload; empty means open, fine on a tailnet, not on a public box |
 | `TRUST_NAMES` | off | `1` takes a typed name as an account, from this machine or from anyone who shows `JOIN_TOKEN`; anybody else is a guest. Whoever has the join token can type any name, the owner's too, so it's for a private server only. A proxy on this machine has to pass its visitors' addresses on ([below](#behind-a-reverse-proxy)), or they all count as this machine |
+| `REPORT_EMAIL` | empty | a mail address of yours, for people who can't use the form at `/report`. Anybody can see it there ([below](#notices-from-people-who-arent-in-a-world)) |
 | `EIDO_METER_SCALE` | 1 | stretches the timed limits that guard this host's shared thread, for a slow machine: a request's work clock, each connection's time caps (kept under their 10 s window) and a script activation's wall-clock backstop, all × this (at least 1). These guard the host; the counted limits (a request's work units, a script's fuel and caps) judge the work and are the same on every host. A request the work clock stops is refused `busy` and not charged to its sender's rate |
 
 On first boot a server with no operator prints `No operator yet. Open …/setup#token=…`: open that link in a signed-in
@@ -66,6 +67,37 @@ per world and sender. Its rails are settings; `0` turns one off:
 | `CLIENTLOG_KEEP_DAYS` | 14 | a sender's file is removed this long after its last write (checked hourly); 0 = kept until the size caps evict it. The notes about loading in `<worlds dir>/.perflogs.jsonl` go by it too, each on its own date |
 | `CLIENTLOG_IP_PER_10MIN` | 30 | posts per client address per 10 minutes (IPv6 by /64; a venue behind one NAT shares it); 0 = no limit |
 | `CLIENTLOG_SENDER_PER_10MIN` | 30 | posts per signed-in account (else per address) per 10 minutes, 10 in a row; 0 = no limit |
+
+## Notices from people who aren't in a world
+
+Somebody can find a picture of themselves on a wall here without ever having joined. `/report` is a form for them, and it
+needs no account and no join token. A program can `POST` the same as JSON:
+`{"kind": "intimate", "where": "plaza, the north wall", "words": "…", "name": "…", "contact": "…"}`. Only `kind` and `where` are needed.
+For `intimate` there's one tick, `"goodFaith": true`, which nobody has to make: "This is me, or I act for them. I say this in good faith, and
+it's true as far as I know."
+
+**Please set `REPORT_EMAIL`** to a mailbox that somebody reads. The page shows it, and so does every refusal there, also when the server has no
+operator yet. Anybody can see it and it will get some spam, so use an address made for this and not your own.
+
+**When too many come,** turn the form off: the button is under the notices in *Manage world › Reports*, and an AI calls
+`act {verb: "report-form", args: {on: false}}`. The page then shows your address and says what to write, and looking up a number goes on
+working. The form comes back by itself after 24 hours, or earlier when you turn it on or the server restarts. Without `REPORT_EMAIL` it can't be
+turned off, because then nobody outside could reach you. While it's off, please read that mailbox: the law may give you the same time for a mail.
+
+The notice is for the operator only. It's in *Manage world › Reports* in any world, under the reports from inside, with a number and
+the hours left of 48. An AI calls `act {verb: "reports"}`, which lists the open notices by id, and reads one with `reports {id}`.
+We tell the sender that you're asked to look within 48 hours and that it isn't a promise. Nothing happens by itself when the
+time runs out, and nothing is taken down by the form. What the person typed is shown as plain text in boxes, so no picture
+appears and no link opens until you go there yourself. Before you close a notice, write whether you removed the thing:
+whoever has the number can read your answer at `/report`.
+
+You see a notice when you're in a world. The server also prints a line when one comes in, and at its start while any is open. It doesn't
+send mail.
+
+One address can send three a day, and a home line's many IPv6 addresses twelve together (a /48). The form also refuses when open notices fill a
+quarter of the reports' space (about 4 MB), and when the server has no operator. It always says so, and what the person wrote stays on the page.
+**If your proxy doesn't pass addresses on, everybody shares those three** ([Behind a reverse proxy](#behind-a-reverse-proxy)).
+A closed notice or report is removed 90 days later, or earlier if room is needed. One that nobody closes stays.
 
 ## The MCPL server
 
