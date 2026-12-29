@@ -375,7 +375,7 @@ export class AgentSenses {
       pos = [xyz[0], xyz[1], xyz[2]];
     }
     const yaw = this.lookYaw(id, p);
-    return { id, pos, ...(yaw !== null ? { yaw } : {}), ...(mnt ? { seated: true } : {}), isAgent };
+    return { id, pos, ...(yaw !== null ? { yaw } : {}), ...(mnt ? { seated: true } : {}) };
   }
 
   hearSay(entry: any, live: boolean) {

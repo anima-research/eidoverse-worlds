@@ -571,7 +571,7 @@ neutralPad(); seatMove = 'none'; avatarMounts.delete('me');
   const { getUp } = await import('../../client/lib/player/local-body.js');
   const land = (v: number, headset = false) => { getUp(); ctl.setXrProbe(() => headset); myState.pos.set(0, 0.05, 0); ctl.handBack({ v: [v, 0, 0] }); fell.length = 0;
     for (let i = 0; i < 10; i++) { if (!isDowned()) ctl.updateMe(1 / 60, me as any); } const went = isDowned(); ctl.setXrProbe(() => false); return [went, fell[0] ? Math.round(fell[0].v[0]) : null]; };
-  assert.deepEqual([land(11.5), land(14), land(14, true)], [[false, null], [true, 14], [false, null]], 'a landing at 14 m/s along the ground knocks a body over, one at 11.5 runs out, and in a headset none does');
+  assert.deepEqual([land(11.5), land(14), land(14, true)], [[false, null], [true, 14], [true, 14]], 'a landing at 14 m/s along the ground knocks a body over on desktop and in a headset alike, while 11.5 runs out');
   if (isDowned()) getUp();
 }
 

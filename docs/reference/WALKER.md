@@ -197,9 +197,6 @@ structure router's floor route. That route crosses every floored cell at the flo
 - The walker's floor is the walk's admitted support.
 - The authority still walks the body too (E1): a planned route is asked for stretch by stretch.
 - So a wall the planner doesn't know (a placed model) still stops the walk with the authority's own refusal.
-- The authority works out for itself what holds a body up (`shared/protocol/authority/footing.js`). A body that hangs in
-  the air longer than a jump or a fall takes, without the right to fly, is on the ground below as far as the world is
-  concerned: its next move there is refused (`rights`), and its hands reach from the ground.
 
 ## Refusals and limits
 
