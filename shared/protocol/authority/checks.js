@@ -140,6 +140,18 @@ function valueCheck(s, { id, comp, value: v }, { carry = false, now = null, prev
       && isNum(w.amplitude) && w.amplitude >= 0 && w.amplitude <= 5 && isNum(w.wavelength) && w.wavelength >= 0.1 && w.wavelength <= 1e4
       && Array.isArray(w.direction) && w.direction.length === 2 && w.direction.every(isNum) && Math.hypot(...w.direction) > 0 && (w.phase === undefined || isNum(w.phase));
     if (!ok) refuse("shape", `${at}.waves[${i}] is {amplitude (m, 0..5), wavelength (m, 0.1..10000), direction [x, z] (not zero), phase? (rad)}`, "e.g. waves: [{amplitude: 0.3, wavelength: 12, direction: [1, 0]}]"); });
+  if (comp === "water" && obj && v.splashes !== undefined && typeof v.splashes !== "boolean") {
+    const sp = v.splashes;
+    const ok = sp && typeof sp === "object" && !Array.isArray(sp) && Object.keys(sp).every((k) => k === "scale")
+      && (sp.scale === undefined || (isNum(sp.scale) && sp.scale >= 0 && sp.scale <= 4));
+    if (!ok) refuse("shape", `${at}.splashes is a bool or {scale? (0..4)}`, "e.g. splashes: false, or splashes: {scale: 1.2}");
+  }
+  if (comp === "water" && obj && v.ripples !== undefined && typeof v.ripples !== "boolean") {
+    const rp = v.ripples;
+    const ok = rp && typeof rp === "object" && !Array.isArray(rp) && Object.keys(rp).every((k) => k === "intensity")
+      && (rp.intensity === undefined || (isNum(rp.intensity) && rp.intensity >= 0 && rp.intensity <= 4));
+    if (!ok) refuse("shape", `${at}.ripples is a bool or {intensity? (0..4)}`, "e.g. ripples: false, or ripples: {intensity: 1.5}");
+  }
   if (comp === "climb" && obj && v.points !== undefined && !(Array.isArray(v.points) && v.points.length >= 2 && v.points.length <= 16 && v.points.every((p) => Array.isArray(p) && p.length === 3 && p.every((x) => isNum(x) && Math.abs(x) <= 1e4))))
     refuse("shape", `${at}.points is 2–16 points [x, y, z] in the thing's own frame (metres, each within ±10000)`, "e.g. climb {points: [[0, 0, 0.3], [0, 3, 0.3]]}");
   if (comp === "climb" && obj && Array.isArray(v.face) && !(Math.hypot(v.face[0], v.face[2]) > 1e-6)) refuse("shape", `${at}.face is a direction with a part in the ground plane (x or z not 0)`, "e.g. face: [0, 0, 1]: the climber faces the thing's +z");
@@ -254,7 +266,7 @@ export function zoneRules(s, ids) {
         const off = Array.isArray(pa.modes) ? pa.modes.filter((m) => !VOLUME_MODES.includes(m)) : [];
         return { code: "shape", reason: `${id}.physics-volume.modes is ${JSON.stringify(off.length ? off : pa.modes)}${off.length ? ", not a mode" : ""}: a non-empty list of ${VOLUME_MODES.join(" | ")}`,
           fix: `modes: any of ${VOLUME_MODES.join(", ")}, or leave it out for every mode` }; } }
-    if (c["physics-volume"] !== undefined && !(c.zone?.shape === "box" || c.zone?.global === true)) return { code: c.zone === undefined ? "needs" : "shape", reason: `${id}.physics-volume: ${c.zone === undefined ? "a physics-volume on a thing needs a sibling zone {shape, size} (its extent)" : `it reads a box zone or a global one (shape '${c.zone.shape}' isn't read yet)`}`, fix: zoneFix(id, "a physics-volume") };
+    if (c["physics-volume"] !== undefined && c.zone === undefined) return { code: "needs", reason: `${id}.physics-volume: a physics-volume on a thing needs a sibling zone {shape, ...} (its extent)`, fix: zoneFix(id, "a physics-volume") };
     // gi-volume and reflection-probe read a box zone, never a global one: a grid, and a room's picture, need an extent (client/lib/render/gi.js, shared/zone.js reflectionProbesOf)
     for (const k of ["gi-volume", "reflection-probe"])
       if (c[k] !== undefined && !(c.zone?.shape === "box" && c.zone.global !== true)) return { code: c.zone === undefined ? "needs" : "shape", reason: `${id}.${k}: ${c.zone === undefined ? `a ${k} on a thing needs a sibling zone {shape: 'box', size} (its extent)` : c.zone.global === true ? "it reads its zone's box, and a global zone has none" : `it reads a box zone (shape '${c.zone.shape}' isn't read)`}`, fix: zoneFix(id, `a ${k}`) };
@@ -268,7 +280,7 @@ export function zoneRules(s, ids) {
     if (has.length > 1) return { code: "shape", reason: `${id} has both water and water-exclusion: a thing is a water body or a dry pocket, not both`, fix: "put the dry pocket on a child thing with its own zone" };
     if (c.zone === undefined) return { code: "needs", reason: `${id}.${has[0]}: ${has[0]} on a thing needs a sibling zone {shape, size} (its extent)`, fix: zoneFix(id, has[0]) };
     const g = globalWater(id, c); if (g) return g;
-    if (c.zone.shape !== "box" && c.zone.global !== true) return { code: "shape", reason: `${id}.${has[0]} reads a box zone (shape '${c.zone.shape}' isn't read by water yet)`, fix: zoneFix(id, has[0]) }; }
+    if (c["water-exclusion"] !== undefined && c.zone.global === true) return { code: "shape", reason: `${id}.water-exclusion cannot use a global zone`, fix: "use a bounded zone (box, sphere, capsule or cylinder)" }; }
   return null;
 }
 // a collision layer (componentspec collider.layer, Godot's 32 numbered layers plus names)

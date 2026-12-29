@@ -956,8 +956,8 @@ function bakeSaid(b) {
   return { none: ['not baked', 'Nobody sees bounce light here yet. Press the button to bake it'], baking: [`baking… ${Math.round((b?.done ?? 0) * 100)}%`, 'It takes from a few seconds to a minute'],
         baked: ['baked', 'It is up to date'], stale: [`out of date: ${b?.why}`, 'People still see the old bounce light. Bake again to renew it'], refused: [`not shown: ${b?.why}`, 'Nobody sees this bake. Bake again to renew it'] }[b?.is] ?? ['checking…'];
 }
-/** The shapes a thing's zone may take: a box only while an effect on it reads a box (gi-volume, reflection-probe, physics-volume: authority zoneRules). */
-const zoneShapes = (c) => (c?.['gi-volume'] !== undefined || c?.['reflection-probe'] !== undefined || c?.['physics-volume'] !== undefined ? ['box'] : ZONE_SHAPES);
+/** The shapes a thing's zone may take: a box only while an effect on it reads a box (gi-volume, reflection-probe: authority zoneRules). */
+const zoneShapes = (c) => (c?.['gi-volume'] !== undefined || c?.['reflection-probe'] !== undefined ? ['box'] : ZONE_SHAPES);
 /** A mirror a person sees all of themselves in, lying as a plane lies: x wide, z tall once it is stood up. */
 export const MIRROR_SIZE = Object.freeze([1.2, 0.05, 2]);
 const NEEDS = {

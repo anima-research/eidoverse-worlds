@@ -4,7 +4,7 @@
 // spoofing), while staying transparent to honest walkers, runners, falling bodies, authorized flyers, driven hulls,
 // actively dragged victims, and authority-approved moves/teleports/respawns/seats.
 import { TRACK, bodyScale, tokensAfter, volumeFactor } from "../shared/mover.js";
-import { VOLUME_MODES, physicsVolumesOf, speedFactorAt } from "../shared/zone.js";
+import { VOLUME_MODES, physicsVolumesOf, physicsVolumesAt, speedFactorAt } from "../shared/zone.js";
 import { driveOf, SLACK as DRIVE_SLACK } from "../shared/drive.js";
 import { atASpawn, fallBackOf, spawnsOf } from "../shared/spawn.js";
 import { DRAG_SILENCE_MS, bodyBreakOf } from "../shared/protocol/phys-const.js";
@@ -49,7 +49,7 @@ const fin3 = (p: unknown): p is P3 =>
 
 const dist3 = (a: P3, b: P3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-function physicsOf(st: any): ReturnType<typeof physicsVolumesOf> {
+function physicsOf(st: any, now: number): ReturnType<typeof physicsVolumesOf> {
   const ents = st?.entities;
   if (!ents || typeof ents !== "object") return [];
   let vols = PHYSICS_VOLS.get(ents);
@@ -57,12 +57,12 @@ function physicsOf(st: any): ReturnType<typeof physicsVolumesOf> {
     vols = physicsVolumesOf(st);
     PHYSICS_VOLS.set(ents, vols);
   }
-  return vols;
+  return physicsVolumesAt(st, vols, now);
 }
 
-function volumeFactorAt(st: any, from: P3): number {
+function volumeFactorAt(st: any, from: P3, now: number): number {
   if (!st) return 1;
-  const vols = physicsOf(st);
+  const vols = physicsOf(st, now);
   let fac = 1;
   if (vols.length) {
     for (const m of VOLUME_MODES) fac = Math.max(fac, volumeFactor(speedFactorAt(vols, from, m)));
@@ -283,7 +283,7 @@ export function stepRangeTrack(c: Client, pose: { p?: unknown; scale?: unknown; 
 
   const dt = Math.max(0, now - rt.ts);
   const useScale = authBody?.size?.scale != null ? authScale : Math.min(rt.scale, nextScale);
-  const fac = volumeFactorAt(st, rt.at);
+  const fac = volumeFactorAt(st, rt.at, now);
   const baseK = Math.max(1, fac) * useScale;
   let avail = tokensAfter(rt.tokens, dt, baseK);
 

@@ -66,7 +66,7 @@ import { redialer, REDIAL } from "../shared/redial.js";
 import { createShover, shoveable, footprint, obbOf, aabbOfObb, contactOf, massOf, budges, SHOVE_FEEL } from "../shared/shove.js";
 import { SHOVE, DRAG_SILENCE_MS } from "../shared/protocol/phys-const.js";
 import { worldPose } from "../shared/protocol/sim-layer.js";
-import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, worldLevelAt } from "../shared/zone.js";
+import { physicsVolumesOf, physicsVolumesAt, speedFactorAt, foldOfView, zonesOf, zonesAt, waterVolumes, worldLevelAt } from "../shared/zone.js";
 import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, bodyAvoidRadius, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from "../shared/spawn.js";
 import { colliderFor } from "../shared/body-scale.js";
 
@@ -1057,13 +1057,17 @@ export class WorldAgent {
   }
 
   foldedIds(): string[] { return Object.keys(this.st.entities); }
-  private physics: { st: unknown; a: any[] } | null = null;
-  speedAt = (p: number[], mode?: string): number => { if (this.physics?.st !== this.st) this.physics = { st: this.st, a: physicsVolumesOf(foldOfView(this.st)) }; return speedFactorAt(this.physics.a, p, mode); };
-  private pockets: { st: unknown; z: any; v: any } | null = null;
+  private physics: { st: unknown; fold: any; a: any[] } | null = null;
+  speedAt = (p: number[], mode?: string): number => {
+    if (this.physics?.st !== this.st) { const fold = foldOfView(this.st); this.physics = { st: this.st, fold, a: physicsVolumesOf(fold) }; }
+    return speedFactorAt(physicsVolumesAt(this.physics.fold, this.physics.a, this.serverNow()), p, mode);
+  };
+  private pockets: { st: unknown; fold: any; z: any; v: any } | null = null;
   levelHere(): number | null { return this.levelAt(this.pos.x, this.pos.z); }
   levelAt(x: number, z: number): number | null {
     const level = this.water?.level; if (level == null) return null;
-    if (this.pockets?.st !== this.st) { const zs = zonesOf(foldOfView(this.st)); this.pockets = { st: this.st, z: zs, v: waterVolumes(zs) }; }
+    if (this.pockets?.st !== this.st) { const fold = foldOfView(this.st); const zs = zonesOf(fold); this.pockets = { st: this.st, fold, z: zs, v: waterVolumes(zs) }; }
+    if (this.pockets.z.hasMoving) { const zs = zonesAt(this.pockets.fold, this.pockets.z, this.serverNow()); return worldLevelAt([x, this.pos.y, z], zs, level, { volumes: waterVolumes(zs) }); }
     return worldLevelAt([x, this.pos.y, z], this.pockets.z, level, { volumes: this.pockets.v });
   }
   copyLine(id: string): string | null {
@@ -1187,7 +1191,7 @@ export class WorldAgent {
           if (fx.ok) this.senses.noteEmitter(actor, id, was?.particles ?? null, now?.particles ?? null, fx.pos, ts);
           else this.noteEffGap(id, fx.why);
         }
-        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "disabled" || MEMBERSHIP.includes(comp ?? "")) { this.ground.trackSupport(this.ground.syncSupport(id)); this.ground.syncParts(id); }
+        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "mesh" || comp === "disabled" || MEMBERSHIP.includes(comp ?? "")) { this.ground.trackSupport(this.ground.syncSupport(id)); this.ground.syncParts(id); }
         break;
     }
   }

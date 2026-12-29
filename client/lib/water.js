@@ -123,7 +123,9 @@ export function applyWater(args, heightAt) {
   const sZ = cos(pz.mul(1.1).add(t.mul(cyc(0.45)))).mul(0.018).add(cos(px.mul(1.9).add(t.mul(cyc(0.35)))).mul(0.01));
   const along = cos(ph1).mul(0.085).add(cos(ph2).mul(0.04)), across = cos(ph2).mul(0.05);
   const rX = F.x.mul(along).sub(F.y.mul(across)), rZ = F.y.mul(along).add(F.x.mul(across));
-  const rip = rippleField(px, pz);   // the rings bodies make in it (realize/ripples.js)
+  const rp = args?.water?.ripples;
+  const ripScale = rp === false ? 0 : rp && typeof rp === 'object' && Number.isFinite(rp.intensity) ? Math.max(0, Math.min(4, rp.intensity)) : 1;
+  const rip = rippleField(px, pz).mul(float(ripScale));   // the rings bodies make in it (realize/ripples.js)
   const nx = still.mul(sX).add(river.mul(rX.add(sX.mul(0.5)))).add(ocean.mul(S.x.mul(oSlope).negate().add(sX))).add(rip.x);
   const nz = still.mul(sZ).add(river.mul(rZ.add(sZ.mul(0.5)))).add(ocean.mul(S.y.mul(oSlope).negate().add(sZ))).add(rip.y);
   mat.normalNode = transformNormalToView(normalize(vec3(nx, float(1), nz)));

@@ -9,7 +9,7 @@ import { Refusal, refuse, said } from "./refuse.js";
 import { readback, delOp, holdsCustody, isE, opsQuiet, scratch, setOp } from "./storage.js";
 import { descendants, localFrom, worldT } from "./math.js";
 import { groundOf, groundReady, hitsIx, near, spatial, spend, supportBelow, supportUnder, objectAabb } from "./spatial.js";
-import { zonesOf, waterVolumes, worldLevelAt } from "../../zone.js";
+import { zonesOf, zonesAt, waterVolumes, worldLevelAt } from "../../zone.js";
 const requestEntry = (...a) => UP.requestEntry(...a);
 const admit = (...a) => UP.admit(...a);
 const boundsOf = (...a) => UP.boundsOf(...a);
@@ -162,9 +162,10 @@ function solidAt(w, st, p, except = new Set(), cands = null, box = bodyBox(p)) {
 }
 const openNow = (st, id) => { const o = st.entities[id]?.c.openable; return !!o && typeof o === "object" && o.open === true && !o.part; };
 const ZONES = new WeakMap();
-function levelAt(st, lv, p) {
+function levelAt(st, lv, p, now = null) {
   if (lv == null) return null;
   let z = ZONES.get(st.entities); if (!z) { const zs = zonesOf(st); ZONES.set(st.entities, (z = { zs, volumes: waterVolumes(zs) })); }
+  if (z.zs.hasMoving && now != null) { const zs = zonesAt(st, z.zs, now); return worldLevelAt(p, zs, lv, { volumes: waterVolumes(zs) }); }
   return worldLevelAt(p, z.zs, lv, { volumes: z.volumes });
 }
 function bodyAt(st, p) {
@@ -180,9 +181,9 @@ function sizeOf(a, prev) {
   return Object.keys(out).length ? out : undefined;
 }
 const lawOf = (size) => ({ height: size?.height, scale: bodyScale(size?.scale) });
-function groundSteps(st, from, pts, size) {
+function groundSteps(st, from, pts, size, now = null) {
   const G = groundOf(st); if (!G.terrain && G.level == null) return null;
-  const { height, scale: s } = lawOf(size), L = (p) => levelAt(st, G.level, p), reachW = (lv) => (lv != null ? lv + MOVER.swim.climb * s : -Infinity);
+  const { height, scale: s } = lawOf(size), L = (p) => levelAt(st, G.level, p, now), reachW = (lv) => (lv != null ? lv + MOVER.swim.climb * s : -Infinity);
   const step = (o) => floorStep({ ...o, height, scale: s });
   const b0 = bodyAt(st, from), lv = L(from); const r0 = step({ y: b0.y, ground0: b0.ground, level0: lv, f: b0.ground, level1: lv });
   let cur = { y: b0.y, ground: b0.ground, lv }, lastSwim = r0.stance?.swimming ? cur : null;
@@ -202,8 +203,8 @@ function groundSteps(st, from, pts, size) {
   }
   return { blocked: null, out };
 }
-function pathBlocked(w, st, from, to, size) {
-  const pts = sweep(from, to); const law = groundSteps(st, from, pts, size), s = lawOf(size).scale;
+function pathBlocked(w, st, from, to, size, now = w?.now?.() ?? null) {
+  const pts = sweep(from, to); const law = groundSteps(st, from, pts, size, now), s = lawOf(size).scale;
   if (law?.blocked) { const L = law.blocked;
     return { ground: true, reason: L.swim ? `the bank at [${L.at.map(r3).join(", ")}] stands ${r3(L.top - L.lv)} m above the water: higher than a swimmer can haul out (${r3(MOVER.swim.climb * s)} m)`
       : `the ground at [${L.at.map(r3).join(", ")}] rises ${r3(L.top - L.from)} m from where you stand: a ledge higher than a step (${r3(MOVER.body.step * s)} m)` }; }
@@ -215,8 +216,8 @@ function pathBlocked(w, st, from, to, size) {
   for (let k = 0; k < pts.length; k++) { const hit = solidAt(w, st, pts[k], already, swept, boxes[k + 1]); if (hit) return hit; }
   return null;
 }
-function arrivalBox(st, p, size) {
-  const { height, scale } = lawOf(size), G = groundOf(st), lv = levelAt(st, G.level, p); if (lv == null) return bodyBox(p, scale);
+function arrivalBox(st, p, size, now = null) {
+  const { height, scale } = lawOf(size), G = groundOf(st), lv = levelAt(st, G.level, p, now); if (lv == null) return bodyBox(p, scale);
   const b = bodyAt(st, p); const r = floorStep({ y: b.y, ground0: b.ground, level0: lv, f: b.ground, level1: lv, height, scale });
   return bodyBox(p, scale, r.swim ? lv : null);
 }

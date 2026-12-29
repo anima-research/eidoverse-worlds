@@ -28,20 +28,20 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["priority orders the bodies", "zone.js", "const cmp = (a, b) => a.priority - b.priority ||", "const cmp = (a, b) =>", ["Z3"]],
   ["an exclusion's priority", "water.js", "&& !(w.priority > b.priority);", ";", ["Z4"]],
   ["an exclusion's bodies", "water.js", "(!Array.isArray(b.bodies) || b.bodies.includes(w.id))", "true", ["Z4"]],
-  ["the carrier's pose", "zone.js", "const pose = poseOf(id); if (!pose) return null;", "const t = st.entities[id].c.transform, pose = { pos: t?.pos ?? [0, 0, 0], q: t?.q, scale: t?.scale };", ["Z5"]],
+  ["the carrier's pose", "zone.js", "  const pose = poseOf(id); if (!pose) return null;\n  const scale = v3(pose.scale) ? pose.scale.map(Math.abs) : [1, 1, 1];", "  const t = st.entities[id].c.transform, pose = { pos: t?.pos ?? [0, 0, 0], q: t?.q, scale: t?.scale };\n  const scale = v3(pose.scale) ? pose.scale.map(Math.abs) : [1, 1, 1];", ["Z5"]],
   ["rebuild on every change (the old bug)", "zone.js", "if (ev?.type !== \"change\") return false;", "return true;", ["Z7"]],
-  ["a pocket beats @world's level", "zone.js", "&& !volumes.airs.some((a) => inBox(p, a) && excludes(a, AT_WORLD))", "", ["Z4w"]],
+  ["a pocket beats @world's level", "zone.js", "&& !volumes.airs.some((a) => inZoneShape(p, a) && excludes(a, AT_WORLD))", "", ["Z4w"]],
   ["ties by id", "zone.js", "|| (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)", "", ["Z3t"]],
   ["attenuation as σ", "zone.js", "return c.map((x) => -Math.log(Math.max(1e-6, Math.min(1, x))) / d);", "return c.map((x) => 1 - x);", ["Z8"]],
   ["the fog's mask is the law", "zone.js", "(excludes(a, w) ? m | (1 << i) : m)", "(m | (1 << i))", ["Z10"]],
-  ["the level asks the pockets", "zone.js", "return volumes.airs.some((a) => inBox(q, a) && excludes(a, AT_WORLD)) ? null : level;", "return level;", ["Z11"]],
-  ["a body world-axis-aligned (mediumAt)", "water.js", "const l = w.toLocal ? w.toLocal(p) : p.map", "const l = p.map", ["Z12", "Z13"]],
-  ["a body's own frame dropped", "zone.js", "return { ...p, toLocal, id: b.id,", "return { ...p, id: b.id,", ["Z12", "Z13"]],
-  ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", "export function  zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", []],
+  ["the level asks the pockets", "zone.js", "return volumes.airs.some((a) => inZoneShape(q, a) && excludes(a, AT_WORLD)) ? null : level;", "return level;", ["Z11"]],
+  ["a body world-axis-aligned (mediumAt)", "water.js", "const q = toLocal ? toLocal(p) : p.map", "const q = p.map", ["Z12", "Z13"]],
+  ["a body's own frame dropped", "zone.js", "return { ...p, toLocal, zoneToLocal: b.toLocal,", "return { ...p, zoneToLocal: b.toLocal,", ["Z12", "Z13"]],
+  ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf, now = null } = {}) {", "export function  zonesOf(st, { poseOf, now = null } = {}) {", []],
 ];
 if (argv.includes("--mutants")) await runMutants("zone-water-check", MUTANTS, {
   base: "shared",
-  tree: () => mutantTree("zmut", { copy: ["shared", "server"] }),
+  tree: () => mutantTree("zmut", { copy: ["shared", "server", "mcpl"] }),
   run: selfRunner("test/protocol/zone-water-check.ts"),
 });
 
@@ -73,7 +73,7 @@ function session() {
   const call = (verb: string, args: any = {}, actor = "olive") => { clock.advance(1000);
     try { return D.request(Wd(), actor, verb, args); } catch (e) { return { crashed: `${e?.constructor?.name}: ${e?.message}`.slice(0, 200) }; } };
   call("create-world", { title: name });
-  return { call, st: () => Wd().state() };
+  return { call, st: () => Wd().state(), w: () => Wd() };
 }
 const show = (r: any) => (r?.crashed ? `CRASH ${r.crashed}` : r?.ok ? "ok" : `${r?.refused?.code}: ${String(r?.refused?.reason).slice(0, 160)} | fix: ${String(r?.refused?.fix).slice(0, 120)}`);
 const box = (size: number[], extra = {}) => ({ shape: "box", size, ...extra });
@@ -95,22 +95,23 @@ await C("Z1", "a thing with zone {box} + water and a child with zone + water-exc
       .map((z, i) => s.call("create", { id: `z${i}`, components: { transform: tf([i, 0, 0]), zone: z } }))].map(show);
   return [r.every((x) => x === "ok"), r]; });
 
-await C("Z2", "the door refuses: water or water-exclusion with no zone (fix: it needs a sibling zone {shape, size}), the zone deleted under one, both on one thing, a non-box zone under water, a box with no size, a sphere with a size, @world-only flow on a thing's [x, y, z] kept, malformed waves", () => {
+await C("Z2", "the door refuses: water or water-exclusion with no zone (fix: it needs a sibling zone {shape, size}), the zone deleted under one, both on one thing, a non-box zone under gi-volume/reflection-probe, a box with no size, a sphere with a size, @world-only flow on a thing's [x, y, z] kept, malformed waves", () => {
   const s = session();
   const noZone = s.call("create", { id: "a", components: { transform: tf([0, 0, 0]), water: {} } });
   const noZoneX = s.call("create", { id: "b", components: { transform: tf([0, 0, 0]), "water-exclusion": {} } });
   s.call("create", { id: "c", components: { transform: tf([0, 0, 0]), zone: box([2, 2, 2]), water: {} } });
   const dropZone = s.call("delete", { id: "c", component: "zone" });
   const both = s.call("create", { id: "d", components: { transform: tf([0, 0, 0]), zone: box([2, 2, 2]), water: {}, "water-exclusion": {} } });
-  const sphere = s.call("create", { id: "e", components: { transform: tf([0, 0, 0]), zone: { shape: "sphere", radius: 2 }, water: {} } });
+  const sphereWater = s.call("create", { id: "e", components: { transform: tf([0, 0, 0]), zone: { shape: "sphere", radius: 2 }, water: {} } });
+  const sphereGi = s.call("create", { id: "e-gi", components: { transform: tf([0, 0, 0]), zone: { shape: "sphere", radius: 2 }, "gi-volume": {} } });
   const noSize = s.call("create", { id: "f", components: { transform: tf([0, 0, 0]), zone: { shape: "box" } } });
   const sizedSphere = s.call("create", { id: "g", components: { transform: tf([0, 0, 0]), zone: { shape: "sphere", radius: 1, size: [1, 1, 1] } } });
   const flow3 = s.call("create", { id: "h", components: { transform: tf([0, 0, 0]), zone: box([2, 2, 2]), water: { flow: [0, 0.5, 1] } } });
   const waves = s.call("create", { id: "i", components: { transform: tf([0, 0, 0]), zone: box([2, 2, 2]), water: { waves: [{ amplitude: 1, wavelength: 4, direction: [0, 0] }] } } });
   const onWorld = s.call("set", { id: "@world", component: "zone", value: box([1, 1, 1]) });
-  const o = { noZone: show(noZone), noZoneX: show(noZoneX), dropZone: show(dropZone), both: show(both), sphere: show(sphere), noSize: show(noSize), sizedSphere: show(sizedSphere), flow3: show(flow3), waves: show(waves), onWorld: show(onWorld) };
+  const o = { noZone: show(noZone), noZoneX: show(noZoneX), dropZone: show(dropZone), both: show(both), sphereWater: show(sphereWater), sphereGi: show(sphereGi), noSize: show(noSize), sizedSphere: show(sizedSphere), flow3: show(flow3), waves: show(waves), onWorld: show(onWorld) };
   const fixed = (r: any) => !r.ok && /on a thing needs a sibling zone \{shape, size\}/.test(r.refused?.fix ?? "");
-  return [fixed(noZone) && fixed(noZoneX) && fixed(dropZone) && !both.ok && !sphere.ok && /box/.test(sphere.refused?.reason) && !noSize.ok && /needs size/.test(noSize.refused?.reason)
+  return [fixed(noZone) && fixed(noZoneX) && fixed(dropZone) && !both.ok && sphereWater.ok && !sphereGi.ok && sphereGi.refused?.code === "shape" && /box/.test(sphereGi.refused?.reason) && !noSize.ok && /needs size/.test(noSize.refused?.reason)
     && !sizedSphere.ok && flow3.ok && !waves.ok && onWorld.refused?.code === "thing-only", o]; });
 
 await C("Z2g", "world-wide water is @world's: a thing whose zone is global and carries water is refused with the fix that says so; a global zone alone is taken", () => {
@@ -329,5 +330,127 @@ await C("Z15", "audio-volume and @world.speech (#67): create-world seeds proximi
     && !badWorldSpeech.ok && okWorldSpeech.ok,
     o,
   ]; });
+
+await C("Z17", "C-0 moving 4-shape zones: mediumAt stays dry inside a cylinder water-exclusion parented to a moving motion boat, swims inside a sphere water zone, and moving gi-volume stays allowed at rest pose", () => {
+  const s = session();
+  const T0 = 1_000_000;
+  s.call("create", { id: "sea", components: { transform: tf([0, -5, 0]), zone: box([100, 10, 100]), water: {} } });
+  const boat = s.call("create", { id: "boat", components: { transform: tf([0, -2, 0]), motion: { type: "path", points: [[0, -2, 0], [20, -2, 0]], speed: 10, loop: "once", t0: T0 } } });
+  const hull = s.call("create", { id: "hull", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: { shape: "cylinder", radius: 2, height: 4, priority: 2 }, "water-exclusion": {} } });
+  const orb = s.call("create", { id: "orb", components: { transform: tf([0, 10, 0]), zone: { shape: "sphere", radius: 3 }, water: {} } });
+  // At T0 + 1000 ms, boat has moved 10 m along +X to [10, -2, 0]
+  const zCached = Z.zonesOf(s.st()), zNow = Z.zonesAt(s.st(), zCached, T0 + 1000), vNow = Z.waterVolumes(zNow);
+  const dryMoved = W.mediumAt([10, -2, 0], vNow.waters, vNow.airs)?.id ?? null;
+  const wetCornerMoved = W.mediumAt([11.8, -2, 1.8], vNow.waters, vNow.airs)?.id ?? null; // outside cylinder radius 2 (1.8^2+1.8^2=6.48 > 4)
+  const wetOldSpot = W.mediumAt([0, -2, 0], vNow.waters, vNow.airs)?.id ?? null;
+  const wetOrbCenter = W.mediumAt([0, 10, 0], vNow.waters, vNow.airs)?.id ?? null;
+  const dryOrbCorner = W.mediumAt([2.5, 12.5, 0], vNow.waters, vNow.airs)?.id ?? null; // outside sphere radius 3 (2.5^2+2.5^2=12.5 > 9)
+  // Moving physics-volume and audio-volume advance via shared zonesAt
+  s.call("create", { id: "deck-slow", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: box([4, 4, 4]), "physics-volume": { kind: "speed", factor: 0.4 } } });
+  const pvCached = Z.physicsVolumesOf(s.st()), pvNow = Z.physicsVolumesAt(s.st(), pvCached, T0 + 1000);
+  const slowMoved = Z.speedFactorAt(pvNow, [10, -2, 0]), slowOld = Z.speedFactorAt(pvNow, [0, -2, 0]);
+  // Baked GI volume on a moving boat is allowed and stays at rest pose in boxZoneOf
+  const giOnBoat = s.call("create", { id: "gi-boat", components: { transform: tf([0, 0, 0]), parent: { to: "boat" }, zone: box([4, 4, 4]), "gi-volume": {} } });
+  const giRestX = Z.boxZoneOf(s.st(), "gi-boat")?.center?.[0] ?? null;
+  const globalExcl = s.call("create", { id: "gx", components: { transform: tf([0, 0, 0]), zone: { shape: "box", global: true }, "water-exclusion": {} } });
+  const o = { boat: show(boat), hull: show(hull), orb: show(orb), dryMoved, wetCornerMoved, wetOldSpot, wetOrbCenter, dryOrbCorner, slowMoved, slowOld, giOnBoat: show(giOnBoat), giRestX, globalExcl: show(globalExcl) };
+  return [boat.ok && hull.ok && orb.ok && dryMoved === null && wetCornerMoved === "sea" && wetOldSpot === "sea"
+    && wetOrbCenter === "orb" && dryOrbCorner === null
+    && Math.abs(slowMoved - 0.4) < 1e-6 && slowOld === 1
+    && giOnBoat.ok && giRestX === 0 && globalExcl.refused?.code === "shape", o]; });
+
+await C("Z18", "C-0 water splashes/ripples validation, non-humanoid splash fallback, and procedural mesh floor in mcpl/agent-ground.ts", async () => {
+  const s = session();
+  const wOk = s.call("create", { id: "pond", components: { transform: tf([0, -1, 0]), zone: { shape: "cylinder", radius: 3, height: 2 },
+    water: { splashes: { scale: 1.5 }, ripples: { intensity: 2 } } } });
+  const wOff = s.call("set", { id: "@world", component: "water", value: { level: 0, splashes: false, ripples: false } });
+  const wBad = s.call("set", { id: "@world", component: "water", value: { level: 0, splashes: { scale: 9 } } });
+  const wBadRipple = s.call("set", { id: "@world", component: "water", value: { level: 0, ripples: { intensity: 9 } } });
+  const wUnread = s.call("set", { id: "@world", component: "water", value: { level: 0, splashes: { color: 0xe6f2f8 } } });
+  // Non-humanoid body (empty parts) plunging into water triggers both splash and ripple
+  const SL = await import(TREE + "shared/splash-logic.js");
+  const got = { ripples: 0, splashes: 0 };
+  const T = SL.makeSplashTracker(() => 0, { ripple: () => { got.ripples++; }, splash: () => { got.splashes++; } });
+  for (let i = 0; i < 20; i++) T.update([{ key: "cloud", root: [0, 1 - i * 0.15, 0], height: 0.6, parts: {} }], 1 / 60);
+  // Procedural mesh box floor supports a walker in mcpl/agent-ground.ts
+  const { AgentGround } = await import(ENGINE + "/mcpl/agent-ground.ts");
+  const { navProbe, inWorld } = await import(ENGINE + "/mcpl/physics.ts");
+  const world = "c0-mesh-test";
+  const entities = new Map<string, any>([["deck", { id: "deck", model: "", pos: [0, 2, 0], yaw: 0, actor: "olive", mesh: { shape: "box", size: [6, 0.5, 6] } }]]);
+  const ground = new AgentGround({ world, entities, mounts: new Map(), closed: false, isPart: () => false, eff: () => ({ ok: false }), serverNow: () => 0, noteMalformed: () => {}, heightAt: () => 0 } as any);
+  await ground.syncSupport("deck");
+  const probe = navProbe(() => 0);
+  const topY = probe ? inWorld(world, () => probe.surfaceUnder(0, 0, 4)) : null;
+  ground.dropSupport("deck");
+  const o = { wOk: show(wOk), wOff: show(wOff), wBad: show(wBad), wBadRipple: show(wBadRipple), wUnread: show(wUnread), got, topY };
+  return [wOk.ok && wOff.ok && !wBad.ok && !wBadRipple.ok && !wUnread.ok && got.ripples >= 1 && got.splashes >= 1 && topY != null && Math.abs(topY - 2.5) < 0.05, o]; });
+
+await C("Z19", "C-0 SpeechGate preserves the 250 ms hold on moving private rooms and notifies standing listeners via moveTimer when the room drifts past them", async () => {
+  const { SpeechGate } = await import(ENGINE + "/server/speech-gate.ts");
+  const T0 = 2_000_000;
+  const s2 = session();
+  s2.call("create", { id: "ferry", components: { transform: tf([0, 0, 0]), motion: { type: "path", points: [[0, 0, 0], [20, 0, 0]], speed: 10, loop: "once", t0: T0 } } });
+  s2.call("create", { id: "booth", components: { transform: tf([0, 0, 0]), parent: { to: "ferry" }, zone: box([4, 4, 4]), "audio-volume": { inOut: 0, label: "Cabin" } } });
+  const sent: any[] = [];
+  const alice: any = { id: "alice", actorId: "alice", surface: "world", spectator: false, pose: { p: [0, 0, 0] }, ws: { readyState: 1, send: (raw: string) => sent.push(JSON.parse(raw)) } };
+  const fakeWorld: any = {
+    clients: new Set([alice]),
+    log: { seq: 1, live: { state: () => s2.st(), entries: [] } },
+    isAdmin: () => false,
+    send: (c: any, msg: any) => sent.push(msg),
+  };
+  const gate = new SpeechGate(fakeWorld);
+  try {
+    // At T0, booth is centered at x=0 (covers [-2, 2]) → Alice at [0,0,0] is inside Cabin (private)
+    gate.syncStates(T0, false);
+    const enteredPriv = sent.at(-1)?.zone?.id === "booth" && sent.at(-1)?.zone?.inOut === 0;
+    // At T0 + 100 ms, Alice steps outside briefly (< 250 ms): 250 ms hold keeps privacy on
+    alice.pose.p = [5, 0, 0];
+    gate.syncStates(T0 + 100, false);
+    const heldDuringFlicker = sent.at(-1)?.zone?.id === "booth" && sent.at(-1)?.zone?.inOut === 0;
+
+    // Real-clock moveTimer: without any further syncStates calls, a fast moving private room drifting past a standing listener notifies them via moveTimer alone.
+    const { until } = await import("../gate/wait.ts");
+    const s3 = session();
+    const realT0 = Date.now();
+    s3.call("create", { id: "fast-ferry", components: { transform: tf([0, 0, 0]), motion: { type: "path", points: [[0, 0, 0], [30, 0, 0]], speed: 30, loop: "once", t0: realT0 } } });
+    s3.call("create", { id: "fast-booth", components: { transform: tf([0, 0, 0]), parent: { to: "fast-ferry" }, zone: box([4, 4, 4]), "audio-volume": { inOut: 0, label: "FastCabin" } } });
+    const sent3: any[] = [];
+    const bob: any = { id: "bob", actorId: "bob", surface: "world", spectator: false, pose: { p: [0, 0, 0] }, ws: { readyState: 1, send: (raw: string) => sent3.push(JSON.parse(raw)) } };
+    const gate3 = new SpeechGate({ clients: new Set([bob]), log: { seq: 1, live: { state: () => s3.st(), entries: [] } }, isAdmin: () => false, send: (_c: any, msg: any) => sent3.push(msg) } as any);
+    let timerNotified = false;
+    try {
+      gate3.syncStates(realT0, false); // enters FastCabin and starts moveTimer; no more manual syncStates calls!
+      await until("moveTimer notifies standing listener when moving room drifts away", () => sent3.some((m) => m.zone === null && m.privacyLost === true), { ms: 3000 });
+      timerNotified = true;
+    } finally {
+      gate3.dispose();
+    }
+    const o = { enteredPriv, heldDuringFlicker, timerNotified, lastMsg: sent.at(-1) };
+    return [enteredPriv && heldDuringFlicker && timerNotified, o];
+  } finally {
+    gate.dispose();
+  }
+});
+
+await C("Z20", "agent moving zones follow serverNow() when local Date.now() differs from the server clock by 2 s", async () => {
+  const { WorldAgent } = await import(ENGINE + "/mcpl/agent.ts");
+  const T0 = Date.now();
+  // Boat starts at x=0 at T0 and moves at 10 m/s along +X; at serverNow = T0 + 2000 ms it is at x=20 (while Date.now() is still ~T0, x=0).
+  const agent: any = new WorldAgent({ url: "http://127.0.0.1:0", world: "z20-test", name: "olive" });
+  agent.st = {
+    entities: {
+      boat: { id: "boat", pos: [0, -2, 0], motion: { type: "path", points: [[0, -2, 0], [30, -2, 0]], speed: 10, loop: "once", t0: T0 } },
+      slow: { id: "slow", pos: [0, 0, 0], parent: { to: "boat" }, zone: box([4, 4, 4]), "physics-volume": { kind: "speed", factor: 0.4 } },
+      hull: { id: "hull", pos: [0, 0, 0], parent: { to: "boat" }, zone: box([4, 4, 4], { priority: 2 }), "water-exclusion": {} },
+    },
+  };
+  agent.water = { level: 0 };
+  agent.pos = { x: 20, y: -2, z: 0 };
+  agent.serverNow = () => T0 + 2000;
+  const speed = agent.speedAt([20, -2, 0]);
+  const lvl = agent.levelAt(20, 0);
+  return [speed === 0.4 && lvl === null, { speed, lvl }];
+});
 
 console.log(`[zone-water-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
