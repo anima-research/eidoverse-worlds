@@ -85,7 +85,7 @@ const tracker = makeSplashTracker(anySurfaceAt, {
     throwWater(x, y, z, p, vx, vz, scaleMul);
   },
 });
-const _w = new THREE.Vector3(), _box = new THREE.Box3();
+const _w = new THREE.Vector3();
 const samples = new WeakMap();   // avatar -> its reusable sample
 function sample(av) {
   let s = samples.get(av);
@@ -94,25 +94,12 @@ function sample(av) {
   s.height = av.bodyHeight?.() ?? 1.7;
   s.swimming = av.postureSlot === 'swim' || av.postureSlot === 'tread';
   const h = av.vrm?.humanoid;
-  let found = 0;
   for (const name of PARTS) {
     const node = h?.getRawBoneNode?.(name);
     if (!node) { delete s.parts[name]; continue; }
     node.getWorldPosition(_w);
     const p = (s.parts[name] ??= [0, 0, 0]);
     p[0] = _w.x; p[1] = _w.y; p[2] = _w.z;
-    found++;
-  }
-  if (found === 0) {
-    // Non-humanoid body (0-joint cloud, creature, primitive): fall back to AABB/root center so plunges splash & ripple
-    const p = (s.parts.body ??= [0, 0, 0]);
-    if (av.root.isObject3D && !_box.setFromObject(av.root).isEmpty()) {
-      _box.getCenter(_w); p[0] = _w.x; p[1] = _w.y; p[2] = _w.z;
-    } else {
-      p[0] = s.root[0]; p[1] = s.root[1] + s.height * 0.5; p[2] = s.root[2];
-    }
-  } else {
-    delete s.parts.body;
   }
   return s;
 }

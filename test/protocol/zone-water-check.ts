@@ -433,4 +433,24 @@ await C("Z19", "C-0 SpeechGate preserves the 250 ms hold on moving private rooms
   }
 });
 
+await C("Z20", "agent moving zones follow serverNow() when local Date.now() differs from the server clock by 2 s", async () => {
+  const { WorldAgent } = await import(ENGINE + "/mcpl/agent.ts");
+  const T0 = Date.now();
+  // Boat starts at x=0 at T0 and moves at 10 m/s along +X; at serverNow = T0 + 2000 ms it is at x=20 (while Date.now() is still ~T0, x=0).
+  const agent: any = new WorldAgent({ url: "http://127.0.0.1:0", world: "z20-test", name: "olive" });
+  agent.st = {
+    entities: {
+      boat: { id: "boat", pos: [0, -2, 0], motion: { type: "path", points: [[0, -2, 0], [30, -2, 0]], speed: 10, loop: "once", t0: T0 } },
+      slow: { id: "slow", pos: [0, 0, 0], parent: { to: "boat" }, zone: box([4, 4, 4]), "physics-volume": { kind: "speed", factor: 0.4 } },
+      hull: { id: "hull", pos: [0, 0, 0], parent: { to: "boat" }, zone: box([4, 4, 4], { priority: 2 }), "water-exclusion": {} },
+    },
+  };
+  agent.water = { level: 0 };
+  agent.pos = { x: 20, y: -2, z: 0 };
+  agent.serverNow = () => T0 + 2000;
+  const speed = agent.speedAt([20, -2, 0]);
+  const lvl = agent.levelAt(20, 0);
+  return [speed === 0.4 && lvl === null, { speed, lvl }];
+});
+
 console.log(`[zone-water-check] ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
