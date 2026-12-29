@@ -29,7 +29,7 @@ import * as OP from "../shared/requests.js";
 import { REDACTED } from "../shared/protocol/fold.js";
 import { VERBSPEC } from "../shared/protocol/verb-spec.js";
 import { DEFAULT_SPACE_M, MAX_SPACE_M } from "../shared/protocol/consent.js";
-import { REPORT_LINES, REPORT_PICTURE_BYTES, REPORT_REASONS, REPORT_WORDS } from "../shared/reports.js";
+import { ANSWER_WORDS, FORM_OFF_HOURS, FORM_OFF_WORDS, GOOD_FAITH_WORDS, REPORT_LINES, REPORT_PICTURE_BYTES, REPORT_REASONS, REPORT_WORDS } from "../shared/reports.js";
 import { childrenOf, kindHint } from "../shared/hierarchy.js";
 import { WORLD_ID, worldSchema, worldEditOps, describeWorld } from "../shared/world-entity.js";
 /** Where a GI volume's stored bake stands, as its card says it (shared/gi-bake.js), or null when its file can't be asked for now. */
@@ -761,9 +761,11 @@ const DOOR_HELP: Record<string, { doc: string; args: Record<string, any>; exampl
   report: { doc: "tell this world's moderators who rank above them; also the server's operator, when it is about a moderator or an owner, or something illegal, or nobody here could read it. Those who read it see your name",
     args: { who: WHO, reason: { type: [...REPORT_REASONS] }, words: { type: "string", doc: `what happened, up to ${REPORT_WORDS} characters` }, chat: { type: "any", doc: `true: the last ${REPORT_LINES} lines you could read; or a list of up to ${REPORT_LINES} line numbers` },
       picture: { type: "string", doc: `a PNG, JPEG or WebP as base64, up to ${REPORT_PICTURE_BYTES / 1e6} MB` }, dry: { type: "bool", doc: "true: show exactly what would go, and to whom, and send nothing" } }, example: { who: "Moss", reason: "harassment", chat: true, dry: true } },
-  reports: { doc: "the reports you may read, open ones first", args: {} },
+  reports: { doc: `the reports you may read, open ones first, 100 at a time. outside, in the reply, lists what people who aren't in a world sent the operator by the form at /report; hoursLeft less than 0 is late, and goodFaith: true means they ticked “${GOOD_FAITH_WORDS}”`,
+    args: { id: { type: "string", doc: "only this one, whole" }, outside: { type: "bool", doc: "true: the ones from outside, whole, 20 at a time" }, from: { type: "number", doc: "leave out this many, to read on" } } },
   "report-picture": { doc: "see a report's picture", args: { id: { type: "string", doc: "the report's id" } } },
-  "close-report": { doc: "close a report; whoever sent it is told it was looked at", args: { id: { type: "string", doc: "the report's id" } } },
+  "close-report": { doc: "close a report; whoever sent it is told it was looked at", args: { id: { type: "string", doc: "the report's id" }, answer: { type: "string", doc: `for one from outside: say whether it was removed. ${ANSWER_WORDS} Up to ${REPORT_WORDS} characters` } } },
+  "report-form": { doc: `for the server's operator. ${FORM_OFF_WORDS} It needs REPORT_EMAIL set on the server`, args: { on: { type: "bool", doc: `false: off for ${FORM_OFF_HOURS} hours from now; true: on again` } }, example: { on: false } },
   set: { doc: "A role for a while: {id: \"@world\", component: \"roles:<identity>\", value: {role, for: \"2h\"}}, where for is like \"30m\", \"2h\", \"1d\" or \"1w\", up to a year", args: {} },
   consent: { doc: "", args: { allow: { type: "string", doc: "a person who always may, everything, whatever your gates say: their name or identity (or script:<thing>, or scripts-by:<identity> for every script of theirs)" }, block: { type: "string", doc: "a person who never may, whatever your gates say: the same" }, unlist: { type: "string", doc: "a person to take off both lists: the same" } } },
   ban: { doc: "It disconnects them and refuses their joins, watching included. The reason is shown to them and kept in the moderators' record", args: { who: { type: "string", doc: "their name or identity (u-…); someone absent is found among the people this world has seen" }, global: EVERYWHERE } },
@@ -778,7 +780,7 @@ async function helpFor(ag: any, args: Record<string, any>): Promise<any> {
   if (!r?.ok) return r;
   if (verb !== undefined) return { ...r, doc: [r.doc, own?.doc].filter(Boolean).join(". "), args: { ...r.args, ...(r.args?.who ? { who: WHO } : {}), ...own?.args } };   // act reads any who by name
   const line = (v: string) => `${v} {${Object.keys(DOOR_HELP[v].args).join(", ")}}`;
-  return { ...r, verbs: { ...r.verbs, body: [...(r.verbs?.body ?? []), ...["land", "shove"].map(line)], "for you alone": ["block", "unblock", "mute-for-me", "unmute-for-me"].map(line), reports: ["report", "reports", "report-picture", "close-report"].map(line) }, rules: INSTRUCTIONS };
+  return { ...r, verbs: { ...r.verbs, body: [...(r.verbs?.body ?? []), ...["land", "shove"].map(line)], "for you alone": ["block", "unblock", "mute-for-me", "unmute-for-me"].map(line), reports: ["report", "reports", "report-picture", "close-report", "report-form"].map(line) }, rules: INSTRUCTIONS };
 }
 
 function groundPieces(ag: any): string {
@@ -1465,7 +1467,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       }
       const r = verb === "help" ? await helpFor(ag, args) : await ag.request(verb, named.args);
       const reply = r ? { ...r, ...(read.length ? { read: read.join("; ") } : {}) } : { ok: false };
-      if (reply.ok && verb === "report-picture") return { content: [{ type: "image", data: reply.picture.data, mimeType: reply.picture.type }] };
+      if (reply.ok && verb === "report-picture") return { content: [{ type: "text", text: reply.note }, { type: "image", data: reply.picture.data, mimeType: reply.picture.type }] };
       const scriptFell = reply.ok && reply.script && typeof reply.script === "object" && !SCRIPT_RAN.has(reply.script.status);
       return { content: [{ type: "text", text: JSON.stringify(reply, null, 1) }], ...(reply.ok && !scriptFell ? {} : { isError: true }) };
   },

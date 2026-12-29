@@ -30,6 +30,7 @@ export function openJoinScreen({ roster = [], needsKey = false, login = null, re
     ${refused ? refused.hint ? `<p class="sub" style="margin:12px 0 0">${escapeHtml(refused.hint)}</p>` : '' : `<p class="sub" style="margin:12px 0 0; text-align:center">
       press <kbd>${keyLabel('key:help-anywhere')}</kbd> any time for the controls</p>
     <p class="sub" data-note="consent" style="margin:8px 0 0; text-align:center">${escapeHtml(introWords(CHORD))}</p>`}
+    <p class="sub" style="margin:8px 0 0; text-align:center">Something here shouldn’t be? <a href="/report" target="_blank" rel="noopener">Tell the people who run this server ↗</a></p>
     </div>`;
 
   s.setAttribute('role', 'dialog'); s.setAttribute('aria-modal', 'true'); s.setAttribute('aria-labelledby', 'd-title');

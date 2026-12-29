@@ -10,7 +10,7 @@
 import type { Client, World } from "./world.ts";
 import { wireEntry } from "./world-log.ts";
 import { opsOf } from "../shared/protocol/fold.js";
-import { audioVolumesOf, audioVolumesAt } from "../shared/zone.js";
+import { audioVolumesOf, audioVolumesNow, audioVolumesAt } from "../shared/zone.js";
 import { TAPER_START } from "../shared/sound.js";
 import { liveWorldPose } from "../shared/protocol/sim-layer.js";
 import { heldQNow, qAxisAngle } from "../shared/rot.js";
@@ -66,6 +66,8 @@ export class SpeechGate {
   private pendingChangedClients = new Set<Client>();
   private pendingReadersChanged = new Set<Client>();
   private geoSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private moveTimer: ReturnType<typeof setInterval> | null = null;
+  private volsNowCache: { seq: number; ts: number; vols: any[] } | null = null;
   /** speaker client → last sent zone info so a world edit removing/neutralizing a room emits an honest reach line */
   private lastZoneInfo = new WeakMap<Client, { id: string; label: string; notice: string | null; enteredNotice: string | null }>();
   /** speaker client → `inOut === 0` volume ids from the last `speech-state` actually sent (N-flicker fail-private) */
@@ -85,6 +87,7 @@ export class SpeechGate {
     if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null; }
     if (this.geoSyncTimer) { clearTimeout(this.geoSyncTimer); this.geoSyncTimer = null; }
     if (this.floodTimer) { clearTimeout(this.floodTimer); this.floodTimer = null; }
+    if (this.moveTimer) { clearInterval(this.moveTimer); this.moveTimer = null; }
   }
 
   /** Drop expired and disconnected entries from flood maps and clear stale floodNoticed flags (NIT #1 + #2). */
@@ -149,6 +152,31 @@ export class SpeechGate {
         if (id === "@world" && comp === "speech" && value?.proximity === true) { this.activeSince = seq; return; }
         if (comp === "audio-volume" && value && typeof value === "object") { this.activeSince = seq; return; }
       }
+    }
+  }
+
+  /** Live audio volumes at `now`: O(1) cached array when all volumes are static or for the same `now` tick. */
+  private volsNow(now = Date.now()): any[] {
+    if (!this.volumes.some((v) => v.moving)) return this.volumes;
+    if (this.volsNowCache && this.volsNowCache.seq === this.cacheSeq && this.volsNowCache.ts === now) return this.volsNowCache.vols;
+    const st = this.w.log?.live?.state?.();
+    const vols = st ? audioVolumesNow(st, this.volumes, now) : this.volumes;
+    this.volsNowCache = { seq: this.cacheSeq, ts: now, vols };
+    return vols;
+  }
+
+  /** Keep a slow ZONE_DEBOUNCE_MS timer running while any audio volume moves so standing listeners learn when a room drifts off them. */
+  private syncMoveTimer() {
+    const hasMoving = this.volumes.some((v) => v.moving);
+    if (hasMoving && !this.moveTimer) {
+      this.moveTimer = setInterval(() => {
+        if (!this.w.clients.size) return;
+        this.syncStates(Date.now(), false);
+      }, ZONE_DEBOUNCE_MS);
+      if (typeof (this.moveTimer as any)?.unref === "function") (this.moveTimer as any).unref();
+    } else if (!hasMoving && this.moveTimer) {
+      clearInterval(this.moveTimer);
+      this.moveTimer = null;
     }
   }
 
@@ -293,7 +321,9 @@ export class SpeechGate {
     }
     this.cfg = nextCfg;
     this.volumes = nextVolumes;
+    this.volsNowCache = null;
     this.geoKey = nextGeoKey;
+    this.syncMoveTimer();
     const sp = st.entities?.["@world"]?.c?.spawn?.pos;
     this.spawnPos = pos3(sp) ?? [0, 0, 0];
     if ((this.cfg.proximity || this.volumes.length > 0) && this.activeSince === null) {
@@ -464,9 +494,10 @@ export class SpeechGate {
     ignorePrevGeos = false,
   ) {
     this.refresh();
+    const vols = this.volsNow();
     if (speakerActor && listener.actorId && speakerActor === listener.actorId) {
       const sp = speakerPos ?? this.posOf(listener);
-      const z = sp ? (audioVolumesAt(this.volumes, sp)[0] ?? null) : null;
+      const z = sp ? (audioVolumesAt(vols, sp)[0] ?? null) : null;
       return { audible: true, gain: 1, distance: 0, speakerZone: z, listenerZone: z, effectiveRadius: Infinity };
     }
     const isAux = (listener.surface ?? "world") !== "world";
@@ -474,12 +505,12 @@ export class SpeechGate {
     const bodiless = isAux ? !primary : Boolean(listener.spectator);
     // PA (#67): a readChat spectator / unbound aux leg (e.g. owner observer, chatbridge with readChat) hears all text.
     if (bodiless && mode === "text" && this.w.isAdmin(listener)) {
-      const spkVol = speakerPos ? (audioVolumesAt(this.volumes, speakerPos)[0] ?? null) : null;
+      const spkVol = speakerPos ? (audioVolumesAt(vols, speakerPos)[0] ?? null) : null;
       return { audible: true, gain: 1, distance: null, speakerZone: spkVol, listenerZone: null, effectiveRadius: Infinity };
     }
     const listenerPos = isAux ? (primary ? this.posOf(primary) : null) : this.posOf(listener);
     const was = this.wasIn(listener, mode, speakerKey);
-    const v = speechGain(this.cfg, this.volumes, speakerPos, listenerPos, {
+    const v = speechGain(this.cfg, vols, speakerPos, listenerPos, {
       mode,
       wasInRange: was,
       maxHearingRadius: (isAux ? primary?.maxHearingRadius : listener.maxHearingRadius) ?? null,
@@ -491,7 +522,7 @@ export class SpeechGate {
       const heldPriv = this.heldPrivateIds(this.speakerClientOf(speakerActor));
       if (heldPriv?.length) {
         for (const vid of heldPriv) {
-          const vol = this.volumes.find((x) => x.id === vid);
+          const vol = vols.find((x) => x.id === vid);
           if (!vol || !listenerPos || !audioVolumesAt([vol], listenerPos).length) {
             v.audible = false;
             v.gain = 0;
@@ -765,7 +796,7 @@ export class SpeechGate {
   sayIsPrivate(speakerActor: string): boolean {
     this.refresh();
     const sp = this.speakerPosOf(speakerActor);
-    if (sp && audioVolumesAt(this.volumes, sp).some((v) => v.inOut === 0)) return true;
+    if (sp && audioVolumesAt(this.volsNow(), sp).some((v) => v.inOut === 0)) return true;
     return (this.heldPrivateIds(this.speakerClientOf(speakerActor))?.length ?? 0) > 0;
   }
 
@@ -786,8 +817,8 @@ export class SpeechGate {
     const bodiless = isWorldScript || !listenerPos;
     const speakerPos = this.speakerPosOf(speakerActor, worldSt);
     const opts = { mode: "text" as const, bodilessListener: bodiless };
-    if (!speechGain(this.cfg, this.volumes, speakerPos, listenerPos, opts).audible) return false;
     const now = Date.now();
+    if (!speechGain(this.cfg, this.volsNow(now), speakerPos, listenerPos, opts).audible) return false;
     const spkClient = this.speakerClientOf(speakerActor);
     const listenerKey = `script:${scriptEntityId}`;
     if (this.isClientFlooded(spkClient, now) || this.isScriptFlooded(speakerActor, now) || this.isScriptFlooded(listenerKey, now)) {
@@ -882,7 +913,8 @@ export class SpeechGate {
   private syncClient(c: Client, embodied: Client[], now: number, geoChanged: boolean, cachedInRange?: Set<string>): boolean {
     if (c.spectator || (c.surface ?? "world") !== "world") return false;
     const myPos = this.posOf(c);
-    const rawVols = myPos ? audioVolumesAt(this.volumes, myPos) : [];
+    const vols = this.volsNow(now);
+    const rawVols = myPos ? audioVolumesAt(vols, myPos) : [];
     // PB (#67): any containing inOut===0 booth keeps priority for private state & notice even under an enclosing higher-priority volume.
     const rawPriv = rawVols.find((v) => v.inOut === 0) ?? null;
     const rawZone = rawPriv ?? rawVols[0] ?? null;
@@ -890,14 +922,15 @@ export class SpeechGate {
 
     let hasPendingZone = false;
     let hold = this.zoneHold.get(c);
-    // MUST #1 (#67 R7): on a geometry change, snap the hold ONLY if the held volume is gone or changed (edited/moved),
-    // OR the occupant was in open air and a volume just appeared over them. A client's own movement ALWAYS keeps the
-    // 250 ms anti-flicker debounce even if an unrelated/enclosing volume is edited mid-flicker!
-    const heldVol = hold?.id != null ? (this.volumes.find((v) => v.id === hold!.id) ?? null) : null;
-    const heldGone = hold?.id != null && !heldVol;
-    const heldEdited = !!heldVol && hold!.sig !== volSigOne(heldVol);
+    // MUST #1 (#67 R7): on a geometry change, snap the hold ONLY if the held volume is gone or changed (edited),
+    // OR the occupant was in open air and a volume just appeared over them. Compare rest-pose signatures (`this.volumes`)
+    // so a moving volume's live pose drift never breaks the 250 ms anti-flicker hold.
+    const heldRest = hold?.id != null ? (this.volumes.find((v) => v.id === hold!.id) ?? null) : null;
+    const heldGone = hold?.id != null && !heldRest;
+    const heldEdited = !!heldRest && hold!.sig !== volSigOne(heldRest);
     const appearedOverOpen = geoChanged && hold?.id == null && rawId != null;
-    const rawSig = rawZone ? volSigOne(rawZone) : null;
+    const rawRest = rawId != null ? (this.volumes.find((v) => v.id === rawId) ?? null) : null;
+    const rawSig = rawRest ? volSigOne(rawRest) : null;
     if (!hold || heldGone || heldEdited || appearedOverOpen) {
       hold = { id: rawId, sig: rawSig, pendingId: rawId, pendingAt: now };
       this.zoneHold.set(c, hold);
@@ -912,14 +945,14 @@ export class SpeechGate {
       }
     } else {
       hold.pendingId = rawId; hold.pendingAt = now;
-      if (heldVol) hold.sig = volSigOne(heldVol);
+      if (heldRest) hold.sig = volSigOne(heldRest);
     }
 
     // a booth this listener doesn't perceive (a proxy: its id goes, its label doesn't, perceive.js PROXY_FIELDS) is named
     // as a place in what they're told, never by its label or name; its privacy notice still goes (server/sight.ts).
     // A World always has its sight; only a suite's fake World (presence-check) comes without one
     const named = (v: any) => (v && this.w.sight && !this.w.sight.perceives(c, v.id) ? { ...v, label: UNSEEN_ZONE } : v);
-    const activeZone = named(hold.id ? (this.volumes.find((v) => v.id === hold!.id) ?? null) : null);
+    const activeZone = named(hold.id ? (vols.find((v) => v.id === hold!.id) ?? null) : null);
     const activeVols = (activeZone ? (rawVols.some((v) => v.id === activeZone.id) ? rawVols : [activeZone]) : []).map(named);
     const nowPrivateVols = activeVols.filter((v) => v.inOut === 0);
     const nowPrivate = nowPrivateVols.length > 0;

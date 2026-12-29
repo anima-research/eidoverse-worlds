@@ -25,12 +25,12 @@ const MUTANTS: [string, string, string, string, string[]][] = [
   ["the track never widens", "protocol/authority/body-verbs.js", "tokensAfter(me.tokens, now - (me.ts ?? now), k)", "tokensAfter(me.tokens, now - (me.ts ?? now))", ["A4", "A5"]],
   ["the track narrows in mud", "mover.js", "k = Math.max(1, volumeFactor(factor));", "k = volumeFactor(factor);", ["A4"]],
   ["the lowest priority wins", "zone.js", "for (let i = (volumes?.length ?? 0) - 1; i >= 0; i--) { const a = volumes[i];", "for (let i = 0; i < (volumes?.length ?? 0); i++) { const a = volumes[i];", ["A2"]],
-  ["any zone holds a volume", "protocol/authority/checks.js", "if (c[\"physics-volume\"] !== undefined && !(c.zone?.shape === \"box\" || c.zone?.global === true)) return", "if (false) return", ["A1"]],
+  ["any zone holds a volume", "protocol/authority/checks.js", "if (c[\"physics-volume\"] !== undefined && c.zone === undefined) return", "if (false) return", ["A1"]],
   ["modes are ignored", "zone.js", "if (a.kind !== \"speed\" || (mode && a.modes && !a.modes.includes(mode))) continue;", "if (a.kind !== \"speed\") continue;", ["A6"]],
   ["the walk asks no mode", "mover.js", "env.speedAt(pos, st0?.swimming ? \"swim\" : \"walk\")", "env.speedAt(pos)", ["A6"]],
   ["any modes pass the door", "protocol/authority/checks.js", "if (pa?.modes !== undefined && !(Array.isArray(pa.modes) && pa.modes.length && pa.modes.every((m) => VOLUME_MODES.includes(m)))) {", "if (false) {", ["A7"]],
   ["the old name gets no pointer", "protocol/schema-check.js", "name === \"physics-area\" ? [\"physics-volume\"] :", "false ? [] :", ["A10"]],
-  ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", "export function  zonesOf(st, { poseOf = (id) => worldPose(st, id) } = {}) {", []],
+  ["CONTROL (no-op: must stay green)", "zone.js", "export function zonesOf(st, { poseOf, now = null } = {}) {", "export function  zonesOf(st, { poseOf, now = null } = {}) {", []],
 ];
 if (argv.includes("--mutants")) await runMutants("physics-volume-check", MUTANTS, {
   base: "shared",
@@ -79,13 +79,13 @@ async function C(id: string, what: string, fn: () => any) {
   if (good) { pass++; console.log(`ok   ${id} ${what}`); } else { fail++; console.log(`FAIL ${id} ${what}`); if (info !== undefined) console.log("     ", JSON.stringify(info).slice(0, 900)); }
 }
 
-await C("A1", "the door: physics-volume needs a sibling box (or global) zone, kind speed, factor 0.05..10; deleting the zone under one is refused", () => {
+await C("A1", "the door: physics-volume needs a sibling zone (any shape or global), kind speed, factor 0.05..10; deleting the zone under one is refused", () => {
   const s = session(); const mk = (id: string, components: any) => s.call("create", { id, components });
   const r: any = { bare: mk("a", { transform: tf([0, 0, 0]), "physics-volume": { kind: "speed", factor: 2 } }), ball: mk("b", PVOL(2, { shape: "sphere", radius: 3 })),
     kind: mk("c", { ...PVOL(2), "physics-volume": { kind: "wind" } }), zero: mk("d", PVOL(0)), huge: mk("e", PVOL(20)),
     box: mk("f", PVOL(0.5)), global: mk("g", PVOL(1.5, { shape: "box", size: [1, 1, 1], global: true })), plain: mk("h", { ...PVOL(1), "physics-volume": { kind: "speed" } }) };
   r.unzone = s.call("delete", { id: "f", component: "zone" });
-  return [!r.bare.ok && r.bare.refused?.code === "needs" && !r.ball.ok && !r.kind.ok && !r.zero.ok && !r.huge.ok && r.box.ok && r.global.ok && r.plain.ok && !r.unzone.ok,
+  return [!r.bare.ok && r.bare.refused?.code === "needs" && r.ball.ok && !r.kind.ok && !r.zero.ok && !r.huge.ok && r.box.ok && r.global.ok && r.plain.ok && !r.unzone.ok,
     Object.fromEntries(Object.entries(r).map(([k, v]) => [k, show(v)]))]; });
 
 await C("A2", "shared/zone.js: inside a box volume its factor, outside 1; the higher priority wins where two overlap; a turned, scaled box is read in its own frame; a global volume is everywhere; a switched-off one is nothing", () => {

@@ -133,7 +133,7 @@ await C("K1", "the kernel is what the fold reads (house plan #260 10-20, C11: 't
     && ["roles:u-1", "access"].every((n) => CAT.statusOf(n) === "trial-kernel") && ["transform", "parent:x", "model"].every((n) => CAT.statusOf(n) === "trial") && CAT.statusOf("light") === "trial"
     && p.envelope.fields.includes("actor") && p.envelope.kinds.includes("redaction") && p.fold.ops.set.includes("commitment") && p.version.v === 4 && p.identity.identity === "[a-z0-9-]{1,64}"
     && JSON.stringify(Object.keys(p.roles).sort()) === '["fields","status"]' && JSON.stringify(Object.keys(p.access).sort()) === '["fields","status"]' && p.roles.fields.until === "int" && p.access.fields.max === "int"
-    && CAT.pinOf().roles.vocab?.rank?.owner === 255 && CAT.pinOf().access.ranges?.max?.max === 200,
+    && CAT.pinOf().roles.vocab?.rank?.owner === 255 && CAT.pinOf().access.ranges?.max?.max === 500,
     Object.fromEntries(names.map((n) => [n, p[n] && Object.keys(p[n])]))]; });
 
 await C("K2", "the code's kernel is what spec/kernel-pin.json pins (a difference is THE change: red until `kernel-check.ts --pin` with its companions)", () => {

@@ -331,7 +331,7 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   // ---- AT22: what act's text no longer says, help does ----
   const help = async (args = {}) => { try { return JSON.parse(T(await call("act", { verb: "help", args }))); } catch { return null; } };
   const { VERBSPEC } = await import("../../shared/protocol/verb-spec.js"), all = await help(), told = JSON.stringify(all?.verbs ?? {});
-  const own = ["land", "shove", "block", "unblock", "mute-for-me", "unmute-for-me", "report", "reports", "report-picture", "close-report"];
+  const own = ["land", "shove", "block", "unblock", "mute-for-me", "unmute-for-me", "report", "reports", "report-picture", "close-report", "report-form"];
   const unsaid = [...Object.keys(VERBSPEC), ...own].filter((v) => !["fork-copy", "help", "effect"].includes(v) && !new RegExp(`(?<![\\w-])${v}(?![\\w-])`).test(told));
   const dumb = []; for (const v of own) if (!(await help({ verb: v }))?.doc) dumb.push(v);
   ok(!unsaid.length && !dumb.length && /u-…/.test(all?.rules ?? "") && (await help({ verb: "ban" }))?.args?.global && (await help({ verb: "ban" }))?.args?.days,

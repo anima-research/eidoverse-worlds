@@ -42,8 +42,8 @@ import { screenshots } from "./screenshots.ts";
 import { registerSystem, startTick } from "./tick.ts";
 import { startVideo, retireClient as retireVideo, stateFrame as videoStateFrame } from "./video-sources.ts";
 import { MESSAGES } from "./messages.ts";
-import { reportsAtJoin, tellReports } from "./reports.ts";
-import { sha256 } from "../shared/protocol/hash.js";
+import { noticesBootLine, reportsAtJoin, tellReports } from "./reports.ts";
+import { addressHash } from "./client-log.ts";
 import { LIMITS, envNumber, WORLD_NAME_RE } from "./limits.ts";
 import { defsFingerprint } from "./defs.ts";
 import { seatStore } from "./seats.ts";
@@ -638,7 +638,7 @@ const server = Bun.serve({
         c.sid = data?.sid ?? null;
         c.addr = data?.addr ?? null;
         c.sameMachine = data?.sameMachine === true;
-        c.addrBucket = data?.sockKey ? sha256(`eidoverse-addr:${data.sockKey}`).slice(0, 24) : null;
+        c.addrBucket = data?.sockKey ? addressHash(data.sockKey) : null;
         clients.set(ws, c);
       } catch (err) {
         console.error(`[ws] open failed server-side:`, err);
@@ -1014,6 +1014,7 @@ console.log(`  library: ${LIBRARY_DIR}`);
 console.log(`  worlds:  ${WORLDS_DIR}`);
 console.log(relayEnabled() ? "  voice:   on" : "  voice:   off — nobody can talk aloud here. Set VOICE_TRANSPORT=sfu to turn it on (docs/operator/SFU-OPERATOR.md).");
 { const t = mintSetupToken(); if (t) console.log(`  ${setupLine(t)}`); }
+{ const l = noticesBootLine(); if (l) console.log(`  ${l}`); }
 if (TRUST_NAMES) console.log(`  ⚠ TRUST_NAMES=1: a typed name is an account here (local:<name>), ${JOIN_TOKEN ? "for anyone with the join key: they can type any name, the owner's too" : "on this machine only; from anywhere else it's a guest's, until you set JOIN_TOKEN"}. Private servers only.`);
 if (!JOIN_TOKEN) console.log("  ⚠ NO JOIN_TOKEN — the server is OPEN. Fine on a tailnet, wrong on a public box.");
 if (!existsSync(join(ROOT, "client", "node_modules", "three"))) {

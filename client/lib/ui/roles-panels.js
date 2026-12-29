@@ -17,7 +17,7 @@ import { SIM_ID } from '../../../shared/sim.js';
 import { DEFAULT_SPAWN, fallBackOf } from '../../../shared/spawn.js';
 import { escapeHtml as esc } from './markup.js';
 import { reportHtml, showPictures } from './reportform.js';
-import { REASON_WORDS } from '../../../shared/reports.js';
+import { REASON_WORDS, REPORT_WORDS, NOTICE_WORDS, GOOD_FAITH_WORDS, FORM_OFF_HOURS, FORM_OFF_WORDS, FORM_NEEDS_EMAIL, hoursWords } from '../../../shared/reports.js';
 import { rowHtml, cardHtml } from '../edit/rows.js';
 import { confirmCenter } from '../edit/confirm-center.js';   // the house yes/no: the centre card, or the ask quad in a headset
 
@@ -56,19 +56,39 @@ async function paintBans(body) {
     + `<div class="sec-group"><details class="rp-ended sec-card"><summary>Ended bans (${ended.length})</summary>${ended.map((m) => row(m.who, m, 'ended', null)).join('') || '<p class="rp-note">None.</p>'}</details></div>`;
   body.querySelectorAll('button[data-lift]').forEach((b) => { b.onclick = () => act(b.dataset.lift, { who: b.dataset.who }, `${b.dataset.lift} ${nm(b.dataset.who)}`, () => paintBans(body)); });
 }
+/** How far on each of the two lists is: reports from in here, and notices from outside. */
+const readFrom = { inside: 0, outside: 0 };
 async function paintReports(body) {
-  const r = await sendRequest('reports', {});
+  const r = await sendRequest('reports', { from: readFrom.inside });
   if (!r?.ok) { body.innerHTML = cardHtml('Reports', `<p class="rp-note">${esc(r?.refused?.reason ?? "Couldn't read the reports.")}</p>`); return; }
-  const card = (x) => `<div class="rp-row"><div class="rp-main"><b>${esc(x.who.name)}</b> <span class="rp-dim">${esc(REASON_WORDS[x.reason] ?? x.reason)}${x.world !== CONFIG.world ? ` · in ${esc(x.world)}` : ''}</span></div>`
-    + `<div class="rp-sub">from ${esc(x.by.name)}${x.by.guest ? ' (a guest)' : ''} · ${ago(x.ts)}${x.closed ? ` · closed by ${esc(x.closed.by)}, ${ago(x.closed.ts)}` : ''}</div>`
-    + (x.closed ? '' : `<button type="button" class="rp-btn" data-close="${esc(x.id)}">Close</button>`)
-    + `<div class="rp-report">${reportHtml(x)}</div></div>`;
-  const open = r.reports.filter((x) => !x.closed), closed = r.reports.filter((x) => x.closed);
-  body.innerHTML = cardHtml('Open', open.map(card).join('') || '<p class="rp-note">No open reports.</p>')
-    + `<p class="rp-dim">Closing notifies the reporter that their report was reviewed.</p>`
-    + `<div class="sec-group"><details class="rp-ended sec-card"><summary>Closed (${closed.length})</summary>${closed.map(card).join('') || '<p class="rp-note">None.</p>'}</details></div>`;
+  const o = await sendRequest('reports', { outside: true, from: readFrom.outside }), notices = o?.notices ?? [];
+  const row = (title, sub, x, inner) => `<div class="rp-row"><div class="rp-main">${title}</div><div class="rp-sub">${sub}${x.closed ? ` · closed by ${esc(x.closed.by)}, ${ago(x.closed.ts)}` : ''}</div>`
+    + `${x.closed ? '' : `<button type="button" class="rp-btn" data-close="${esc(x.id)}">Close</button>`}<div class="rp-report">${inner}</div></div>`;
+  const card = (x) => row(`<b>${esc(x.who.name)}</b> <span class="rp-dim">${esc(REASON_WORDS[x.reason] ?? x.reason)}${x.world !== CONFIG.world ? ` · in ${esc(x.world)}` : ''}</span>`,
+    `from ${esc(x.by.name)}${x.by.guest ? ' (a guest)' : ''} · ${ago(x.ts)}`, x, reportHtml(x));
+  // what somebody who isn't here typed: text, each part in a box of its own, so that it can't open anything or pass for the panel's words
+  const said = (label, text) => (text ? `<div class="rp-dim">${label}</div><div class="rf-lines rf-words">${esc(text)}</div>` : '');
+  const notice = (x) => row(`<b>${esc(NOTICE_WORDS[x.outside.kind] ?? x.outside.kind)}</b>`, `${x.closed ? '' : `<b>${esc(hoursWords(x.hoursLeft))}</b> · `}${ago(x.ts)} · number ${esc(x.outside.number)}`, x,
+    said('Where', x.outside.where) + said('They ticked', x.outside.goodFaith && GOOD_FAITH_WORDS) + said('What they wrote', x.words) + said('Name', x.by.name) + said('How to reach them', x.outside.contact)
+    + (x.closed ? said('Your answer', x.closed.answer) : `<textarea class="pm-text rp-answer" data-answer="${esc(x.id)}" rows="2" maxlength="${REPORT_WORDS}" aria-label="Your answer" placeholder="Your answer. Please say whether you removed it. They read it with their number."></textarea>`));
+  const list = (rows, one, none) => rows.filter((x) => !x.closed).map(one).join('') || `<p class="rp-note">${none}</p>`;
+  const pages = (key, more) => (readFrom[key] || more ? `<p class="rp-note">${readFrom[key] ? `<button type="button" class="rp-btn" data-from="${key}:0">Back to the first</button> ` : ''}${more ? `<button type="button" class="rp-btn" data-from="${key}:${readFrom[key] + (key === 'inside' ? r.reports : notices).length}">Show the next (${more} more)</button>` : ''}</p>` : '');
+  // the operator's switch for the form these come by
+  const f = o?.form, form = !f ? '' : `<p class="rp-dim">${esc(!f.on ? `The form for people outside is off. It comes back by itself ${ends(f.until)}.` : f.email ? FORM_OFF_WORDS : FORM_NEEDS_EMAIL)}</p>`
+    + (!f.on || f.email ? `<button type="button" class="rp-btn" data-form="${f.on ? 'off' : 'on'}">${f.on ? `Turn the form off for ${FORM_OFF_HOURS} hours` : 'Turn the form on again'}</button>` : '');
+  const closed = [...r.reports.filter((x) => x.closed).map(card), ...notices.filter((x) => x.closed).map(notice)];
+  // a half-written answer outlives the repaint, and so does the place in it
+  const written = [...body.querySelectorAll('.rp-answer')].filter((t) => t.value).map((t) => ({ id: t.dataset.answer, value: t.value, at: t === document.activeElement ? t.selectionEnd : null }));
+  body.innerHTML = cardHtml('Open', list(r.reports, card, 'No open reports.') + pages('inside', r.more))
+    + (notices.length || readFrom.outside || f ? cardHtml('From people outside', list(notices, notice, 'None open here.') + pages('outside', o.more) + form) : '')
+    + `<p class="rp-dim">Closing notifies the reporter that their report was reviewed. Somebody outside sees it when they look up their number.</p>`
+    + `<div class="sec-group"><details class="rp-ended sec-card"><summary>Closed (${closed.length})</summary>${closed.join('') || '<p class="rp-note">None.</p>'}</details></div>`;
   showPictures(body);
-  body.querySelectorAll('button[data-close]').forEach((b) => { b.onclick = () => act('close-report', { id: b.dataset.close }, 'close the report', () => paintReports(body)); });
+  for (const w of written) { const t = body.querySelector(`[data-answer="${CSS.escape(w.id)}"]`); if (t) { t.value = w.value; if (w.at !== null) { t.focus(); t.setSelectionRange(w.at, w.at); } } }
+  body.querySelectorAll('.rp-answer').forEach((t) => t.addEventListener('keydown', (e) => e.stopPropagation()));
+  body.querySelectorAll('button[data-from]').forEach((b) => { b.onclick = () => { const [k, n] = b.dataset.from.split(':'); readFrom[k] = Number(n); paintReports(body); }; });
+  body.querySelectorAll('button[data-form]').forEach((b) => { b.onclick = () => act('report-form', { on: b.dataset.form === 'on' }, `turn the form ${b.dataset.form}`, () => paintReports(body)); });
+  body.querySelectorAll('button[data-close]').forEach((b) => { b.onclick = () => { const answer = b.parentElement.querySelector('.rp-answer')?.value.trim(); act('close-report', { id: b.dataset.close, ...(answer ? { answer } : {}) }, 'close the report', () => paintReports(body)); }; });
 }
 const VERB_CHIPS = [['ban', 'Bans'], ['mute', 'Mutes'], ['kick', 'Kicks'], ['warn', 'Warns'], ['role', 'Roles'], ['auto-cooldown', 'Automatic']];
 async function paintLog(body, { more = false } = {}) {
