@@ -12,8 +12,8 @@
 //
 // A spot is one square; a point lamp's cube is six of a third each way. Every face is drawn a little wider than it is read (GUARD
 // texels a side), so the filter never needs a neighbour's.
-import { Mesh, NodeMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Quaternion, RenderTarget, DepthTexture, RedFormat, LinearFilter, NearestFilter, LessEqualCompare, AlwaysDepth, NoBlending, Compatibility, Scene, Matrix4, Vector3 } from 'three/webgpu';
-import { Fn, If, abs, cross, float, int, ivec2, max, mix, normalWorld, positionGeometry, positionWorld, select, texture, textureLoad, vec2, vec3, vec4 } from 'three/tsl';
+import { Mesh, NodeMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Quaternion, RenderTarget, DepthTexture, RedFormat, LinearFilter, NearestFilter, LessEqualCompare, AlwaysDepth, NoBlending, Compatibility, Scene, Matrix4, Vector3, Frustum, Sphere } from 'three/webgpu';
+import { Fn, If, abs, cross, float, int, ivec2, max, mix, normalWorld, positionGeometry, positionWorld, screenCoordinate, select, texture, textureLoad, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import { taps5, slopeTo, REACH_TEXELS, FOOTPRINT_TEXELS } from './shadow-filter.js';
 import { softLamp } from './soft-shadow.js';
 import { castsInto } from './layers.js';
@@ -34,7 +34,11 @@ export function makeLampShadows() {
   depth.name = 'LampShadowDepth'; depth.compareFunction = LessEqualCompare; depth.isArrayTexture = true;
   const target = new RenderTarget(1, 1, { depth: 2, format: RedFormat, useArrayDepthTexture: true, minFilter: NearestFilter, magFilter: NearestFilter });   // three wants a colour beside a depth: the smallest there is
   target.texture.name = 'LampShadow'; target.depthTexture = depth;
-  const S = { size: 1, layers: 2, drawn: 0, made: 0 };
+  const S = { size: 1, layers: 2, drawn: 0, staticFaces: 0, dynamicFaces: 0, copies: 0, made: 0 };
+  // Cached static depth array (Unity HDRP "mixed cached shadows" shape): allocated lazily on the first lamp that
+  // separates static and dynamic casters, and resized/shrunk alongside `target`.
+  let staticDepth = null, staticTarget = null, staticSize = 0, staticLayers = 0;
+  let copyScene = null, copyLayer = null;
   // Whoever has bound the texture must bind it again once it has been made again. three looks at every texture of an object only when it
   // sees something about the object change, so its watchers are told to look at each object as if for the first time
   const watchers = new Set(), seen = new WeakSet();
@@ -42,28 +46,91 @@ export function makeLampShadows() {
   let ready = false;
   /** Before a program that reads the texture is built: it exists, and it is an array. */
   function prepare(renderer) { if (ready) return; ready = true; if (!renderer.hasCompatibility?.(Compatibility.TEXTURE_COMPARE)) depth.minFilter = depth.magFilter = NearestFilter; renderer._textures.updateRenderTarget(target); }
+  function ensureStatic(renderer) {
+    if (!staticTarget) {
+      staticDepth = new DepthTexture(S.size, S.size, undefined, undefined, undefined, undefined, NearestFilter, NearestFilter, undefined, undefined, S.layers);
+      staticDepth.name = 'LampShadowStaticDepth'; staticDepth.isArrayTexture = true;
+      staticTarget = new RenderTarget(S.size, S.size, { depth: S.layers, format: RedFormat, useArrayDepthTexture: true, minFilter: NearestFilter, magFilter: NearestFilter });
+      staticTarget.texture.name = 'LampShadowStatic'; staticTarget.depthTexture = staticDepth;
+      staticSize = S.size; staticLayers = S.layers;
+      renderer._textures?.updateRenderTarget?.(staticTarget);
+      return;
+    }
+    if (staticSize !== S.size || staticLayers !== S.layers) {
+      staticSize = S.size; staticLayers = S.layers;
+      staticTarget.setSize(S.size, S.size, S.layers);
+      renderer._textures?.updateRenderTarget?.(staticTarget);
+    }
+  }
   /** Make the texture for these places (shadow-places.js placesFor) at `size` texels a layer. Every map in it is gone. */
   function resize(renderer, size, room) {
     const layers = room.near ? layersOf(room) : 2, px = room.near ? size : 1; if (px === S.size && layers === S.layers) return false;
     S.size = px; S.layers = layers; S.made++;
     target.setSize(px, px, layers); ready = true; renderer._textures.updateRenderTarget(target);
+    if (staticTarget) ensureStatic(renderer);
     for (const w of watchers) { const o = w.deref(); if (o) o.renderObjects = new WeakMap(); else watchers.delete(w); }
     return true;
   }
 
   // ---- drawing ----
-  const cam = new PerspectiveCamera(), wipe = new Scene(), flat = new OrthographicCamera(); let material = null, mask = 0xFFFFFFFF;
+  const cam = new PerspectiveCamera(), wipe = new Scene(), flat = new OrthographicCamera();
+  const _faceF = new Frustum(), _faceM = new Matrix4(), _faceS = new Sphere();
+  let material = null, mask = 0xFFFFFFFF, filterMode = 0, filterDyn = null;   // filterMode: 0 all, 1 static-only, 2 dynamic-only
   function build() {   // as three's own shadow material (ShadowBaseNode): warm-queue.js warms programs for this very state
     material = new NodeMaterial(); material.name = 'ShadowMaterial'; material.colorNode = vec4(0, 0, 0, 1); material.isShadowPassMaterial = true; material.blending = NoBlending; material.fog = false;
     // a smaller square of a layer cannot be cleared by its pass: it is wiped to the far plane by a sheet across it
     const m = new NodeMaterial(); m.name = 'shadow wipe'; m.vertexNode = vec4(positionGeometry.xy.mul(2), 1, 1); m.colorNode = vec4(0, 0, 0, 1); m.depthFunc = AlwaysDepth; m.blending = NoBlending; m.fog = false; m.lights = false;
     const sheet = new Mesh(new PlaneGeometry(1, 1), m); sheet.frustumCulled = false; wipe.add(sheet);
   }
+  function buildCopy() {
+    copyScene = new Scene(); copyLayer = uniform(0);
+    // Copies cached static depth texels from staticDepth[layer] into the active viewport of target[layer].
+    // Works identically on WebGPU and WebGL2 (TextureNode.setupUV flips Y for textureLoad to match screenCoordinate)
+    // and supports both full near layers and far sub-squares without clobbering sibling far lamps.
+    const cm = new NodeMaterial(); cm.name = 'shadow static copy';
+    cm.vertexNode = vec4(positionGeometry.xy.mul(2), 1, 1);
+    cm.colorNode = vec4(0, 0, 0, 1);
+    cm.depthNode = Fn((_i, builder) => { watch(builder.observer); return textureLoad(staticDepth, ivec2(screenCoordinate.xy)).depth(int(copyLayer)); })();
+    cm.depthFunc = AlwaysDepth; cm.depthWrite = true; cm.blending = NoBlending; cm.fog = false; cm.lights = false;
+    const sheet = new Mesh(new PlaneGeometry(1, 1), cm); sheet.frustumCulled = false; copyScene.userData.layer = copyLayer; copyScene.add(sheet);
+  }
   function drawObject(renderer, object, scene, camera, geometry, mat, group, lightsNode, clip, pass) {
     if (object.castShadow !== true || !castsInto(object, mask)) return;
+    if (filterMode === 1 && filterDyn.has(object)) return;
+    if (filterMode === 2 && !filterDyn.has(object)) return;
     object.onBeforeShadow(renderer, object, camera, camera, geometry, scene.overrideMaterial, group);
     renderer.renderObject(object, scene, camera, geometry, mat, group, lightsNode, clip, pass);
     object.onAfterShadow(renderer, object, camera, camera, geometry, scene.overrideMaterial, group);
+  }
+  function faceSeesAny(c, bounds) {
+    if (!bounds || !bounds.length) return false;
+    c.matrixWorldInverse.copy(c.matrixWorld).invert();
+    _faceF.setFromProjectionMatrix(_faceM.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse), c.coordinateSystem, c.reversedDepth);
+    for (let i = 0; i < bounds.length; i += 4) {
+      const r = bounds[i + 3];
+      if (!Number.isFinite(r)) return true;
+      _faceS.center.set(bounds[i], bounds[i + 1], bounds[i + 2]); _faceS.radius = r;
+      if (_faceF.intersectsSphere(_faceS)) return true;
+    }
+    return false;
+  }
+  function renderQuad(renderer, rt, quadScene, x0, y0, side) {
+    rt.viewport.set(x0, y0, S.size * side, S.size * side); renderer.autoClear = false;
+    const f = renderer.getRenderObjectFunction(); renderer.setRenderObjectFunction(null);
+    renderer.render(quadScene, flat);
+    renderer.setRenderObjectFunction(f);
+  }
+  function renderFaces(renderer, scene, rt, p, w, spot, n, x0, y0, clear, bounds, isDyn) {
+    renderer.setRenderTarget(rt, p.layer);
+    if (clear && p.side < 1) renderQuad(renderer, rt, wipe, x0, y0, p.side);
+    for (let f = 0; f < (spot ? 1 : 6); f++) {
+      cam.quaternion.copy(spot ? w.q : FACES[f]); cam.updateMatrixWorld(true);
+      if (bounds && !spot && !faceSeesAny(cam, bounds)) continue;
+      rt.viewport.set(x0 + (f % 3) * n, y0 + Math.floor(f / 3) * n, n, n);
+      renderer.autoClear = clear && p.side === 1 && f === 0;   // the first face's pass clears the layer
+      renderer.render(scene, cam); S.drawn++;
+      if (isDyn) S.dynamicFaces++; else S.staticFaces++;
+    }
   }
   /** Draw the maps of `places`, each as its `want` says ({pos, q, angle: 0 for a point lamp, far, mask, bias, normalBias}), and note on it how it was drawn. `view` lends its layers, as in three. */
   function draw(renderer, scene, view, places) {
@@ -77,19 +144,35 @@ export function makeLampShadows() {
     try {
       for (const p of places) {
         const w = p.want, spot = w.angle > 0, n = faceTexels(S.size, p, spot), tan = faceTan(w.angle, n), x0 = Math.round(p.at[0] * S.size), y0 = Math.round(p.at[1] * S.size);
-        renderer.setRenderTarget(target, p.layer); mask = w.mask;
-        if (p.side < 1) { target.viewport.set(x0, y0, S.size * p.side, S.size * p.side); renderer.autoClear = false; const f = renderer.getRenderObjectFunction(); renderer.setRenderObjectFunction(null); renderer.render(wipe, flat); renderer.setRenderObjectFunction(f); }
+        const mode = p.cache?.mode ?? 'full';
+        mask = w.mask; filterDyn = p.cache?.dynSet ?? null;
         cam.fov = Math.atan(tan) * 360 / Math.PI; cam.aspect = 1; cam.near = NEAR; cam.far = w.far; cam.position.copy(w.pos); cam.updateProjectionMatrix();
-        for (let f = 0; f < (spot ? 1 : 6); f++) {
-          cam.quaternion.copy(spot ? w.q : FACES[f]); cam.updateMatrixWorld(true);
-          target.viewport.set(x0 + (f % 3) * n, y0 + Math.floor(f / 3) * n, n, n); renderer.autoClear = p.side === 1 && f === 0;   // the first face's pass clears the layer
-          renderer.render(scene, cam); S.drawn++;
+        if (mode === 'full') {
+          filterMode = 0;
+          renderFaces(renderer, scene, target, p, w, spot, n, x0, y0, true, null, false);
+        } else {
+          ensureStatic(renderer);
+          if (!copyScene) buildCopy();
+          if (mode === 'static+dynamic') {
+            filterMode = 1;
+            renderFaces(renderer, scene, staticTarget, p, w, spot, n, x0, y0, true, null, false);
+          }
+          // Restore static depth into live target (1 quad covers the whole near layer or far sub-square)
+          renderer.setRenderTarget(target, p.layer);
+          copyLayer.value = p.layer;
+          renderQuad(renderer, target, copyScene, x0, y0, p.side); S.copies++;
+          if (filterDyn && filterDyn.size > 0) {
+            filterMode = 2;
+            renderFaces(renderer, scene, target, p, w, spot, n, x0, y0, false, p.cache.dynBounds, true);
+          }
         }
         const d = p.drawn ??= { pos: new Vector3(), q: new Quaternion() };
         d.pos.copy(w.pos); if (spot) d.q.copy(w.q); else d.q.identity(); d.spot = spot; d.far = w.far; d.tan = tan; d.n = n; d.x = x0; d.y = y0; d.layer = p.layer; d.bias = w.bias; d.normalBias = w.normalBias; d.px = S.size;
       }
     } finally {
+      filterMode = 0; filterDyn = null;
       target.viewport.set(0, 0, S.size, S.size);
+      if (staticTarget) staticTarget.viewport.set(0, 0, S.size, S.size);
       scene.background = was.bg; scene.backgroundNode = was.bgNode; scene.overrideMaterial = was.over; scene.name = was.name; scene.matrixWorldAutoUpdate = was.auto;
       renderer.setRenderTarget(was.target, was.face, was.mip); renderer.setRenderObjectFunction(was.fn); renderer.setMRT(was.mrt); renderer.autoClear = was.clear; renderer.xr.enabled = was.xr;
     }
@@ -144,5 +227,7 @@ export function makeLampShadows() {
     return out;
   })();
   return { prepare, resize, draw, write, shade, watch, rows: 5, target, depth,
-    state: () => ({ px: S.size, layers: S.layers, mb: +(S.size * S.size * S.layers * 5 / 2 ** 20).toFixed(1), faces: S.drawn, made: S.made }) };
+    state: () => ({ px: S.size, layers: S.layers, mb: +(S.size * S.size * S.layers * 5 / 2 ** 20).toFixed(1),
+      staticMb: staticTarget ? +(staticSize * staticSize * staticLayers * 5 / 2 ** 20).toFixed(1) : 0,
+      faces: S.drawn, staticFaces: S.staticFaces, dynamicFaces: S.dynamicFaces, copies: S.copies, made: S.made }) };
 }
