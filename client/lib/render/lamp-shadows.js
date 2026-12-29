@@ -38,7 +38,7 @@ export function makeLampShadows() {
   // Cached static depth array (Unity HDRP "mixed cached shadows" shape): allocated lazily on the first lamp that
   // separates static and dynamic casters, and resized/shrunk alongside `target`.
   let staticDepth = null, staticTarget = null, staticSize = 0, staticLayers = 0;
-  let copyScene = null, copyLayer = null, copyObserver = null;
+  let copyScene = null, copyLayer = null;
   // Whoever has bound the texture must bind it again once it has been made again. three looks at every texture of an object only when it
   // sees something about the object change, so its watchers are told to look at each object as if for the first time
   const watchers = new Set(), seen = new WeakSet();
@@ -60,7 +60,6 @@ export function makeLampShadows() {
       staticSize = S.size; staticLayers = S.layers;
       staticTarget.setSize(S.size, S.size, S.layers);
       renderer._textures?.updateRenderTarget?.(staticTarget);
-      if (copyObserver) copyObserver.renderObjects = new WeakMap();
     }
   }
   /** Make the texture for these places (shadow-places.js placesFor) at `size` texels a layer. Every map in it is gone. */
@@ -91,9 +90,9 @@ export function makeLampShadows() {
     const cm = new NodeMaterial(); cm.name = 'shadow static copy';
     cm.vertexNode = vec4(positionGeometry.xy.mul(2), 1, 1);
     cm.colorNode = vec4(0, 0, 0, 1);
-    cm.depthNode = Fn((_i, builder) => { copyObserver = builder.observer; return textureLoad(staticDepth, ivec2(screenCoordinate.xy)).depth(int(copyLayer)); })();
+    cm.depthNode = Fn((_i, builder) => { watch(builder.observer); return textureLoad(staticDepth, ivec2(screenCoordinate.xy)).depth(int(copyLayer)); })();
     cm.depthFunc = AlwaysDepth; cm.depthWrite = true; cm.blending = NoBlending; cm.fog = false; cm.lights = false;
-    const sheet = new Mesh(new PlaneGeometry(1, 1), cm); sheet.frustumCulled = false; copyScene.add(sheet);
+    const sheet = new Mesh(new PlaneGeometry(1, 1), cm); sheet.frustumCulled = false; copyScene.userData.layer = copyLayer; copyScene.add(sheet);
   }
   function drawObject(renderer, object, scene, camera, geometry, mat, group, lightsNode, clip, pass) {
     if (object.castShadow !== true || !castsInto(object, mask)) return;
@@ -162,7 +161,7 @@ export function makeLampShadows() {
           renderer.setRenderTarget(target, p.layer);
           copyLayer.value = p.layer;
           renderQuad(renderer, target, copyScene, x0, y0, p.side); S.copies++;
-          if (mode !== 'copy' && filterDyn && filterDyn.size > 0) {
+          if (filterDyn && filterDyn.size > 0) {
             filterMode = 2;
             renderFaces(renderer, scene, target, p, w, spot, n, x0, y0, false, p.cache.dynBounds, true);
           }
