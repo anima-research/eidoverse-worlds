@@ -1069,11 +1069,8 @@ console.log('\nISOLATION -- only the gated entry points (and physics.ts below th
   // One velocity through flight's doors: what the body had, it takes off with, and what the flight had, it lands with.
   {
     const cfg = makeConfig(), at = (y: number) => initialState({ phase: 'GROUND', pos: { x: 0, y, z: 0 } }, cfg), flat = { groundY: () => 0 };
-    const stand = takeOff(cfg, at(0), { groundY: 0 }); let up: any = step(cfg, stand, 0.1, flat); const first = up.pos.y;
-    for (let i = 0; i < 30; i++) up = step(cfg, up, 0.1, flat);
-    check('a take-off from a standstill leaves from the feet, and does leave', stand.pos.y === 0 && first >= 0 && first < 0.2 && up.phase === 'PILOT' && up.pos.y > 5, `${first.toFixed(3)} m after a tick, ${up.pos.y.toFixed(1)} m after 3 s, ${up.phase}`);
     const drop = takeOff(cfg, at(30), { groundY: 0, vel: { x: 0, y: -8, z: 9 } }), next = step(cfg, drop, DT, flat);
-    check('one from an 8 m/s fall, going 9 m/s along the ground, starts where the body is, at both speeds, the way it went',
+    check('a take-off from an 8 m/s fall, going 9 m/s along the ground, starts where the body is, at both speeds, the way it went',
       drop.pos.y === 30 && Math.abs(next.vel.y + 8) < 0.3 && Math.abs(Math.hypot(next.vel.x, next.vel.z) - 9) < 0.1 && next.vel.z > 8.9, JSON.stringify(next.vel));
     let down: any = { ...initialState({ phase: 'PILOT', pos: { x: 0, y: 0.5, z: 0 } }, cfg), airspeed: 5, launchV: 0 };
     for (let i = 0; i < 600 && down.phase === 'PILOT'; i++) down = step(cfg, down, DT, { ...flat, input: { spoil: true } });

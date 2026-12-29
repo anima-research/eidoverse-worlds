@@ -407,7 +407,7 @@ export function makeNavGrid(raw) {
     return { points: out, snapped: !exactOf(reached.done), startP };
   }
 
-  return { route, layers, clear, moves, climbs, match, stepOK, at, cell };
+  return { route, layers, clear, moves, match, stepOK, at, cell };
 }
 /** @typedef {{ i: number, j: number, y: number, d: number, score: number, lowest?: boolean }} Spot */
 const OTHER_FLOOR_COST = 10;

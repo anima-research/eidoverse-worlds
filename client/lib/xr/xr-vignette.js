@@ -23,10 +23,8 @@ function ensure() {
 export function tickXRVignette(dt) {
   if (!isPresenting() || !xrPrefs.vignette) { if (mesh) mesh.material.opacity = 0; return; }
   const m = ensure();
-  const stick = Math.min(1, Math.hypot(xrIntent.fwd || 0, xrIntent.strafe || 0));
-  const v = myState.v;
-  const carry = Array.isArray(v) ? Math.min(1, Math.hypot(v[0] || 0, v[1] || 0, v[2] || 0) / 4) : 0;
-  const move = Math.max(stick, carry);
+  const speed = Math.hypot(...(myState.v ?? []).map((n) => n || 0));
+  const move = Math.min(1, Math.max(Math.hypot(xrIntent.fwd || 0, xrIntent.strafe || 0), speed / 4));
   const want = Math.min(1, Math.max(move, turnMagnitude()) * 1.2) * 0.85;
   level += (want - level) * Math.min(1, dt * 8);
   m.material.opacity = level;

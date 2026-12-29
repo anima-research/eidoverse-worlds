@@ -32,10 +32,10 @@ more than 10 cm above its typical surface): then its real top surface is walked 
 
 | | rule | why |
 |---|---|---|
-| a step up (threshold, raised floor, stair riser) | **≤ 0.4 m** at body scale 1 | the mover's step (`shared/mover.js`), the same whatever the thing collides as; it scales with the body: a 0.5× body steps 0.2 m, a 2× body 0.8 m. Higher, up to the body's height (1.7 m), is climbed: a person jumps at it, an agent's walk climbs it when there is no way round. Higher than that is a wall |
+| a step up (threshold, raised floor, stair riser) | **≤ 0.4 m** at body scale 1 | the mover's step (`shared/mover.js`), the same whatever the thing collides as; small bodies keep the 0.4 m floor (a 0.5× body steps 0.4 m) and larger bodies scale up (a 2× body 0.8 m). Higher, up to the body's height (1.7 m), is climbed: a person jumps at it, an agent's walk climbs it when there is no way round. Higher than that is a wall |
 | a doorway or passage | clear width **> 0.4 m** (1 m is comfortable) | a body needs its radius (0.2 m) on each side, at body scale 1; a 2× body needs 0.8 m width and 3.4 m head room (scale 0.5–2 is allowed, `scaleOf`/`bodyBox` in `shared/mover.js`) |
 | what stops a body | anything **about 0.41–1.29 m above its feet** within 0.2 m | walls, railings, chair backs |
-| what a body steps onto | anything **≤ 0.4 m** above its feet (at scale 1; scales with the body) | kerbs, footstools, low plinths; a chair seat or a table is climbed |
+| what a body steps onto | anything **≤ 0.4 m** above its feet (at scale 1; larger bodies scale up) | kerbs, footstools, low plinths; a chair seat or a table is climbed |
 | head room | **≥ 1.7 m** clear above any floor a body walks | the authority tests the whole body, from 0.8 m above the feet to the top of the head (`bodyBox`, `shared/mover.js`), so a beam or ceiling lower than 1.7 m is a wall to it, and the planner routes round it. The walking feet in the browser and the headless client judge overhead edges differently (a known mismatch, listed to fix after this release), so build the head room rather than testing how low you can go |
 
 **Floors** are found by looking down from just above the feet, so any surface

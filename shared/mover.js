@@ -103,11 +103,9 @@ export function groundVel(v, legs, { top, dt, law = MOVER, brake = law.carry.bra
   const h = Math.hypot(v[0], v[1]), k = Math.max(top, h - brake * dt) / h;
   return [v[0] * k, v[1] * k];
 }
-/** THE AIR LAW: with nothing asked the velocity is kept; `wish` turns it by `steer`, never past the faster of the two. */
+/** THE AIR LAW: with nothing asked the velocity is kept; `wish` turns it by `steer`, straight toward it, so never past the faster of the two. */
 export function airVel(v, wish, { dt, law = MOVER, steer = law.air.steer }) {
-  const asked = Math.hypot(wish[0], wish[1]); if (!asked) return [v[0], v[1]];
-  const out = toward(v, wish, steer * dt), h = Math.hypot(out[0], out[1]), cap = Math.max(asked, Math.hypot(v[0], v[1]));
-  return h > cap ? [out[0] * cap / h, out[1] * cap / h] : out;
+  return Math.hypot(wish[0], wish[1]) ? toward(v, wish, steer * dt) : [v[0], v[1]];
 }
 /** What a step that set out at `v` really did, [dx, dz] metres in `dt`: slower where something stopped it, never faster (a
  *  push out of a wall isn't speed). */

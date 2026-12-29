@@ -5,7 +5,7 @@ import { resolveColliders, lastBlockedTop, lastContacts, findSeat, raySegment, b
 import { bumpTick } from './hidden-bump.js';
 import { outOfMyView } from '../edit/my-view.js';
 import { colliderFor, deskEyeY, canMantle, mantleStep } from '../../../shared/body-scale.js';
-import { walkSpeed, stickSpeed, easeSpeed, stepWalk, waterStance, floatDepth, capsule, groundVel, airVel, velAfter, isCarried, volumeFactor, MOVER } from '../../../shared/mover.js';
+import { walkSpeed, stickSpeed, easeSpeed, stepWalk, waterStance, floatDepth, stepFor, groundVel, airVel, velAfter, isCarried, volumeFactor, MOVER } from '../../../shared/mover.js';
 import { waterLevel, waterAt, waveTime } from '../water.js';
 import { surfaceOffset } from '../../../shared/waves.js';
 import { floatStep, footprintSurface } from '../../../shared/buoyancy.js';
@@ -246,7 +246,7 @@ let floorGap = 0;   // how far my feet are above the floor, as of the last step
 export function supportNow() {
   return supportOf({ held: climbing() || carriedHook().held, limp: flight?.wings === 'LIMP' ? { supported: false } : carriedHook().limp, flying: !!flight && flight.launchClear !== false,
     afloat: swimNow && (grounded || myState.locomotion?.medium === 'water'),
-    onFeet: grounded || !!mantle || (!jumped && vel[1] <= 0 && floorGap <= capsule(meRef()?.userScale).step) });
+    onFeet: grounded || !!mantle || (!jumped && vel[1] <= 0 && floorGap <= stepFor(meRef()?.userScale)) });
 }
 let carriedHook = () => ({ held: false, limp: null });
 /** fn: what has my body besides its own feet and wings (local-body.js): {held: a seat, a hand or a nail; limp: its sim} */
@@ -667,7 +667,7 @@ export function updateMe(dt, me) {
           _besideProbe.set(x, y, z);
           const g = resolveColliders(_besideProbe, heightAt, cap.r, cap.tall, false);
           if (Math.hypot(_besideProbe.x - x, _besideProbe.z - z) >= 0.05) return null;
-          if (Number.isFinite(g)) { if (Math.abs(g - y) > capsule(me.userScale).step) return null; y = g; }
+          if (Number.isFinite(g)) { if (Math.abs(g - y) > stepFor(me.userScale)) return null; y = g; }
         }
         return { x: q.x, y, z: q.z };
       };

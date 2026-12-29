@@ -1029,8 +1029,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       if (typeof a.to === "string") {
         const q = a.to.trim();
         const d = ag.destination(q);
-        if (!("refusal" in d)) { ({ x, z } = d); y = d.y; near = { reach: d.reach, above: d.above, below: d.below, inside: d.inside, bodyAt: d.bodyAt }; label = d.label; orBeside = d.orBeside;
-          if (orBeside) near.climb = false; }   // up to the table a cup is on, not up onto it
+        if (!("refusal" in d)) { ({ x, z } = d); y = d.y; near = { reach: d.reach, above: d.above, below: d.below, inside: d.inside, bodyAt: d.bodyAt, climb: !d.orBeside }; label = d.label; orBeside = d.orBeside; }   // (up to the table a cup is on, not up onto it)
         else {
           const r = legacyPlace(ag, q);
           if (!r) return { content: [{ type: "text", text: `move: ${d.refusal}` }], isError: true };

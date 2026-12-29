@@ -135,7 +135,30 @@ console.log('\none velocity');
   const flew = [...myState.v!], up = myState.support; keys.add('Space'); F(); const dropped = [...myState.v!]; tick(); const v = [...myState.v!];
   check("F in the air with jump held doesn't jump: the body falls on at the flight's velocity, all three", up === 'air' && myState.pos.y > 2 && dropped.join() === flew.join() && Math.hypot(flew[0], flew[2]) > 3
     && Math.abs(v[0] - flew[0]) + Math.abs(v[2] - flew[2]) < 1e-6 && Math.abs(v[1] - (flew[1] - 16 / 60)) < 1e-6 && myState.support === 'none', JSON.stringify({ flew, dropped, v, y: myState.pos.y, support: myState.support }));
-  keys.clear(); for (let i = 0; i < 200; i++) tick(); reset(); ctl.setRightsHook(() => null); }
+  keys.clear(); for (let i = 0; i < 200; i++) tick();
+
+  // take-off from a running fall hands the browser's own horizontal and vertical velocity to the flight
+  reset(); ctl.landMe(); keys.clear(); ctl.setCamYaw(0);
+  world.floor = (p: any) => (p.z > -1 ? 20 : 0); myState.pos.set(0, 20, 0);
+  keys.add('KeyW'); keys.add('ShiftLeft'); for (let i = 0; i < 60 && myState.pos.z > -1.05; i++) tick();
+  keys.clear(); for (let i = 0; i < 15; i++) tick();
+  const fellV = [...myState.v!]; F(); tick(); const tookV = [...myState.v!];
+  check("browser take-off from a running fall keeps the body's velocity",
+    myState.support === 'air' && fellV[1] < -3 && fellV[2] < -3.5 && Math.abs(tookV[1] - fellV[1]) < 0.6 && tookV[2] < -3.5,
+    JSON.stringify({ fellV, tookV, support: myState.support, y: myState.pos.y }));
+  ctl.landMe(); world.floor = null; reset(); ctl.setRightsHook(() => null);
+
+  // stepping out of a speed-boost zone drops straight to normal run speed (lastTop), no carry slide
+  const st2 = await import('../../client/lib/state.js'); const wv2 = await import('../../client/lib/realize/water-volumes.js'); wv2.setWaterObjects(() => new Map());
+  st2.applyView({ ...(st2.state.st ?? {}), entities: { lane: { pos: [0, 0, 0], q: [0, 0, 0, 1], scale: 1, zone: { shape: 'box', size: [4, 4, 4] }, 'physics-volume': { kind: 'speed', factor: 3 } } } });
+  try { wv2.updateWater(); } catch {}
+  reset(); ctl.landMe(); keys.clear(); ctl.setCamYaw(0); keys.add('KeyW'); keys.add('ShiftLeft');
+  let peak = 0; for (let i = 0; i < 60 && myState.pos.z > -2.01; i++) { tick(); peak = Math.max(peak, Math.hypot(myState.v![0], myState.v![2])); }
+  tick(); const outSpeed = Math.hypot(myState.v![0], myState.v![2]);
+  check('stepping out of a speed zone drops straight to normal run speed without sliding',
+    peak > 10 && myState.pos.z < -2 && outSpeed <= 4.1, JSON.stringify({ peak, outSpeed, z: myState.pos.z }));
+  st2.applyView({ ...(st2.state.st ?? {}), entities: {} }); try { wv2.updateWater(); } catch {}
+  keys.clear(); reset(); }
 
 console.log('\nwhat holds me up (support), worked out');
 { const { keys } = await import('../../client/lib/player/input.js');

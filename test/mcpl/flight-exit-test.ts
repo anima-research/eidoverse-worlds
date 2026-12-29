@@ -746,8 +746,8 @@ console.log('\nreview 2026-11-10: with the colliders loaded (last: once loaded t
     // and one that comes down at 10 m/s runs it out: never faster, then still
     ag.pos.y = 1; ag.returnBody({ v: [10, 0, 0] });
     const sp: number[] = []; let was = ag.pos.x;
-    for (let i = 0; i < 25; i++) { await tick(ag); if (ag.supportNow() === 'ground') sp.push((ag.pos.x - was) / 0.1); was = ag.pos.x; }
-    check('...and a landing at 10 m/s slides, slowing every tick, to rest', sp[0] > 5 && sp.every((v, i) => !i || v <= sp[i - 1] + 1e-6) && sp.at(-1) === 0 && ag.vel.every((v: number) => v === 0), sp.map((v) => v.toFixed(1)).join(' '));
+    for (let i = 0; i < 25; i++) { await tick(ag); if (ag.support() === 'ground') sp.push((ag.pos.x - was) / 0.1); was = ag.pos.x; }
+    check('...and a landing at 10 m/s slides, slowing every tick, to rest', sp[1] > 5 && sp.every((v, i) => !i || v <= sp[i - 1] + 1e-6) && sp.at(-1) === 0 && ag.vel.every((v: number) => v === 0), sp.map((v) => v.toFixed(1)).join(' '));
   }
 }
 

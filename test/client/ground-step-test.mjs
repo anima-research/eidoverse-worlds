@@ -9,7 +9,7 @@
 //   groundStep: SNAP_SLOPE 1 → 0          → GS1 (downhill flickers into the jump clip, the bug)
 //   groundStep: drop the `s.grounded &&` guard → GS4 (a jump on a downhill stride is snapped back down)
 //   groundStep: SNAP_SLOPE 1 → 99          → GS3 (ground steeper than walkable no longer falls)
-//   groundStep: SNAP_MAX 0.3 → 99          → GS6 (a hitch frame snaps a ledge)
+//   groundStep: law.body.step → 99         → GS6 (a hitch frame snaps a ledge)
 //   groundVel: the brake dropped, or `top` ignored → GS7; airVel: nothing asked read as asked to stop → GS8
 //   controller.js: a dropped floor, or the stride's attempted distance in place of the ground covered → GS5
 import { readFileSync } from 'node:fs';

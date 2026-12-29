@@ -97,7 +97,7 @@ for (const dur of [2, undefined]) {
 // stop before the new loop, and only the tracks layer ends: a clip playing beside it goes on
 { const { WorldAgent } = await import("../../mcpl/agent.ts");
   const sent: string[] = []; const ag: any = Object.create(WorldAgent.prototype);
-  Object.assign(ag, { name: "me", inbox: [], animStops: [], modeTracker: { declared: null, declare() {} }, joined: true, anims: [{ name: "live", kind: "track" }, { name: "dance", kind: "clip", clip: "dance" }],
+  Object.assign(ag, { name: "me", inbox: [], animStops: [], joined: true, anims: [{ name: "live", kind: "track" }, { name: "dance", kind: "clip", clip: "dance" }],
     ws: { readyState: 1, send: (m: string) => sent.push(m) }, animate: () => sent.push("animate") });
   await handleTool({ agent: ag } as any, "anim", { tracks: { hips: [{ t: 0, q: [0, 0, 0, 1] }, { t: 1, q: [0, 0, 0, 1] }] }, mode: "loop", dur: 2 });
   ok(sent[0] === JSON.stringify({ type: "anim", stop: true }) && sent.indexOf("animate") > 0, "a new loop sends the renderers its stop before the new one", sent);
@@ -108,7 +108,7 @@ for (const dur of [2, undefined]) {
 // layer and takes no clip, so the rest clip still comes back (a clip begun meanwhile, the control, keeps its own)
 for (const kind of ["track", "clip"]) {
   const { WorldAgent } = await import("../../mcpl/agent.ts"); const ag: any = Object.create(WorldAgent.prototype);
-  Object.assign(ag, { name: "me", inbox: [], animStops: [], modeTracker: { declared: null, declare() {} }, joined: false, bodyEpoch: 0, heldPose: null,
+  Object.assign(ag, { name: "me", inbox: [], animStops: [], joined: false, bodyEpoch: 0, heldPose: null,
     anims: [{ name: "fold", kind: "pose" }, { name: "dance", kind: "clip", clip: "dance" }], wingsFolded: true, clip: "dance",
     restClip: () => "idle-rest", stop() { this.clip = "idle"; },
     foldWings: async (fold: boolean) => { await Promise.resolve(); ag.wingsFolded = fold;

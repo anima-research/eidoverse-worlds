@@ -158,13 +158,9 @@ export class AgentFlight {
     for (const w of waits) w.done(endCode(why));
     this.a.speed = 0;
     if (this.a.clip === "fly" || this.a.clip === "soar") this.a.clip = "idle";
-    if (why !== "landed") {
-      this.a.returnBody({ v });
-      return;
-    }
-    this.a.pos.y = this.a.groundAt(this.a.pos.x, this.a.pos.z, this.a.feetY(this.a.isSlumped()));
-    this.a.clip = "idle";
-    this.a.returnBody({ resting: true, v });
+    const resting = why === "landed";
+    if (resting) { this.a.pos.y = this.a.groundAt(this.a.pos.x, this.a.pos.z, this.a.feetY(this.a.isSlumped())); this.a.clip = "idle"; }
+    this.a.returnBody({ resting, v });
   }
 
   private flightDownNow(eventId: string) {

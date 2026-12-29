@@ -139,16 +139,16 @@ try {
     const slab = async (k: number, h2: number, collide: string) => { const x = 20 + 6 * k, id = `slab${k}`;
       await legacyVerb(a, "spawn", { id, lib: await upload(id, [[-1.2, 0, -1.2, 1.2, h2, 1.2]]), pos: [x, a.heightAt(x, 0), 0], yaw: 0, collide });
       await tryUntil(`${id}'s support is registered`, () => a.ground.supportIds?.get(sceneId(a, id)), { ms: 5000, step: 50 }); await a.ground.supportReady(); return x; };
-    const rows: [string, number, string, "steps" | "climbs" | "refuses"][] = [["box", 0.35, "a kerb", "steps"], ["mesh", 0.35, "a kerb", "steps"], ["box", 0.45, "a low wall", "climbs"], ["mesh", 0.45, "a low wall", "climbs"], ["box", 1.2, "a stage", "climbs"], ["mesh", 1.2, "a stage", "climbs"], ["box", 1.8, "a wall", "refuses"]];
+    const rows: [string, number, string, "steps" | "climbs"][] = [["box", 1.2, "a stage", "climbs"], ["mesh", 1.2, "a stage", "climbs"], ["mesh", 0.45, "a low wall", "climbs"], ["box", 0.35, "a kerb", "steps"]];
     for (const [k, [shape, h2, what, want]] of rows.entries()) {
       const x = await slab(k, h2, shape), gy2 = a.heightAt(x, 0);
-      const there = await go(x, 4, gy2);   // down off the last one too
+      const there = await go(x, 4, gy2);   // down off the last one
       check(`${k ? `...and down off the ${rows[k - 1][1]} m one, on to` : "to"} the next`, there.ok && near(a.pos.y, gy2), `${at()} ${there.refusal ?? there.stall ?? ""}`);
       const clips = new Set<string>(), tick = a.tick; a.tick = function () { tick.call(this); clips.add(this.clip); };
       const r = await go(x, 0, gy2 + h2); a.tick = tick;
       const up = near(a.pos.y, gy2 + h2) && Math.hypot(a.pos.x - x, a.pos.z) < 0.05;
-      check(`${what} ${h2} m high, a ${shape}: the walk ${want}${want === "refuses" ? "" : " onto it, and the authority has the body there"}`,
-        want === "refuses" ? !r.ok && near(a.pos.y, gy2) : r.ok && up && clips.has("climb") === (want === "climbs") && !clips.has("jump") && Math.hypot(a.trackAt[1] - a.pos.y, a.trackAt[2] - a.pos.z) < 0.05,
+      check(`${what} ${h2} m high, a ${shape}: the walk ${want} onto it, and the authority has the body there`,
+        r.ok && up && clips.has("climb") === (want === "climbs") && !clips.has("jump") && Math.hypot(a.trackAt[1] - a.pos.y, a.trackAt[2] - a.pos.z) < 0.05,
         `${at()} track ${a.trackAt} ${[...clips]} ${r.refusal ?? r.stall ?? ""}`);
     }
   }

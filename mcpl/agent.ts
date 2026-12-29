@@ -1477,7 +1477,7 @@ export class WorldAgent {
       const colliding0 = collidersReady() && !this.myOccupancy && !this.feetSettling;
       const floorAt = colliding0 ? (x: number, z: number, y?: number) => this.feetAt(x, z, y ?? this.pos.y, walkFloor) : walkFloor;
       const wl = this.levelHere(), wet = this.water?.level != null;
-      if (!colliding0 && !this.flight && !this.draggedBy && this.pins.size === 0 && !this.myOccupancy && !this.feetSettling && this.clip !== "ragdoll" && !this.simTicker && !this.aloft()) { const g0 = floorAt(this.pos.x, this.pos.z); if (Number.isFinite(g0) && (wl == null || g0 >= wl)) this.pos.y = g0; }
+      if (feetFree && !colliding0 && !this.aloft()) { const g0 = floorAt(this.pos.x, this.pos.z); if (Number.isFinite(g0) && (wl == null || g0 >= wl)) this.pos.y = g0; }
       const r = walkToward({ pos: [this.pos.x, this.pos.y, this.pos.z], target: [T.x, T.z], dt, run: T.run, tolerance: T.tolerance ?? MOVER.arrive.tolerance, room,
         ...(wet ? { height: this.stature() } : {}) },
         wet ? { floorAt, waterAt: (x: number, z: number) => this.levelAt(x, z), speedAt: this.speedAt } : { floorAt, speedAt: this.speedAt });
@@ -1485,7 +1485,7 @@ export class WorldAgent {
         this.legDone(T.run);
       } else if (r.blocked?.by === "ledge" && r.blocked.at && canMantle(r.blocked.top - this.pos.y)) {
         // a ledge no route planned for (open ground): climbed onto where it stands
-        this.legs.unshift({ x: T.x, z: T.z, ...(T.y != null ? { y: T.y } : {}) });
+        this.legs.unshift({ x: T.x, y: T.y, z: T.z });
         this.target = { x: r.blocked.at[0], z: r.blocked.at[1], y: r.blocked.top, climb: true, run: T.run, tolerance: 0 };
         if (g) g.permit = null;
       } else if (r.blocked) {
@@ -1544,9 +1544,8 @@ export class WorldAgent {
         else if (!st.swimming && (this.clip === "tread" || this.clip === "swim")) this.clip = this.target ? "walk" : "idle";
       } else { this.endFloat(); if (!colliding) { this.pos.y = groundY; this.vel[1] = 0; this.grounded = true; this.stampRoot(); } }
     } else if (!feetFree) this.endFloat();
-    if (feetFree || (fallingFree && this.clip !== "ragdoll")) [this.vel[0], this.vel[2]] = velAfter([moveX / dt, moveZ / dt], [this.pos.x - at0[0], this.pos.z - at0[2]], dt);
+    if (feetFree) [this.vel[0], this.vel[2]] = velAfter([moveX / dt, moveZ / dt], [this.pos.x - at0[0], this.pos.z - at0[2]], dt);
     else if (this.held()) this.measureHeld();
-    else if (this.clip !== "ragdoll") this.vel = [0, 0, 0];
     if (this.landWaits.length && (!this.aloft() || this.held())) { if (this.held()) this.abandonWalk(FALL_TAKEN); else this.landed(); }
     if (this.flight && !this.simTicker) this.flying.flightTick(dt);
     if (!this.myOccupancy && !this.draggedBy && !this.respawning && belowWorld(this.replica?.st, [this.pos.x, this.killzY(), this.pos.z])) void this.respawnFell();
@@ -1724,7 +1723,7 @@ export class WorldAgent {
       } else {
         this.slumpDrop = null;
       }
-      this.returnBody({ resting, ...(resting ? { v: STILL } : {}) });
+      this.returnBody({ resting, v: resting ? STILL : this.vel });
     }
   }
   stopSim(release = true) {
@@ -2107,7 +2106,7 @@ export class WorldAgent {
     this.hipsAboveRoot = null; this.slumpDrop = null;
     this.explicitFacing = false;
     this.pos.y = inWorld(this.world, () => (collidersReady() ? standOn(standFrom, supportAt) : null)) ?? support.height;
-    this.returnBody({ resting: true, ...(slumped ? { v: STILL } : {}) }); this.stallTicks = 0; this.walkStall = null;
+    this.returnBody({ resting: true, v: slumped ? STILL : this.vel }); this.stallTicks = 0; this.walkStall = null;
     this.legTolerance = routed ? NAV_NUDGE : 0;
     this.walkTolerance = routed ? Math.max(tolerance, NAV_NUDGE) : tolerance;
     this.walkHeightAt = support.kind === "terrain" ? (wx, wz) => this.heightAt(wx, wz) : () => support.height;
@@ -2169,6 +2168,8 @@ export class WorldAgent {
   /** What the body is asking for now, the same units; zero when nothing is asked. */
   wish = [0, 0, 0];
   grounded = true;
+  /** The legs' top speed a tick ago, if they had the body: stepping out of a speed volume isn't a slide. */
+  private lastTop = 0;
   private heldAt: { p: number[]; t: number } | null = null;
   private rootStamp: { x: number; y: number; z: number } | null = { x: 0, y: 0, z: 0 };
   private simSupported = false;
@@ -2221,7 +2222,6 @@ export class WorldAgent {
   /** The one way back to the feet, whatever had the body (#320): it says what it knows. `v` absent: `vel` as it stands,
    *  which whatever had the body kept true. Not `resting`: the body stands if a floor is under it, else it falls. The
    *  feet's own steps (tickInWorld, stepBody) go on from there. */
-  private lastTop = 0;
   returnBody({ resting = false, v = this.vel }: { resting?: boolean; v?: number[] } = {}) {
     this.vel = v.every(Number.isFinite) ? [...v] : [0, 0, 0];
     this.lastTop = 0;

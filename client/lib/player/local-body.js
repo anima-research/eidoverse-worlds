@@ -62,7 +62,7 @@ export function goLimp(lean = null) {
   myState.floor = undefined;
   flashHint('limp — move to get up');
 }
-setStumbleHook(() => goLimp());
+setStumbleHook(goLimp);
 /** Where my limp body would stand if it got up now ({x, y, z}: its root's x/z, the floor under it), what getUp goes
  *  to; null when it isn't limp. /unstuck looks from here (a lying root sits below the floor it stands up onto). */
 export function standingPlace() {
