@@ -439,62 +439,8 @@ if (M) {
     }
   }
 
-  // ---- FT what holds a body up, by the authority's own reckoning (footing.js): nobody hovers without the right to fly, and an
-  // honest body is never refused for being in the air. `y(t)` is where the feet are, `x(t)` how far along; `track` sends moves as
-  // the browser does (hand-actions.js: every 200 ms and up, 3.5 m at most, 2 s off after a refusal), late by up to 150 ms
-  { const { groundStep } = await import(ENGINE + "shared/ground-step.js");
-    const W8 = "air"; call(W8, "olive", "create-world", { title: W8 });
-    const at8 = (who) => openWorld(root, W8).presence.bodies[who]?.at, made = (id, components) => { const r = call(W8, "olive", "create", { id, components }); if (!r.ok) throw new Error(`${id}: ${JSON.stringify(r.refused)}`); };
-    const box8 = (size) => ({ shape: "box", size });
-    made("tower", { mesh: box8([4, 60, 4]), transform: { pos: [0, 0, 100] } });
-    made("swing", { mesh: box8([3, 0.2, 3]), transform: { pos: [200, 6, 0] }, motion: { type: "oscillate", axis: [0, 1, 0], amp: 4, period: 9 } });
-    made("mast", { mesh: box8([0.2, 12, 0.2]), transform: { pos: [-200, 0, 0] }, climb: { points: [[0, 0, 1.2], [0, 12, 1.2]] } });
-    { const g = call(W8, "olive", "create", { id: "ghost", model: "crate", at: [0, -200] }); if (!g.ok) throw new Error(JSON.stringify(g.refused)); }
-    const track = (who, from, secs, pos, { fly = null } = {}) => {
-      call(W8, who, "leave", {}); const t8 = call(W8, who, "move", { to: from, teleport: true }); if (!t8.ok) throw new Error(JSON.stringify(t8.refused));
-      let t = 0, last = from, off = 0, n = 0, moves = 0, seed = 7; const air = [], fast = [];
-      while (t < secs) { const wait = 200 + ((seed = seed * 16807 % 2147483647) % 151); t += wait / 1000; if (fly && t >= fly.until) { fly.off(); fly = null; } const p = pos(t);
-        const d = Math.hypot(p[0] - last[0], p[1] - last[1], p[2] - last[2]);
-        if (t < off || d < 0.05) { clock.advance(wait); continue; }
-        const k = d > 3.5 ? 3.5 / d : 1, m = call(W8, who, "move", { to: last.map((v, i) => r3(v + (p[i] - v) * k)) }, wait); moves++;
-        if (m.ok) last = m.at; else { if (m.refused.at) last = m.refused.at; off = t + 2; (m.refused.code === "rights" ? air : fast).push({ t: r3(t), at: m.refused.at, p: p.map(r3), code: m.refused.code }); } }
-      return { air, fast, moves, last }; };
-    /** A fall or a jump, drawn at `fps` (a frame counts 0.1 s at most), from y0 at vy0 over ground at 0. */
-    const ballistic = (y0, vy0, fps) => { const st = { y: y0, vy: vy0, grounded: false }, ys = [y0]; for (let i = 0; i < 4000 && !st.grounded; i++) { groundStep(st, 0, Math.min(0.1, 1 / fps), 0); ys.push(st.y); } return (t) => ys[Math.min(ys.length - 1, Math.floor(t * fps))]; };
-    const drift = (t) => 0.1 * t;   // (a body wholly still sends nothing)
-    const hover = track("vic", [0, 0, 0], 20, (t) => [drift(t), Math.min(0.9, t), 0]);
-    ok(hover.air.length > 0 && hover.air[0].t < 8 && hover.last[1] === 0 && hover.air.every((x) => x.at[1] === 0) && hover.air[0].p[1] === 0.9, "FT1 hovering 0.9 m up without the right to fly: within 8 s the authority has the body on the ground below it, and keeps it there", hover);
-    const up8 = track("vic", [0, 0, 0], 20, (t) => [drift(t), t, 0]);
-    ok(up8.air.length > 0 && up8.air[0].p[1] <= 4.5, "FT2 climbing the air at 1 m/s: no higher than 4.5 m", up8.air[0]);
-    { call(W8, "vic", "leave", {}); call(W8, "vic", "move", { to: [0, 0, 0], teleport: true }); made("cup8", { mesh: box8([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: { pos: [0, 2, 0.3] } });
-      call(W8, "vic", "move", { to: [0, 1.5, 0] }, 400); const soon = at8("vic"), g = call(W8, "vic", "grab", { id: "cup8" }, 9000);
-      ok(soon[1] === 1.5 && at8("vic")[1] === 0, "FT3 hanging quite still sends no moves: the next thing the hand asks for finds the body on the ground", { soon, now: at8("vic"), g: g.refused?.code ?? "ok" }); call(W8, "vic", "leave", {}); }
-    const honest = [];
-    for (const [what, from, secs, pos, o] of [
-      ["jumping for 30 s at a run", [20, 0, 0], 30, (() => { const j = ballistic(0, MOVER.jump.speed, 60); return (t) => [Math.abs((4 * t) % 40 - 20), j(t % 0.8), 0]; })()],
-      ["a fall of 60 m", [0, 60, 100], 30, (() => { const f = ballistic(60, 0, 60); return (t) => [Math.min(6, 4 * t), t < 0.6 ? 60 : f(t - 0.6), 100]; })()],
-      ["...drawn at one frame a second", [0, 60, 100], 60, (() => { const f = ballistic(60, 0, 1); return (t) => [Math.min(6, 4 * t), t < 0.6 ? 60 : f(t - 0.6), 100]; })()],
-      ["thrown up at 8 m/s by a blast, as a ragdoll falls", [0, 0, 0], 6, (t) => [Math.min(6, 3 * t), Math.max(0, 8 * t - 4.905 * t * t), 0]],
-      ["riding a thing that moves by itself", [200, 6.2, 0], 40, (t) => [200 + 0.5 * Math.sin(t), 6.2 + 4 * Math.sin(t * 0.698), 0]],
-      ["stopped half way up a ladder", [-200, 0, 1.2], 40, (t) => [-200 + 0.06 * Math.sin(t * 9), Math.min(8, 1.3 * t), 1.2]],
-      ["standing on the tower", [0, 60, 100], 40, (t) => [Math.sin(t), 60, 100 + Math.cos(t) - 1]],
-    ]) { const r = track("wes", from, secs, pos, o); honest.push({ what, moves: r.moves, air: r.air.length, first: r.air[0], last: r.last }); }
-    ok(honest.every((h) => h.air === 0 && h.moves > 3), "FT4 honest bodies are never refused for being in the air: jumps, falls (at one frame a second too), a blast, a lift, a ladder, a tower", honest.filter((h) => h.air || h.moves <= 3));
-    { const { footing } = await import(ENGINE + "shared/protocol/authority.js"), { withCatalogue } = await import(ENGINE + "shared/protocol/authority/catalogue.js"), w8 = openWorld(root, W8);
-      const judged = (cat) => withCatalogue({ catalogue: cat }, () => footing(w8, w8.state(), "vic", { at: [0, 5, -205], air: { y: 0, t: 0 } }, [0, 5, -205], undefined, 60_000));
-      ok(judged(w8.catalogue).fell && !judged(null).fell, "FT5 near a thing whose model isn't measured here (its floors may still be on their way) the authority can't tell, and lets be; measured, it can", [judged(w8.catalogue), judged(null)]);
-      const op = Object.create(w8, { present: { value: () => [{ id: "vic", fly: true }] } }), far = { at: [50, 5, 50], air: { y: 0, t: 0 } }, look = (w) => footing(w, w8.state(), "vic", far, far.at, undefined, 60_000);
-      ok(look(w8).fell && !look(op).fell, "FT5b this server's operator, who flies in every world (server/world.ts present), is let be"); }
-    // the right to fly, and losing it up there: the body comes down limp at 2.5 m/s, and nobody calls that a hover
-    const wings = (on) => call(W8, "olive", "set", { id: "@world", component: "roles:ann", value: { role: "basic", can: { fly: on } } }), gave = wings(true);
-    const flew = track("ann", [0, 0, 0], 60, (t) => [drift(t), t < 20 ? Math.min(30, 4 * t) : Math.max(0, 30 - 2.5 * (t - 20)), 0], { fly: { until: 20, off: () => wings(false) } });
-    ok(gave.ok && flew.air.length === 0 && flew.last[1] === 0, "FT6 whoever may fly hovers as they like; losing the right 30 m up and sinking at 2.5 m/s is no hover", { gave: gave.refused, flew });
-    // FT7: a raised water volume (with no @world.water) holds a swimmer up; also velAfter guards dt === 0 without NaN
-    call(W8, "olive", "create", { id: "pool", components: { transform: { pos: [0, 6, -100], q: [0, 0, 0, 1], scale: [1, 1, 1] }, zone: { shape: "box", size: [20, 6, 20] }, water: { kind: "pool" } } });
-    const swim = track("wes", [0, 7, -100], 15, (t) => [Math.sin(t), 7, -100 + Math.cos(t) - 1]);
-    const va0 = (await import(ENGINE + "shared/mover.js")).velAfter([3, -2], [0, 0], 0);
-    ok(swim.air.length === 0 && swim.moves > 3 && va0[0] === 3 && va0[1] === -2, "FT7 a raised water volume (no @world.water) holds a swimmer up, and velAfter(v, [0, 0], 0) keeps v without NaN", { swim, va0 });
-  }
+  { const va0 = (await import(ENGINE + "shared/mover.js")).velAfter([3, -2], [0, 0], 0);
+    ok(va0[0] === 3 && va0[1] === -2, "velAfter(v, [0, 0], 0) keeps v without NaN", va0); }
 
   // ---- GH a heightmap whose grid isn't here (holes r3 F3): the height law would fall back to noise (amplitude 3 here: a
   // phantom metre and more), so the authority commits NO ground until the grid is here (terrainshape's own rule; the

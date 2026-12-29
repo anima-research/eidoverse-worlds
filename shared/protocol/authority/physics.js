@@ -9,8 +9,7 @@ import { Refusal, refuse, said } from "./refuse.js";
 import { readback, delOp, holdsCustody, isE, opsQuiet, scratch, setOp } from "./storage.js";
 import { descendants, localFrom, worldT } from "./math.js";
 import { groundOf, groundReady, hitsIx, near, spatial, spend, supportBelow, supportUnder, objectAabb } from "./spatial.js";
-import { footing, letFall, levelAt } from "./footing.js";
-import { occupantOf } from "./occupants.js";
+import { zonesOf, zonesAt, waterVolumes, worldLevelAt } from "../../zone.js";
 const requestEntry = (...a) => UP.requestEntry(...a);
 const admit = (...a) => UP.admit(...a);
 const boundsOf = (...a) => UP.boundsOf(...a);
@@ -142,8 +141,6 @@ function buildEpoch(ctx, v, a) {
 function body(w, actor) {
   const b = w.presence.bodies[actor];
   if (!b) refuse("not-here", "your body isn't in the world yet", "move {to: [x, y, z]} puts it somewhere (bodies are presence: never logged)");
-  if (b.air && !occupantOf(w, w.state(), actor)) {   // it may have hung still, sending nothing, since its last move
-    const now = w.pace ? w.pace() : w.now(), { fell } = footing(w, w.state(), actor, b, b.at, b.size, now); if (fell) return letFall(w, actor, b, fell, now); }
   return b;
 }
 function facingOf(w, actor) { for (const p of w.present?.() ?? []) if (p && p.id === actor && Number.isFinite(p.yaw)) return p.yaw; return null; }
@@ -164,6 +161,13 @@ function solidAt(w, st, p, except = new Set(), cands = null, box = bodyBox(p)) {
   return null;
 }
 const openNow = (st, id) => { const o = st.entities[id]?.c.openable; return !!o && typeof o === "object" && o.open === true && !o.part; };
+const ZONES = new WeakMap();
+function levelAt(st, lv, p, now = null) {
+  if (lv == null) return null;
+  let z = ZONES.get(st.entities); if (!z) { const zs = zonesOf(st); ZONES.set(st.entities, (z = { zs, volumes: waterVolumes(zs) })); }
+  if (z.zs.hasMoving && now != null) { const zs = zonesAt(st, z.zs, now); return worldLevelAt(p, zs, lv, { volumes: waterVolumes(zs) }); }
+  return worldLevelAt(p, z.zs, lv, { volumes: z.volumes });
+}
 function bodyAt(st, p) {
   const g = supportBelow(st, p[0], p[2], p[1]).y; return { y: Math.max(p[1], g), ground: g };
 }

@@ -11,7 +11,7 @@ const cell = (x) => Math.round((x - NAV_OFF) / NAV_CELL);
 export const NAV_STEP = MOVER.body.step;
 /** Heights this close are one floor to a walk: what it drops down to without a thought (a route never steps off a
  *  balcony), and how near a height somebody names has to be to mean a floor. */
-export const NAV_FLOOR = 0.8;
+export const NAV_FLOOR = MOVER.body.clear;
 /** A push smaller than this is a nudge, not a wall (a balustrade beside a stair). Routed walks arrive at
  *  waypoints within it (agent.ts). */
 export const NAV_NUDGE = 0.05;

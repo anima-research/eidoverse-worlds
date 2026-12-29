@@ -98,13 +98,13 @@ const toward = (v, to, by) => { const dx = to[0] - v[0], dz = to[1] - v[1], d = 
 export const isCarried = (v, top) => Math.hypot(v[0], v[1]) > top + 1e-3;
 /** THE GROUND LAW: one step of the velocity along the ground, [vx, vz]. Up to `top` the legs own it, and it is what they
  *  make (`legs`), reached at `stop`. Past it, it keeps its direction and brakes down to `top`. */
-export function groundVel(v, legs, { top, dt, brake = MOVER.carry.brake, stop = MOVER.walk.stop }) {
+export function groundVel(v, legs, { top, dt, law = MOVER, brake = law.carry.brake, stop = law.walk.stop }) {
   if (!isCarried(v, top)) return toward(v, legs, stop * dt);
   const h = Math.hypot(v[0], v[1]), k = Math.max(top, h - brake * dt) / h;
   return [v[0] * k, v[1] * k];
 }
 /** THE AIR LAW: with nothing asked the velocity is kept; `wish` turns it by `steer`, never past the faster of the two. */
-export function airVel(v, wish, { dt, steer = MOVER.air.steer }) {
+export function airVel(v, wish, { dt, law = MOVER, steer = law.air.steer }) {
   const asked = Math.hypot(wish[0], wish[1]); if (!asked) return [v[0], v[1]];
   const out = toward(v, wish, steer * dt), h = Math.hypot(out[0], out[1]), cap = Math.max(asked, Math.hypot(v[0], v[1]));
   return h > cap ? [out[0] * cap / h, out[1] * cap / h] : out;
@@ -128,7 +128,7 @@ export function bodyBox(p, scale = 1, level = null) {
   return { min: [p[0] - r, feet + MOVER.body.clear * s, p[2] - r], max: [p[0] + r, feet + MOVER.body.height * s, p[2] + r] };
 }
 /** Step height at `scale`: small avatars keep the full 0.4 m so standard stairs stay walkable; larger bodies step higher. */
-export const stepFor = (scale = 1) => MOVER.body.step * Math.max(1, clampScale(scale));
+export const stepFor = (scale = 1, law = MOVER) => law.body.step * Math.max(1, clampScale(scale));
 /** The body's capsule for a client's collider pass: radius and height for its size. */
 export function capsule(scale = 1) {
   const s = clampScale(scale);

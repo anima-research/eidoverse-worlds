@@ -214,6 +214,7 @@ export function setXrProbe(fn, { yaw, snapYaw } = {}) {
 let posture = null;
 // ONE VELOCITY: whatever moves my body writes it as it goes and leaves it true when it lets go, so the next mover starts from it
 let vel = [0, 0, 0];
+let lastTop = 0;   // previous frame's leg top speed when legs owned the velocity, so stepping out of a speed boost doesn't trigger a carried slide
 /** How it feels, tried out from the URL (?stop= &brake= &steer= &stumble=): shared/mover.js groundVel and airVel say what each is. */
 const FEEL = { stop: MOVER.walk.stop, brake: MOVER.carry.brake, steer: MOVER.air.steer, stumble: MOVER.carry.stumble };
 for (const k in FEEL) { const n = parseFloat(CONFIG.params.get(k)); if (n >= 0) FEEL[k] = n; }
@@ -222,7 +223,7 @@ for (const k in FEEL) { const n = parseFloat(CONFIG.params.get(k)); if (n >= 0) 
 export function handBack({ resting = false, v = vel } = {}) {
   if (flight) { flight = null; releaseWings(); }
   const fin = (x) => (Number.isFinite(x) ? x : 0);
-  vel = [fin(v[0]), resting ? 0 : fin(v[1]), fin(v[2])]; movedAt = -Infinity;
+  vel = [fin(v[0]), resting ? 0 : fin(v[1]), fin(v[2])]; lastTop = 0; movedAt = -Infinity;
   grounded = resting; airborneFor = floorGap = resting ? 0 : Infinity; jumped = false; mantle = null;
 }
 /** Flight lets go of my body, wherever it is: it goes on at the flight's velocity. */
@@ -710,7 +711,9 @@ export function updateMe(dt, me) {
   const x0 = myState.pos.x, z0 = myState.pos.z;
   // off the ground the legs make nothing (a step down is still the ground to a walk); on it they do, up to a run
   const falling = !mantle && !flight && (moving ? supportNow() === 'none' : !grounded), flat = [vel[0], vel[2]];
-  const top = walkSpeed({ run: true, scale: me.userScale }) * volumeFactor(speedAt(myState.pos, 'walk')), carried = !falling && isCarried(flat, top);
+  const topNow = walkSpeed({ run: true, scale: me.userScale }) * volumeFactor(speedAt(myState.pos, 'walk'));
+  const top = Math.max(topNow, lastTop), carried = !falling && isCarried(flat, top);
+  lastTop = !falling && !carried && !flight ? topNow : 0;
   if (moving) {
     _dir.set(strafe, 0, -fwd).normalize().applyAxisAngle(UP, camYaw);
     const targetYaw = Math.atan2(_dir.x, _dir.z);

@@ -8,7 +8,6 @@ import { gateReach, poseNow, reachHitsOf, type ReachTold } from "./reach-gate.ts
 import { LIMITS, WORLD_NAME_RE } from "./limits.ts";
 import { admitMessage, newBucket, type MsgBucket } from "./msg-rate.ts";
 import { accessTrace, lookup } from "./world-index.ts";
-import { isOperator } from "./operators.ts";
 import { roleConflictVisitorText, caseConflictOperatorText } from "./role-conflict.ts";
 import { SpeechGate } from "./speech-gate.ts";
 import { Sight } from "./sight.ts";
@@ -261,7 +260,7 @@ export class World {
       rightsChanged: () => { onRightsChanged(this); this.speechGate.onWorldRightsChanged(); },
       speechChanged: () => this.speechGate.onWorldSpeechChanged(),
       debug: (kind: string, detail: Record<string, unknown>) => this.debug(kind, detail),
-      present: () => [...this.clients].filter((c) => !c.spectator && c.actorId && (c.surface ?? "world") === "world").map((c) => ({ id: c.actorId!, at: Array.isArray(c.lastPose?.p) ? c.lastPose!.p! : null, ...(Number.isFinite(c.lastPose?.yaw) ? { yaw: c.lastPose!.yaw as number } : {}), ...(isOperator(c.account) ? { fly: true } : {}) })),   // an operator flies in any world
+      present: () => [...this.clients].filter((c) => !c.spectator && c.actorId && (c.surface ?? "world") === "world").map((c) => ({ id: c.actorId!, at: Array.isArray(c.lastPose?.p) ? c.lastPose!.p! : null, ...(Number.isFinite(c.lastPose?.yaw) ? { yaw: c.lastPose!.yaw as number } : {}) })),
       toActor: (actor: string, msg: unknown) => { const d = JSON.stringify(msg); let n = 0;
         for (const c of this.clients) if (c.actorId === actor && !c.spectator && (c.surface ?? "world") === "world") { try { c.ws.send(d); n++; } catch { } }
         return n > 0; },

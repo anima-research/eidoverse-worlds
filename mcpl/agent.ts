@@ -1448,10 +1448,13 @@ export class WorldAgent {
     const feetFree = !this.held() && this.clip !== "ragdoll";
     const at0 = [this.pos.x, this.pos.y, this.pos.z], v0 = [this.vel[0], this.vel[2]];
     // (a walk's legs keep it down any drop a route takes, though nothing holds it for a moment)
-    const falling = this.support() === "none" && !(this.target && this.feetGap(false) <= NAV_FLOOR), top = walkSpeed({ run: true }) * volumeFactor(this.speedAt(at0));
+    const falling = this.support() === "none" && !(this.target && this.feetGap(false) <= NAV_FLOOR);
+    const topNow = walkSpeed({ run: true }) * volumeFactor(this.speedAt(at0)), top = Math.max(topNow, this.lastTop);
+    const carried = !falling && isCarried(v0, top);
+    this.lastTop = feetFree && !falling && !carried ? topNow : 0;
     { const T = this.target, dx = T ? T.x - at0[0] : 0, dz = T ? T.z - at0[2] : 0, d = Math.hypot(dx, dz), sp = d > 0 ? Math.min(walkSpeed({ run: T!.run }), d / dt) / d : 0;
       this.wish = [dx * sp, 0, dz * sp]; }
-    if (feetFree && (falling || isCarried(v0, top))) {
+    if (feetFree && (falling || carried)) {
       // a fall, or a speed the legs didn't make: it carries the body on, and the walk goes on once the legs have it
       const v = falling ? airVel(v0, [this.wish[0], this.wish[2]], { dt }) : groundVel(v0, STILL, { top, dt });
       moveX = v[0] * dt; moveZ = v[1] * dt;
@@ -2218,8 +2221,10 @@ export class WorldAgent {
   /** The one way back to the feet, whatever had the body (#320): it says what it knows. `v` absent: `vel` as it stands,
    *  which whatever had the body kept true. Not `resting`: the body stands if a floor is under it, else it falls. The
    *  feet's own steps (tickInWorld, stepBody) go on from there. */
+  private lastTop = 0;
   returnBody({ resting = false, v = this.vel }: { resting?: boolean; v?: number[] } = {}) {
     this.vel = v.every(Number.isFinite) ? [...v] : [0, 0, 0];
+    this.lastTop = 0;
     this.heldAt = null;
     if (this.held()) { this.rootStamp = null; return; }
     this.grounded = resting || !this.feetOffGround();

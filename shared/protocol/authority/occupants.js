@@ -22,7 +22,7 @@ const clearOccupant = (w, who) => { if (w.presence.occupants?.[who]) { delete w.
 function vacateAt(w, st, who, seat) {
   const b = w.presence.bodies?.[who]; if (!b || !st?.entities[seat] || w.presence.occupants?.[who]?.near !== true) return null;
   const at = worldT(st, seat).pos.map(r3); if (!at.every(Number.isFinite)) return null;
-  w.presence.bodies[who] = { ...b, at, ts: w.pace ? w.pace() : w.now(), tokens: TRACK.cap }; w.presenceDirty = true; delete w.presence.bodies[who].air;
+  w.presence.bodies[who] = { ...b, at, ts: w.pace ? w.pace() : w.now(), tokens: TRACK.cap }; w.presenceDirty = true;
   return at;
 }
 function occupantOn(w, st, sock, actor) {
