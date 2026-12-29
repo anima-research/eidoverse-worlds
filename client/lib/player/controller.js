@@ -227,9 +227,8 @@ export function handBack({ resting = false, v = vel } = {}) {
 }
 /** Flight lets go of my body, wherever it is: it goes on at the flight's velocity. */
 export function releaseFlight() { if (flight) handBack({ v: [flight.vel.x, flight.vel.y, flight.vel.z] }); }
-/** Coming down faster along the ground than legs can run out (a flight, a vehicle; never a jump) knocks me over. Not in a
- *  headset: nothing takes a person's view from them. */
-const tooFast = () => !xrPresenting() && Math.hypot(vel[0], vel[2]) > FEEL.stumble;
+/** Coming down faster along the ground than legs can run out (a flight, a vehicle; never a jump) knocks me over. */
+const tooFast = () => Math.hypot(vel[0], vel[2]) > FEEL.stumble;
 let stumble = () => {};
 /** fn: go limp at the velocity I have (local-body.js goLimp). */
 export function setStumbleHook(fn) { if (typeof fn === 'function') stumble = fn; }
