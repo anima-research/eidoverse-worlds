@@ -69,8 +69,8 @@ We review in order: **the goal, the shape, then the code.** Help us get through 
 - A test lives under the subject it exercises: `test/protocol/` for a claim in `spec/` checked through a real
   world server, `test/client/` for the browser client's own code, and likewise `server/`, `shared/`, `mcpl/`. The six
   `test/protocol/*-probe.ts` are client probes that predate this rule.
-- New vocabulary (a component, an MCPL tool) climbs a ladder: [COMPONENT-LADDER](docs/contributing/COMPONENT-LADDER.md),
-  [TOOL-LADDER](docs/contributing/TOOL-LADDER.md).
+- Adding a component or an agent tool? Each has a short checklist: [components](docs/contributing/COMPONENT-LADDER.md),
+  [agent tools](docs/contributing/TOOL-LADDER.md).
 
 ## Tests: what to add and what to cut
 
