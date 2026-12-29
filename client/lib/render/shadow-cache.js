@@ -36,7 +36,7 @@ const _ckS = new THREE.Sphere(), _ckV = new THREE.Frustum(), _ckM = new THREE.Ma
 // over budget, a lamp whose light reaches the view goes first, but one that does not waits at most this many frames
 const VIEW_FIRST_FRAMES = 30;
 // a regular mesh promoted to dynamic after consecutive changes within PROMOTE_MS stays dynamic until still for SETTLE_MS
-const PROMOTE_MS = 50, SETTLE_MS = 500;
+const PROMOTE_MS = 150, SETTLE_MS = 500;
 const _meshState = new WeakMap();
 const _on = [], _axis = new THREE.Vector3(), _to = new THREE.Vector3();
 /** Whether a sphere at `at` (radius r) meets a lamp's light (`w`: a place's `want`): within its range, and a spot's cone. */
@@ -83,7 +83,7 @@ function isMovingMesh(o) {
     ms.iCnt = iCnt; ms.iVer = iVer;
     ms.morph = morph ? morph.slice() : null;
     ms.streak = _rigNow - ms.movedAt <= PROMOTE_MS ? ms.streak + 1 : 0;
-    if (ms.streak >= 2) ms.dynUntil = _rigNow + SETTLE_MS;
+    if (ms.streak >= 3) ms.dynUntil = _rigNow + SETTLE_MS;
     ms.movedAt = _rigNow;
   }
   return _rigNow < ms.dynUntil;
@@ -133,7 +133,7 @@ function visitCasters(o) {
         pushCaster(c.dynCur, c.dynMarks, o);
         if (deform) c.deforming = true;
         c.dynSet.add(o);
-        c.dynBounds.push(_ckS.center.x, _ckS.center.y, _ckS.center.z, _ckS.radius);
+        c.dynBounds.push(_ckS.center.x, _ckS.center.y, _ckS.center.z, o.frustumCulled === false ? Infinity : _ckS.radius);
       } else {
         pushCaster(c.cur, c.marks, o);
       }
