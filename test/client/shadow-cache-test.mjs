@@ -307,8 +307,11 @@ if (CASE) {
     const wind = new THREE.MeshStandardMaterial(); wind.positionNode = { isNode: true };
     const fern = box([0.8, 0.3, -4.4]); fern.material = wind;   // dirty every frame: a second check WOULD redraw it
     const before = passes, h0 = ho(A);
-    frame(16, [camera, desk]);
-    check('M14 a second view camera in the same frame (the XR desktop mirror) draws no second map', passes - before === 6 && ho(A) - h0 === 1, { passes: passes - before });
+    rig.updateRig(t += 16); world.updateMatrixWorld(true); camera.updateMatrixWorld(true);
+    scene.onBeforeRender(renderer, scene, camera, null);
+    const afterCam = passes;
+    scene.onBeforeRender(renderer, scene, desk, null);
+    check('M14 a second view camera in the same frame (the XR desktop mirror) draws no second map', afterCam > before && passes === afterCam && ho(A) - h0 === 1, { cam: afterCam - before, desk: passes - afterCam });
     world.remove(fern);
     scene.overrideMaterial = new THREE.MeshBasicMaterial(); rig.updateRig(t += 16); chair.position.z -= 0.2; world.updateMatrixWorld(true);
     scene.onBeforeRender(renderer, scene, camera, null);   // a shadow pass renders the scene with an override material
@@ -319,7 +322,7 @@ if (CASE) {
     check('M14b a shadow pass, or a compile, is never the deciding render: the next view is', h1 === h0 + 1 && h2 === h1 && ho(A) === h1 + 1 && cache(A).reason === 'matrix', { h0, h1, h2, c: cache(A) });
     const glass = new THREE.PerspectiveCamera(); glass.userData.renderLane = 'mirror'; glass.position.set(0, 1, -30); glass.updateMatrixWorld(true);
     chair.position.z += 0.2; const p1 = passes, a1 = ho(A); frame(16, [glass]); const p2 = passes, a2 = ho(A); frame(16, [glass, camera]);
-    check('M14c a mirror\'s picture, drawn before the view with your own body shown in it, draws no map: the view after it does', p2 === p1 && a2 === a1 && ho(A) === a1 + 1 && passes === p1 + 6, { mirror: p2 - p1, both: passes - p2 }); chair.position.z -= 0.2;
+    check('M14c a mirror\'s picture, drawn before the view with your own body shown in it, draws no map: the view after it does', p2 === p1 && a2 === a1 && ho(A) === a1 + 1 && passes > p1, { mirror: p2 - p1, both: passes - p2 }); chair.position.z -= 0.2;
     frames(3); }
 
   console.log('A CAPTURE RIGHT AFTER A CASTER MOVES');
@@ -351,6 +354,48 @@ if (CASE) {
     const [n] = over([k], () => frame());
     check('M10 a caster moves by a lamp whose whole range is behind the viewer: it redraws that frame all the same', n === 1 && cache(k).stale === false, { n, c: cache(k) });
     world.remove(near); rig.releaseLight(k); settle(); }
+
+  console.log('STATIC VS DYNAMIC DEPTH CACHE');
+  { // A stationary lamp with static geometry + a dynamic caster bakes static depth ONCE and draws only the dynamic caster each frame
+    const sgeo = new THREE.BoxGeometry(0.4, 1.6, 0.3); const sn = sgeo.attributes.position.count;
+    sgeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(sn * 4).fill(0), 4));
+    sgeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Array(sn * 4).fill(0).map((_, i) => (i % 4 ? 0 : 1)), 4));
+    const sbone = new THREE.Bone(); const avatar = new THREE.SkinnedMesh(sgeo, new THREE.MeshStandardMaterial());
+    avatar.add(sbone); avatar.bind(new THREE.Skeleton([sbone]));
+    avatar.castShadow = true; avatar.position.set(2.5, 0.8, -4); world.add(avatar);
+    frame();   // first frame with avatar: bakes static into staticTarget + draws avatar dynamically
+    const sd0 = cache(A).staticDraws, dd0 = cache(A).dynamicDraws, df0 = d().shadows.texture.dynamicFaces, cp0 = d().shadows.texture.copies;
+    frames(20);
+    const sd1 = cache(A).staticDraws - sd0, dd1 = cache(A).dynamicDraws - dd0, df1 = d().shadows.texture.dynamicFaces - df0, cp1 = d().shadows.texture.copies - cp0;
+    check('SD1 skinned caster under stationary lamp: 0 static redraws over 20 frames, 20 dynamic overlays + copies', sd1 === 0 && dd1 === 20 && cp1 === 20 && cache(A).staticCached === true && cache(A).mode === 'dynamic', { sd1, dd1, cp1, c: cache(A) });
+    check('SD5 point lamp dynamic overlay culls faces outside dynamic caster bounds (< 6 faces/frame)', df1 > 0 && df1 < 20 * 6, { df1, max: 20 * 6 });
+    // Avatar leaves reach: 1 copy restore (0 static draws, 0 dynamic face renders), then idle; returning uses cached static immediately
+    avatar.position.set(40, 0.8, -4);
+    const sd2 = cache(A).staticDraws, cp2 = d().shadows.texture.copies, df2 = d().shadows.texture.dynamicFaces;
+    frame();
+    const sdLeave = cache(A).staticDraws - sd2, cpLeave = d().shadows.texture.copies - cp2, dfLeave = d().shadows.texture.dynamicFaces - df2, modeLeave = cache(A).mode;
+    const [idleN] = over([A], () => frames(10));
+    avatar.position.set(2.5, 0.8, -4);
+    const sdRet0 = cache(A).staticDraws;
+    frame();
+    check('SD2 avatar leaves (1 copy restore, 0 static/dynamic draws, then idle) and returns (0 static draws)', sdLeave === 0 && cpLeave === 1 && dfLeave === 0 && modeLeave === 'copy' && idleN === 0 && cache(A).staticDraws === sdRet0 && cache(A).mode === 'dynamic', { sdLeave, cpLeave, dfLeave, modeLeave, idleN, sdRet: cache(A).staticDraws - sdRet0, modeRet: cache(A).mode });
+    world.remove(avatar); frames(2);
+    // Continuous non-skinned mover promotes to dynamic, then demotes back to static after settling
+    const prop = box([0.6, 0.25, -4]); frames(2);
+    for (let i = 0; i < 4; i++) { prop.position.x += 0.05; frame(16); }   // promotes on 3rd move
+    const sdP0 = cache(A).staticDraws, ddP0 = cache(A).dynamicDraws;
+    for (let i = 0; i < 10; i++) { prop.position.x += 0.05; frame(16); }
+    const sdP1 = cache(A).staticDraws - sdP0, ddP1 = cache(A).dynamicDraws - ddP0;
+    frames(40, 16);   // > 500 ms still -> demotes back to static, then idle
+    const [propIdle] = over([A], () => frames(10));
+    check('SD3 continuous non-skinned mover promotes to dynamic (0 static redraws while moving) and settles back to static', sdP1 === 0 && ddP1 === 10 && propIdle === 0 && cache(A).dynamicCount === 0, { sdP1, ddP1, propIdle, c: cache(A) });
+    world.remove(prop); frames(2);
+    // Moving lamp uses full mode (no wasted static bake/copy while lamp itself moves)
+    const cpM0 = d().shadows.texture.copies;
+    rig.updateRequest(A, { pos: [0.3, 2, -4] }); frame();
+    rig.updateRequest(A, { pos: [0.2, 2, -4] }); frame();
+    check('SD4 moving lamp draws full directly without copying static depth', cache(A).mode === 'full' && cache(A).staticCached === false && d().shadows.texture.copies === cpM0, { c: cache(A), copies: d().shadows.texture.copies - cpM0 });
+    frames(2); }
 
   console.log('A CASTING SPOT IS CACHED TOO');
   { const down = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];   // -Z turned to point straight down
