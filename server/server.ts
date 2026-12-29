@@ -42,7 +42,7 @@ import { registerSystem, startTick } from "./tick.ts";
 import { startVideo, retireClient as retireVideo, stateFrame as videoStateFrame } from "./video-sources.ts";
 import { MESSAGES } from "./messages.ts";
 import { noticesBootLine, reportsAtJoin, tellReports } from "./reports.ts";
-import { sha256 } from "../shared/protocol/hash.js";
+import { addressHash } from "./client-log.ts";
 import { LIMITS, envNumber, WORLD_NAME_RE } from "./limits.ts";
 import { defsFingerprint } from "./defs.ts";
 import { seatStore } from "./seats.ts";
@@ -636,7 +636,7 @@ const server = Bun.serve({
         c.sid = data?.sid ?? null;
         c.addr = data?.addr ?? null;
         c.sameMachine = data?.sameMachine === true;
-        c.addrBucket = data?.sockKey ? sha256(`eidoverse-addr:${data.sockKey}`).slice(0, 24) : null;
+        c.addrBucket = data?.sockKey ? addressHash(data.sockKey) : null;
         clients.set(ws, c);
       } catch (err) {
         console.error(`[ws] open failed server-side:`, err);

@@ -8,7 +8,7 @@ import { isOperator, OPERATORS } from "./operators.ts";
 import { nameShown } from "../shared/protocol/names.js";
 import { WARN_POWERS } from "../shared/protocol/roles.js";
 import { REPORT_REASONS, REPORT_LINES, REPORT_WORDS, REPORT_PICTURE_BYTES, NOTICE_HOURS, FORM_OFF_HOURS, ANSWER_WORDS, hoursWords } from "../shared/reports.js";
-import { sha256 } from "../shared/protocol/hash.js";
+import { addressHash } from "./client-log.ts";
 import { worlds, type Client, type World } from "./world.ts";
 import { sniffImage } from "./upload.ts";
 import { registerSystem } from "./tick.ts";
@@ -92,8 +92,10 @@ export class Reports {
     const all = this.recs.filter((r) => r.outside), today = all.filter((r) => this.now() - r.ts < DAY_MS);
     if (today.filter((r) => r.addr === addr).length >= PER_DAY.address || (block && today.filter((r) => r.block === block).length >= PER_DAY.block))
       return `Your connection has sent as many as we take in a day, so this one wasn't sent. Please try again tomorrow, or write to ${ELSEWHERE}.`;
-    return sizeOf(all.filter((r) => !r.closed)) > this.max / 4 ? `This server holds as many open notices as it can, so this one wasn't sent. Please write to ${ELSEWHERE}.` : null;
+    return this.noticesFull() ? `This server holds as many open notices as it can, so this one wasn't sent. Please write to ${ELSEWHERE}.` : null;
   }
+  /** Open notices from outside take a quarter of the room at most, so reports from inside always have theirs. */
+  noticesFull() { return sizeOf(this.openNotices()) > this.max / 4; }
   noticed(number: string) { return this.recs.find((r) => r.outside?.number === number) ?? null; }
   openNotices() { return this.recs.filter((r) => r.outside && !r.closed); }
   /** Closed ones past their 90 days go, also when no new report is saved. */
@@ -128,13 +130,14 @@ export type Notice = { number: string; /** when we asked the operator to look by
 const DIGITS = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
 const newNumber = () => { let s = ""; while (s.length < 10) for (const b of randomBytes(16)) if (b < 240 && s.length < 10) s += DIGITS[b % 30]; return `${s.slice(0, 5)}-${s.slice(5)}`; };
 const noticeOf = (r: Rec): Notice => ({ number: r.outside!.number, askedBy: new Date(r.outside!.due).toISOString(), ...(r.closed ? { closed: { at: new Date(r.closed.ts).toISOString(), ...(r.closed.answer ? { answer: r.closed.answer } : {}) } } : {}) });
+export const noticesFull = () => store.noticesFull();
 export function noticeByNumber(said: string): Notice | null { const s = said.toUpperCase().replace(/[^0-9A-Z]/g, ""), r = store.noticed(`${s.slice(0, 5)}-${s.slice(5)}`); return r && noticeOf(r); }
 /** Keeps a notice from outside with the reports, for the operator only. `address`: the sender's, kept hashed for the daily limit. */
 export function sendNotice(n: { kind: string; where: string; words?: string; name?: string; contact?: string; goodFaith?: boolean }, address: string): { ok: true; notice: Notice } | { ok: false; status: number; why: string } {
-  const hash = (a: string) => sha256(`eidoverse-addr:${a}`).slice(0, 24), addr = hash(address);
+  const addr = addressHash(address);
   // a home line may hold 256 or more /64s: the /48 they share has a limit too
-  const block = address.endsWith("::/64") ? hash(`${address.split(":").slice(0, 3).join(":")}::/48`) : undefined;
-  const ts = Date.now(), rec: Rec = { id: randomUUID(), ts, world: "", by: { id: "", name: n.name || "somebody outside" }, who: { id: "", name: "a notice from outside" }, reason: ["intimate", "child", "illegal"].includes(n.kind) ? "illegal" : "other",
+  const block = address.endsWith("::/64") ? addressHash(`${address.split(":").slice(0, 3).join(":")}::/48`) : undefined;
+  const ts = Date.now(), rec: Rec = { id: randomUUID(), ts, world: "", by: { id: "", name: n.name || "somebody outside" }, who: { id: "", name: "a notice from outside" }, reason: "other",
     ...(n.words ? { words: n.words } : {}), lines: [], rank: 0, forOperator: true, addr, ...(block ? { block } : {}), outside: { number: newNumber(), kind: n.kind, where: n.where, ...(n.contact ? { contact: n.contact } : {}), ...(n.goodFaith ? { goodFaith: true as const } : {}), due: ts + NOTICE_HOURS * 3_600_000 } };
   const had = store.noticeAgain(rec); if (had) return { ok: true, notice: noticeOf(had) };
   const no = store.noticeLimited(addr, block); if (no) return { ok: false, status: 429, why: no };

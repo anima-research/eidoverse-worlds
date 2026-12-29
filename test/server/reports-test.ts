@@ -120,6 +120,10 @@ try {
     [third, fourth, foreign, plain, breaks, long].map((r) => r.status).join() === "200,429,403,200,200,400" && [fourth, foreign, long].every(still) && /Your name \(optional\)” is too long/.test(long.page), [third, fourth, foreign, plain, breaks, long].map((r) => [r.status, still(r)].join()));
   const home = []; for (let i = 0; i < 14; i++) home.push((await post({ kind: "other", where: `w${i}` }, `2001:db8:1:${i % 7 + 2}::1`)).status);
 
+  // 13 connections, ten tries each in one minute: more than any limit for everybody together would let through
+  for (let i = 0; i < 130; i++) await post({}, `2001:db8:2:${Math.floor(i / 10) + 1}::1`);
+  const stranger = await post({ kind: "other", where: "the fountain" }, "192.0.2.77");
+  check("somebody who fills the form from many addresses can't close it for anybody else", stranger.status === 200, stranger.status);
   const formOf = async () => /<textarea id="words"/.test(await (await fetch(`${h.BASE}/report`)).text());
   const offs = [await opal.request("report-form", { on: false }), await olive.request("report-form", { on: false })], onStill = await formOf();
   check("the form can't be turned off while there's no address to write to instead, nor by anybody but the operator", offs.map((r) => r.refused?.code).join() === "unavailable,rights" && onStill, { offs, onStill });
@@ -160,6 +164,9 @@ try {
   const full = R.send(rec(5) as any, false) as any; R.close("r3", "m", () => true); const room = R.send(rec(6) as any, false) as any;
   const ids = () => new Reports(f, () => t, 6000).list(() => true).map((r) => r.id).sort().join();
   check("a full file refuses a new report and says so; closing one makes room", full.refused?.code === "unavailable" && room.ok && ids() === "r0,r1,r2,r4,r6" && statSync(f).size <= 6100, { full, ids: ids() });
+  const N = new Reports(join(h.SCRATCH, "notices.json"), () => t, 8000), note = (n: number) => rec(n, { addr: `a${n}`, outside: { number: `N${n}`, kind: "other", where: "w", due: 0 } }) as any;
+  const took = [0, 1, 2, 3].map((n) => { const why = N.noticeLimited(`a${n}`); if (!why) N.send(note(n), false); return !why; }); N.close("r0", "m", () => true);
+  check("open notices from outside take a quarter of the room at most, so reports from inside always have theirs; answering one makes room", took.join() === "true,true,false,false" && !N.noticeLimited("a9") && (N.send(rec(9) as any, false) as any).ok, took);
   R.close("r0", "m", () => true); t += 91 * 24 * 3600 * 1000; R.close("r1", "m", () => true);
   const saved = ids(); t += 91 * 24 * 3600 * 1000; R.retire();
   check("a closed one goes after 90 days, also when nothing new is saved; an open one stays", saved === "r1,r2,r4,r6" && ids() === "r2,r4,r6", [saved, ids()]);

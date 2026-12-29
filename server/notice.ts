@@ -4,7 +4,7 @@ import { REPORT_EMAIL } from "./config.ts";
 import { OPERATORS } from "./operators.ts";
 import { esc, page } from "./page.ts";
 import { windowLimiter } from "./rate-window.ts";
-import { clean, formOffUntil, noticeByNumber, sendNotice, NOTICE_LIMITS, type Notice } from "./reports.ts";
+import { clean, formOffUntil, noticeByNumber, noticesFull, sendNotice, NOTICE_LIMITS, type Notice } from "./reports.ts";
 import { readCapped } from "./request-body.ts";
 import { GOOD_FAITH_WORDS, NOTICE_HOURS, NOTICE_WORDS } from "../shared/reports.js";
 
@@ -14,11 +14,11 @@ type Said = Partial<Record<"kind" | "number" | "goodFaith" | Field, string>>;
 const TITLE = "Tell the people who run this server";
 /** Far more than the form's boxes hold, so that what is too long for a box still comes back in it. */
 const BODY_BYTES = 256 * 1024;
-/** A minute's tries, for one address and in all: sending, and looking up a number, which can't hold up sending. */
-const sends = windowLimiter(10, 120), lookups = windowLimiter(20, 600);
+/** A minute's tries for one address: sending, and looking up a number, which can't hold up sending. None for everybody together: whoever used that up would close the form for the rest. */
+const sends = windowLimiter(10, 0), lookups = windowLimiter(20, 0);
 /** Why nothing can be sent here now and, on a line of its own, what to do instead; or "" while the form takes notices. */
-function shut() {
-  const why = !OPERATORS.size ? "This server has no operator yet, so nobody could read what you write here." : formOffUntil() ? "This form is off for now." : "";
+function shut(full = noticesFull()) {
+  const why = !OPERATORS.size ? "This server has no operator yet, so nobody could read what you write here." : formOffUntil() ? "This form is off for now." : full ? "This server holds as many open notices as it can." : "";
   return why && REPORT_EMAIL ? `${why}\nPlease write to ${REPORT_EMAIL}. Say what it is and where to find it (a link, or the world and what it's near). Please also say whether it's you or somebody you act for, and how to reach you. Don't send the picture.` : why;
 }
 /** Text for HTML, with the operator's address as a link. */
@@ -73,13 +73,13 @@ export async function noticePost(req: Request, srv: Srv): Promise<Response> {
   } catch { return no(400, "That couldn't be read, so nothing was sent."); }
   if (foreign(req)) return no(403, "This came from another website, so it wasn't sent yet. If you wrote it, press Send here.");
   const address = ipBucketKey(addressOf(req, srv)), g = (said.number === undefined ? sends : lookups).grant(address);
-  if (!g.ok) return no(429, `${g.which === "address" ? "Too many tries from your connection" : "Too many people are writing at once"}, so nothing was sent. Please try again in ${g.retryAfter} seconds.`, { "retry-after": String(g.retryAfter) });
+  if (!g.ok) return no(429, `Too many tries from your connection, so nothing was sent. Please try again in ${g.retryAfter} seconds.`, { "retry-after": String(g.retryAfter) });
   if (said.number !== undefined) {
     const n = noticeByNumber(said.number);
     if (!n) return no(404, "There's nothing here with that number. Closed ones are removed after 90 days.");
     return json ? Response.json({ ok: true, ...n }, { headers: quiet }) : page(n.number, `${stands(n)}<p><a href="/report">Write something else</a></p>`);
   }
-  if (shut()) return no(503, `Nothing was sent. ${shut()}`);
+  if (shut(false)) return no(503, `Nothing was sent. ${shut(false)}`);   // full: sendNotice says so, after a page loaded again has had its number
   if (!Object.hasOwn(NOTICE_WORDS, said.kind ?? "")) return no(400, `Please choose what it's about, then send it again.${json ? ` "kind" is one of ${Object.keys(NOTICE_WORDS).join(", ")}.` : ""}`);
   if (!said.where) return no(400, "Please say where it is, then send it again. “I don't know” is fine.");
   for (const k of Object.keys(NOTICE_LIMITS) as Field[]) { const n = said[k]?.length ?? 0; if (n > NOTICE_LIMITS[k]) return no(400, `“${LABELS[k]}” is too long, so nothing was sent: it has ${n} characters, and ${NOTICE_LIMITS[k]} fit.`); }
