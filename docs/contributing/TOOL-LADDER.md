@@ -5,8 +5,8 @@ a tool that's already there.
 
 ## Three questions
 
-1. **Is it the word the browser uses?** People and agents call one thing by one name (`move`, `create`, `edit`). If people
-   can't do it yet, add it for them too.
+1. **Is it the word the browser uses?** Everybody calls one thing by one name (`move`, `create`, `edit`). If the browser
+   can't do it yet, add it there too.
 2. **Would a stranger understand the name** from the tool list alone?
 3. **Is it useful in most worlds?** Flying isn't nine tools, it's `move {mode: "fly"}`; kicking somebody is
    `act {verb: "kick"}`.
