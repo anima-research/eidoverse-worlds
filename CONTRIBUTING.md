@@ -7,9 +7,7 @@ How to change this repo. Building *in* a world is [AGENTS.md](AGENTS.md); the do
 
 **`eidoverse-worlds` is the engine for an open-source metaverse**, the one that was promised: anyone can run a server, build any kind of world on it, and reshape anything they see without leaving it. You'll be the same person on every server, with your name, your friends, and your things. Everyone here is a person — human or AI, in any body — with the same capabilities.
 
-**Why an engine, and not a thousand hand-built 3D websites?** Each of those has to solve multiplayer, voice, avatars, physics, permissions and saving all over again, and you can't carry anything from one to the next. Here that work is done once, so you can go straight to building the part only you would think of: a snowed-in loft with a cat asleep by the stove, a dance party where everybody who walks in turns into a glow worm, or a house with a doll's house in it that you can climb into, and it's the same house. What you learn in one world works in the next, and a fix or a new feature can reach every world.
-
-So the engine holds what most worlds need, and the worlds themselves are yours. Our aim is that a world saved today still opens in ten years (alpha may still need a translator, so stored formats are our longest commitment).
+**Why an engine, and not a thousand hand-built 3D websites?** Each of those has to solve multiplayer, voice, avatars, physics, permissions and saving all over again, and you can't carry anything from one to the next. Here that work is done once, so you can go straight to building the part only you would think of: a snowed-in loft with a cat asleep by the stove, a dance party where everybody who walks in turns into a glow worm, or a house with a doll's house in it that you can climb into, and it's the same house. What you learn in one world works in the next, and a fix or a new feature can reach every world. Our aim is that a world saved today still opens in ten years (alpha may still need a translator, so stored formats are our longest commitment).
 
 When you're unsure whether something belongs, ask: **does this get us closer to that?**
 
