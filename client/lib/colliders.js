@@ -649,7 +649,7 @@ export function frameOf(e) {
 export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = MOVER.body.height, climbs = tall >= MOVER.body.height) {
   blockedTop = null; touched.clear();
   let ground = terrainAt(pos.x, pos.z);
-  const step = (climbs ? MOVER.body.step * Math.max(1, tall / MOVER.body.height) : Math.min(MOVER.body.step, tall * 0.3)) + 1e-4;   // (a height read back from single precision; small avatars keep 0.4 m for standard stairs)
+  const step = (climbs ? MOVER.body.step * Math.max(1, tall / MOVER.body.height) : Math.min(MOVER.body.step, tall * 0.3)) + 0.002;   // (a compressed model's points are rounded, by a millimetre or so; small avatars keep 0.4 m for standard stairs)
   const boxStep = climbs ? step : 0.08;
   // a surface with no sides can't stop anybody, so one too high to step onto lifts the body where a wall would hold it
   const sideless = climbs ? MOVER.body.clear * (tall / MOVER.body.height) : step;
@@ -713,7 +713,7 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
       _hip.y = localY + (step + LEDGE_OVER) / s;
       const ledge = exact.bvh.closestPointToPoint(_hip, _cp, 0, r / s);
       const dx = ledge ? (_hip.x - ledge.point.x) * s : 0, dz = ledge ? (_hip.z - ledge.point.z) * s : 0, dh = Math.hypot(dx, dz);
-      if (ledge && dh < r / 2 && dh > 1e-6 && (ledge.point.y - localY) * s > step + 1e-3) {
+      if (ledge && dh < r / 2 && dh > 1e-6 && (ledge.point.y - localY) * s > step) {
         _push.set(dx / dh, 0, dz / dh).applyAxisAngle(UP, yaw).multiplyScalar(r / 2 - dh);
         pos.x += _push.x; pos.z += _push.z; touched.add(e0);
       }
