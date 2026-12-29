@@ -185,7 +185,7 @@ await C("R1", "every entry Add Component offers (a modelled thing; a swinging on
       tried++; const W = world("r1"); const made = W.call("create", { id: "thing", model: "crate", components: Object.fromEntries(Object.entries(recordComponents(ent)).filter(([k]) => k !== "pos")), place: { at: [0, 0] } });
       const r = W.sendAll(r0.ops); if (!r.ok) out.push(`${label}/${a.name}: ${why(r)}`); }
   }
-  const gesture = ["Sockets", "Picture", "Decal", "Sound"], want = [...gesture.map((n) => `plain/${n}`), ...["Pendulum", "Spin", "Orbit", "Oscillate", "Path", "GiVolume", "ReflectionProbe", ...gesture].map((n) => `swing/${n}`)];
+  const gesture = ["Sockets", "Picture", "Decal", "Sound"], want = [...gesture.map((n) => `plain/${n}`), ...["Pendulum", "Spin", "Orbit", "Oscillate", "Path", ...gesture].map((n) => `swing/${n}`)];
   return [!out.length && tried > 0 && [...skipped].sort().join() === [...want].sort().join(), { out, tried, skipped }];
 });
 await C("R2", "a set handler whose value the authority would refuse is refused when it's written, in plain terms", () => {
