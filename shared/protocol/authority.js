@@ -56,6 +56,7 @@ export { DUTY, scriptCeiling, scriptDefaults, setScriptConfig, setScriptDuty, un
 import { SCRIPT_VERBS, activate, drainAll, heldEvent } from "./authority/script-run.js";
 export { ORPHANS, checkpointNow, expireRoles, presenceEvent, scriptsView, settle, settleOrphans, tick } from "./authority/script-run.js";
 import { clearOccupant, leftOccupied, occupiedRefuse, occupantOf, occupyRights, setOccupant, occupantOn, vacateAt, vacateWhy, vacatesFor } from "./authority/occupants.js";
+export { footing } from "./authority/footing.js";   // the tests read the authority's footing law directly
 import { arrivalBox, body, buildEpoch, dist, gripPoint, gripOf, lawOf, pathBlocked, restampEngine, settleSim, shearFree, sizeOf, solidAt } from "./authority/physics.js";
 import { fliesIn, flyingWorld, gripHow, homeScale, launch, recentRests, releasePos, returnDue, returnHome, returnPlan, sameHome, secondGrip, shaped, shoveGate, snapTarget, stampHomes, stampResetHomes, vec3s } from "./authority/manipulate.js";
 import { EMBODIED_VERBS } from "./authority/body-verbs.js";

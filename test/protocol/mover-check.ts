@@ -439,8 +439,102 @@ if (M) {
     }
   }
 
-  { const va0 = (await import(ENGINE + "shared/mover.js")).velAfter([3, -2], [0, 0], 0);
-    ok(va0[0] === 3 && va0[1] === -2, "velAfter(v, [0, 0], 0) keeps v without NaN", va0); }
+  // ---- FT what holds a body up, by the authority's own reckoning (footing.js): `move` is never refused for being in the
+  // air and the body record stays where it is; when an actor without `fly` uses their hands while nothing supports them,
+  // reach is projected to the ground below for that action.
+  { const W8 = "air"; call(W8, "olive", "create-world", { title: W8 });
+    const at8 = (who) => openWorld(root, W8).presence.bodies[who]?.at, made = (id, components) => { const r = call(W8, "olive", "create", { id, components }); if (!r.ok) throw new Error(`${id}: ${JSON.stringify(r.refused)}`); };
+    const box8 = (size) => ({ shape: "box", size });
+    made("tower", { mesh: box8([4, 60, 4]), transform: { pos: [0, 0, 100] } });
+    made("tower-cup", { mesh: box8([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: { pos: [0, 60, 100.3] } });
+    made("ball", { mesh: { shape: "sphere", size: [2, 2, 2] }, transform: { pos: [10, 0, 0] } });
+    made("ball-cup", { mesh: box8([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: { pos: [10.8, 2.2, 0.3] } });
+    made("air-cup", { mesh: box8([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: { pos: [0, 6, 0.3] } });
+    made("air-seat", { mesh: box8([0.6, 0.4, 0.6]), transform: { pos: [0, 5, 1.4] } });
+    made("air-seat-sock", { parent: { to: "air-seat" }, socket: { name: "seat", accepts: ["body"] }, station: { action: "sit", who: "basic" }, transform: { pos: [0, 0.2, 0] } });
+    made("swing", { mesh: box8([3, 0.2, 3]), transform: { pos: [200, 10, 0] }, motion: { type: "oscillate", axis: [1, 0, 0], amp: 60, period: 16 } });
+    made("mast", { mesh: box8([0.2, 12, 0.2]), transform: { pos: [-200, 0, 0] }, climb: { points: [[0, 0, 1.2], [0, 12, 1.2]] } });
+    made("mast-cup", { mesh: box8([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: { pos: [-200, 7, 1.5] } });
+    { const g = call(W8, "olive", "create", { id: "ghost", model: "crate", at: [0, -200] }); if (!g.ok) throw new Error(JSON.stringify(g.refused)); }
+    const stepTo = (who, from, to) => {
+      call(W8, who, "leave", {}); const t0 = call(W8, who, "move", { to: from, teleport: true }); if (!t0.ok) throw new Error(JSON.stringify(t0.refused));
+      let cur = from;
+      for (let i = 0; i < 60; i++) {
+        const d = Math.hypot(to[0] - cur[0], to[1] - cur[1], to[2] - cur[2]);
+        if (d < 1e-3) return true;
+        const k = d > 3 ? 3 / d : 1, m = call(W8, who, "move", { to: cur.map((v, j) => r3(v + (to[j] - v) * k)) }, 500);
+        if (!m.ok) return false; cur = m.at;
+      }
+      return false;
+    };
+    // FT1: hovering 5 m up without fly — move succeeds and keeps record at y=5, while grab and sit reach from y=0
+    const movedUp = stepTo("vic", [0, 0, 0], [0, 5, 0]);
+    const gAir = call(W8, "vic", "grab", { id: "air-cup" });
+    const uAir = call(W8, "vic", "use", { id: "air-seat", action: "sit" });
+    ok(movedUp && at8("vic")[1] === 5 && !gAir.ok && gAir.refused.code === "out-of-reach" && !uAir.ok && uAir.refused.code === "out-of-reach" && at8("vic")[1] === 5,
+      "FT1 hovering 5 m up without fly: move succeeds and leaves body record intact, while grab and sit reach from the ground below", { movedUp, at: at8("vic"), gAir: gAir.refused, uAir: uAir.refused });
+    const { footing } = await import(ENGINE + "shared/protocol/authority.js"), { withCatalogue } = await import(ENGINE + "shared/protocol/authority/catalogue.js"), { worldPoseAt } = await import(ENGINE + "shared/zone.js");
+    // FT2: carried up to a 60 m tower (present().carried), set down on top, and stepping off holding a cup to drop/throw mid-fall
+    const toTower = stepTo("vic", [0, 0, 0], [0, 60, 100]);
+    const gTower = call(W8, "vic", "grab", { id: "tower-cup" });
+    // step off the tower to y=40 while holding tower-cup, then drop at pos=[5, 41, 100.3] (uses real body, not jump-capped y=0.98)
+    let stepOff = call(W8, "vic", "move", { to: [2.5, 60, 100] }, 500).ok && call(W8, "vic", "move", { to: [5, 60, 100] }, 500).ok;
+    for (let y = 57; stepOff && y >= 40; y -= 3) stepOff = call(W8, "vic", "move", { to: [5, Math.max(40, y), 100] }, 500).ok;
+    if (stepOff) stepOff = call(W8, "vic", "move", { to: [5, 40, 100] }, 500).ok;
+    const dropMidFall = call(W8, "vic", "drop", { id: "tower-cup", pos: [5, 41, 100.3] });
+    const w8c = openWorld(root, W8);
+    const carriedHost = Object.create(w8c, { present: { value: () => [{ id: "vic", carried: true }] } });
+    const staleDrag = footing(w8c, w8c.state(), "vic", { at: [0, 20, 0], draggedBy: "ann" });
+    const liveCarry = footing(carriedHost, w8c.state(), "vic", { at: [0, 20, 0] });
+    ok(toTower && gTower.ok && stepOff && dropMidFall.ok && liveCarry.at[1] === 20 && near(staleDrag.at[1], (MOVER.jump.speed ** 2) / (2 * MOVER.fall.gravity)),
+      "FT2 landing on a 60 m tower restores reach immediately, dropping a held cup mid-fall uses real body, live present().carried holds reach, and stale draggedBy does not",
+      { toTower, gTower: gTower.refused ?? "ok", stepOff, dropMidFall: dropMidFall.refused ?? "ok", liveCarry: liveCarry.at, staleDrag: staleDrag.at });
+    // FT3: standing near the curved edge of a sphere counts as held via feet-box hitsIx (tested directly via footing), while open air beside it caps at jump height
+    const jumpH = (MOVER.jump.speed ** 2) / (2 * MOVER.fall.gravity);
+    const w8now = openWorld(root, W8);
+    const onBall = footing(w8now, w8now.state(), "vic", { at: [10.8, 1.6, 0] });
+    const besideBall = footing(w8now, w8now.state(), "vic", { at: [13, 3, 0] });
+    ok(onBall.at[1] === 1.6 && near(besideBall.at[1], jumpH),
+      "FT3 standing on the curved edge of a sphere counts as held (feet-box hitsIx), while open air beside it caps at jump height", { onBall: onBall.at, besideBall: besideBall.at });
+    // FT4: moving platform 60 m from rest (worldPoseAt), climb route, raised water volume (no @world.water), and unread model
+    // advance clock until swing is > 50 m from its stored rest pose [200, 10, 0]
+    let swingPos = worldPoseAt(w8now.state(), "swing", w8now.now()).pos;
+    for (let i = 0; i < 40 && Math.abs(swingPos[0] - 200) < 50; i++) { clock.advance(500); swingPos = worldPoseAt(w8now.state(), "swing", w8now.now()).pos; }
+    const onSwing = footing(w8now, w8now.state(), "vic", { at: [swingPos[0], swingPos[1] + 0.2, swingPos[2]] });
+    const onMast = stepTo("vic", [-200, 0, 1.2], [-200, 6, 1.2]);
+    const gMast = call(W8, "vic", "grab", { id: "mast-cup" });
+    if (gMast.ok) call(W8, "vic", "drop", { id: "mast-cup" });
+    call(W8, "olive", "create", { id: "pool", components: { transform: { pos: [0, 6, -100], q: [0, 0, 0, 1], scale: [1, 1, 1] }, zone: { shape: "box", size: [20, 6, 20] }, water: { kind: "pool" } } });
+    const w8pool = openWorld(root, W8), inPool = footing(w8pool, w8pool.state(), "vic", { at: [0, 7, -100] });
+    const judged = (cat) => withCatalogue({ catalogue: cat }, () => footing(w8now, w8now.state(), "vic", { at: [0, 5, -205] }));
+    ok(Math.abs(swingPos[0] - 200) >= 50 && onSwing.at[1] > 5 && onMast && gMast.ok && inPool.at[1] === 7 && near(judged(w8now.catalogue).at[1], jumpH) && judged(null).at[1] === 5,
+      "FT4 platform 60 m from rest (worldPoseAt), climb route, raised water volume (no @world.water), and unread model all hold reach; measured model in open air caps at jump height",
+      { swingX: r3(swingPos[0]), onSwing: onSwing.at, gMast: gMast.refused ?? "ok", inPool: inPool.at, measured: judged(w8now.catalogue).at, unread: judged(null).at });
+    // FT5: fly permission and server operator (present().fly) reach from midair; losing fly caps reach at jump height; velAfter dt=0 guard
+    const wings = (on) => call(W8, "olive", "set", { id: "@world", component: "roles:ann", value: { role: "basic", can: { fly: on } } });
+    const gave = wings(true);
+    stepTo("ann", [0, 0, 0], [0, 5, 0]);
+    made("air-cup-2", { mesh: box8([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: { pos: [0, 6, -0.3] } });
+    const gFly = call(W8, "ann", "grab", { id: "air-cup" });
+    if (gFly.ok) call(W8, "ann", "drop", { id: "air-cup" });
+    wings(false);
+    const gLost = call(W8, "ann", "grab", { id: "air-cup-2" });
+    const op = Object.create(w8now, { present: { value: () => [{ id: "vic", fly: true }] } }), far = { at: [50, 5, 50] };
+    const va0 = (await import(ENGINE + "shared/mover.js")).velAfter([3, -2], [0, 0], 0);
+    ok(gave.ok && gFly.ok && !gLost.ok && gLost.refused.code === "out-of-reach" && near(footing(w8now, w8now.state(), "vic", far).at[1], jumpH) && footing(op, w8now.state(), "vic", far).at[1] === 5 && va0[0] === 3 && va0[1] === -2,
+      "FT5 fly permission and server operator (present().fly) reach from midair; losing fly caps reach at jump height; velAfter(v, [0, 0], 0) keeps v without NaN",
+      { gave: gave.refused ?? "ok", gFly: gFly.refused ?? "ok", gLost: gLost.refused, va0 });
+    // FT6: a high shelf cup only reachable at the peak of a jump (y = 3.45: out of reach at 0.8 m cap, reachable at 0.98 m jump peak)
+    made("jump-cup", { mesh: box8([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: { pos: [20, 3.45, 0.3] } });
+    stepTo("vic", [20, 0, 0], [20, 0, 0]);
+    const gStand = call(W8, "vic", "grab", { id: "jump-cup" });
+    stepTo("vic", [20, 0, 0], [20, r3(jumpH), 0]);
+    const gJump = call(W8, "vic", "grab", { id: "jump-cup" });
+    if (gJump.ok) call(W8, "vic", "drop", { id: "jump-cup" });
+    ok(!gStand.ok && gStand.refused.code === "out-of-reach" && gJump.ok,
+      "FT6 a cup only reachable at the peak of a jump (0.98 m, above 0.8 m clearance) is out of reach standing and reachable at jump peak",
+      { gStand: gStand.refused, gJump: gJump.refused ?? "ok" });
+  }
 
   // ---- GH a heightmap whose grid isn't here (holes r3 F3): the height law would fall back to noise (amplitude 3 here: a
   // phantom metre and more), so the authority commits NO ground until the grid is here (terrainshape's own rule; the

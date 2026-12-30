@@ -14,7 +14,7 @@ const { ok, done } = SU;
 // ---- 1. authority-layers (DAG invariant under shared/protocol/authority/) ----
 {
   const DIR = ENGINE + "shared/protocol/authority/";
-  const ORDER = ["ctx", "refuse", "catalogue", "storage", "math", "spatial", "sockets", "rights", "body-consent", "moderation", "use", "blueprints", "reads", "undo", "scripts", "script-run", "occupants", "physics", "manipulate", "drive", "body-verbs", "capacity", "checks", "gate", "follow-ups", "writes", "verbs"];
+  const ORDER = ["ctx", "refuse", "catalogue", "storage", "math", "spatial", "sockets", "rights", "footing", "body-consent", "moderation", "use", "blueprints", "reads", "undo", "scripts", "script-run", "occupants", "physics", "manipulate", "drive", "body-verbs", "capacity", "checks", "gate", "follow-ups", "writes", "verbs"];
   const rank = new Map(ORDER.map((n, i) => [n, i]));
   const importsOf = (src: string) => [...src.matchAll(/^\s*(?:import|export)\s[^;]*?\sfrom\s*["']([^"']+)["']/gm)].map((m) => m[1]);
 

@@ -13,7 +13,7 @@ import { serverNow } from '../server-clock.js';
 import { worldPose } from '../../../shared/protocol/sim-layer.js';
 import { describe } from '../../../shared/describe.js';
 
-const told = new Set(); let toldIn;   // what "more" has told you, and in which world
+const told = new Set(), known = new Map(); let toldIn;   // what "more" has told you, what each room has said of itself, and in which world
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _d = new THREE.Vector3();
 /** Where a thing is drawn now (it may be moving), else where the world has it. */
 function poseOf(id) {
@@ -32,11 +32,11 @@ function heading() { (renderer.xr?.isPresenting ? renderer.xr.getCamera() : came
 /** The answer to `ask` ({part, at}) as text: one line, or a line each for a list. */
 export function lookAround({ part = 'first', at = '' } = {}) {
   if (!net.joined || !replica.st) return 'This world hasn\'t loaded yet.';
-  if (toldIn !== CONFIG.world) { told.clear(); toldIn = CONFIG.world; }
+  if (toldIn !== CONFIG.world) { told.clear(); known.clear(); toldIn = CONFIG.world; }
   const lines = describe({
     st: replica.st, now: serverNow(), sky: state.st?.sky, me: { pos: myState.pos.toArray(), yaw: heading(), seat: avatarMounts.get(CONFIG.name)?.to ?? null },
     people: [...remotes.values()].map((r) => ({ id: r.id, pose: r.buf[r.buf.length - 1] ?? null, stalled: r.stalled, presence: r.presence, declares: r.declares, blocked: isHidden(r.id), seat: avatarMounts.get(r.id)?.to ?? null })),
     poseOf, sizeOf: modelSize, metaOf,
-  }, { part, at, told });
+  }, { part, at, told, known });
   return lines.map((l) => l.text).join(part === 'all' ? '\n' : ' ');
 }

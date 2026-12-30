@@ -643,3 +643,4 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
   - tags: inspection → perception (every visitor is now sent it)
 - 2026-12-28: widen access.max from 200 to 500
   - access.max: its meaning "most bodies at once (1–200)" → "most bodies at once (1–500)"
+- 2026-12-30: places take a description (≤ 500, several lines) and may be words alone, laid over the place the model declares (#696). Nothing stored changes

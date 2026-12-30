@@ -861,7 +861,8 @@
    "at": "a spot to stand, [x, y, z] in the thing's own frame (its y the floor there)",
    "min": "a room's low corner (its y the floor)",
    "max": "a room's high corner",
-   "label": "how it reads, ≤ 80 characters"
+   "label": "how it reads, ≤ 80 characters",
+   "description": "what the builder says of it, ≤ 500 characters of plain text: its first sentence is told where places are listed, all of it to whoever asks for the place or comes in. An empty one silences the model's"
   },
   "units": {
    "at": "m",
