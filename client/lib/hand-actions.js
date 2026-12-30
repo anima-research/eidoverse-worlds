@@ -38,13 +38,24 @@ export const myAvatar = () => hooks?.me() ?? null;
 let presenting = () => false;
 export const bindPresenting = (fn) => { presenting = fn; };
 
+function suspendTree(id, on) {
+  suspendCollider(id, on);
+  const obj = entities.get(id);
+  if (!obj?.traverse) return;
+  obj.traverse((o) => {
+    if (o === obj) return;
+    const cid = o.userData?.entityId;
+    if (cid != null && cid !== id && (on || (!holds[cid] && !presOwns(cid) && !settles.has(cid)))) suspendCollider(cid, on);
+  });
+}
+
 let holds = {};
 const pulls = new Map();
 bus.on('holds', (h) => {
   const before = holds; holds = h && typeof h === 'object' ? h : {};
   for (const id of Object.keys(before)) if (!holds[id]) { released(id); pulls.delete(id);
     if (!flying(id) && entities.has(id) && !compsOf(id)?.motion) { startSettle(id); bus.emit('pose-revert', { id }); } }
-  for (const id of Object.keys(holds)) if (!before[id] || before[id].by !== holds[id].by) { suspendCollider(id, true); startPull(id); }
+  for (const id of Object.keys(holds)) if (!before[id] || before[id].by !== holds[id].by) { suspendTree(id, true); startPull(id); }
   if (pressing && holds[pressing]?.by !== net.you) void useHeld('up', pressing);
 });
 function startPull(id) {
@@ -77,7 +88,7 @@ function endSettle(id, restore = true) {
   const s = settles.get(id); if (!s) return; settles.delete(id);
   const obj = entities.get(id);
   if (restore && obj && s.truth) { obj.position.copy(s.truth.p); obj.quaternion.copy(s.truth.q); obj.updateWorldMatrix(true, false); }
-  if (s.truth && !holds[id] && !presOwns(id)) suspendCollider(id, false);
+  if (s.truth && !holds[id] && !presOwns(id)) suspendTree(id, false);
 }
 const easeOut = (k) => 1 - (1 - k) ** 3;
 const _sp = new THREE.Vector3(), _sq = new THREE.Quaternion(), _st = new THREE.Quaternion();
@@ -85,7 +96,7 @@ function drawSettles(now) {
   for (const [id, s] of settles) {
     const obj = entities.get(id);
     if (!obj || holds[id] || presOwns(id)) { endSettle(id, false); continue; }
-    if (!s.truth) { s.truth = { p: obj.position.clone(), q: obj.quaternion.clone() }; suspendCollider(id, true); }
+    if (!s.truth) { s.truth = { p: obj.position.clone(), q: obj.quaternion.clone() }; suspendTree(id, true); }
     const k = s.dur > 0 ? Math.min(1, (now - s.t0) / s.dur) : 1;
     if (k >= 1) { endSettle(id); continue; }
     obj.position.copy(s.truth.p); obj.quaternion.copy(s.truth.q); obj.updateWorldMatrix(true, false);
@@ -110,7 +121,7 @@ const myHolds = () => { const mine = Object.keys(holds).filter((id) => holds[id]
   return mine.sort((a, b) => heldSeen.get(b) - heldSeen.get(a)); };
 function forgetHolds() { const was = holds; holds = {}; for (const id of Object.keys(was)) released(id); }
 function released(id) {
-  if (!presOwns(id)) suspendCollider(id, false);
+  if (!presOwns(id)) suspendTree(id, false);
 }
 function presenceIdOf(actorId) {
   if (actorId === net.you) return null;
@@ -407,12 +418,12 @@ function takeCopy(wall) {
   swapFrom.clear(); if (pres) for (const id of was) { const o = entities.get(id); if (o) { o.updateWorldMatrix(true, false); swapFrom.set(id, o.getWorldPosition(new THREE.Vector3())); } }
   pres = replica.simClone(); presV = replica.simVersion; tickSeen = -1; stats.clones++;
   for (const [id, pd] of pending) { if (replica.sim?.launched?.[id] || wall - pd.sentAt > PENDING_MS) pending.delete(id); else applyPending(id); }
-  for (const id of was) if (!pres?.bodies[id]) { spins.delete(id); if (!holds[id]) suspendCollider(id, false); }
+  for (const id of was) if (!pres?.bodies[id]) { spins.delete(id); if (!holds[id]) suspendTree(id, false); }
 }
 function drawFlights(wall, now) {
   replica.settleInputs();
   const canon = replica.sim;
-  if (!canon?.sim || canon.foreign) { if (pres) { for (const id of Object.keys(pres.bodies)) if (!holds[id]) suspendCollider(id, false); } pres = null; prev.clear(); spins.clear(); return; }
+  if (!canon?.sim || canon.foreign) { if (pres) { for (const id of Object.keys(pres.bodies)) if (!holds[id]) suspendTree(id, false); } pres = null; prev.clear(); spins.clear(); return; }
   for (const [id, pd] of pending) if (wall - pd.sentAt > PENDING_MS) unpredict(id);
   const guessing = pres && presV !== -1 && pending.size > 0 && ![...pending].some(([id, pd]) => canon.launched[id] || wall - pd.sentAt > PENDING_MS);
   if (presV !== replica.simVersion && !guessing) {
@@ -433,7 +444,7 @@ function drawFlights(wall, now) {
   for (const id in pres.bodies) {
     const b = pres.bodies[id]; const obj = entities.get(id); if (!obj) continue;
     let sp = spins.get(id);
-    if (!sp) { obj.getWorldQuaternion(_hq); sp = { q: _hq.clone() }; spins.set(id, sp); suspendCollider(id, true);
+    if (!sp) { obj.getWorldQuaternion(_hq); sp = { q: _hq.clone() }; spins.set(id, sp); suspendTree(id, true);
       if (obj.parent && !obj.parent.isScene) bus.emit('flight-detach', { id }); }
     const pv = b.resting ? undefined : prev.get(id);
     if (pv) _p.set(pv[0] + (b.p[0] - pv[0]) * k, pv[1] + (b.p[1] - pv[1]) * k, pv[2] + (b.p[2] - pv[2]) * k);
@@ -454,7 +465,7 @@ let physOn = (() => { try { return localStorage.getItem('ew-phys') !== '0'; } ca
 export const physicsEnabled = () => physOn;
 export function setPhysicsEnabled(on) {
   physOn = !!on; try { localStorage.setItem('ew-phys', physOn ? '1' : '0'); } catch { /* private mode: this session only */ }
-  if (!physOn && pres) { for (const id of Object.keys(pres.bodies)) { suspendCollider(id, holds[id] != null); bus.emit('pose-revert', { id }); }
+  if (!physOn && pres) { for (const id of Object.keys(pres.bodies)) { suspendTree(id, holds[id] != null); bus.emit('pose-revert', { id }); }
     pres = null; presV = -1; prev.clear(); spins.clear(); pending.clear(); swapFrom.clear(); }
   bus.emit('object-physics', { on: physOn });
 }

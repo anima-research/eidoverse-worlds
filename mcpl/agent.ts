@@ -1170,7 +1170,6 @@ export class WorldAgent {
         if (told && now?.particles != null) { const fx = this.eff(id, this.serverNow()); if (fx.ok) this.senses.noteEmitter(actor, id, null, now.particles, fx.pos, ts); else { this.noteEffGap(id, fx.why); this.noteBuild(actor, now?.pos); } }
         else if (told) this.noteBuild(actor, now?.pos);
         this.ground.trackSupport(this.ground.syncSupport(id));
-        if (this.ground.carried(id)) this.ground.dropSupport(id);
         break;
       case "pose":
         if (live) this.noteBuild(actor, now?.pos);
@@ -1183,7 +1182,7 @@ export class WorldAgent {
         this.ground.dropSupport(id);
         break;
       case "parent":
-        if (this.ground.carried(id)) this.ground.dropSupport(id); else this.ground.trackSupport(this.ground.syncSupport(id));
+        this.ground.trackSupport(this.ground.syncSupport(id));
         this.ground.syncParts(id);
         break;
       case "comp":

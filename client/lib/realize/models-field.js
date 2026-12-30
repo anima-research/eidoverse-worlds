@@ -82,14 +82,14 @@ export function mountsTouching(stEntities, touchedId, childrenOf = null) {
 
 
 /** Does this entity's collision belong to somebody else? Then no box is inferred for it here:
- *  - mounted cargo collides as its carrier (models.js execMount).
+ *  - a part of a non-structure object-root collides as its object-root (models.js fitThing).
  *  - a `structure` entity's collision is declared by the structure realizer (exact wall/floor/corner boxes); the
  *    entity is only an anchor whose mesh is hidden, and a box inferred from it would be an invisible obstacle.
  *
  *  @param {any} ent   the folded entity record
- *  @param {boolean} mounted  whether the scene object rides a carrier */
-export function collisionOwnedElsewhere(ent, mounted = false) {
-  return !!mounted || !!ent?.structure || solidOff(ent, 'bodies');
+ *  @param {boolean} ownedByRoot  whether a non-structure object-root owns this part's collider */
+export function collisionOwnedElsewhere(ent, ownedByRoot = false) {
+  return !!ownedByRoot || !!ent?.structure || solidOff(ent, 'bodies');
 }
 
 /** Derived materialization UI state; error content is a fixed safe summary. */
