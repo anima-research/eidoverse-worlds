@@ -22,11 +22,11 @@
 //       reserved; old spellings refused at the door as unknown keys (A2); wings-folded is a named pose; pose/animate by name
 //   U   the action bar (UI ids and strings; was the bar of the old name)
 //   L   layering (once overlays, a loop or hold replaces), where a name resolves (from), one form (name OR live keys)
-//   B   body-mode: its own presence field (stand | sit | lie chosen; swim | fly | fall reported); a description that grants nothing
+//   B   support (what holds the body up, worked out) and posture (chosen), each its own presence field; descriptions that grant nothing
 //   M   ONE agent tool anim (R 10-17 15:31/15:32): by name or live; mode once | loop | hold (at); each anim's own default;
 //       {playing, mode}; stopped {name, why} when a loop or hold ends; the four old body tools are refused as unknown tools (M5)
-//   K   anim {stop} (R 10-17 16:26/16:27): true stops every layer and rests in the CURRENT body-mode's own anim (never the
-//       bind pose; the body-mode unchanged); a name stops that layer; "live" stops the ad-libbed ones, a reserved name
+//   K   anim {stop} (R 10-17 16:26/16:27): true stops every layer and rests in the CURRENT posture's own anim (never the
+//       bind pose; the posture unchanged); a name stops that layer; "live" stops the ad-libbed ones, a reserved name
 //   E   the old name of a gesture is gone (R 10-17 16:26): presence pose.anim (the old key isn't read), the
 //       action bar's modules and defs, every identifier, comment and string; it is spelled only in the action bar's
 //       old saved-storage id and the retired slash command's row and test (E3; EM below builds the word, so this file never spells it)
@@ -105,12 +105,12 @@ const MUTANTS: Mutant[] = [   // the shared shape (gate/mutants.ts): several edi
   ["once replaces what is held", "mcpl/tools.ts", "    if (mode === \"once\") { ag.playOnce(n);", "    if (mode === \"once\") { ag.animEnded(\"replaced\"); ag.playOnce(n);", ["L1"]],
   ["the result hides where it came from", "mcpl/tools.ts", "...(from ? { from } : {})", "", ["L2"]],
   ["name and joints guessed", "mcpl/tools.ts", "  if (a.name != null && (a.joints != null || a.tracks != null)) return", "  if (false) return", ["L3"]],
-  ["no body-mode on the wire", "mcpl/agent.ts", "clip: this.clip, bodyMode: this.bodyModeNow(), clipTime: this.animHold ?? this.clipPhase(), clipTimeSlot: this.bodyClip(), clipRate: this.animHold != null ? 0 : 1,\n      ...wingFoldPresence(this.wingsFolded),", "clip: this.clip, clipTime: this.animHold ?? this.clipPhase(), clipTimeSlot: this.bodyClip(), clipRate: this.animHold != null ? 0 : 1,\n      ...wingFoldPresence(this.wingsFolded),", ["B1"]],
-  ["an anim's end keeps its body-mode", "mcpl/agent.ts", "if (a.bodyMode && why !== \"stopped\") this.bodyMode = \"stand\";", "", ["B1"]],
-  ["declaring stand leaves the body sitting", "mcpl/tools.ts", "{ const rest = ag.restClip(ag.bodyModeNow()); if (rest) ag.clip = rest; }", "{ }", ["B1"]],
-  ["stop drops the body-mode", "mcpl/agent.ts", "if (a.bodyMode && why !== \"stopped\") this.bodyMode = \"stand\";", "if (a.bodyMode) this.bodyMode = \"stand\";", ["K1", "B1"]],
-  ["stop rests in idle whatever the mode", "mcpl/agent.ts", "const rest = this.restClip(this.bodyModeNow());", "const rest = \"idle\";", ["K1", "K2"]],
-  ["stop on a station stands the occupant up", "mcpl/agent.ts", "const rest = this.restClip(this.bodyModeNow()); if (rest) { this.stop(); this.clip = rest; }", "const rest = this.restClip(this.bodyModeNow()); if (rest) { this.stop(); this.clip = rest; } else this.setPosture(\"idle\");", ["K1"]],
+  ["the wire has no support or posture", "mcpl/agent.ts", "clip: this.clip, ...this.bodyStateNow(), clipTime: this.animHold ?? this.clipPhase(), clipTimeSlot: this.bodyClip(), clipRate: this.animHold != null ? 0 : 1,\n      ...wingFoldPresence(this.wingsFolded),", "clip: this.clip, clipTime: this.animHold ?? this.clipPhase(), clipTimeSlot: this.bodyClip(), clipRate: this.animHold != null ? 0 : 1,\n      ...wingFoldPresence(this.wingsFolded),", ["B1", "B3"]],
+  ["an anim's end keeps its posture", "mcpl/agent.ts", "if (a.posture && why !== \"stopped\") this.posture = null;", "", ["B1"]],
+  ["asking for stand leaves the body sitting", "mcpl/tools.ts", "{ const rest = ag.restClip(); if (rest) ag.clip = rest; }", "{ }", ["B1"]],
+  ["stop drops the posture", "mcpl/agent.ts", "if (a.posture && why !== \"stopped\") this.posture = null;", "if (a.posture) this.posture = null;", ["K1", "B1"]],
+  ["stop rests in idle whatever the posture", "mcpl/agent.ts", "const rest = this.restClip();", "const rest = \"idle\";", ["K1", "K2"]],
+  ["stop on a station stands the occupant up", "mcpl/agent.ts", "const rest = this.restClip(); if (rest) { this.stop(); this.clip = rest; }", "const rest = this.restClip(); if (rest) { this.stop(); this.clip = rest; } else this.setPosture(\"idle\");", ["K1"]],
   ["a pose struck over a sit replaces it", "mcpl/agent.ts", "this.animEnded(\"replaced\", (b) => b.kind === a.kind);", "this.animEnded(\"replaced\");", ["K2", "K3", "K4"]],
   ["stop by name stops every layer", "mcpl/agent.ts", "const hit = this.anims.filter((a) => which == null || a.name === which);", "const hit = this.anims.filter((a) => true);", ["K3", "K4"]],
   ["the relay isn't told to fade the tracks", "mcpl/agent.ts", "kinds.has(\"track\")) && this.joined && this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: \"anim\", stop: true }));", "kinds.has(\"track\")) && this.joined && this.ws?.readyState === 1) void 0;", ["K2", "K4"]],
@@ -119,12 +119,12 @@ const MUTANTS: Mutant[] = [   // the shared shape (gate/mutants.ts): several edi
   ["a clip def may be called live", "shared/anim-defs.js", "  if (isReservedAnimName(name)) errs.push(", "  if (false) errs.push(", ["K4"]],
   ["an object may hold live", "shared/grab.js", "  if (isReservedAnimName(v.anim)) return bad(", "  if (false) return bad(", ["K4"]],
   ["a station may play live", "shared/socket-body.js", "  if (isReservedAnimName(v.anim)) return bad(", "  if (false) return bad(", ["K4"]],
-  ["the spec has no rest rule", "docs/reference/POSE-WIRE.md", "CURRENT body-mode's own anim (`stand`: idle; `sit`: its sit loop; `lie`;\n    `swim`: tread; `fly`: its hover), never the bind pose, and its", "CURRENT body-mode's own anim, and its", ["K5"]],
-  ["sit asks for no body-mode", "shared/anim-modes.js", "export const ANIM_BODY = { sit: 'sit', sitchair: 'sit', lie: 'lie', stand: 'stand' };", "export const ANIM_BODY = {};", ["B1"]],
-  ["an old sample's clip isn't read", "shared/body-mode.js", "return isBodyMode(sample.bodyMode) ? sample.bodyMode : (typeof sample.clip === 'string' ? modeFromClip(sample.clip) : null);", "return isBodyMode(sample.bodyMode) ? sample.bodyMode : null;", ["B2"]],
-  ["the fence takes any body-mode", "server/pose-check.ts", "if (\"bodyMode\" in p && !isBodyMode(p.bodyMode)) delete p.bodyMode;", "", ["B2"]],
-  ["flying isn't reported", "shared/body-mode.js", "  if (flying) return 'fly';\n", "", ["B3"]],
-  ["a declaration is ignored", "shared/body-mode.js", "      return declared ?? real;", "      return real;", ["B3"]],
+  ["the spec has no rest rule", "docs/reference/POSE-WIRE.md", "CURRENT posture's own anim (none: idle; `sit`: its sit loop; `lie`;\n    afloat: tread), never the bind pose, and its", "CURRENT posture's own anim, and its", ["K5"]],
+  ["sit asks for no posture", "shared/anim-modes.js", "export const ANIM_BODY = { sit: 'sit', sitchair: 'sit', lie: 'lie', stand: 'stand' };", "export const ANIM_BODY = {};", ["B1"]],
+  ["an old sample's bodyMode isn't read", "shared/body-state.js", "  if (isOldBodyMode(sample.bodyMode)) return sample.bodyMode === 'sit' || sample.bodyMode === 'lie' ? sample.bodyMode : null;\n", "", ["B2"]],
+  ["the fence takes any posture", "server/pose-check.ts", "if (\"posture\" in p && !postureWord(p.posture)) delete p.posture;", "", ["B2"]],
+  ["a sit goes on in the water", "shared/body-state.js", "(support) => support === 'ground' || support === 'held';", "(support) => support !== null;", ["B3"]],
+  ["support is declared", "mcpl/tools.ts", "if (a.support != null || (oldMode", "if ((oldMode", ["B3"]],
   ["the agent's once anim rides the old key", "mcpl/agent.ts", "...(this.pendingAnim ? { anim: this.pendingAnim } : {}),", `...(this.pendingAnim ? { ${EM}: this.pendingAnim } : {}),`, ["E1", "E3"]],
   ["the server remembers the once anim", "shared/once-anim.js", "  for (const k of ONCE_KEYS) delete out[k];\n", "", ["E1"]],
   ["the browser sends the old key", "client/lib/net.js", "if (s.anim) pose.anim = s.anim;", `if (s.anim) pose.${EM} = s.anim;`, ["E1", "E3"]],
@@ -152,8 +152,8 @@ if (argv.includes("--mutants")) await runMutants("names-check", MUTANTS, {
 /** Rows that read a file, module or agent method BASE doesn't have, so they throw there (red for the rule: the thing is new),
  *  each with what its throw must name; a row that throws for anything else is WRONG at base (G4-150). */
 const ABSENT_AT_BASE: Record<string, RegExp> = {
-  U1: /actionbar\.js/, B2: /bodymode\.js/, B3: /bodymode\.js/, K5: /POSE-WIRE\.md/,
-  L1: /animStops|bodyModeNow/, K1: /animStops|bodyModeNow/, K2: /animStops|bodyModeNow/, K3: /animStops|bodyModeNow/, K4: /animStops|bodyModeNow/,
+  U1: /actionbar\.js/, B2: /body-state\.js/, B3: /body-state\.js|bodyStateNow/, K5: /POSE-WIRE\.md/,
+  L1: /animStops|bodyStateNow/, K1: /animStops|bodyStateNow/, K2: /animStops|bodyStateNow/, K3: /animStops|bodyStateNow/, K4: /animStops|bodyStateNow/,
   OS1: /descriptors\.js/, OS4: /motioneval\.js/, OS7: /PRE-RELEASE-RENAMES\.md/, X1: /PRE-RELEASE-RENAMES\.md/, OLD: /onceanim\.js/,
 };
 if (argv.includes("--control")) {
@@ -461,7 +461,7 @@ const cases: Case[] = [
       const b = played(await call("anim", { tracks: tr, dur: 1, mode: "hold" })); const f2 = JSON.stringify(ag.heldPose?.head ?? null);
       return { a, b, f1, f2 }; },
     good: (o) => o.a?.mode === "hold" && o.b?.playing === "live" && Math.abs(JSON.parse(o.f1)[1] - 0.1) < 1e-3 && Math.abs(JSON.parse(o.f2)[1] - 0.2) < 1e-3 },
-  // ---------------- L / B: layering, where a name resolves, one form; body-mode (R 10-17 15:34–15:39) ----------------
+  // ---------------- L / B: layering, where a name resolves, one form; support and posture (R 10-17 15:34–15:39) ----------------
   { id: "L1", what: "(R 15:34 A) a once anim overlays what is held and returns to it: sit then wave is still sitting, no stopped for sit; a new loop or hold replaces it (stopped {why: replaced})", async run() {
       const { ag, call } = await animAgent();
       await call("anim", { name: "sit" }); const w = played(await call("anim", { name: "wave" })); const still = ag.anim?.name ?? null, clip = ag.clip, n0 = ag.animStops.length;
@@ -476,58 +476,61 @@ const cases: Case[] = [
       const a = await call("anim", { name: "sit", joints: { head: [0, 0, 0, 1] } }), b = await call("anim", { name: "wave", tracks: { head: [{ t: 0, q: [0, 0, 0, 1] }] }, dur: 1 });
       return { a: a?.isError === true && /a name OR live keys/.test(a.content[0].text), b: b?.isError === true && /a name OR live keys/.test(b.content[0].text), clip: ag.clip, anim: ag.anim }; },
     good: (o) => o.a && o.b && o.clip !== "sit" && o.anim === null },
-  { id: "B1", what: "(R 15:34 D, 16:26) body-mode is its own presence field (bodyMode), apart from the clip: anim sit publishes sit; anim {stop} leaves it sit, a declared stand or a walk returns to stand", async run() {
-      const { ag, call, sent } = await animAgent(); const pk = () => { ag.joined = true; ag.tick(); ag.joined = false; return sent.filter((m: any) => m.type === "pose").at(-1)?.pose ?? null; };
-      const s0 = pk()?.bodyMode; await call("anim", { name: "sitchair" }); const s1 = pk(); await call("anim", { stop: true }); const s2 = pk()?.bodyMode;
-      const clip2 = ag.clip; await call("anim", { bodyMode: "stand" }); const s2b = pk()?.bodyMode, clip2b = ag.clip;
-      await call("anim", { name: "lie" }); const s3 = pk()?.bodyMode; ag.clip = "walk"; ag.tick(); const s4 = pk()?.bodyMode;
-      return { s0, s1: s1?.bodyMode, clip1: s1?.clip, s2, clip2, s2b, clip2b, s3, s4 }; },
-    good: (o) => o.s0 === "stand" && o.s1 === "sit" && o.clip1 === "sitchair" && o.s2 === "sit" && o.clip2 === "sitchair" && o.s2b === "stand" && o.clip2b === "idle" && o.s3 === "lie" && o.s4 === "stand" },
-  { id: "B2", what: "…a sample written before (no bodyMode) is read from its clip (sitchair → sit, lie → lie, tread → swim); the server's fence keeps only the grammar", async run() {
-      const BM = await import(TREE + "shared/body-mode.js"); const PC = await import(TREE + "server/pose-check.ts");
-      const ok1 = PC.sanePose({ p: [0, 0, 0], bodyMode: "lie" }), bad = PC.sanePose({ p: [0, 0, 0], bodyMode: "infected" });
-      return { r: ["sitchair", "lie", "tread", "idle"].map((c) => BM.readBodyMode({ clip: c })), own: BM.readBodyMode({ clip: "sit", bodyMode: "fly" }), keep: ok1?.bodyMode ?? null, bad: bad ? "bodyMode" in bad : "dropped", modes: BM.BODY_MODES }; },
-    good: (o) => JSON.stringify(o.r) === '["sit","lie","swim","stand"]' && o.own === "fly" && o.keep === "lie" && o.bad === false && JSON.stringify(o.modes) === '["stand","sit","lie","swim","fly","fall"]' },
-  { id: "B3", what: "…swim, fly and fall come from the mover's own states; every mode is declarable for looks (R 15:45): declared fly while walking publishes fly, and gains nothing: take-off without the fly permission is still refused", async run() {
-      const BM = await import(TREE + "shared/body-mode.js"); const { ag } = await animAgent();
-      const r = [BM.bodyModeOf({ flying: true, chosen: "sit" }), BM.bodyModeOf({ swimming: true }), BM.bodyModeOf({ falling: true }), BM.bodyModeOf({ chosen: "lie" })];
-      const { call: c2, sent } = await animAgent2(ag); const d = await c2("anim", { bodyMode: "fly" }); ag.clip = "walk"; ag.joined = true; ag.tick(); ag.joined = false;
-      const pk = sent.filter((m: any) => m.type === "pose").at(-1)?.pose ?? null;
-      // the bench stands in for a joined body (its socket is a recorder, never connected): joined for the take-off too
+  { id: "B1", what: "(R 15:34 D, 16:26) posture is its own presence field, apart from the clip: anim sit publishes sit; anim {stop} leaves it sit; asking for stand, or a walk, is the ordinary carriage again, which the packet leaves out; each sample carries its capture time and count", async run() {
+      const { ag, call, sent } = await animAgent(); const pk = () => { ag.joined = true; ag.tick(); ag.joined = false; return sent.filter((m: any) => m.type === "pose").at(-1)?.pose ?? {}; }, says = () => pk().posture ?? "absent"; ag.noteServerTime(5000);
+      const s0 = says(); await call("anim", { name: "sitchair" }); const s1 = pk(); await call("anim", { stop: true }); const s2 = says();
+      const clip2 = ag.clip; await call("anim", { posture: "stand" }); const s2b = says(), clip2b = ag.clip;
+      await call("anim", { name: "lie" }); const s3 = says(); ag.clip = "walk"; ag.tick(); const s4 = says();
+      return { s0, s1: s1.posture, clip1: s1.clip, on: s1.support, stamped: Number.isInteger(s1.seq) && Number.isFinite(s1.t), s2, clip2, s2b, clip2b, s3, s4 }; },
+    good: (o) => o.s0 === "absent" && o.s1 === "sit" && o.clip1 === "sitchair" && o.on === "ground" && o.stamped && o.s2 === "sit" && o.clip2 === "sitchair" && o.s2b === "absent" && o.clip2b === "idle" && o.s3 === "lie" && o.s4 === "absent" },
+  { id: "B2", what: "…an older page's or agent's sample is read by what it said (bodyMode: sit → posture sit, fly → support air) and one older still by its clip; the server's fence keeps only the grammar, each bad field costing itself", async run() {
+      const BS = await import(TREE + "shared/body-state.js"); const PC = await import(TREE + "server/pose-check.ts");
+      const read = (x: any) => `${BS.readSupport(x)}/${BS.readPosture(x)}`, fence = (x: any) => { const { p: _p, ...rest } = PC.sanePose({ p: [0, 0, 0], ...x }) ?? { p: 0, dropped: true }; return rest; };
+      return { old: [{ bodyMode: "sit", clip: "idle" }, { bodyMode: "fly", clip: "sit" }, { bodyMode: "fall", clip: "ragdoll" }, { clip: "sitchair" }, { clip: "tread" }, { clip: "idle" }].map(read), now: read({ support: "held", clip: "sit" }),
+        kept: fence({ support: "water", posture: "coiled-up", v: [0, -3, 1], bodyMode: "lie" }), bad: fence({ support: "sky", posture: "Not A Word", v: [0, 0, 1e9], bodyMode: "infected", clip: "idle" }) }; },
+    good: (o) => JSON.stringify(o.old) === '["null/sit","air/null","none/null","null/sit","water/null","null/null"]' && o.now === "held/null" && JSON.stringify(o.kept) === '{"support":"water","posture":"coiled-up","v":[0,-3,1],"bodyMode":"lie"}' && JSON.stringify(o.bad) === '{"clip":"idle"}' },
+  { id: "B3", what: "…what holds a body up is a fact and its posture a choice: a sitter carried into deep water is afloat and sits no more; on a seat in the air it is held, and sits; support can't be declared; a rejoin brings back the posture only; and saying any of it gains nothing", async run() {
+      const { ag, call, sent } = await animAgent(); const pk = () => { ag.joined = true; ag.tick(); ag.joined = false; const p = sent.filter((m: any) => m.type === "pose").at(-1)?.pose ?? {}; return `${p.support}/${p.posture}`; };
+      await call("anim", { posture: "sit" }); const dry = pk();
+      ag.water = { level: 3 }; pk(); const wet = pk(); ag.water = null; ag.float.on = false; ag.pos.y = 0; ag.returnBody({ resting: true });
+      ag.setOccupant({ to: "ride/seat" }); ag.pos.y = 30; const aloft = pk(); ag.myOccupancy = null; ag.pos.y = 0; ag.returnBody({ resting: true });
+      const no = [await call("anim", { support: "air" }), await call("anim", { bodyMode: "fly" })].map((r: any) => r?.isError === true && /never declared/.test(r.content[0].text)), was = pk();
+      const alias = await call("anim", { bodyMode: "lie" }); const old = pk();
+      const back = (await animAgent()).ag; back.applyRestore({ p: [0, 0, 0], clip: "idle", posture: "lie", support: "air", v: [3, 0, 0] });
       ag.myRights = { role: "basic", fly: false }; ag.joined = true; const t = (await ag.takeOff()).text; ag.joined = false;
       const md = readText("spec/PROTOCOL.md");
-      return { r, declared: pk?.bodyMode ?? null, clip: pk?.clip ?? null, t: t.slice(0, 120), flying: !!ag.flight, spec: /self-declared\s+description/.test(md) && /MUST\s+NOT\s+grant or relax/.test(md.slice(md.indexOf("pose.bodyMode"), md.indexOf("pose.bodyMode") + 1600)) }; },
-    good: (o) => JSON.stringify(o.r) === '["fly","swim","fall","lie"]' && o.declared === "fly" && o.clip === "walk" && !o.flying && /cannot fly|not granted|no wings/.test(o.t) && o.spec },
+      return { dry, wet, aloft, no, was, alias: !alias?.isError && old, back: `${back.supportNow()}/${back.posture}`, t: t.slice(0, 120), flying: !!ag.flight, spec: /self-declared\s+descriptions/.test(md) && /MUST\s+NOT\s+grant or relax/.test(md.slice(md.indexOf("pose.support"), md.indexOf("pose.support") + 900)) }; },
+    good: (o) => o.dry === "ground/sit" && o.wet === "water/undefined" && o.aloft === "held/sit" && o.no.every(Boolean) && o.was === "ground/undefined" && o.alias === "ground/lie" && o.back === "ground/lie" && !o.flying && /cannot fly|not granted|no wings/.test(o.t) && o.spec },
   // ---------------- K: anim {stop} (R 10-17 16:26/16:27) ----------------
-  { id: "K1", what: "(R 16:26) anim {stop: true} rests in the CURRENT body-mode's own anim and leaves the body-mode as it was: sit → sit, sitchair → sitchair (sit), lie → lie, dance → idle (stand), dance with swim declared → tread; never the bind pose (no held bones, a clip always); each told stopped {name, why: stopped}; on a station the occupant stays", async run() {
+  { id: "K1", what: "(R 16:26) anim {stop: true} rests in the CURRENT posture's own anim and leaves the posture as it was: sit → sit, sitchair → sitchair (sit), lie → lie, dance → idle (none), dance afloat → tread; never the bind pose (no held bones, a clip always); each told stopped {name, why: stopped}; on a station the occupant stays", async run() {
       const out: any = {};
-      for (const [n, decl] of [["sit"], ["sitchair"], ["lie"], ["dance"], ["dance", "swim"]] as [string, string?][]) {
-        const { ag, call } = await animAgent(); if (decl) await call("anim", { bodyMode: decl });
+      for (const [n, wet] of [["sit"], ["sitchair"], ["lie"], ["dance"], ["dance", "afloat"]] as [string, string?][]) {
+        const { ag, call } = await animAgent(); if (wet) { ag.water = { level: 3 }; ag.float.on = true; }
         await call("anim", { name: n }); const r = await call("anim", { stop: true });
-        out[n + (decl ? `@${decl}` : "")] = { mode: ag.bodyModeNow(), clip: ag.clip, held: ag.heldPose != null, stops: ag.animStops.map((x: any) => `${x.name}:${x.why}`), err: r?.isError === true, playing: ag.anims?.length ?? (ag.anim ? 1 : 0) };
+        out[n + (wet ? `@${wet}` : "")] = { mode: ag.posture ?? "stand", clip: ag.clip, held: ag.heldPose != null, stops: ag.animStops.map((x: any) => `${x.name}:${x.why}`), err: r?.isError === true, playing: ag.anims?.length ?? (ag.anim ? 1 : 0) };
       }
       const { ag, call } = await animAgent(); ag.myOccupancy = { to: "sofa-l" }; ag.joined = true;
       await call("anim", { name: "sitchair" }); await call("anim", { stop: true }); ag.joined = false;
-      out.occupant = { still: ag.myOccupancy?.to ?? null, mode: ag.bodyModeNow() };
+      out.occupant = { still: ag.myOccupancy?.to ?? null, mode: ag.bodyStateNow().posture };
       return out; },
     good: (o) => { const is = (k: string, mode: string, clip: string) => o[k]?.mode === mode && o[k]?.clip === clip && !o[k].held && !o[k].err && o[k].playing === 0 && JSON.stringify(o[k].stops) === JSON.stringify([`${k.split("@")[0]}:stopped`]);
-      return is("sit", "sit", "sit") && is("sitchair", "sit", "sitchair") && is("lie", "lie", "lie") && is("dance", "stand", "idle") && is("dance@swim", "swim", "tread") && o.occupant.still === "sofa-l" && o.occupant.mode === "sit"; } },
+      return is("sit", "sit", "sit") && is("sitchair", "sit", "sitchair") && is("lie", "lie", "lie") && is("dance", "stand", "idle") && is("dance@afloat", "stand", "tread") && o.occupant.still === "sofa-l" && o.occupant.mode === "sit"; } },
   { id: "K2", what: "…anims are layers: a pose (joints) or a tracks loop struck over a sit leaves the sit playing; anim {stop: true} stops every layer (each told), drops the held bones, tells every client to fade the tracks, and rests in the sit; a tracks loop isn't ended by the next tick", async run() {
       const { ag, call, sent } = await animAgent(); ag.joined = true;
       await call("anim", { name: "sit" }); await call("anim", { joints: { head: [0, 0.1, 0, 0.995] } });
       await call("anim", { tracks: { head: [{ t: 0, q: [0, 0, 0, 1] }, { t: 0.5, q: [0, 0.1, 0, 0.995] }] }, dur: 1, mode: "loop" }); ag.tick();
       const layers = (ag.anims ?? []).map((x: any) => x.name), before = ag.animStops.map((x: any) => `${x.name}:${x.why}`), clip0 = ag.clip, held0 = ag.heldPose != null;
       const n = sent.length; await call("anim", { stop: true }); ag.joined = false;
-      return { layers, before, clip0, held0, stops: ag.animStops.map((x: any) => `${x.name}:${x.why}`), held: ag.heldPose != null, clip: ag.clip, mode: ag.bodyModeNow(), fade: sent.slice(n).some((m: any) => m.type === "anim" && m.stop === true) }; },
+      return { layers, before, clip0, held0, stops: ag.animStops.map((x: any) => `${x.name}:${x.why}`), held: ag.heldPose != null, clip: ag.clip, mode: ag.posture ?? "stand", fade: sent.slice(n).some((m: any) => m.type === "anim" && m.stop === true) }; },
     good: (o) => JSON.stringify(o.layers) === '["sit","live","live"]' && o.before.length === 0 && o.clip0 === "sit" && o.held0 && JSON.stringify(o.stops) === '["sit:stopped","live:stopped","live:stopped"]' && !o.held && o.clip === "sit" && o.mode === "sit" && o.fade },
-  { id: "K3", what: "…anim {stop: \"<name>\"} stops only that layer: sit + a pose, stop sit → the pose goes on (and the body-mode rests in sit); a name that isn't playing is a clear \"not playing\" note, not an error, and stops nothing", async run() {
+  { id: "K3", what: "…anim {stop: \"<name>\"} stops only that layer: sit + a pose, stop sit → the pose goes on (and the posture stays sit); a name that isn't playing is a clear \"not playing\" note, not an error, and stops nothing", async run() {
       const { ag, call } = await animAgent();
       await call("anim", { name: "sit" }); await call("anim", { joints: { head: [0, 0.1, 0, 0.995] } });
-      const r = await call("anim", { stop: "sit" }); const after = { layers: (ag.anims ?? []).map((x: any) => x.name), held: ag.heldPose != null, clip: ag.clip, mode: ag.bodyModeNow() };
+      const r = await call("anim", { stop: "sit" }); const after = { layers: (ag.anims ?? []).map((x: any) => x.name), held: ag.heldPose != null, clip: ag.clip, mode: ag.posture ?? "stand" };
       const r2 = await call("anim", { stop: "dance" });
       return { after, stops: ag.animStops.map((x: any) => `${x.name}:${x.why}`), t: r?.content?.[0]?.text, t2: r2?.content?.[0]?.text, e2: r2?.isError === true, layers2: (ag.anims ?? []).map((x: any) => x.name) }; },
     good: (o) => JSON.stringify(o.after.layers) === '["live"]' && o.after.held && o.after.clip === "sit" && o.after.mode === "sit" && JSON.stringify(o.stops) === '["sit:stopped"]' && /not playing "dance"/.test(o.t2) && !o.e2 && JSON.stringify(o.layers2) === '["live"]' },
-  { id: "K4", what: "(R 16:27) anim {stop: \"live\"} stops only ad-libbed anims (joints, tracks), leaving the named ones and the body-mode: sit + a pose + a tracks loop → sit plays on; \"live\" is reserved: no anim by that name (the tool, a clip def, the action bar's table, an object's or a station's anim)", async run(s) {
+  { id: "K4", what: "(R 16:27) anim {stop: \"live\"} stops only ad-libbed anims (joints, tracks), leaving the named ones and the posture: sit + a pose + a tracks loop → sit plays on; \"live\" is reserved: no anim by that name (the tool, a clip def, the action bar's table, an object's or a station's anim)", async run(s) {
       const { ag, call, sent } = await animAgent(); ag.joined = true;
       await call("anim", { name: "sit" }); await call("anim", { joints: { head: [0, 0.1, 0, 0.995] } }); await call("anim", { tracks: { head: [{ t: 0, q: [0, 0, 0, 1] }] }, dur: 1, mode: "loop" });
       const n = sent.length; await call("anim", { stop: "live" }); ag.joined = false;
@@ -536,17 +539,17 @@ const cases: Case[] = [
       s.call("olive", "create-world", { title: s.name }); const made = [s.call("olive", "create", { id: "cup", model: "book", place: { at: [0, 0] } }), s.call("olive", "create", { id: "bench", model: "crate", place: { at: [4, 0] } })].map(show);
       const g = s.call("olive", "set", { id: "cup", component: "grabbable", value: { anim: "live" } });
       const st = s.call("olive", "create", { components: { parent: { to: "bench" }, transform: { pos: [0, 0.5, 0] }, socket: { name: "bunk" }, station: { action: "lie", anim: "live" } } });
-      return { layers: (ag.anims ?? []).map((x: any) => x.name), stops: ag.animStops.map((x: any) => `${x.name}:${x.why}`), held: ag.heldPose != null, clip: ag.clip, mode: ag.bodyModeNow(), fade: sent.slice(n).some((m: any) => m.type === "anim" && m.stop === true),
+      return { layers: (ag.anims ?? []).map((x: any) => x.name), stops: ag.animStops.map((x: any) => `${x.name}:${x.why}`), held: ag.heldPose != null, clip: ag.clip, mode: ag.posture ?? "stand", fade: sent.slice(n).some((m: any) => m.type === "anim" && m.stop === true),
         named: named?.isError === true && /reserved/.test(named.content[0].text), def: (AD.validateAnimationDef?.("live", {}) ?? []).length > 0, bar: (side?.({ live: { clip: "dance" } }) ?? []).length > 0, made, g: show(g), st: show(st) }; },
     good: (o) => JSON.stringify(o.layers) === '["sit"]' && JSON.stringify(o.stops) === '["live:stopped","live:stopped"]' && !o.held && o.clip === "sit" && o.mode === "sit" && o.fade && o.named && o.def && o.bar
       && o.made.every((m: string) => m === "ok") && [o.g, o.st].every((r: string) => /^refused \S+: \S*anim "live" is reserved/.test(r)) },
-  { id: "K5", what: "…the words: AGENTS.md spells out stop (true: every layer, the body-mode's rest, never the bind pose, body-mode unchanged; a name: that layer; \"live\": the ad-libbed ones, a reserved name); the pose-wire doc (docs/reference/POSE-WIRE.md) gives the rest rule and the relay's anim {stop: true}, and the spec reserves \"live\"", run() {
+  { id: "K5", what: "…the words: AGENTS.md spells out stop (true: every layer, the posture's rest, never the bind pose, posture unchanged; a name: that layer; \"live\": the ad-libbed ones, a reserved name); the pose-wire doc (docs/reference/POSE-WIRE.md) gives the rest rule and the relay's anim {stop: true}, and the spec reserves \"live\"", run() {
       const a = readText("AGENTS.md"), md = readText("spec/PROTOCOL.md");
-      const says = (x: string) => /rests in your body-mode's own anim \(stand: idle/.test(x) && /never the bind pose/i.test(x) && /body-mode[^.]{0,40}unchanged/i.test(x) && /stop: \\?"live\\?"/.test(x) && /reserved/.test(x) && /that layer/.test(x);
+      const says = (x: string) => /rests in your posture's own anim \(none: idle/.test(x) && /never the bind pose/i.test(x) && /posture[^.]{0,40}unchanged/i.test(x) && /stop: \\?"live\\?"/.test(x) && /reserved/.test(x) && /that layer/.test(x);
       const body = md.slice(0, md.indexOf("## Version history"));
       return { agents: says(a), spec: (() => { const pw = fs.readFileSync(TREE + "docs/reference/POSE-WIRE.md", "utf8").replace(/\s+/g, " ");
-        // (#376 review 25) the rest rule itself, not only its last clause: the current body-mode's own anim, and bodyMode kept
-        return /rests in its current body-mode's own anim \(`stand`: idle/i.test(pw) && /`bodyMode` is unchanged by the stop/.test(pw) && /never the bind pose/i.test(pw) && /`\{type: "anim", stop: true\}`/.test(pw) && /`live` is reserved/.test(md); })() }; },   // the rest rule and the relay message are client docs since the house's view (#260 10-20); the reserved name is the spec's
+        // (#376 review 25) the rest rule itself, not only its last clause: the current posture's own anim, and posture kept
+        return /rests in its current posture's own anim \(none: idle/i.test(pw) && /`posture` is unchanged by the stop/.test(pw) && /never the bind pose/i.test(pw) && /`\{type: "anim", stop: true\}`/.test(pw) && /`live` is reserved/.test(md); })() }; },   // the rest rule and the relay message are client docs since the house's view (#260 10-20); the reserved name is the spec's
     good: (o) => o.agents && o.spec },
   // ---------------- E: the old name of a gesture, gone (R 10-17 16:26) ----------------
   { id: "E1", what: "(R 16:26) presence pose.anim: the agent's once anim rides the next packet as anim (never the old key); the browser sends pose.anim; a receiver (browser, agent) reads anim alone (the pre-release key is gone: no build that sent it shipped); the server remembers neither", async run() {

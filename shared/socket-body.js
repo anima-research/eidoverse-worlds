@@ -1,6 +1,6 @@
 import { REACH_CHAINS } from './joints.js';
 import { qRotate, qNorm, qHeading } from './rot.js';
-import { readBodyMode } from './body-mode.js';
+import { readPosture } from './body-state.js';
 import { HUMANOID_BONES } from './humanoid.js';
 import { checkAccepts, checkKeys, nearMiss } from './grab.js';
 import { isReservedAnimName } from './anim-defs.js';
@@ -348,7 +348,7 @@ export function seatLook(body, aim) {
  *  direction and the head's on it (seatLook), but for a body that comes through an agent server, which doesn't say where
  *  its head is; else the way the body faces. p: their pose. seat: {station, yaw: the way it faces, null when unknown}, or null. */
 export function lookYaw(p, seat = null) {
-  if (!p || p.clip === 'ragdoll' || readBodyMode(p) === 'lie') return null;
+  if (!p || p.clip === 'ragdoll' || readPosture(p) === 'lie') return null;
   const own = isNum(p.yaw) ? p.yaw : null, head = qNorm(p.xr?.h);
   if (head && own !== null) return own + qHeading(head);
   if (!seat) { const q = qNorm(p.q); return q ? qHeading(q) : own; }

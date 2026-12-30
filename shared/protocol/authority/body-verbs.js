@@ -243,6 +243,7 @@ const EMBODIED_VERBS = {
     let pos = a.pos;
     if (pos === undefined && stay) pos = h.pose.pos.map(r3);
     if (a.at !== undefined && (!Array.isArray(a.at) || a.at.length !== 2 || a.at.some((n) => !Number.isFinite(n)))) refuse("shape", "put takes at: [x, z] (set it down there, on whatever is below)", "");
+    const named = pos !== undefined || a.at !== undefined;   // no place named: straight down from the hand, however far (a swimmer's, to the bed)
     if (pos === undefined) {
       const fam = new Set([a.id, ...descendants(st, a.id)]); const x = a.at ? a.at[0] : h.pose.pos[0], z = a.at ? a.at[1] : h.pose.pos[2];
       for (const k of Object.keys(w.presence.holds)) if (st.entities[k]) for (const d of [k, ...descendants(st, k)]) fam.add(d);
@@ -250,7 +251,7 @@ const EMBODIED_VERBS = {
       const sup = supportBelow(st, x, z, h.pose.pos[1], fam);
       pos = [r3(x), r3(sup.y + under), r3(z)]; }
     if (!Array.isArray(pos) || pos.length !== 3 || pos.some((n) => !Number.isFinite(n))) refuse("shape", "put takes pos: [x, y, z] (or nothing: straight down)", "");
-    const d = dist(gripPoint(me), pos); if (d > REACH) refuse("out-of-reach", `that's ${r3(d)} m from you; you can reach ${REACH} m`, "move closer first");
+    const d = named ? dist(gripPoint(me), pos) : 0; if (d > REACH) refuse("out-of-reach", `that's ${r3(d)} m from you; you can reach ${REACH} m`, "move closer first");
     const q = a.q ?? heldQ(w, h); const value = unitTransform({ pos, q, scale: t.scale });
     const ops = [...(st.entities[a.id].c.parent ? [delOp(a.id, "parent")] : []), setOp(a.id, "transform", value)];
     const plan = admit(w, st, { actor, cap: { kind: "handle", ids: [a.id], comps: ["transform", "parent"] } }, ops);

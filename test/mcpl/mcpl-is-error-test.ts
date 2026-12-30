@@ -82,8 +82,8 @@ const door = (name: string, a: Record<string, unknown> = {}) => settle(handleToo
 
 console.log('\nFLIGHT');
 ag.myRights = { role: 'builder', fly: false };
-/** A fresh flight, as after a body that went down has come to rest: a limp fall can't be launched out of. */
-const relaunch = async () => { ag.endFlight('landed'); await call('take_off'); };
+/** A fresh flight, up off the ground, as after a body that went down has come to rest: a limp fall can't be launched out of. */
+const relaunch = async () => { ag.endFlight('landed'); await call('take_off'); for (let i = 0; i < 5; i++) ag.flying.flightTick(0.1); };
 let r = await call('take_off');
 check('a denied take_off is failed', failed(r) && /cannot fly/.test(said(r)), said(r));
 r = await call('fold_wings');

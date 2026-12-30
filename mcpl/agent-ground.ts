@@ -4,7 +4,7 @@ import { shapeParams, shapedHeightAt, requestGrid, setGridFetcher, waterParams }
 import { flatHeightOf } from "../shared/terrain-math.js";
 import { analyzeWater, waterGridSeg } from "../shared/water-kind.js";
 import { setHeightField, setWaterField, registerSupport, registerSupportGrid, registerMeshSupport, removeSupport, navProbe, inWorld } from "./physics.ts";
-import { NAV_STEP } from "../shared/nav-grid.js";
+import { NAV_FLOOR } from "../shared/nav-grid.js";
 import { collisionTriangles } from "../server/geometry.ts";
 import { decideSupportClass, CERT_MAX_WORLD } from "../shared/support-class.js";
 import { lyingFrame } from "../shared/rot.js";
@@ -162,7 +162,7 @@ export class AgentGround {
    *  any: the structure, the level's index and the floor's world height.
    *  Griddled structures are outside the headless colliders, so this is how
    *  the feet, a walk's support and its routes know such a floor is there.
-   *  A floor within NAV_STEP of the terrain, or at/below the base, is the
+   *  A floor within NAV_FLOOR of the terrain, or at/below the base, is the
    *  terrain's; where storeys' ranges meet the highest wins; `yHint` only picks
    *  which real floor qualifies, never the height. The full rule:
    *  docs/research/headless-storeys.md. */
@@ -183,7 +183,7 @@ export class AgentGround {
           const lv: any = plan.levels[i];
           if (!(lv.base > 0) || lv.y - ly > ROUTE_STEP_METRES / sc || ly - lv.y >= plan.grid.wallH || !floorAtLocal(plan, lv, lx, lz)) continue;
           const height = fx.pos[1] + lv.y * sc;
-          if (height - terrain > NAV_STEP && (!best || height > best.height)) best = { entity: e.id, level: i, height };
+          if (height - terrain > NAV_FLOOR && (!best || height > best.height)) best = { entity: e.id, level: i, height };
         }
       } catch { }
     }
@@ -211,8 +211,8 @@ export class AgentGround {
         plan.levels.forEach((lv: any, i: number) => {
           if (!(lv.base > 0) || !floorAtLocal(plan, lv, lx, lz)) return;
           const height = fx.pos[1] + lv.y * sc;
-          if (height - terrain > NAV_STEP) floors.push({ entity: e.id, level: i, height });
-          else if (own.entity === e.id && own.level === i && terrain - height <= NAV_STEP) floors[0] = { entity: e.id, level: i, height };
+          if (height - terrain > NAV_FLOOR) floors.push({ entity: e.id, level: i, height });
+          else if (own.entity === e.id && own.level === i && terrain - height <= NAV_FLOOR) floors[0] = { entity: e.id, level: i, height };
         });
       } catch { }
     }
@@ -220,7 +220,7 @@ export class AgentGround {
   }
 
   /** Of floorsAt's floors, the one a destination height means, by the navgrid's
-   *  rule (shared/nav-grid.js, route): nearest y, at most `above` (NAV_STEP
+   *  rule (shared/nav-grid.js, route): nearest y, at most `above` (NAV_FLOOR
    *  default) above it and, with `below`, at most that below; null if none.
    *  Ties go to the walk's own floor, then the higher. With `body`, y is a
    *  body's root and the floor is the highest that fits (a body lies up to
@@ -229,7 +229,7 @@ export class AgentGround {
     own: { entity: string; level: number }, body = false): { entity: string | null; level: number; height: number } | null {
     type Floor = { entity: string | null; level: number; height: number };
     const floors = this.floorsAt(x, z, own);
-    const fits = (h: number) => h <= y + (near.above ?? NAV_STEP) && (near.below == null || h >= y - near.below);
+    const fits = (h: number) => h <= y + (near.above ?? NAV_FLOOR) && (near.below == null || h >= y - near.below);
     const isOwn = (f: Floor) => f.entity === own.entity && f.level === own.level;
     let best: Floor | null = null;
     for (const f of floors) {
@@ -246,8 +246,8 @@ export class AgentGround {
   placedNear(x: number, z: number, y: number, near: { above?: number; below?: number }, floor: number, ceiling = Infinity): boolean {
     const probe = navProbe((px, pz) => this.a.heightAt(px, pz));
     if (!probe) return false;
-    const top = inWorld(this.a.world, () => probe.surfaceUnder(x, z, Math.min(y + (near.above ?? NAV_STEP), ceiling - 0.02)));
-    return top > this.a.heightAt(x, z) + 1e-6 && top >= y - (near.below ?? NAV_STEP) && top >= floor - 0.02;
+    const top = inWorld(this.a.world, () => probe.surfaceUnder(x, z, Math.min(y + (near.above ?? NAV_FLOOR), ceiling - 0.02)));
+    return top > this.a.heightAt(x, z) + 1e-6 && top >= y - (near.below ?? NAV_FLOOR) && top >= floor - 0.02;
   }
 
   /** The height the feet belong at: an upper storey's floor under them

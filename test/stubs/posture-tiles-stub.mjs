@@ -28,10 +28,10 @@ export function angleDelta(a, b) { let d = b - a; while (d > Math.PI) d -= 2 * M
 // ---- terrain.js / colliders.js — a flat world; the test places one chair pan when it wants one
 export const heightAt = () => 0;
 export function setEnvironmentFloor() {}
-export const resolveColliders = () => 0;
+export const resolveColliders = (p) => world.floor?.(p) ?? 0;
 export const lastBlockedTop = () => null;
 export const raySegment = () => Infinity;
-export const world = { seat: null, inside: null };   // seat: { id, x, y, z, yaw } → findSeat returns it; inside: (x, y, z) → bool, bodyRoom's knob
+export const world = { seat: null, inside: null, floor: null };   // floor: (pos) → the floor under it; seat: { id, x, y, z, yaw } → findSeat returns it; inside: (x, y, z) → bool, bodyRoom's knob
 export const bodyRoom = (x, y, z) => { const inside = !!world.inside?.(x, y, z); return { inside, room: !inside }; };
 export function findSeat() { return world.seat; }
 // arrival-hold.js: nothing is arriving here (its real module pulls in the whole models realizer)

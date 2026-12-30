@@ -66,6 +66,9 @@ const words = (r: any) => r.map((l: any) => l.text).join(' ');
   const fence = { fence: turned(0, 0, { label: 'Fence', description: 'Long.', model: 'store/fence.glb' }) }, off = ask(fence, { at: 'fence' }, [8, 0, 8]), by = ask(fence, { at: 'fence' }, [8, 0, -8 + 2 / Z]);
   check('a long thin thing set at an angle is as thin as it is: you aren\'t in it from its corner, and its nearest side is where it stands', /11 metres|10 metres/.test(off) && !/You're in/.test(ask(fence, {}, [8, 0, 8])) && /2 metres\./.test(by) && /About 28 by 0\.2 metres, 2 high/.test(off), { off, first: ask(fence, {}, [8, 0, 8]), by });
   const floors = ask({ cellar: at(3, 0, { label: 'Cellar lamp', description: 'x' }, -4), roof: at(0, 9, { label: 'Roof statue', description: 'x' }, 12) });
+  const doing = (more: any) => words(describe(world({ people: [{ id: 'Ada', pose: { ...pose(0, 3), ...more } }] }))).match(/⟨Ada⟩, ahead, 3 metres(?:, (?!facing)([a-z ]+?))?(?:, facing away)?\./)?.[1] ?? null;
+  const did = [{ support: 'ground' }, { support: 'ground', posture: 'sit' }, { support: 'ground', posture: 'lie' }, { support: 'water' }, { support: 'air' }, { support: 'none' }, { support: 'ground', clip: 'walk' }, { support: 'ground', clip: 'sitchair' }, { support: 'ground', clip: 'lie' }, { bodyMode: 'swim' }].map(doing);
+  check('what somebody is doing is read from what holds them up and how they carry themselves, or from an older page\'s one word', JSON.stringify(did) === JSON.stringify([null, 'sitting', 'lying down', 'swimming', 'flying', 'falling', 'walking', 'sitting', 'lying down', 'swimming']), did);
   check('what is a floor away isn\'t what you\'re by, and what you face says it is up there', !/You're by/.test(floors) && /You face «Roof statue», 9 metres off, 10 metres up\./.test(floors), floors); }
 
 // the two callers, on one world from one spot

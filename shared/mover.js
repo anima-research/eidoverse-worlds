@@ -14,17 +14,36 @@ export const MOVER = Object.freeze({
     run: 4.0,
     creep: 0.55,
     ease: 10,
+    stop: Infinity,   // m/s², how fast the legs shed or turn their own speed: at once
   }),
   body: Object.freeze({
     radius: 0.2,
     height: 1.7,
-    step: 0.8,
+    step: 0.4,       // what every walker steps up onto without climbing: stairs, kerbs, doorsteps, and not a chair (0.45)
+    clear: 0.8,      // what is lower than this never stops a body for the authority, nor a surface with no sides anybody: the walker's own colliders judge it
   }),
   track: Object.freeze({
     speed: 6,
     cap: 4,
     spawnR: 2,
     sweep: 0.05,
+  }),
+  // a body's own fall, not a thing's: things fall at the physics engine's 9.81, and this is why a jump doesn't float
+  fall: Object.freeze({
+    gravity: 16,
+    max: 40,
+  }),
+  // a speed the legs didn't make (a fall's, a flight's, a seat's), once the feet are down
+  carry: Object.freeze({
+    brake: 20,      // m/s²
+    stumble: 12,    // m/s along the ground at touchdown, past which a body goes down
+  }),
+  air: Object.freeze({
+    steer: 8,       // m/s²
+  }),
+  jump: Object.freeze({
+    speed: 5.6,
+    coyote: 0,   // s after leaving the ground that a jump still counts
   }),
   arrive: Object.freeze({
     tolerance: 0.01,
@@ -43,9 +62,6 @@ export const MOVER = Object.freeze({
     deep: 1.3,
   }),
 });
-
-/** How fast a falling body speeds up, m/s² (thrown things fall at 9.81, shared/sim.js). */
-export const GRAVITY = 16;
 
 /** The authority's name for the body's track numbers: the same numbers as MOVER, under the names authority.js uses. */
 export const TRACK = Object.freeze({
@@ -76,28 +92,53 @@ export function easeSpeed(prev, target, dt) {
   return v < 0.02 ? 0 : v;
 }
 
-/** The body as an axis-aligned box over its feet at p: from `step` up (a ledge below that is walked onto, not hit) to
+const toward = (v, to, by) => { const dx = to[0] - v[0], dz = to[1] - v[1], d = Math.hypot(dx, dz); return !(d > by) ? [to[0], to[1]] : [v[0] + dx / d * by, v[1] + dz / d * by]; };
+/** Faster along the ground than `top`, the fastest the legs go here: a speed the body brought with it. (The slack is for a
+ *  velocity measured from the ground covered.) */
+export const isCarried = (v, top) => Math.hypot(v[0], v[1]) > top + 1e-3;
+/** THE GROUND LAW: one step of the velocity along the ground, [vx, vz]. Up to `top` the legs own it, and it is what they
+ *  make (`legs`), reached at `stop`. Past it, it keeps its direction and brakes down to `top`. */
+export function groundVel(v, legs, { top, dt, law = MOVER, brake = law.carry.brake, stop = law.walk.stop }) {
+  if (!isCarried(v, top)) return toward(v, legs, stop * dt);
+  const h = Math.hypot(v[0], v[1]), k = Math.max(top, h - brake * dt) / h;
+  return [v[0] * k, v[1] * k];
+}
+/** THE AIR LAW: with nothing asked the velocity is kept; `wish` turns it by `steer`, straight toward it, so never past the faster of the two. */
+export function airVel(v, wish, { dt, law = MOVER, steer = law.air.steer }) {
+  return Math.hypot(wish[0], wish[1]) ? toward(v, wish, steer * dt) : [v[0], v[1]];
+}
+/** What a step that set out at `v` really did, [dx, dz] metres in `dt`: slower where something stopped it, never faster (a
+ *  push out of a wall isn't speed). */
+export function velAfter(v, moved, dt) {
+  if (!(dt > 0)) return [v[0], v[1]];
+  const did = [moved[0] / dt, moved[1] / dt], h = Math.hypot(did[0], did[1]), k = h > 0 ? Math.min(1, Math.hypot(v[0], v[1]) / h) : 0;
+  return [did[0] * k, did[1] * k];
+}
+
+/** The body as an axis-aligned box over its feet at p: from `clear` up to
  *  its height, `radius` either side. The authority tests this box against the world's solids.
  *  `level` (a water surface's y) is given while the WATER's rule holds for the step (floorStep's `swim`): a swimmer hauls
- *  out onto anything up to `climb` above the surface, so its box is the box of a body standing `step` below that line —
- *  what it can haul onto is exactly what a walker there steps onto, and a quay higher than `climb` is a wall. */
+ *  out onto anything up to `climb` above the surface, so its box is the box of a body standing `clear` below that line:
+ *  a quay higher than `climb` is a wall. */
 export function bodyBox(p, scale = 1, level = null) {
   const s = clampScale(scale), r = MOVER.body.radius * s;
-  const feet = level != null && Number.isFinite(level) ? level + (MOVER.swim.climb - MOVER.body.step) * s : p[1];
-  return { min: [p[0] - r, feet + MOVER.body.step * s, p[2] - r], max: [p[0] + r, feet + MOVER.body.height * s, p[2] + r] };
+  const feet = level != null && Number.isFinite(level) ? level + (MOVER.swim.climb - MOVER.body.clear) * s : p[1];
+  return { min: [p[0] - r, feet + MOVER.body.clear * s, p[2] - r], max: [p[0] + r, feet + MOVER.body.height * s, p[2] + r] };
 }
+/** Step height at `scale`: small avatars keep the full 0.4 m so standard stairs stay walkable; larger bodies step higher. */
+export const stepFor = (scale = 1, law = MOVER) => law.body.step * Math.max(1, clampScale(scale));
 /** The body's capsule for a client's collider pass: radius and height for its size. */
 export function capsule(scale = 1) {
   const s = clampScale(scale);
-  return { r: MOVER.body.radius * s, tall: MOVER.body.height * s, step: MOVER.body.step * s };
+  return { r: MOVER.body.radius * s, tall: MOVER.body.height * s, step: stepFor(s) };
 }
 
 /** The floor rule, one line, every caller: a floor at `top` is walked onto when it is no more than a step above the
  *  feet at y (any floor below is stepped down onto). */
-export const floorOk = (y, top, scale = 1) => top <= y + MOVER.body.step * clampScale(scale) + 1e-9;
+export const floorOk = (y, top, scale = 1) => top <= y + stepFor(scale) + 1e-9;
 
 /** A ledge a body can climb onto with a mantle (the client's jump-at-a-wall): above a step, up to its height. */
-export const canMantle = (reach, scale = 1) => { const s = clampScale(scale); return reach > MOVER.body.step * s && reach <= MOVER.body.height * s; };
+export const canMantle = (reach, scale = 1) => { const s = clampScale(scale); return reach > stepFor(s) && reach <= MOVER.body.height * s; };
 
 /** This close to the target (in the ground plane) is arrived. */
 export function arrived(pos, target, tolerance = MOVER.arrive.tolerance) {
@@ -210,11 +251,15 @@ export function stepWalk({ pos, dir, dt, run = false, creep = false, scale = 1, 
   const nx = pos[0] + (dir[0] / len) * d, nz = pos[2] + (dir[1] / len) * d;
   let ny = pos[1], stance = st0, boxLevel = st0?.swimming ? level0 : null;
   if (env.floorAt) {
-    const f = env.floorAt(nx, nz, pos[1]);
-    if (Number.isFinite(f)) {
-      const r = floorStep({ y: pos[1], ground0: g0, level0, f, level1: env.waterAt ? env.waterAt(nx, nz) : undefined, height: H, scale });
-      if (r.blocked) return { pos: here, moved: 0, blocked: r.blocked, stance: st0 };
-      ny = r.y; if (r.stance) stance = r.stance; boxLevel = r.swim ? r.level : null;
+    // the floor every 0.1 m along the stride: a long stride up a slope is no ledge
+    const n = st0?.depth > 0 ? 1 : Math.max(1, Math.ceil(d / 0.1 - 1e-9)); let g = g0, lv = level0;
+    for (let i = 1; i <= n; i++) {
+      const x = i === n ? nx : pos[0] + (nx - pos[0]) * i / n, z = i === n ? nz : pos[2] + (nz - pos[2]) * i / n;
+      const f = env.floorAt(x, z, ny); if (!Number.isFinite(f)) continue;
+      const lv1 = env.waterAt ? env.waterAt(x, z) : undefined;
+      const r = floorStep({ y: ny, ground0: g, level0: lv, f, level1: lv1, height: H, scale });
+      if (r.blocked) return { pos: here, moved: 0, blocked: { ...r.blocked, at: [x, z] }, stance: st0 };
+      ny = r.y; g = f; lv = lv1; if (r.stance) stance = r.stance; boxLevel = r.swim ? r.level : null;
     }
   }
   const to = [nx, ny, nz];

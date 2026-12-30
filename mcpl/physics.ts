@@ -434,6 +434,7 @@ export class HeadlessBody {
     rootY?: number;
     pins?: Array<{ j: string; at: number[] }>;
     sim?: { j: string[]; p: number[]; v: number[] } | null;
+    v?: number[] | null;   // the body's velocity as it goes down (a handover's `sim` has its own)
   }) {
     this.pose(opts.x, opts.z, opts.yaw, opts.pose ?? null);
     if (opts.rootY != null) {
@@ -452,6 +453,8 @@ export class HeadlessBody {
     // free the previous body first: a Bullet body owns a wasm world, and dropping the reference leaks it
     this.rd?.dispose?.();
     this.rd = new this.m.Body(this.av, lean, this.av.restBonePositions(), seed);
+    if (opts.v && !seed) this.rd.carry(new this.m.THREE.Vector3(opts.v[0], opts.v[1], opts.v[2]));
+    this.rootWas = this.av.root.position.toArray();
     if (this.rd) this.rd.waterSource = this.waterSource;
     for (const p of opts.pins ?? []) this.setPin(p.j, p.at);
     if (process.env.BODY_DEBUG && this.rd) {
@@ -519,16 +522,18 @@ export class HeadlessBody {
     return this._bv;
   }
 
-  private stepIn(dt: number): { pose: Record<string, number[]>; p: number[]; hipsY: number; done: boolean; settled: boolean; supported: boolean } | null {
+  private rootWas = [0, 0, 0];
+  private stepIn(dt: number): { pose: Record<string, number[]>; p: number[]; v: number[]; hipsY: number; done: boolean; settled: boolean; supported: boolean } | null {
     if (!this.rd) return null;
     this.rd.step(dt);
     const pose = this.rd.done ? this.rd.finalPose : this.rd.pose;
     if (!pose) return null;
     const r = this.av.root.position;
     const out = {
-      pose, p: [r.x, r.y, r.z], hipsY: Number(this.rd.p?.hips?.y),
+      pose, p: [r.x, r.y, r.z], v: r.toArray().map((n: number, i: number) => (n - this.rootWas[i]) / dt), hipsY: Number(this.rd.p?.hips?.y),
       done: !!this.rd.done, settled: !!this.rd.settled, supported: !!this.rd.supported,
     };
+    this.rootWas = out.p;
     if (this.rd.done && process.env.BODY_DEBUG) {
       let lo = Infinity, who = "";
       for (const [j, v] of Object.entries(this.rd.p ?? {})) {

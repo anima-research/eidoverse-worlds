@@ -17,7 +17,7 @@ import { WorldAgent } from "../../mcpl/agent.ts";
 import { noWorldUrl } from "../harness/no-world.ts";
 import { tryUntil, pause } from "../gate/wait.ts";
 import { describeHere, planStructure } from "../../shared/structure.js";
-import { NAV_STEP } from "../../shared/nav-grid.js";
+import { NAV_FLOOR } from "../../shared/nav-grid.js";
 import { destinationOf } from "../../shared/places.js";
 
 let failures = 0;
@@ -148,9 +148,10 @@ console.log("\nstorey-aware walking\n");
 }
 {
   const ag = agentIn(20);              // floating far above the house: nothing under the feet
+  const ys: number[] = [], step = ag.tick; ag.tick = () => { step.call(ag); ys.push(ag.pos.y); };
   const legs = await legsAfterFall(ag, 3.5, 0.5);
-  check("a floating y is not trusted: the body resolves to the terrain and walks the ground plan",
-    legs.length === 0 && ag.pos.y === 0, `legs=${JSON.stringify(legs)} y=${ag.pos.y}`);
+  check("a floating y is not trusted: the body falls the whole way (never put on the ground in a tick) and walks the plan of the storey it lands on",
+    ys.length > 12 && ys.every((y, i) => !i || ys[i - 1] - y < 2.5) && Math.abs(ag.pos.y - upperY) < 1e-9 && legs.length >= 2, `legs=${JSON.stringify(legs)} ys=${ys.map((y) => y.toFixed(2)).join(" ")}`);
 }
 {
   const ag = agentIn(upperY);
@@ -222,7 +223,7 @@ console.log("\na corner cut by a diagonal, floored on one half (findings 2 and 3
   const cornerProbe = upstairs.walkProbeGround(upstairs.walkSupport());
   check("a floor walk's probe stands on the cut cell's floored half",
     Math.abs(cornerProbe(1.8, 0.2) - up) < 1e-9, String(cornerProbe(1.8, 0.2)));
-  check("…and over its hole finds a drop the grid won't take", up - cornerProbe(1.2, 0.8) > NAV_STEP, String(cornerProbe(1.2, 0.8)));
+  check("…and over its hole finds a drop the grid won't take", up - cornerProbe(1.2, 0.8) > NAV_FLOOR, String(cornerProbe(1.2, 0.8)));
   // finding 2, from the product side: the feet read the half, so a body over
   // the hole is on the ground floor, and the ground plan is the one to route on.
   const ag = agentIn(up, { house: CORNER });
@@ -274,13 +275,13 @@ console.log("\nwhich levels hold the feet: those raised above their building's b
 {
   // a floor more than a route step but less than the walk grid's step above
   // the terrain is the terrain's too: a floor walk's grid could step off it.
-  // The grid's step is the one walker's (NAV_STEP, shared/mover.js); a level's
+  // The grid's step is the one walker's (NAV_FLOOR, shared/mover.js); a level's
   // walk surface is 0.1 m over its declared y.
-  const LOW = { levels: [{ y: NAV_STEP - 0.12, tiles, walls: [], apertures: [] }] };
+  const LOW = { levels: [{ y: NAV_FLOOR - 0.12, tiles, walls: [], apertures: [] }] };
   const lowY = planStructure(LOW).levels[0].y;
   const ag = agentIn(lowY, { house: LOW });
   check(`a floor within the walk grid's step of the terrain (${lowY.toFixed(2)} m) doesn't hold the feet either`, ag.groundAt(ag.pos.x, ag.pos.z) === 0, `${ag.groundAt(ag.pos.x, ag.pos.z)} (floor ${lowY})`);
-  const ABOVE = { levels: [{ y: NAV_STEP - 0.05, tiles, walls: [], apertures: [] }] };
+  const ABOVE = { levels: [{ y: NAV_FLOOR - 0.05, tiles, walls: [], apertures: [] }] };
   const aboveY = planStructure(ABOVE).levels[0].y;
   const up = agentIn(aboveY, { house: ABOVE });
   check(`…and one just past it (${aboveY.toFixed(2)} m) does`, Math.abs(up.groundAt(up.pos.x, up.pos.z) - aboveY) < 1e-9, `${up.groundAt(up.pos.x, up.pos.z)} (floor ${aboveY})`);
@@ -347,8 +348,8 @@ console.log("\nthe feet keep the storey when the walk ends, after a tumble and a
       failed && toGround.test(said) && Math.abs(ag.pos.y - upperY) < 1e-9 && !ag.target && ag.pins.has("hips"), `${said} at ${ag.pos.y}, pins ${ag.pins.size}`);
   }
   // move's rule for a height, at its edges: the floor no more than a step
-  // (NAV_STEP) above y, and no cap above a floor
-  for (const [what, y, refused] of [[`${(NAV_STEP - 0.02).toFixed(2)} m below its floor`, upperY - (NAV_STEP - 0.02), false], [`${(NAV_STEP + 0.05).toFixed(2)} m below its floor`, upperY - (NAV_STEP + 0.05), true],
+  // (NAV_FLOOR) above y, and no cap above a floor
+  for (const [what, y, refused] of [[`${(NAV_FLOOR - 0.02).toFixed(2)} m below its floor`, upperY - (NAV_FLOOR - 0.02), false], [`${(NAV_FLOOR + 0.05).toFixed(2)} m below its floor`, upperY - (NAV_FLOOR + 0.05), true],
     ["2.9 m above its floor, past the storey's height", upperY + 2.9, false]] as const) {
     const w = await walkThere(agentIn(upperY), 2.5, 1.5, y);
     check(`from the upper floor, a walk whose y is ${what} ${refused ? "is refused" : "walks there on it"}`,
@@ -359,7 +360,7 @@ console.log("\nthe feet keep the storey when the walk ends, after a tumble and a
   const { said: upward, failed: upwardFailed } = await walkTool(agentIn(mid, { house: TALL }), { x: 2.5, z: 1.5, y: top });
   check("from the middle floor, a walk to the floor above it is refused, saying it's another storey of this building and where",
     upwardFailed && /is on another storey of this building, whose floor is at 6\.10m, not on the floor you stand on \(3\.10m\)/.test(upward), upward);
-  for (const [what, y, refused] of [[`${(NAV_STEP - 0.02).toFixed(2)} m below the top floor, a step from it`, top - (NAV_STEP - 0.02), true], [`${(NAV_STEP + 0.05).toFixed(2)} m below the top floor`, top - (NAV_STEP + 0.05), false]] as const) {
+  for (const [what, y, refused] of [[`${(NAV_FLOOR - 0.02).toFixed(2)} m below the top floor, a step from it`, top - (NAV_FLOOR - 0.02), true], [`${(NAV_FLOOR + 0.05).toFixed(2)} m below the top floor`, top - (NAV_FLOOR + 0.05), false]] as const) {
     const w = await walkThere(agentIn(mid, { house: TALL }), 2.5, 1.5, y);
     check(`from the middle floor, a walk whose y is ${what} ${refused ? "is refused as the top floor" : "walks there on the middle floor"}`,
       refused ? w.r === false && /another storey of this building, whose floor is at 6\.10m/.test(String(w.refusal)) : w.r === true, `${String(w.r)} ${w.refusal ?? ""}`);
@@ -393,7 +394,7 @@ console.log("\nthe feet keep the storey when the walk ends, after a tumble and a
   {
     const { boxMesh } = await import("../fixtures/two-storey-fixture.ts");
     const { registerMeshSupport, removeSupport } = await import("../../mcpl/physics.ts");
-    for (const [at, world, below, goes] of [[+(5.7 - NAV_STEP - 0.05).toFixed(2), "", undefined, false], [+(5.7 - NAV_STEP + 0.05).toFixed(2), "", undefined, true], [6.05, "", undefined, true], [6.2, "", undefined, false],
+    for (const [at, world, below, goes] of [[+(5.7 - NAV_FLOOR - 0.05).toFixed(2), "", undefined, false], [+(5.7 - NAV_FLOOR + 0.05).toFixed(2), "", undefined, true], [6.05, "", undefined, true], [6.2, "", undefined, false],
       [5.7, "elsewhere", undefined, false], [5.2, "", 0.1, false]] as const) {
       const ag = agentIn(mid, { house: TALL });
       const { pos, idx } = boxMesh([[2.1, at - 0.05, 1.1, 2.9, at, 1.9]]);
@@ -821,16 +822,16 @@ console.log("\nwhat is placed on an upper storey is walked round, as it is on th
   ag.entities.set("next", { id: "next", model: "house", pos: [10, 0, 0], yaw: 0, actor: "test", structure: DECK });
   ag.heightAt = (x: number, z: number) => (x > 3 && x < 10 ? deckY - 0.3
     : x >= 1 && x < 2 && z >= 1 ? deckY + 1 : x >= 2 && x < 3 && z >= 1 ? deckY + 0.3
-    : x >= 0 && x < 0.5 && z >= 1 ? deckY + NAV_STEP - 0.02 : x >= 0.5 && x < 1 && z >= 1 ? deckY + NAV_STEP + 0.02 : 0);
+    : x >= 0 && x < 0.5 && z >= 1 ? deckY + NAV_FLOOR - 0.02 : x >= 0.5 && x < 1 && z >= 1 ? deckY + NAV_FLOOR + 0.02 : 0);
   const probe = ag.walkProbeGround(ag.walkSupport());
   check("a floor walk's probe stands on its own floor", Math.abs(probe(0.5, 0.5) - deckY) < 1e-9, String(probe(0.5, 0.5)));
   check("…and on it at its low end, where the ground beneath rises to 0.3 m below it", Math.abs(probe(3.5, 0.5) - deckY) < 1e-9, String(probe(3.5, 0.5)));
   check("…and where the ground comes up within a step above it", Math.abs(probe(2.5, 1.5) - deckY) < 1e-9, String(probe(2.5, 1.5)));
-  check("…but where the ground rises more than a step above it, the deck is buried: a drop", deckY - probe(1.5, 1.5) > NAV_STEP, String(probe(1.5, 1.5)));
-  check(`…the step being the grid's (${NAV_STEP} m): ground ${(NAV_STEP - 0.02).toFixed(2)} m above it still leaves the deck`, Math.abs(probe(0.25, 1.5) - deckY) < 1e-9, String(probe(0.25, 1.5)));
-  check(`…and ground ${(NAV_STEP + 0.02).toFixed(2)} m above it buries it`, deckY - probe(0.75, 1.5) > NAV_STEP, String(probe(0.75, 1.5)));
-  check("…beside it, over ground within a step of it, finds a drop the grid won't take", deckY - probe(5, 0.5) > NAV_STEP, String(probe(5, 0.5)));
-  check("…and so on another building's floor at its height", deckY - probe(10.5, 0.5) > NAV_STEP, String(probe(10.5, 0.5)));
+  check("…but where the ground rises more than a step above it, the deck is buried: a drop", deckY - probe(1.5, 1.5) > NAV_FLOOR, String(probe(1.5, 1.5)));
+  check(`…the step being the grid's (${NAV_FLOOR} m): ground ${(NAV_FLOOR - 0.02).toFixed(2)} m above it still leaves the deck`, Math.abs(probe(0.25, 1.5) - deckY) < 1e-9, String(probe(0.25, 1.5)));
+  check(`…and ground ${(NAV_FLOOR + 0.02).toFixed(2)} m above it buries it`, deckY - probe(0.75, 1.5) > NAV_FLOOR, String(probe(0.75, 1.5)));
+  check("…beside it, over ground within a step of it, finds a drop the grid won't take", deckY - probe(5, 0.5) > NAV_FLOOR, String(probe(5, 0.5)));
+  check("…and so on another building's floor at its height", deckY - probe(10.5, 0.5) > NAV_FLOOR, String(probe(10.5, 0.5)));
   ag.joined = true;
   const walk = ag.walkTo(3.5, 0.5, false, 30_000, 0.05);
   const ys: number[] = [];
@@ -873,7 +874,7 @@ console.log("\nwhat is placed on an upper storey is walked round, as it is on th
   }
 }
 {
-  // A deck a step (NAV_STEP) above the terrain is one rule's edge
+  // A deck a step (NAV_FLOOR) above the terrain is one rule's edge
   // for both standing (storeyUnder) and a destination's floor (floorMeant):
   // just under a step up it is the terrain's, so a walk on it is the
   // terrain's, and goes down; just over, it is a storey, which a walk from it
@@ -881,7 +882,7 @@ console.log("\nwhat is placed on an upper storey is walked round, as it is on th
   // ground walks).
   const { boxMesh } = await import("../fixtures/two-storey-fixture.ts");
   const { registerMeshSupport, removeSupport } = await import("../../mcpl/physics.ts");
-  for (const [h, storey] of [[+(NAV_STEP - 0.02).toFixed(2), false], [+(NAV_STEP + 0.02).toFixed(2), true]] as const) {
+  for (const [h, storey] of [[+(NAV_FLOOR - 0.02).toFixed(2), false], [+(NAV_FLOOR + 0.02).toFixed(2), true]] as const) {
     const LOW = { levels: [{ y: h - 0.1, tiles, walls: [], apertures: [] }] };
     const lowY = planStructure(LOW).levels[0].y;
     const on = agentIn(lowY, { house: LOW });
@@ -937,7 +938,7 @@ console.log("\nwhat is placed on an upper storey is walked round, as it is on th
   const deckY = planStructure(ROW).levels[0].y;
   const ag = agentIn(deckY, { house: ROW });
   ag.heightAt = (_x: number, z: number) => (z < 0 || z >= 1 ? deckY - 0.3 : 0);
-  const { pos, idx } = boxMesh([[1.7, deckY, 0, 2.3, deckY + 1, 0.8]]);
+  const { pos, idx } = boxMesh([[1.7, deckY, 0, 2.3, deckY + 2, 0.8]]);
   const chest = `${ag.world}/row-chest`;
   const fitted = await registerMeshSupport("storey-walk-test", chest, { positions: new Float32Array(pos), indices: new Uint32Array(idx) }, { position: [0, 0, 0], yaw: 0, scale: 1 });
   check("setup: the chest across the deck is a collider", fitted);
@@ -948,6 +949,14 @@ console.log("\nwhat is placed on an upper storey is walked round, as it is on th
   const walked = await Promise.race([walk, pause("the walk's answer has had 300 ms to come", 300).then(() => "pending")]);
   check("a floor walk whose only way round a chest is off the deck is refused, not routed over the ground beside it",
     walked === false && /no walkable way/.test(ag.walkRefusal ?? ""), `${String(walked)} ${ag.walkRefusal}`);
+  await removeSupport("storey-walk-test", chest);
+  // a chest it can climb, it goes over: never off the deck
+  const low = boxMesh([[1.7, deckY, 0, 2.3, deckY + 1, 0.8]]), ys: number[] = [];
+  await registerMeshSupport("storey-walk-test", chest, { positions: new Float32Array(low.pos), indices: new Uint32Array(low.idx) }, { position: [0, 0, 0], yaw: 0, scale: 1 });
+  ag.pos = { x: 0.5, y: deckY, z: 0.5 }; ag.returnBody({ resting: true });
+  const over = ag.walkTo(3.5, 0.5, false, 30_000, 0.05); for (let i = 0; i < 600 && ag.target; i++) { ag.tick(); ys.push(ag.pos.y); }
+  check("…and over one a metre high it climbs, up and down again, never leaving the deck",
+    (await Promise.race([over, pause("the walk's answer has had 300 ms to come", 300).then(() => false)])) === true && Math.min(...ys) >= deckY - 1e-6 && Math.max(...ys) > deckY + 0.99, `${ag.walkRefusal ?? ag.walkStopReason ?? ""} y ${Math.min(...ys)}..${Math.max(...ys)}`);
   await removeSupport("storey-walk-test", chest);
   ag.joined = false;
 }
@@ -1049,7 +1058,7 @@ console.log("\nGreptile's review of October 19: a floor walk's lowest ground, th
     ag.joined = false;
     return { walked, refusal: ag.walkRefusal ?? "", ys, end: { ...ag.pos } };
   };
-  const chest: [string, number[][]] = ["chest", [[1.7, deckY, 0, 2.3, deckY + 1, 0.8]]];
+  const chest: [string, number[][]] = ["chest", [[1.7, deckY, 0, 2.3, deckY + 2, 0.8]]];
   // Greptile's case: stairs of placed slabs, 0.3 m a tread, beside the deck
   // lead down to within a step of the drop walkProbeGround answers off it;
   // the walk went down one stair, across the open air at that drop and up

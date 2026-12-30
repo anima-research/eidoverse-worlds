@@ -96,6 +96,12 @@ const { ok, done } = SU;
   { const W = "ghost-hand"; mk(W); take(W, "a", 0); take(W, "b", 3); call(W, "vic", "move", { to: [0, 0, 0] });
     const r = call(W, "vic", "put", { id: "b" });
     ok(r.ok && pos(W, "b")[1] === 0, "H2 …and the same with no `at` (straight down from the hand)", { r: code(r), b: pos(W, "b") }); }
+  { const W = "lake"; mk(W, false);   // 6 m of water, no physics: the thing is set down, not dropped
+    call(W, "rowan", "set", { id: "@world", component: "terrain", value: { amplitude: 0, size: 80, features: [{ type: "flatten", x: 20, z: 0, radius: 6, height: -6, edge: 0.01 }] } });
+    call(W, "rowan", "set", { id: "@world", component: "water", value: { level: 0 } });
+    call(W, "rowan", "create", { id: "f", model: "crate", components: { grabbable: { who: "basic" }, transform: { pos: [20.6, -0.6, 0] } } });
+    call(W, "vic", "move", { to: [20, -1, 0], teleport: true }); const g = call(W, "vic", "grab", { id: "f" }), far = call(W, "vic", "put", { id: "f", at: [20, 0] }), r = call(W, "vic", "put", { id: "f" });
+    ok(g.ok && code(far) === "out-of-reach" && r.ok && pos(W, "f")[1] < -5.9, "H2b a swimmer lets go with no place named: it goes straight down to the bed; a place it names is still reach-checked", { g: code(g), far: code(far), r: code(r), f: pos(W, "f") }); }
   { const W = "sliver"; mk(W); take(W, "b", 3); call(W, "vic", "move", { to: [1.2, 0, -0.8] }); call(W, "vic", "move", { to: [0.6, 0, -0.7] });
     const r = call(W, "vic", "put", { id: "b", at: [0.48, 0] }); clock.advance(6000);
     const w = openWorld(root, W); const p = simFold(w.entries, w.now())?.sim?.bodies?.b?.p ?? pos(W, "b");

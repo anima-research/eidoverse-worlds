@@ -193,21 +193,30 @@ function groundSteps(st, from, pts, size, now = null) {
     if (k < pts.length - 1 && Math.hypot(p[0] - judged[0], p[2] - judged[2]) < MOVER.track.sweep - 1e-9) {
       out.push({ p, box: bodyBox([p[0], Math.max(p[1], cur.y), p[2]], s, swimNow ? cur.lv : null) }); continue; }
     judged = p; const lv1 = L(p);
-    const reach = Math.max(cur.y + MOVER.body.step * s, lastSwim ? reachW(lastSwim.lv) : -Infinity);
+    const reach = Math.max(cur.y + MOVER.body.clear * s, lastSwim ? reachW(lastSwim.lv) : -Infinity);
     const f = supportBelow(st, p[0], p[2], reach).y;
     let r = step({ y: cur.y, ground0: cur.ground, level0: cur.lv, f, level1: lv1 });
     if (r.blocked && lastSwim) { const r2 = step({ y: lastSwim.y, ground0: lastSwim.ground, level0: lastSwim.lv, f, level1: lv1 }); if (!r2.blocked) r = r2; }
+    // a rise a body can climb onto is a climb, however it got its feet up there (a person's jump, a walk's own climb)
+    if (r.blocked && !r.swim && f - cur.y <= MOVER.body.height * s) r = { y: f, stance: null, swim: false, blocked: null };
     if (r.blocked) return { blocked: { at: p, top: r.blocked.top, from: cur.y, swim: !!lastSwim && r.swim, lv: lastSwim?.lv ?? lv1 }, out };
     out.push({ p, box: bodyBox([p[0], Math.max(p[1], r.y), p[2]], s, r.swim ? lv1 : null) });
     cur = { y: r.y, ground: f, lv: lv1 }; swimNow = r.swim; if (r.stance?.swimming) lastSwim = cur;
   }
   return { blocked: null, out };
 }
+/** What stops a move, or null. A climb, onto something no higher than a body or down off it, goes over at the upper height. */
 function pathBlocked(w, st, from, to, size, now = w?.now?.() ?? null) {
+  const block = straightBlocked(w, st, from, to, size, now), up = to[1] - from[1];
+  if (!block || block.ground || Math.abs(up) < 1e-3 || Math.abs(up) > MOVER.body.height * lawOf(size).scale) return block;
+  const over = up > 0 ? [from[0], to[1], from[2]] : [to[0], from[1], to[2]];
+  return straightBlocked(w, st, from, over, size, now) || straightBlocked(w, st, over, to, size, now) ? block : null;
+}
+function straightBlocked(w, st, from, to, size, now = w?.now?.() ?? null) {
   const pts = sweep(from, to); const law = groundSteps(st, from, pts, size, now), s = lawOf(size).scale;
   if (law?.blocked) { const L = law.blocked;
     return { ground: true, reason: L.swim ? `the bank at [${L.at.map(r3).join(", ")}] stands ${r3(L.top - L.lv)} m above the water: higher than a swimmer can haul out (${r3(MOVER.swim.climb * s)} m)`
-      : `the ground at [${L.at.map(r3).join(", ")}] rises ${r3(L.top - L.from)} m from where you stand: a ledge higher than a step (${r3(MOVER.body.step * s)} m)` }; }
+      : `the ground at [${L.at.map(r3).join(", ")}] rises ${r3(L.top - L.from)} m from where you stand: higher than a body climbs (${r3(MOVER.body.height * s)} m)` }; }
   const boxes = law ? law.out.map((x) => x.box) : [bodyBox(from, s), ...pts.map((p) => bodyBox(p, s))];
   const already = new Set(); const b0 = boxes[0];
   for (const id of near(st, b0.min, b0.max)) if (hitsIx(st, b0, id, 0.01)) already.add(id);

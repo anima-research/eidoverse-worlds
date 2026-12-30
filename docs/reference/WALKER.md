@@ -6,11 +6,11 @@ keeps what a builder needs.
 ## Summary
 
 - `move {to, run?, tolerance?}` (mode `walk`) routes through doors and arches in griddled structures.
-- A body's step is 0.8 m (`NAV_STEP`). At a wall crossing, a solid span blocks the band from the feet to 0.5 m above
+- A body steps up 0.4 m (`NAV_STEP`) and climbs a ledge up to its height (1.7 m). At a wall crossing, a solid span blocks the band from the feet to 0.5 m above
   them.
 - A walk is planned before it touches the body. A refused walk is refused before a step, with a reason.
 - A walk asked with the feet in the air ends the flight or tumble, and the body falls: nothing walks in the air.
-- Upstairs, the feet are on a storey when its floor is more than a step above the terrain under them
+- Upstairs, the feet are on a storey when its floor is more than 0.8 m above the terrain under them
   (`storeyUnder`). A walk from a floor stays on it.
 - The authority still walks the body, stretch by stretch, so a wall the planner doesn't know still stops the walk.
 
@@ -83,8 +83,11 @@ keeps what a builder needs.
 - Doors and arches remove their opening's vertical span.
 - Their lintels can still obstruct a higher walk.
 - Windows remain topological barriers.
-- The walker refuses a stride that rises more than a step (0.8 m).
-- So terrain steeper than that is a wall to a walk, routed or not.
+- A ledge over a step (0.4 m) and no higher than the body (1.7 m) is climbed, in 0.55 s, as a person does by jumping at
+  one. A route keeps to its feet where it can: it climbs, up or down, when that is the only way there or onto the very
+  spot asked for, straight ahead, with nothing in the way at the upper height. Walking up to a thing that has something
+  on it (a cup on a table) never climbs onto it.
+- A higher ledge is a wall to a walk, routed or not.
 
 ## Standing on a storey
 
@@ -93,8 +96,7 @@ keeps what a builder needs.
 The feet stand on a level when all of these hold:
 
 - The level rests above its building's base.
-- Its floor is more than a body's step above the terrain under the feet. The step is `NAV_STEP`, the mover's
-  step, 0.8 m.
+- Its floor is more than 0.8 m (`NAV_FLOOR`) above the terrain under the feet.
 - The feet are no more than a route step (0.5 m) below the floor.
 - The feet are less than a storey's height above the floor (the grid's `wallH`, 2.8 m by default).
 - The feet are on a tile and, on a cut cell, on its floored half.
@@ -142,7 +144,7 @@ structure router's floor route. That route crosses every floored cell at the flo
   - another building's storey;
   - the ground, which takes every floor within a step of the terrain, as standing does.
 - The floor a height means is `move`'s own rule for the `y` of `to: [x, y, z]`, the navgrid's: the floor nearest it,
-  no more than a step (`NAV_STEP`) above it, or within the destination's own bounds (`above`, `below`: a room's floor
+  no more than 0.8 m (`NAV_FLOOR`) above it, or within the destination's own bounds (`above`, `below`: a room's floor
   is exact, a seat's is no higher than its seat).
 - Where the walk's own floor comes within a step of the terrain either way, as at a deck's low end, the ground there
   is that floor.
@@ -221,7 +223,10 @@ structure router's floor route. That route crosses every floored cell at the flo
 
 - A walk asked with the feet in the air (flying, or falling or tumbling out of a flight) ends that flight or tumble
   at once.
-- The body falls straight down under gravity: nothing walks in the air.
+- The body falls on at the speed it had, and the walk only steers it: the feet make no speed in the air.
+- A speed the feet didn't make is braked on the ground before the walk goes on (`shared/mover.js` groundVel, airVel).
+- A page can try other numbers from its URL: `?stop=` (how fast the legs shed or turn their own speed, m/s²; absent: at
+  once), `?brake=`, `?steer=` (m/s²) and `?stumble=` (m/s).
 - The walk waits for the ground and is planned from where the body lands.
 - Refused then, the fall is not undone.
 - A newer walk or a stop during the fall answers it at once, and the body still comes down.

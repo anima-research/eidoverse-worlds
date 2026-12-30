@@ -12,7 +12,7 @@ import { compass } from './water-kind.js';
 import { readOut } from './a11y.js';
 import { saysOf } from './says.js';
 import { facingRelation, relativeBearing } from './facing.js';
-import { readBodyMode } from './body-mode.js';
+import { readPosture, readSupport } from './body-state.js';
 import { presenceLabel } from './presence-wire.js';
 import { declaredLabel } from './declares.js';
 import { effectiveSky } from './forecast.js';
@@ -121,8 +121,8 @@ export function describe(w, { part = 'first', at = '', told = new Set() } = {}) 
   const person = (p) => { const pos = Array.isArray(p.pose?.p) && p.pose.p.length >= 3 && p.pose.p.every(Number.isFinite) ? p.pose.p : null, who = p.blocked ? cap(whoIs(p)) : whoIs(p);
     if (!pos) return { d: Infinity, line: { kind: 'person', text: `${who}, just arrived.` } };
     if (p.blocked) return { d: far(pos), line: { kind: 'person', text: `${who}, ${way(pos)}.`, pos } };
-    const mode = readBodyMode(p.pose), clipIs = p.pose.clip, down = clipIs === 'ragdoll' || mode === 'lie' || clipIs === 'lie', host = p.seat && E[p.seat] ? rec(p.seat).parent?.to ?? p.seat : null, on = host && perceivable(st, host) ? host : null, sq = host && w.poseOf(p.seat);
-    const doing = on ? `on ${nameOf(on)}` : down ? 'lying down' : mode === 'sit' || /^sit/.test(clipIs ?? '') ? 'sitting' : mode === 'swim' ? 'swimming' : mode === 'fly' ? 'flying' : clipIs === 'walk' ? 'walking' : clipIs === 'run' ? 'running' : null;
+    const posture = readPosture(p.pose), support = readSupport(p.pose), clipIs = p.pose.clip, down = clipIs === 'ragdoll' || posture === 'lie' || clipIs === 'lie', host = p.seat && E[p.seat] ? rec(p.seat).parent?.to ?? p.seat : null, on = host && perceivable(st, host) ? host : null, sq = host && w.poseOf(p.seat);
+    const doing = on ? `on ${nameOf(on)}` : down ? 'lying down' : posture === 'sit' || /^sit/.test(clipIs ?? '') ? 'sitting' : support === 'water' ? 'swimming' : support === 'air' ? 'flying' : support === 'none' ? 'falling' : clipIs === 'walk' ? 'walking' : clipIs === 'run' ? 'running' : null;
     const faces = facingRelation(me.pos, pos, lookYaw(p.pose, host && { station: rec(p.seat).station, yaw: sq ? sq.yaw ?? qHeading(sq.q) : null })), pres = presenceLabel({ presence: p.presence ?? p.pose.presence, stalled: p.stalled });
     return { d: far(pos), line: { kind: 'person', text: `${[who, way(pos), doing, faces, pres === 'present' ? null : pres].filter(Boolean).join(', ')}.`, pos } }; };
   const met = (p) => `person ${p.id}`;   // as `told` keeps them, apart from ids of things
