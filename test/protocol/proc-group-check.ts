@@ -14,6 +14,7 @@
 //        is listed "not run on <os>" in the tally; one for this OS is an ordinary suite; an OS that isn't one is refused.
 // PG43: a deploy starts again an optional bot unit that stopped itself with 78 (a refused join).
 // PG44: run.ts collects FLAKY lines into tally+receipt, records GITHUB_RUN_ATTEMPT, and fails on --strict-flaky / GATE_STRICT_FLAKY=1.
+// Whether `taskkill /T` itself spares strangers is asked by hand: test/labs/win-tree-kill.lab.ts.
 //   bun test/protocol/proc-group-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/proc-group.ts";
