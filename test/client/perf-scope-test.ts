@@ -258,11 +258,14 @@ console.log('PERFSCOPE — screen-space mask pre-warm, instant hover, bounds & c
   scene.updateMatrixWorld(true);
   let releaseCompile: () => void = () => {};
   const gate = new Promise<void>((r) => { releaseCompile = r; });
-  let compiles = 0;
-  stub.renderer.compileAsync = () => { compiles++; return gate; };
+  let compiles = 0, rtDuringCompile: any = 'unset';
+  stub.renderer.compileAsync = () => { compiles++; rtDuringCompile = stub.renderer.getRenderTarget(); return gate; };
   try {
     ps.setMode('tris');
+    for (let i = 0; i < 20 && compiles === 0; i++) await tick();
     const heldOut = inMask(freshMesh) && !dbg().readyMeshes.includes(freshMesh);
+    // An ordinary frame rendered while compileAsync is pending must draw to the screen (rt === null), not into mask
+    const rtBeforeFrame = stub.renderer.getRenderTarget();
     // Changing solid or mode compiles 0 times (just updates uniforms / maps)
     const cBefore = compiles;
     ps.setSolid(true);
@@ -272,8 +275,9 @@ console.log('PERFSCOPE — screen-space mask pre-warm, instant hover, bounds & c
     releaseCompile();
     for (let i = 0; i < 40 && !dbg().readyMeshes.includes(freshMesh); i++) await tick();
     const readyAfter = dbg().readyMeshes.includes(freshMesh);
-    check('maskMat pre-warm holds uncompiled meshes in P_IDLE until ready, and solid/mode toggles trigger 0 extra compiles',
-      heldOut && zeroSwapCompiles && readyAfter, JSON.stringify({ heldOut, zeroSwapCompiles, readyAfter, compiles }));
+    check('maskMat pre-warm binds mask for compileAsync, restores screen target before awaiting, and solid/mode toggles trigger 0 extra compiles',
+      heldOut && rtDuringCompile !== null && rtBeforeFrame === null && zeroSwapCompiles && readyAfter,
+      JSON.stringify({ heldOut, rtDuringCompile: !!rtDuringCompile, rtBeforeFrame, zeroSwapCompiles, readyAfter, compiles }));
   } finally {
     releaseCompile();
     stub.renderer.compileAsync = origCompile;

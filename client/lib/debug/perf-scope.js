@@ -187,6 +187,28 @@ let readyMeshes = [];
 let warmGen = 0;
 
 let quad = null, mask = null, maskMat = null, pickedNode = null, maskWarm = false, maskFailed = false;
+const customMaskMats = new WeakMap();
+const posNodeIds = new WeakMap();
+let nextPosNodeId = 1;
+function maskMatFor(srcMat) {
+  const pn = Array.isArray(srcMat) ? null : (srcMat?.positionNode?.isNode ? srcMat.positionNode : null);
+  if (!pn) return maskMat;
+  let m = customMaskMats.get(pn);
+  if (!m) {
+    m = maskMat.clone();
+    m.positionNode = pn;
+    m.name = 'perfscope-mask-pos';
+    customMaskMats.set(pn, m);
+  }
+  return m;
+}
+function posNodeKey(srcMat) {
+  const pn = Array.isArray(srcMat) ? null : (srcMat?.positionNode?.isNode ? srcMat.positionNode : null);
+  if (!pn) return '';
+  let id = posNodeIds.get(pn);
+  if (!id) { id = nextPosNodeId++; posNodeIds.set(pn, id); }
+  return `:PN${id}`;
+}
 const outlines = new Set();
 let outlinesOn = false;
 const _box = new THREE.Box3();
@@ -292,7 +314,7 @@ function drawPerfMask() {
   scene.background = null;
   scene.backgroundNode = null;
   camera.layers.set(MASK_LAYER);
-  for (const m of drawList) { m.layers.enable(MASK_LAYER); m.material = maskMat; }
+  for (const m of drawList) { m.layers.enable(MASK_LAYER); m.material = maskMatFor(m.material); }
   maskFailed = true;
   try { renderAside(scene, camera, mask); maskFailed = false; } finally {
     scene.background = was.bg;
@@ -379,7 +401,7 @@ function applyTint() {
       const sk = m.isSkinnedMesh ? `S${m.skeleton?.bones?.length ?? 0}` : m.isInstancedMesh ? 'I' : 'M';
       const mp = g?.morphAttributes?.position?.length ?? 0;
       const mc = mp ? `P${mp}x${g.attributes?.position?.count ?? 0}` : '';
-      return `${sk}:${mc}:${attrs}`;
+      return `${sk}:${mc}:${attrs}${posNodeKey(m.material)}`;
     };
     void warm('perf mask', async () => {
       let t0 = performance.now();
@@ -389,10 +411,13 @@ function applyTint() {
         const k = maskKeyOf(mesh);
         if (!warmedMeshes.has(mesh) && !seenKeys.has(k)) {
           seenKeys.add(k);
+          const mat = maskMatFor(mesh.material);
           const prevRt = renderer.getRenderTarget();
+          let made;
           renderer.setRenderTarget(mask);
-          try { await within(MAKE_MS, asIf(mesh, { ...ALONE, material: maskMat }, () => renderer.compileAsync(mesh, camera, scene))).end; } catch { /* a frame will make it */ }
+          try { made = asIf(mesh, { ...ALONE, material: mat }, () => renderer.compileAsync(mesh, camera, scene)); }
           finally { renderer.setRenderTarget(prevRt); }
+          try { await within(MAKE_MS, made).end; } catch { /* a frame will make it */ }
           if (warmGen !== gen || mode === 'off') return;
         }
         warmedMeshes.add(mesh);
