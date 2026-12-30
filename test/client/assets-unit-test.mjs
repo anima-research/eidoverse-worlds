@@ -467,6 +467,58 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
   }
 }
 
+// ---- 5. loadGLB clone-compile fast path (unmodified clones skip warm/compileAsync; material-overridden clones still compile) ----
+console.log('\nLOADGLB CLONE COMPILE');
+{
+  const { renderer, THREE } = await import('../stubs/core-stub.mjs');
+  const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  const bin = new Uint8Array(pos.buffer);
+  const meshGlb = glbOf({
+    asset: { version: '2.0' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    buffers: [{ byteLength: bin.byteLength }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: bin.byteLength }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
+  }, bin);
+  fetchHandler = async (p) => /\.glb/.test(p)
+    ? new Response(meshGlb, { status: 200, headers: { 'content-length': String(meshGlb.byteLength) } })
+    : new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+
+  const origCompile = renderer.compileAsync;
+  let compiles = 0;
+  renderer.compileAsync = async (...a) => { compiles++; return origCompile.apply(renderer, a); };
+  try {
+    const P = 'eidoverse/assets/models/clone-fast.glb';
+    await loadGLB(P);
+    const afterFirst = compiles;
+    await Promise.all([loadGLB(P), loadGLB(P), loadGLB(P)]);
+    const afterClones = compiles;
+    await loadGLB(P, { beforeCompile: (o) => o.traverse((m) => { if (m.isMesh) m.material = new THREE.MeshStandardMaterial(); }) });
+    const afterMutated = compiles;
+    check('first load compiles once; unmodified clones skip compileAsync; beforeCompile material swap still compiles',
+      afterFirst === 1 && afterClones === 1 && afterMutated === 2,
+      `afterFirst=${afterFirst}, afterClones=${afterClones}, afterMutated=${afterMutated}`);
+
+    // If the very first clone is mutated by beforeCompile, it must NOT mark the proto compiled for later unmodified clones
+    compiles = 0;
+    const P2 = 'eidoverse/assets/models/clone-mutated-first.glb';
+    await loadGLB(P2, { beforeCompile: (o) => o.traverse((m) => { if (m.isMesh) m.material = new THREE.MeshStandardMaterial(); }) });
+    const mFirst = compiles;
+    await loadGLB(P2);
+    const uSecond = compiles;
+    await loadGLB(P2);
+    const uThird = compiles;
+    check('a mutated first clone does not poison compiledLibs for the first unmodified clone (which then caches for #3)',
+      mFirst === 1 && uSecond === 2 && uThird === 2,
+      `mFirst=${mFirst}, uSecond=${uSecond}, uThird=${uThird}`);
+  } finally {
+    renderer.compileAsync = origCompile;
+  }
+}
+
 // ---- three's memory count, which the limits read (three's own Info; assets.js installs the count on the page's renderer) ----
 {
   const { default: Info } = await import('../../client/node_modules/three/src/renderers/common/Info.js');

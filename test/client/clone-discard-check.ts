@@ -151,8 +151,8 @@ try {
   check(`CD0 the bench: the client's ${FORCE_WEBGL ? "WebGL 2" : "own"} renderer, the model's proto (2 meshes, 2 materials) worn by one placement`,
     (!FORCE_WEBGL || setup?.backend === "webgl") && !!setup?.backend && setup.meshes === 2 && setup.mats === 2, JSON.stringify(setup));
 
-  const arm = (discard: boolean) => js(`const g = globalThis; await g.__settle(); const a = g.__count();
-    for (let i = 0; i < ${N}; i++) { const o = await g.__A.loadGLB(${JSON.stringify(MODEL)}); ${discard ? "g.__D.discardObject(o);" : ""} }
+  const arm = (discard: boolean) => js(`const g = globalThis, { renderer, camera } = await import('/lib/core.js'); await g.__settle(); const a = g.__count();
+    for (let i = 0; i < ${N}; i++) { const o = await g.__A.loadGLB(${JSON.stringify(MODEL)}); await renderer.compileAsync(o, camera, g.__MS); ${discard ? "g.__D.discardObject(o);" : ""} }
     for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r)); const b = g.__count();
     return { listeners: b.listeners - a.listeners, programs: b.programs - a.programs, uniformBuffers: b.uniformBuffers - a.uniformBuffers, before: a, after: b };`);
   const plain = await arm(false);

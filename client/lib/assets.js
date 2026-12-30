@@ -461,33 +461,54 @@ export async function loadGLB(libPath, { tier = 'full', beforeCompile = null } =
   const obj = skeletonClone(proto);
   keepWhenDropped(obj, glbKey);
   registerFoliage(obj);
+  const matsBefore = beforeCompile ? [] : null;
+  if (matsBefore) obj.traverse((o) => { if (o.isMesh) matsBefore.push(o.material); });
   beforeCompile?.(obj);
-  // all three compile paths go through the warm conductor (warm-queue.js): a bare compileAsync starves rAF
-  if (compiledLibs.has(glbKey)) {
-    await warm(`compile ${short}`, () => renderer.compileAsync(obj, camera, scene).catch(() => {}));
+  let mutated = false;
+  if (matsBefore) {
+    let i = 0;
+    obj.traverse((o) => { if (o.isMesh && o.material !== matsBefore[i++]) mutated = true; });
+    if (i !== matsBefore.length) mutated = true;
+  }
+  const compileUnculled = (root) => {
+    const meshes = [];
+    root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    const prev = meshes.map((m) => { const c = m.frustumCulled; m.frustumCulled = false; return c; });
+    return renderer.compileAsync(root, camera, scene).catch(() => {})
+      .finally(() => { meshes.forEach((m, i) => { m.frustumCulled = prev[i]; }); });
+  };
+  // all compile paths go through the warm conductor (warm-queue.js): a bare compileAsync starves rAF.
+  // Once glbKey is compiled, unmodified clones share the same pipelines (kept alive by the keeper) and need no warm turn.
+  if (mutated) {
+    await warm(`compile ${short}`, () => compileUnculled(obj));
     return obj;
   }
+  if (compiledLibs.has(glbKey)) return obj;
   if (!libCompiles.has(glbKey)) {
     loadTrack(`compile:${glbKey}`, `⚙ ${short}`);
     const p = warm(`compile ${short}`, async (alive) => {
       const meshes = [];
       obj.traverse((o) => { if (o.isMesh) meshes.push(o); });
+      let t0 = performance.now();
       for (const mesh of meshes) {
         const culled = mesh.frustumCulled;
         mesh.frustumCulled = false;
         try { await renderer.compileAsync(mesh, camera, scene).catch(() => {}); }
         finally { mesh.frustumCulled = culled; }
-        await nextFrame(); alive();
+        if (performance.now() - t0 >= 4) { await nextFrame(); alive(); t0 = performance.now(); }
       }
     })
-      .then(() => compiledLibs.add(glbKey))
+      .then(() => { compiledLibs.add(glbKey); })
       .finally(() => { libCompiles.delete(glbKey); loadDone(`compile:${glbKey}`); });
     libCompiles.set(glbKey, p);
     await p;
     return obj;
   }
   await libCompiles.get(glbKey).catch(() => {});
-  await warm(`compile ${short}`, () => renderer.compileAsync(obj, camera, scene).catch(() => {}));
+  if (!compiledLibs.has(glbKey)) {
+    await warm(`compile ${short}`, () => compileUnculled(obj));
+    compiledLibs.add(glbKey);
+  }
   return obj;
   } finally {
     const n = (loadsInFlight.get(glbKey) ?? 1) - 1;
