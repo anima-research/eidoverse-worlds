@@ -5,7 +5,7 @@ import { entities, metaOf } from '../world.js';
 import * as icons from '../ui/icons.js';
 import { modelWord } from '../../../shared/eido.js';
 import { escapeHtml as esc } from '../ui/markup.js';
-import { drawWhenMade, drawnLayers } from '../render/shader-prewarm.js';
+import { drawWhenMade, drawnLayers, swapWhenMade } from '../render/shader-prewarm.js';
 const fsvg = (name, size) => (typeof icons.fsvg === 'function' ? icons.fsvg(name, size) : '');
 
 
@@ -197,7 +197,7 @@ const _box = new THREE.Box3();
 const _meshBox = new THREE.Box3();
 const _v = new THREE.Vector3();
 
-const setMat = (ov, mat) => { if (ov.material !== mat) { ov.material = mat; drawWhenMade(ov); } };
+const setMat = (ov, mat) => swapWhenMade(ov, mat, undefined, { low: true });
 
 function meshWorldBox(mesh, out) {
   out.makeEmpty();
@@ -248,7 +248,7 @@ function overlayFor(mesh, mat, orderBump) {
   ov.renderOrder = (mesh.renderOrder || 0) + orderBump;
   ov.raycast = () => {};
   mesh.add(ov);
-  drawWhenMade(ov);
+  drawWhenMade(ov, undefined, { low: true });
   return ov;
 }
 function dropOverlay(mesh) {

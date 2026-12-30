@@ -164,6 +164,7 @@ console.log('PERFSCOPE — setSolid / isSolid / applyTint when solid');
   const before = veilOf(fountainMesh), hullsBefore = overlays().hulls.length;
   check('overlay by default', ps.isSolid() === false && before.material.name.startsWith('perfscope-tint-'));
   ps.setSolid(true);
+  prewarm.showUnmade();
   check('isSolid flips', ps.isSolid() === true);
   const v = veilOf(fountainMesh);
   check('the same veil object is kept, its material swapped to the opaque solid', v === before && v.material.name.startsWith('perfscope-solid-') && v.material.transparent === false, v?.material.name);
@@ -174,6 +175,7 @@ console.log('PERFSCOPE — setSolid / isSolid / applyTint when solid');
   const cb = [...document.querySelectorAll('input[type=checkbox]')].find((c) => c.closest('label')?.textContent?.includes('solid')) as HTMLInputElement;
   check('the panel\'s solid checkbox follows the state', cb?.checked === true);
   ps.setSolid(false);
+  prewarm.showUnmade();
   check('back to overlay: the fabric veils are dropped', !veilOf(terrain) && !veilOf(sky) && overlays().veils.length === 7, `${overlays().veils.length}`);
   check('…and the subject veil is the tint again, same object', veilOf(fountainMesh) === before && before.material.name.startsWith('perfscope-tint-'));
   check('the checkbox follows back', cb?.checked === false);
@@ -292,6 +294,77 @@ console.log('PERFSCOPE — switch-on freeze guards: drawWhenMade, bounds, cullin
     stub.renderer.compileAsync = origCompile;
     ps.setSolid(false);
     ps.setMode('off');
+  }
+
+  // Priority: a real new part queued behind many low-priority overlays compiles NEXT (never waits behind the crowd)
+  { const resolvers: Array<() => void> = [];
+    const compiledOrder: any[] = [];
+    stub.renderer.compileAsync = (o: any) => { compiledOrder.push(o); return new Promise<void>((r) => resolvers.push(r)); };
+    const ov1 = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    const ov2 = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    const ov3 = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    const chair = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    scene.add(ov1, ov2, ov3, chair);
+    try {
+      prewarm.drawWhenMade(ov1, undefined, { low: true });
+      prewarm.drawWhenMade(ov2, undefined, { low: true });
+      prewarm.drawWhenMade(ov3, undefined, { low: true });
+      for (let i = 0; i < 60 && !resolvers.length; i++) await tick();
+      // ov1 is now in-flight; queue a real new part behind ov2 and ov3
+      prewarm.drawWhenMade(chair);
+      for (let i = 0; i < 120 && (resolvers.length || prewarm.stillUnmade() > 0); i++) {
+        const next = resolvers.shift();
+        if (next) next();
+        await tick();
+      }
+      check('priority: a real new part queued behind low-priority overlays compiles next, ahead of remaining overlays',
+        compiledOrder[0] === ov1 && compiledOrder[1] === chair,
+        JSON.stringify(compiledOrder.map((o) => o === ov1 ? 'ov1' : o === ov2 ? 'ov2' : o === ov3 ? 'ov3' : o === chair ? 'chair' : '?')));
+    } finally {
+      while (resolvers.length) resolvers.shift()!();
+      prewarm.showUnmade();
+      stub.renderer.compileAsync = origCompile;
+      scene.remove(ov1, ov2, ov3, chair);
+    }
+  }
+
+  // Zero-blink swap: swapping a visible overlay keeps it visible (layers.mask === 1) with its old material while compiling,
+  // and swapping back to an already-compiled material happens synchronously with 0 compileAsync calls
+  { const resolvers: Array<() => void> = [];
+    let compileCount = 0;
+    stub.renderer.compileAsync = () => { compileCount++; return new Promise<void>((r) => resolvers.push(r)); };
+    try {
+      ps.setMode('tris');
+      const v = veilOf(fountainMesh)!;
+      const origMat = v.material;
+      prewarm.showUnmade();
+      while (resolvers.length) resolvers.shift()!();
+      for (let i = 0; i < 40; i++) await tick();
+      compileCount = 0;
+      // swap to solid material: must stay visible with origMat while compiling
+      ps.setSolid(true);
+      const stayedVisible = v.layers.mask === 1 && v.material === origMat;
+      for (let i = 0; i < 60 && !resolvers.length; i++) await tick();
+      for (let i = 0; i < 60 && v.material === origMat; i++) {
+        const next = resolvers.shift();
+        if (next) next();
+        await tick();
+      }
+      const swappedAfter = v.layers.mask === 1 && v.material !== origMat && compileCount >= 1;
+      // swap back to origMat (already compiled): must swap synchronously with 0 compileAsync calls and stay visible
+      compileCount = 0;
+      ps.setSolid(false);
+      const backInstant = v.layers.mask === 1 && v.material === origMat && compileCount === 0;
+      check('swapWhenMade keeps overlay visible (no blink) while compiling new material, and swaps back synchronously with 0 compiles',
+        stayedVisible && swappedAfter && backInstant,
+        JSON.stringify({ stayedVisible, swappedAfter, backInstant, compileCount, mask: v.layers.mask }));
+    } finally {
+      while (resolvers.length) resolvers.shift()!();
+      prewarm.showUnmade();
+      stub.renderer.compileAsync = origCompile;
+      ps.setSolid(false);
+      ps.setMode('off');
+    }
   }
 
   const skinGeo = new THREE.BoxGeometry(1, 2, 1);
