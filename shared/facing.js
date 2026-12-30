@@ -32,8 +32,8 @@ function toXYZ(v) {
 
 /**
  * Bearing of `toPos` relative to a viewer at `fromPos` facing `fromYaw`.
- * Returns one of: "ahead", "ahead-right", "to your right", "behind-right",
- * "behind", "behind-left", "to your left", "ahead-left", or null when overlapping / non-finite.
+ * Returns one of: "ahead", "ahead to your right", "to your right", "behind you to your right",
+ * "behind you", "behind you to your left", "to your left", "ahead to your left", or null when overlapping / non-finite.
  */
 export function relativeBearing(fromPos, fromYaw, toPos) {
   const a = toXYZ(fromPos);
@@ -52,13 +52,13 @@ export function relativeBearing(fromPos, fromYaw, toPos) {
   const oct = Math.round(((ang + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8;
   const labels = [
     'ahead',
-    'ahead-right',
+    'ahead to your right',
     'to your right',
-    'behind-right',
-    'behind',
-    'behind-left',
+    'behind you to your right',
+    'behind you',
+    'behind you to your left',
     'to your left',
-    'ahead-left',
+    'ahead to your left',
   ];
   return labels[oct];
 }

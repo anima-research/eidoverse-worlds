@@ -1136,6 +1136,8 @@ const walker: any = {
   myOccupancy: null, entities: new Map(), replica: null,
   walkTo: async () => false,
   placesAt: () => [],
+  lookAround: () => '',
+  myPlace: () => null,
   refName: (id: string) => id,
   destination: (to: string) => ({ refusal: `nothing here is called "${to}"` }),
 };

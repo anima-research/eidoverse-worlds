@@ -237,9 +237,9 @@ export class WorldAgent {
   handle(id: string): string { return handleOf(id, this.entities.keys()); }
   refName(id: string): string { const l = (this.entities.get(id) as any)?.label; if (typeof l === "string" && l.trim() && !/[/\[\]"]/.test(l)) { const r = this.thingRef(l); if ("id" in r && r.id === id) return nameWords(l.trim()); } return this.handle(id); }
   private recOf = (k: string) => { const e: any = this.entities.get(k); return e ? { ...e, parent: this.mounts.get(k) ?? null } : undefined; };
-  /** The model an object draws, its own or a part's (shared/protocol/objects.js drawnModel). */
+  /** The model an object draws, its own or a part's that's there for me (shared/protocol/objects.js drawnModel). */
   drawnModelOf(id: string): string | null {
-    return drawnModel(id, this.recOf, (k: string) => [...this.mounts].filter(([, m]) => m.to === k).map(([c]) => c));
+    return drawnModel(id, this.recOf, (k: string) => [...this.mounts].filter(([c, m]) => m.to === k && this.seesThing(c)).map(([c]) => c));
   }
   /** Is it a part of another entity's object (shared/protocol/objects.js), not an object of its own? */
   isPart(id: string): boolean { return rootOf(this.recOf, id) !== id; }
@@ -696,6 +696,9 @@ export class WorldAgent {
           case "voice-service":
           case "voice-moderated":
             this.onMedia?.(msg);
+            break;
+          case "geom":   // every placed model's box, as each client is sent it at join: how big a thing is and where its sides are
+            this.modelSizes = new Map(Object.entries(msg.geom ?? {}).map(([lib, g]: [string, any]) => [lib, g?.bbox]));
             break;
           case "holds":
             this.holdsNow = (msg as any).holds && typeof (msg as any).holds === "object" ? (msg as any).holds : {};
@@ -2950,4 +2953,6 @@ export class WorldAgent {
   firstSaidSince(...a: Parameters<AgentSenses["firstSaidSince"]>) { return this.senses.firstSaidSince(...a); }
   myPlace(...a: Parameters<AgentSenses["myPlace"]>) { return this.senses.myPlace(...a); }
   look(...a: Parameters<AgentSenses["look"]>) { return this.senses.look(...a); }
+  modelSizes = new Map<string, any>();
+  lookAround(...a: Parameters<AgentSenses["lookAround"]>) { return this.senses.lookAround(...a); }
 }

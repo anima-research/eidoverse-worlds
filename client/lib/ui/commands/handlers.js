@@ -538,6 +538,10 @@ register('anim', (arg) => {
   });
 });
 
+const lookSaid = (ask) => import('../look-around.js').then((m) => logChat('*', ask(m), '', { answer: true }), (e) => logChat('*', `couldn't look around (${e.message})`));
+register('look', (arg) => { const at = (arg || '').trim().replace(/^at\s+/i, ''), part = at.toLowerCase();
+  lookSaid((m) => m.lookAround(part === 'more' || part === 'all' ? { part } : { at })); });
+register('where', () => lookSaid((m) => m.lookAround({ part: 'me' })));
 register('goto', (arg) => {
   const target = [...remotes.values()].find((r) =>
     r.id.toLowerCase() === (arg || '').trim().toLowerCase());

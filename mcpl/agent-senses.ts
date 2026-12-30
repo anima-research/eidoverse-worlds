@@ -1,7 +1,6 @@
 import type { WorldAgent, Person } from "./agent.ts";
 import { bodyOf } from "../shared/components.js";
-import { describeBody, resolveSeat, seatLook } from "../shared/socket-body.js";
-import { qNorm, qHeading } from "../shared/rot.js";
+import { describeBody, resolveSeat, lookYaw } from "../shared/socket-body.js";
 import { grabOf, describeGrab } from "../shared/grab.js";
 import { type Entity, type Pose, bodyStructure, noOwnCollider, offSwitches, solidOffRecord, isSocketRec, posePosition, PLACE_SIGHT_M } from "./agent-result.ts";
 import { briefingLines } from "../shared/briefing.js";
@@ -29,11 +28,12 @@ import { INSTANCES, describeInstances } from "../shared/instances.js";
 import { type Effective } from "./effective.ts";
 import { recordComponents } from "../shared/protocol/view.js";
 import { perceivedComp } from "../shared/protocol/perceive.js";
-import { modelWord } from "../shared/eido.js";
+import { modelWord, modelName } from "../shared/eido.js";
 import { R2D } from "../shared/euler.js";
 import { relativeBearing, facingRelation } from "../shared/facing.js";
 import { footprint } from "../shared/shove.js";
 import { declaredLabel } from "../shared/declares.js";
+import { describe } from "../shared/describe.js";
 
 /** Distance (m) within which look() lists things individually when a world has > LOOK_DETAIL_CAP things,
  *  and the patch size used to summarize farther things by place. */
@@ -61,8 +61,6 @@ export function voiceNote(pose: unknown): string {
   return parts.length ? `; ${parts.join("; ")}` : "";
 }
 
-/** What a thing shows, by its model's file name. A name of more than two words is marked: a file name can say anything. */
-export const modelName = (model: string) => { const w = modelWord(model); return nameWords(w, /^[\p{L}\p{N}][\p{L}\p{M}\p{N}.]*(?:[ _-]+[\p{L}\p{M}\p{N}.]+)?$/u); };
 /** …as look says it: its first five words, spaced. */
 export const modelWords = (model: string | null) => (model ? modelName(modelWord(model).split("_").slice(0, 5).join(" ")) : "(empty)");
 
@@ -346,21 +344,11 @@ export class AgentSenses {
     return !s || v!.on || now - s.at > VOICED_LINE_MS ? null : s.body;
   }
 
-  /** Which way somebody looks, a yaw in radians, or null when nobody can tell: a headset's head; on a seat, the seat's
-   *  direction and the head's on it (shared/socket-body.js seatLook), but for a body that comes through an agent server,
-   *  which doesn't say where its head is; else the way the body faces. */
+  /** Which way somebody looks (shared/socket-body.js lookYaw), or null when nobody can tell. */
   private lookYaw(id: string, p: any): number | null {
-    if (!p || p.clip === "ragdoll" || readPosture(p) === "lie") return null;
-    const own = Number.isFinite(p.yaw) ? (p.yaw as number) : null;
-    const head = qNorm(p.xr?.h);
-    if (head && own !== null) return own + qHeading(head);
-    const mnt = this.a.mounts.get(id);
-    if (!mnt) { const q = qNorm(p.q); return q ? qHeading(q) : own; }
-    if (p.via === "mcp") return null;
-    const seat = bodyOf(this.a.socketRec(mnt.to)?.station), look = seat && seatLook(seat, p.seat?.in);
-    if (!look) return null;
-    const f = this.a.eff(mnt.to, this.a.serverNow()), at = f.ok ? f.yaw : own;
-    return at === null ? null : at + look.yaw;
+    const mnt = this.a.mounts.get(id); if (!mnt) return lookYaw(p);
+    const f = this.a.eff(mnt.to, this.a.serverNow());
+    return lookYaw(p, { station: this.a.socketRec(mnt.to)?.station, yaw: f.ok ? f.yaw : null });
   }
   private bodyPoseOf(id: string, p: any): BodyPose | null {
     const mnt = this.a.mounts.get(id);
@@ -573,6 +561,7 @@ export class AgentSenses {
     this.inboxSeen = -1;
     this.inboxCursor = 0;
     this.saysTrimmed = false;
+    this.told.clear();
   }
 
   /** The newest `limit` says this body heard (limit above 0), and whether older chat existed: more says than that, or
@@ -727,6 +716,29 @@ export class AgentSenses {
   myPlace(nowMs = this.a.serverNow()): { x: number; y: number; z: number } | null {
     if (!this.a.mounts.get(this.a.name)) return this.a.pos;
     const e = this.a.eff(this.a.name, nowMs); return e.ok ? { x: e.pos[0], y: e.pos[1], z: e.pos[2] } : null;
+  }
+
+  /** What the short look has told since its last first answer: `more` goes on from it. */
+  private told = new Set<string>();
+  /** The short look (shared/describe.js, the sentences /look says in the browser), with each thing's handle and where it
+   *  is after its line. hint: false leaves the last line out. What was said meanwhile stays unread, and the last line says how to get everything it leaves out. */
+  lookAround(o: { part?: "first" | "more" | "me"; at?: string; hint?: boolean } = {}, laneLine?: string, nowMs = this.a.serverNow()): string {
+    const at = this.a.myPlace(nowMs), st = this.a.replica?.st, all = 'look {part: "all"}';
+    if (!at || !st) return [laneLine, `Where you are isn't known yet (${st ? "your seat hasn't resolved; vacate gets you up" : "the world hasn't arrived"}). ${all} says what is known.`].filter(Boolean).join("\n");
+    const mount = this.a.mounts.get(this.a.name), seatEff = mount ? this.a.eff(this.a.name, nowMs) : null;
+    const lines = describe({
+      st, now: nowMs, sky: this.skyState, me: { pos: [at.x, at.y, at.z], yaw: seatEff?.ok && Number.isFinite(seatEff.yaw) ? seatEff.yaw : this.a.yaw, seat: mount?.to ?? null },
+      people: [...this.a.people.values()].map((p) => ({ id: p.id, pose: p.pose, stalled: p.stalled, declares: p.declares, blocked: this.a.hidden.isHidden(p.id), seat: this.a.mounts.get(p.id)?.to ?? null })),
+      poseOf: (id: string) => { const f = this.a.eff(id, nowMs); return f.ok ? { pos: f.pos, yaw: f.yaw, q: f.quat, scale: f.scale3 ?? f.scale } : null; },
+      sizeOf: (model: string) => this.a.modelSizes.get(model) ?? null, metaOf: (model: string) => this.a.modelMetaOf(model),
+    }, { ...o, told: this.told });
+    const unread = this.heard(this.inboxCursor).length, L = lines.map((l: any) => l.text + (l.ids?.length ? ` ${l.ids.slice(0, 6).map((k: string) => `[${this.a.handle(k)}]`).join(" ")}${l.ids.length > 6 ? ` and ${l.ids.length - 6} more` : ""}` : "") + (l.pos ? ` (${l.pos[0].toFixed(1)}, ${l.pos[2].toFixed(1)})` : ""));
+    // what was said to you comes with the people, before the furniture
+    if (unread) L.splice(lines.findLastIndex((l: any) => l.kind === "person" || l.kind === "me") + 1, 0, `${unread} new line${unread === 1 ? "" : "s"} said or done that you haven't read.`);
+    if (laneLine && !this.a.joined) L.unshift(laneLine);
+    const b = this.a.briefing; if (b?.consent && this.arrivalSaid !== b) { L.push(`On arrival: ${b.consent}`); this.arrivalSaid = b; }
+    if (o.hint !== false) L.push(`${o.at || o.part === "me" ? "" : 'look {part: "more"} tells the next few, and look {at: "<name or id>"} all about one. '}${all} tells everything: also what was said, how things are used, heights, water, sky, who hears you, and the world's settings and guide.`);
+    return L.join("\n");
   }
 
   look(nowMs = this.a.serverNow(), laneLine?: string): string {
