@@ -11,8 +11,9 @@ import { isHushed, volumeFor, receivingVoice, maxHearingRadius } from './voice-c
 import { volumeWorks } from './element-volume.js';
 import { setGeneratorRebuildHook, synthProvider } from './voice-source.js';
 import { setModeratorMute } from './mic-state.js';
-import { audioVolumesOf, foldOfView, zoneChangeTouches } from '../../../shared/zone.js';
+import { audioVolumesOf, audioVolumesNow, foldOfView, zoneChangeTouches } from '../../../shared/zone.js';
 import { speechConfigOf, speechGain } from '../../../shared/speech.js';
+import { serverNow } from '../server-clock.js';
 
 const send = (o) => { sendJoined(o); };
 
@@ -113,15 +114,16 @@ export function initVoiceSfu(name) {
   bus.on('sfu-want-negotiate', () => send({ type: 'sfu-want-negotiate' }));
 
   let audioVols = [];
+  let audioFold = null;
   let audioVolIds = new Set();
   let speechCfg = speechConfigOf(state.st);
   const refreshSpeech = () => {
     speechCfg = speechConfigOf(state.st);
-    const fold = foldOfView(state.st);
-    audioVols = audioVolumesOf(fold);
+    audioFold = foldOfView(state.st);
+    audioVols = audioVolumesOf(audioFold);
     // Include disabled / off-chain audio-volume entities too so re-enabling a parent triggers refreshSpeech.
     const ids = new Set(audioVols.map((v) => v.id));
-    for (const [id, ent] of Object.entries(fold?.entities ?? {})) {
+    for (const [id, ent] of Object.entries(audioFold?.entities ?? {})) {
       if (ent?.c?.['audio-volume'] !== undefined) ids.add(id);
     }
     audioVolIds = ids;
@@ -135,12 +137,13 @@ export function initVoiceSfu(name) {
     const myPos = [myState.pos.x, myState.pos.y, myState.pos.z];
     const cap = maxHearingRadius();
     const quiet = isHushed() || volumeFor('voices') === 0;
+    const vols = audioFold ? audioVolumesNow(audioFold, audioVols, serverNow()) : audioVols;
     for (const [id, s] of sfuSpeakers()) {
       if (quiet) { s.wantVolume = s.level = 0; continue; }   // no fade, which a slow page would stretch; also somebody whose body is away
       const r = remotes.get(id);
       if (!r?.avatar?.root || !s.audio?.srcObject) continue;
       const sp = r.avatar.root.position;
-      const g = speechGain(speechCfg, audioVols, [sp.x, sp.y, sp.z], myPos, { mode: 'voice', maxHearingRadius: cap }).gain;
+      const g = speechGain(speechCfg, vols, [sp.x, sp.y, sp.z], myPos, { mode: 'voice', maxHearingRadius: cap }).gain;
       s.wantVolume = g * volumeFor('voices');
     }
   };

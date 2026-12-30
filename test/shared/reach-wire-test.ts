@@ -145,7 +145,7 @@ console.log('\nincoming reach classification (#183)');
   check('unsolved cyclic → tracking with why', cyc.contact === false && cyc.state === 'tracking' && cyc.why === 'cyclic-reach', JSON.stringify(cyc));
   check('attestation fallback → contact', att.contact === true && att.state === 'contact' && att.stateSource === 'reacher_attestation', JSON.stringify(att));
 }
-check("their shoulder", describeTarget(normalizeReachTarget({ who: 'mythos', point: 'shoulder_l' })) === "mythos's shoulder_l");
+check("their shoulder", describeTarget(normalizeReachTarget({ who: 'mythos', point: 'shoulder_l' })) === "⟨mythos⟩'s shoulder_l");
 check('world point', describeTarget(normalizeReachTarget({ p: [1.234, 0, 2] }))?.startsWith('the point [1.23'));
 check('self frame', describeTarget(normalizeReachTarget({ p: [0, 1, 0], space: 'self' }))!.includes('their own frame'));
 check('your frame', describeTarget(normalizeReachTarget({ p: [0, 1, 0], space: 'me' }), 'me')!.includes('your frame'));

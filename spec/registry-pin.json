@@ -2705,11 +2705,11 @@
   "ranges": {
    "max": {
     "min": 1,
-    "max": 200
+    "max": 500
    },
    "soft": {
     "min": 1,
-    "max": 200
+    "max": 500
    },
    "minAccountDays": {
     "min": 0,
@@ -2722,7 +2722,7 @@
   "docs": {
    "join": "who may come in: anyone, signed-in, or listed (people the world has granted a role, unexpired)",
    "watch": "anyone: whoever join turns away may still watch, with no body",
-   "max": "most bodies at once (1–200)",
+   "max": "most bodies at once (1–500)",
    "soft": "the recommended capacity (≤ max)",
    "minAccountDays": "an account must be at least this many days old to come in (0–365; 0 is off)"
   },
@@ -2829,7 +2829,10 @@
   "fields": {
    "title": "string",
    "team": "string",
-   "group": "string"
+   "group": "string",
+   "radius": "number",
+   "priority": "int",
+   "who": "any"
   },
   "ranges": {
    "title": {
@@ -2840,18 +2843,42 @@
    },
    "group": {
     "maxLen": 80
+   },
+   "radius": {
+    "min": 0,
+    "max": 100
+   },
+   "priority": {
+    "min": -100,
+    "max": 100
    }
   },
   "absentMeans": {
    "title": "untitled",
    "team": "any team's",
-   "group": "no group"
+   "group": "no group",
+   "radius": "2 m (MOVER.track.spawnR)",
+   "priority": "0",
+   "who": "'basic': anyone with basic rank or above"
   },
   "docs": {
    "title": "its name, as a menu lists it (≤ 80)",
    "team": "the team that arrives here (≤ 80; OMI_spawn_point team)",
-   "group": "a group of spawn points chosen among together (≤ 80; OMI_spawn_point group)"
+   "group": "a group of spawn points chosen among together (≤ 80; OMI_spawn_point group)",
+   "radius": "arrival radius in metres (0..100; absent 2 m)",
+   "priority": "selection priority (-100..100, higher wins; absent 0)",
+   "who": "who may use this spawn: a role id, {permission}, {roles}, or {people} (absent 'basic')"
   },
+  "units": {
+   "radius": "m",
+   "priority": "rank"
+  },
+  "on": "thing"
+ },
+ "tags": {
+  "status": "trial",
+  "perceived": true,
+  "type": "array",
   "on": "thing"
  },
  "climb": {
@@ -3098,7 +3125,9 @@
    "attenuationColor": "vec3",
    "attenuationDistance": "number",
    "scatterColor": "vec3",
-   "density": "number"
+   "density": "number",
+   "splashes": "any",
+   "ripples": "any"
   },
   "enums": {
    "kind": [
@@ -3152,7 +3181,9 @@
    "attenuationColor": "the reader's own look for its kind (a level by kind; a body σ [0.16, 0.055, 0.025] per metre: shared/water.js waterParams)",
    "attenuationDistance": "the reader's own look for its kind, as attenuationColor",
    "scatterColor": "the reader's own look (a level by kind and daylight; a body [0.015, 0.12, 0.18]: shared/water.js waterParams)",
-   "density": "1000 kg/m³ (fresh water)"
+   "density": "1000 kg/m³ (fresh water)",
+   "splashes": "true",
+   "ripples": "true"
   },
   "docs": {
    "level": "its surface height, metres, in its entity's frame (the world's on @world; on a thing, absent: its zone's top)",
@@ -3164,7 +3195,9 @@
    "attenuationColor": "the colour white light becomes after attenuationDistance of water, linear [r, g, b] 0..1 (KHR_materials_volume; absorption σ = −ln(c) / d per metre)",
    "attenuationDistance": "the distance, metres, at which light has become attenuationColor (KHR_materials_volume)",
    "scatterColor": "the colour the water scatters back, linear [r, g, b] 0..1 (Unity HDRP scatteringColor)",
-   "density": "how dense the water is, kg/m³; reserved: nothing reads it yet (swimming and floating don't)"
+   "density": "how dense the water is, kg/m³; reserved: nothing reads it yet (swimming and floating don't)",
+   "splashes": "bool or {scale? (0..4, default 1)}: whether and how bodies entering or stroking the water throw splashes",
+   "ripples": "bool or {intensity? (0..4, default 1)}: whether and how strongly bodies moving or resting in the water ring its surface"
   },
   "units": {
    "level": "m",
@@ -3730,10 +3763,6 @@
   "perceived": false
  },
  "link": {
-  "status": "reserved",
-  "perceived": false
- },
- "tags": {
   "status": "reserved",
   "perceived": false
  },

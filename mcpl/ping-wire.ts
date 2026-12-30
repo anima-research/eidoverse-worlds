@@ -2,7 +2,7 @@ import { CHAT, EIDO, tags, senderFacet } from "./declaration.ts";
 import { graphemes, words } from "../shared/text.js";
 import { nameShown } from "../shared/protocol/names.js";
 
-/** What somebody said, as an agent reads it anywhere: `Ann: «nice lamp»`. The name and whatever stands outside «…» is the
+/** What somebody said, as an agent reads it anywhere: `⟨Ann⟩: «nice lamp»`. Whatever stands outside the marks is the
  *  server's; inside is Ann's. All of it, unless `max` (look, an overview) cuts a long one: then the line names the call that
  *  reads all of it, when its number (`seq`) is known. `tag` goes after the name; `indent` is where the line stands. */
 export function saidLine(who: string, text: unknown, { tag = "", indent = "", max = Infinity, seq = null as number | null | undefined } = {}): string {

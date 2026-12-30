@@ -12,11 +12,13 @@ export function handleOf(id, ids) {
   return id;
 }
 
+const SHOWN_PERSON = /^⟨(.*)⟩$/u;
 const inside = (s) => oneLine(s).replace(/‹‹/g, '«').replace(/››/g, '»');
 /** A name as it was written, from how a reader shows it (shared/text.js words, protocol/names.js nameShown): «the ‹‹old›› house»
- *  → the «old» house, "Bob (owner)" → Bob (owner). One written plainly comes back as it is, its blanks on one line. */
+ *  → the «old» house, ⟨Bo Peep⟩ → Bo Peep; "Bo Peep" too. One written plainly comes back as it is, its blanks on one line. */
 export function unshown(s) {
-  const t = oneLine(s);
+  const t = oneLine(s), who = SHOWN_PERSON.exec(String(s ?? '').trim());
+  if (who) return who[1].replace(/\\u(?:\{([0-9a-f]{5,6})\}|([0-9a-f]{4}))/g, (m, long, short) => { const c = parseInt(long ?? short, 16); return c <= 0x10ffff ? String.fromCodePoint(c) : m; });
   if (/^"(?:[^"\\]|\\.)*"$/.test(t)) try { return JSON.parse(t); } catch { /* not a quoted name */ }
   return inside(t.replace(/^«(.*)»$/, '$1'));
 }
@@ -30,7 +32,7 @@ export function isNamed(raw, name) {
 }
 
 /** The form a filter looks for text in, both sides of it: lower case, on one line, without the marks and quotes a reader adds. */
-export const searchForm = (s) => oneLine(s).replace(/[«»‹›"]/g, '').toLowerCase();
+export const searchForm = (s) => oneLine(s).replace(/[«»‹›⟨⟩"]/g, '').toLowerCase();
 
 /**
  * @param {string} raw what was typed: an id, a label (as it's stored or as it's shown) or the start of an id
@@ -43,7 +45,7 @@ export function resolveEntity(raw, things) {
   const exact = list.find((t) => t.id === q); if (exact) return { id: exact.id, by: "id" };
   const lq = q.toLowerCase();
   let byLabel = list.filter((t) => typeof t.label === "string" && t.label.trim().toLowerCase() === lq);
-  if (!byLabel.length) byLabel = list.filter((t) => isNamed(q, t.label));
+  if (!byLabel.length && !SHOWN_PERSON.test(q)) byLabel = list.filter((t) => isNamed(q, t.label));
   if (byLabel.length === 1) return { id: byLabel[0].id, by: "label" };
   if (byLabel.length > 1) return { ambiguous: byLabel, by: "label" };
   if (q.length >= HANDLE_MIN) {

@@ -671,4 +671,16 @@ console.log('\npin (the grabbed joint):');
     rd.done && stretchOf(rd) < 0.10, `done=${rd.done} stretch=${(stretchOf(rd) * 100).toFixed(0)}%`);
 }
 
+{
+  // Rigid-only non-humanoid (no articulated chains) still falls back cleanly to single-sphere collider
+  const cloudRoot = new THREE.Group();
+  const cloudAvatar = { vrm: null, root: cloudRoot, bodyTags: { chains: { mitten: { nodes: ['Mitten'], floating: true, stretch: 'free' } } }, setPose: () => {} };
+  const rdCloud: any = new Ragdoll(cloudAvatar, new THREE.Vector3(0.5, 0, 0));
+  let cSteps = 0;
+  while (!rdCloud.done && cSteps < 1200) { rdCloud.step(1 / 60); cSteps++; }
+  check('rigid non-humanoid without articulated bones falls back to single-sphere collider and settles',
+    rdCloud.done && rdCloud.links.length === 0 && Object.keys(rdCloud.p).length === 1 && rdCloud.p.hips.y >= 0,
+    `done=${rdCloud.done} y=${rdCloud.p.hips.y.toFixed(3)}`);
+}
+
 S.done();

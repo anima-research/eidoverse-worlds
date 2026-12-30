@@ -325,13 +325,13 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   const [m1, m2] = ["a", "b"].map((c) => "u-" + c.repeat(20)), sent = [];
   const two = await handleToolDoor({ agent: { name: "Me", people: new Map([["Moss", {}]]), actorIds: new Map([["Moss", m2]]), request: async (verb) => { sent.push(verb);
     return { ok: true, people: [{ id: m1, name: "Moss", role: "basic", here: false }, { id: m2, name: "Moss", guest: true, role: "basic", here: true }] }; } } }, "consent", { allow: "Moss" });
-  ok(two.isError && T(two).includes(m1) && T(two).includes(m2) && sent.join() === "whois" && T(await call("consent", { allow: "Vic" })).includes(`allow: Vic is ${vic.actor}`),
+  ok(two.isError && T(two).includes(m1) && T(two).includes(m2) && sent.join() === "whois" && T(await call("consent", { allow: "Vic" })).includes(`allow: ⟨Vic⟩ is ${vic.actor}`),
     "AT21 consent by a name two people have gone by is refused naming both, even with one of them here; one person's reply says who the name was read as", [T(two), sent]);
   await call("consent", { unlist: "Vic" });
   // ---- AT22: what act's text no longer says, help does ----
   const help = async (args = {}) => { try { return JSON.parse(T(await call("act", { verb: "help", args }))); } catch { return null; } };
   const { VERBSPEC } = await import("../../shared/protocol/verb-spec.js"), all = await help(), told = JSON.stringify(all?.verbs ?? {});
-  const own = ["land", "shove", "block", "unblock", "mute-for-me", "unmute-for-me", "report", "reports", "report-picture", "close-report"];
+  const own = ["land", "shove", "block", "unblock", "mute-for-me", "unmute-for-me", "report", "reports", "report-picture", "close-report", "report-form"];
   const unsaid = [...Object.keys(VERBSPEC), ...own].filter((v) => !["fork-copy", "help", "effect"].includes(v) && !new RegExp(`(?<![\\w-])${v}(?![\\w-])`).test(told));
   const dumb = []; for (const v of own) if (!(await help({ verb: v }))?.doc) dumb.push(v);
   ok(!unsaid.length && !dumb.length && /u-…/.test(all?.rules ?? "") && (await help({ verb: "ban" }))?.args?.global && (await help({ verb: "ban" }))?.args?.days,
@@ -400,7 +400,7 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   const vicGone = !!(await tryUntil("Vic's socket is closed by the kick", () => vic.ws.readyState === 3, { ms: 3000, step: 20 }));
   ok(!kicked.isError && /done|kick/.test(T(kicked)) && /u-/.test(T(kicked)) && vicGone, "AT6l act kick {who: a name} resolves the name to an identity and the authority does it", T(kicked));
   const banned = await call("act", { verb: "ban", args: { who: "Vic", days: 1, reason: "test" } }), inforce = await call("act", { verb: "bans" });
-  ok(!banned.isError && !inforce.isError && /banned: Vic/.test(T(inforce)), "AT6m act bans lists the ban in force (list_bans folded)", [T(banned), T(inforce)]);
+  ok(!banned.isError && !inforce.isError && /banned: ⟨Vic⟩/.test(T(inforce)), "AT6m act bans lists the ban in force (list_bans folded)", [T(banned), T(inforce)]);
   const lifted = await call("act", { verb: "unban", args: { who: "Vic" } });
   ok(!lifted.isError && /done|unban/.test(T(lifted)), "AT6n act unban lifts it", T(lifted));
   const nobody = await call("act", { verb: "ban", args: { who: "Nobody-Here" } });
@@ -637,12 +637,12 @@ const call = (name, a = {}) => handleToolDoor({ agent: ag, canPush: () => false,
   const [mx, mz] = [ag.pos.x, ag.pos.z];
   const far = await ann.req("sculpt", { brush: "lower", path: [[mx + 6, mz]], radius: 2, strength: 0.5 });
   await tryUntil("the agent hears the ground move beside it", () => heard.length >= 1, { ms: 4000, step: 50 });
-  ok(far.ok && heard.length === 1 && heard[0].part === "ground" && /^Ann lowered the ground \d+ m east of you by up to 0\.(4\d|50) m, across about \d+ m\.$/.test(heard[0].text ?? ""),
+  ok(far.ok && heard.length === 1 && heard[0].part === "ground" && /^⟨Ann⟩ lowered the ground \d+ m east of you by up to 0\.(4\d|50) m, across about \d+ m\.$/.test(heard[0].text ?? ""),
     "AT18a someone else's stroke near the agent arrives as one ambient line, tagged as the ground: who, where from the agent, how much; the agent's own stroke said nothing", heard.map((e) => e.text));
   // a run of strokes inside the quiet window folds into one line of what it came to, and says how far the agent's own ground moved
   const under = await ann.req("sculpt", { brush: "raise", path: [[mx, mz]], radius: 3, strength: 0.6 }), again = await ann.req("sculpt", { brush: "raise", path: [[mx, mz]], radius: 3, strength: 0.4 });
   await tryUntil("the folded line arrives when the window closes", () => heard.length >= 2, { ms: 9000, step: 100 });
-  ok(under.ok && again.ok && heard.length === 2 && /^Ann raised the ground under you by up to (0\.9\d|1\.00) m, across about \d+ m; where you stand it is (0\.9\d|1\.00) m higher now\.$/.test(heard[1]?.text ?? ""),
+  ok(under.ok && again.ok && heard.length === 2 && /^⟨Ann⟩ raised the ground under you by up to (0\.9\d|1\.00) m, across about \d+ m; where you stand it is (0\.9\d|1\.00) m higher now\.$/.test(heard[1]?.text ?? ""),
     "AT18b two more strokes under the agent inside the quiet window are one line of their sum, saying the ground under its own feet rose", heard.map((e) => e.text));
   ag.onEvent = realOn;
   (globalThis as any).makeTerrain = realMk; }

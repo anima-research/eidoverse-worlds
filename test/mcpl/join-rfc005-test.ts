@@ -521,7 +521,7 @@ async function shut(h: { ws: WebSocket }) {
   const mapText = txt(map);
   check("worlds marks the current world", /^- annex ←[^:\n]*: .*you are here/m.test(mapText), mapText);
   check("worlds lists the world you came from as travelable (worlds:[\"*\"])", /^- commons[^:\n]*: .*may travel/m.test(mapText), mapText);
-  check("worlds shows the body in its row", /^- annex ←[^:\n]*: .*roamer \(AI\)/m.test(mapText), mapText);
+  check("worlds shows the body in its row", /^- annex ←[^:\n]*: .*⟨roamer⟩ \(AI\)/m.test(mapText), mapText);
   check("worlds says joining never founds a world here", /joining never founds one here/.test(mapText), mapText);
 
   const noop = await tv.request("tools/call", { name: "travel", arguments: { world: "annex" } });

@@ -186,7 +186,6 @@ const BASE = path.join(ENGINE, "test/gate/hygiene-baseline.json");
 
 /** Test-named files no SUITES row reaches: each one is a red (gate it, move it to test/labs/, or delete it). */
 export const TEST_NAME = /(?:-test|-check|-probe|\.test|-bench|-mutants)\.(?:ts|mjs|js)$/;
-const US_LIST = path.join(ENGINE, "test/gate/underscore-names.json");
 /** A tracked source file whose name has an underscore (vendored code and node_modules aside; Python keeps its own convention). */
 export const underscoreName = (f: string): boolean => /\.(?:js|mjs|ts)$/.test(f) && !/(?:^|\/)(?:vendor|node_modules)\//.test(f) && path.posix.basename(f).includes("_");
 export function underscoreNames(): string[] {
@@ -333,11 +332,10 @@ if (import.meta.main) {
     check(`H${i++} ungated: ungatedTests reads that scan (a scratch tree with no rows: every planted test is ungated)`, JSON.stringify(viaUngated) === JSON.stringify(want), viaUngated); }
   console.log(`[hygiene] tests still out of the gate: ${out.length}`);
 
-  // underscore-names: new files are lowercase-hyphen (CONTRIBUTING); underscore-names.json is today's exceptions, and it only shrinks
+  // underscore-names: source files are lowercase-hyphen (CONTRIBUTING)
   check(`H${i++} underscore-names: caught in its known-bad form, and not in hyphen names, vendored code or Python`, underscoreName("client/lib/foo_bar.js") && !underscoreName("client/lib/foo-bar.js") && !underscoreName("client/vendor/a/b_c.js") && !underscoreName("spec/x/test_vectors.py"));
-  const usNow = underscoreNames(), usListed: string[] = JSON.parse(fs.readFileSync(US_LIST, "utf8"));
-  check(`H${i++} underscore-names: no new file name with an underscore (name it with hyphens)`, usNow.every((f) => usListed.includes(f)), usNow.filter((f) => !usListed.includes(f)).join("\n      "));
-  check(`H${i++} underscore-names: the list names only files that still exist (a renamed one comes off)`, usListed.every((f) => usNow.includes(f)), usListed.filter((f) => !usNow.includes(f)).join("\n      "));
+  const usNow = underscoreNames();
+  check(`H${i++} underscore-names: no file name with an underscore (name it with hyphens)`, usNow.length === 0, usNow.join("\n      "));
 
   // authority-async (tel0s #260 11-06): nothing under shared/protocol/authority* yields, so UP and CTX stay sound
   check(`H${i++} authority-async: caught in its known-bad form (3), and not in words that only contain it`, authorityAsync("async function f() { await g(); } const h = async () => 1;") === 3 && authorityAsync("// it awaits nothing; asynchronous work stays outside") === 0, "pattern");

@@ -447,7 +447,7 @@ console.log("\n━━ agent: recurrence is not novelty — ambient scenery dedup
   // real travel: 1.5m inside the window
   np(10); np(11.5);
   window();
-  check("travel makes an ambient pulse", pulses.length === 1 && pulses[0].includes("digi moving about"), JSON.stringify(pulses));
+  check("travel makes an ambient pulse", pulses.length === 1 && pulses[0].includes("⟨digi⟩ moving about"), JSON.stringify(pulses));
   const counts: number[] = []; let x = 11.5;
   for (let t = ACTIVITY_PULSE_MS; t <= ACTIVITY_REFRESH_MS; t += ACTIVITY_PULSE_MS) { np(x = x === 10 ? 11.5 : 10); window(); counts.push(pulses.length); }
   check("same movers again → suppressed (scenery, not news)", counts.length > 1 && counts.slice(0, -1).every((n) => n === 1), JSON.stringify(counts));

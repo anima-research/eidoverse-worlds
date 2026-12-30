@@ -306,7 +306,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   await tryUntil("the agent's say is on disk", saidOnDisk, { ms: 2000, step: 50 });
   ok(await saidOnDisk(), "S5d the agent's say reaches a world's log (as a request, spelled by the agent)");
   const wh = await H5.world_history(ag, { limit: 20 }, {} as any, "world_history");
-  ok(!wh.isError && /Bob: set /.test(wh.content[0].text) && /say "hello, Ann"|hello, Ann/.test(wh.content[0].text), "S5d world_history in a world reads the log (acts and says), not v1's chat-only history", wh.content[0].text.slice(0, 400));
+  ok(!wh.isError && /⟨Bob⟩: set /.test(wh.content[0].text) && /say "hello, Ann"|hello, Ann/.test(wh.content[0].text), "S5d world_history in a world reads the log (acts and says), not v1's chat-only history", wh.content[0].text.slice(0, 400));
   // S5e: the agent at a thing's sockets (shared/socket-body.js; its seats are socket children): look says what each does;
   // occupy picks by action/socket, asks the authority (who), and keeps to how the seat lets you go (leaveBy) and whether
   // it takes you from another (fromSeat)
@@ -353,7 +353,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok((await ann.req("kick", { who: KIM, reason: "the secret reason" })).ok, "CM1 (Ann kicks Kim, with a reason)");
   await tryUntil("both bystanders are told of the kick, and Kim is told why", () => vic.of("moderated").length > nB && spec.of("moderated").length > nS && kim.of("error").length, { ms: 3000, step: 50 });   // both bystanders, not just vic (waiting on vic alone raced under load)
   const ml = vic.of("moderated").at(-1);
-  ok(ml?.text === "Ann removed Kim from this world" && spec.of("moderated").at(-1)?.text === ml?.text, "CM1 bystanders see \"Ann removed Kim\" (v1 showed it; the port told nobody)", vic.of("moderated").slice(nB));
+  ok(ml?.text === "⟨Ann⟩ removed ⟨Kim⟩ from this world" && spec.of("moderated").at(-1)?.text === ml?.text, "CM1 bystanders see \"Ann removed Kim\" (v1 showed it; the port told nobody)", vic.of("moderated").slice(nB));
   ok(!/secret/.test(JSON.stringify([...vic.msgs, ...ann.msgs, ...spec.msgs].filter((m) => m.type === "moderated"))) && /secret reason/.test(kim.of("error").at(-1)?.error ?? "") && !kim.of("moderated").length,
     "CM1 …not the reason (that's the person's, and the moderator log's); the person removed gets it, and no bystander line", kim.of("error").at(-1));
   // …and a kick the authority accepts for someone who isn't here (a raw id: the agent skips whois for one) tells nobody anything
@@ -428,13 +428,13 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   const back = await client(srv.port, "garden", "Zed", REPLICA);
   ok(!back.snapshot && back.of("error").some((m) => /banned/.test(m.error)), "CM4 …and Zed can't come back", back.msgs.map((m) => m.type)); back.close();
   await tryUntil("Vic is told of the ban", () => vic.of("moderated").length > nb2, { ms: 3000, step: 50 });
-  ok(vic.of("moderated").at(-1)?.text === "Oz banned Zed from this world", "CM4 …bystanders were told", vic.of("moderated").slice(nb2));
+  ok(vic.of("moderated").at(-1)?.text === "⟨Oz⟩ banned ⟨Zed⟩ from this world", "CM4 …bystanders were told", vic.of("moderated").slice(nb2));
   const wi = HANDLERS.whois ? await HANDLERS.whois(oz, { name: "zed" }, {} as any, "whois") : { isError: true, content: [{ type: "text", text: "(no whois tool)" }] };
   ok(!wi.isError && new RegExp(`${ZED}: basic here, not here, BANNED`).test(T(wi)), "CM4 the agent's whois tool reads it back", T(wi));
   const kk = await HANDLERS.act(oz, { verb: "kick", args: { who: "Zed" } }, {} as any, "act");
   ok(kk.isError && /isn't here/.test(T(kk)), "CM4 kicking someone absent says they aren't here", T(kk));
   const ub = await HANDLERS.act(oz, { verb: "unban", args: { who: "Zed" } }, {} as any, "act");
-  ok(!ub.isError && !!(await tryUntil("Vic is told Oz lifted the ban on Zed", () => vic.of("moderated").some((m) => m.text === "Oz lifted the ban on Zed"), { ms: 3000, step: 50 })), "CM4 …and unban by name works, told to bystanders", [T(ub), vic.of("moderated").slice(-2)]);
+  ok(!ub.isError && !!(await tryUntil("Vic is told Oz lifted the ban on Zed", () => vic.of("moderated").some((m) => m.text === "⟨Oz⟩ lifted the ban on ⟨Zed⟩"), { ms: 3000, step: 50 })), "CM4 …and unban by name works, told to bystanders", [T(ub), vic.of("moderated").slice(-2)]);
   const nU = vic.of("moderated").length; const again = await HANDLERS.act(oz, { verb: "unban", args: { who: "Zed" } }, {} as any, "act");
   // (#376 cold read) and the agent is told nothing changed, not "done"
   ok(!again.isError && /nothing changed/.test(T(again)) && !/: done/.test(T(again)), "CM4 (Oz unbans Zed again) and is told nothing changed: there was no ban to lift", T(again));
@@ -442,11 +442,11 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok(vic.of("moderated").length === nU, "CM4 …a second unban changes nothing, and tells nobody anything", vic.of("moderated").slice(nU));
   // (#376 review 33) two moderators lift the same ban at once: one lift is told, the other (recorded: false) tells nobody
   ok(!(await HANDLERS.act(oz, { verb: "ban", args: { who: "Zed", reason: "again" } }, {} as any, "act")).isError, "CM4c (Oz bans Zed again)");
-  await tryUntil("Vic is told of the second ban", () => vic.of("moderated").some((m, i) => i >= nU && /banned Zed/.test(m.text)), { ms: 3000, step: 50 });
+  await tryUntil("Vic is told of the second ban", () => vic.of("moderated").some((m, i) => i >= nU && /banned ⟨Zed⟩/.test(m.text)), { ms: 3000, step: 50 });
   const nC = vic.of("moderated").length;
   const [annU, ozU] = await Promise.all([ann.req("unban", { who: ZED }), HANDLERS.act(oz, { verb: "unban", args: { who: "Zed" } }, {} as any, "act")]);
   ok((await vic.req("whois", { name: "Ann" })).ok, "(CM4c) Vic's round trip after the two unbans is answered");
-  const lifts = vic.of("moderated").slice(nC).filter((m) => /lifted the ban on Zed/.test(m.text));
+  const lifts = vic.of("moderated").slice(nC).filter((m) => /lifted the ban on ⟨Zed⟩/.test(m.text));
   // the authority side holds every run: both answered ok, exactly one lifted (the other recorded nothing)
   const noop = [annU?.recorded === false, /nothing changed/.test(T(ozU)) && /nothing to lift/.test(T(ozU))];
   ok(annU?.ok && !ozU.isError && noop.filter(Boolean).length === 1 && lifts.length === 1, "CM4c two unbans of one ban at once: both answered, one lifted it, and the lift is told once",
@@ -465,7 +465,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   ok(/Vic's create \$?vics2 was refused \(rights\)/.test(T(wd)), "CM5 …and the agent's world_debug reads it", T(wd).slice(0, 300));
   // CM6 the agent's history: verbs and before reach the authority; a refused attempt isn't there; a v1 entry its own verb
   const wh = await HANDLERS.world_history(oz, { verbs: ["say"], limit: 3 }, {} as any, "world_history");
-  ok(!wh.isError && /Zed: say "hi, I'm Zed"/.test(T(wh)) && T(wh).split("\n").filter((l) => /^#\d+/.test(l)).every((l) => / say /.test(l)), "CM6 world_history {verbs: ['say']} returns only says (verbs never reached the authority)", T(wh));
+  ok(!wh.isError && /⟨Zed⟩: say "hi, I'm Zed"/.test(T(wh)) && T(wh).split("\n").filter((l) => /^#\d+/.test(l)).every((l) => / say /.test(l)), "CM6 world_history {verbs: ['say']} returns only says (verbs never reached the authority)", T(wh));
   const whc = await HANDLERS.world_history(oz, { verbs: ["create"], limit: 50 }, {} as any, "world_history");
   ok(!whc.isError && !/Vic: /.test(T(whc)), "CM6 a refused create isn't in the history (a refusal appends nothing)", T(whc).slice(-500));
   const first = Number(/#(\d+)/.exec(T(wh))?.[1]);
@@ -486,7 +486,7 @@ ok([ann, bob, vic].every((c) => c.of("snapshot").length === 1), "S4 no resync wa
   // SWEEP-3 G1a: body_state still says posture (main's name for the clip), beside bodyMode and clip
   const bst = JSON.parse(T(await HANDLERS.body_state(oz, {}, {} as any, "body_state")));
   ok("posture" in bst && bst.posture === bst.clip && "bodyMode" in bst, "CM6p body_state carries posture, a twin of clip", JSON.stringify({ posture: bst.posture, clip: bst.clip, bodyMode: bst.bodyMode }));
-  ok(typeof historyLine === "function" && historyLine({ seq: 9, ts: 0, actor: "ann", kind: "request", verb: "imported", body: { verb: "comp", args: { id: "x", type: "label", data: "old" }, from: 4 } }) === `#9 ann: comp {"id":"x","type":"label","data":"old"} (imported from the old log, #4)`, "CM6 an imported entry prints the verb and args it was written with, not `legacy {}`");
+  ok(typeof historyLine === "function" && historyLine({ seq: 9, ts: 0, actor: "ann", kind: "request", verb: "imported", body: { verb: "comp", args: { id: "x", type: "label", data: "old" }, from: 4 } }) === `#9 ⟨ann⟩: comp {"id":"x","type":"label","data":"old"} (imported from the old log, #4)`, "CM6 an imported entry prints the verb and args it was written with, not `legacy {}`");
   // CM7 look speaks door terms: no world_verb, no comp {…}, no dismount
   ok((await ann.req("create", { id: "bell", model: "test/cup.glb", components: { reactions: { ring: { kind: "set", component: "label", value: "rung" } }, lock: true }, place: { at: [3, 3] } })).ok, "CM7 (Ann makes a bell that rings, locked)");
   await tryUntil("Oz holds the bell", () => oz.entities.has(IDS.of("bell")), { ms: 3000, step: 50 });

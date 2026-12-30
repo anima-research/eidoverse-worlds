@@ -75,7 +75,7 @@ const _sa1 = new THREE.Vector3(), _sa2 = new THREE.Vector3();
 const _sl1 = new THREE.Quaternion(), _sl2 = new THREE.Quaternion(), _sl3 = new THREE.Quaternion();
 const CLIP_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{0,47}$/;
 const clipFile = (slot) => (slot === 'sitchair' ? SEAT_CLIP_FILE : slot);
-const hasFile = (slot) => CLIP_NAME_RE.test(String(slot)) && slot !== 'ragdoll' && !SWIM_CLIPS.includes(slot);   // those are simulated or drawn
+const hasFile = (slot) => typeof slot === 'string' && CLIP_NAME_RE.test(slot) && slot !== 'ragdoll' && !SWIM_CLIPS.includes(slot);   // those are simulated or drawn
 
 const LAMP_FLOOR = 0.03;
 const LAMP_PEAK = 0.62;
@@ -529,7 +529,7 @@ export class Avatar {
     if (table?.[node.name]) {
       const P = new THREE.Matrix4();
       let o = node.parent;
-      while (o && o.isBone && table[o.name]) { P.premultiply(local(o)); o = o.parent; }
+      while (o && o !== this.vrm.scene && table[o.name]) { P.premultiply(local(o)); o = o.parent; }
       if (o && o !== this.vrm.scene) {
         this.vrm.scene.updateMatrixWorld(true);
         P.premultiply(this.vrm.scene.matrixWorld.clone().invert().multiply(o.matrixWorld));
@@ -654,6 +654,9 @@ export class Avatar {
       owner: opts.owner ?? null,
       hint: opts.hint ?? null,
       _nu: prev?._nu, _nl: prev?._nl, _nh: prev?._nh,
+      _tagStart: prev?._tagStart ?? null,
+      _tagNodes: prev?._tagNodes ?? null,
+      _tagRestPos: prev?._tagRestPos ?? null,
     });
     return true;
   }
@@ -747,8 +750,9 @@ export class Avatar {
           name: tagChain.nodes[i],
           pos: n.getWorldPosition(new THREE.Vector3()).applyMatrix4(invRoot).toArray(),
         }));
-        const out = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal });
+        const out = solveTaggedChain(tagChain, joints, localTarget, { targetNormal: localNormal, start: r._tagStart ?? null });
         if (!out.ok) { r.bound = [out.why]; continue; }
+        if (!out.floating) r._tagStart = out.joints.map((sj) => sj.q);
         r.bound = out.bound; r.gap = out.gap; r.penetration = 0; r.palmResidual = null;
         r.solved = { hand: this.root.localToWorld(_rv4.set(...out.tip)).toArray(), mode: out.mode, stretched: out.stretched };
         const applyPos = out.floating || (typeof out.stretched === 'number' && out.stretched > 1.0001);

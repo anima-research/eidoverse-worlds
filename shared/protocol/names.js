@@ -1,6 +1,5 @@
 import { sha256, utf8Hex } from "./hash.js";
 import { isComponent } from "./fold.js";
-import { plainWord } from "../text.js";
 
 const ESC = /^[xh]--/;
 const HASHED = /^h--[0-9a-f]{61}$/;
@@ -79,9 +78,12 @@ export const escapedText = (s) => String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/
  *  colour it or reorder it. */
 export const idWithName = (id) => { const d = dec(id), n = d != null && /^x--efbbbf/.test(id) ? `\ufeff${d}` : d;   // dec drops a leading U+FEFF (main's reading); shown, it is kept
   return n != null && n !== id ? `${id} (${quoted(n)})` : id; };
-/** A person's name, for a person to read: as it is when it is one plain word (text.js plainWord), else quoted and escaped
- *  as idWithName's, so a name can't break a line, pose as more of the line ("Zed: bound to …", "Bob, Carol") or vanish. */
-export const nameShown = (s) => (plainWord(String(s)) ? String(s) : quoted(String(s)));
+/** Whose name this is, for a reader: ⟨Ann⟩, ⟨Bo Peep⟩, ⟨Owner⟩. Every participant's name is marked, plain or not, so none
+ *  can pass for the world's own words; what somebody wrote is «…» (text.js words). What acts for the world itself (world,
+ *  system, sim: names nobody can join under, server.ts) stays bare. Inside, whatever could seem to close the name, break the
+ *  line or vanish shows as \uXXXX (brackets like these, a backslash, control and format characters, letters that look like a
+ *  blank, a leading accent). entity-ref.js unshown reads it back. */
+export const nameShown = (s) => { const n = String(s); return /^(?:world|system|sim)$/.test(n) ? n : `⟨${n.replace(/^\p{M}|[⟨⟩\u2329\u232a\u3008\u3009\u276c\u276d\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u2800\u3164\uffa0]/gu, unsafe)}⟩`; };
 
 export const ACTOR_ID = /\bu-[a-z2-7]{20}(?:[a-z2-7]{4})?\b/g;
 const NAMES = Object.create(null);

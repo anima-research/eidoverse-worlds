@@ -4,7 +4,7 @@ A thing can be drawn by code you write: its colour, its glow, how rough or metal
 out for every pixel, and the shape of its surface, worked out at every vertex, every frame. The code rides the thing as a component,
 `antra/shader`, so it is in the world's log like everything else, and every browser that reads it draws the same thing.
 
-`antra/shader` is a **draft** component (docs/contributing/COMPONENT-LADDER.md, rung 1): the authority stores it as you
+`antra/shader` is a **draft** component (docs/contributing/COMPONENT-LADDER.md): the authority stores it as you
 write it and checks nothing, and a client draws it only if it carries the reader (the browser client does; other
 renderers show the thing's own material). Its shape may still change.
 

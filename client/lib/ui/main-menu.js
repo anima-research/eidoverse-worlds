@@ -269,7 +269,7 @@ function buildInfo() {
   }).catch(() => { versionAsk = null; return { sha: 'unknown', lines: ['build unknown — /version did not answer'] }; });
   return versionAsk;
 }
-const CREDITS_ROW = `<div class="minfo"><a href="/credits.html" target="_blank" rel="noopener">Credits &amp; licences ↗</a></div>`;
+const CREDITS_ROW = `<div class="minfo"><a href="/credits.html" target="_blank" rel="noopener">Credits &amp; licences ↗</a></div><div class="minfo"><a href="/report" target="_blank" rel="noopener">Tell the people who run this server ↗</a></div>`;
 function buildAbout(s) {
   s.innerHTML = `<div class="minfo"><b>eidoverse-worlds</b></div><div class="minfo dim">asking the server…</div>${CREDITS_ROW}`;
   buildInfo().then((v) => {

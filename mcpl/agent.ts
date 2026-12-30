@@ -1,4 +1,5 @@
 import { bodyOf } from "../shared/components.js";
+import { nameShown } from "../shared/protocol/names.js";
 import { CLASSES } from "../shared/protocol/consent.js";
 import { makePosedBy, mayNotPose } from "../shared/posed-by.js";
 import { helloOf, refusalWords } from "../shared/protocol/hello.js";
@@ -66,7 +67,7 @@ import { redialer, REDIAL } from "../shared/redial.js";
 import { createShover, shoveable, footprint, obbOf, aabbOfObb, contactOf, massOf, budges, SHOVE_FEEL } from "../shared/shove.js";
 import { SHOVE, DRAG_SILENCE_MS } from "../shared/protocol/phys-const.js";
 import { worldPose } from "../shared/protocol/sim-layer.js";
-import { physicsVolumesOf, speedFactorAt, foldOfView, zonesOf, waterVolumes, worldLevelAt } from "../shared/zone.js";
+import { physicsVolumesOf, physicsVolumesAt, speedFactorAt, foldOfView, zonesOf, zonesAt, waterVolumes, worldLevelAt } from "../shared/zone.js";
 import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, bodyAvoidRadius, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from "../shared/spawn.js";
 import { colliderFor } from "../shared/body-scale.js";
 
@@ -758,7 +759,7 @@ export class WorldAgent {
             if (this.closed) { finishReject(new Error("agent closed while it joined")); break; }
             if (freshArrival) {
               this.explicitFacing = false;
-              const sp = this.replica?.st ? spawnOf(this.replica.st) : null;
+              const sp = this.replica?.st ? spawnOf(this.replica.st, { actor: this.actorId ?? this.replica.you }) : null;
               // Until trackHere moves the agent to a non-origin spawn, its wire pose is this.pos (0,0,0), so face anyone nearby here (and trackHere re-faces at spawn).
               this.yaw = yawTowardNearest([this.pos.x, this.pos.y, this.pos.z], this.occupiedPositions({ liveOnly: true }), sp?.yaw ?? this.yaw);
             }
@@ -1037,7 +1038,7 @@ export class WorldAgent {
     const effective = this.eff(observation.who, this.serverNow());
     if (!effective.ok) return { ...observation, error: observation.self
       ? `nothing of your body was read, since your seat can't be placed: ${effective.why}; vacate gets you off it (vacate {escape: true} if the seat holds you)${this.joined ? "" : " once this body has rejoined the world"}`
-      : `nothing of ${observation.who}'s body was read, since their seat can't be placed: ${effective.why}` };
+      : `nothing of ${nameShown(observation.who)}'s body was read, since their seat can't be placed: ${effective.why}` };
     const clip = bodyOf(this.socketRec(mount.to)?.station)?.clip ?? "sitchair";
     return { ...observation, frame: { source: "mount", to: mount.to, seat: effective.seat ?? null },
       pose: { ...observation.pose, p: effective.pos, yaw: effective.yaw, q: effective.quat, clip,
@@ -1060,13 +1061,17 @@ export class WorldAgent {
   }
 
   foldedIds(): string[] { return Object.keys(this.st.entities); }
-  private physics: { st: unknown; a: any[] } | null = null;
-  speedAt = (p: number[], mode?: string): number => { if (this.physics?.st !== this.st) this.physics = { st: this.st, a: physicsVolumesOf(foldOfView(this.st)) }; return speedFactorAt(this.physics.a, p, mode); };
-  private pockets: { st: unknown; z: any; v: any } | null = null;
+  private physics: { st: unknown; fold: any; a: any[] } | null = null;
+  speedAt = (p: number[], mode?: string): number => {
+    if (this.physics?.st !== this.st) { const fold = foldOfView(this.st); this.physics = { st: this.st, fold, a: physicsVolumesOf(fold) }; }
+    return speedFactorAt(physicsVolumesAt(this.physics.fold, this.physics.a, this.serverNow()), p, mode);
+  };
+  private pockets: { st: unknown; fold: any; z: any; v: any } | null = null;
   levelHere(): number | null { return this.levelAt(this.pos.x, this.pos.z); }
   levelAt(x: number, z: number): number | null {
     const level = this.water?.level; if (level == null) return null;
-    if (this.pockets?.st !== this.st) { const zs = zonesOf(foldOfView(this.st)); this.pockets = { st: this.st, z: zs, v: waterVolumes(zs) }; }
+    if (this.pockets?.st !== this.st) { const fold = foldOfView(this.st); const zs = zonesOf(fold); this.pockets = { st: this.st, fold, z: zs, v: waterVolumes(zs) }; }
+    if (this.pockets.z.hasMoving) { const zs = zonesAt(this.pockets.fold, this.pockets.z, this.serverNow()); return worldLevelAt([x, this.pos.y, z], zs, level, { volumes: waterVolumes(zs) }); }
     return worldLevelAt([x, this.pos.y, z], this.pockets.z, level, { volumes: this.pockets.v });
   }
   copyLine(id: string): string | null {
@@ -1190,7 +1195,7 @@ export class WorldAgent {
           if (fx.ok) this.senses.noteEmitter(actor, id, was?.particles ?? null, now?.particles ?? null, fx.pos, ts);
           else this.noteEffGap(id, fx.why);
         }
-        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "disabled" || MEMBERSHIP.includes(comp ?? "")) { this.ground.trackSupport(this.ground.syncSupport(id)); this.ground.syncParts(id); }
+        if (comp === "motion" || comp?.startsWith("motion:") || comp === "openable" || comp === "pivot" || comp === "collider" || comp === "structure" || comp === "mesh" || comp === "disabled" || MEMBERSHIP.includes(comp ?? "")) { this.ground.trackSupport(this.ground.syncSupport(id)); this.ground.syncParts(id); }
         break;
     }
   }
@@ -1268,7 +1273,7 @@ export class WorldAgent {
     return out;
   }
   async respawnFell() {
-    const sp = this.replica?.st ? fallBackOf(this.replica.st) : null; if (!sp) return;
+    const sp = this.replica?.st ? fallBackOf(this.replica.st, { actor: this.actorId ?? this.replica.you }) : null; if (!sp) return;
     const pos = pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null });
     const yaw = yawTowardNearest(pos, this.occupiedPositions({ liveOnly: true }), sp.yaw);
     this.respawning = true;
@@ -1288,7 +1293,7 @@ export class WorldAgent {
    *  the body goes there only when it agrees. */
   async respawnAsked(): Promise<{ ok: boolean; text: string }> {
     if (this.myOccupancy) return { ok: false, text: "You're on a seat. Vacate first, then call respawn." };
-    const sp = this.replica?.st ? fallBackOf(this.replica.st) : null;
+    const sp = this.replica?.st ? fallBackOf(this.replica.st, { actor: this.actorId ?? this.replica.you }) : null;
     if (!sp) return { ok: false, text: "This world hasn't loaded yet, so it has no arrival place to send you to." };
     const pos = pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null });
     const r = await this.request("move", { to: pos, teleport: true });
@@ -2305,7 +2310,7 @@ export class WorldAgent {
       this.trackArrived = false; r = await this.request("move", { to });
       if (r?.ok) return take(r, to); code = r?.refused?.code; }
     if (code === "spawn") {
-      const sp = this.replica?.st ? fallBackOf(this.replica.st) : null;
+      const sp = this.replica?.st ? fallBackOf(this.replica.st, { actor: this.actorId ?? this.replica.you }) : null;
       const at = sp ? pickSpawnPos(sp, { occupied: this.occupiedPositions(), bounds: this.replica?.st?.entities?.["@world"]?.c?.bounds ?? null }) : null;
       if (at) { r = await this.request("move", { to: at });
         if (r?.ok) {

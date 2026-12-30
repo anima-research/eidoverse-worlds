@@ -80,7 +80,7 @@ console.log("\na landmark on another body, from streamed presence");
   ag.people.set("digi", { id: "digi", avatar: "", pose: { p: [0, 0, 0.8 * arm], yaw: Math.PI, speed: 0, clip: "idle" } });
   const r = await ag.reach("rightHand", { who: "digi", point: "shoulder_l" });
   check("reach accepted", r.ok, r.text);
-  check("the target is named as theirs", r.text.includes("digi's shoulder_l"), r.text);
+  check("the target is named as theirs", r.text.includes("⟨digi⟩'s shoulder_l"), r.text);
   const entry = ag.reaches.get("rightHand");
   check("descriptor carries the canonical point", entry?.t?.point === "shoulder_l");
   const v = ag.reaching.solveReachEntry("rightHand", entry);

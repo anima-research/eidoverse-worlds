@@ -63,7 +63,13 @@ export function makeSplashTracker(surfaceAt, emit) {
     for (const b0 of bodies) {
       seen.add(b0.key);
       if (!isFiniteVec3(b0.root)) continue;   // kept as it was
-      const b = { ...b0, parts: Object.fromEntries(Object.entries(b0.parts ?? {}).filter(([, p]) => isFiniteVec3(p))) };
+      const rawParts = Object.fromEntries(Object.entries(b0.parts ?? {}).filter(([, p]) => isFiniteVec3(p)));
+      // Non-humanoid fallback: when humanoid PARTS (hips/hands/feet) are absent, sample the body's root/center so entry plunges splash & ripple too
+      if (!Object.keys(rawParts).length) {
+        const h = isNum(b0.height) && b0.height > 0 ? b0.height : 1.7;
+        rawParts.body = [b0.root[0], b0.root[1] + h * 0.5, b0.root[2]];
+      }
+      const b = { ...b0, parts: rawParts };
       let s = state.get(b.key);
       if (!s) { s = { parts: {}, wake: null, idleT: clock + Math.random() * SPLASH.IDLE_GAP }; state.set(b.key, s); }
       const [rx, ry, rz] = b.root;

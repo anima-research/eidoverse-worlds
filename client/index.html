@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -714,6 +714,7 @@ a:hover { color: var(--fg); text-decoration-color: var(--brand); }
 .card:hover span { -webkit-line-clamp: 4; }
 .card.on { background: color-mix(in srgb, var(--brand) 18%, transparent); border-color: var(--brand); }
 .card.on span { color: var(--brand); }
+#join-screen .card.on::after { content: "✓"; content: "✓" / ""; position: absolute; top: 8px; right: 8px; width: 20px; height: 20px; border-radius: 50%; background: var(--brand); color: #101b1a; font: 700 13px/20px sans-serif; }   /* the chosen body, by more than colour */
 
 .row { display: flex; align-items: center; gap: 7px; font-size: var(--fs-sm); color: var(--dim); }
 /* min-widths, not fixed: 'sweepPhase' overran a 42px label and '0.29411' a 34px readout (live, 09-04) */
@@ -1084,6 +1085,8 @@ body.read-only-inspect canvas { cursor: pointer; }
 }
 #loading { padding: 7px 10px; font-size: var(--fs-sm); color: var(--warn); white-space: pre; display: none; }
 #loading.on { display: block; }
+/* said, not shown: the line a screen reader reads (ui/announce.js) */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #toasts { display: flex; flex-direction: column; gap: 5px; align-items: flex-end; z-index: 60; }   /* same tier as #hintbar: temporary, possibly urgent, outranks the chrome */
 /* floating chrome carries a thin outline so it separates from whatever the
    world is drawing behind it (live, 09-04): toasts, hint bar, chat gear pop, hud pops */
@@ -2970,7 +2973,7 @@ html.lite .frame.panel { max-width: 100%; }
   <div class="sp-sub">stepping into <b class="sp-world">a world</b> as <b class="sp-name">…</b></div>
   <div class="sp-bar"><div class="sp-bar-fill"></div></div>
   <div class="sp-status"><span class="sp-phase">waking the engine</span><span class="sp-detail"></span></div>
-  <div class="sp-items" aria-live="polite"></div>
+  <div class="sp-items"></div>
   <div class="sp-tip"></div>
   <button class="sp-skip">go in anyway →</button>
 </div>
@@ -2997,7 +3000,7 @@ html.lite .frame.panel { max-width: 100%; }
 
 <div id="trayzone">
   <div id="loading" class="panel"></div>
-  <div id="toasts" aria-live="polite"></div>
+  <div id="toasts"></div>
 </div>
 
 <div id="hintbar" class="panel"></div>

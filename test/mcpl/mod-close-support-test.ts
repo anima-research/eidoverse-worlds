@@ -64,7 +64,7 @@ console.log("\n━━ ban: code 4006 releases the banned instance's holders ━�
 const banned = await wardenReq("ban", { who: idOf(VICTIM), reason: "#83 regression" });
 check("the door takes the ban (by identity)", banned?.ok === true, JSON.stringify([idOf(VICTIM), banned]));
 check("the ban lands as a terminal close", await came("the ban closes the victim", () => !!victim.closed), `closed=${victim.closed}`);
-check("the notice of it marks the name as somebody's", await came("the bystander is told", () => bystander.inbox.some((m) => m.text === `warden banned "${VICTIM}" from this world`)), JSON.stringify(bystander.inbox));
+check("the notice of it marks the name as somebody's", await came("the bystander is told", () => bystander.inbox.some((m) => m.text === `⟨warden⟩ banned ⟨${VICTIM}⟩ from this world`)), JSON.stringify(bystander.inbox));
 check("the banned instance's holders are RELEASED", await came("the victim's holders go", () => !allHolders().has(vTok)), JSON.stringify(supportHolders()));
 check("the co-resident's holders survive the neighbor's ban", allHolders().has(bTok), JSON.stringify(supportHolders()));
 check("the box itself survives while anyone still holds it", Object.keys(supportHolders()).length > 0, JSON.stringify(supportHolders()));

@@ -5,9 +5,10 @@
 
 import { THREE, scene, renderer, camera } from '../core.js';
 import { surfaceHeightAt, waterLevel } from '../water.js';
+import { hasEntityWaters, entityWaterSurfaceAt, levelAt } from './water-volumes.js';
 import { remotes } from '../player/remotes.js';
 import { getMe } from '../player/my-body.js';
-import { onWorldChange } from '../state.js';
+import { state, onWorldChange } from '../state.js';
 import { makeSplashTracker, SPLASH_EFFECT, splashBursts } from '../../../shared/splash-logic.js';
 import { resolveParticles, effectAddress } from '../../../shared/particle-effects.js';
 import { FAR } from './particle-fx.js';
@@ -41,21 +42,47 @@ async function buildPool() {
 
 const _at = [0, 0, 0], _vel = [0, 0, 0], _c = new THREE.Vector3(), _d = new THREE.Vector3();
 /** Throw water from (x, y, z), power 0..1, (vx, vz) the thrower's way: the drops only (the tracker has rung the water). */
-export function throwWater(x, y, z, power, vx = 0, vz = 0) {
+export function throwWater(x, y, z, power, vx = 0, vz = 0, scaleMul = 1) {
   if (!pool || !ready) return false;
   if (camera.getWorldPosition(_c).distanceToSquared(_d.set(x, y, z)) > FAR * FAR) return true;   // too far to see
   _at[0] = x; _at[1] = y + 0.02; _at[2] = z; _vel[0] = vx; _vel[2] = vz;
-  for (const [i, n, scale] of splashBursts(Math.max(0, Math.min(1, power)))) pool[i].sim.emit(n, { at: _at, scale, emitterVelocity: _vel, space: 'world' });
+  for (const [i, n, scale] of splashBursts(Math.max(0, Math.min(1, power)))) pool[i].sim.emit(n, { at: _at, scale: scale * scaleMul, emitterVelocity: _vel, space: 'world' });
   return true;
 }
 
+function waterInfoAt(x, z) {
+  const ent = entityWaterSurfaceAt(x, z);
+  if (ent) return ent;
+  const lvl = surfaceHeightAt(x, z);
+  if (lvl == null) return null;
+  if (levelAt([x, lvl, z], waterLevel()) == null) return null;
+  const w = state.st?.water;
+  return { y: lvl, splashes: w?.splashes, ripples: w?.ripples, id: '@world' };
+}
+let _infoX = NaN, _infoZ = NaN, _infoVal = null;
+function cachedWaterInfoAt(x, z) {
+  if (x === _infoX && z === _infoZ) return _infoVal;
+  _infoX = x; _infoZ = z;
+  _infoVal = waterInfoAt(x, z);
+  return _infoVal;
+}
+const anySurfaceAt = (x, z) => cachedWaterInfoAt(x, z)?.y ?? null;
+
 const recent = [];   // the last few splashes and why (probes)
-const tracker = makeSplashTracker(surfaceHeightAt, {
-  ripple: (x, z, s) => addRipple(x, z, s),
+const tracker = makeSplashTracker(anySurfaceAt, {
+  ripple: (x, z, s) => {
+    const rp = cachedWaterInfoAt(x, z)?.ripples;
+    if (rp === false || (rp && typeof rp === 'object' && rp.intensity === 0)) return;
+    addRipple(x, z, s);
+  },
   splash: (x, y, z, p, vx, vz, why) => {
+    const sp = cachedWaterInfoAt(x, z)?.splashes;
+    if (sp === false) return;
+    const scaleMul = sp && typeof sp === 'object' && Number.isFinite(sp.scale) ? Math.max(0, Math.min(4, sp.scale)) : 1;
+    if (scaleMul <= 0) return;
     recent.push({ at: Math.round(performance.now()), part: why?.part, down: +(why?.down ?? 0).toFixed(2), power: +p.toFixed(2) });
     if (recent.length > 8) recent.shift();
-    throwWater(x, y, z, p, vx, vz);
+    throwWater(x, y, z, p, vx, vz, scaleMul);
   },
 });
 const _w = new THREE.Vector3();
@@ -79,7 +106,8 @@ function sample(av) {
 
 /** Once a frame, after every body has moved (main.js registers it after 'remotes'). */
 export function updateSplashes(dt) {
-  if (waterLevel() == null) tracker.update([], dt);   // no water: forget every body, so a pose from before never reads against one after
+  _infoX = NaN; _infoZ = NaN; _infoVal = null;
+  if (waterLevel() == null && !hasEntityWaters()) tracker.update([], dt);   // no water: forget every body, so a pose from before never reads against one after
   else {
     if (!pool && !building) { building = true; void buildPool(); }
     const bodies = [];

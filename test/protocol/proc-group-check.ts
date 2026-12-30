@@ -14,6 +14,7 @@
 //        is listed "not run on <os>" in the tally; one for this OS is an ordinary suite; an OS that isn't one is refused.
 // PG43: a deploy starts again an optional bot unit that stopped itself with 78 (a refused join).
 // PG44: run.ts collects FLAKY lines into tally+receipt, records GITHUB_RUN_ATTEMPT, and fails on --strict-flaky / GATE_STRICT_FLAKY=1.
+// Whether `taskkill /T` itself spares strangers is asked by hand: test/labs/win-tree-kill.lab.ts.
 //   bun test/protocol/proc-group-check.ts
 import { spawn, spawnSync } from "node:child_process";
 import { processTable, parsePsTable, parseWinTable, suiteMembers, killSuite } from "../gate/proc-group.ts";
@@ -106,7 +107,7 @@ check("PG5 a zombie in the group is not counted as left running", suiteMembers(7
 // PG9–PG12, PG14: the gate sweeps every suite's tree AFTER the suite
 // exited, and Windows reuses process ids, so a tree kill aimed at the dead root's id can land on whoever holds it now.
 {
-  const plan = (PG as any).winKillPlan as undefined | ((root: number, t: { pid: number; ppid: number; pgid: number; zombie: boolean }[], exited: boolean) => number[]);
+  const plan = (PG as any).winKillPlan as undefined | ((root: number, t: { pid: number; ppid: number; pgid: number; zombie: boolean }[], exited: boolean, self?: number) => number[]);
   const T = parseWinTable("4 0\r\n50 4\r\n100 50\r\n200 100\r\n300 200\r\n");          // 100 (the root) is alive, with 200 → 300 under it
   const reused = parseWinTable("4 0\r\n50 4\r\n100 50\r\n777 100\r\n");                  // the root exited; 100 now belongs to someone else, with 777 under it
   const gone = parseWinTable("4 0\r\n50 4\r\n200 100\r\n300 200\r\n");                   // the root exited and its id is free; 200 → 300 are its orphans
@@ -117,9 +118,15 @@ check("PG5 a zombie in the group is not counted as left running", suiteMembers(7
   // whose own parent id is 100 — a long-dead process's number, now the dead suite root's too. 60 → 900 → 950 look like
   // 100's orphans; the gate and its shell must never be in the plan, and neither must anything below them
   const stale = parseWinTable("4 0\r\n60 100\r\n900 60\r\n950 900\r\n200 100\r\n");
-  const plan14 = plan && (plan as any)(100, stale, true, 900);
+  const plan14 = plan && plan(100, stale, true, 900);
   check("PG14 an exited root's sweep never kills the gate, its shell, or anything under them (a reused id as a stale parent)",
     !!plan14 && JSON.stringify(plan14) === JSON.stringify([200]), plan14);
+  // PG55: the root holds (or held) a number a long-dead process once had: 60 was that one's child, so its parent id says 100
+  // (CI runs 46055310133 and 52543384672: over 100 strangers in a suite's tree). 50 is us, who started the root
+  const born = parseWinTable("4 0 1\r\n50 4 400\r\n60 100 10\r\n61 60 600\r\n100 50 500\r\n200 100 500\r\n300 200 520\r\n"), left = born.filter((r) => r.pid !== 100);
+  const got55 = [suiteMembers(100, born, "win32", 50).sort((a, b) => a - b), plan?.(100, born, false, 50), suiteMembers(100, left, "win32", 50).sort((a, b) => a - b), plan?.(100, left, true, 50)];
+  check("PG55 a process older than the one its parent id names isn't its child, and once that one has gone nobody older than us is: such a stranger and what it started are in neither the suite's tree nor its kill plan; a child born in the same instant is",
+    JSON.stringify(got55) === "[[100,200,300],[300,200,100],[200,300],[300,200]]", got55);
   const pg = fs.readFileSync(new URL("../../server/proc-group.ts", import.meta.url), "utf8"), rs = fs.readFileSync(new URL("../gate/run.ts", import.meta.url), "utf8");
   const kc = pg.slice(pg.indexOf("export function killChild")), kcBody = kc.slice(0, kc.indexOf("\n}") + 2);
   check("PG12 the sweep after a suite exits says so (exited), and killChild never blocks or kills an exited child",
@@ -210,6 +217,18 @@ check("PG5 a zombie in the group is not counted as left running", suiteMembers(7
   const out = (r.stdout ?? "") + (r.stderr ?? ""); fs.rmSync(d, { recursive: true, force: true });
   check("PG21 a python3 whose cryptography lacks what the suites import (ed25519, serialization) is refused by the preflight, before any suite runs",
     r.status === 1 && /FAILED before any suite ran/.test(out) && /can't import what the suites need from 'cryptography'/.test(out), out.slice(-600)); }
+{ // PG56: an older bun was "accepted" as the same major, and this suite then died on a bug of its own (1.3.14's rmSync on a Windows
+  // junction). The declared version is moved around the bun that runs this, so the row says the same under any bun
+  const root = fileURLToPath(new URL("../../", import.meta.url)), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pg56-")), [M, m, p] = Bun.version.match(/\d+/g)!.map(Number);
+  const ask = (want: string) => { const j = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")); j.engines.bun = want; fs.writeFileSync(path.join(tmp, "package.json"), JSON.stringify(j));
+    const r = spawnSync(process.execPath, [path.join(tmp, "test/gate/run.ts"), "hygiene"], { encoding: "utf8", timeout: 60_000, env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" } }), out = (r.stdout ?? "") + (r.stderr ?? "");
+    const line = out.match(/^  bun .*$/m)?.[0] ?? `no bun line: ${out.slice(-300)}`, refused = out.match(/^  - bun \S+ (is older than the declared \S+: run `bun upgrade`|does not match the declared)/m)?.[1];
+    return refused && /MISMATCH/.test(line) ? (/upgrade/.test(refused) ? "upgrade" : "refused") : refused || /MISMATCH/.test(line) ? `half: ${line}` : /accepted\)/.test(line) ? "noted" : /declared/.test(line) ? "exact" : line; };
+  let got: string[] = [];
+  try { for (const f of ["test/gate", "mcpl/package.json", "services/caption-bot/package.json", "server/proc-group.ts"]) fs.cpSync(path.join(root, f), path.join(tmp, f), { recursive: true });
+    got = [`${M}.${m}.${p}`, `${M}.${m}.${p + 1}`, `${M}.${m + 1}.0`, `${M}.0.0`, `${M + 1}.0.0`, `${M - 1}.99.99`].map(ask); } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  check("PG56 the preflight takes the declared bun or a newer one of its major (said in a note), and refuses another major and an older one, saying to upgrade when it's older",
+    JSON.stringify(got) === JSON.stringify(["exact", "upgrade", "upgrade", "noted", "upgrade", "refused"]), got); }
 { // the siblings are the gate's: every file: spec that takes one points into .siblings/ (gitignored), the lockfiles
   // agree, run.ts never resolves beside the checkout, and the deploy installs through the same --siblings
   const src = (f: string) => fs.readFileSync(new URL(f, import.meta.url), "utf8"), root = fileURLToPath(new URL("../../", import.meta.url));
@@ -510,17 +529,13 @@ S.done();
       strictFlag: flakyRun?.strictFlag && { status: flakyRun.strictFlag.status, rec: flakyRun.strictFlag.rec && { verdict: flakyRun.strictFlag.rec.verdict, runAttempt: flakyRun.strictFlag.rec.runAttempt, suiteStatus: flakyRun.strictFlag.rec.suites?.[0]?.status, flaky: flakyRun.strictFlag.rec.flaky } },
       strictEnv: flakyRun?.strictEnv?.status, exhaust: flakyRun?.exhaust && { status: flakyRun.exhaust.status, out: flakyRun.exhaust.out.slice(-400) } }); }
 
-{ // PG41: a PROCESSENTRY32W is read at the documented offsets (pid 8, parent 32), whatever the fields around them hold
-  const dv = new DataView(new ArrayBuffer(568)); dv.setUint32(0, 568, true);
-  for (const [at, v] of [[4, 11], [8, 4242], [16, 13], [24, 17], [28, 19], [32, 777], [36, 23], [40, 29]] as const) dv.setUint32(at, v, true);
-  const r = (PG as any).decodeEntry?.(dv);
-  check("PG41 a Windows snapshot entry (PROCESSENTRY32W, 568 bytes) is read as its own pid (offset 8) and parent (offset 32), not a neighbouring field",
-    (PG as any).PE32W?.size === 568 && r?.pid === 4242 && r?.ppid === 777, r); }
-{ // PG33: a snapshot walk that stops on an error other than ERROR_NO_MORE_FILES is no table (the caller then asks PowerShell), never a short one
-  const walk = (PG as any).walkSnapshot, fake = (n: number, err: number) => { let i = 0; return walk(() => (i++ < n ? 1 : 0), () => (i++ < n ? 1 : 0), () => err, () => ({ pid: i, ppid: 0, pgid: 0, zombie: false })); };
-  const whole = walk && fake(3, 18), cut = walk && fake(2, 5), none = walk && fake(0, 18);
-  check("PG33 a Windows process walk counts only when it ends on ERROR_NO_MORE_FILES: stopped by another error after 2 entries, or listing none, it is no table (the caller asks PowerShell), never a short one",
-    whole?.rows?.length === 3 && cut?.rows === null && /error 5/.test(cut?.why) && none?.rows === null, { whole: whole?.rows?.length, cut, none }); }
+{ // PG41: the kernel's process list is read at its offsets (next 0, start 32, id 80, parent 88), whatever the fields around them hold, to its last entry
+  const dv = new DataView(new ArrayBuffer(600));
+  for (const [e, next, born, pid, ppid] of [[0, 264, 5000n, 4242n, 777n], [264, 0, 6000n, 4246n, 4242n]] as const) {
+    for (let at = 8; at < 256; at += 8) dv.setBigUint64(e + at, BigInt(at), true);
+    dv.setUint32(e, next, true); dv.setBigUint64(e + 32, born, true); dv.setBigUint64(e + 80, pid, true); dv.setBigUint64(e + 88, ppid, true); }
+  const r = PG.decodeProcesses(dv).map((x) => [x.pid, x.ppid, x.born]);
+  check("PG41 a Windows process list is read to its last entry, each as its own id, parent and start, not a neighbouring field", JSON.stringify(r) === "[[4242,777,5000],[4246,4242,6000]]", r); }
 if (win) { // PG32: the in-process snapshot is what answers on Windows, and it sees a suite's tree as Win32_Process does
   // the child names the process it started once it has: the tree is whole from then on (its console host may still be arriving)
   const script = "const {spawn}=require('node:child_process'); const g=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'}); console.log('grandchild '+g.pid); setInterval(()=>{},1000);";
@@ -529,22 +544,23 @@ if (win) { // PG32: the in-process snapshot is what answers on Windows, and it s
   await tryUntil("the suite's process has started its own", () => /grandchild \d+/.test(said), { ms: 10_000 });
   const grand = Number(said.match(/grandchild (\d+)/)?.[1] ?? NaN);   // NaN when it never said: the row then fails below, after the kill
   // the snapshot itself, never [] standing in for a table that didn't answer: a read that fails is no evidence of anything
-  const table = () => { const t = PG.toolhelpTable(); if (!t?.some((r) => r.pid === process.pid)) throw new Error("the snapshot gave no table with this process in it"); return t; };
+  const table = () => { const t = PG.kernelTable(); if (!t?.some((r) => r.pid === process.pid)) throw new Error("the snapshot gave no table with this process in it"); return t; };
   const tree = (t: PG.Row[]) => suiteMembers(child.pid!, t, "win32").sort((a, b) => a - b);
   await tryUntil("the snapshot sees the process the suite started", () => tree(table()).includes(grand), { ms: 5000 });
   const t0 = performance.now(); const snap = await PG.processTableAsync("win32"); const ms = performance.now() - t0, source = PG.winTable.source;
   const viaSnap = tree(snap);
-  const ps = spawnSync("powershell.exe", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"], { encoding: "utf8", timeout: 60_000 });
+  const ps = spawnSync("powershell.exe", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() })\" }"], { encoding: "utf8", timeout: 60_000 });
   const viaWmi = tree(parseWinTable(ps.stdout ?? ""));
   // read after WMI's. Nothing here kills any of the tree, so it only grows (a console host may join between any two reads):
   // snapshot ⊆ WMI ⊆ the next snapshot holds exactly when neither reader misses a process the other sees
   let later: number[] = []; try { later = tree(table()); } catch { /* later stays [], and the row fails */ }
   const me = snap.find((r) => r.pid === process.pid), within = (x: number[], y: number[]) => x.every((p) => y.includes(p));
+  const bornOf = (p: number) => snap.find((r) => r.pid === p)?.born, bornInOrder = bornOf(process.pid)! < bornOf(child.pid!)! && bornOf(child.pid!)! < bornOf(grand)!;   // false when any birth wasn't read
   await PG.killSuiteAsync(child.pid!, "SIGKILL", "win32");
   let after: number[] | null = null; await tryUntil("none of the suite's processes is left", () => !(after = tree(table())).length, { ms: 5000, step: 200 });
-  check("PG32 (win32) the process table is the kernel's snapshot, read in process (not PowerShell); it finds a suite's whole tree as Win32_Process does (snapshot ⊆ WMI ⊆ the next snapshot), and the kill it drives leaves none of it in a snapshot that answered",
-    source === "toolhelp32" && viaSnap.includes(child.pid!) && viaSnap.includes(grand) && within(viaSnap, viaWmi) && within(viaWmi, later) && me?.ppid === process.ppid && after !== null && (after as number[]).length === 0,
-    { source, ms: Math.round(ms), grand, viaSnap, viaWmi, later, after, me, ppid: process.ppid });
+  check("PG32 (win32) the process table is the kernel's snapshot, read in process (not PowerShell); it finds a suite's whole tree as Win32_Process does (snapshot ⊆ WMI ⊆ the next snapshot), it knows when each was born, and the kill it drives leaves none of it in a snapshot that answered",
+    source === "kernel" && viaSnap.includes(child.pid!) && viaSnap.includes(grand) && within(viaSnap, viaWmi) && within(viaWmi, later) && me?.ppid === process.ppid && bornInOrder && after !== null && (after as number[]).length === 0,
+    { source, ms: Math.round(ms), grand, viaSnap, viaWmi, later, bornInOrder, after, me, ppid: process.ppid });
 } else na("PG32 the Windows process table read in process", "Windows only; PG41 checks the entry's layout here");
 
 { // PG34: what a suite left running is asked again until it is gone or `ms` is up (a process still leaving is not a leftover)
@@ -567,7 +583,7 @@ if (win) { // PG32: the in-process snapshot is what answers on Windows, and it s
 
 // ---- PG35–PG39: the job object, on real Windows processes ----
 const J = (PG as any).winJob as undefined | ((pid: number, o?: { killOnClose?: boolean }) => null | { members(): number[] | null; kill(): void; close(): void });
-const snapshot = () => { const t = PG.toolhelpTable(); if (!t?.some((r) => r.pid === process.pid)) throw new Error("the snapshot gave no table with this process in it"); return t; };
+const snapshot = () => { const t = PG.kernelTable(); if (!t?.some((r) => r.pid === process.pid)) throw new Error("the snapshot gave no table with this process in it"); return t; };
 const running = (pid: number) => snapshot().some((r) => r.pid === pid);
 const IDLE = "setInterval(()=>{},1000)";
 /** A stand-in suite: starts `kid` detached, says its id, and exits after `ms` (or stays, ms 0). */

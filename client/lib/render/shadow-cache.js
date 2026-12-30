@@ -1,11 +1,11 @@
 import { THREE, scene } from '../core.js';
 import { CONFIG } from '../base.js';
 import { settings, lightBudget } from '../settings.js';
-import { castsInto } from './casters.js';
+import { castsInto, RENDER_LAYER_BODY } from './casters.js';
 
 // A lamp's map is drawn when something it shows has changed, and not otherwise (Godot redraws a positional shadow only when it is
-// dirty). Once a frame, as the world's first view is about to be drawn, what each lamp's map would show is compared with what it
-// showed when it was drawn; the changed ones are drawn there and then, at most the budget of them in a frame.
+// dirty). Stationary lamps separate static casters from dynamic ones (Unity HDRP "mixed cached shadows"): static depth is baked
+// into a cached layer once, and while only dynamic casters move, each frame restores static depth and draws only the movers on top.
 const SHADOW_CACHE = CONFIG.params.get('shadowcache') !== '0';
 export const shadowCacheOn = () => SHADOW_CACHE;
 let _shadowBudget = lightBudget().shadowUpdates;
@@ -15,7 +15,10 @@ settings.subscribe('tier', () => { _shadowBudget = lightBudget().shadowUpdates; 
 let _places = () => [], _draw = () => {}, _skip = null;
 /** A place's record (shadow-places.js), born with its map undrawn. */
 const newRecord = () => ({
-  drawn: null, drawnMarks: [], cur: [], marks: [], force: 'first', staleSince: -1, reason: null, deforming: false,
+  drawn: null, headerEnd: 0, cur: [], marks: [],
+  dynDrawn: null, dynCur: [], dynSet: new Set(), dynBounds: [],
+  staticCached: false, mode: null, staticDraws: 0, dynamicDraws: 0,
+  force: 'first', staleSince: -1, reason: null, deforming: false,
   handoffs: 0, deferred: 0, times: [], deferTimes: [],
 });
 const recordOf = (p) => (p.cache ??= newRecord());
@@ -32,31 +35,80 @@ export function holdShadowCache(on) {
 const _ckS = new THREE.Sphere(), _ckV = new THREE.Frustum(), _ckM = new THREE.Matrix4();
 // over budget, a lamp whose light reaches the view goes first, but one that does not waits at most this many frames
 const VIEW_FIRST_FRAMES = 30;
+// a regular mesh promoted to dynamic after consecutive changes within PROMOTE_MS stays dynamic until still for SETTLE_MS
+const PROMOTE_MS = 150, SETTLE_MS = 500;
 const _on = [], _axis = new THREE.Vector3(), _to = new THREE.Vector3();
 /** Whether a sphere at `at` (radius r) meets a lamp's light (`w`: a place's `want`): within its range, and a spot's cone. */
 export function lampReaches(w, at, r) {
-  const d = _to.copy(at).sub(w.pos).length();
-  if (d - r > w.far) return false;
+  const x = at.x - w.pos.x, y = at.y - w.pos.y, z = at.z - w.pos.z, far = w.far + r;
+  if (x * x + y * y + z * z > far * far) return false;
+  const d = _to.set(x, y, z).length();
   if (!(w.angle > 0) || d <= r) return true;
   return Math.acos(Math.max(-1, Math.min(1, _to.dot(_axis.set(0, 0, -1).applyQuaternion(w.q)) / d))) - Math.asin(Math.min(1, r / d)) <= w.angle;
 }
-function mark(c, tag) { c.marks.push(c.cur.length, tag); }
-function pushMaterial(c, m) {
-  if (!m) { c.cur.push(null); return; }
-  c.cur.push(m, m.version, m.side, m.shadowSide, m.visible, m.alphaTest);
-  if (m.positionNode || m.castShadowPositionNode) c.deforming = true;
+function mark(arr, marks, tag) { marks.push(arr.length, tag); }
+function pushMaterial(s, m) {
+  if (!m) { s.cur.push(null); return; }
+  s.cur.push(m, m.version, m.side, m.shadowSide, m.visible, m.alphaTest);
+  if (m.positionNode || m.castShadowPositionNode) s.deforming = true;
 }
-function pushCaster(c, o) {
-  mark(c, 'casters'); c.cur.push(o);
+/** What of `o` a map shows (all of it but its fade), into `s`. Keep `standsAs` in sync with this layout. */
+function pushShape(s, o) {
   const g = o.geometry, pos = g.attributes?.position;
-  mark(c, 'geometry'); c.cur.push(g, pos ? pos.version : -1, g.index ? g.index.version : -1, g.drawRange.start, g.drawRange.count);
-  mark(c, 'matrix'); const e = o.matrixWorld.elements; for (let i = 0; i < 16; i++) c.cur.push(e[i]);
-  mark(c, 'material');
-  if (Array.isArray(o.material)) { c.cur.push(o.material.length); for (const m of o.material) pushMaterial(c, m); } else pushMaterial(c, o.material);
-  mark(c, 'fade'); c.cur.push(o.userData.shadowFade);
-  if (o.isInstancedMesh) { mark(c, 'instances'); c.cur.push(o.count, o.instanceMatrix.version); }
-  if (o.morphTargetInfluences) { mark(c, 'morph'); for (const v of o.morphTargetInfluences) c.cur.push(v); }
-  if (o.isSkinnedMesh) c.deforming = true;
+  mark(s.cur, s.marks, 'geometry'); s.cur.push(g, pos ? pos.version : -1, g.index ? g.index.version : -1, g.drawRange.start, g.drawRange.count);
+  mark(s.cur, s.marks, 'matrix'); const e = o.matrixWorld.elements; for (let i = 0; i < 16; i++) s.cur.push(e[i]);
+  mark(s.cur, s.marks, 'material');
+  if (Array.isArray(o.material)) { s.cur.push(o.material.length); for (const m of o.material) pushMaterial(s, m); } else pushMaterial(s, o.material);
+  if (o.isInstancedMesh) { mark(s.cur, s.marks, 'instances'); s.cur.push(o.count, o.instanceMatrix.version); }
+  if (o.morphTargetInfluences) { mark(s.cur, s.marks, 'morph'); for (const v of o.morphTargetInfluences) s.cur.push(v); }
+  if (o.isSkinnedMesh) s.deforming = true;
+}
+/** What tells shape `b` from `a`, or null: the word it was marked with. */
+function differs(a, b) {
+  if (a === b) return null;
+  const x = a.cur, y = b.cur, n = Math.min(x.length, y.length);
+  let i = 0; while (i < n && x[i] === y[i]) i++;
+  if (i === n && x.length === y.length) return null;
+  let tag = null;
+  for (let j = 0; j < b.marks.length && b.marks[j] <= i; j += 2) tag = b.marks[j + 1];
+  return tag;
+}
+/** Fast in-place check for plain meshes (the 99% case) matching `pushShape`'s 27-slot layout: 0 allocations on steady frames. */
+function standsAs(c, o) {
+  const g = o.geometry, m = o.material, e = o.matrixWorld.elements;
+  if (c.length !== 27 || c[21] !== m) return false;
+  for (let i = 0; i < 16; i++) if (c[i + 5] !== e[i]) return false;
+  return c[0] === g && c[1] === (g.attributes?.position?.version ?? -1) && c[2] === (g.index?.version ?? -1) && c[3] === g.drawRange.start && c[4] === g.drawRange.count
+    && c[22] === m.version && c[23] === m.side && c[24] === m.shadowSide && c[25] === m.visible && c[26] === m.alphaTest
+    && !m.positionNode && !m.castShadowPositionNode && !o.isSkinnedMesh && !o.isInstancedMesh && !o.morphTargetInfluences;
+}
+const _shapes = new WeakMap(); let _look = { cur: [], marks: [], deforming: false };
+/** Per-mesh-per-frame shape snapshot: inspected once per frame for all lamps, holding `is` (immutable identity while unchanged)
+ *  and motion-promotion timestamps (`movedAt`, `streak`, `dynUntil`). */
+function shapeOf(o) {
+  let s = _shapes.get(o);
+  if (s) {
+    if (s.frame === _cacheFrame) return s;
+    s.frame = _cacheFrame;
+    if (standsAs(s.is.cur, o)) return s;
+  }
+  _look.cur.length = _look.marks.length = 0; _look.deforming = false;
+  pushShape(_look, o);
+  const why = s && differs(s.is, _look), { deforming } = _look;
+  if (!s || why) {
+    if (s) {
+      if (why === 'matrix' || why === 'instances' || why === 'morph') {
+        s.streak = _rigNow - s.movedAt <= PROMOTE_MS ? s.streak + 1 : 0;
+        if (s.streak >= 3) s.dynUntil = _rigNow + SETTLE_MS;
+        s.movedAt = _rigNow;
+      }
+    } else {
+      _shapes.set(o, s = { frame: _cacheFrame, is: null, movedAt: -Infinity, streak: 0, dynUntil: -Infinity });
+    }
+    s.is = _look; _look = { cur: [], marks: [], deforming: false };
+  }
+  s.is.deforming = deforming;
+  return s;
 }
 function boundsOf(o) {
   let s = o.boundingSphere;
@@ -75,28 +127,56 @@ function visitCasters(o) {
   if (!o.visible || o === _skip) return;
   if (o.castShadow && o.geometry && (o.isMesh || o.isLine || o.isPoints) && (o.layers.mask & _seenMask) !== 0 && !(o.isInstancedMesh && o.count === 0)) {
     boundsOf(o);
-    for (const p of _on) if (castsInto(o, p.want.mask) && lampReaches(p.want, _ckS.center, _ckS.radius)) pushCaster(p.cache, o);
+    let s = null, fade, dyn = false;
+    for (const p of _on) {
+      if (!castsInto(o, p.want.mask) || !lampReaches(p.want, _ckS.center, _ckS.radius)) continue;
+      if (!s) {
+        s = shapeOf(o); fade = o.userData.shadowFade;
+        dyn = s.is.deforming || o.userData.renderLayers === RENDER_LAYER_BODY || (fade !== undefined && fade < 1) || _rigNow < s.dynUntil;
+      }
+      const c = p.cache;
+      if (dyn) {
+        c.dynCur.push(o, s.is, fade);
+        if (s.is.deforming) c.deforming = true;
+        c.dynSet.add(o);
+        c.dynBounds.push(_ckS.center.x, _ckS.center.y, _ckS.center.z, o.frustumCulled === false ? Infinity : _ckS.radius);
+      } else {
+        c.cur.push(o, s.is, fade);
+      }
+    }
   }
   const ch = o.children;
   for (let i = 0; i < ch.length; i++) visitCasters(ch[i]);
 }
-function diffReason(c) {
-  const a = c.drawn, b = c.cur;
+/** Diff a lamp's list: header [0..headerEnd) uses `marks`; triples [headerEnd..) are (object, shapeIs, fade). */
+function diffList(a, b, headerEnd, marks) {
   if (!a) return 'first';
   const n = Math.min(a.length, b.length);
-  let i = 0;
-  while (i < n && a[i] === b[i]) i++;
-  if (i === n && a.length === b.length) return null;
-  let tag = 'casters';
-  for (let j = 0; j < c.marks.length && c.marks[j] <= i; j += 2) tag = c.marks[j + 1];
-  return tag;
+  for (let i = 0; i < n; i++) {
+    if (a[i] === b[i]) continue;
+    if (i < headerEnd) {
+      let tag = 'holder';
+      for (let j = 0; j < marks.length && marks[j] <= i; j += 2) tag = marks[j + 1];
+      return tag;
+    }
+    const slot = (i - headerEnd) % 3;
+    if (slot === 0) return 'casters';
+    if (slot === 2) return 'fade';
+    const why = differs(a[i], b[i]);
+    if (why) return why;
+  }
+  return a.length === b.length ? null : 'casters';
 }
 const _toDraw = [];
-function handOff(p) {
-  const c = p.cache; _toDraw.push(p);
+function handOff(p, mode) {
+  const c = p.cache; c.mode = mode; _toDraw.push(p);
   c.handoffs++; c.times.push(_rigNow);
-  const d = c.drawn ?? [], dm = c.drawnMarks;
-  c.drawn = c.cur; c.drawnMarks = c.marks; c.cur = d; c.marks = dm;
+  if (mode === 'dynamic') c.dynamicDraws++;
+  else c.staticDraws++;
+  if (mode === 'static+dynamic') c.staticCached = true;
+  else if (mode === 'full') c.staticCached = false;
+  const d = c.drawn ?? []; c.drawn = c.cur; c.cur = d;
+  const dd = c.dynDrawn ?? []; c.dynDrawn = c.dynCur; c.dynCur = dd;
   c.force = null; c.staleSince = -1;
 }
 function shadowCacheCheck(cam) {
@@ -111,12 +191,15 @@ function shadowCacheCheck(cam) {
   _seenMask = cam?.layers?.mask ?? 1;
   for (const p of _on) {
     const c = p.cache, w = p.want;
-    c.cur.length = 0; c.marks.length = 0; c.deforming = false;
-    mark(c, 'holder'); c.cur.push(w.key);
-    if (w.angle > 0) { mark(c, 'cone'); c.cur.push(w.q.x, w.q.y, w.q.z, w.q.w, w.angle); }
-    mark(c, 'light'); c.cur.push(w.pos.x, w.pos.y, w.pos.z);
-    mark(c, 'range'); c.cur.push(w.far, w.bias, w.normalBias);
-    mark(c, 'layers'); c.cur.push(_seenMask, w.mask);
+    c.cur.length = 0; c.marks.length = 0;
+    c.dynCur.length = 0; c.dynSet.clear(); c.dynBounds.length = 0;
+    c.deforming = false;
+    mark(c.cur, c.marks, 'holder'); c.cur.push(w.key);
+    if (w.angle > 0) { mark(c.cur, c.marks, 'cone'); c.cur.push(w.q.x, w.q.y, w.q.z, w.q.w, w.angle); }
+    mark(c.cur, c.marks, 'light'); c.cur.push(w.pos.x, w.pos.y, w.pos.z);
+    mark(c.cur, c.marks, 'range'); c.cur.push(w.far, w.bias, w.normalBias);
+    mark(c.cur, c.marks, 'layers'); c.cur.push(_seenMask, w.mask);
+    c.headerEnd = c.cur.length;
   }
   if (scene.children) visitCasters(scene);
   // never left undrawn for being out of view (captures draw from other poses, render-real LS5); only ordered after
@@ -124,16 +207,27 @@ function shadowCacheCheck(cam) {
   if (view) _ckV.setFromProjectionMatrix(_ckM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
   const waiting = []; let used = 0;
   for (const p of _on) {
-    const c = p.cache, reason = c.force ?? (!SHADOW_CACHE ? 'off' : c.deforming ? 'deforming' : diffReason(c));
+    const c = p.cache;
+    const staticReason = c.force ?? (!SHADOW_CACHE ? 'off' : diffList(c.drawn, c.cur, c.headerEnd, c.marks));
+    const dynReason = c.deforming ? 'deforming' : diffList(c.dynDrawn, c.dynCur, 0, null);
+    let reason = null, mode = null;
+    if (staticReason) {
+      reason = staticReason;
+      const lampMoved = staticReason === 'light' || staticReason === 'cone' || staticReason === 'range';
+      mode = (!SHADOW_CACHE || c.dynSet.size === 0 || lampMoved) ? 'full' : 'static+dynamic';
+    } else if (dynReason) {
+      reason = dynReason;
+      mode = c.staticCached ? 'dynamic' : (c.dynSet.size === 0 ? 'full' : 'static+dynamic');
+    }
     if (!reason) { c.staleSince = -1; continue; }
-    c.reason = reason;
-    if (reason === 'map' || !SHADOW_CACHE) { handOff(p); used++; continue; }   // the texture was made again under a lamp that is reading it: now, whatever the budget
+    c.reason = reason; c.nextMode = mode;
+    if (reason === 'map' || !SHADOW_CACHE) { handOff(p, mode); used++; continue; }   // the texture was made again under a lamp that is reading it: now, whatever the budget
     if (c.staleSince < 0) c.staleSince = _cacheFrame;
     c.aside = view && _cacheFrame - c.staleSince < VIEW_FIRST_FRAMES && !_ckV.intersectsSphere(_ckS.set(p.want.pos, p.want.far)) ? 1 : 0;
     waiting.push(p);
   }
   waiting.sort((a, b) => a.cache.aside - b.cache.aside || a.cache.staleSince - b.cache.staleSince);
-  for (const p of waiting) if (used < _shadowBudget) { handOff(p); used++; } else { p.cache.deferred++; p.cache.deferTimes.push(_rigNow); }
+  for (const p of waiting) if (used < _shadowBudget) { handOff(p, p.cache.nextMode); used++; } else { p.cache.deferred++; p.cache.deferTimes.push(_rigNow); }
 }
 /** Keep the maps of `places()`: each place's `want` says how its lamp stands now (lamp-shadows.js draw) and whether it casts (`on`).
  *  `draw(renderer, scene, camera, places)` draws those that changed, and is called every frame; `skip` is a subtree no map shows. */
@@ -150,5 +244,6 @@ export function initShadowCache({ places, draw, skip }) {
   };
 }
 export const cacheRow = (p) => { const c = recordOf(p); return { handoffs: c.handoffs, redraws1s: c.times.length, deferred: c.deferred,
-  deferred1s: c.deferTimes.length, reason: c.reason, stale: c.staleSince >= 0, deforming: c.deforming }; };
+  deferred1s: c.deferTimes.length, reason: c.reason, stale: c.staleSince >= 0, deforming: c.deforming,
+  mode: c.mode, staticCached: c.staticCached, staticDraws: c.staticDraws, dynamicDraws: c.dynamicDraws, dynamicCount: c.dynSet.size }; };
 export const cacheState = () => ({ on: SHADOW_CACHE, budget: _shadowBudget, held: _cacheHold });

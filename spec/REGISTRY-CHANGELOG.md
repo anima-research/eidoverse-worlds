@@ -638,3 +638,8 @@ docs/contributing/COMPONENT-LADDER.md). Written by `bun test/protocol/pretrans-c
   - roles.reserved: vocabulary ["banned","guest","member","owner"] → ["banned","everyone","guest","holder","member","nobody","occupant","owner","rules","self","team","wearer"]
 - 2026-12-27: body consent: the touch gate opens near, touch and pose; intimate takes the person's own allow list (R 12-27). Nothing stored changes shape
   - body-default.touch: its meaning "the touch gate an untouched body has here: being touched (intimate points too) and posed" → "the touch gate an untouched body has here: being touched and posed (never intimate points: those are for the people on somebody's own allow list)"
+- 2026-12-28: promote tags from reserved to trial; add who, radius, and priority to spawn-point
+  - tags: status reserved → trial
+  - tags: inspection → perception (every visitor is now sent it)
+- 2026-12-28: widen access.max from 200 to 500
+  - access.max: its meaning "most bodies at once (1–200)" → "most bodies at once (1–500)"
