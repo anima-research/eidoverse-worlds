@@ -185,22 +185,24 @@ if (runAttempt && runAttempt > 1) console.log(`  attempt   ${runAttempt} (rerun:
 if (argv.includes("--plan") && !shard) { console.log("protocol gate: --plan goes with --shard I/N (it says what that shard would run)"); process.exit(2); }
 if (shard && argv.includes("--plan")) { console.log(`  suites    ${assigned.join(" ")}`); process.exit(0); }   // the split, said and nothing run (shard-check P7 reads it)
 const RUNTIMES: Record<string, { found: string | null; declared?: string; where?: string }> = {};   // for --receipt
-const runtime = (label: string, found: string | null, want: string | undefined, rule: "major" | "min-major", extra = "") => {
+const RULES = { major: ["same major", "major must match"], "min-major": ["same or newer major", "major must be the same or newer"], "not-older": ["newer, same major", "major must match"] } as const;
+const runtime = (label: string, found: string | null, want: string | undefined, rule: keyof typeof RULES, extra = "") => {
   RUNTIMES[label] = { found, declared: want, where: extra || undefined };
   if (!want) { problems.push(`package.json engines has no "${label}"`); return; }
   if (!found) { problems.push(`${label}: not found${extra ? ` (${extra})` : ""}; declared ${want}`); console.log(`  ${label.padEnd(9)} NOT FOUND   declared ${want}`); return; }
   const f = verOf(found), w = verOf(want);
-  const ok = rule === "major" ? f[0] === w[0] : f[0] >= w[0];
-  const exact = f.slice(0, w.length).join(".") === w.join(".");
-  console.log(`  ${label.padEnd(9)} ${found.padEnd(11)} declared ${want}${ok ? (exact ? "" : `  (note: not the tested ${w.join(".")}; ${rule === "major" ? "same major" : "same or newer major"}: accepted)`) : "  MISMATCH"}${extra ? `  ${extra}` : ""}`);
-  if (!ok) problems.push(`${label} ${found} does not match the declared ${want} (${rule === "major" ? "major must match" : `major must be >= ${w[0]}`})`);
+  const cmp = w.map((n, i) => (f[i] ?? 0) - n).find((d) => d) ?? 0;   // below 0: older than declared
+  const ok = rule === "min-major" ? f[0] >= w[0] : f[0] === w[0] && (rule === "major" || cmp >= 0);
+  console.log(`  ${label.padEnd(9)} ${found.padEnd(11)} declared ${want}${ok ? (cmp === 0 ? "" : `  (note: not the tested ${w.join(".")}; ${RULES[rule][0]}: accepted)`) : "  MISMATCH"}${extra ? `  ${extra}` : ""}`);
+  if (!ok && rule === "not-older" && cmp < 0) problems.push(`${label} ${found} is older than the declared ${want}: run \`${label} upgrade\``);
+  else if (!ok) problems.push(`${label} ${found} does not match the declared ${want} (${RULES[rule][1]})`);
 };
 // PATH's separator and Windows' executable extensions (PATHEXT) differ by OS
 const EXTS = process.platform === "win32" ? ["", ...(process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").map((e) => e.toLowerCase())] : [""];
 const which = (cmd: string) => { if (cmd.includes("/") || cmd.includes("\\")) return fs.existsSync(cmd) ? cmd : null;
   for (const d of (process.env.PATH ?? process.env.Path ?? "").split(path.delimiter)) for (const x of EXTS) { const p = path.join(d || ".", cmd + x); try { fs.accessSync(p, process.platform === "win32" ? fs.constants.F_OK : fs.constants.X_OK); return p; } catch {} } return null; };
 console.log("runtimes (package.json engines):");
-runtime("bun", Bun.version, ENGINES.bun, "major", process.execPath);
+runtime("bun", Bun.version, ENGINES.bun, "not-older", process.execPath);   // an older 1.x has bugs the suites hit (1.3.14: rmSync on a Windows junction gives EFAULT)
 let PY: string | null = null;
 if (SUITES.some(([n]) => selected(n) && needsOf(n).startsWith("python3"))) {
   PY = which(process.env.PYTHON || "python3");

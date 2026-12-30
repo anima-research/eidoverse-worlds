@@ -528,7 +528,7 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
 { const mk = (err: string) => { const ag: any = { joined: false, people: new Map(), pos: { x: 0, y: 0, z: 0 }, lastRefusal: null, puppet() { setTimeout(() => { ag.lastRefusal = { ts: Date.now(), text: err }; }, 0); } }; return ag; };
   const other = await handleTool(ctxOf(mk("insufficient rank for that")), "act", { verb: "shove", args: { target: "Moss" } });
   const mine = await handleTool(ctxOf(mk("Moss's body isn't taking shove right now")), "act", { verb: "shove", args: { target: "Moss" } });
-  ok(!other?.isError && /you shove Moss/.test(textOf(other)) && mine?.isError === true && /shove refused/.test(textOf(mine)),
+  ok(!other?.isError && /you shove ⟨Moss⟩/.test(textOf(other)) && mine?.isError === true && /shove refused/.test(textOf(mine)),
     "462 shove reads only a refusal that names its target", { other: textOf(other), mine: textOf(mine) }); }
 
 // bot #453: the track moved the body to the spawn before the first step: the legs are planned again from there

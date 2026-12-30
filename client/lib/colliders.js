@@ -645,8 +645,8 @@ export function frameOf(e) {
  *  above pos.y (MOVER.body.height, 1.7 m, for a standing avatar, ~cm for a ragdoll joint): it decides what you pass under and scales the
  *  step-up and wall-probe heights. `climbs`: may this body mantle what blocks it (sets lastBlockedTop)? Defaults to
  *  a full-height body; the walking avatar passes true explicitly, so a smaller chosen size keeps its mantle while a
- *  ragdoll joint never climbs. */
-export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = MOVER.body.height, climbs = tall >= MOVER.body.height) {
+ *  ragdoll joint never climbs. `head`: how high a box is met, the top of the body unless a look at one band of it says. */
+export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = MOVER.body.height, climbs = tall >= MOVER.body.height, head = pos.y + tall) {
   blockedTop = null; touched.clear();
   let ground = terrainAt(pos.x, pos.z);
   const step = (climbs ? MOVER.body.step * Math.max(1, tall / MOVER.body.height) : Math.min(MOVER.body.step, tall * 0.3)) + 0.002;   // (a compressed model's points are rounded, by a millimetre or so; small avatars keep 0.4 m for standard stairs)
@@ -731,7 +731,7 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
     if (_local.x < minX - br || _local.x > maxX + br || _local.z < minZ - br || _local.z > maxZ + br) continue;
     const topY = obj.position.y + box.max.y * bs;
     const bottomY = obj.position.y + box.min.y * bs;
-    if (pos.y + tall <= bottomY) continue;
+    if (head <= bottomY) continue;
     if (pos.y >= topY - boxStep) {
       if (_local.x > minX && _local.x < maxX && _local.z > minZ && _local.z < maxZ) {
         ground = Math.max(ground, topY); touched.add(e0);

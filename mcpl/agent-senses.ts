@@ -523,9 +523,10 @@ export class AgentSenses {
     if (key !== this.lastSkyKey) {
       this.lastSkyKey = key;
       if (eff.weather) {
+        const set = eff.by ?? this.skyStamp?.by, by = set ? nameShown(set) : "someone";
         const why = eff.source === "forecast"
-          ? ` (forecast — policy sky seq ${eff.seq ?? this.skyStamp?.seq ?? "?"} by ${nameShown(eff.by ?? this.skyStamp?.by ?? "someone")})`
-          : eff.source === "manual" ? ` (${nameShown(eff.by ?? this.skyStamp?.by ?? "someone")} overrode the forecast — holds until the next scheduled change)` : "";
+          ? ` (forecast — policy sky seq ${eff.seq ?? this.skyStamp?.seq ?? "?"} by ${by})`
+          : eff.source === "manual" ? ` (${by} overrode the forecast — holds until the next scheduled change)` : "";
         this.a.onEvent?.({ ts: nowMs, kind: "weather", who: "world", text: `world weather: ${eff.weather}${why}` });
       }
     }

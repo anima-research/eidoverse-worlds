@@ -162,7 +162,7 @@ export function makeNavGrid(raw) {
     let y = a.y, px = a.x, pz = a.z;
     for (let s = 1; s <= n; s++) {
       const t = s / n, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
-      const st = probe.stand(x, y, z);
+      const st = probe.stand(x, y, z), was = y;
       if (st.push > NAV_NUDGE || !oneStep(y, st.ground)) return false;
       if (Math.abs(st.ground - y) > 0.01) {
         const m = Math.max(1, Math.ceil(Math.hypot(x - px, z - pz) / SUBSTEP));
@@ -172,6 +172,9 @@ export function makeNavGrid(raw) {
           y = fine.ground;
         }
       } else y = st.ground;
+      // the authority is asked for this stretch on the straight line between the leg's ends (agent.ts extendPermit), which can be higher than the floor here
+      const line = Math.max(y, a.y + (b.y - a.y) * t);
+      if (line > was + 0.005 && probe.stand(x, line, z).push > NAV_NUDGE) return false;
       px = x; pz = z;
     }
     return Math.abs(y - b.y) < 0.05;

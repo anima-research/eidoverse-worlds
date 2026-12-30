@@ -15,6 +15,7 @@ const { navStats, NAV_MAX_PROBES } = await import("../../shared/nav-grid.js");  
 const { FLOOR, UPPER, RISE, GOING, STAIR_FOOT, boxes, buildGlb } = await import("../fixtures/two-storey-fixture.ts");
 const { scratchSequencer, mkCheck, sleep, legacyVerb, sceneId, trackTicks } = await import("../harness/harness.ts");
 const { tryUntil } = await import("../gate/wait.ts");
+const { supportShape } = await import("../../mcpl/physics.ts");
 const { check, tally } = mkCheck();
 const OPEN_PROBES = 1000, LONG_PROBES = 10_000;   // ~5× the probes these plans make (195, 1906 on 11-16): a plan doing 5× the work is a finding
 const OPEN_READS = 6000, LONG_READS = 175_000;     // the same for the collider entries those probes read (1224, 34664 on 12-02)
@@ -53,6 +54,29 @@ try {
     return { ok, refusal: a.walkRefusal, stall: a.walkStall ?? a.walkStopReason ?? (a.lastWalkRefusal ? JSON.stringify(a.lastWalkRefusal) : null) };
   };
 
+  {
+    // Starloft, 12-28: ivy hung from the ceiling, one box from 2.3 m up, and no agent could walk under it: the planner's look at the
+    // head's band (physics.ts navProbe) reached half a body above the head. Each canopy covers its spot with room all round it
+    const lib = await upload("canopy", [[-2, 0, -2, 2, 0.3, 2]]);
+    const under = async (id: string, x: number, up: number) => {
+      const y = a.heightAt(x, 12); await legacyVerb(a, "spawn", { id, lib, pos: [x, y + up, 12], yaw: 0, collide: "box" });
+      await tryUntil(`${id} is fitted`, () => supportShape(`${a.world}/${sceneId(a, id)}`), { ms: 5000, step: 25 });
+      const r = await go(x, 12, y); return { r, there: r.ok && Math.hypot(a.pos.x - x, a.pos.z - 12) < 0.05 && near(a.pos.y, y) };
+    };
+    const high = await under("canopy-high", 6, MOVER.body.height + 0.1), low = await under("canopy-low", -6, MOVER.body.height - 0.05);   // lower than 1.56 m the look at the feet has it already
+    check("a body walks under a box that hangs just above its head", high.there, `${at()} ${high.r.refusal ?? high.r.stall ?? ""}`);
+    check("...and not under one that hangs lower than its head", !low.r.ok && !!low.r.refusal, `${at()} ${low.r.refusal ?? low.r.stall ?? ""}`);
+    for (const id of ["canopy-high", "canopy-low"]) await legacyVerb(a, "remove", { id });
+    // the authority is asked for each stretch at a height on the line from the leg's start to its end: on a leg that is level and then
+    // steps up, it stands above the floor before the step, and a box that clears the feet's own head stopped the walk halfway
+    const y = a.heightAt(6, 12); await go(6, 5, y);
+    await legacyVerb(a, "spawn", { id: "canopy-by-step", lib: await upload("canopy-short", [[-2, 0, -1.5, 2, 0.3, 1.5]]), pos: [6, y + MOVER.body.height + 0.1, 11.5], yaw: 0, collide: "box" });
+    await legacyVerb(a, "spawn", { id: "kerb", lib: await upload("kerb", [[-3, 0, 0, 3, 0.28, 4]]), pos: [6, y, 14], yaw: 0, collide: "box" });
+    for (const id of ["canopy-by-step", "kerb"]) await tryUntil(`${id} is fitted`, () => supportShape(`${a.world}/${sceneId(a, id)}`), { ms: 5000, step: 25 });
+    const up = await go(6, 16, y + 0.28);
+    check("a walk under a low box and then up a step arrives", up.ok && near(a.pos.y, y + 0.28), `${at()} ${up.refusal ?? up.stall ?? ""}`);
+    for (const id of ["canopy-by-step", "kerb"]) await legacyVerb(a, "remove", { id });
+  }
   await a.walkTo(0, 6, true);
   {
     const r = await go(-1.5, -2.2, UPPER);
