@@ -160,6 +160,7 @@ const SHAPE_OK: [string, string, string][] = [
   ["shared/protocol/authority/catalogue.js", "", "where a model's measurement is defined"],
   ["shared/protocol/authority/spatial.js", "", "the index (one record per entity) and the object helpers built on it"],
   ["shared/protocol/authority/physics.js", "const q = ix.rec.get(id).q", "a step's broad phase walks what the index filed"],
+  ["shared/protocol/authority/footing.js", "unread = e.c.model", "asks only whether a model is measured here at all"],
   ["shared/protocol/authority/occupants.js", "ownAabb(st, k)", "it unions every member of a family, parts included"],
   ["shared/protocol/authority/follow-ups.js", "ix.rec.get(p)", "lint reads each part of the object it judges"],
   ["shared/protocol/authority/follow-ups.js", "const go = ix.rec.get(o)", "an overlap is found per filed entity, and named by its object"],

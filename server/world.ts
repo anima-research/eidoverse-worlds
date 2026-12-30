@@ -13,7 +13,7 @@ import { SpeechGate } from "./speech-gate.ts";
 import { Sight } from "./sight.ts";
 import { setSfuSpeechGate } from "./sfu-adapter.ts";
 import type { BodyBounds } from "../shared/contact.js";
-import { commitRelayedPose, type RangeTrack } from "./range-track.ts";
+import { activeDragger, commitRelayedPose, type RangeTrack } from "./range-track.ts";
 export { worldDirConflict } from "./live-host.ts";
 
 let settle: (pose: unknown) => Record<string, unknown> | null = () => {
@@ -260,7 +260,7 @@ export class World {
       rightsChanged: () => { onRightsChanged(this); this.speechGate.onWorldRightsChanged(); },
       speechChanged: () => this.speechGate.onWorldSpeechChanged(),
       debug: (kind: string, detail: Record<string, unknown>) => this.debug(kind, detail),
-      present: () => [...this.clients].filter((c) => !c.spectator && c.actorId && (c.surface ?? "world") === "world").map((c) => ({ id: c.actorId!, at: Array.isArray(c.lastPose?.p) ? c.lastPose!.p! : null, ...(Number.isFinite(c.lastPose?.yaw) ? { yaw: c.lastPose!.yaw as number } : {}) })),
+      present: () => { const now = Date.now(); return [...this.clients].filter((c) => !c.spectator && c.actorId && (c.surface ?? "world") === "world").map((c) => ({ id: c.actorId!, at: Array.isArray(c.lastPose?.p) ? c.lastPose!.p! : null, ...(Number.isFinite(c.lastPose?.yaw) ? { yaw: c.lastPose!.yaw as number } : {}), ...(this.isAdmin(c) ? { fly: true } : {}), ...(activeDragger(c, now) ? { carried: true } : {}) })); },
       toActor: (actor: string, msg: unknown) => { const d = JSON.stringify(msg); let n = 0;
         for (const c of this.clients) if (c.actorId === actor && !c.spectator && (c.surface ?? "world") === "world") { try { c.ws.send(d); n++; } catch { } }
         return n > 0; },

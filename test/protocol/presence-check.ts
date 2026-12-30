@@ -847,6 +847,34 @@ const leave = async (s) => { s.close(); await tryUntil("the socket is closed", (
       { repRestored, grabbed, repKeptHold, byeRestored, dropRestored, repLeave });
   }
 
+  // C1: real server bodydrag wires present().carried into authority footing (midair grab succeeds while carried, fails once released)
+  {
+    const vic = await sock("CarryVic"), sly = await sock("CarrySly");
+    await vic.req("consent", { move: true });
+    const cup1 = await ann.req("create", { components: { transform: tf0([0, 4.5, 0.3]), grabbable: { who: "basic" } } });
+    const cup2 = await ann.req("create", { components: { transform: tf0([0, 4.5, -0.3]), grabbable: { who: "basic" } } });
+    const id1 = cup1?.refs?.[0]?.id, id2 = cup2?.refs?.[0]?.id;
+    vic.at(0, 0); sly.at(0, 0);
+    await vic.req("move", { to: [0, 0, 0] });
+    await vic.req("move", { to: [0, 3.5, 0] });
+    const beforeCarry = await vic.req("grab", { id: id1 });
+    const kv1 = vic.msgs.length;
+    sly.send({ type: "bodydrag", target: "CarryVic", targetActor: vic.actor, grab: { joint: "hips" } });
+    const gotGrab = await tryUntil("CarryVic receives bodydrag grab", () => vic.since(kv1).find((m) => m.type === "bodydrag" && m.grab?.joint === "hips"), { ms: 2000, step: 20 });
+    const whileCarried = await vic.req("grab", { id: id1 });
+    const kv2 = vic.msgs.length;
+    sly.send({ type: "bodydrag", target: "CarryVic", targetActor: vic.actor, end: true });
+    const gotEnd = await tryUntil("CarryVic receives bodydrag end", () => vic.since(kv2).find((m) => m.type === "bodydrag" && m.end != null), { ms: 2000, step: 20 });
+    const afterRelease = await vic.req("grab", { id: id2 });
+    await ann.req("delete", { id: id1 }); await ann.req("delete", { id: id2 });
+    vic.close(); sly.close();
+    ok(!beforeCarry?.ok && beforeCarry?.refused?.code === "out-of-reach"
+      && !!gotGrab && whileCarried?.ok === true
+      && !!gotEnd && !afterRelease?.ok && afterRelease?.refused?.code === "out-of-reach",
+      "C1 #701 real server bodydrag emits present().carried: midair grab refused alone, succeeds while carried, refused again once released",
+      { beforeCarry, gotGrab: !!gotGrab, whileCarried, gotEnd: !!gotEnd, afterRelease });
+  }
+
   for (const s of [ann, spk, near, far, inA, inB, out, spec, singer, crowd]) s.close(); }
 
 try { proc.kill(); } catch {}

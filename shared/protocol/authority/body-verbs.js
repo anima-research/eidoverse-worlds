@@ -285,7 +285,7 @@ const EMBODIED_VERBS = {
     const st = w.state(); const g = grabOf(st.entities[a.id]?.c);
     const sets = !fliesIn(st, a.id) || g?.release === "return" || g?.release === "stay" || (g && w.presence.holds[a.id]?.by === actor && snapTarget(st, a.id, g, a.pos ?? w.presence.holds[a.id].pose.pos).to);
     if (sets) {
-      if (a.pos !== undefined) { const me = body(w, actor); const h = gripOf(w, actor, a.id); h.pose.pos = releasePos(me, a.pos); }
+      if (a.pos !== undefined) { const me = body(w, actor, { raw: true }); const h = gripOf(w, actor, a.id); h.pose.pos = releasePos(me, a.pos); }
       return EMBODIED_VERBS.put(w, actor, { id: a.id }, how); }
     return launch(w, actor, { ...a, v: [0, 0, 0] }, "drop", g);
   },
