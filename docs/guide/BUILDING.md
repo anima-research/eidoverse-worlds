@@ -106,17 +106,22 @@ overriding the first by name:
    string is fine — Blender exports custom properties that way). It survives
    the server's compressed copy.
    ```
-   { "rooms":    [{"id": "hall", "name": "the hall", "min": [-2.2, 0.15, -2.2], "max": [2.2, 2.95, 2.2]}],
+   { "rooms":    [{"id": "hall", "name": "the hall", "min": [-2.2, 0.15, -2.2], "max": [2.2, 2.95, 2.2],
+                   "description": "A low, warm hall. Somebody has left the kettle on."}],
      "portals":  [{"id": "front_door", "center": [0, 0.15, 2.35]}],
      "seats":    [{"id": "bench", "pos": [-1.95, 0.62, 0.4]}],
      "arrivals": [{"id": "outside", "pos": [0, 0, 5]}] }
    ```
-   A room's `min` y is its floor. The arrival called `outside` becomes the
+   Any of them may have a `description` (≤ 500 characters): what you'd tell somebody
+   about it before they go. A room's `min` y is its floor. The arrival called `outside` becomes the
    thing's `entrance`.
 2. **in the world**: a `places` component, changeable any time after the thing
    is built — add a place, move one (send the same name with a new `at`),
    rename, or hide one the model declares (`null`). `name_place {name}` names
-   the spot where you stand and does the merging for you.
+   the spot where you stand and does the merging for you. `name_place {name,
+   description}` says what a place is like, one of the model's too, and leaves
+   it where it is: people read the first sentence where places are listed, and
+   the rest before they walk there or as they come in.
 
 **Named parts.** A node you might animate later (a door leaf, a lantern),
 pivoted where it would hinge or hang. `measure` lists named parts.

@@ -25,6 +25,8 @@ import { outsideWorld } from "../../spawn.js";
 import { bareYaw, isLookAt } from "./checks.js";
 import { Admitted, admit, rateCheck, rated, writtenRoles } from "./gate.js";
 import { perceivedComp } from "../perceive.js";
+import { isObj } from "../is.js";
+import { placed } from "../../places.js";
 import { applyResettle, clearRefsTo, lastTouch, opsSaid, planResettle, resettleEntries, stampMedia, stampModelHash, stampShapes, stripDry, touched, warnOrNot, warnings } from "./follow-ups.js";
 import { AXES, POSITIVE_AXES } from "../../axes.js";
 import { ratedHoursAt } from "../../forecast.js";
@@ -248,6 +250,16 @@ function buildCreate(ctx, a) {
 
 const serverWritten = (at) => refuse("server-written", `${at} is written by the server (on a copy of a blueprint, a duplicate or a rebase), not by hand`, "create {from: <blueprint hash or a thing's id>} makes a copy that carries it; update {copy, to} moves a copy to a newer record");
 const handWrite = (ctx, id, comp) => { if (defOf(comp)?.writtenBy === "server" && roleOf(ctx.st, ctx.actor) !== "owner") serverWritten(`${id}.${comp}`); };
+/** An entry of `places` may be words alone (they lie over the model's own place of that name). So a write that forgets the
+ *  position a stored entry has is refused: the spot would quietly name nothing. Undo puts back what was, so it isn't asked. */
+function checkPlaces(ctx, a, was, v) {
+  if (!isObj(v)) return;
+  for (const [name, p] of Object.entries(v)) { if (!isObj(p) || placed(p)) continue;
+    if (a.id === "@world") refuse("shape", `@world.places.${name} has no position, and @world has no model to give it one`, "send at: [x, y, z], or min and max; with merge: true an entry keeps the position it has");
+    const given = a.merge && isObj(a.value) ? a.value[name] : null;
+    if (placed(was?.[name]) && !(isObj(given) && ["at", "min", "max"].some((k) => given[k] === null))) refuse("shape", `${a.id}.places.${name} would lose its position`, "send merge: true to change only the words. To go back to the model's own place and keep the words, send merge: true with at: null (min: null and max: null for a room)");
+    if (JSON.stringify(was?.[name]) !== JSON.stringify(p)) ctx.notes.push({ id: a.id, component: "places", why: `${name} has words and no position: they lie over the place its model declares under that name, and name nothing if it declares none` }); }
+}
 function buildSet(ctx, a) {
   const e = needEntity(ctx, a.id); handWrite(ctx, a.id, a.component);
   if (!isComponent(a.component)) refuse("shape", `'${a.component}' isn't a component name`, "§3.1: [a-z][a-z0-9-]*, optionally <domain>/, @<n> and :<key> (ASCII only)", { didYouMean: guess(String(a.component), Object.keys(COMPONENTS)) });
@@ -255,6 +267,7 @@ function buildSet(ctx, a) {
   if (base !== undefined && lt && lt.seq > base) refuse("stale", `${a.id}.${a.component} changed since version ${base}: ${said(lt.actor)} set it at ${lt.seq}`, a.merge ? `inspect {id: '${a.id}'} for the current value and its new version, then re-send with that base` : `inspect {id: '${a.id}'} for the current value and version, then decide; or re-send without base and with merge: true to change only your fields`, { version: lt.seq, by: lt.actor });
   if (a.base === undefined && !a.merge && lt && lt.actor !== ctx.actor && a.component in e.c) ctx.notes.push({ id: a.id, component: a.component, overwrote: { by: lt.actor, seq: lt.seq }, why: "you replaced someone else's value" });
   let v = a.merge ? merge7396(a.component === "sky" ? withoutDropped("sky", e.c.sky) : e.c[a.component], writtenRoles(a.id, a.component, a.value)) : a.value;
+  if (a.component === "places") checkPlaces(ctx, a, e.c.places, v);
   if (a.component === "parent") {
     if (v?.to && !ctx.st.entities[v.to]) refuse("not-found", `no thing called '${v.to}'`, "check the id: didYouMean lists the closest, and look shows what's around you", { didYouMean: guessEntity(v.to, ctx.st) });
     if (v?.to && (v.to === a.id || ancestors(ctx.st, v.to).includes(a.id))) refuse("loop", `${a.id} can't be inside ${v.to}: that makes a loop`, `choose a parent that isn't ${a.id} or inside it`);

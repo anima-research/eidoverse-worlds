@@ -18,7 +18,7 @@ import { declaredLabel } from './declares.js';
 import { effectiveSky } from './forecast.js';
 import { normalizeSound, gainAt, evenGainAt } from './sound.js';
 import { modelWord, modelName } from './eido.js';
-import { nameWords, quoted } from './text.js';
+import { firstSentence, nameWords, quoted } from './text.js';
 
 /** The first answer: how many people, things and ways on it names at most, and how far off is still close (m).
  *  words: past how many in the whole answer no thing is added. The rest is counted. */
@@ -40,11 +40,13 @@ const metres = (d) => { const n = d < 10 ? Math.max(1, Math.round(d)) : Math.rou
  *   poseOf: (id: string) => {pos: number[], q?: number[], yaw?: number, scale?: any} | null,
  *   sizeOf?: (model: string) => {size: number[], center?: number[]} | null, metaOf?: (model: string, id: string) => any, now: number, sky?: any}} w
  *   st: the fold, as this reader has it. me.yaw: where they look. sizeOf: a model's box, as the server sends it ("geom").
- * @param {{part?: 'first' | 'more' | 'me' | 'all', at?: string, told?: Set<string>}} o
+ * @param {{part?: 'first' | 'more' | 'me' | 'all', at?: string, told?: Set<string>, known?: Map<string, string>}} o
  *   told: what this reader was told since their last first answer (kept by the caller; "more" goes on from it).
+ *   known: what a room said of itself when this reader last had it whole, by its key (kept by the caller while they're in
+ *   this world): coming in tells it once, and again when its builder has written something else.
  * @returns {Line[]}
  */
-export function describe(w, { part = 'first', at = '', told = new Set() } = {}) {
+export function describe(w, { part = 'first', at = '', told = new Set(), known = new Map() } = {}) {
   const { st, me, now } = w, E = st?.entities ?? {}, rec = (id) => E[id]?.c;
   const kidsOf = new Map(); for (const id of Object.keys(E)) { const p = E[id]?.c?.parent?.to; if (p && perceivable(st, id)) (kidsOf.get(p) ?? kidsOf.set(p, []).get(p)).push(id); }
   const kids = (id) => kidsOf.get(id) ?? [];
@@ -91,7 +93,7 @@ export function describe(w, { part = 'first', at = '', told = new Set() } = {}) 
   const holders = [['@world', { id: '@world', pos: [0, 0, 0], yaw: 0, scale: 1 }]];
   for (const id of Object.keys(E)) if (id !== '@world' && (rec(id)?.places || w.metaOf && rec(id)?.model) && perceivable(st, id)) { const p = w.poseOf(id); if (p?.pos) holders.push([id, { id, ...p }]); }
   for (const [id, h] of holders) for (const p of placesOf(rec(id)?.model ? w.metaOf?.(rec(id).model, id) : null, rec(id)?.places)) {
-    const dest = destinationOf(h, p), name = quoted(p.label ?? p.name.replace(/_/g, ' '), 80), x = { key: `${id}/${p.name}`, id, p, name, pos: [dest.x, dest.y, dest.z], d: far([dest.x, 0, dest.z]) };
+    const dest = destinationOf(h, p), name = quoted(p.label ?? p.name.replace(/_/g, ' '), 80), x = { key: `${id}/${p.name}`, id, p, name, says: p.description?.trim() ? p.description : '', pos: [dest.x, dest.y, dest.z], d: far([dest.x, 0, dest.z]) };
     if (inRegion(h, p, me.pos)) here.push({ ...x, vol: frameVolume(h) * [0, 1, 2].reduce((v, i) => v * (p.max[i] - p.min[i]), 1) }); else (p.kind === 'seat' || /^arrive_/.test(p.name) ? quiet : places).push(x); }
   here.sort((a, b) => a.vol - b.vol); places.sort((a, b) => a.d - b.d);
 
@@ -134,7 +136,11 @@ export function describe(w, { part = 'first', at = '', told = new Set() } = {}) 
   const thingText = ({ name, all }) => `${cap(`${name}, ${all.length > 1 ? `${all.length} of them, the nearest ` : ''}${where(all[0])}`)}.`;
   const thingLine = (g) => { const { all } = g; for (const t of all) told.add(t.id);
     return { kind: 'thing', text: thingText(g), ids: all.map((t) => t.id), pos: all[0].mid }; };
-  const wayLine = (x) => { told.add(x.key); return { kind: 'way', text: `${cap(x.name)}, ${way(x.pos)}.`, pos: x.pos }; };
+  /** says: what follows of the builder's words about it: nothing, its first sentence, or all. */
+  const wayLine = (x, says = '') => { told.add(x.key); return { kind: 'way', text: `${cap(x.name)}, ${way(x.pos)}.${says && ` ${says}`}`, pos: x.pos }; };
+  const invites = (x) => x.says && quoted(firstSentence(x.says)), inFull = (x) => x.says && quoted(x.says, 500);
+  /** What the room I'm in says of itself, unless I've had it. */
+  const roomSays = (again = false) => { const x = here[0]; if (!x?.says || !again && known.get(x.key) === x.says) return []; known.set(x.key, x.says); return [{ kind: 'me', text: inFull(x) }]; };
   const leftOver = (unmet = 0) => { const more = close.filter((t) => !told.has(t.id)).length, ways = places.filter((x) => !told.has(x.key)).length;
     const bits = [...count(unmet, 'person', 'people'), ...count(more, 'thing'), ...count(ways, 'place'), undescribed ? `${undescribed} thing${undescribed === 1 ? '' : 's'} nobody has described` : '', unplaced ? `${unplaced} that can't be placed yet` : ''].filter(Boolean);
     return bits.length ? [{ kind: 'left', text: `${cap(list(bits))}.` }] : []; };
@@ -145,19 +151,19 @@ export function describe(w, { part = 'first', at = '', told = new Set() } = {}) 
       { kind: 'me', text: `You stand at x ${me.pos[0].toFixed(1)}, z ${me.pos[2].toFixed(1)}, height ${me.pos[1].toFixed(1)}.` }]; }
   if (part === 'more') { const unmet = people().filter((x) => !told.has(x.key)), lines = unmet.slice(0, MORE).map(meet);
     lines.push(...grouped(close.filter((t) => !told.has(t.id))).slice(0, MORE - lines.length).map(thingLine));
-    for (const x of places) if (lines.length < MORE && !told.has(x.key)) lines.push(wayLine(x));
+    for (const x of places) if (lines.length < MORE && !told.has(x.key)) lines.push(wayLine(x, invites(x)));
     if (!lines.length) lines.push({ kind: 'left', text: "That was everything here that you can use or read, or that somebody has described." });
     return [...lines, ...leftOver(Math.max(0, unmet.length - MORE))]; }
   told.clear();
   const m = mine(), f = faced(), ps = people(), nobody = ps.length ? [] : [{ kind: 'person', text: 'Nobody else is here.' }];
   for (const k of spoken) told.add(k);
-  if (part === 'all') { const rows = [...ps.map(meet), ...(f ? [f.line] : []), ...grouped(things.filter((t) => !spoken.has(t.id)).sort((a, b) => a.d - b.d)).map(thingLine), ...places.filter((x) => !spoken.has(x.key)).map(wayLine)], over = rows.length - ALL_MAX;
-    return [m.line, ...nobody, ...rows.slice(0, ALL_MAX), ...(over > 0 ? [{ kind: 'left', text: `And ${over} more lines, farther off.` }] : [])]; }
+  if (part === 'all') { const rows = [...ps.map(meet), ...(f ? [f.line] : []), ...grouped(things.filter((t) => !spoken.has(t.id)).sort((a, b) => a.d - b.d)).map(thingLine), ...places.filter((x) => !spoken.has(x.key)).map((x, i) => wayLine(x, i < ALL_MAX ? invites(x) : ''))], over = rows.length - ALL_MAX;
+    return [m.line, ...roomSays(true), ...nobody, ...rows.slice(0, ALL_MAX), ...(over > 0 ? [{ kind: 'left', text: `And ${over} more lines, farther off.` }] : [])]; }
 
   const lines = [m.line, ...nobody, ...ps.slice(0, FIRST.people).map(meet)];
   if (ps.length > FIRST.people) lines.push({ kind: 'person', text: `And ${count(ps.length - FIRST.people, 'person', 'people')[0]}.` });
   if (f) lines.push(f.line);
-  const ways = places.filter((x) => !spoken.has(x.key)).slice(0, FIRST.ways).map(wayLine);
+  const ways = places.filter((x) => !spoken.has(x.key)).slice(0, FIRST.ways).map((x) => wayLine(x));
   const after = [];
   if (ways.length) after.push({ kind: 'way', text: `Ways on: ${ways.map((l) => l.text.slice(0, -1)).join('; ')}.` });
   const heard = Object.keys(E).filter((id) => isObj(rec(id)?.sound) && perceivable(st, id)).map((id) => { const s = normalizeSound(rec(id).sound).sound, p = w.poseOf(id)?.pos; if (!s || !p || !s.playing || !s.loop && !(now - s.t0 < ONCE_MS)) return null;
@@ -172,6 +178,7 @@ export function describe(w, { part = 'first', at = '', told = new Set() } = {}) 
   for (const g of grouped(close.filter((t) => !spoken.has(t.id) && !around.includes(t) && t.d <= FIRST.close)).slice(0, FIRST.things)) {
     n += size([{ text: thingText(g) }]); if (n > FIRST.words) break; some.push(g); }
   lines.push(...some.sort((a, b) => a.all[0].d - b.all[0].d).map(thingLine), ...after);
+  lines.splice(1, 0, ...roomSays());   // after the counting: what a room says of itself pushes nobody and nothing out of the first answer
   return [...lines, ...leftOver()];
 
   // ── one thing, person or place, by name: everything a body in the room could tell about it
@@ -185,7 +192,8 @@ export function describe(w, { part = 'first', at = '', told = new Set() } = {}) 
     if (!hits.length) hits = things.filter((t) => plain(rec(t.id)?.label) === lq).map((t) => t.id);   // "Orb" is "the Orb"
     if (!hits.length && !persons.length && !spots.length) hits = things.filter((t) => searchForm(`${rec(t.id)?.label ?? ''} ${drawnWords(t.id)}`).includes(lq)).map((t) => t.id);
     for (const p of persons) { const l = person(p).line, word = declaredLabel(p.declares); out.push(word ? { ...l, text: `${l.text} They say they are: ${quoted(word)}.` } : l); }
-    for (const x of spots.slice(0, 3)) out.push(here.includes(x) ? { kind: 'way', text: `You're in ${x.name}.`, pos: x.pos } : wayLine(x));
+    for (const x of spots.slice(0, 3)) { const says = spots.length === 1 ? inFull(x) : invites(x); if (x === here[0] && says && spots.length === 1) known.set(x.key, x.says);
+      out.push(here.includes(x) ? { kind: 'way', text: `You're in ${x.name}.${says && ` ${says}`}`, pos: x.pos } : wayLine(x, says)); }
     if (spots.length > 3) out.push({ kind: 'left', text: `And ${spots.length - 3} more places of that name.` });
     const found = hits.map((id) => things.find((t) => t.id === id)).sort((a, b) => a.d - b.d);
     if (found.length === 1 || found.length && !out.length && found[0].d < 1) out.push(whole(found.shift()));
