@@ -112,8 +112,7 @@ function matrixOf(o) {
 function bucketAdd(id, entry) {
   const { obj } = entry; const { box, pos, scale } = frameOf(entry);
   const s = Math.abs(scale?.x) || 1;
-  const mat = obj.isObject3D && obj.parent && !obj.parent.isScene ? obj.matrixWorld : matrixOf(obj);
-  const foot = _foot.copy(entry.box).applyMatrix4(mat);   // its real one: a wall may be stretched along one side
+  const foot = _foot.copy(entry.box).applyMatrix4(matrixOf(obj));   // its real one: a wall may be stretched along one side
   const r = Math.max(
     pos.x - foot.min.x, foot.max.x - pos.x, pos.z - foot.min.z, foot.max.z - pos.z, s * Math.max(
     Math.abs(box.min.x), Math.abs(box.max.x),
