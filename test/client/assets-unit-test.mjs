@@ -530,6 +530,16 @@ console.log('\nLOADGLB CLONE COMPILE');
     } finally {
       renderer.shadowMap.enabled = prevSM;
     }
+    // If the first clone is discarded without ever being drawn (and nothing else holds the proto), compiledLibs must clear
+    const { discardObject } = await import('../../client/lib/render/discard.js');
+    compiles = 0;
+    const P3 = 'eidoverse/assets/models/clone-undrawn-drop.glb';
+    const undrawn = await loadGLB(P3);
+    discardObject(undrawn);
+    await loadGLB(P3);
+    check('discarding the first clone undrawn clears compiledLibs so the next clone re-compiles',
+      compiles === 2,
+      `compiles=${compiles}`);
   } finally {
     renderer.compileAsync = origCompile;
   }

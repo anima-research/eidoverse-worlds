@@ -546,7 +546,12 @@ export function keepWhenDropped(obj, key) {
 }
 setKeeper((root) => {
   const key = keyOf.get(root);
-  if (key === undefined || !drawn.has(root) || (!String(key).startsWith('@') && !glbCache.has(key))) return false;
+  if (key === undefined) return false;
+  if (!drawn.has(root)) {
+    if (!parked.has(key) && !libRefs.has(key)) compiledLibs.delete(key);
+    return false;
+  }
+  if (!String(key).startsWith('@') && !glbCache.has(key)) return false;
   const was = parked.get(key);
   if (was === root) return true;
   parked.set(key, root);
@@ -559,15 +564,20 @@ export const isParked = (o) => [...parked.values()].includes(o);
 export const wasDrawn = (o) => drawn.has(o);
 
 const compiledLibs = new Map();
-const compileStateKey = () => [
-  scene.environment?.uuid ?? '',
-  scene.environmentNode?.id ?? '',
-  scene.fog?.type ?? '',
-  scene.fogNode?.id ?? '',
-  scene.userData?.lightFeatures ?? '',
-  renderer.contextNode?.id ?? '',
-  renderer.shadowMap?.enabled ? renderer.shadowMap.type : -1,
-].join('|');
+const compileStateKey = () => {
+  let lights = '';
+  for (const c of scene.children ?? []) if (c.isLight) lights += `${c.type}${c.castShadow ? 1 : 0},`;
+  return [
+    scene.environment?.uuid ?? '',
+    scene.environmentNode?.id ?? '',
+    scene.fog?.type ?? '',
+    scene.fogNode?.id ?? '',
+    scene.userData?.lightFeatures ?? '',
+    lights,
+    renderer.contextNode?.id ?? '',
+    renderer.shadowMap?.enabled ? renderer.shadowMap.type : -1,
+  ].join('|');
+};
 const libCompiles = new Map();
 const loadsInFlight = new Map();
 
