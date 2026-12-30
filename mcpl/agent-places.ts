@@ -216,7 +216,7 @@ export class AgentPlaces {
   /** Name a spot (the body's own by default) as a place on a thing, in its
    *  `places` component and frame. `remove` retires a name (null also hides a
    *  model-declared one). `at` may omit y: the floor there nearest the body's
-   *  height. `description` for a place that is there already, with no `at`, writes the words and leaves it where it is.
+   *  height. `description` for a place that is there already (on the thing it would be named on, or @world), with no `at`, writes the words and leaves it where it is.
    *  A place that is moved keeps the words it had. Answers once the world accepts or refuses it. */
   namePlace(name: string, opts: { on?: string; label?: string; description?: string; remove?: boolean; at?: { x: number; z: number; y?: number } } = {}): Promise<ActResult> {
     const run = this.placeEdits.then(() => this.namePlaceNow(name, opts));
@@ -244,12 +244,6 @@ export class AgentPlaces {
 
   private async namePlaceNow(name: string, opts: { on?: string; label?: string; description?: string; remove?: boolean; at?: { x: number; z: number; y?: number } }): Promise<ActResult> {
     if (!/^[A-Za-z0-9_][A-Za-z0-9_ .:'-]{0,47}$/.test(name)) return refused("a place name is 1-48 letters, digits, spaces, _ . : ' or -, starting with a letter, digit or _");
-    if (opts.description !== undefined && !opts.at && !opts.remove) {
-      const on = opts.on?.toLowerCase(), called = this.placeHolders().filter((x) => !on || x.id.toLowerCase() === on).flatMap((x) => x.ps.filter((p) => names(p, name)).map((p) => ({ id: x.id, p })));
-      const exact = called.filter((x) => x.p.name === name), which = exact.length ? exact : called;
-      if (which.length > 1) return refused(`"${name}" names ${which.length} places here: ${which.slice(0, 8).map((x) => `${x.id === WORLD_ENTITY ? x.id : this.a.refName(x.id)}/${nameWords(x.p.name)}`).join(", ")} — say whose with on`);
-      if (which.length) return this.describePlace(which[0].id, which[0].p.name, opts);
-    }
     let w: number[];
     if (opts.at) {
       const { x, z } = opts.at;
@@ -284,6 +278,18 @@ export class AgentPlaces {
         }
       }
     }
+    // words go to a place on the thing a spot would be named on anyway, or on @world. One that isn't found there is never taken
+    // for a new spot here while it may be somewhere else, or on a thing whose model can't be read
+    if (opts.description !== undefined && !opts.at && !opts.remove) {
+      const at = target?.id, e = at === undefined ? undefined : this.a.entities.get(at);
+      const unread = e?.model ? await this.a.readModel(e.model) : null;
+      for (const id of opts.on ? [at] : [at, WORLD_ENTITY]) { if (id === undefined) continue;
+        const ps = id === WORLD_ENTITY ? this.a.worldPlaces() : this.placesOn(this.a.entities.get(id) as Entity), p = ps.find((x) => x.name === name) ?? ps.find((x) => names(x, name));
+        if (p) return this.describePlace(id, p.name, opts); }
+      if (e && unread) return refused(`the model of [${this.a.refName(e.id)}] can't be read here (${unread}), so whether it has a place called "${name}" isn't known, and nothing was written — give x and z to name a new spot`);
+      const there = opts.on ? [] : this.placeHolders().flatMap((x) => x.ps.filter((p) => names(p, name)).map((p) => `${this.a.refName(x.id)}/${nameWords(p.name)}`));
+      if (there.length) return refused(`"${name}" isn't where you stand, but there ${there.length === 1 ? "is" : "are"} ${there.slice(0, 8).join(", ")}${there.length > 8 ? ` and ${there.length - 8} more` : ""}; nothing was written — say whose with on, or give x and z to name a new spot here`);
+    }
     if (!target) return refused(opts.on ? `no thing called "${opts.on}" here` : "no placed thing within 15m to hang the name on — pass on: <thing id> (or on: \"@world\")");
     const h = target.h;
     if (!h) return refused(`where [${this.a.refName(target.id)}] is right now cannot be worked out, so a spot on it cannot be named — try again when it rests`);
@@ -299,7 +305,8 @@ export class AgentPlaces {
       } else {
         const l = toLocal(h, w).map((v) => Math.round(v * 1000) / 1000);
         const e = this.a.entities.get(id), was = (id === WORLD_ENTITY ? this.a.worldPlaces() : e ? this.placesOn(e) : []).find((p) => p.name === name);
-        const label = opts.label || (was?.label !== was?.name.replace(/_/g, " ") ? was?.label : undefined), description = opts.description ?? was?.description;
+        const old: any = cur[name] ?? {};   // its own words first: laid over a model that isn't read yet, placesOn doesn't have them
+        const label = opts.label || old.label || (was?.label !== was?.name.replace(/_/g, " ") ? was?.label : undefined), description = opts.description ?? old.description ?? was?.description;
         cur[name] = { at: l, ...(label ? { label: label.slice(0, 80) } : {}), ...(description !== undefined ? { description } : {}) };
       }
       // an ordinary set of the places component, through the authority (rights, the gate and undo apply). Adding a name

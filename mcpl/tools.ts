@@ -147,7 +147,7 @@ const TOOL_ROWS = [
       altitude: { type: "number", description: "fly: climb to this many metres" },
       run: { type: "boolean" },
       tolerance: { type: "number", minimum: 0, maximum: 0.4, description: "how many metres from the point count as arrived (default 0.01)" } } } },
-  { name: "name_place", description: "Name a spot, so that anyone can move {to} it by name: where you stand, or x and z. The name belongs to a thing and moves with it. With a description, a place that's there already gets the words and stays where it is, wherever you stand. It takes builder rights, and undo takes it back.",
+  { name: "name_place", description: "Name a spot, so that anyone can move {to} it by name: where you stand, or x and z. The name belongs to a thing and moves with it. With a description, a place that's there already gets the words and stays where it is; for one on a thing you aren't at, say on. It takes builder rights, and undo takes it back.",
     inputSchema: { type: "object", properties: {
       name: { type: "string" }, label: { type: "string", description: "how it reads, e.g. \"the window seat\"" },
       description: { type: "string", maxLength: 500, description: "what you'd tell somebody about it before they go. Lists of places give its first sentence, look {at: \"<thing>/<place>\"} all of it from anywhere, and a room tells it to whoever comes in. An empty one takes the words off" },

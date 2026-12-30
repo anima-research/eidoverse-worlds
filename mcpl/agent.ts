@@ -1236,6 +1236,7 @@ export class WorldAgent {
   groundAt(...a: Parameters<AgentGround["groundAt"]>) { return this.ground.groundAt(...a); }
   modelBox(lib: string) { return this.ground.modelBox(lib); }
   modelMetaOf(lib: string) { return this.ground.modelMetaOf(lib); }
+  readModel(lib: string) { return this.ground.readModel(lib); }
   private joinRefused: string | null = null;
   private joinRefusedCode: string | null = null;
   private redialTimer: ReturnType<typeof setTimeout> | null = null;

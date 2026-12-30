@@ -333,7 +333,14 @@ export class AgentGround {
     return b && Array.isArray(b.min) && Array.isArray(b.max) ? [b.min, b.max] : null;
   }
   /** A model's own description of itself (its `building` extras, modelMeta), once meshFor has read its bytes. */
-  modelMetaOf(lib: string): unknown { return modelMeta.get(`${this.a.httpBase}|${lib}`); }
+  modelMetaOf(lib: string): unknown { return modelMeta.get(`${this.a.httpBase}|${lib}`) ?? undefined; }
+  /** Whether its bytes have been read, so that "it describes nothing" can be told from "not known yet". */
+  modelRead(lib: string): boolean { return modelMeta.has(`${this.a.httpBase}|${lib}`); }
+  /** Read them now if they weren't (a thing that moves or isn't solid has no other reason to be read). null, or why they can't be. */
+  async readModel(lib: string): Promise<string | null> {
+    if (!this.modelRead(lib)) await this.meshFor(lib).catch(() => null);
+    return this.modelRead(lib) ? null : meshGovernor.fallbacks.get(`${this.a.httpBase}|${lib}`) ?? "no answer";
+  }
   private meshFor(lib: string): Promise<CollisionMesh | null> {
     const key = `${this.a.httpBase}|${lib}`;
     let p = meshCache.get(key);
@@ -351,7 +358,7 @@ export class AgentGround {
       if (m.indices.length / 3 > MESH_MAX_TRIS) return fallback(`${m.indices.length / 3} triangles is over the ${MESH_MAX_TRIS} exact-collision limit`);
       return m;
     })
-      .then((m) => { if (!m) meshCache.delete(key); else { meshGovernor.fallbacks.delete(key); trimMeshCache(key, m); if (m.building) modelMeta.set(key, m.building); } return m; })
+      .then((m) => { if (!m) meshCache.delete(key); else { meshGovernor.fallbacks.delete(key); trimMeshCache(key, m); modelMeta.set(key, m.building ?? null); } return m; })
       .catch((err) => { meshCache.delete(key); fallback(String(err?.name === "TimeoutError" ? "fetch timed out" : err?.message ?? err)); return null; });
     meshCache.set(key, p);
     return p;
