@@ -35,7 +35,7 @@ const SHOW = {
   'view.brightness': (v) => { const a = Math.abs(v), w = Math.trunc(a); return v === 0 ? 'Normal' : `${v > 0 ? '+' : '−'}${w || ''}${a % 1 ? '½' : ''} stop${a > 1 ? 's' : ''}`; },
   'render.mirrors': (v) => ({ off: 'Off (polished metal)', people: 'Only people', half: 'Half sharpness', full: 'Full' })[v],
   'shadows.sunResolution': (v) => SHADOW_LABELS[v] ?? String(v),
-  'shadows.casters': (v) => `${v} nearest`,
+  'shadows.casters': (v) => `${v} largest`,
   'shadows.spotResolution': (v) => SPOT_LABELS[v] ?? String(v),
   'textures.anisotropy': (v) => `${v}×`,
   'models.detail': (v) => ({ eco: 'Eco (reduce sooner)', balanced: 'Balanced', full: 'Full detail' })[v],

@@ -6,6 +6,9 @@ import { registerDraft } from '../../../shared/drafts.js';
 import { INSTANCES, readInstances } from '../../../shared/instances.js';
 import { meshes } from './material-draft.js';
 import { drawWhenMade, drawnLayers } from '../render/shader-prewarm.js';
+import { warmDepth } from '../render/warm-queue.js';
+import { copiesOf } from '../render/casters.js';
+import { offerToLamps, takeFromLamps, offeredToLamps } from '../render/shadow-cache.js';
 
 registerDraft(INSTANCES, { title: 'Instances', summary: 'draw it many times: copies placed by hand, or scattered by a seed (a draft this client reads)', category: 'Look',
   blank: { scatter: { count: 12, shape: 'ring', radius: 4 } }, applies: (ent) => ent?.model != null || (ent?.mesh && typeof ent.mesh === 'object') });
@@ -14,13 +17,14 @@ const drawn_ = (m) => globalThis.__syncGate?.drawable?.(m) ?? m;
 const drawn = new Map();
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _t = new THREE.Matrix4();
 
-const clear = (copies) => { for (const inst of copies) { scene.remove(inst); inst.dispose(); } };
+const clear = (copies) => { for (const inst of copies) { takeFromLamps(inst); scene.remove(inst); inst.dispose(); } };
 /** Take a thing's copies out; `keep`: hand back the ones being drawn instead, to stay until the next are ready. */
 function drop(id, keep = false) {
   const d = drawn.get(id); if (!d) return [];
   const own = d.parts.map((p) => p.inst), shown = d.ready ? own : d.before;
   if (!d.ready) clear(own); if (!keep) clear(shown);
   for (const m of d.hid) m.visible = true;
+  for (const p of d.parts) if (copiesOf.get(p.src) === p.inst) copiesOf.delete(p.src);
   drawn.delete(id); return keep ? shown : [];
 }
 function place(d) {
@@ -45,14 +49,17 @@ function build(id) {
   const d = { obj, spec, value, sig: sigOf(srcs), parts: [], hid: [], before, ready: false, at: new THREE.Matrix4(), groundAt: 0 };
   for (const src of srcs) {
     const inst = new THREE.InstancedMesh(src.geometry, drawn_(src.material), spec.count);
-    inst.name = 'instances'; inst.matrixAutoUpdate = false; inst.castShadow = src.castShadow; inst.receiveShadow = src.receiveShadow; inst.layers.mask = drawnLayers(src);
+    inst.name = 'instances'; inst.matrixAutoUpdate = false; inst.castShadow = false; inst.receiveShadow = src.receiveShadow; inst.layers.mask = drawnLayers(src);
     Object.assign(inst.userData, { instancesOf: id, noWet: true, noCloudShadow: true, collision: false, noMaterialOverride: true });
     d.parts.push({ inst, src, rel: new THREE.Matrix4().multiplyMatrices(_inv, src.matrixWorld) });
-    scene.add(inst);
+    scene.add(inst); copiesOf.set(src, inst);
     if (!spec.original) { src.visible = false; d.hid.push(src); }
   }
   drawn.set(id, d); place(d); follow(d);
-  let left = d.parts.length; for (const { inst } of d.parts) drawWhenMade(inst, () => { if (--left || drawn.get(id) !== d) return; d.ready = true; clear(d.before); d.before = []; });
+  let left = d.parts.length; for (const p of d.parts) drawWhenMade(p.inst, () => {
+    void warmDepth('copies\' shadows', () => (drawn.get(id) === d ? [p.inst] : [])).then(() => { p.warm = drawn.get(id) === d; });   // instanced, a depth program of their own
+    if (--left || drawn.get(id) !== d) return; d.ready = true; clear(d.before); d.before = [];
+  });
 }
 const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 const hiddenHere = (id, m) => drawn.get(id)?.hid.includes(m);
@@ -67,6 +74,8 @@ function follow(d) {
     if (p.inst.material !== want) p.inst.material = want;
     if (p.inst.geometry !== p.src.geometry) { p.inst.geometry = p.src.geometry; p.inst.computeBoundingSphere(); p.inst.computeBoundingBox(); }
     p.inst.matrix.copy(obj.matrixWorld); p.inst.matrixWorld.copy(obj.matrixWorld); p.inst.visible = vis;
+    p.inst.castShadow = !!p.warm && p.src.castShadow; p.inst.userData.shadowFade = p.src.userData.shadowFade;   // its thing's shadow setting, which changes (casters.js)
+    if (p.warm && offeredToLamps(p.src)) offerToLamps(p.inst); else takeFromLamps(p.inst);
   }
   if (d.spec.ground && !d.at.equals(obj.matrixWorld) && performance.now() - d.groundAt > 500) place(d);
 }

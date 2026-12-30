@@ -144,6 +144,8 @@ check('an emitter waits for its thing instead of burning at the world origin', !
 const lantern = new THREE.Group(); entities.set('lantern', lantern);
 emit('entity', { id: 'lantern', kind: 'spawn' }); await settle();
 check('...and attaches when it arrives', groups(lantern).length === 1);
+{ const drawn: any[] = []; groups(lantern)[0].traverse((o: any) => { if (o.isMesh) drawn.push(o); });
+  check('...and nothing it draws is offered as a shadow caster (casters.js)', drawn.length > 0 && drawn.every((o) => o.userData.emitterOf != null), drawn.length); }
 
 // ---- 4. a target is driven as the author WROTE it, through the host's fetch and store ----------------------------
 console.log('\nan unknown trigger leaves its target silent, through the host\n');

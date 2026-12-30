@@ -8,6 +8,9 @@ export const shadowCuts = new WeakMap();
 export const shadowMaskBase = (n) => (shadowCuts.has(n) ? shadowCuts.get(n) : n);
 /** Whether `o` casts into the shadow map of a lamp with this caster mask. */
 export const castsInto = (o, mask) => ((o.userData?.renderLayers ?? RENDER_LAYER_DEFAULT) & mask) !== 0;
+/** How much of `o` the sun's map shows, 0 to 1: castShadow is the sun's list, and shadowFade how far a thing has faded onto it or off (casters.js).
+ *  A lamp's map shows more (shadow-cache.js showsIn). */
+export const sunShows = (o) => (o.castShadow === true ? o.userData.shadowFade ?? 1 : 0);
 /** Drawn for this viewer alone, over the world and not in it: name labels, panels, an editor's lines and boxes. A mirror leaves
  *  it out. Said by the thing (userData.isGizmo, userData.overlay) on it or on anything it hangs under, or by a material that
  *  draws through walls. */
