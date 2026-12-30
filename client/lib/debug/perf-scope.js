@@ -5,6 +5,7 @@ import { entities, metaOf } from '../world.js';
 import * as icons from '../ui/icons.js';
 import { modelWord } from '../../../shared/eido.js';
 import { escapeHtml as esc } from '../ui/markup.js';
+import { drawWhenMade, drawnLayers } from '../render/shader-prewarm.js';
 const fsvg = (name, size) => (typeof icons.fsvg === 'function' ? icons.fsvg(name, size) : '');
 
 
@@ -193,6 +194,28 @@ const overlays = new Map();
 const outlines = new Set();
 let outlinesOn = false;
 const _box = new THREE.Box3();
+const _meshBox = new THREE.Box3();
+const _v = new THREE.Vector3();
+
+const setMat = (ov, mat) => { if (ov.material !== mat) { ov.material = mat; drawWhenMade(ov); } };
+
+function meshWorldBox(mesh, out) {
+  out.makeEmpty();
+  if (mesh.isSkinnedMesh && mesh.skeleton?.bones?.length) {
+    for (const b of mesh.skeleton.bones) out.expandByPoint(_v.setFromMatrixPosition(b.matrixWorld));
+    if (!out.isEmpty()) { out.expandByScalar(0.2); return true; }
+  }
+  if (mesh.isInstancedMesh) {
+    if (!mesh.boundingBox) mesh.computeBoundingBox();
+    if (mesh.boundingBox && !mesh.boundingBox.isEmpty()) { out.copy(mesh.boundingBox).applyMatrix4(mesh.matrixWorld); return true; }
+  }
+  const g = mesh.geometry;
+  if (!g) return false;
+  if (!g.boundingBox) g.computeBoundingBox();
+  if (!g.boundingBox || g.boundingBox.isEmpty()) return false;
+  out.copy(g.boundingBox).applyMatrix4(mesh.matrixWorld);
+  return true;
+}
 
 let hotKey = null;
 function hullable(mesh) {
@@ -204,7 +227,7 @@ function setEmphasis(rec) {
   if (next === hotKey) return;
   hotKey = next;
   for (const o of overlays.values()) {
-    if (o.hull) o.hull.material = hullMatFor(o.tier, o.key === hotKey ? HULL_K_HOT : HULL_K);
+    if (o.hull) setMat(o.hull, hullMatFor(o.tier, o.key === hotKey ? HULL_K_HOT : HULL_K));
   }
 }
 function overlayFor(mesh, mat, orderBump) {
@@ -213,7 +236,8 @@ function overlayFor(mesh, mat, orderBump) {
     ov = new THREE.SkinnedMesh(mesh.geometry, mat);
     ov.bindMode = mesh.bindMode;
     ov.bind(mesh.skeleton, mesh.bindMatrix);
-    ov.frustumCulled = false;
+    ov.frustumCulled = mesh.frustumCulled;
+    if (mesh.intersectsFrustum) ov.intersectsFrustum = mesh.intersectsFrustum;
   } else if (mesh.isInstancedMesh) {
     ov = new THREE.InstancedMesh(mesh.geometry, mat, mesh.count);
     ov.instanceMatrix = mesh.instanceMatrix;
@@ -224,6 +248,7 @@ function overlayFor(mesh, mat, orderBump) {
   ov.renderOrder = (mesh.renderOrder || 0) + orderBump;
   ov.raycast = () => {};
   mesh.add(ov);
+  drawWhenMade(ov);
   return ov;
 }
 function dropOverlay(mesh) {
@@ -242,7 +267,7 @@ function applyTint() {
     const fabric = rec.kind === 'fabric';
     if (fabric && !solidOn) continue;
     const veilMat = solidOn ? solidMats[t] : tintMats[t];
-    _box.makeEmpty();
+    if (outlinesOn) _box.makeEmpty();
     for (const mesh of rec.meshList) {
       if (!mesh.parent) continue;
       keep.add(mesh);
@@ -257,11 +282,11 @@ function applyTint() {
       } else {
         const migrated = o.key !== rec.key;
         o.key = rec.key;
-        if (o.veil.material !== veilMat) o.veil.material = veilMat;
-        if (o.hull && (o.tier !== t || migrated)) o.hull.material = hullMatFor(t, rec.key === hotKey ? HULL_K_HOT : HULL_K);
+        setMat(o.veil, veilMat);
+        if (o.hull && (o.tier !== t || migrated)) setMat(o.hull, hullMatFor(t, rec.key === hotKey ? HULL_K_HOT : HULL_K));
         o.tier = t;
       }
-      _box.expandByObject(mesh);
+      if (outlinesOn && meshWorldBox(mesh, _meshBox)) _box.union(_meshBox);
     }
     if (outlinesOn && !_box.isEmpty()) {
       const o = new THREE.Box3Helper(_box.clone(), new THREE.Color(TIERS[t]));
@@ -405,7 +430,19 @@ function castAt(ev) {
   const r = canvas.getBoundingClientRect();
   ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  const hits = ray.intersectObjects(visibleMeshes, false);
+  const rigid = [], skinned = [];
+  for (const m of visibleMeshes) (m.isSkinnedMesh ? skinned : rigid).push(m);
+  const hits = rigid.length ? ray.intersectObjects(rigid, false) : [];
+  const nRigid = hits.length;
+  for (const m of skinned) {
+    if (!(drawnLayers(m) & ray.layers.mask)) continue;
+    if (!meshWorldBox(m, _meshBox) || _meshBox.containsPoint(ray.ray.origin)) continue;
+    const pt = ray.ray.intersectBox(_meshBox, _v);
+    if (!pt) continue;
+    const d = ray.ray.origin.distanceTo(pt);
+    if (d >= ray.near && d <= ray.far) hits.push({ distance: d, object: m });
+  }
+  if (hits.length > nRigid && hits.length > 1) hits.sort((a, b) => a.distance - b.distance);
   for (const h of hits) {
     let root = h.object, shown = true;
     for (; root.parent; root = root.parent) if (!root.visible) shown = false;

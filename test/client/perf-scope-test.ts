@@ -25,6 +25,7 @@ GlobalRegistrator.register();
 const stub = await import('../stubs/perf-scope-stub.mjs');
 const { THREE, scene, entities, entityMeta, renders } = stub;
 const ps = await import('../../client/lib/debug/perf-scope.js');
+const prewarm = await import('../../client/lib/render/shader-prewarm.js');
 const render = await import('../../client/lib/render/render.js');
 
 const S = suite("perfscope");
@@ -266,5 +267,95 @@ console.log('PERFSCOPE — a tier threshold is CROSSED, not reached (tierOf: v >
   check('exactly 5000 tris is still tier 0 (a threshold is crossed, not reached)', hex(veilOf(atMesh)!.material) === T[0], hex(veilOf(atMesh)!.material));
   check('5100 tris is tier 1', hex(veilOf(overMesh)!.material) === T[1], hex(veilOf(overMesh)!.material));
   ps.setMode('off'); }
+
+// ============================================================ switch-on freeze guards (drawWhenMade, bounds, culling, skinned raycast)
+console.log('PERFSCOPE — switch-on freeze guards: drawWhenMade, bounds, culling, skinned raycast');
+{ const origCompile = stub.renderer.compileAsync;
+  let releaseCompile: () => void = () => {};
+  const gate = new Promise<void>((r) => { releaseCompile = r; });
+  stub.renderer.compileAsync = () => gate;
+  try {
+    ps.setMode('tris');
+    const v = veilOf(fountainMesh)!;
+    const gatedOn = v.layers.mask === 0 && prewarm.drawnLayers(v) === 1 && prewarm.stillUnmade() > 0;
+    let prevThenFired = 0;
+    prewarm.drawWhenMade(v, () => { prevThenFired++; });
+    // swapping material while still unmade must not overwrite saved layers with 0 or drop prev.then
+    ps.setSolid(true);
+    const preserved = v.layers.mask === 0 && prewarm.drawnLayers(v) === 1;
+    prewarm.showUnmade();
+    const restored = v.layers.mask === 1 && prevThenFired === 1;
+    check('drawWhenMade gates new overlays and preserves saved layers and prev.then across double-gating on setSolid(true)',
+      gatedOn && preserved && restored, JSON.stringify({ gatedOn, preserved, restored, mask: v.layers.mask, prevThenFired }));
+  } finally {
+    releaseCompile();
+    stub.renderer.compileAsync = origCompile;
+    ps.setSolid(false);
+    ps.setMode('off');
+  }
+
+  const skinGeo = new THREE.BoxGeometry(1, 2, 1);
+  const vCount = skinGeo.attributes.position.count;
+  skinGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(vCount * 4), 4));
+  const weights = new Float32Array(vCount * 4);
+  for (let i = 0; i < vCount; i++) weights[i * 4] = 1;
+  skinGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+  const rootBone = new THREE.Bone(); rootBone.position.set(0, 0, 0);
+  const headBone = new THREE.Bone(); headBone.position.set(0, 1.7, 0);
+  rootBone.add(headBone);
+  const avatar = new THREE.Group(); avatar.userData.who = 'skintest';
+  avatar.position.set(0, 0.8, 2);
+  const skinned = new THREE.SkinnedMesh(skinGeo, new THREE.MeshStandardMaterial());
+  skinned.add(rootBone);
+  skinned.bind(new THREE.Skeleton([rootBone, headBone]));
+  const customFrustum = () => true;
+  skinned.frustumCulled = true;
+  (skinned as any).intersectsFrustum = customFrustum;
+  avatar.add(skinned);
+  scene.add(avatar);
+  scene.updateMatrixWorld(true);
+
+  const origExpand = THREE.Box3.prototype.expandByObject;
+  const origSkinBox = THREE.SkinnedMesh.prototype.computeBoundingBox;
+  const origSkinRay = THREE.SkinnedMesh.prototype.raycast;
+  const origRect = stub.canvas.getBoundingClientRect.bind(stub.canvas);
+  let expandCalls = 0, skinBoxCalls = 0, skinRayCalls = 0;
+  THREE.Box3.prototype.expandByObject = function (...a: any[]) { expandCalls++; return origExpand.apply(this, a); };
+  THREE.SkinnedMesh.prototype.computeBoundingBox = function (...a: any[]) { skinBoxCalls++; return origSkinBox.apply(this, a); };
+  THREE.SkinnedMesh.prototype.raycast = function (...a: any[]) { skinRayCalls++; return origSkinRay.apply(this, a); };
+  stub.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 360 } as any);
+  try {
+    ps.setMode('tris');
+    const offOk = expandCalls === 0 && skinBoxCalls === 0;
+    const olCb = [...document.querySelectorAll('input[type=checkbox]')].find((c) => c.closest('label')?.textContent?.includes('bounds outlines')) as HTMLInputElement;
+    olCb.checked = true; olCb.dispatchEvent(new Event('change'));
+    const hasHelpers = scene.children.some((c: any) => c.type === 'Box3Helper');
+    const onOk = expandCalls === 0 && skinBoxCalls === 0 && hasHelpers;
+    olCb.checked = false; olCb.dispatchEvent(new Event('change'));
+    check('bounds: 0 expandByObject/SkinnedMesh.computeBoundingBox calls when outlinesOn is false or true (no overlay recursion)',
+      offOk && onOk, JSON.stringify({ expandCalls, skinBoxCalls, hasHelpers }));
+
+    const sv = veilOf(skinned), sh = hullOf(skinned);
+    check('skinned overlay inherits frustumCulled and intersectsFrustum from parent mesh',
+      sv?.isSkinnedMesh && sv.frustumCulled === true && sv.intersectsFrustum === customFrustum
+        && sh?.isSkinnedMesh && sh.frustumCulled === true && sh.intersectsFrustum === customFrustum,
+      JSON.stringify({ v: sv?.frustumCulled, vf: sv?.intersectsFrustum === customFrustum, h: sh?.frustumCulled, hf: sh?.intersectsFrustum === customFrustum }));
+
+    ps.setLoupe(true);
+    stub.canvas.dispatchEvent(new MouseEvent('click', { clientX: 320, clientY: 180 }));
+    const loupeCard = document.querySelector('.perf-loupe') as HTMLElement;
+    const hitName = loupeCard?.querySelector('.pl-name')?.textContent?.trim();
+    check('castAt performs 0 SkinnedMesh.prototype.raycast calls while still identifying the skinned avatar',
+      skinRayCalls === 0 && loupeCard?.classList.contains('pinned') && hitName === 'skintest',
+      JSON.stringify({ skinRayCalls, pinned: loupeCard?.classList.contains('pinned'), hitName }));
+  } finally {
+    THREE.Box3.prototype.expandByObject = origExpand;
+    THREE.SkinnedMesh.prototype.computeBoundingBox = origSkinBox;
+    THREE.SkinnedMesh.prototype.raycast = origSkinRay;
+    stub.canvas.getBoundingClientRect = origRect;
+    ps.perfscopeOff();
+    scene.remove(avatar);
+  }
+}
 
 S.done();

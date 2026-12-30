@@ -160,16 +160,19 @@ export const drawnLayers = (o) => unmade.get(o)?.layers ?? o.layers.mask;
  *  there already waits a few frames, and none is written inside a frame. On WebGL a frame does this itself (sync-gate.js). */
 export function drawWhenMade(o, then = () => {}) {
   if (globalThis.__syncGate || typeof renderer.compileAsync !== 'function') { then(); return; }
-  unmade.set(o, { layers: o.layers.mask, then }); o.layers.mask = 0;
-  if (unmade.size === 1) void warm('new things', makeNew, { p: P_GATE });
+  const prev = unmade.get(o);
+  const cb = prev ? () => { prev.then(); then(); } : then;
+  if (prev) unmade.delete(o);
+  unmade.set(o, { layers: prev ? prev.layers : o.layers.mask, then: cb }); o.layers.mask = 0;
+  if (!prev && unmade.size === 1) void warm('new things', makeNew, { p: P_GATE });
 }
 /** Everything there is belongs in a still (capture.js): what is kept back is shown now, and its shaders made as the still is drawn. */
 export function showUnmade() { for (const [o, { layers, then }] of unmade) { unmade.delete(o); o.layers.mask = layers; then(); } }
 async function makeNew(alive) {
-  for (const [o, { layers, then }] of unmade) {
+  for (const [o, entry] of unmade) {
     const t0 = performance.now(); alive();
-    try { if (o.parent) await within(MAKE_MS, asIf(o, ALONE, () => { o.layers.mask = layers; try { return renderer.compileAsync(o, camera, scene); } finally { o.layers.mask = 0; } })).end; } catch { /* a frame will make it, as before */ }
-    if (unmade.delete(o)) { o.layers.mask = layers; then(); }
+    try { if (o.parent) await within(MAKE_MS, asIf(o, ALONE, () => { o.layers.mask = entry.layers; try { return renderer.compileAsync(o, camera, scene); } finally { o.layers.mask = 0; } })).end; } catch { /* a frame will make it, as before */ }
+    if (unmade.get(o) === entry) { unmade.delete(o); o.layers.mask = entry.layers; entry.then(); }
     if (performance.now() - t0 > 8) await nextFrame();
   }
 }
