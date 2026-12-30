@@ -290,21 +290,25 @@ console.log("a door built as an object with a part (shared/protocol/objects.js)"
   check("the agent tells a part from the view it folds: the leaf belongs to the door", ag.mounts.get("leaf")?.to === "door" && ag.isPart("leaf") && !ag.isPart("door"), JSON.stringify(ag.mounts.get("leaf")));
   ag.mounts.set("leaf", { to: "door", offset: [0.5, 0, 0] }); ag.entities.set("door", door(false)); await ag.ground.syncSupport("leaf");
   await tryUntil("the leaf, a part, holds a body up again", () => near(groundAt(100.3, 2.05, 0), 2), { ms: 500, step: 10 });
-  // a root put on the leaf while the agent watches (the view's comp change): it is an object riding the door now
+  // a root put on the leaf while the agent watches (the view's comp change): it is an object of its own riding the door,
+  // and under #689 mounted non-part objects keep their own support at their world pose
   const was = ag.entities.get("leaf"); ag.entities.set("leaf", { ...was, "object-root": {} });
   ag.onThingChange({ id: "leaf", what: "comp", comp: "object-root" }, was, true, "x", 0);
-  await tryUntil("the leaf's own support is gone", () => supportShape("w/leaf") === null, { ms: 1000, step: 10 });
-  check("a root put on the leaf while the agent watches: it is an object riding the door, so no support of its own", supportShape("w/leaf") === null && near(groundAt(99.5, 2.05, -0.8), 0) && near(groundAt(100.3, 2.05, 0), 0), String(supportShape("w/leaf")));
+  await ag.ground.supportReady();
+  check("a root put on the leaf while the agent watches: it is an object riding the door, and keeps its own support at its world pose",
+    !ag.isPart("leaf") && supportShape("w/leaf") === "box" && near(groundAt(100.3, 2.05, 0), 2), String(supportShape("w/leaf")));
+  ag.ground.dropSupport("leaf");
 }
 
-console.log("a change to what a thing belongs to, seen live (objects.js MEMBERSHIP), syncs the support under it");
+console.log("a change to what a thing belongs to, seen live (objects.js MEMBERSHIP), keeps mounted support synced");
 {
   // the same door and leaf: the leaf a part, holding a body up; then the door's root taken off, and a socket put on the leaf
-  // and taken off again, each arriving as the view's comp change
+  // and taken off again, each arriving as the view's comp change. Membership flips live, and under #689 the mounted leaf
+  // keeps its world-pose support throughout.
   const ag: any = new WorldAgent({ name: "visitor", world: "w", url: noWorldUrl() });
   ag.ground.geomFor = async () => ({ bbox: { min: [-0.5, 0, -0.2], max: [0.5, 2, 0.2], size: [1, 2, 0.4] } });
   ag.ground.meshFor = async () => null;
-  const leafUp = () => near(groundAt(100.3, 2.05, 0), 2), leafGone = () => supportShape("w/leaf") === null && near(groundAt(100.3, 2.05, 0), 0);
+  const leafUp = () => supportShape("w/leaf") === "box" && near(groundAt(100.3, 2.05, 0), 2);
   const setUp = async () => { ag.entities.set("door", { id: "door", kind: "thing", pos: [99.5, 0, 0], yaw: 0, actor: "x", "object-root": {} });
     ag.entities.set("leaf", { id: "leaf", model: "zz/leaf.glb", kind: "thing", pos: [0, 0, 0], yaw: 0, actor: "x" });
     ag.mounts.set("leaf", { to: "door", offset: [0.5, 0, 0] }); await ag.ground.syncSupport("leaf");
@@ -312,13 +316,16 @@ console.log("a change to what a thing belongs to, seen live (objects.js MEMBERSH
   const change = (id: string, comp: string, edit: (e: any) => any) => { const was = ag.entities.get(id); ag.entities.set(id, edit({ ...was })); ag.onThingChange({ id, what: "comp", comp }, was, true, "x", 0); };
   const ready1 = await setUp();
   change("door", "object-root", (e) => { delete e["object-root"]; return e; });
-  const rootOff = !!await tryUntil("the leaf's support is gone with the door's root", leafGone, { ms: 1000, step: 10 });
+  await ag.ground.supportReady();
+  const rootOff = !ag.isPart("leaf") && leafUp();
   ag.ground.dropSupport("leaf"); const ready2 = await setUp();
   change("leaf", "socket", (e) => ({ ...e, socket: { name: "leaf" } }));
-  const sockOn = !!await tryUntil("the leaf's support is gone once it is a socket", leafGone, { ms: 1000, step: 10 });
+  await ag.ground.supportReady();
+  const sockOn = !ag.isPart("leaf") && leafUp();
   change("leaf", "socket", (e) => { delete e.socket; return e; });
-  const sockOff = !!await tryUntil("the leaf holds a body up again, a part once more", leafUp, { ms: 1000, step: 10 });
-  check("MB1 live, a door's root taken off drops its leaf's support (the leaf is carried now, no part); a socket put on the leaf drops it, and taken off brings it back",
+  await ag.ground.supportReady();
+  const sockOff = ag.isPart("leaf") && leafUp();
+  check("MB1 live, a door's root taken off or a socket put on the leaf flips membership while keeping its world-pose support",
     ready1 && rootOff && ready2 && sockOn && sockOff, JSON.stringify({ ready1, rootOff, ready2, sockOn, sockOff }));
   ag.ground.dropSupport("leaf");
 }

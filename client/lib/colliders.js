@@ -18,7 +18,7 @@ function walkOwned(obj, fn) {
     if (o !== obj && o.userData?.entityId != null && o.userData.part !== true) return;
     if (o.userData?.collision === false || o.userData?.isGizmo) return;
     fn(o);
-    for (const k of o.children) walk(k);
+    for (const k of o.children ?? []) walk(k);
   };
   walk(obj);
 }
