@@ -395,7 +395,15 @@ function applyTint() {
   hotId.value = hotKey ? (keyToId.get(hotKey) ?? 0) : 0;
   if (toWarm.length) {
     const gen = ++warmGen;
-    const seenKeys = new Set();
+    const camPos = camera.getWorldPosition(_v);
+    const distSq = (m) => {
+      if (!meshWorldBox(m, _meshBox)) return Infinity;
+      const cx = (_meshBox.min.x + _meshBox.max.x) * 0.5 - camPos.x;
+      const cy = (_meshBox.min.y + _meshBox.max.y) * 0.5 - camPos.y;
+      const cz = (_meshBox.min.z + _meshBox.max.z) * 0.5 - camPos.z;
+      return cx * cx + cy * cy + cz * cz;
+    };
+    toWarm.sort((a, b) => distSq(a) - distSq(b));
     const maskKeyOf = (m) => {
       const g = m.geometry, attrs = g?.attributes ? Object.keys(g.attributes).sort().join(',') : '';
       const sk = m.isSkinnedMesh ? `S${m.skeleton?.bones?.length ?? 0}` : m.isInstancedMesh ? 'I' : 'M';
@@ -403,26 +411,42 @@ function applyTint() {
       const mc = mp ? `P${mp}x${g.attributes?.position?.count ?? 0}` : '';
       return `${sk}:${mc}:${attrs}${posNodeKey(m.material)}`;
     };
+    const groups = [];
+    const byKey = new Map();
+    for (const mesh of toWarm) {
+      const k = maskKeyOf(mesh);
+      let g = byKey.get(k);
+      if (!g) { g = { rep: mesh, list: [] }; byKey.set(k, g); groups.push(g); }
+      g.list.push(mesh);
+    }
+    const MAX_IN_FLIGHT = 8;
     void warm('perf mask', async () => {
-      let t0 = performance.now();
-      for (const mesh of toWarm) {
+      const inFlight = new Set();
+      let idx = 0, t0 = performance.now();
+      const finish = (list) => {
         if (warmGen !== gen || mode === 'off') return;
-        if (!activeMeshes.has(mesh) || !mesh.parent) continue;
-        const k = maskKeyOf(mesh);
-        if (!warmedMeshes.has(mesh) && !seenKeys.has(k)) {
-          seenKeys.add(k);
-          const mat = maskMatFor(mesh.material);
+        for (const m of list) {
+          warmedMeshes.add(m);
+          if (activeMeshes.has(m) && m.parent && !readyMeshes.includes(m)) readyMeshes.push(m);
+        }
+      };
+      while (idx < groups.length || inFlight.size > 0) {
+        if (warmGen !== gen || mode === 'off') return;
+        while (idx < groups.length && inFlight.size < MAX_IN_FLIGHT) {
+          if (warmGen !== gen || mode === 'off') return;
+          const g = groups[idx++];
+          if (!activeMeshes.has(g.rep) || !g.rep.parent) continue;
+          const mat = maskMatFor(g.rep.material);
           const prevRt = renderer.getRenderTarget();
           let made;
           renderer.setRenderTarget(mask);
-          try { made = asIf(mesh, { ...ALONE, material: mat }, () => renderer.compileAsync(mesh, camera, scene)); }
+          try { made = asIf(g.rep, { ...ALONE, material: mat }, () => renderer.compileAsync(g.rep, camera, scene)); }
           finally { renderer.setRenderTarget(prevRt); }
-          try { await within(MAKE_MS, made).end; } catch { /* a frame will make it */ }
-          if (warmGen !== gen || mode === 'off') return;
+          const p = within(MAKE_MS, made).end.catch(() => {}).then(() => { inFlight.delete(p); finish(g.list); });
+          inFlight.add(p);
+          if (performance.now() - t0 >= WARM_SLICE_MS) { await nextFrame(); t0 = performance.now(); }
         }
-        warmedMeshes.add(mesh);
-        if (activeMeshes.has(mesh) && !readyMeshes.includes(mesh)) readyMeshes.push(mesh);
-        if (performance.now() - t0 >= WARM_SLICE_MS) { await nextFrame(); t0 = performance.now(); }
+        if (inFlight.size > 0) { await Promise.race(inFlight); t0 = performance.now(); }
       }
     }, { p: P_IDLE });
   }
