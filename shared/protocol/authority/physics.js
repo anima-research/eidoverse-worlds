@@ -9,7 +9,7 @@ import { Refusal, refuse, said } from "./refuse.js";
 import { readback, delOp, holdsCustody, isE, opsQuiet, scratch, setOp } from "./storage.js";
 import { descendants, localFrom, worldT } from "./math.js";
 import { groundOf, groundReady, hitsIx, near, spatial, spend, supportBelow, supportUnder, objectAabb } from "./spatial.js";
-import { footing, letFall, levelAt } from "./footing.js";
+import { footing, levelAt } from "./footing.js";
 import { occupantOf } from "./occupants.js";
 const requestEntry = (...a) => UP.requestEntry(...a);
 const admit = (...a) => UP.admit(...a);
@@ -142,9 +142,8 @@ function buildEpoch(ctx, v, a) {
 function body(w, actor) {
   const b = w.presence.bodies[actor];
   if (!b) refuse("not-here", "your body isn't in the world yet", "move {to: [x, y, z]} puts it somewhere (bodies are presence: never logged)");
-  if (b.air && !occupantOf(w, w.state(), actor)) {   // it may have hung still, sending nothing, since its last move
-    const now = w.pace ? w.pace() : w.now(), { fell } = footing(w, w.state(), actor, b, b.at, b.size, now); if (fell) return letFall(w, actor, b, fell, now); }
-  return b;
+  if (occupantOf(w, w.state(), actor)) return b;
+  return footing(w, w.state(), actor, b);
 }
 function facingOf(w, actor) { for (const p of w.present?.() ?? []) if (p && p.id === actor && Number.isFinite(p.yaw)) return p.yaw; return null; }
 /** A held thing's world rotation now: as it was taken, turned about up by how far its holder has turned since. */

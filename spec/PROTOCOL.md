@@ -871,17 +871,17 @@ copy that was updated and is published again keeps its parts' keys.
   and its water level (`@world`'s `water`, §4). So a body is supported by the terrain under it or a
   top within a step, a swimmer is tested as a swimmer (its box 0.8 m below
   the haul-out line), and a ground ledge higher than the body is refused as solid
-  (`blocker: "ground"`). What holds a body up the authority works out itself,
-  from the moves it accepts (authority/footing.js), never from the pose. A
-  body with nothing under it, whose actor may not fly here, may be 4 m over
-  where it last had something for 2 s, and that ceiling then sinks 1 m a
-  second; over it, a `move` is refused (`rights`, `needs: "fly"`) and the
-  authority has the body on the ground below (`at`), until a move of its own
-  has something under it. Where the authority can't tell (a model not
-  measured yet, inside a model's own box, within 40 m of a thing that moves
-  or opens, near things in flight, any drive under way), it lets be. This
-  judges where the world has a body, which its hands reach from; what others
-  are shown is still the pose it sends. `place {at}`, `create {at: [x, z]}` and the spawn
+  (`blocker: "ground"`). What holds a body up the authority works out itself
+  (authority/footing.js), never from the pose. `move` is never refused for
+  being in midair and the body record stays where it is; instead, when an
+  actor without `fly` acts with their hands (`grab`, `put`, `use` a seat,
+  etc.) while nothing supports their body, the authority caps their reach
+  height at one jump above the ground below (`support.y + jump.speed² / (2 ·
+  fall.gravity)`) for that action. Where the authority can't tell (carried by
+  another body, a model not measured yet, inside a model's own box, within
+  40 m of a thing that moves or opens at its current animated pose, on a
+  climb route, in water, near things in flight, any drive under way), it lets
+  be. `place {at}`, `create {at: [x, z]}` and the spawn
   alias seat a model's bottom on the support at that one point (x, z): a
   top there, else the ground (not the whole footprint; docs/guide/BUILDING.md). A
   world with no `terrain` is flat at y 0 and dry; `terrain {kind: 'flat',
