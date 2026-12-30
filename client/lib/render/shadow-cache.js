@@ -174,8 +174,8 @@ function look(o, t = _things.get(o)) {
   if (t.is !== s.is || t.shown !== shown || t.moving !== moving) {
     const why = (t.is && differs(t.is, s.is)) ?? 'casters';
     boundsOf(o); t.at.copy(_ckS); t.is = s.is; t.shown = shown; t.moving = moving;
-    for (const { cache: c, want: w } of _places()) {
-      if (!c || !w) continue;
+    for (const { lamp, cache: c, want: w } of _places()) {
+      if (!lamp || !c || !w) continue;
       if (c.still.has(o)) c.again ??= why;
       if (keeps(c, w, o, t)) { c.still.add(o); c.todo.add(o); } else if (c.still.delete(o)) c.todo.delete(o);
     }

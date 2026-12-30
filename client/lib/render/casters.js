@@ -146,9 +146,10 @@ export function casterPass(eye, lightsAt, nLights, inReach, places = []) {
     .map((c) => {
       const r = placeOf(c);
       if (nLights && holdsALight(_at, r) && isGlowBody(c)) return { c, s: -1 };
-      if (!c.meshes.some(surfaceCasts)) return { c, s: -1 };
+      let casts = false;
+      for (const m of c.meshes) if (surfaceCasts(m)) { casts = true; if (!c.lamps) break; offers.add(m); }
+      if (!casts) return { c, s: -1 };
       const size = (r * r) / Math.max(1e-4, _at.distanceToSquared(eye)), fresh = !c.body && !c.lamps && reached(lamps, c, r);
-      if (c.lamps) for (const m of c.meshes) if (surfaceCasts(m)) offers.add(m);
       if (!shownChain(c.obj)) return { c, s: -1, size, fresh };   // hidden (your own body in first person, a thing switched off): no place on the sun's list
       if (c.body && settings.get('shadows.groundCue') !== 'real') return { c, s: -1 };
       // a body casts from the sun and spots only (point lamps' shadowCasterMask leaves it out): it is offered only where
