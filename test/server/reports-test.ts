@@ -92,7 +92,7 @@ try {
   const back = await join_("Rook"), told = await until("Rook is told", () => back.msgs.find((m) => m.type === "notice"));
   back.ws.close(); const again = await join_("Rook"); await again.request("reports");
   check("the reporter is told once that it was looked at, without a name or an outcome; the reported person is told nothing",
-    told.text === "Your report about Pest has been looked at." && !again.msgs.some((m) => m.type === "notice") && !/report/i.test(JSON.stringify(pest.msgs.filter((m) => m.type !== "reply"))), told);
+    told.text === "Your report about ⟨Pest⟩ has been looked at." && !again.msgs.some((m) => m.type === "notice") && !/report/i.test(JSON.stringify(pest.msgs.filter((m) => m.type !== "reply"))), told);
 
   // a notice from somebody who isn't in a world (server/notice.ts)
   const post = async (o: Record<string, string>, addr: string, more: Record<string, string> = {}) => { const r = await fetch(`${h.BASE}/report`, { method: "POST", headers: { "x-real-ip": addr, ...more }, body: new URLSearchParams(o) }); return { status: r.status, page: await r.text() }; };

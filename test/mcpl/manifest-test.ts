@@ -135,7 +135,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   check("an id the registry does not know renders as itself", wire.authorOf("stranger").name === "stranger");
 
   const line = wire.renderLine(artie, "over here");
-  check("the rendered prefix is the id, not the display name", line === "artie-kube: «over here»");
+  check("the rendered prefix is the id, not the display name", line === "⟨artie-kube⟩: «over here»");
   check("the display name never reaches the rendered text", !line.includes("Artie"));
   check("world lines render bare", wire.renderLine({ id: "world", name: "commons" }, "the sun sets") === "the sun sets");
 

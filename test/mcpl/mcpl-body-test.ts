@@ -42,10 +42,10 @@ console.log("a tracks loop");
   const N = 5000;   // more than INBOX_MAX
   hear(10, 0); ag.look(); hear(N, 10); ag.tick();
   check("the inbox is trimmed to its newest INBOX_MAX lines (G2-053)", ag.inbox.length < N && ag.inbox.length === INBOX_MAX && ag.inbox.at(-1)?.text === `line ${N + 9}`, `${ag.inbox.length} lines`);
-  const first = String(ag.look()).split("\n").filter((l: string) => /^  Ann: «line /.test(l));
+  const first = String(ag.look()).split("\n").filter((l: string) => /^  ⟨Ann⟩: «line /.test(l));
   hear(3, N + 10); ag.tick();
-  const next = String(ag.look()).split("\n").filter((l: string) => /^  Ann: «line /.test(l));
-  check("...and look's unread lines are still the newest, then only what came since", first.at(-1) === `  Ann: «line ${N + 9}»` && next.join() === [0, 1, 2].map((i) => `  Ann: «line ${N + 10 + i}»`).join(), `${first.at(-1)} / ${next.join(" | ")}`);
+  const next = String(ag.look()).split("\n").filter((l: string) => /^  ⟨Ann⟩: «line /.test(l));
+  check("...and look's unread lines are still the newest, then only what came since", first.at(-1) === `  ⟨Ann⟩: «line ${N + 9}»` && next.join() === [0, 1, 2].map((i) => `  ⟨Ann⟩: «line ${N + 10 + i}»`).join(), `${first.at(-1)} / ${next.join(" | ")}`);
   ag.close();
 }
 {

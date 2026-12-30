@@ -268,7 +268,7 @@ check("an arrival is the world's notice, with no sender facet",
     let seq = 0;
     return { ag, pose, cut, stand: (id: string, p: number[], more: any) => { ag.people.set(id, { id, avatar: "", pose: null }); ag.senses.notePose(id, { p, speed: 0, clip: "idle", ...more }); },
       say: (text: string, more = {}) => { ag.senses.hearSay({ seq: ++seq, ts: Date.now(), actor: "Bo", verb: "say", args: { text, ...more } }, true); return woke.at(-1); } }; };
-  const seated = (aim: any, station = {}, from = 1, via = "desktop") => { const w = ring(station); w.pose("Dee", 4); w.pose("Bo", from, { via, seat: aim ? { in: aim } : {} }); return [w.say("what was that song?"), w.ag.look().split("\n").find((l: string) => l.includes("- Bo")), w.cut.at(-1)]; };
+  const seated = (aim: any, station = {}, from = 1, via = "desktop") => { const w = ring(station); w.pose("Dee", 4); w.pose("Bo", from, { via, seat: aim ? { in: aim } : {} }); return [w.say("what was that song?"), w.ag.look().split("\n").find((l: string) => l.includes("- ⟨Bo⟩")), w.cut.at(-1)]; };
   const rows: [string, any, any, string, number?, string?][] = [
     ["turned to me: I'm spoken to", { aimYaw: toMe }, {}, "talk-at"],
     ["looking into the fire: Dee, opposite, is", { aimYaw: 0 }, {}, "none"],
@@ -315,12 +315,12 @@ check("an arrival is the world's notice, with no sender facet",
     say("Flo"); const said = now(); cue("Bo", "off"); const off = now(); cue("Bo", "ear"); const ear = now(); cue("Flo"); cue("Flo", "off"); const gone = now(); t = 5000; const old = now();
     ag.people.set("Gus", { id: "Gus", avatar: "", pose: null }); cue("Gus"); const came = now(); ag.senses.noteLeave("Gus"); ag.people.set("Gus", { id: "Gus", avatar: "", pose: null }); const back = now();
     check("look says who is talking, typing and thinking; a voice I muted and somebody I blocked aren't told, a line said takes the dots down, listening is neither, and a cue goes when it's called off, when nobody repeats it or when they leave",
-      all === "Bo is talking; Flo is typing; Ada is thinking" && muted === "Flo is typing; Ada is thinking" && said === "Bo is talking; Ada is thinking" && off === "Ada is thinking" && old === ""
-      && blocked === "Bo is talking; Ada is thinking" && ear === off && gone === off && came === "Gus is typing" && back === "", show([all, muted, blocked, said, off, ear, gone, old, came, back]));
+      all === "⟨Bo⟩ is talking; ⟨Flo⟩ is typing; ⟨Ada⟩ is thinking" && muted === "⟨Flo⟩ is typing; ⟨Ada⟩ is thinking" && said === "⟨Bo⟩ is talking; ⟨Ada⟩ is thinking" && off === "⟨Ada⟩ is thinking" && old === ""
+      && blocked === "⟨Bo⟩ is talking; ⟨Ada⟩ is thinking" && ear === off && gone === off && came === "⟨Gus⟩ is typing" && back === "", show([all, muted, blocked, said, off, ear, gone, old, came, back]));
     // a mic left open: thirty seconds of sound (the cue flickers) and no words; words start the count again
     const from = t; const run = (ms: number) => { for (const end = t + ms; t < end; t += 1500) { cue("Bo", "off"); cue("Bo", "mic"); } };
     run(28_500); const talking = now(); run(3000); const open = now(); say("Bo"); run(1500); const again = now();
-    check("a mic that sends thirty seconds with no words is an open mic, not somebody talking, until words come", from === 5000 && talking === "Bo is talking" && open === "" && again === "Bo is talking", show([talking, open, again]));
+    check("a mic that sends thirty seconds with no words is an open mic, not somebody talking, until words come", from === 5000 && talking === "⟨Bo⟩ is talking" && open === "" && again === "⟨Bo⟩ is talking", show([talking, open, again]));
     // my voice: one line at a time, each in a gap. The voice program takes `sec` seconds a line
     const { VoiceTurn } = await import("../../mcpl/voice-turn.ts");
     const spoken = (lines: string[], during: (ms: number, v: any) => void, { sec = 40, ends = true, until = 60 } = {}) => {

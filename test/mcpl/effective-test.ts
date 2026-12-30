@@ -306,7 +306,7 @@ const distOf = (line: string) => { const m = line.match(/:\s*([\d.]+)m\s+(\w+)\s
   const old = A.mounts.get("bob")?.to;
   A.notePose("cal", { p: [10, 0, 10], yaw: 0, speed: 0, clip: "sitchair", seat: { to: "swing1.seat" } }, T0);
   check("a presence seat: {to: <socket id>} as sent; the old {to: host, slot} resolves to that socket child", old === "swing1.seat" && A.mounts.get("cal")?.to === "swing1.seat", JSON.stringify([old, A.mounts.get("cal")]));
-  const pl = a.look(T0).split("\n").find((l) => l.includes("- bob:")) ?? "";
+  const pl = a.look(T0).split("\n").find((l) => l.includes("- ⟨bob⟩:")) ?? "";
   check("…and look says where they sit: the thing and its seat's name", /on swing1 \(seat\)/.test(pl), pl);
   a.close();
 }

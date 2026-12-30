@@ -20,6 +20,7 @@
 // may also carry `n`, the reacher's own number for this try: the relay's answer repeats it, and nobody else is sent it.
 
 import { canonicalPoint, normalizeContactName } from './contact.js';
+import { nameShown } from './protocol/names.js';
 
 /** Standard humanoid limb names — mirror of shared/joints.js REACH_CHAINS. Non-humanoid bodies advertise their own `reach:<name>` chains. */
 export const REACH_LIMBS = ['leftHand', 'rightHand', 'leftFoot', 'rightFoot'];
@@ -175,13 +176,13 @@ export function sameReach(a, b) {
 export function describeTarget(t, selfId = null) {
   if (!t) return 'nothing';
   if (t.who !== undefined) {
-    const whose = selfId && t.who === selfId ? 'your' : `${t.who}'s`;
+    const whose = selfId && t.who === selfId ? 'your' : `${nameShown(t.who)}'s`;
     return `${whose} ${t.point}`;
   }
   const p = `[${t.p.map((v) => (Math.round(v * 100) / 100)).join(', ')}]`;
   if (!t.space) return `the point ${p}`;
   if (t.space === 'self') return `${p} in their own frame`;
-  return selfId && t.space === selfId ? `${p} in your frame` : `${p} in ${t.space}'s frame`;
+  return selfId && t.space === selfId ? `${p} in your frame` : `${p} in ${nameShown(t.space)}'s frame`;
 }
 
 /**

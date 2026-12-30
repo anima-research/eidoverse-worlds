@@ -399,7 +399,7 @@ try {
   const evaluates = [...CLIP_SLOTS, "sitchair", ...SWIM_CLIPS].join(", ");
   const kneeling = await ask("probe", "contacts", scene(seen("probe", "body.vrm", standing({ clip: "kneel" }))));
   check("a posture it doesn't evaluate is named, beside the ones it does",
-    kneeling.error === `probe's joints and contacts weren't read: the clip "kneel" isn't one body_state evaluates (it evaluates ${evaluates}, and ragdoll with published bones)`
+    kneeling.error === `⟨probe⟩'s joints and contacts weren't read: the clip "kneel" isn't one body_state evaluates (it evaluates ${evaluates}, and ragdoll with published bones)`
       && kneeling.geometry?.reason === "posture_not_evaluated", kneeling.error);
   const ownKneeling = await ask("probe", "contacts", scene(seen("probe", "body.vrm", standing({ clip: "kneel" }), { self: true })));
   check("...and of your own body, as yours",
@@ -407,32 +407,32 @@ try {
   const downloadFailed = `the avatar's model couldn't be downloaded (the world server answered 404 for "missing.vrm")`;
   const missing = await ask("probe", "contacts", scene(seen("probe", "missing.vrm", standing())));
   check("a model that won't download says so, not that the posture isn't evaluated",
-    missing.error === `probe's joints and contacts weren't read: ${downloadFailed}` && missing.detail === downloadFailed
+    missing.error === `⟨probe⟩'s joints and contacts weren't read: ${downloadFailed}` && missing.detail === downloadFailed
       && missing.geometry?.reason === "posture_not_evaluated" && missing.clip === "idle", missing.error);
   const limpMissing = await ask("probe", "contacts", scene(seen("probe", "missing.vrm", standing({ clip: "ragdoll", pose: { hips: [0, 0, 0, 1] } }))));
   check("...and a limp body's says it too, as an error",
-    limpMissing.error === `probe's joints and contacts weren't read: ${downloadFailed}` && limpMissing.geometry?.error === downloadFailed, JSON.stringify(limpMissing.error ?? null));
+    limpMissing.error === `⟨probe⟩'s joints and contacts weren't read: ${downloadFailed}` && limpMissing.geometry?.error === downloadFailed, JSON.stringify(limpMissing.error ?? null));
   const noHumanoid = await ask("probe", "contacts", scene(seen("probe", "flat.vrm", standing(), { self: true })));
   check("a model with no nodes or skeleton says calling again won't change that, of your own body",
     noHumanoid.error === "your joints and contacts weren't read: the avatar's model has no nodes or skeleton, so calling again won't change that", noHumanoid.error);
   check("a body whose avatar the world hasn't named says so",
-    (await ask("probe", "contacts", scene(seen("probe", "", standing())))).error === "probe's joints and contacts weren't read: the world hasn't said which avatar this body wears");
+    (await ask("probe", "contacts", scene(seen("probe", "", standing())))).error === "⟨probe⟩'s joints and contacts weren't read: the world hasn't said which avatar this body wears");
   const loops = await ask("probe", "contacts", scene(seen("probe", "looped.vrm", standing())));
   check("a model whose bones loop says so, before anything is worked out from them",
-    loops.error === "probe's joints and contacts weren't read: the avatar's model has a bone hierarchy that loops back on itself, so calling again won't change that", loops.error);
+    loops.error === "⟨probe⟩'s joints and contacts weren't read: the avatar's model has a bone hierarchy that loops back on itself, so calling again won't change that", loops.error);
   const unanswered = await ask("probe", "contacts", probe, undefined, 0, new BodyStateReader(goneBase));
   check("a model the world server didn't answer for says it couldn't be downloaded, and why",
-    /^probe's joints and contacts weren't read: the avatar's model couldn't be downloaded \(.+\)$/.test(unanswered.error ?? ""), unanswered.error);
+    /^⟨probe⟩'s joints and contacts weren't read: the avatar's model couldn't be downloaded \(.+\)$/.test(unanswered.error ?? ""), unanswered.error);
   const fromSkeleton = ReachBody.fromSkeleton;
   (ReachBody as any).fromSkeleton = async () => null;   // as if this door's skeleton solver hadn't loaded
   const noSolver = await ask("probe", "contacts", probe, undefined, 0, new BodyStateReader(worldBase))
     .finally(() => { (ReachBody as any).fromSkeleton = fromSkeleton; });
   const unparsed = await ask("probe", "contacts", scene(seen("probe", "broken.vrm", standing())));
   check("a model file the parser can't read says so, with what the parser said",
-    unparsed.error === "probe's joints and contacts weren't read: the avatar's model file couldn't be read as a model (not a GLB), so calling again won't change that", unparsed.error);
+    unparsed.error === "⟨probe⟩'s joints and contacts weren't read: the avatar's model file couldn't be read as a model (not a GLB), so calling again won't change that", unparsed.error);
   const strolling = await ask("probe", "contacts", scene(seen("probe", "body.vrm", standing({ clip: "walk" }))));
   check("a posture whose clip can't be loaded says which, with the clip library's own words",
-    strolling.error === "probe's joints and contacts weren't read: the walk animation couldn't be loaded (posture clip walk: HTTP 404)", strolling.error);
+    strolling.error === "⟨probe⟩'s joints and contacts weren't read: the walk animation couldn't be loaded (posture clip walk: HTTP 404)", strolling.error);
   const held = { leftHand: { t: { p: [0.3, 1.2, 0.3] } } }, bones = { hips: [0, 0, 0, 1] };
   let stroller = seen("stroller", "body.vrm", standing({ clip: "walk", reach: held, pose: bones }));
   // read() takes its first observation before its first await, so this posture changes while the skeleton loads
@@ -440,7 +440,7 @@ try {
   stroller = { ...stroller, pose: standing({ reach: held, pose: bones }) };
   const restood = await strolled;
   check("...and one whose posture changed while that clip failed to load gives the clip's cause, keeping the reading's reach and bones",
-    restood.error === "stroller's joints and contacts weren't read: the walk animation couldn't be loaded (posture clip walk: HTTP 404)"
+    restood.error === "⟨stroller⟩'s joints and contacts weren't read: the walk animation couldn't be loaded (posture clip walk: HTTP 404)"
       && JSON.stringify(restood.reaches?.leftHand?.t?.p) === "[0.3,1.2,0.3]" && JSON.stringify(restood.publishedRotations) === JSON.stringify(bones),
     JSON.stringify({ error: restood.error, reaches: restood.reaches, publishedRotations: restood.publishedRotations }));
   // a swimmer is drawn over the idle clip, which this stand-in fetch refuses
@@ -450,7 +450,7 @@ try {
   const swimmer = await ask("probe", "contacts", scene(seen("probe", "body.vrm", standing({ clip: "swim" }))), undefined, 0, new BodyStateReader(worldBase))
     .finally(() => { globalThis.fetch = swimFetch; });
   check("a swimmer whose idle clip can't be loaded says it's the one a swimmer is drawn over",
-    swimmer.error === "probe's joints and contacts weren't read: the idle animation a swimmer is drawn over couldn't be loaded (posture clip idle: HTTP 404)", swimmer.error);
+    swimmer.error === "⟨probe⟩'s joints and contacts weren't read: the idle animation a swimmer is drawn over couldn't be loaded (posture clip idle: HTTP 404)", swimmer.error);
   // a download that fails partway, after the server has answered
   const realFetch = globalThis.fetch;
   let sent = 0;   // the body's first bytes arrive, then the stream fails
@@ -459,7 +459,7 @@ try {
     : realFetch(url, init)) as typeof fetch;
   const cutShort = await ask("probe", "contacts", probe, undefined, 0, new BodyStateReader(worldBase)).finally(() => { globalThis.fetch = realFetch; });
   check("a model whose download fails partway says the download failed, and why",
-    /^probe's joints and contacts weren't read: the avatar's model couldn't be downloaded \(.*the connection dropped.*\)$/.test(cutShort.error ?? ""), cutShort.error);
+    /^⟨probe⟩'s joints and contacts weren't read: the avatar's model couldn't be downloaded \(.*the connection dropped.*\)$/.test(cutShort.error ?? ""), cutShort.error);
   const twoOnOne = await ask("probe", "bones", scene(seen("probe", "shared-neck.vrm", standing())));
   const near = (a: number[] | undefined, b: number[] | undefined) => !!a && !!b && a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
   check("a model with two bones on one node keeps both, at one place",
@@ -469,14 +469,14 @@ try {
   check("a contact point the rig can't place says why it can't",
     armless.contacts?.forearm_l?.reason === "this rig can't place it: it lacks the point's bone, or its bones don't form a body frame to place it in", JSON.stringify(armless.contacts?.forearm_l));
   check("a door whose skeleton solver didn't load says it can read no body, and who can help",
-    noSolver.error === "probe's joints and contacts weren't read: this server couldn't load its skeleton solver, so it can evaluate no body, and calling again won't change that; if you need joints and contacts, ask whoever runs this server", noSolver.error);
+    noSolver.error === "⟨probe⟩'s joints and contacts weren't read: this server couldn't load its skeleton solver, so it can evaluate no body, and calling again won't change that; if you need joints and contacts, ask whoever runs this server", noSolver.error);
   let turning = seen("turning", "body.vrm", standing());
   // read() takes its first observation before its first await, and its skeleton loads after this line runs
   const turned = new BodyStateReader(worldBase).read("turning", "contacts", undefined, (id: string) => id === "turning" ? turning : null);
   turning = { ...turning, pose: standing({ clip: "sit" }) };
   const turnedError = (await turned).error;
   check("a posture that changed while the skeleton loaded says calling again can get them",
-    turnedError === `turning's joints and contacts weren't read: the clip changed from "idle" to "sit" while the skeleton loaded, so calling again can get them`, turnedError);
+    turnedError === `⟨turning⟩'s joints and contacts weren't read: the clip changed from "idle" to "sit" while the skeleton loaded, so calling again can get them`, turnedError);
   let mine = seen("mine", "body.vrm", standing(), { self: true });
   const mineRead = new BodyStateReader(worldBase).read("mine", "contacts", undefined, (id: string) => id === "mine" ? mine : null);
   mine = { ...mine, pose: standing({ clip: "sit" }) };
@@ -488,7 +488,7 @@ try {
   kneeler = { ...kneeler, pose: standing({ clip: "kneel" }) };
   const kneltError = (await knelt).error;
   check("a posture that became one it doesn't evaluate while the skeleton loaded is named, beside the ones it does",
-    kneltError === `kneeler's joints and contacts weren't read: the clip "kneel" isn't one body_state evaluates (it evaluates ${evaluates}, and ragdoll with published bones)`, kneltError);
+    kneltError === `⟨kneeler⟩'s joints and contacts weren't read: the clip "kneel" isn't one body_state evaluates (it evaluates ${evaluates}, and ragdoll with published bones)`, kneltError);
   const windowed: any = new BodyStateReader(worldBase);
   let pacer = seen("pacer", "body.vrm", standing());
   const oneRead = windowed.read.bind(windowed);
@@ -510,38 +510,38 @@ try {
   const facing = (who: string, avatar: string, extra: Record<string, unknown> = {}) => seen(who, avatar, standing({ p: [0, 0, 0.5], yaw: Math.PI, ...extra }));
   const towardAbsent = await ask("a", "all", scene(reacher("a", { rightHand: { t: { who: "b", point: "shoulder_l" } } })));
   check("a reach toward a body that isn't here says it isn't present",
-    towardAbsent.reachEvaluation?.rightHand?.why === "b's body can't be read here now (it isn't present), so this reach can't be checked", JSON.stringify(towardAbsent.reachEvaluation));
+    towardAbsent.reachEvaluation?.rightHand?.why === "⟨b⟩'s body can't be read here now (it isn't present), so this reach can't be checked", JSON.stringify(towardAbsent.reachEvaluation));
   check("...and the reading points to reachEvaluation",
-    towardAbsent.error === "some of a's held reaches couldn't be evaluated, so the joints and contacts here are incomplete; reachEvaluation says why for each limb", towardAbsent.error);
+    towardAbsent.error === "some of ⟨a⟩'s held reaches couldn't be evaluated, so the joints and contacts here are incomplete; reachEvaluation says why for each limb", towardAbsent.error);
   const towardForearm = await ask("a", "all", scene(reacher("a", { rightHand: { t: { who: "b", point: "forearm_l" } } }), facing("b", "one-armed.vrm")));
   check("a point the target's rig lacks says this reach can't be solved, and where the points are",
-    towardForearm.reachEvaluation?.rightHand?.why === `b's rig has no usable forearm_l, so this reach can't be solved; body_state {who: "b", detail: "contacts"} shows the points it has`, JSON.stringify(towardForearm.reachEvaluation));
+    towardForearm.reachEvaluation?.rightHand?.why === `⟨b⟩'s rig has no usable forearm_l, so this reach can't be solved; body_state {who: "b", detail: "contacts"} shows the points it has`, JSON.stringify(towardForearm.reachEvaluation));
   const towardFlat = await ask("a", "all", scene(reacher("a", { rightHand: { t: { who: "b", point: "shoulder_l" } } }), facing("b", "flat.vrm")));
   check("a reach toward a body whose model can't be read gives the model's reason, and no wait",
-    towardFlat.reachEvaluation?.rightHand?.why === "b's body can't be read here, so this reach can't be checked: the avatar's model has no nodes or skeleton, so calling again won't change that", JSON.stringify(towardFlat.reachEvaluation));
+    towardFlat.reachEvaluation?.rightHand?.why === "⟨b⟩'s body can't be read here, so this reach can't be checked: the avatar's model has no nodes or skeleton, so calling again won't change that", JSON.stringify(towardFlat.reachEvaluation));
   const towardKneeling = await ask("a", "all", scene(reacher("a", { rightHand: { t: { who: "b", point: "shoulder_l" } } }), facing("b", "body.vrm", { clip: "kneel" })));
   check("...and toward one in a posture body_state doesn't evaluate names the posture",
-    towardKneeling.reachEvaluation?.rightHand?.why === `b's body can't be read here now (its clip "kneel" isn't one body_state evaluates), so this reach can't be checked`, JSON.stringify(towardKneeling.reachEvaluation));
+    towardKneeling.reachEvaluation?.rightHand?.why === `⟨b⟩'s body can't be read here now (its clip "kneel" isn't one body_state evaluates), so this reach can't be checked`, JSON.stringify(towardKneeling.reachEvaluation));
   const towardLimp = await ask("a", "all", scene(reacher("a", { rightHand: { t: { who: "b", point: "shoulder_l" } } }), facing("b", "body.vrm", { clip: "ragdoll" })));
   check("...and toward a limp one with no published bones says that's what it needs",
-    towardLimp.reachEvaluation?.rightHand?.why === "b's body can't be read here now (it's limp with no published bones, and body_state reads a limp body from its bones), so this reach can't be checked", JSON.stringify(towardLimp.reachEvaluation));
+    towardLimp.reachEvaluation?.rightHand?.why === "⟨b⟩'s body can't be read here now (it's limp with no published bones, and body_state reads a limp body from its bones), so this reach can't be checked", JSON.stringify(towardLimp.reachEvaluation));
   const towardStale = await ask("a", "all", scene(reacher("a", { rightHand: { t: { who: "b", point: "shoulder_l" } } }),
     { ...facing("b", "body.vrm"), receivedAt: Date.now() - 10_000 }));
   check("...toward one whose reading is stale says so",
-    towardStale.reachEvaluation?.rightHand?.why === "b's body can't be read here now (its reading is stale), so this reach can't be checked", JSON.stringify(towardStale.reachEvaluation));
+    towardStale.reachEvaluation?.rightHand?.why === "⟨b⟩'s body can't be read here now (its reading is stale), so this reach can't be checked", JSON.stringify(towardStale.reachEvaluation));
   const towardUnreadable = await ask("a", "all", scene(reacher("a", { rightHand: { t: { who: "b", point: "shoulder_l" } } }), facing("b", "body.vrm", { pose: "kneel" })));
   check("...toward one whose published pose can't be read gives that as the reason",
-    towardUnreadable.reachEvaluation?.rightHand?.why === "b's body can't be read here, so this reach can't be checked: this body's published pose isn't a map of bones, so nothing of it was read; it's in what its client publishes, so calling again changes nothing until that client publishes a usable one", JSON.stringify(towardUnreadable.reachEvaluation));
+    towardUnreadable.reachEvaluation?.rightHand?.why === "⟨b⟩'s body can't be read here, so this reach can't be checked: this body's published pose isn't a map of bones, so nothing of it was read; it's in what its client publishes, so calling again changes nothing until that client publishes a usable one", JSON.stringify(towardUnreadable.reachEvaluation));
   const towardNowhere = await ask("a", "all", scene(reacher("a", { rightHand: { t: { who: "b", point: "shoulder_l" } } }), facing("b", "body.vrm", { p: [NaN, 0, 0.5] })));
   check("...toward one whose position isn't finite gives that",
-    towardNowhere.reachEvaluation?.rightHand?.why === "b's body can't be read here, so this reach can't be checked: this body's published position or facing isn't a finite number, so nothing of it was read; it's in what its client publishes, so calling again changes nothing until that client publishes a usable one", JSON.stringify(towardNowhere.reachEvaluation));
-  const seatless = "nothing of b's body was read, since their seat can't be placed: unknown id (not a thing, and not mounted)";
+    towardNowhere.reachEvaluation?.rightHand?.why === "⟨b⟩'s body can't be read here, so this reach can't be checked: this body's published position or facing isn't a finite number, so nothing of it was read; it's in what its client publishes, so calling again changes nothing until that client publishes a usable one", JSON.stringify(towardNowhere.reachEvaluation));
+  const seatless = "nothing of ⟨b⟩'s body was read, since their seat can't be placed: unknown id (not a thing, and not mounted)";
   const towardSeatless = await ask("a", "all", scene(reacher("a", { rightHand: { t: { who: "b", point: "shoulder_l" } } }), { ...facing("b", "body.vrm"), error: seatless }));
   check("...toward one whose seat can't be placed gives that",
-    towardSeatless.reachEvaluation?.rightHand?.why === `b's body can't be read here, so this reach can't be checked: ${seatless}`, JSON.stringify(towardSeatless.reachEvaluation));
+    towardSeatless.reachEvaluation?.rightHand?.why === `⟨b⟩'s body can't be read here, so this reach can't be checked: ${seatless}`, JSON.stringify(towardSeatless.reachEvaluation));
   const towardSampleless = await ask("a", "all", scene(reacher("a", { rightHand: { t: { who: "b", point: "shoulder_l" } } }), { ...facing("b", "body.vrm"), pose: null }));
   check("...toward one with no sample yet says so",
-    towardSampleless.reachEvaluation?.rightHand?.why === "b's body can't be read here, so this reach can't be checked: no presence sample has arrived for this body yet, so nothing of it was read; calling again in a moment can work", JSON.stringify(towardSampleless.reachEvaluation));
+    towardSampleless.reachEvaluation?.rightHand?.why === "⟨b⟩'s body can't be read here, so this reach can't be checked: no presence sample has arrived for this body yet, so nothing of it was read; calling again in a moment can work", JSON.stringify(towardSampleless.reachEvaluation));
   // read() takes every body's first observation before its first await, so this one's first sample arrives while the skeletons load
   const arriving = new Map<string, any>([["a", reacher("a", { rightHand: { t: { who: "b", point: "shoulder_l" } } })], ["b", { ...facing("b", "body.vrm"), pose: null }]]);
   const arrival = new BodyStateReader(worldBase).read("a", "all", undefined, (id: string) => arriving.get(id) ?? null);
@@ -559,7 +559,7 @@ try {
   check("...and a limp target whose bones arrive while the skeletons load is read with them",
     arrived2.reachEvaluation?.rightHand?.ok === true, JSON.stringify(arrived2.reachEvaluation));
   check("...but one whose first sample comes in another posture says it changed",
-    arrived2.reachEvaluation?.leftHand?.why === "c's body can't be read here now (it changed while its skeleton loaded), so this reach can't be checked", JSON.stringify(arrived2.reachEvaluation));
+    arrived2.reachEvaluation?.leftHand?.why === "⟨c⟩'s body can't be read here now (it changed while its skeleton loaded), so this reach can't be checked", JSON.stringify(arrived2.reachEvaluation));
   // read() takes every body's first observation before its first await, so these change while the skeletons load
   const moving = new Map<string, any>([["a", reacher("a", { rightHand: { t: { who: "b", point: "shoulder_l" } }, leftHand: { t: { who: "d", point: "shoulder_l" } },
       rightFoot: { t: { who: "i", point: "shoulder_l" } }, leftFoot: { t: { who: "n", point: "shoulder_l" } } })],
@@ -568,13 +568,13 @@ try {
   moving.delete("b"); moving.set("d", { ...moving.get("d"), generation: 2 }); moving.delete("i");
   const changing = await whileLoading;
   check("...toward one that left while the skeletons loaded says so",
-    changing.reachEvaluation?.rightHand?.why === "b's body can't be read here now (it left), so this reach can't be checked", JSON.stringify(changing.reachEvaluation));
+    changing.reachEvaluation?.rightHand?.why === "⟨b⟩'s body can't be read here now (it left), so this reach can't be checked", JSON.stringify(changing.reachEvaluation));
   check("...and toward one that changed while they loaded says that",
-    changing.reachEvaluation?.leftHand?.why === "d's body can't be read here now (it changed while its skeleton loaded), so this reach can't be checked", JSON.stringify(changing.reachEvaluation));
+    changing.reachEvaluation?.leftHand?.why === "⟨d⟩'s body can't be read here now (it changed while its skeleton loaded), so this reach can't be checked", JSON.stringify(changing.reachEvaluation));
   check("...and toward one whose load failed, and that left, says it left rather than what its model's load said",
-    changing.reachEvaluation?.rightFoot?.why === "i's body can't be read here now (it left), so this reach can't be checked", JSON.stringify(changing.reachEvaluation?.rightFoot));
+    changing.reachEvaluation?.rightFoot?.why === "⟨i⟩'s body can't be read here now (it left), so this reach can't be checked", JSON.stringify(changing.reachEvaluation?.rightFoot));
   check("...while one whose clip couldn't be loaded, and that stayed as it was, gives the clip's reason",
-    changing.reachEvaluation?.leftFoot?.why === "n's body can't be read here, so this reach can't be checked: the walk animation couldn't be loaded (posture clip walk: HTTP 404)", JSON.stringify(changing.reachEvaluation?.leftFoot));
+    changing.reachEvaluation?.leftFoot?.why === "⟨n⟩'s body can't be read here, so this reach can't be checked: the walk animation couldn't be loaded (posture clip walk: HTTP 404)", JSON.stringify(changing.reachEvaluation?.leftFoot));
   // ...and the rest of what can change then: the model, the clip, a posture body_state doesn't evaluate, and a body whose load failed
   const shifting = new Map<string, any>([["a", reacher("a", { rightHand: { t: { who: "e", point: "shoulder_l" } }, leftHand: { t: { who: "f", point: "shoulder_l" } },
       rightFoot: { t: { who: "g", point: "shoulder_l" } }, leftFoot: { t: { who: "h", point: "shoulder_l" } } })],
@@ -583,11 +583,11 @@ try {
   shifting.set("e", facing("e", "one-armed.vrm")); shifting.set("f", facing("f", "body.vrm", { clip: "walk" }));
   shifting.set("g", facing("g", "body.vrm", { clip: "kneel" })); shifting.set("h", { ...facing("h", "body.vrm"), generation: 2 });
   const shifted = await whileShifting;
-  const changedWhy = (who: string) => `${who}'s body can't be read here now (it changed while its skeleton loaded), so this reach can't be checked`;
+  const changedWhy = (who: string) => `⟨${who}⟩'s body can't be read here now (it changed while its skeleton loaded), so this reach can't be checked`;
   check("...toward one whose model changed then says it changed", shifted.reachEvaluation?.rightHand?.why === changedWhy("e"), JSON.stringify(shifted.reachEvaluation?.rightHand));
   check("...and one whose posture did", shifted.reachEvaluation?.leftHand?.why === changedWhy("f"), JSON.stringify(shifted.reachEvaluation?.leftHand));
   check("...but one now in a posture body_state doesn't evaluate names that posture",
-    shifted.reachEvaluation?.rightFoot?.why === `g's body can't be read here now (its clip "kneel" isn't one body_state evaluates), so this reach can't be checked`, JSON.stringify(shifted.reachEvaluation?.rightFoot));
+    shifted.reachEvaluation?.rightFoot?.why === `⟨g⟩'s body can't be read here now (its clip "kneel" isn't one body_state evaluates), so this reach can't be checked`, JSON.stringify(shifted.reachEvaluation?.rightFoot));
   check("...and one whose load failed, and that changed, says it changed rather than what its old model said",
     shifted.reachEvaluation?.leftFoot?.why === changedWhy("h"), JSON.stringify(shifted.reachEvaluation?.leftFoot));
   // a failed load's cause gives way to a change in the model alone, the generation alone, or the clip alone
@@ -602,7 +602,7 @@ try {
   check("...or whose generation did", refailed.reachEvaluation?.leftHand?.why === changedWhy("k"), JSON.stringify(refailed.reachEvaluation?.leftHand));
   check("...or whose clip did, after its clip couldn't be loaded", refailed.reachEvaluation?.rightFoot?.why === changedWhy("l"), JSON.stringify(refailed.reachEvaluation?.rightFoot));
   check("...but one that moved to a posture body_state doesn't evaluate names that posture",
-    refailed.reachEvaluation?.leftFoot?.why === `m's body can't be read here now (its clip "kneel" isn't one body_state evaluates), so this reach can't be checked`, JSON.stringify(refailed.reachEvaluation?.leftFoot));
+    refailed.reachEvaluation?.leftFoot?.why === `⟨m⟩'s body can't be read here now (its clip "kneel" isn't one body_state evaluates), so this reach can't be checked`, JSON.stringify(refailed.reachEvaluation?.leftFoot));
   // A body with no sample loads as idle, so a first idle sample leaves its failed load's cause standing; a sample that
   // goes away during a failed load is a change, not a posture body_state doesn't evaluate.
   const unsampled = new Map<string, any>([["a", reacher("a", { rightHand: { t: { who: "q", point: "shoulder_l" } }, leftHand: { t: { who: "r", point: "shoulder_l" } } })],
@@ -611,7 +611,7 @@ try {
   unsampled.set("q", facing("q", "flat.vrm")); unsampled.set("r", { ...facing("r", "flat.vrm", { clip: "walk" }), pose: null });
   const sampled = await whileUnsampled;
   check("...but one with no sample whose first one comes idle keeps its load's cause",
-    sampled.reachEvaluation?.rightHand?.why === "q's body can't be read here, so this reach can't be checked: the avatar's model has no nodes or skeleton, so calling again won't change that",
+    sampled.reachEvaluation?.rightHand?.why === "⟨q⟩'s body can't be read here, so this reach can't be checked: the avatar's model has no nodes or skeleton, so calling again won't change that",
     JSON.stringify(sampled.reachEvaluation?.rightHand));
   check("...and one whose sample went away says it changed, not that its posture isn't one body_state evaluates",
     sampled.reachEvaluation?.leftHand?.why === changedWhy("r"), JSON.stringify(sampled.reachEvaluation?.leftHand));
@@ -622,11 +622,11 @@ try {
   const inFrame = await ask("a", "all", scene(reacher("a", { rightHand: { t: { p: [0, 1, 0.3], space: "b" } } }, { self: true }),
     seen("b", "body.vrm", standing(), { receivedAt: Date.now() - 10_000 })));
   check("a point in a stale body's frame says it has no current reading",
-    inFrame.reachEvaluation?.rightHand?.why === "b's body has no current reading on this server, so a point in their frame can't be placed now", JSON.stringify(inFrame.reachEvaluation));
+    inFrame.reachEvaluation?.rightHand?.why === "⟨b⟩'s body has no current reading on this server, so a point in their frame can't be placed now", JSON.stringify(inFrame.reachEvaluation));
   const inUnreadFrame = await ask("a", "all", scene(reacher("a", { rightHand: { t: { p: [0, 1, 0.3], space: "b" } } }, { self: true }),
     seen("b", "body.vrm", standing({ pose: "kneel" }))));
   check("...but a point in the frame of one whose reading can't be read gives that reason, with no wait",
-    inUnreadFrame.reachEvaluation?.rightHand?.why === "b's body can't be read here, so a point in their frame can't be placed: this body's published pose isn't a map of bones, so nothing of it was read; it's in what its client publishes, so calling again changes nothing until that client publishes a usable one", JSON.stringify(inUnreadFrame.reachEvaluation));
+    inUnreadFrame.reachEvaluation?.rightHand?.why === "⟨b⟩'s body can't be read here, so a point in their frame can't be placed: this body's published pose isn't a map of bones, so nothing of it was read; it's in what its client publishes, so calling again changes nothing until that client publishes a usable one", JSON.stringify(inUnreadFrame.reachEvaluation));
   check("...and reading your own body says reach {release: true} releases one",
     inFrame.error === "some of your held reaches couldn't be evaluated, so the joints and contacts here are incomplete; reachEvaluation says why for each limb, and reach {release: true, limb} releases one", inFrame.error);
   const chainless = await ask("c", "all", scene(seen("c", "one-armed.vrm", standing({ reach: { leftHand: { t: { p: [0.3, 1.2, 0.3] } } } }))));
@@ -639,7 +639,7 @@ try {
   const chain = Array.from({ length: 66 }, (_, i) => reacher(`l${i}`, i < 65 ? { rightHand: { t: { who: `l${i + 1}`, point: "shoulder_l" } } } : undefined));
   const linked = await ask("l0", "contacts", scene(...chain));
   check("reaches that link more than 64 bodies say one reading follows at most 64",
-    linked.error === "l0's joints and contacts weren't read: the reaches around this body link more than 64 bodies, and one reading follows at most 64", linked.error);
+    linked.error === "⟨l0⟩'s joints and contacts weren't read: the reaches around this body link more than 64 bodies, and one reading follows at most 64", linked.error);
   const rider: any = new WorldAgent({ url: noWorldUrl(), name: "rider", world: "w" });
   rider.selfObservedAt = Date.now();
   rider.mounts.set("rider", { to: "nowhere", slot: "seat" });
@@ -655,7 +655,7 @@ try {
   rider.mounts.set("perch", { to: "nowhere", slot: "seat" });
   const perched = await rider.bodyState("perch");
   check("...and someone else's says only that nothing was read",
-    perched.error === "nothing of perch's body was read, since their seat can't be placed: unknown id (not a thing, and not mounted)", perched.error);
+    perched.error === "nothing of ⟨perch⟩'s body was read, since their seat can't be placed: unknown id (not a thing, and not mounted)", perched.error);
   rider.close();
   { const fake = Bun.serve({ port: 0, fetch: (req, s) => (s.upgrade(req) ? undefined : new Response("ws only", { status: 400 })),
       websocket: { message(ws) { ws.send(JSON.stringify({ type: "warned", by: "fern", reason: "mind the language" })); } } });
@@ -698,7 +698,7 @@ try {
   hand.reaching.reachBodies.set("bo.vrm", null);
   const theirs = (await hand.reach("leftHand", { who: "bo", point: "shoulder_l" })).text;
   check("...or someone else's",
-    theirs === "left hand reaching toward bo's shoulder_l — streamed, but unverified: bo's body couldn't be set up on this server (its model, or the server's skeleton solver, didn't load), so it can't check this reach", theirs);
+    theirs === "left hand reaching toward ⟨bo⟩'s shoulder_l — streamed, but unverified: ⟨bo⟩'s body couldn't be set up on this server (its model, or the server's skeleton solver, didn't load), so it can't check this reach", theirs);
   const looped = { t: { who: "bo", point: "hand_l" } };
   hand.joined = true;
   hand.reaching.reachReading = { reaches: { rightHand: looped }, reachEvaluation: { rightHand: { ok: false, why: "cyclic-reach", reached: false } } };
