@@ -86,5 +86,34 @@ const atPos = (p: [number, number, number]) => ({ getWorldPosition: (v: any) => 
     pausedFar && el.paused, { pausedFar, paused: el.paused });
 }
 
+// audio-unlock.js: AbortError from pausing a loading sound is NOT autoplay block, and a paused sound is dropped on click
+{
+  const r = Bun.spawnSync(["bun", "-e", `
+    const { mock } = await import("bun:test");
+    const path = await import("node:path");
+    const chats = [], listeners = [];
+    mock.module(path.resolve("client/lib/ui/chat.js"), () => ({ logChat: (_w, m) => chats.push(m) }));
+    globalThis.addEventListener = (e, fn) => listeners.push({ e, fn });
+    globalThis.removeEventListener = () => {};
+    const { playWhenAllowed } = await import(path.resolve("client/lib/audio/audio-unlock.js"));
+    let plays = 0;
+    const aborting = { play: () => { plays++; return Promise.reject(Object.assign(new Error("aborted"), { name: "AbortError" })); } };
+    playWhenAllowed(aborting, "far-radio");
+    await Promise.resolve(); await Promise.resolve();
+    const afterAbort = { chats: chats.length, listeners: listeners.length };
+    let blockedPlays = 0;
+    const blocked = { play: () => { blockedPlays++; return Promise.reject(Object.assign(new Error("blocked"), { name: "NotAllowedError" })); } };
+    playWhenAllowed(blocked, "near-radio");
+    await Promise.resolve(); await Promise.resolve();
+    blocked.__ewWantPlay = false; // moved out of earshot before user tapped
+    for (const l of listeners.filter((x) => x.e === "click")) l.fn();
+    console.log(JSON.stringify({ afterAbort, blockedPlays, chats: chats.length }));
+  `], { stdout: "pipe", stderr: "pipe" });
+  const got = JSON.parse(r.stdout.toString().trim().split("\n").pop() || "{}");
+  S.check("audio-unlock ignores AbortError (no false tap banner) and drops __ewWantPlay=false elements on click",
+    got.afterAbort?.chats === 0 && got.afterAbort?.listeners === 0 && got.blockedPlays === 1 && got.chats === 1,
+    JSON.stringify(got) + (r.stderr.toString() || ""));
+}
+
 console.log(`\n  ${S.pass} passed, ${S.fail} failed`);
 if (S.fail) process.exit(1);

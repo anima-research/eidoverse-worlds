@@ -6,9 +6,9 @@ let toldThem = false;
 
 /** Play this element, and if the browser refuses, hold it until a gesture. */
 export function playWhenAllowed(audio, who = 'someone') {
-  const attempt = () => audio.play().then(() => true).catch(() => false);
-  attempt().then((ok) => {
-    if (ok) { pending.delete(audio); return; }
+  audio.__ewWantPlay = true;
+  audio.play().then(() => { pending.delete(audio); }).catch((err) => {
+    if (err?.name === 'AbortError' || audio.__ewWantPlay === false) { pending.delete(audio); return; }
     pending.add(audio);
     arm();
     if (!toldThem) {
@@ -29,6 +29,7 @@ function arm() {
   const unlock = () => {
     let released = 0;
     for (const a of [...pending]) {
+      if (a.__ewWantPlay === false) { pending.delete(a); continue; }
       a.play().then(() => { pending.delete(a); released++; }).catch(() => { });
     }
     // Do NOT disarm while anything is still held: a gesture can be consumed
