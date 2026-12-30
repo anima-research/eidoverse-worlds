@@ -26,12 +26,11 @@ import { isObj } from "../shared/protocol/is.js";
 import { wouldTake } from "../shared/protocol/authority.js";
 import { transformOf } from "../shared/requests.js";
 import { enc } from "../shared/protocol/names.js";
+import { dragOf } from "./range-track.ts";
 
 const UNHEARD_MAX = 1024;
 const ACTOR_ID = /^u-[a-z2-7]{20}(?:[a-z2-7]{4})?$/;
 const liveBodyDefault = (live: any) => live.state?.()?.entities?.["@world"]?.c?.["body-default"] ?? {};
-const dragOf = (a: Client, b: Client, now: number) => { const d = b.gen != null ? a.drags?.get(b.gen) : undefined;
-  return d && d.by === a.gen && now - d.at <= DRAG_SILENCE_MS ? d : null; };
 const dragEnd = (a: Client, b: Client) => { if (b.gen != null) a.drags?.delete(b.gen); if (a.gen != null) b.drags?.delete(a.gen); };
 
 /** A gesture by name says no length: the longest shipped one is 13 s. Any of them eases out for a moment. */

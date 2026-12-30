@@ -102,27 +102,18 @@ function activeDriveSpeed(c: Client, st: any): { speed: number; climb: number } 
   return null;
 }
 
-export function isBeingDragged(c: Client, now: number): boolean {
-  if (c.gen == null || !c.world) return false;
-  for (const o of c.world.clients) {
-    if (o === c) continue;
-    const d = o.drags?.get(c.gen);
-    if (d && d.by === o.gen && now - d.at <= DRAG_SILENCE_MS) return true;
-  }
-  return false;
-}
-
-function activeDraggerPair(c: Client, now: number): RangePair | null {
+export const dragOf = (a: Client, b: Client, now: number) => {
+  const d = b.gen != null ? a.drags?.get(b.gen) : undefined;
+  return d && d.by === a.gen && now - d.at <= DRAG_SILENCE_MS ? d : null;
+};
+export function activeDragger(c: Client, now: number): Client | null {
   if (c.gen == null || !c.world) return null;
-  for (const o of c.world.clients) {
-    if (o === c) continue;
-    const d = o.drags?.get(c.gen);
-    if (d && d.by === o.gen && now - d.at <= DRAG_SILENCE_MS) {
-      const dp = rangePairOf(o);
-      if (dp) return dp;
-    }
-  }
+  for (const o of c.world.clients) if (o !== c && dragOf(o, c, now)) return o;
   return null;
+}
+function activeDraggerPair(c: Client, now: number): RangePair | null {
+  const o = activeDragger(c, now);
+  return o ? rangePairOf(o) : null;
 }
 
 /** Advance `from` toward `to` by at most `avail` horizontally/upward and `availFall` downward, never producing NaN on

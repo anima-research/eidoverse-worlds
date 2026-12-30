@@ -1,10 +1,11 @@
 // footing: where a tracked body's hands reach from, worked out by the authority from what holds it up (never from what a
 // client claims in its pose). `move` is never refused for being in the air and the body record is never mutated; only when an
-// actor without `fly` uses their hands while nothing supports them is their reach projected to the ground below for that
-// action. A wrong projection costs an honest person their reach and a missed one costs little, so whatever the authority
+// actor without `fly` uses their hands while nothing supports them is their reach capped at one jump above the ground below
+// for that action. A wrong cap costs an honest person their reach and a missed one costs little, so whatever the authority
 // can't be sure of counts as support.
 import { MOVER, bodyScale } from "../../mover.js";
 import { routeOf, toWorld } from "../../climb.js";
+import { segSegDist } from "../../reach.js";
 import { zonesOf, zonesAt, waterVolumes, worldLevelAt, mediumOf, worldPoseAt } from "../../zone.js";
 import { livePoses, worldPose } from "../sim-layer.js";
 import { CTX } from "./ctx.js";
@@ -12,7 +13,7 @@ import { geomE } from "./catalogue.js";
 import { ancestors } from "./math.js";
 import { may } from "./rights.js";
 import { VOLATILE } from "./storage.js";
-import { groundOf, groundReady, hitsIx, near, spatial, supportBelow } from "./spatial.js";
+import { groundOf, groundReady, hitsIx, near, supportBelow } from "./spatial.js";
 
 const EDGE = 0.5, AROUND = 40;
 const JUMP_HEIGHT = (MOVER.jump.speed ** 2) / (2 * MOVER.fall.gravity);
@@ -41,7 +42,7 @@ function looseThings(st) {
   for (const [id, e] of Object.entries(st.entities)) { if (id === "@world") continue;
     const route = routeOf(e.c.climb), unread = e.c.model !== undefined && !geomE(e);
     const moving = moves(e.c) || ancestors(st, id).some((k) => moves(st.entities[k]?.c));
-    if (route || unread || moving) { const p = worldPose(st, id); if (p) out.push({ id, pos: p.pos, moving, unsure: unread || moving, route: route && route.points.map((q) => toWorld(p, q)), reach: route?.reach }); } }
+    if (route || unread || moving) { const p = worldPose(st, id); if (p) out.push({ id, unsure: unread || moving, route: route && route.points.map((q) => toWorld(p, q)), reach: route?.reach }); } }
   if (!VOLATILE.has(st.entities)) LOOSE.set(st.entities, { cat: CTX.cat, ver, out }); return out;
 }
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
@@ -55,13 +56,11 @@ function held(w, st, p, s, now = null) {
   if (level != null && p[1] <= level + 1) return true;
   const feet = { min: [p[0] - EDGE, low, p[2] - EDGE], max: [p[0] + EDGE, p[1] + 0.1, p[2] + EDGE] };
   // a model is measured as boxes: anywhere in its own is close enough to a floor of it
-  for (const id of near(st, feet.min, feet.max)) if (st.entities[id].c.model !== undefined || spatial(st).rec.get(id)?.surfs.length === 0 || hitsIx(st, feet, id, 0)) return true;
+  for (const id of near(st, feet.min, feet.max)) if (st.entities[id].c.model !== undefined || hitsIx(st, feet, id, 0)) return true;
   if (Object.keys(w.presence.drives ?? {}).length) return true;
   for (const t of looseThings(st)) {
-    if (t.unsure) { const pos = t.moving ? (worldPoseAt(st, t.id, now)?.pos ?? t.pos) : t.pos; if (flat(pos, p) < AROUND) return true; }
-    if (t.route) for (let i = 1; i < t.route.length; i++) { const a = t.route[i - 1], d = t.route[i].map((v, k) => v - a[k]), n = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
-      const k = n > 0 ? Math.min(1, Math.max(0, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / n)) : 0;
-      if (Math.hypot(...a.map((v, q) => v + d[q] * k - p[q])) <= t.reach + 1) return true; } }
+    if (t.unsure) { const wp = worldPoseAt(st, t.id, now); if (wp && flat(wp.pos, p) < AROUND) return true; }
+    if (t.route) for (let i = 1; i < t.route.length; i++) if (segSegDist(p, p, t.route[i - 1], t.route[i]) <= t.reach + 1) return true; }
   return Object.values(livePoses(w.sim())).some((b) => flat(b.pos, p) < 6);
 }
 

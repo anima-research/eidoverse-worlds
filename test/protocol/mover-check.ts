@@ -489,17 +489,14 @@ if (M) {
     ok(toTower && gTower.ok && stepOff && dropMidFall.ok && liveCarry.at[1] === 20 && near(staleDrag.at[1], (MOVER.jump.speed ** 2) / (2 * MOVER.fall.gravity)),
       "FT2 landing on a 60 m tower restores reach immediately, dropping a held cup mid-fall uses real body, live present().carried holds reach, and stale draggedBy does not",
       { toTower, gTower: gTower.refused ?? "ok", stepOff, dropMidFall: dropMidFall.refused ?? "ok", liveCarry: liveCarry.at, staleDrag: staleDrag.at });
-    // FT3: standing near the curved edge of a sphere (feet box hitsIx loop) reaches; hovering beside it does not
-    const onBall = stepTo("vic", [10.8, 0, 2], [10.8, 1.6, 0]);
-    const gBall = call(W8, "vic", "grab", { id: "ball-cup" });
-    if (gBall.ok) call(W8, "vic", "drop", { id: "ball-cup" });
-    const besideBall = stepTo("vic", [13, 0, 0], [13, 3, 0]);
-    made("beside-cup", { mesh: box8([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: { pos: [13, 4, 0.3] } });
-    const gBeside = call(W8, "vic", "grab", { id: "beside-cup" });
-    ok(onBall && gBall.ok && besideBall && !gBeside.ok && gBeside.refused.code === "out-of-reach",
-      "FT3 standing on the curved edge of a sphere counts as held (feet-box hitsIx), while hovering in open air beside it does not", { onBall, gBall: gBall.refused ?? "ok", besideBall, gBeside: gBeside.refused });
-    // FT4: moving platform 60 m from rest (worldPoseAt), climb route, raised water volume (no @world.water), and unread model
+    // FT3: standing near the curved edge of a sphere counts as held via feet-box hitsIx (tested directly via footing), while open air beside it caps at jump height
+    const jumpH = (MOVER.jump.speed ** 2) / (2 * MOVER.fall.gravity);
     const w8now = openWorld(root, W8);
+    const onBall = footing(w8now, w8now.state(), "vic", { at: [10.8, 1.6, 0] });
+    const besideBall = footing(w8now, w8now.state(), "vic", { at: [13, 3, 0] });
+    ok(onBall.at[1] === 1.6 && near(besideBall.at[1], jumpH),
+      "FT3 standing on the curved edge of a sphere counts as held (feet-box hitsIx), while open air beside it caps at jump height", { onBall: onBall.at, besideBall: besideBall.at });
+    // FT4: moving platform 60 m from rest (worldPoseAt), climb route, raised water volume (no @world.water), and unread model
     // advance clock until swing is > 50 m from its stored rest pose [200, 10, 0]
     let swingPos = worldPoseAt(w8now.state(), "swing", w8now.now()).pos;
     for (let i = 0; i < 40 && Math.abs(swingPos[0] - 200) < 50; i++) { clock.advance(500); swingPos = worldPoseAt(w8now.state(), "swing", w8now.now()).pos; }
@@ -510,7 +507,6 @@ if (M) {
     call(W8, "olive", "create", { id: "pool", components: { transform: { pos: [0, 6, -100], q: [0, 0, 0, 1], scale: [1, 1, 1] }, zone: { shape: "box", size: [20, 6, 20] }, water: { kind: "pool" } } });
     const w8pool = openWorld(root, W8), inPool = footing(w8pool, w8pool.state(), "vic", { at: [0, 7, -100] });
     const judged = (cat) => withCatalogue({ catalogue: cat }, () => footing(w8now, w8now.state(), "vic", { at: [0, 5, -205] }));
-    const jumpH = (MOVER.jump.speed ** 2) / (2 * MOVER.fall.gravity);
     ok(Math.abs(swingPos[0] - 200) >= 50 && onSwing.at[1] > 5 && onMast && gMast.ok && inPool.at[1] === 7 && near(judged(w8now.catalogue).at[1], jumpH) && judged(null).at[1] === 5,
       "FT4 platform 60 m from rest (worldPoseAt), climb route, raised water volume (no @world.water), and unread model all hold reach; measured model in open air caps at jump height",
       { swingX: r3(swingPos[0]), onSwing: onSwing.at, gMast: gMast.refused ?? "ok", inPool: inPool.at, measured: judged(w8now.catalogue).at, unread: judged(null).at });
@@ -528,8 +524,8 @@ if (M) {
     ok(gave.ok && gFly.ok && !gLost.ok && gLost.refused.code === "out-of-reach" && near(footing(w8now, w8now.state(), "vic", far).at[1], jumpH) && footing(op, w8now.state(), "vic", far).at[1] === 5 && va0[0] === 3 && va0[1] === -2,
       "FT5 fly permission and server operator (present().fly) reach from midair; losing fly caps reach at jump height; velAfter(v, [0, 0], 0) keeps v without NaN",
       { gave: gave.refused ?? "ok", gFly: gFly.refused ?? "ok", gLost: gLost.refused, va0 });
-    // FT6: a high shelf cup only reachable at the peak of a jump (y = 0.98 m, above 0.8 m clearance) succeeds without fly
-    made("jump-cup", { mesh: box8([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: { pos: [20, 3.2, 0.3] } });
+    // FT6: a high shelf cup only reachable at the peak of a jump (y = 3.45: out of reach at 0.8 m cap, reachable at 0.98 m jump peak)
+    made("jump-cup", { mesh: box8([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: { pos: [20, 3.45, 0.3] } });
     stepTo("vic", [20, 0, 0], [20, 0, 0]);
     const gStand = call(W8, "vic", "grab", { id: "jump-cup" });
     stepTo("vic", [20, 0, 0], [20, r3(jumpH), 0]);
