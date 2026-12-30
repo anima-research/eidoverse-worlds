@@ -56,7 +56,7 @@ export function makeHidden({ load = () => null, save = () => {}, idOf = () => nu
 export function plainPose(pose) {
   if (!pose || typeof pose !== 'object') return pose;
   const out = {};
-  for (const k of ['p', 'yaw', 'q', 'speed', 'seat', 'climb', 'bodyMode', 'presence', 'use', 't', 'seq']) if (pose[k] !== undefined) out[k] = pose[k];
+  for (const k of ['p', 'yaw', 'q', 'speed', 'seat', 'climb', 'support', 'posture', 'v', 'presence', 'use', 't', 'seq']) if (pose[k] !== undefined) out[k] = pose[k];
   out.clip = LOCOMOTION_SLOTS.has(pose.clip) || pose.clip === 'ragdoll' ? pose.clip : 'idle';
   return out;
 }

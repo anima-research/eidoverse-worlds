@@ -80,12 +80,12 @@ try {
     /at scale 1.6: walk-in/.test(saidBig) && !/passage narrower than [\d.]+m/.test(saidBig) && /No problems found/.test(saidBig), saidBig.slice(0, 500));
   const viaLib = await tool("measure", { check: true,  lib: wide.path, scale: 0.6 });
   check("measure {check: true, lib, scale} is the same check before placing", /at scale 0.6/.test(viaLib) && /passage narrower than [\d.]+m/.test(viaLib), viaLib.slice(0, 300));
-  const r6 = await (await fetch(`${h.BASE}${up.check}&scale=1.5`)).json() as any;
+  const r6 = await (await fetch(`${h.BASE}${up.check}&scale=1.3`)).json() as any;
   const r1 = await (await fetch(`${h.BASE}${up.check}`)).json() as any;
   const room = (r: any) => Object.values(r.suggested.places).find((p: any) => p.min) as any;
   check("GET /check?scale= reports in world metres, its suggested places back in the model's own frame",
-    r6.scale === 1.5 && r6.levels.some((l: any) => Math.abs(l.y - 0.45) < 0.05) && r6.levels.some((l: any) => Math.abs(l.y - 4.95) < 0.05) && !!room(r6) && Math.abs(room(r6).min[0] - room(r1).min[0]) < 0.2,
-    JSON.stringify({ levels: r6.levels, room15: room(r6), room1: room(r1) }).slice(0, 300));
+    r6.scale === 1.3 && r6.levels.some((l: any) => Math.abs(l.y - 0.39) < 0.05) && r6.levels.some((l: any) => Math.abs(l.y - 4.29) < 0.05) && !!room(r6) && Math.abs(room(r6).min[0] - room(r1).min[0]) < 0.2,
+    JSON.stringify({ levels: r6.levels, room13: room(r6), room1: room(r1) }).slice(0, 300));
   const saidForced = await tool("measure", { check: true,  id: "forced" });
   check("...and on one spawned collider.shape \"box\": solid, for that reason", /SOLID — spawned as a box/.test(saidForced) && /collider.shape "box"/.test(saidForced), saidForced.slice(0, 300));
   const { COMPONENTS } = await import("../../shared/protocol/component-spec.js");

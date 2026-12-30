@@ -82,6 +82,7 @@ export class AgentFlight {
       c.reached = true;
     }
     this.a.pos.x = f.pos.x; this.a.pos.y = f.pos.y; this.a.pos.z = f.pos.z;
+    this.a.vel = [f.vel.x, f.vel.y, f.vel.z];
     this.a.yaw = worldYaw(f.yaw);
     this.a.speed = Math.hypot(f.vel.x, f.vel.z);
     this.a.clip = f.wings === "LIMP" ? "ragdoll" : landed ? "idle" : lift !== 0 ? "fly" : "soar";
@@ -150,20 +151,16 @@ export class AgentFlight {
 
   /** The one way out of flight (#298, #300): every wait on it is answered with `why`; a landing stands the feet. */
   endFlight(why: FlightEnd) {
-    const waits = this.flightWaiters, vy = this.a.flight?.vel?.y;
+    const waits = this.flightWaiters, f = this.a.flight?.vel, v = why === "link" || why === "closed" ? [0, 0, 0] : f ? [f.x, f.y, f.z] : this.a.vel;
     if (this.a.flight && isDown(this.a.flight.phase)) ++this.a.bodyEpoch;
     if (this.a.clip === "ragdoll" && !this.a.simTicker && this.a.heldPose == null) this.a.cannedY = this.a.pos.y;
     this.a.flight = null; this.flightWaiters = [];
     for (const w of waits) w.done(endCode(why));
     this.a.speed = 0;
     if (this.a.clip === "fly" || this.a.clip === "soar") this.a.clip = "idle";
-    if (why !== "landed") {
-      this.a.returnBody({ vy: Number.isFinite(vy) ? vy : 0 });
-      return;
-    }
-    this.a.pos.y = this.a.groundAt(this.a.pos.x, this.a.pos.z, this.a.feetY(this.a.isSlumped()));
-    this.a.clip = "idle";
-    this.a.returnBody({ resting: true, vy: 0 });
+    const resting = why === "landed";
+    if (resting) { this.a.pos.y = this.a.groundAt(this.a.pos.x, this.a.pos.z, this.a.feetY(this.a.isSlumped())); this.a.clip = "idle"; }
+    this.a.returnBody({ resting, v });
   }
 
   private flightDownNow(eventId: string) {
@@ -221,7 +218,7 @@ export class AgentFlight {
     const baseFlight = this.a.flight && this.a.flight.phase === "GROUND"
       ? this.a.flight
       : flightState({ phase: "GROUND", pos: { x, y: groundY, z }, yaw: intYaw(yaw) }, cfg);
-    const nextFlight = flightTakeOff(cfg, baseFlight, { groundY });
+    const nextFlight = flightTakeOff(cfg, baseFlight, { groundY, vel: { x: this.a.vel[0], y: this.a.vel[1], z: this.a.vel[2] } });
     const ev = nextFlight.events.find((e: any) => e.kind === "takeoff.refused");
     if (ev) return refused(`still standing — ${flightFixInOurTools(ev.reason)}`);
     if (this.a.myOccupancy) this.a.setOccupant(null);
@@ -450,7 +447,7 @@ export class AgentFlight {
       x: this.a.pos.x, z: this.a.pos.z, yaw: this.a.yaw,
       rootY: this.a.pos.y,
       pose: null,
-      lean: f ? [f.vel.x * 0.25, 0, f.vel.z * 0.25] : null,
+      lean: null, v: f ? [f.vel.x, f.vel.y, f.vel.z] : null,
       pins: [],
     });
     this.a.clip = "ragdoll";

@@ -12,24 +12,31 @@ export const colliders = new Map();
 const HIP = 0.95;
 
 const NON_SOLID = Object.freeze({ nonSolid: true });
+/** Walk `obj` and its owned descendants (skipping non-part child entities, `collision: false` subtrees, and gizmos). */
+function walkOwned(obj, fn) {
+  const walk = (o) => {
+    if (o !== obj && o.userData?.entityId != null && o.userData.part !== true) return;
+    if (o.userData?.collision === false || o.userData?.isGizmo) return;
+    fn(o);
+    for (const k of o.children ?? []) walk(k);
+  };
+  walk(obj);
+}
 /** A thing's triangles as one tree, in its own frame; `skip(material)`: meshes to leave out. */
 function buildExact(obj, skip = null) {
   obj.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert();
   const geoms = [];
   let meshes = 0;
-  obj.traverse((o) => {
-    if (o.userData?.collision === false || o.userData?.isGizmo) return;
+  walkOwned(obj, (o) => {
     if (!o.isMesh || !o.geometry?.attributes?.position) return;
     meshes++;
     if (skip?.(o.material)) return;
-    for(let parent=o;parent&&parent!==obj.parent;parent=parent.parent)
-      if(parent.userData?.collision===false)return;
-    const relative = new THREE.Matrix4().multiplyMatrices(inv,o.matrixWorld);
+    const relative = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
     const instance = new THREE.Matrix4(), transform = new THREE.Matrix4();
-    for(let i=0;i<(o.isInstancedMesh?o.count:1);i++){
+    for (let i = 0; i < (o.isInstancedMesh ? o.count : 1); i++) {
       transform.copy(relative);
-      if(o.isInstancedMesh){o.getMatrixAt(i,instance);transform.multiply(instance);}
+      if (o.isInstancedMesh) { o.getMatrixAt(i, instance); transform.multiply(instance); }
       const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
       g.applyMatrix4(transform);
       if (transform.determinant() < 0) {
@@ -37,7 +44,7 @@ function buildExact(obj, skip = null) {
         for (let t = 0; t + 2 < p.count; t += 3) { const x = p.getX(t + 1), y = p.getY(t + 1), z = p.getZ(t + 1); p.setXYZ(t + 1, p.getX(t + 2), p.getY(t + 2), p.getZ(t + 2)); p.setXYZ(t + 2, x, y, z); }
       }
       const clean = new THREE.BufferGeometry();
-      clean.setAttribute('position',g.getAttribute('position'));
+      clean.setAttribute('position', g.getAttribute('position'));
       geoms.push(clean);
     }
   });
@@ -67,18 +74,17 @@ function localBox(obj) {
   obj.updateMatrixWorld(true);
   _lbInv.copy(obj.matrixWorld).invert();
   const box = new THREE.Box3();
-  obj.traverse((o) => {
-    if (o.userData?.collision === false || o.userData?.isGizmo) return;
+  walkOwned(obj, (o) => {
     const g = o.geometry;
     if (!g) return;
     if (g.boundingBox === null) g.computeBoundingBox();
     if (!g.boundingBox || g.boundingBox.isEmpty()) return;
-    _lbRel.multiplyMatrices(_lbInv,o.matrixWorld);
-    const instance=new THREE.Matrix4(),transform=new THREE.Matrix4();
-    for(let i=0;i<(o.isInstancedMesh?o.count:1);i++){
+    _lbRel.multiplyMatrices(_lbInv, o.matrixWorld);
+    const instance = new THREE.Matrix4(), transform = new THREE.Matrix4();
+    for (let i = 0; i < (o.isInstancedMesh ? o.count : 1); i++) {
       transform.copy(_lbRel);
-      if(o.isInstancedMesh){o.getMatrixAt(i,instance);transform.multiply(instance);}
-      _lbBox.copy(g.boundingBox).applyMatrix4(transform);box.union(_lbBox);
+      if (o.isInstancedMesh) { o.getMatrixAt(i, instance); transform.multiply(instance); }
+      _lbBox.copy(g.boundingBox).applyMatrix4(transform); box.union(_lbBox);
     }
   });
   return box;
@@ -104,16 +110,17 @@ function matrixOf(o) {
   return _place.compose(o.position, o.quaternion ?? _quat.setFromAxisAngle(UP, o.rotation?.y ?? 0), o.scale);
 }
 function bucketAdd(id, entry) {
-  const { obj } = entry; const { box } = frameOf(entry);
-  const s = obj.scale?.x || 1, foot = _foot.copy(entry.box).applyMatrix4(matrixOf(obj));   // its real one: a wall may be stretched along one side
+  const { obj } = entry; const { box, pos, scale } = frameOf(entry);
+  const s = Math.abs(scale?.x) || 1;
+  const foot = _foot.copy(entry.box).applyMatrix4(matrixOf(obj));   // its real one: a wall may be stretched along one side
   const r = Math.max(
-    obj.position.x - foot.min.x, foot.max.x - obj.position.x, obj.position.z - foot.min.z, foot.max.z - obj.position.z, s * Math.max(
+    pos.x - foot.min.x, foot.max.x - pos.x, pos.z - foot.min.z, foot.max.z - pos.z, s * Math.max(
     Math.abs(box.min.x), Math.abs(box.max.x),
     Math.abs(box.min.z), Math.abs(box.max.z)),
   );
   entry.cells = [];
-  const x0 = Math.floor((obj.position.x - r) / CELL), x1 = Math.floor((obj.position.x + r) / CELL);
-  const z0 = Math.floor((obj.position.z - r) / CELL), z1 = Math.floor((obj.position.z + r) / CELL);
+  const x0 = Math.floor((pos.x - r) / CELL), x1 = Math.floor((pos.x + r) / CELL);
+  const z0 = Math.floor((pos.z - r) / CELL), z1 = Math.floor((pos.z + r) / CELL);
   // A footprint that isn't finite (misread scale, corrupt bbox) is refused: keep the process. Same bucketRemove contract
   // as a normal entry (no cells). A finite one over 4,096 cells (about 512 m a side) is a landscape: it never enters the
   // loop below, so it can't fill memory with cells; it is filed once in `oversized` (one Set entry, no cells). Refusing
@@ -169,8 +176,7 @@ export function topLie(obj, box) {
   const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert();
   const rel = new THREE.Matrix4();
   const v = new THREE.Vector3();
-  obj.traverse((o) => {
-    if (o.userData?.collision === false || o.userData?.isGizmo) return;
+  walkOwned(obj, (o) => {
     if (!o.isMesh || !o.geometry?.attributes?.position) return;
     const pos = o.geometry.attributes.position;
     rel.multiplyMatrices(inv, o.matrixWorld);
@@ -231,7 +237,8 @@ export function fitCollider(id, obj, { collide, scale = 1, lib = null, localFram
     c.refs++;
     libCache.set(lib, c);
   }
-  decide(entry, scale, Boolean(lib));
+  const mounted = !!(obj.isObject3D && obj.parent && !obj.parent.isScene);
+  decide(entry, mounted ? (Math.abs(frameOf(entry).scale?.x) || 1) : (Math.abs(scale) || 1), Boolean(lib));
   if (entry.nonSolid) {
     if (lib) { const c = libCache.get(lib); if (c && --c.refs <= 0) libCache.delete(lib); }
     return;
@@ -352,14 +359,31 @@ export function removeStructureBoxes(ownerId) {
 /** The synthetic ids a building currently owns. */
 export const structureBoxIds = (ownerId) => structureIds.get(ownerId) ?? [];
 
+function reindexMountedChildren(obj) {
+  if (!obj?.isObject3D) return;
+  const walk = (o) => {
+    for (const c of o.children) {
+      const cid = c.userData?.entityId;
+      if (cid != null && c.userData.part !== true) {
+        if (colliders.has(cid)) reindexCollider(cid);
+        else walk(c);
+        continue;
+      }
+      walk(c);
+    }
+  };
+  walk(obj);
+}
+
 /** Call after an in-world rescale: re-decides exact-vs-box against the new size (a dollhouse scaled to a building
  *  becomes walkable-inside) and re-buckets with the scaled footprint. */
 export function refitCollider(id) {
   const e = colliders.get(id);
   if (!e) return;
   bucketRemove(id, e);
-  decide(e, e.obj.scale?.x || 1);
+  decide(e, Math.abs(frameOf(e).scale?.x) || 1);
   if (!suspended.has(id)) bucketAdd(id, e);
+  reindexMountedChildren(e.obj);
 }
 bus.on('realized', ({ id, phase }) => { removeCollider(id); if (phase === 'retire') suspended.delete(id); });
 export function removeCollider(id) {
@@ -385,12 +409,15 @@ export function suspendCollider(id, on) {
   bucketAdd(id, e);
 }
 export const isSuspended = (id) => suspended.has(id);
-/** Call after moving an entity so its bucket registration follows it. */
+/** Call after moving an entity so its bucket registration (and any mounted non-part children's) follows it. */
 export function reindexCollider(id) {
   const e = colliders.get(id);
-  if (!e || suspended.has(id)) return;
-  bucketRemove(id, e);
-  bucketAdd(id, e);
+  if (!e) return;
+  if (!suspended.has(id)) {
+    bucketRemove(id, e);
+    bucketAdd(id, e);
+  }
+  reindexMountedChildren(e.obj);
 }
 
 /** Where a thing visibly is: the collider box's world-space centre (an entity's origin is wherever its GLB author
@@ -400,11 +427,11 @@ export function entityWorldCenter(id, out = new THREE.Vector3()) {
   const c = colliders.get(id);
   const obj = c?.obj;
   if (!c?.box || !obj) return null;
-  const sc = obj.scale ?? _ecV.set(1, 1, 1); const F = frameOf(c);
+  const F = frameOf(c); const sc = F.scale ?? _ecV.set(1, 1, 1);
   out.copy(F.box.min).add(F.box.max).multiplyScalar(0.5)
     .multiply(_ecV.set(sc.x || 1, sc.y || 1, sc.z || 1))
     .applyAxisAngle(UP, F.yaw)
-    .add(obj.position);
+    .add(F.pos);
   return out;
 }
 
@@ -488,10 +515,9 @@ export function raySegment(origin, dir, far, ignoreId = null) {
         _rsSeen.add(id);
         const e = colliders.get(id);
         if (!e || e.camGhost || e.mask || !e.box || !inScope(e)) continue;
-        const o = e.obj;
-        const s = o.scale?.x || 1;
         const F = frameOf(e); const yaw = F.yaw;
-        _rsO.copy(origin).sub(o.position);
+        const s = Math.abs(F.scale?.x) || 1;
+        _rsO.copy(origin).sub(F.pos);
         _rsD.copy(dir);
         if (yaw) { _rsO.applyAxisAngle(UP, -yaw); _rsD.applyAxisAngle(UP, -yaw); }
         _rsO.divideScalar(s);
@@ -534,7 +560,7 @@ function sightOf(e) {
   const shared = e.cacheKey ? libCache.get(e.cacheKey) : null;
   if (shared?.sight !== undefined) return (e.sight = shared.sight);
   let tris = 0, glass = false;
-  e.obj.traverse((o) => { if (!o.isMesh) return; const g = o.geometry; tris += ((g.index ?? g.attributes.position)?.count ?? 0) / 3 * (o.isInstancedMesh ? o.count : 1); glass ||= seeThrough(o.material); });
+  walkOwned(e.obj, (o) => { if (!o.isMesh) return; const g = o.geometry; tris += ((g.index ?? g.attributes.position)?.count ?? 0) / 3 * (o.isInstancedMesh ? o.count : 1); glass ||= seeThrough(o.material); });
   e.sight = e.exact && (!glass || tris > SIGHT_TRIS) ? e.exact : tris > SIGHT_TRIS ? null : buildExact(e.obj, seeThrough);
   if (shared) shared.sight = e.sight;
   return e.sight;
@@ -552,7 +578,7 @@ export function sightBlocked(from, to) {
       _rsSeen.add(id);
       const e = colliders.get(id), o = e?.obj;
       if (!e || e.mask || !e.box || o.visible === false || !inScope(e)) continue;
-      _sInv.copy(o.isObject3D ? o.matrixWorld : matrixOf(o)).invert(); _sA.copy(from).applyMatrix4(_sInv); _sB.copy(to).applyMatrix4(_sInv);
+      _sInv.copy(matrixOf(o)).invert(); _sA.copy(from).applyMatrix4(_sInv); _sB.copy(to).applyMatrix4(_sInv);
       const far = _rsD.subVectors(_sB, _sA).length();
       if (slabT(_sA, _rsD.divideScalar(far || 1), e.box, far) === null) continue;
       const S = o.isObject3D ? sightOf(e) : null;   // a structure's wall is its box
@@ -575,8 +601,8 @@ export function bodyRoom(x, y, z, tall) {
   const feet = y + 0.05, head = tall - 0.05;
   for (const [, e] of nearColliders(x, z, 0.5)) {
     if (!e.box || e.mask || e.camGhost) continue;
-    const F = frameOf(e), o = e.obj, s = o.scale?.x || 1, h = head / s;
-    _brO.set(x - o.position.x, feet - o.position.y, z - o.position.z);
+    const F = frameOf(e), s = Math.abs(F.scale?.x) || 1, h = head / s;
+    _brO.set(x - F.pos.x, feet - F.pos.y, z - F.pos.z);
     if (F.yaw) _brO.applyAxisAngle(UP, -F.yaw);
     _brO.divideScalar(s);
     if (F.grid) {
@@ -605,6 +631,7 @@ export function bodyRoom(x, y, z, tall) {
   return { inside, room };
 }
 
+const LEDGE_OVER = 0.03;
 let blockedTop = null;
 export const lastBlockedTop = () => blockedTop;
 const touched = new Set();
@@ -624,10 +651,26 @@ const _cp = {};
 
 const UPRIGHT = Math.cos(10 * Math.PI / 180);
 const _fm = new THREE.Matrix4(), _fy = new THREE.Matrix4();
+const _fq = new THREE.Quaternion();
 export function frameOf(e) {
-  const o = e.obj, r = o.rotation, f = (e._f ??= { yaw: 0, box: e.box, exact: e.exact, pillar: e.pillar, grid: e.grid, qx: NaN, qy: NaN, qz: NaN, qw: NaN });
-  if (!r || (!r.x && !r.z) || !o.quaternion) { f.yaw = r?.y ?? 0; f.box = e.box; f.exact = e.exact; f.pillar = e.pillar; f.grid = e.grid; f.qx = NaN; return f; }
-  const q = o.quaternion;
+  const o = e.obj;
+  const f = (e._f ??= { yaw: 0, box: e.box, exact: e.exact, pillar: e.pillar, grid: e.grid,
+    pos: o.position, scale: o.scale ?? { x: 1, y: 1, z: 1 }, qx: NaN, qy: NaN, qz: NaN, qw: NaN });
+  const mounted = !!(o.isObject3D && o.parent && !o.parent.isScene);
+  let q = o.quaternion;
+  if (mounted) {
+    o.updateWorldMatrix(true, false);
+    const p = (f._p ??= new THREE.Vector3()), s = (f._s ??= new THREE.Vector3());
+    o.matrixWorld.decompose(p, _fq, s);
+    f.pos = p;
+    f.scale = s;
+    q = _fq;
+  } else {
+    f.pos = o.position;
+    f.scale = o.scale ?? { x: 1, y: 1, z: 1 };
+    const r = o.rotation;
+    if (!r || (!r.x && !r.z) || !q) { f.yaw = r?.y ?? 0; f.box = e.box; f.exact = e.exact; f.pillar = e.pillar; f.grid = e.grid; f.qx = NaN; return f; }
+  }
   if (q.x === f.qx && q.y === f.qy && q.z === f.qz && q.w === f.qw && f.src === e.box && f.ex === e.exact && f.pi === e.pillar && f.gr === e.grid) return f;
   const te = _fm.makeRotationFromQuaternion(q).elements;
   const ups = [te[1], te[5], te[9]].map(Math.abs); const k = ups.indexOf(Math.max(...ups)); const j = k === 0 ? 1 : 0;
@@ -639,10 +682,6 @@ export function frameOf(e) {
   return f;
 }
 
-/** A box no taller than this is walked onto (a floor, a kerb, a stair tread); a taller one is a wall you climb (mantle), so walking
- *  into a chair doesn't stand you on it. Unity's CharacterController default; Unreal's is 0.45. */
-const BOX_STEP = 0.3;
-
 /** Push `pos` out of anything solid and return the ground height under it. Mutates pos.x/pos.z, never pos.y. `r` is
  *  a horizontal radius (a vertical cylinder). `terrainAt` supplies the base ground. `tall` is how far the body extends
  *  above pos.y (MOVER.body.height, 1.7 m, for a standing avatar, ~cm for a ragdoll joint): it decides what you pass under and scales the
@@ -652,49 +691,51 @@ const BOX_STEP = 0.3;
 export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = MOVER.body.height, climbs = tall >= MOVER.body.height, head = pos.y + tall) {
   blockedTop = null; touched.clear();
   let ground = terrainAt(pos.x, pos.z);
-  const step = climbs ? MOVER.body.step * (tall / MOVER.body.height) : Math.min(MOVER.body.step, tall * 0.3);
-  const boxStep = climbs ? BOX_STEP * (tall / MOVER.body.height) : 0.08;
+  const step = (climbs ? MOVER.body.step * Math.max(1, tall / MOVER.body.height) : Math.min(MOVER.body.step, tall * 0.3)) + 0.002;   // (a compressed model's points are rounded, by a millimetre or so; small avatars keep 0.4 m for standard stairs)
+  const boxStep = climbs ? step : 0.08;
+  // a surface with no sides can't stop anybody, so one too high to step onto lifts the body where a wall would hold it
+  const sideless = climbs ? MOVER.body.clear * (tall / MOVER.body.height) : step;
   const probeY = Math.min(HIP, tall * 0.5);
   const spanY = Math.max(r, tall * 0.26);
   for (const e0 of cellsNear(pos.x, pos.z)) {
-    const { obj, mask, support } = e0; const { yaw, box, exact, pillar, grid } = frameOf(e0);
+    const { mask, support } = e0; const { yaw, box, exact, pillar, grid, pos: oPos, scale: oScale } = frameOf(e0);
     if (mask) continue;
     if (support) {
-      const ss = obj.scale?.x || 1;
-      _local.set(pos.x - obj.position.x, 0, pos.z - obj.position.z)
+      const ss = Math.abs(oScale?.x) || 1;
+      _local.set(pos.x - oPos.x, 0, pos.z - oPos.z)
         .applyAxisAngle(UP, -yaw).divideScalar(ss);
       if (_local.x > box.min.x && _local.x < box.max.x
           && _local.z > box.min.z && _local.z < box.max.z) {
-        const topY = obj.position.y + box.max.y * ss;
-        if (topY <= pos.y + step && topY > ground) { ground = topY; touched.add(e0); }
+        const topY = oPos.y + box.max.y * ss;
+        if (topY <= pos.y + sideless && topY > ground) { ground = topY; touched.add(e0); }
       }
       continue;
     }
     if (grid) {
-      const gs = obj.scale?.x || 1;
-      _local.set(pos.x - obj.position.x, 0, pos.z - obj.position.z)
+      const gs = Math.abs(oScale?.x) || 1;
+      _local.set(pos.x - oPos.x, 0, pos.z - oPos.z)
         .applyAxisAngle(UP, -yaw).divideScalar(gs);
       const gx = Math.floor(((_local.x - grid.minX) / grid.w) * grid.n);
       const gz = Math.floor(((_local.z - grid.minZ) / grid.d) * grid.n);
       if (gx >= 0 && gx < grid.n && gz >= 0 && gz < grid.n) {
         const top = grid.tops[gz * grid.n + gx];
         if (top !== null) {
-          const gy = obj.position.y + top * gs;
-          if (gy <= pos.y + step && gy > ground) { ground = gy; touched.add(e0); }
+          const gy = oPos.y + top * gs;
+          if (gy <= pos.y + sideless && gy > ground) { ground = gy; touched.add(e0); }
         }
       }
       continue;
     }
     if (exact) {
-      const s = obj.scale.x || 1;
-      _local.set(pos.x - obj.position.x, 0, pos.z - obj.position.z)
+      const s = Math.abs(oScale?.x) || 1;
+      _local.set(pos.x - oPos.x, 0, pos.z - oPos.z)
         .applyAxisAngle(UP, -yaw).divideScalar(s);
-      const localY = (pos.y - obj.position.y) / s;
+      const localY = (pos.y - oPos.y) / s;
       _ray.origin.set(_local.x, localY + step / s, _local.z);
       _ray.direction.set(0, -1, 0);
       const hit = exact.bvh.raycastFirst(_ray, THREE.DoubleSide);
       if (hit) {
-        const gy = obj.position.y + hit.point.y * s;
+        const gy = oPos.y + hit.point.y * s;
         if (gy <= pos.y + step && gy > ground) { ground = gy; touched.add(e0); }
       }
       _hip.set(_local.x, localY + probeY / s, _local.z);
@@ -706,13 +747,22 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
         if (dh < r && dy < spanY && dh > 1e-6) {
           _push.set(dx / dh, 0, dz / dh).applyAxisAngle(UP, yaw)
             .multiplyScalar(r - dh);
-          pos.x += _push.x; pos.z += _push.z; touched.add(e0);
+          pos.x += _push.x; pos.z += _push.z; touched.add(e0); continue;
         }
+      }
+      if (!climbs) continue;
+      // a ledge just over a step is under the hip's probe: its own, close in, so the next tread but one of a stair isn't it
+      _hip.y = localY + (step + LEDGE_OVER) / s;
+      const ledge = exact.bvh.closestPointToPoint(_hip, _cp, 0, r / s);
+      const dx = ledge ? (_hip.x - ledge.point.x) * s : 0, dz = ledge ? (_hip.z - ledge.point.z) * s : 0, dh = Math.hypot(dx, dz);
+      if (ledge && dh < r / 2 && dh > 1e-6 && (ledge.point.y - localY) * s > step) {
+        _push.set(dx / dh, 0, dz / dh).applyAxisAngle(UP, yaw).multiplyScalar(r / 2 - dh);
+        pos.x += _push.x; pos.z += _push.z; touched.add(e0);
       }
       continue;
     }
-    const bs = obj.scale?.x || 1;
-    _local.set(pos.x - obj.position.x, 0, pos.z - obj.position.z)
+    const bs = Math.abs(oScale?.x) || 1;
+    _local.set(pos.x - oPos.x, 0, pos.z - oPos.z)
       .applyAxisAngle(UP, -yaw).divideScalar(bs);
     const br = r / bs;
     let minX = box.min.x, maxX = box.max.x, minZ = box.min.z, maxZ = box.max.z;
@@ -721,8 +771,8 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
       minX = cx - 0.25; maxX = cx + 0.25; minZ = cz - 0.25; maxZ = cz + 0.25;
     }
     if (_local.x < minX - br || _local.x > maxX + br || _local.z < minZ - br || _local.z > maxZ + br) continue;
-    const topY = obj.position.y + box.max.y * bs;
-    const bottomY = obj.position.y + box.min.y * bs;
+    const topY = oPos.y + box.max.y * bs;
+    const bottomY = oPos.y + box.min.y * bs;
     if (head <= bottomY) continue;
     if (pos.y >= topY - boxStep) {
       if (_local.x > minX && _local.x < maxX && _local.z > minZ && _local.z < maxZ) {
@@ -762,17 +812,17 @@ export function findSeat(pos, range = 1.2, skip = null, occupied = null) {
   };
   let best = null;
   for (const [id, e0] of nearColliders(pos.x, pos.z, range)) {
-    const { obj, mask } = e0; const { yaw, box, exact, pillar, grid } = frameOf(e0);
+    const { mask } = e0; const { yaw, box, exact, pillar, grid, pos: oPos, scale: oScale } = frameOf(e0);
     if (mask || skip?.(e0)) continue;
     if (pillar || exact) continue;
     if (grid) continue;
-    const sc = obj.scale?.x || 1;
-    const topY = obj.position.y + box.max.y * sc;
+    const sc = Math.abs(oScale?.x) || 1;
+    const topY = oPos.y + box.max.y * sc;
     const rise = topY - pos.y;
     if (rise < 0.25 || rise > 0.85) continue;
     const midX = (box.min.x + box.max.x) / 2 * sc, midZ = (box.min.z + box.max.z) / 2 * sc;
     _local.set(midX, 0, midZ).applyAxisAngle(UP, yaw);
-    const cx = obj.position.x + _local.x, cz = obj.position.z + _local.z;
+    const cx = oPos.x + _local.x, cz = oPos.z + _local.z;
     if (!spotTaken(cx, topY, cz)) {
       const d = Math.hypot(cx - pos.x, cz - pos.z);
       if (d <= range && (!best || d < best.d)) best = { d, id, x: cx, z: cz, y: topY, yaw };
@@ -786,7 +836,7 @@ export function findSeat(pos, range = 1.2, skip = null, occupied = null) {
     for (let i = 0; i < count; i++) {
       const off = -usable / 2 + (usable * i) / (count - 1);
       _local.set(alongX ? midX + off : midX, 0, alongX ? midZ : midZ + off).applyAxisAngle(UP, yaw);
-      const sx = obj.position.x + _local.x, sz = obj.position.z + _local.z;
+      const sx = oPos.x + _local.x, sz = oPos.z + _local.z;
       if (spotTaken(sx, topY, sz)) continue;
       const d = Math.hypot(sx - pos.x, sz - pos.z);
       if (d <= range && (!best || d < best.d)) best = { d, id, x: sx, z: sz, y: topY, yaw };
@@ -800,27 +850,27 @@ export function surfaceUnder(x, z, terrainAt, maxY = Infinity, skipId = null) {
   let y = terrainAt(x, z);
   let onto = null;
   for (const [id, e0] of nearColliders(x, z, 0.5)) {
-    const { obj, mask } = e0; const { yaw, box, exact, pillar } = frameOf(e0);
+    const { mask } = e0; const { yaw, box, exact, pillar, pos: oPos, scale: oScale } = frameOf(e0);
     if (pillar || mask || id === skipId) continue;
     if (exact) {
-      const s = obj.scale.x || 1;
-      _local.set(x - obj.position.x, 0, z - obj.position.z)
+      const s = Math.abs(oScale?.x) || 1;
+      _local.set(x - oPos.x, 0, z - oPos.z)
         .applyAxisAngle(UP, -yaw).divideScalar(s);
-      const fromY = (Math.min(maxY, obj.position.y + box.max.y * s) - obj.position.y) / s;
+      const fromY = (Math.min(maxY, oPos.y + box.max.y * s) - oPos.y) / s;
       // Start 1 world cm above maxY so a face at maxY is hit at any scale.
-      _ray.origin.set(_local.x, fromY + 0.01 / Math.abs(s), _local.z);
+      _ray.origin.set(_local.x, fromY + 0.01 / s, _local.z);
       _ray.direction.set(0, -1, 0);
       // One raycast returns every face down the column; take the highest at or below maxY.
       for (const hit of exact.bvh.raycast(_ray, THREE.DoubleSide)) {
-        const topY = obj.position.y + hit.point.y * s;
+        const topY = oPos.y + hit.point.y * s;
         if (topY > y && topY <= maxY) { y = topY; onto = id; }
       }
       continue;
     }
-    const sc2 = obj.scale?.x || 1;
-    _local.set(x - obj.position.x, 0, z - obj.position.z).applyAxisAngle(UP, -yaw).divideScalar(sc2);
+    const sc2 = Math.abs(oScale?.x) || 1;
+    _local.set(x - oPos.x, 0, z - oPos.z).applyAxisAngle(UP, -yaw).divideScalar(sc2);
     if (_local.x < box.min.x || _local.x > box.max.x || _local.z < box.min.z || _local.z > box.max.z) continue;
-    const topY = obj.position.y + box.max.y * sc2;
+    const topY = oPos.y + box.max.y * sc2;
     if (topY > y && topY <= maxY) { y = topY; onto = id; }
   }
   return { y, onto };

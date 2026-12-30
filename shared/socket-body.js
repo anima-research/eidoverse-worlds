@@ -1,5 +1,6 @@
 import { REACH_CHAINS } from './joints.js';
-import { qRotate } from './rot.js';
+import { qRotate, qNorm, qHeading } from './rot.js';
+import { readPosture } from './body-state.js';
 import { HUMANOID_BONES } from './humanoid.js';
 import { checkAccepts, checkKeys, nearMiss } from './grab.js';
 import { isReservedAnimName } from './anim-defs.js';
@@ -341,6 +342,18 @@ export function seatLook(body, aim) {
   if (!isNum(aim?.aimYaw)) return null;
   const held = (r, n, v) => Math.min(Math.min(r[1], n[1]) * D2R, Math.max(Math.max(r[0], n[0]) * D2R, v));
   return { yaw: held(body.look.yaw, NECK.yaw, Math.atan2(Math.sin(aim.aimYaw), Math.cos(aim.aimYaw))), pitch: held(body.look.pitch, NECK.pitch, aim.aimPitch ?? 0) };
+}
+
+/** Which way somebody looks, a yaw in radians, or null when nobody can tell: a headset's head; on a seat, the seat's
+ *  direction and the head's on it (seatLook), but for a body that comes through an agent server, which doesn't say where
+ *  its head is; else the way the body faces. p: their pose. seat: {station, yaw: the way it faces, null when unknown}, or null. */
+export function lookYaw(p, seat = null) {
+  if (!p || p.clip === 'ragdoll' || readPosture(p) === 'lie') return null;
+  const own = isNum(p.yaw) ? p.yaw : null, head = qNorm(p.xr?.h);
+  if (head && own !== null) return own + qHeading(head);
+  if (!seat) { const q = qNorm(p.q); return q ? qHeading(q) : own; }
+  const b = p.via === 'mcp' ? null : bodyOf(seat.station), look = b && seatLook(b, p.seat?.in), at = seat.yaw ?? own;
+  return !look || at === null ? null : at + look.yaw;
 }
 
 /** A seat named in a presence frame, as a socket id: {to: <socket id>} passes; the old frame {to: <host>, slot} (one

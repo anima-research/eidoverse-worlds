@@ -58,7 +58,7 @@ const mixed = stub.entities.get("mixed"), mb = stub.entities.get("meshbulb");
 check("model + mesh + light + socket on one thing: the model loads, the mesh is drawn on it, it is a socket, and the light rides it",
   !!mixed?.userData?.lib && part(mixed)?.userData.meshShape === "box" && mixed.userData.socket === true && rq("mixed")?.obj === mixed && rq("mixed").intensity === 4 && mixed.userData.empty === false,
   { lib: mixed?.userData?.lib, part: part(mixed)?.userData, socket: mixed?.userData?.socket, light: !!rq("mixed") });
-check("…it draws, so it wears no light gizmo and holds a caster slot (riding its host, it collides as the host)", !gizmo(mixed) && stub.casters.has("mixed") && !stub.colliders.has("mixed"),
+check("…it draws, so it wears no light gizmo, holds a caster slot, and keeps its own collider", !gizmo(mixed) && stub.casters.has("mixed") && stub.colliders.has("mixed"),
   stub.colliderLog.filter((e: any) => e[1] === "mixed"));
 check("a mesh beside a light (no model): a frame drawing its mesh, lit, with a collider and no gizmo",
   !!mb && mb.isGroup && part(mb)?.userData.meshShape === "sphere" && mb.userData.empty === false && rq("meshbulb")?.obj === mb && stub.colliders.has("meshbulb") && !gizmo(mb),

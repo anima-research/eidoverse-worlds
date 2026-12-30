@@ -117,10 +117,10 @@ console.log("\nthe float follows the water");
 {
   tickN(10);
   check("afloat in the water", a.float.on);
-  a.float = { on: true, y: -1, vy: 2 };   // a float mid-bob
+  a.float = { on: true, y: -1 }; a.vel[1] = 2;   // a float mid-bob
   await a.ground.buildTerrain({ size: 40 });     // drained
   check("draining ends the float", !a.float.on && a.water === null);
-  a.float = { on: true, y: 0.5, vy: 2 };   // (and even one left set by anything else — a bob far from any real one)
+  a.float = { on: true, y: 0.5 }; a.vel[1] = 2;   // (and even one left set by anything else — a bob far from any real one)
   tickN(1);
   check("a dry tick leaves no float", !a.float.on, JSON.stringify(a.float));
   tickN(30);   // (a body the water held up comes down to the ground — at once, or by falling)
@@ -128,14 +128,14 @@ console.log("\nthe float follows the water");
   a.pos.y = -1.2;   // wherever it happens to be when the water comes back
   await a.ground.buildTerrain(WET); tickN(1);
   // (from the body as it stands then — its own y, or the resting depth if the feet set that first)
-  check("refilled, the float starts from the body, not the old bob", a.float.on && Math.abs(a.float.vy) < 0.5 && a.float.y > -1.3 && a.float.y < -0.7, JSON.stringify(a.float));
+  check("refilled, the float starts from the body, not the old bob", a.float.on && Math.abs(a.vel[1]) < 0.5 && a.float.y > -1.3 && a.float.y < -0.7, JSON.stringify(a.float));
   tickN(30);
-  a.float.vy = 3;
+  a.vel[1] = 3;
   await a.ground.buildTerrain({ size: 40, water: { level: 0.5 } });
   check("a new level ends the float", !a.float.on);
   tickN(30);
   const y = a.float.y;
-  a.float.vy = 3;
+  a.vel[1] = 3;
   await a.ground.buildTerrain({ size: 40, water: { level: 0.5 } });
   check("...but the same water rebuilt keeps it", a.float.on && a.float.y === y);
   a.clip = "ragdoll"; tickN(1); a.clip = "idle";
@@ -144,7 +144,7 @@ console.log("\nthe float follows the water");
 
 console.log("\nwhere the body is, not just the bed under it");
 {
-  a.float = { on: false, y: 0, vy: 0 };
+  a.float = { on: false, y: 0 };
   check("a body held above the water is not in it", a.senses.waterHere(0, 0, 1.2) === "");
   a.flight = { phase: "PILOT" };
   check("...nor is one flying over it", a.senses.waterHere(0, 0, -1.6) === "");

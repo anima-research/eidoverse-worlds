@@ -340,7 +340,8 @@ function stepPilot(cfg, s, dt, env) {
     s.launchT = (s.launchT ?? 0) + dt;
     const spool = 1 - Math.exp(-s.launchT / 0.55);
     const fade = Math.exp(-Math.max(0, s.launchT - 1.2) / 1.4);
-    s.launchNow = (s.launchV0 ?? s.launchV) * spool * fade;
+    // the vertical speed the body took off with fades as the launch comes in: no step at the door
+    s.launchNow = (s.launchV0 ?? s.launchV) * spool * fade + (s.launchCarry ?? 0) * (1 - spool);
     if (s.launchNow < 0.02 && s.launchT > 1.2) { s.launchV = 0; s.launchT = 0; s.launchNow = 0; }
   } else s.launchNow = 0;
   s.vel.y = -sink + lift + climb + (s.launchNow || 0);
@@ -453,11 +454,13 @@ function stepGround(cfg, s, dt) {
 
 function groundContact(cfg, s, groundY, ragdoll) {
   const gy = groundY(s.pos.x, s.pos.z);
-  if (s.pos.y - gy > cfg.bounds.groundClearance) return;
+  if (s.pos.y - gy > cfg.bounds.groundClearance) { s.launchClear = true; return; }
+  // taking off, the feet hold the body up until its wings do: that's no landing
+  if (s.launchClear === false && !ragdoll && s.launchV > 0) { s.pos.y = Math.max(s.pos.y, gy); s.vel.y = Math.max(0, s.vel.y); return; }
   const impactV = Math.abs(s.vel.y);
   const impactSpeed = Math.hypot(s.vel.x, s.vel.y, s.vel.z);
   s.pos.y = gy;
-  s.vel = { x: 0, y: 0, z: 0 };
+  s.vel = ragdoll ? { x: 0, y: 0, z: 0 } : { x: s.vel.x, y: 0, z: s.vel.z };   // a landing hands its speed along the ground on
   if (ragdoll) {
     s.phase = 'RAGDOLL'; s.wings = 'LIMP'; s.mode = 'reflex';
     s.events.push({ t: s.t, kind: 'ground.ragdoll',
@@ -510,8 +513,10 @@ export function unfold(cfg, state) {
 }
 
 /** take_off (spec §1): ground -> air. Refuses on FOLDED wings (unfolding is explicit) and LIMP ones. Costs boost ×
- *  climbPerMetre from the stamina pool up front, whatever height the launch then gains. The boost is a jump-launch (cfg.pilot.launchBoost, shaped in stepPilot). */
-export function takeOff(cfg, state, { launchSpeed = null, boost = null, groundY = null } = {}) {
+ *  climbPerMetre from the stamina pool up front, whatever height the launch then gains. The boost is a jump-launch (cfg.pilot.launchBoost, shaped in stepPilot).
+ *  `vel` {x, y, z}: how the body was moving. It leaves from where it is, heading the way it went and as fast (never under
+ *  best glide), still rising or falling as it was. */
+export function takeOff(cfg, state, { launchSpeed = null, boost = null, groundY = null, vel = { x: 0, y: 0, z: 0 } } = {}) {
   const s = { ...state, pos: { ...state.pos }, vel: { ...state.vel }, events: [] };
   boost = boost ?? cfg.pilot?.launchBoost ?? 9.0;
   if (s.wings === 'FOLDED') {
@@ -527,8 +532,11 @@ export function takeOff(cfg, state, { launchSpeed = null, boost = null, groundY 
     return s;
   }
   s.phase = 'PILOT'; s.mode = 'live';
-  s.airspeed = launchSpeed ?? bestGlide(cfg).speed;
-  s.pos.y = (groundY ?? 0) + cfg.bounds.groundClearance + 0.6;
+  const run = Math.hypot(vel.x, vel.z);
+  s.airspeed = launchSpeed ?? clamp(run, bestGlide(cfg).speed, cfg.polar.maxSpeed);
+  if (run > 0.5) s.yaw = Math.atan2(vel.z, vel.x);
+  s.pos.y = Math.max(s.pos.y, groundY ?? -Infinity);
+  s.launchCarry = vel.y + sinkRate(cfg, s.airspeed); s.launchClear = false;
   s.launchV = boost; s.launchV0 = boost; s.launchT = 0;
   s.bank = 0; s.pitch = 0;
   s.phaseT = 0;

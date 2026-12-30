@@ -4,7 +4,7 @@ import { shapeParams, shapedHeightAt, requestGrid, setGridFetcher, waterParams }
 import { flatHeightOf } from "../shared/terrain-math.js";
 import { analyzeWater, waterGridSeg } from "../shared/water-kind.js";
 import { setHeightField, setWaterField, registerSupport, registerSupportGrid, registerMeshSupport, removeSupport, navProbe, inWorld } from "./physics.ts";
-import { NAV_STEP } from "../shared/nav-grid.js";
+import { NAV_FLOOR } from "../shared/nav-grid.js";
 import { collisionTriangles } from "../server/geometry.ts";
 import { decideSupportClass, CERT_MAX_WORLD } from "../shared/support-class.js";
 import { lyingFrame } from "../shared/rot.js";
@@ -162,7 +162,7 @@ export class AgentGround {
    *  any: the structure, the level's index and the floor's world height.
    *  Griddled structures are outside the headless colliders, so this is how
    *  the feet, a walk's support and its routes know such a floor is there.
-   *  A floor within NAV_STEP of the terrain, or at/below the base, is the
+   *  A floor within NAV_FLOOR of the terrain, or at/below the base, is the
    *  terrain's; where storeys' ranges meet the highest wins; `yHint` only picks
    *  which real floor qualifies, never the height. The full rule:
    *  docs/research/headless-storeys.md. */
@@ -183,7 +183,7 @@ export class AgentGround {
           const lv: any = plan.levels[i];
           if (!(lv.base > 0) || lv.y - ly > ROUTE_STEP_METRES / sc || ly - lv.y >= plan.grid.wallH || !floorAtLocal(plan, lv, lx, lz)) continue;
           const height = fx.pos[1] + lv.y * sc;
-          if (height - terrain > NAV_STEP && (!best || height > best.height)) best = { entity: e.id, level: i, height };
+          if (height - terrain > NAV_FLOOR && (!best || height > best.height)) best = { entity: e.id, level: i, height };
         }
       } catch { }
     }
@@ -211,8 +211,8 @@ export class AgentGround {
         plan.levels.forEach((lv: any, i: number) => {
           if (!(lv.base > 0) || !floorAtLocal(plan, lv, lx, lz)) return;
           const height = fx.pos[1] + lv.y * sc;
-          if (height - terrain > NAV_STEP) floors.push({ entity: e.id, level: i, height });
-          else if (own.entity === e.id && own.level === i && terrain - height <= NAV_STEP) floors[0] = { entity: e.id, level: i, height };
+          if (height - terrain > NAV_FLOOR) floors.push({ entity: e.id, level: i, height });
+          else if (own.entity === e.id && own.level === i && terrain - height <= NAV_FLOOR) floors[0] = { entity: e.id, level: i, height };
         });
       } catch { }
     }
@@ -220,7 +220,7 @@ export class AgentGround {
   }
 
   /** Of floorsAt's floors, the one a destination height means, by the navgrid's
-   *  rule (shared/nav-grid.js, route): nearest y, at most `above` (NAV_STEP
+   *  rule (shared/nav-grid.js, route): nearest y, at most `above` (NAV_FLOOR
    *  default) above it and, with `below`, at most that below; null if none.
    *  Ties go to the walk's own floor, then the higher. With `body`, y is a
    *  body's root and the floor is the highest that fits (a body lies up to
@@ -229,7 +229,7 @@ export class AgentGround {
     own: { entity: string; level: number }, body = false): { entity: string | null; level: number; height: number } | null {
     type Floor = { entity: string | null; level: number; height: number };
     const floors = this.floorsAt(x, z, own);
-    const fits = (h: number) => h <= y + (near.above ?? NAV_STEP) && (near.below == null || h >= y - near.below);
+    const fits = (h: number) => h <= y + (near.above ?? NAV_FLOOR) && (near.below == null || h >= y - near.below);
     const isOwn = (f: Floor) => f.entity === own.entity && f.level === own.level;
     let best: Floor | null = null;
     for (const f of floors) {
@@ -246,8 +246,8 @@ export class AgentGround {
   placedNear(x: number, z: number, y: number, near: { above?: number; below?: number }, floor: number, ceiling = Infinity): boolean {
     const probe = navProbe((px, pz) => this.a.heightAt(px, pz));
     if (!probe) return false;
-    const top = inWorld(this.a.world, () => probe.surfaceUnder(x, z, Math.min(y + (near.above ?? NAV_STEP), ceiling - 0.02)));
-    return top > this.a.heightAt(x, z) + 1e-6 && top >= y - (near.below ?? NAV_STEP) && top >= floor - 0.02;
+    const top = inWorld(this.a.world, () => probe.surfaceUnder(x, z, Math.min(y + (near.above ?? NAV_FLOOR), ceiling - 0.02)));
+    return top > this.a.heightAt(x, z) + 1e-6 && top >= y - (near.below ?? NAV_FLOOR) && top >= floor - 0.02;
   }
 
   /** The height the feet belong at: an upper storey's floor under them
@@ -296,24 +296,20 @@ export class AgentGround {
     void p.finally(() => this.supportPending.delete(p));
   }
 
-  /** Collides as its carrier, so no support of its own: mounted, and not a part of an object (objects.js). A part
-   *  collides itself at its world pose, as the browser fits it into its object's collider (models.js fitThing). */
-  carried(id: string): boolean { return this.a.mounts.has(id) && !this.a.isPart(id); }
   /** Something moved, swung, changed parent or changed what it belongs to: everything mounted below it is synced, under
-   *  another object too (a lantern's glass, on a tray). syncSupport decides each: a part fits its own support, and one
-   *  that just stopped being a part (carried) drops it. */
+   *  another object too (a lantern's glass, on a tray). */
   syncParts(id: string, depth = 0) {
     if (depth > 32) return;
     for (const [k, m] of this.a.mounts) if (m.to === id && k !== id) { this.trackSupport(this.syncSupport(k)); this.syncParts(k, depth + 1); }
   }
 
   private openPosed(id: string, e: Entity | undefined): Entity | undefined {
-    if (e && this.a.isPart(id)) {   // where its object's pose and swing put it; none while its object moves
+    if (e && (this.a.isPart(id) || this.a.mounts.has(id))) {   // where its carrier's pose and swing put it; none while it or its carrier moves
       const f = this.a.eff(id, this.a.serverNow());
       return f.ok && !f.moving ? { ...e, pos: f.pos, yaw: f.yaw, q: f.quat, scale: f.scale, scale3: f.scale3 } : undefined;
     }
     const o = (e as any)?.openable;
-    if (!e || !o || typeof o !== "object" || o.open !== true || o.part || this.a.mounts.has(id)) return e;
+    if (!e || !o || typeof o !== "object" || o.open !== true || o.part) return e;
     const f = this.a.eff(id, this.a.serverNow());
     return f.ok ? { ...e, pos: f.pos, yaw: f.yaw, q: f.quat } : e;
   }
@@ -382,7 +378,7 @@ export class AgentGround {
     const proc = before && !before.model ? proceduralMeshBox((before as any).mesh ?? recordComponents(before).mesh) : null;
     if (!before?.model && !proc) { this.dropSupport(id); return; }
     if (solidOffRecord(before) || switchedOff(this.a.entities, id)) { this.dropSupport(id); return; }
-    if (this.hasActiveMotion(before) || this.carried(id)) { this.dropSupport(id); return; }
+    if (this.hasActiveMotion(before)) { this.dropSupport(id); return; }
     if (collisionElsewhere(before)) { this.dropSupport(id); if (!proc) await this.meshFor(before.model); return; }
     const [g, mesh] = proc ? [{ bbox: proc }, null] : await Promise.all([this.geomFor(before.model), this.meshFor(before.model)]);
     const e = this.openPosed(id, this.a.entities.get(id));
@@ -390,7 +386,7 @@ export class AgentGround {
     if (!e) { this.dropSupport(id); return; }
     if (e.model !== before.model || this.a.closed) return;
     if (!g && !mesh) { const had = this.supportFit.get(id); if (had?.model !== e.model || had.place !== placeKey(e)) this.dropSupport(id); askAgain(); return; }
-    if (this.hasActiveMotion(e) || this.carried(id) || collisionElsewhere(e) || switchedOff(this.a.entities, id)) { this.dropSupport(id); return; }
+    if (this.hasActiveMotion(e) || collisionElsewhere(e) || switchedOff(this.a.entities, id)) { this.dropSupport(id); return; }
     const s = e.scale ?? 1;
     const s3 = Array.isArray(e.scale3) && e.scale3.length === 3 && e.scale3.every(Number.isFinite) ? e.scale3 as number[] : [s, s, s];
     if (!isFiniteVec3(e.pos) || !Number.isFinite(s) || !Number.isFinite(e.yaw ?? 0)) {
@@ -457,7 +453,8 @@ export class AgentGround {
     if (this.fits.get(id) !== t) return true;
     this.fits.delete(id);
     const now = this.a.entities.get(id);
-    if (!this.a.closed && now && now.model === model && !this.carried(id) && !this.hasActiveMotion(now)) return false;
+    if (!this.a.closed && now && now.model === model && !this.hasActiveMotion(now)
+      && (!this.a.mounts.has(id) || this.openPosed(id, now) !== undefined)) return false;
     this.dropSupport(id);
     return true;
   }

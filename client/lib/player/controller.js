@@ -5,7 +5,7 @@ import { resolveColliders, lastBlockedTop, lastContacts, findSeat, raySegment, b
 import { bumpTick } from './hidden-bump.js';
 import { outOfMyView } from '../edit/my-view.js';
 import { colliderFor, deskEyeY, canMantle, mantleStep } from '../../../shared/body-scale.js';
-import { walkSpeed, stickSpeed, easeSpeed, stepWalk, waterStance, floatDepth, MOVER } from '../../../shared/mover.js';
+import { walkSpeed, stickSpeed, easeSpeed, stepWalk, waterStance, floatDepth, stepFor, groundVel, airVel, velAfter, isCarried, volumeFactor, MOVER } from '../../../shared/mover.js';
 import { waterLevel, waterAt, waveTime } from '../water.js';
 import { surfaceOffset } from '../../../shared/waves.js';
 import { floatStep, footprintSurface } from '../../../shared/buoyancy.js';
@@ -14,8 +14,8 @@ import { chat } from '../ui/chat.js';
 import { isOverlayOpen, flashHint, html } from '../ui/ui.js';
 import { focusedControl } from '../ui/keys-focus.js';
 import * as Win from '../ui/windows.js';
-import { selectClip, AIRBORNE_GRACE } from '../avatar/locomotion-clip.js';
-import { bodyModeOf } from '../../../shared/body-mode.js';
+import { selectClip } from '../avatar/locomotion-clip.js';
+import { keepsPosture, supportOf, V_MAX } from '../../../shared/body-state.js';
 import { standingLoop } from '../../../shared/anim-modes.js';
 import { waterAt as volumeAt, waterTime, levelAt, speedAt } from '../realize/water-volumes.js';
 import { swimStep, waveHeight } from '../../../shared/water.js';
@@ -38,7 +38,7 @@ import { nearbyClimb, startClimb, stepOnClimb, climbing, cancelClimb, climbPrese
 import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, autoWalkStep, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from '../../../shared/spawn.js';
 import { yawTowardNearest } from '../../../shared/facing.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
-import { groundStep } from './ground-step.js';
+import { groundStep } from '../../../shared/ground-step.js';
 import { easeEye, makeEyeEase, resetEye, makeEyeRest, restEye } from './eye-ease.js';
 
 let flight = null, flightCfg = null, flightProv = null;
@@ -77,7 +77,7 @@ let meRef = () => null;
 export function setMeHook(fn) { meRef = typeof fn === 'function' ? fn : (() => null); }
 
 const _gp = new THREE.Vector3();
-const _float = { on: false, y: 0, vy: 0, at: 0 };
+const _float = { on: false, y: 0, at: 0 };
 function groundUnder(pos, cap = null) {
   _gp.set(pos.x, pos.y, pos.z);
   return cap ? resolveColliders(_gp, heightAt, cap.r, cap.tall, true) : resolveColliders(_gp, heightAt);
@@ -91,7 +91,7 @@ export const flying = () => !!flight;
 let swimNow = false;   // set wherever a tick ends: a swim stroke (a water volume, a level dive), level water's stance, a climb, placeMe
 /** Why my body isn't standing on anything right now, in words ('swimming', 'in the air': mid-jump or falling), or null when it
  *  stands (flight is flying()'s). */
-export const offGround = () => (swimNow ? 'swimming' : !grounded || mantle ? 'in the air' : null);
+export const offGround = () => { const s = supportNow(); return s === 'water' ? 'swimming' : s === 'none' || mantle || climbing() ? 'in the air' : null; };
 let speedCap = null;
 export function capSpeed(v, ms) { if (Number.isFinite(v) && ms > 0) speedCap = { v: Math.max(0, v), until: performance.now() + ms }; }
 
@@ -154,7 +154,7 @@ if (typeof globalThis !== 'undefined') {
 }
 
 function toggleFlight() {
-  if (flight) { flight = null; releaseWings(); return 'landed'; }
+  if (flight) { releaseFlight(); return 'flight ended'; }
   if (!flightProv) return 'flight not armed for this body';
   if (wingsFolded) return flightBones ? `wings are folded — press ${keyLabel('body:fold')} to unfold first`   // takeOff would refuse anyway; this names the key
     : `Wing fold is on — press ${keyLabel('body:fold')} to unfold first (could not read wing bones).`;
@@ -168,7 +168,7 @@ function toggleFlight() {
       pos: { x: myState.pos.x, y: myState.pos.y, z: myState.pos.z },
       yaw: Math.PI / 2 - myState.yaw,
     }, flightCfg);
-    next = flightTakeOff(flightCfg, next, { groundY: groundUnder(myState.pos) });
+    next = flightTakeOff(flightCfg, next, { groundY: groundUnder(myState.pos), vel: { x: vel[0], y: vel[1], z: vel[2] } });
   } catch (e) {
     return `flight failed to start: ${e?.message ?? e}`;
   }
@@ -189,7 +189,16 @@ export const myState = {
   anim: null,
   pose: undefined,
   wingsFolded: false,
-  bodyMode: 'stand',
+  get support() { return supportNow(); },
+  /** My root's velocity, [x, y, z] m/s, world: what really moved my body last. */
+  get v() { return photoMode ? null : vel; },
+  /** What I'm asking for now (the keys, the stick, a walk), the same units; zero when I ask nothing. */
+  wish: [0, 0, 0],
+  /** How I carry myself, as others are told (shared/body-state.js): what I chose, sitting on a seat, or null (ordinary). */
+  get posture() {
+    if (!keepsPosture(supportNow())) return null;
+    return posture && posture !== 'stand' && !standingLoop(posture) ? posture : this.seat || mountedHook() ? 'sit' : null;
+  },
   q: undefined,
   locomotion: undefined,
   seat: null,
@@ -203,7 +212,46 @@ export function setXrProbe(fn, { yaw, snapYaw } = {}) {
   xrSnapYawHook = typeof snapYaw === 'function' ? snapYaw : null;
 }
 let posture = null;
-let vy = 0, grounded = true, mantle = null, airborneFor = 0, jumped = false, wantMove = false;
+// ONE VELOCITY: whatever moves my body writes it as it goes and leaves it true when it lets go, so the next mover starts from it
+let vel = [0, 0, 0];
+let lastTop = 0;   // previous frame's leg top speed when legs owned the velocity, so stepping out of a speed boost doesn't trigger a carried slide
+/** How it feels, tried out from the URL (?stop= &brake= &steer= &stumble=): shared/mover.js groundVel and airVel say what each is. */
+const FEEL = { stop: MOVER.walk.stop, brake: MOVER.carry.brake, steer: MOVER.air.steer, stumble: MOVER.carry.stumble };
+for (const k in FEEL) { const n = parseFloat(CONFIG.params.get(k)); if (n >= 0) FEEL[k] = n; }
+/** The one way my body comes back to its feet, whatever had it (the headless client's returnBody): it says what it knows. `v`
+ *  absent: the velocity as it stands. Not `resting`: my body falls, and if a floor is right there the next step lands it. */
+export function handBack({ resting = false, v = vel } = {}) {
+  if (flight) { flight = null; releaseWings(); }
+  const fin = (x) => (Number.isFinite(x) ? x : 0);
+  vel = [fin(v[0]), resting ? 0 : fin(v[1]), fin(v[2])]; lastTop = 0; movedAt = -Infinity;
+  grounded = resting; airborneFor = floorGap = resting ? 0 : Infinity; jumped = false; mantle = null;
+}
+/** Flight lets go of my body, wherever it is: it goes on at the flight's velocity. */
+export function releaseFlight() { if (flight) handBack({ v: [flight.vel.x, flight.vel.y, flight.vel.z] }); }
+/** Coming down faster along the ground than legs can run out (a flight, a vehicle; never a jump) knocks me over. */
+const tooFast = () => Math.hypot(vel[0], vel[2]) > FEEL.stumble;
+let stumble = () => {};
+/** fn: go limp at the velocity I have (local-body.js goLimp). */
+export function setStumbleHook(fn) { if (typeof fn === 'function') stumble = fn; }
+let movedAt = -Infinity; const movedFrom = new THREE.Vector3();
+/** A seat, a hand or my limp body's sim has put my root where it is now, `s` seconds after the last time: my velocity is that. */
+export function movedBy(s) {
+  const now = performance.now();
+  if (now - movedAt < 500 && s > 0) vel = [0, 1, 2].map((i) => THREE.MathUtils.clamp((myState.pos.getComponent(i) - movedFrom.getComponent(i)) / s, -V_MAX, V_MAX));
+  movedAt = now; movedFrom.copy(myState.pos);
+}
+let floorGap = 0;   // how far my feet are above the floor, as of the last step
+/** What mainly holds my body up (shared/body-state.js): worked out when asked, never stored. Feet on their way down to a
+ *  floor within a step are still on the ground (stairs), unless they jumped. */
+export function supportNow() {
+  return supportOf({ held: climbing() || carriedHook().held, limp: flight?.wings === 'LIMP' ? { supported: false } : carriedHook().limp, flying: !!flight && flight.launchClear !== false,
+    afloat: swimNow && (grounded || myState.locomotion?.medium === 'water'),
+    onFeet: grounded || !!mantle || (!jumped && vel[1] <= 0 && floorGap <= stepFor(meRef()?.userScale)) });
+}
+let carriedHook = () => ({ held: false, limp: null });
+/** fn: what has my body besides its own feet and wings (local-body.js): {held: a seat, a hand or a nail; limp: its sim} */
+export function setCarriedHook(fn) { if (typeof fn === 'function') carriedHook = fn; }
+let grounded = true, mantle = null, airborneFor = 0, jumped = false, wantMove = false;
 
 export let camYaw = 0, camPitch = 0.32, camDist = 4.2;
 const _lastFinitePos = new THREE.Vector3();
@@ -328,7 +376,7 @@ function toggleSit() {
     myState.pos.set(seat.x, seat.y, seat.z);
     myState.yaw = seat.yaw;
     myState.seat = { id: seat.id, chair: true };
-    grounded = true; vy = 0;
+    landMe();
     flashHint(html`seated — <kbd>${keyLabel('body:sit')}</kbd> to stand`);
   } else {
     myState.seat = null;
@@ -496,7 +544,7 @@ const _eye = new THREE.Vector3();
 const _facing = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
-let swimVelocity = [0, 0, 0], lastClimbHint = null;
+let lastClimbHint = null;
 const _swimProbe = new THREE.Vector3(), _swimOld = new THREE.Vector3();
 const _swimQ = new THREE.Quaternion(), _swimTilt = new THREE.Quaternion();
 /** Keep a swimming body inside the world: @world.bounds, as walking (clampToBounds); no bounds, no edge (componentspec bounds). */
@@ -523,7 +571,7 @@ function levelDiveWater(me, fwd, act) {
     if (!wantDive || !(w.depth > MOVER.swim.deep * floatDepth(MOVER.body.height * stature))) return null;
     const top = wl + surfaceOffset(w, myState.pos.x, myState.pos.z, waveTime());
     if (!(myState.pos.y < top - 0.5 * floatDepth(MOVER.body.height * stature))) return null;
-    levelDiving = true; swimVelocity = [0, -0.6, 0];
+    levelDiving = true; vel[1] = Math.min(vel[1], -0.6);
   }
   return { level: true, top: wl + surfaceOffset(w, myState.pos.x, myState.pos.z, waveTime()), waves: [],
     speed: MOVER.swim.speed * MOVER.swim.dive * (me?.userScale ?? 1) };
@@ -532,17 +580,17 @@ export const isLevelDiving = () => levelDiving;
 function updateSwimming(dt, me, fwd, strafe, act) {
   _swimProbe.copy(myState.pos); _swimProbe.y += .7;
   const water = volumeAt(_swimProbe) ?? levelDiveWater(me, fwd, act);
-  if (!water || myState.seat) { swimVelocity=[0,0,0];levelDiving=false;return false; }
+  if (!water || myState.seat) { levelDiving=false;return false; }
   _swimProbe.copy(myState.pos);
   const floor = resolveColliders(_swimProbe,heightAt);
   const xr=xrIntent.active;
   const rise=act.rise, dive=act.dive;
   const stature=deskEyeY(me?.userScale)/deskEyeY(1);
   if(floor >= waveHeight(water,myState.pos.x,myState.pos.z,waterTime())-floatDepth(MOVER.body.height*stature) && !rise) { levelDiving=false; return false; }
-  if(flight){flight=null;releaseWings();}
+  releaseFlight();
   releaseHeightHold();
   swimHint();
-  mantle=null;posture=null;grounded=false;vy=0;airborneFor=0;
+  mantle=null;posture=null;grounded=false;airborneFor=0;
   _dir.set(strafe,0,-fwd).applyAxisAngle(UP,camYaw);
   _dir.y = Number(rise)-Number(dive)-fwd*Math.sin(xr?xrIntent.pitchDown:camPitch-.32);
   const lookDive=!rise&&headingDown(fwd);
@@ -550,24 +598,24 @@ function updateSwimming(dt, me, fwd, strafe, act) {
   let mode='swim';const steps=Math.max(1,Math.ceil(dt/(1/60)));
   for(let i=0;i<steps;i++){
     _swimOld.copy(myState.pos);
-    const next=swimStep(myState.pos.toArray(),swimVelocity,input,water,dt/steps,waterTime());
-    myState.pos.fromArray(next.pos);swimVelocity=next.velocity;mode=next.mode;
+    const next=swimStep(myState.pos.toArray(),vel,input,water,dt/steps,waterTime());
+    myState.pos.fromArray(next.pos);vel=next.velocity;mode=next.mode;
     _dir.copy(myState.pos).sub(_swimOld);const distance=_dir.length();
     if(distance>.00001){_dir.divideScalar(distance);
       for(const h of [.3*stature,1.1*stature]){
         _swimProbe.copy(_swimOld);_swimProbe.y+=h;
         const hit=raySegment(_swimProbe,_dir,distance+.3);
-        if(hit!==null){myState.pos.copy(_swimOld).addScaledVector(_dir,Math.max(0,hit-.3));swimVelocity=[0,0,0];break;}
+        if(hit!==null){myState.pos.copy(_swimOld).addScaledVector(_dir,Math.max(0,hit-.3));vel=[0,0,0];break;}
       }
     }
     const bottom=resolveColliders(myState.pos,heightAt);
-    if(myState.pos.y<bottom){myState.pos.y=bottom;swimVelocity[1]=Math.max(0,swimVelocity[1]);}
+    if(myState.pos.y<bottom){myState.pos.y=bottom;vel[1]=Math.max(0,vel[1]);}
     constrainMovement(myState.pos);
   }
   if(water.level&&mode==='surface'&&!input.dive){levelDiving=false;}
-  const horizontal=Math.hypot(swimVelocity[0],swimVelocity[2]);
-  if(horizontal>.05)myState.yaw+=angleDelta(myState.yaw,Math.atan2(swimVelocity[0],swimVelocity[2]))*Math.min(1,dt*8);
-  myState.speed=Math.hypot(...swimVelocity);myState.clip='idle';
+  const horizontal=Math.hypot(vel[0],vel[2]);
+  if(horizontal>.05)myState.yaw+=angleDelta(myState.yaw,Math.atan2(vel[0],vel[2]))*Math.min(1,dt*8);
+  myState.speed=Math.hypot(...vel);myState.clip='idle';
   myState.locomotion={mode,medium:'water',body:'diver'};me.locomotion=myState.locomotion;
   _swimQ.setFromAxisAngle(UP,myState.yaw);
   _swimTilt.setFromAxisAngle(new THREE.Vector3(1,0,0),mode==='surface'?0:Math.min(1.1,horizontal*.4));
@@ -587,13 +635,16 @@ export function updateMe(dt, me) {
   // a NaN in the accumulators (a VR stick axis on wake) would black out the view for the session: nothing below clears it
   if (!Number.isFinite(myState.speed)) myState.speed = 0;
   if (!Number.isFinite(camYaw)) camYaw = 0;
+  if (!vel.every(Number.isFinite)) vel = [0, 0, 0];
   if (!(Number.isFinite(myState.pos.x) && Number.isFinite(myState.pos.y) && Number.isFinite(myState.pos.z))) myState.pos.copy(_lastFinitePos); else _lastFinitePos.copy(myState.pos);
+  movedAt = -Infinity;
   const climb = stepOnClimb(dt);
   myState.climb = climbPresence() ?? undefined;
   if (climb) {
     releaseHeightHold();
-    if (flight) { flight = null; releaseWings(); }
-    mantle = null; posture = null; myState.seat = null; swimVelocity = [0, 0, 0]; swimNow = false; vy = 0; grounded = false; airborneFor = 0;
+    // the route's own motion, and stepping across onto it is no part of that
+    const up = _dir.copy(climb.pos).sub(myState.pos).divideScalar(dt || 1).clampLength(0, climb.speed).toArray();
+    handBack({ v: up }); posture = null; myState.seat = null; swimNow = false;
     myState.pos.copy(climb.pos); myState.yaw = climb.yaw; myState.speed = climb.speed;
     myState.clip = 'climb'; myState.locomotion = { mode: 'climb', medium: 'air', body: 'diver' }; myState.q = undefined;
     me.locomotion = null; me.root.position.copy(myState.pos); me.root.rotation.set(0, myState.yaw, 0); me.setClip('climb', climb.speed);
@@ -616,7 +667,7 @@ export function updateMe(dt, me) {
           _besideProbe.set(x, y, z);
           const g = resolveColliders(_besideProbe, heightAt, cap.r, cap.tall, false);
           if (Math.hypot(_besideProbe.x - x, _besideProbe.z - z) >= 0.05) return null;
-          if (Number.isFinite(g)) { if (Math.abs(g - y) > 0.6) return null; y = g; }
+          if (Number.isFinite(g)) { if (Math.abs(g - y) > stepFor(me.userScale)) return null; y = g; }
         }
         return { x: q.x, y, z: q.z };
       };
@@ -658,10 +709,18 @@ export function updateMe(dt, me) {
 
   if (firstPerson && !moving && !myState.seat && !isFreeCam()) { myState.yaw += angleDelta(myState.yaw, camYaw + Math.PI) * Math.min(1, 12 * dt); myState.yaw = Math.atan2(Math.sin(myState.yaw), Math.cos(myState.yaw)); }
   const x0 = myState.pos.x, z0 = myState.pos.z;
+  // off the ground the legs make nothing (a step down is still the ground to a walk); on it they do, up to a run
+  const falling = !mantle && !flight && (moving ? supportNow() === 'none' : !grounded), flat = [vel[0], vel[2]];
+  const topNow = walkSpeed({ run: true, scale: me.userScale }) * volumeFactor(speedAt(myState.pos, 'walk'));
+  const top = Math.max(topNow, lastTop), carried = !falling && isCarried(flat, top);
+  lastTop = !falling && !carried && !flight ? topNow : 0;
   if (moving) {
     _dir.set(strafe, 0, -fwd).normalize().applyAxisAngle(UP, camYaw);
     const targetYaw = Math.atan2(_dir.x, _dir.z);
     myState.yaw += angleDelta(myState.yaw, targetYaw) * Math.min(1, 12 * dt); myState.yaw = Math.atan2(Math.sin(myState.yaw), Math.cos(myState.yaw));
+  }
+  myState.wish = moving ? [_dir.x * target, 0, _dir.z * target] : [0, 0, 0];
+  if (moving && !falling && !carried) {
     const wcap = wl == null ? null : colliderFor(me.userScale);
     const groundHere = wl == null ? Infinity : groundUnder(myState.pos, wcap);
     const stride = stepWalk({ pos: [myState.pos.x, myState.pos.y, myState.pos.z], dir: [_dir.x, _dir.z], dt, run: fast, creep: creeping, scale: me.userScale, gain: myState.speed / full, height: wadeH || undefined },
@@ -669,9 +728,16 @@ export function updateMe(dt, me) {
     myState.pos.x = stride.pos[0]; myState.pos.z = stride.pos[2];
     keepInBounds();
   }
+  let made = dt > 0 ? [(myState.pos.x - x0) / dt, (myState.pos.z - z0) / dt] : flat;
+  if (falling || carried || FEEL.stop < Infinity) {
+    made = falling ? airVel(flat, [myState.wish[0], myState.wish[2]], { dt, steer: FEEL.steer }) : groundVel(flat, made, { top, dt, brake: FEEL.brake, stop: FEEL.stop });
+    myState.pos.x = x0 + made[0] * dt; myState.pos.z = z0 + made[1] * dt;
+    keepInBounds();
+  }
 
   const cap = colliderFor(me.userScale);
   const ground = resolveColliders(myState.pos, heightAt, cap.r, cap.tall, true);
+  [vel[0], vel[2]] = velAfter(made, [myState.pos.x - x0, myState.pos.z - z0], dt);
   const wst = wl != null ? waterStance(wl, ground, wadeH) : null;
   const support = wst ? wst.y : ground;
   const swimming = !!wst?.swimming;
@@ -681,7 +747,7 @@ export function updateMe(dt, me) {
   if (flight) {
     if (flight.phase === 'GROUND') {
       flashHint?.('flight did not start — released');
-      flight = null; grounded = true; vy = 0;
+      landMe();
     }
   }
   if (flight && flight.phase !== 'RAGDOLL') {
@@ -691,6 +757,7 @@ export function updateMe(dt, me) {
       flight = flightDown(flight, { eventId: 'capability-revoked' });
     }
   }
+  let fell = false;   // down too fast to run out: over I go, once this frame is done
   if (flight) {
     const input = pilotInput(act, flight, dt);
     releaseHeightHold();
@@ -698,13 +765,13 @@ export function updateMe(dt, me) {
     const [fx, fz] = clampToBounds(flight.pos.x, flight.pos.z);
     if (fx !== flight.pos.x || fz !== flight.pos.z) flight = { ...flight, pos: { ...flight.pos, x: fx, z: fz } };
     myState.pos.set(flight.pos.x, flight.pos.y, flight.pos.z);
+    vel = [flight.vel.x, flight.vel.y, flight.vel.z];
     myState.yaw = Math.PI / 2 - flight.yaw;
     myState.speed = Math.hypot(flight.vel.x, flight.vel.z);
     myState.clip = flight.wings === 'LIMP' ? 'ragdoll'
       : (input.flap ? 'fly' : 'soar');
-    myState.bodyMode = flight.wings === 'LIMP' ? 'fall' : 'fly';
     const boost = flightCfg.pilot?.launchBoost ?? 9.0;
-    const fromLaunch = Math.min(1, (flight.launchNow ?? 0) / (boost * 0.55));
+    const fromLaunch = Math.min(1, Math.max(0, flight.launchNow ?? 0) / (boost * 0.55));
     me.wingEffort = input.flap ? 1 : fromLaunch;
     if (flight.phase === 'LANDED' || flight.phase === 'GROUND' || flight.phase === 'RAGDOLL') {
       const endedAt = +flight.t.toFixed(2);
@@ -715,16 +782,16 @@ export function updateMe(dt, me) {
         flashHint?.(`flight ended after ${endedAt}s — landed at y=${lastFlightEnd.y}, ` +
                     `ground ${lastFlightEnd.ground}`, 6000);
       }
-      flight = null; grounded = true; vy = 0;
+      handBack({ resting: true }); fell = tooFast();
       myState.clip = 'idle'; myState.speed = 0;
       me.wingEffort = 0;
-      releaseWings();
     }
     me.setClip(myState.clip, myState.speed);
     me.root.position.copy(myState.pos);
     me.root.rotation.y = myState.yaw;
     me.pitch = firstPerson ? 0 : THREE.MathUtils.clamp(camPitch - 0.32, -0.45, 0.55);
     updateFollowCamera(dt, me);
+    if (fell) stumble();
     return;
   }
   if (me.wingEffort) me.wingEffort = 0;
@@ -732,9 +799,11 @@ export function updateMe(dt, me) {
     mantle.t += dt / 0.55;
     const k = Math.min(1, mantle.t), e = k * k * (3 - 2 * k);
     myState.pos.lerpVectors(mantle.from, mantle.to, e);
-    if (k >= 1) { mantle = null; grounded = true; vy = 0; }
+    vel = [0, 0, 0];
+    if (k >= 1) landMe();
   } else {
-    if (grounded && !swimming && act.jump) {
+    // (a second jump in the air would be counted here, beside the grace)
+    if ((grounded || (!jumped && airborneFor > 0 && airborneFor <= MOVER.jump.coyote)) && !swimming && act.jump) {
       posture = null; myState.seat = null;
       const reach = blockedTop !== null ? blockedTop - myState.pos.y : 0;
       if (blockedTop !== null && canMantle(reach, me.userScale)) {
@@ -743,7 +812,7 @@ export function updateMe(dt, me) {
         to.y = blockedTop;
         mantle = { from: myState.pos.clone(), to, t: 0 };
         grounded = false;
-      } else { vy = 5.6; grounded = false; jumped = true; }
+      } else { vel[1] = MOVER.jump.speed; grounded = false; jumped = true; }
     }
     if (!mantle) {
       const holdY = heldFloor(myState.pos);
@@ -751,18 +820,19 @@ export function updateMe(dt, me) {
       const afloat = _float.on && nowMs - _float.at <= 250;
       if (swimming && (afloat || myState.pos.y <= support + 0.3)) {
         releaseHeightHold();
-        if (!afloat) { _float.on = true; _float.y = myState.pos.y; _float.vy = vy; swimHint(); }
+        if (!afloat) { _float.on = true; _float.y = myState.pos.y; swimHint(); }
         _float.at = nowMs;
         const t = waveTime();
         const surf = footprintSurface((x, z) => wl + surfaceOffset(waterAt(x, z), x, z, t), myState.pos.x, myState.pos.z);
-        floatStep(_float, surf, wadeH, dt, ground);
-        myState.pos.y = _float.y; vy = 0; grounded = true;
+        const s = floatStep({ y: _float.y, vy: vel[1] }, surf, wadeH, dt, ground);
+        myState.pos.y = _float.y = s.y; vel[1] = s.vy; grounded = true;
       } else {
         const effSupport = holdY != null ? Math.max(support, holdY) : support;
         const effFloor = holdY != null ? Math.max(swimming ? ground : support, holdY) : (swimming ? ground : support);
         const walked = Math.hypot(myState.pos.x - x0, myState.pos.z - z0);
-        const s = groundStep({ y: myState.pos.y, vy, grounded }, effSupport, dt, walked, { floor: effFloor });
-        myState.pos.y = s.y; vy = s.vy; grounded = s.grounded;
+        const s = groundStep({ y: myState.pos.y, vy: vel[1], grounded }, effSupport, dt, walked, { floor: effFloor });
+        fell = !grounded && s.grounded && tooFast();
+        myState.pos.y = s.y; vel[1] = s.vy; grounded = s.grounded;
       }
       if (!swimming) _float.on = false;
     }
@@ -774,10 +844,10 @@ export function updateMe(dt, me) {
     if (myState.pose) myState.pose = null;
   }
 
-  if (swimming) { posture = null; myState.seat = null; }
+  floorGap = myState.pos.y - support;
+  if (swimming || !keepsPosture(supportNow())) { posture = null; myState.seat = null; }
   const sel = selectClip({ mantle, jumped, airborneFor, wantMove, speed: myState.speed, scale: me.userScale, posture, seat: myState.seat });
   myState.clip = swimming && grounded ? (wantMove || myState.speed > 0.15 ? 'swim' : 'tread') : sel.clip;
-  myState.bodyMode = bodyModeOf({ swimming: swimming && grounded, falling: !grounded && !mantle && airborneFor > AIRBORNE_GRACE, chosen: posture ?? (myState.seat ? 'sit' : 'stand') });
 
   me.setClip(myState.clip, myState.speed, sel.opts);
   me.root.position.copy(myState.pos);
@@ -786,6 +856,7 @@ export function updateMe(dt, me) {
   me.pitch = firstPerson ? 0 : myState.pitch;
 
   updateFollowCamera(dt, me);
+  if (fell) stumble();
 }
 
 const STANDING_CLIPS = new Set(['idle', 'walk', 'run', 'jump', 'climb']);
@@ -810,7 +881,7 @@ export function updateFollowCamera(dt, me, carried = false, { moving = false, po
       moving || (eyeRest.left > 0 && !!me.onceAnim));   // an anim still playing holds off the sit: its head isn't the seated one
     if (at) { _headWp.fromArray(at).applyQuaternion(_rootQ).add(me.root.position); focus.set(_headWp.x, _headWp.y + FP_EYE_LIFT, _headWp.z); }
   } else eyeRest = makeEyeRest();
-  focus.fromArray(easeEye(eyeEase, focus.toArray(), dt, { speed: myState.speed, vy, carried: carried || !!flight || !!mantle }));
+  focus.fromArray(easeEye(eyeEase, focus.toArray(), dt, { speed: Math.max(myState.speed, Math.hypot(vel[0], vel[2])), vy: vel[1], carried: carried || !!flight || !!mantle }));
   if (free) focus.copy(freeCam.focus); else
   if (buildingNow() && !firstPerson) focus.add(editPan);
 
@@ -945,8 +1016,8 @@ export function setCamPitch(v) { camPitch = THREE.MathUtils.clamp(v, -0.9, 1.2);
 /** How the camera looks at me, and putting it back (cam-view.js: a refresh keeps it). Never the editor's far camera. */
 export const camView = () => ({ yaw: camYaw, pitch: camPitch, dist: Math.min(camDist, PLAY_DIST) });
 export function setCamView({ yaw, pitch, dist }) { setCamYaw(yaw); setCamPitch(pitch); camDist = THREE.MathUtils.clamp(dist, 0, PLAY_DIST); firstPerson = camDist < 0.4; }
-/** My feet are on the floor under me: no jump, fall or climb onto a ledge is left to finish (local-body.js getUp). */
-export function landMe() { vy = 0; grounded = true; jumped = false; airborneFor = 0; mantle = null; }
+/** I stand still, on the floor under me. */
+export const landMe = () => handBack({ resting: true, v: [0, 0, 0] });
 export function setPosture(p) { posture = p; }
 /** Dance until something else happens: a standing loop (shared/anim-modes.js) is held the way lying down is, so the pose
  *  sends it as its clip and whatever ends lying ends it. False when the anim isn't one, or when a posture can't show (on
@@ -974,8 +1045,7 @@ export function setRespawnHooks({ fold, actor, send, ask, tracked, limp, rise: u
   if (typeof tracked === 'function') trackedAt = tracked; if (typeof limp === 'function') limpAt = limp; if (typeof up === 'function') rise = up;
 }
 function placeMe(pos, yaw = null) {
-  cancelClimb(); mantle = null; posture = null; myState.seat = null; swimVelocity = [0, 0, 0]; swimNow = false; vy = 0; grounded = true; airborneFor = 0;
-  if (flight) { flight = null; releaseWings(); }
+  cancelClimb(); landMe(); posture = null; myState.seat = null; swimNow = false; myState.wish = [0, 0, 0];
   myState.pos.fromArray(pos); resetEye(eyeEase);
   if (yaw !== null) { myState.yaw = yaw; setCamYaw(yaw + Math.PI); }
 }
