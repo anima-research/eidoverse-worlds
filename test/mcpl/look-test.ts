@@ -84,7 +84,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     const outRel = ag.look();
     check("look reports relative bearing (ahead / behind / to your left / to your right) from viewer yaw",
       lineFor("ahead-p", outRel).includes("(ahead)")
-      && lineFor("behind-p", outRel).includes("(behind)")
+      && lineFor("behind-p", outRel).includes("(behind you)")
       && lineFor("left-p", outRel).includes("(to your left)")
       && lineFor("right-p", outRel).includes("(to your right)"),
       [lineFor("ahead-p", outRel), lineFor("behind-p", outRel), lineFor("left-p", outRel), lineFor("right-p", outRel)].join(" | "));

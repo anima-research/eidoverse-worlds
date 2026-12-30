@@ -56,19 +56,34 @@ const words = (r: any) => r.map((l: any) => l.text).join(' ');
     ['Moss House/loft', '«Moss House»/loft', 'cottage-0123456789/loft', 'cott/loft'].every((q) => /^«loft», to your left, 6 metres\.$/.test(asked(q))) && /^«settle», to your left, 6 metres/.test(asked('Moss House/settle')) && asked('settle') === asked('Moss House/settle') && /^Nothing here/.test(asked('Bench/loft')) && !/settle/.test(words(describe(moss, { part: 'all' }))),
     ['Moss House/loft', '«Moss House»/loft', 'cott/loft', 'Moss House/settle', 'settle', 'Bench/loft'].map(asked)); }
 
+{ // a small world of its own for each
+  const Z = Math.SQRT1_2, q45 = [0, Math.sin(Math.PI / 8), 0, Math.cos(Math.PI / 8)], turned = (x: number, z: number, more = {}, y = 0) => ({ ...at(x, z, more, y), transform: { pos: [x, y, z], q: q45, scale: [1, 1, 1] } });
+  const ask = (E: any, o: any = {}, me: number[] = [0, 0, 0]) => { const st = { entities: Object.fromEntries(Object.entries(E).map(([id, c]) => [id, { born: 0, c }])) } as any;
+    return words(describe(world({ st, people: [], me: { pos: me, yaw: 0, seat: null }, poseOf: (id: string) => worldPose(st, id), sizeOf: (m: string) => (m === 'store/fence.glb' ? { size: [28, 2, 0.2], center: [0, 1, 0] } : geom[m] ?? null) }), o)); };
+  const crate = { crate: at(6, 0, { description: 'A crate.' }), mic: { parent: { to: 'crate' }, transform: { pos: [0, 0, 0] }, model: 'store/secret_mic.glb', hidden: true }, perch: { ...seat('crate'), socket: { name: 'secret_perch' }, hidden: true } };
+  const told3 = [ask(crate, { at: 'crate' }), ask(crate), ask(crate, { at: 'secret' })];
+  check('a hidden part gives its thing no name, no seat and no size, and isn\'t found by its own', !/mic|perch|sat on/i.test(told3.join(' ').replace('«secret»', '')) && /^Something, /.test(told3[0]) && /^Nothing here/.test(told3[2]), told3);
+  const fence = { fence: turned(0, 0, { label: 'Fence', description: 'Long.', model: 'store/fence.glb' }) }, off = ask(fence, { at: 'fence' }, [8, 0, 8]), by = ask(fence, { at: 'fence' }, [8, 0, -8 + 2 / Z]);
+  check('a long thin thing set at an angle is as thin as it is: you aren\'t in it from its corner, and its nearest side is where it stands', /11 metres|10 metres/.test(off) && !/You're in/.test(ask(fence, {}, [8, 0, 8])) && /2 metres\./.test(by) && /About 28 by 0\.2 metres, 2 high/.test(off), { off, first: ask(fence, {}, [8, 0, 8]), by });
+  const floors = ask({ cellar: at(3, 0, { label: 'Cellar lamp', description: 'x' }, -4), roof: at(0, 9, { label: 'Roof statue', description: 'x' }, 12) });
+  check('what is a floor away isn\'t what you\'re by, and what you face says it is up there', !/You're by/.test(floors) && /You face «Roof statue», 9 metres off, 10 metres up\./.test(floors), floors); }
+
 // the two callers, on one world from one spot
 const ag: any = new WorldAgent({ url: noWorldUrl(), name: 'me' });
 ag.replica = makeReplica(); ag.replica.adopt({ ...snapshotVersion(), state: wireState(st), seq: 1, world: 'w', physics: null } as any); await ag.applyView(false, null, null);
 ag.modelSizes = new Map(Object.entries(geom)); for (const p of world().people) ag.people.set(p.id, { avatar: '', ...p }); ag.hidden.isHidden = (id: string) => id === 'Mal';
-const CONFIG: any = { name: 'me', world: 'w' }, lib = `${import.meta.dir}/../../client/lib/`, camera = new THREE.PerspectiveCamera(); camera.lookAt(0, 0, 1); camera.updateMatrixWorld();
-for (const [f, m] of Object.entries({ 'core.js': { THREE, camera, renderer: {} }, 'base.js': { CONFIG }, 'net.js': { net: { joined: true }, replica: ag.replica }, 'state.js': { state: { st: {} } }, 'world.js': { entities: new Map(), avatarMounts: new Map() },
+const drawn = new Map<string, any>(), CONFIG: any = { name: 'me', world: 'w' }, lib = `${import.meta.dir}/../../client/lib/`, camera = new THREE.PerspectiveCamera(); camera.lookAt(0, 0, 1); camera.updateMatrixWorld();
+for (const [f, m] of Object.entries({ 'core.js': { THREE, camera, renderer: {} }, 'base.js': { CONFIG }, 'net.js': { net: { joined: true }, replica: ag.replica }, 'state.js': { state: { st: {} } }, 'world.js': { entities: drawn, avatarMounts: new Map() },
   'player/remotes.js': { remotes: new Map(world().people.map((p) => [p.id, { id: p.id, buf: [p.pose] }])) }, 'player/controller.js': { myState: { pos: new THREE.Vector3() } }, 'realize/models.js': { modelSize: (m: string) => geom[m] ?? null }, 'hidden.js': { isHidden: (id: string) => id === 'Mal' }, 'server-clock.js': { serverNow: () => 0 } })) mock.module(lib + f, () => m);
-(globalThis as any).localStorage ??= { getItem: () => null, setItem() {} };
 const { lookAround } = await import('../../client/lib/ui/look-around.js');
 const bare = (s: string) => s.split('\n').filter((l) => !/^(look \{part|\d+ new line|On arrival)/.test(l)).map((l) => l.replace(/(?: \[[^\]]+\])*(?: \(-?[\d.]+, -?[\d.]+\))?$/, '')).join(' ');
 for (const ask of [{ part: 'first' }, { part: 'more' }, { part: 'me' }, { at: 'bench' }] as any[]) { const tool = ag.lookAround(ask), page = lookAround(ask);
   check(`the page and the tool say the same sentences: ${JSON.stringify(ask)}`, page.length > 20 && bare(tool) === page, { page, tool }); }
 
+{ // the page reads a model's own rooms and seats off what it has drawn: from an object, or the text Blender writes
+  const tells = (building: unknown) => { const o = new THREE.Group(), inner = new THREE.Object3D(); inner.userData = { building }; o.add(inner); o.position.set(-4, 0, 0); drawn.set('bench', o); scene.add(o); const r = lookAround({ at: 'Bench/armrest' }); drawn.delete('bench'); return r; };
+  const scene = new THREE.Scene(), b = { seats: [{ id: 'armrest', pos: [1, 0, 0] }] }, got = [b, JSON.stringify(b), '{broken'].map(tells);
+  check('a model\'s own seat is found on the page too, whether its file holds the description as an object or as text', got[0] === '«armrest», to your right, 3 metres.' && got[1] === got[0] && /^Nothing here/.test(got[2]), got); }
 { ag.lookAround({ part: 'first' }); const here = ag.lookAround({ part: 'more' }); ag.senses.resetScope(); const next = ag.lookAround({ part: 'more' });
   lookAround({ part: 'first' }); const pageHere = lookAround({ part: 'more' }); CONFIG.world = 'w2'; const pageNext = lookAround({ part: 'more' });
   check('"more" in the next world starts afresh: a name you were told in the last one isn\'t skipped, for an AI or on the page', [here, pageHere].every((s) => !/Ada/.test(s)) && [next, pageNext].every((s) => /Ada/.test(s)), { here, next, pageHere, pageNext }); }
@@ -89,5 +104,6 @@ for (const ask of [{ part: 'first' }, { part: 'more' }, { part: 'me' }, { at: 'b
     /facing you\.[^\n]*\nSomebody you blocked[^\n]*\n1 new line said or done that you haven't read\.\nYou face [^]*look \{part: "all"\} tells everything: also what was said.*$/.test(short) && !/heron is back/.test(short) && /^Lane: test\nYou are "me"/.test(long) && /heron is back/.test(long) && wrong.isError === true, { short, long: long.slice(0, 300) });
   ag.walkTo = async (x: number, z: number) => { ag.pos = { x, y: 0, z }; return true; }; const walk = async (to: number[]) => (await handleTool(ctx, 'move', { to })).content?.[0]?.text ?? '';
   const step = await walk([1, 0]), far = await walk([1, 8]);
-  check('a walk of a few metres ends with the short look from where you got to, without the line on how to get the rest; a small step doesn\'t', /^arrived at/.test(step) && !/\n/.test(step) && /^arrived at \(1\.000, 8\.000\)[^\n]*\nYou're by «Lamp»\./.test(far) && /⟨Ada⟩/.test(far) && !/look \{part/.test(far), { step, far }); }
+  ag.walkTo = async (x: number, z: number) => { ag.pos = { x, y: 4, z }; return true; }; const stairs = await walk([1, 7]);
+  check('a walk of a few metres ends with the short look from where you got to, without the line on how to get the rest; a small step doesn\'t, and a floor up does', /^arrived at/.test(step) && !/\n/.test(step) && /^arrived at \(1\.000, 8\.000\)[^\n]*\nYou're by «Lamp»\./.test(far) && /⟨Ada⟩/.test(far) && !/look \{part/.test(far) && /\nYou/.test(stairs), { step, far, stairs }); }
 S.done();

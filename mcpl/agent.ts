@@ -231,9 +231,9 @@ export class WorldAgent {
   handle(id: string): string { return handleOf(id, this.entities.keys()); }
   refName(id: string): string { const l = (this.entities.get(id) as any)?.label; if (typeof l === "string" && l.trim() && !/[/\[\]"]/.test(l)) { const r = this.thingRef(l); if ("id" in r && r.id === id) return nameWords(l.trim()); } return this.handle(id); }
   private recOf = (k: string) => { const e: any = this.entities.get(k); return e ? { ...e, parent: this.mounts.get(k) ?? null } : undefined; };
-  /** The model an object draws, its own or a part's (shared/protocol/objects.js drawnModel). */
+  /** The model an object draws, its own or a part's that's there for me (shared/protocol/objects.js drawnModel). */
   drawnModelOf(id: string): string | null {
-    return drawnModel(id, this.recOf, (k: string) => [...this.mounts].filter(([, m]) => m.to === k).map(([c]) => c));
+    return drawnModel(id, this.recOf, (k: string) => [...this.mounts].filter(([c, m]) => m.to === k && this.seesThing(c)).map(([c]) => c));
   }
   /** Is it a part of another entity's object (shared/protocol/objects.js), not an object of its own? */
   isPart(id: string): boolean { return rootOf(this.recOf, id) !== id; }

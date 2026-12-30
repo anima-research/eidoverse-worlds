@@ -1080,7 +1080,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         }
         return ok;
       };
-      const from = { x: ag.pos.x, z: ag.pos.z };
+      const from = { ...(ag.myPlace() ?? ag.pos) };
       let arrived = await attempt();
       const superseded = () => /^superseded by /.test(receipt.refusal ?? "");
       const firstRefusal = receipt.refusal;
@@ -1100,7 +1100,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const here = ag.placesAt([ag.pos.x, ag.pos.y, ag.pos.z])[0];
       const roomName = here && (here.place.label ? quoted(here.place.label, 80) : nameWords(here.place.name));
       const inRoom = here ? `, in ${roomName} (${ag.refName(here.entity.id)}/${nameWords(here.place.name)})` : "";
-      const seen = Math.hypot(ag.pos.x - from.x, ag.pos.z - from.z) >= LOOK_AFTER_M ? `\n${ag.lookAround({ part: "first", hint: false })}` : "";
+      const seen = Math.hypot(ag.pos.x - from.x, ag.pos.y - from.y, ag.pos.z - from.z) >= LOOK_AFTER_M ? `\n${ag.lookAround({ part: "first", hint: false })}` : "";
       return text((label
         ? `arrived at ${label}: (${ag.pos.x.toFixed(2)}, ${ag.pos.y.toFixed(2)}, ${ag.pos.z.toFixed(2)})${here ? `, in ${roomName}` : ""}${note}`
         : `arrived at (${ag.pos.x.toFixed(3)}, ${ag.pos.z.toFixed(3)}); ${Math.hypot(ag.pos.x - x, ag.pos.z - z).toFixed(3)}m from requested destination${floorNote}${inRoom}${note}${what}`) + seen);

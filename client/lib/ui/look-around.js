@@ -20,6 +20,12 @@ function poseOf(id) {
   const o = entities.get(id); if (!o?.parent) return worldPose(replica.st, id);
   o.updateWorldMatrix(true, false); o.matrixWorld.decompose(_p, _q, _s); return { pos: _p.toArray(), q: _q.toArray(), scale: _s.toArray() };
 }
+/** What a model says of itself (its `building` extras: rooms, doors, seats), read off the thing as it's drawn. */
+function metaOf(_model, id) {
+  let b = null; entities.get(id)?.traverse((o) => { b ??= o.userData?.building ?? null; });
+  if (typeof b === 'string') try { b = JSON.parse(b); } catch { b = null; }   // Blender writes it as text
+  return b;
+}
 /** The way your picture looks, not your body: ahead is where W takes you, right is where D does. */
 function heading() { (renderer.xr?.isPresenting ? renderer.xr.getCamera() : camera).getWorldDirection(_d); return Math.atan2(_d.x, _d.z); }
 
@@ -30,7 +36,7 @@ export function lookAround({ part = 'first', at = '' } = {}) {
   const lines = describe({
     st: replica.st, now: serverNow(), sky: state.st?.sky, me: { pos: myState.pos.toArray(), yaw: heading(), seat: avatarMounts.get(CONFIG.name)?.to ?? null },
     people: [...remotes.values()].map((r) => ({ id: r.id, pose: r.buf[r.buf.length - 1] ?? null, stalled: r.stalled, presence: r.presence, declares: r.declares, blocked: isHidden(r.id), seat: avatarMounts.get(r.id)?.to ?? null })),
-    poseOf, sizeOf: modelSize,
+    poseOf, sizeOf: modelSize, metaOf,
   }, { part, at, told });
   return lines.map((l) => l.text).join(part === 'all' ? '\n' : ' ');
 }

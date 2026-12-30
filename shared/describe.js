@@ -4,7 +4,7 @@
 import { rootOf, drawnModel, partsOf } from './protocol/objects.js';
 import { perceivable, perceivedRecord } from './protocol/perceive.js';
 import { socketsUnder, bodyOf, lookYaw } from './socket-body.js';
-import { placesOf, inRegion, destinationOf, frameVolume, toWorld, names as namesPlace } from './places.js';
+import { placesOf, inRegion, destinationOf, frameVolume, toWorld, toLocal, names as namesPlace } from './places.js';
 import { isNamed, resolveEntity, searchForm, unshown } from './entity-ref.js';
 import { nameShown } from './protocol/names.js';
 import { qHeading } from './rot.js';
@@ -38,7 +38,7 @@ const metres = (d) => { const n = d < 10 ? Math.max(1, Math.round(d)) : Math.rou
  * @param {{st: any, me: {pos: number[], yaw: number, seat?: string | null},
  *   people: {id: string, pose: any, stalled?: boolean, presence?: string, declares?: any, blocked?: boolean, seat?: string | null}[],
  *   poseOf: (id: string) => {pos: number[], q?: number[], yaw?: number, scale?: any} | null,
- *   sizeOf?: (model: string) => {size: number[], center?: number[]} | null, metaOf?: (model: string) => any, now: number, sky?: any}} w
+ *   sizeOf?: (model: string) => {size: number[], center?: number[]} | null, metaOf?: (model: string, id: string) => any, now: number, sky?: any}} w
  *   st: the fold, as this reader has it. me.yaw: where they look. sizeOf: a model's box, as the server sends it ("geom").
  * @param {{part?: 'first' | 'more' | 'me' | 'all', at?: string, told?: Set<string>}} o
  *   told: what this reader was told since their last first answer (kept by the caller; "more" goes on from it).
@@ -46,24 +46,26 @@ const metres = (d) => { const n = d < 10 ? Math.max(1, Math.round(d)) : Math.rou
  */
 export function describe(w, { part = 'first', at = '', told = new Set() } = {}) {
   const { st, me, now } = w, E = st?.entities ?? {}, rec = (id) => E[id]?.c;
-  const kidsOf = new Map(); for (const id of Object.keys(E)) { const p = E[id]?.c?.parent?.to; if (p) (kidsOf.get(p) ?? kidsOf.set(p, []).get(p)).push(id); }
+  const kidsOf = new Map(); for (const id of Object.keys(E)) { const p = E[id]?.c?.parent?.to; if (p && perceivable(st, id)) (kidsOf.get(p) ?? kidsOf.set(p, []).get(p)).push(id); }
   const kids = (id) => kidsOf.get(id) ?? [];
   /** Where a point is, or a thing's box: its nearest side, since that's what you'd walk into. */
-  const way = (pos, box = null) => { const d = Math.hypot(pos[0] - me.pos[0], pos[2] - me.pos[2]), up = (box ? box.min[1] : pos[1]) - me.pos[1], down = me.pos[1] - (box ? box.max[1] : pos[1]);
-    const high = up > UP_M ? `, ${metres(up)} up` : down > UP_M ? `, ${metres(down)} down` : '';
+  const height = (pos, box = null) => { const up = (box ? box.min[1] : pos[1]) - me.pos[1], down = me.pos[1] - (box ? box.max[1] : pos[1]); return up > UP_M ? `, ${metres(up)} up` : down > UP_M ? `, ${metres(down)} down` : ''; };
+  const way = (pos, box = null) => { const d = Math.hypot(pos[0] - me.pos[0], pos[2] - me.pos[2]), high = height(pos, box);
     const dir = d < 1 ? null : relativeBearing(me.pos, me.yaw, pos);
     return (d < 1 ? (high ? 'right here' : 'beside you') : `${dir ? `${dir}, ` : ''}${metres(d)}`) + high; };
   const far = (pos) => Math.hypot(pos[0] - me.pos[0], pos[2] - me.pos[2]);
-  /** The box a thing fills in the world: its model's or its shape's, else its parts' together; null until its model's size is known. */
+  /** The box a thing fills: its model's or its shape's, else its parts' together; null until its model's size is known.
+   *  min, max: in the world. lo, hi: in `frame`, upright and turned as the thing is, so a fence set at an angle stays thin. */
   const shaped = (c) => { if (c?.model) return w.sizeOf?.(c.model); if (!isObj(c?.mesh)) return null; const [x, y, z] = Array.isArray(c.mesh.size) ? c.mesh.size : [1, 1, 1], k = c.mesh.shape;
     return { size: k === 'sphere' ? [x, x, x] : k === 'plane' ? [x, 0, z] : k === 'cylinder' || k === 'capsule' ? [x, y, x] : [x, y, z] }; };
-  const boxOf = (id, p) => { let min = null, max = null;
+  const boxOf = (id, p) => { const frame = { id, pos: p.pos, yaw: p.yaw ?? qHeading(p.q ?? [0, 0, 0, 1]) }; let min = null, max = null, lo, hi;
     for (const [k, q] of rec(id)?.model || rec(id)?.mesh ? [[id, p]] : partsOf(rec, kids, id).map((x) => [x, w.poseOf(x)])) { const g = shaped(rec(k)); if (!g?.size || !q?.pos) continue;
       const c = g.center ?? [0, g.size[1] / 2, 0];
       for (const a of [-1, 1]) for (const b of [-1, 1]) for (const e of [-1, 1]) { const v = toWorld(q, [c[0] + (a * g.size[0]) / 2, c[1] + (b * g.size[1]) / 2, c[2] + (e * g.size[2]) / 2]);
-        min = min ? min.map((m, i) => Math.min(m, v[i])) : v; max = max ? max.map((m, i) => Math.max(m, v[i])) : v; } }
-    return min && min.every(Number.isFinite) && max.every(Number.isFinite) ? { min, max } : null; };
-  const near = (p, box) => (box ? [Math.min(box.max[0], Math.max(box.min[0], me.pos[0])), (box.min[1] + box.max[1]) / 2, Math.min(box.max[2], Math.max(box.min[2], me.pos[2]))] : p.pos);
+        min = min ? min.map((m, i) => Math.min(m, v[i])) : v; max = max ? max.map((m, i) => Math.max(m, v[i])) : v;
+        const l = toLocal(frame, v); lo = lo ? lo.map((m, i) => Math.min(m, l[i])) : l; hi = hi ? hi.map((m, i) => Math.max(m, l[i])) : l; } }
+    return min && min.every(Number.isFinite) && max.every(Number.isFinite) ? { min, max, lo, hi, frame } : null; };
+  const near = (p, box) => { if (!box) return p.pos; const l = toLocal(box.frame, me.pos), [x, , z] = toWorld(box.frame, l.map((v, i) => Math.min(box.hi[i], Math.max(box.lo[i], v)))); return [x, (box.min[1] + box.max[1]) / 2, z]; };
   const drawnWords = (id) => { const m = drawnModel(id, rec, kids); return m ? modelWord(m).replace(/[^\p{L}\p{M}\p{N} .']+/gu, ' ').replace(/\s+\d+$/, '').trim().split(/\s+/).slice(0, 5).join(' ') : ''; };
   const seatsOf = (id) => socketsUnder(id, kids, rec).filter((s) => bodyOf(s.station));
   const nameOf = (id) => { const c = rec(id) ?? {}; if (typeof c.label === 'string' && c.label.trim()) return quoted(c.label, 80);
@@ -88,22 +90,22 @@ export function describe(w, { part = 'first', at = '', told = new Set() } = {}) 
   const places = [], here = [], quiet = [];   // quiet: a model's seats and arrival spots, told only to somebody who asks by name
   const holders = [['@world', { id: '@world', pos: [0, 0, 0], yaw: 0, scale: 1 }]];
   for (const id of Object.keys(E)) if (id !== '@world' && (rec(id)?.places || w.metaOf && rec(id)?.model) && perceivable(st, id)) { const p = w.poseOf(id); if (p?.pos) holders.push([id, { id, ...p }]); }
-  for (const [id, h] of holders) for (const p of placesOf(rec(id)?.model ? w.metaOf?.(rec(id).model) : null, rec(id)?.places)) {
+  for (const [id, h] of holders) for (const p of placesOf(rec(id)?.model ? w.metaOf?.(rec(id).model, id) : null, rec(id)?.places)) {
     const dest = destinationOf(h, p), name = quoted(p.label ?? p.name.replace(/_/g, ' '), 80), x = { key: `${id}/${p.name}`, id, p, name, pos: [dest.x, dest.y, dest.z], d: far([dest.x, 0, dest.z]) };
     if (inRegion(h, p, me.pos)) here.push({ ...x, vol: frameVolume(h) * [0, 1, 2].reduce((v, i) => v * (p.max[i] - p.min[i]), 1) }); else (p.kind === 'seat' || /^arrive_/.test(p.name) ? quiet : places).push(x); }
   here.sort((a, b) => a.vol - b.vol); places.sort((a, b) => a.d - b.d);
 
   // ── where I am: the room by name; else what I'm inside (its box, or the spread of what stands on it; of several, the one
   // that holds the most, as a room does and the pipes along its walls don't); else what I'm by
-  const inside = (t) => { let { min: lo, max: hi } = t.box ?? {};
+  const inside = (t) => { let { lo, hi } = t.box ?? {}; const own = (p) => (t.box ? toLocal(t.box.frame, p) : p);
     if (!t.box) { const ps = kids(t.id).map((k) => w.poseOf(k)?.pos).filter(Boolean); if (ps.length < 4) return null; lo = [0, 1, 2].map((i) => Math.min(...ps.map((p) => p[i]))); hi = [0, 1, 2].map((i) => Math.max(...ps.map((p) => p[i]))); }
-    const [x, y, z] = me.pos; return hi[0] - lo[0] >= 3 && hi[2] - lo[2] >= 3 && (!t.box || hi[1] > y + 1.5) && x >= lo[0] && x <= hi[0] && z >= lo[2] && z <= hi[2] && y >= lo[1] - 1 && Math.max(hi[0] - lo[0], hi[2] - lo[2]) <= ROOM_MAX ? { area: (hi[0] - lo[0]) * (hi[2] - lo[2]), holds: things.filter((o) => o.worth && o.mid[0] >= lo[0] && o.mid[0] <= hi[0] && o.mid[2] >= lo[2] && o.mid[2] <= hi[2]).length } : null; };
+    const [x, , z] = own(me.pos), y = me.pos[1], [low, high] = t.box ? [t.box.min[1], t.box.max[1]] : [lo[1], hi[1]]; return hi[0] - lo[0] >= 3 && hi[2] - lo[2] >= 3 && (!t.box || high > y + 1.5) && x >= lo[0] && x <= hi[0] && z >= lo[2] && z <= hi[2] && y >= low - 1 && Math.max(hi[0] - lo[0], hi[2] - lo[2]) <= ROOM_MAX ? { area: (hi[0] - lo[0]) * (hi[2] - lo[2]), holds: things.filter((o) => { const [a, , b] = own(o.mid); return o.worth && a >= lo[0] && a <= hi[0] && b >= lo[2] && b <= hi[2]; }).length } : null; };
   const around = things.map((t) => [t, inside(t)]).filter((x) => x[1]).sort((a, b) => b[1].holds - a[1].holds || a[1].area - b[1].area).map((x) => x[0]);
   const spoken = new Set();   // what the sentences about me have already named, so that no list says it again
   const where = (t) => (around.includes(t) ? 'around you' : way(t.pos, t.box)) + (isObj(rec(t.id)?.motion) && !rec(t.id).motion.part ? ', moving' : '');
   const close = things.filter((t) => t.worth && !spoken.has(t.id)).sort((a, b) => b.score - a.score);
   const sat = me.seat && E[me.seat] ? rec(me.seat)?.parent?.to ?? me.seat : null, seat = sat && perceivable(st, sat) ? sat : null;
-  const mine = () => { const byThing = close.filter((t) => t.d <= BY_M && t.id !== seat && !around.includes(t)).sort((a, b) => a.d - b.d)[0], byPlace = places.find((x) => x.d <= BY_M);
+  const mine = () => { const byThing = close.filter((t) => t.d <= BY_M && !height(t.pos, t.box) && t.id !== seat && !around.includes(t)).sort((a, b) => a.d - b.d)[0], byPlace = places.find((x) => x.d <= BY_M && !height(x.pos));
     const by = byPlace && !(byThing?.d < byPlace.d) ? byPlace.name : byThing ? nameOf(byThing.id) : null;
     const room = here[0]?.name ?? (around[0] ? nameOf(around[0].id) : null);
     const it = seat ?? (here[0] ? null : around[0]?.id ?? (by ? (by === byPlace?.name ? byPlace.key : byThing.id) : null)); if (seat && !here[0] && around[0]) spoken.add(around[0].id); if (it) spoken.add(it);
@@ -112,7 +114,7 @@ export function describe(w, { part = 'first', at = '', told = new Set() } = {}) 
   const faced = () => { const out = [...close.filter((t) => t.d >= 1.5), ...places.map((x) => ({ ...x, place: x }))].filter((t) => t.d >= 1.5 && t.d <= FACE_MAX && Number.isFinite(me.yaw) && !spoken.has(t.key ?? t.id)
       && [t.pos, t.mid ?? t.pos].some((p) => ((p[0] - me.pos[0]) * Math.sin(me.yaw) + (p[2] - me.pos[2]) * Math.cos(me.yaw)) / far(p) > Math.cos((FACE_DEG * Math.PI) / 180))).sort((a, b) => a.d - b.d)[0];
     if (!out) return null; spoken.add(out.key ?? out.id); const name = out.name ?? nameOf(out.id);
-    return { ...out, name, line: { kind: out.place ? 'way' : 'thing', text: `You face ${name}, ${metres(out.d)} off.`, ...(out.place ? {} : { ids: [out.id] }), pos: out.mid ?? out.pos } }; };
+    return { ...out, name, line: { kind: out.place ? 'way' : 'thing', text: `You face ${name}, ${metres(out.d)} off${height(out.pos, out.box)}.`, ...(out.place ? {} : { ids: [out.id] }), pos: out.mid ?? out.pos } }; };
 
   // ── the lines. Who somebody is: their name as nameShown gives it, its first letter as they wrote it
   const whoIs = (p) => (p.blocked ? 'somebody you blocked' : nameShown(p.id));
@@ -184,6 +186,7 @@ export function describe(w, { part = 'first', at = '', told = new Set() } = {}) 
     if (!hits.length && !persons.length && !spots.length) hits = things.filter((t) => searchForm(`${rec(t.id)?.label ?? ''} ${drawnWords(t.id)}`).includes(lq)).map((t) => t.id);
     for (const p of persons) { const l = person(p).line, word = declaredLabel(p.declares); out.push(word ? { ...l, text: `${l.text} They say they are: ${quoted(word)}.` } : l); }
     for (const x of spots.slice(0, 3)) out.push(here.includes(x) ? { kind: 'way', text: `You're in ${x.name}.`, pos: x.pos } : wayLine(x));
+    if (spots.length > 3) out.push({ kind: 'left', text: `And ${spots.length - 3} more places of that name.` });
     const found = hits.map((id) => things.find((t) => t.id === id)).sort((a, b) => a.d - b.d);
     if (found.length === 1 || found.length && !out.length && found[0].d < 1) out.push(whole(found.shift()));
     for (const t of found.slice(0, MORE)) out.push(thingLine({ name: nameOf(t.id), all: [t] }));
@@ -193,7 +196,7 @@ export function describe(w, { part = 'first', at = '', told = new Set() } = {}) 
   function whole(t) { const { c, ...r } = readAs(t.id), f = t.box, bits = []; told.add(t.id);
     bits.push(`${cap(nameOf(t.id))}, ${where(t)}.`);
     bits.push(r.description ? quoted(r.description, 500) : 'Nobody has described it.');
-    if (f) { const s = [0, 1, 2].map((i) => f.max[i] - f.min[i]).map((v) => +v.toFixed(v < 1 ? 1 : 0)); bits.push(`About ${s[0]} by ${s[2]} metres, ${s[1]} high.`); }
+    if (f) { const s = [f.hi[0] - f.lo[0], f.max[1] - f.min[1], f.hi[2] - f.lo[2]].map((v) => +v.toFixed(v < 1 ? 1 : 0)); bits.push(`About ${s[0]} by ${s[2]} metres, ${s[1]} high.`); }
     if (r.can.length) bits.push(`It ${list(r.can)}.`);
     const on = w.people.filter((p) => p.seat && (p.seat === t.id || rec(p.seat)?.parent?.to === t.id)).map(whoIs); if (on.length) bits.push(`On it now: ${list(on)}.`);
     const { text, story, picture, video, sound } = c; for (const s of saysOf({ text, story, picture, video, sound }, { nameOf: (x) => (E[x] ? nameOf(x) : x), now })) bits.push(`${cap(s)}.`);

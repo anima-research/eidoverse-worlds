@@ -1137,6 +1137,7 @@ const walker: any = {
   walkTo: async () => false,
   placesAt: () => [],
   lookAround: () => '',
+  myPlace: () => null,
   refName: (id: string) => id,
   destination: (to: string) => ({ refusal: `nothing here is called "${to}"` }),
 };
