@@ -197,7 +197,7 @@ const _box = new THREE.Box3();
 const _meshBox = new THREE.Box3();
 const _v = new THREE.Vector3();
 
-const setMat = (ov, mat) => swapWhenMade(ov, mat, undefined, { low: true });
+const setMat = (ov, mat) => swapWhenMade(ov, mat);
 
 function meshWorldBox(mesh, out) {
   out.makeEmpty();

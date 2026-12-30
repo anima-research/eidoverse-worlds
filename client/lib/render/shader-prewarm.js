@@ -203,24 +203,25 @@ export function drawWhenMade(o, then = () => {}, { low = false } = {}) {
   }
 }
 /** Swap a visible mesh to `mat` without hiding it: if `mat` is already compiled for `o` (or `o` is still hidden in `unmade`),
- *  assigns synchronously; otherwise keeps drawing the old material until `mat` finishes compiling, then swaps cleanly. */
-export function swapWhenMade(o, mat, then = () => {}, { low = false } = {}) {
-  if (o.material === mat && !swaps.has(o)) { then(); return; }
+ *  assigns synchronously; otherwise keeps drawing the old material until `mat` finishes compiling, then swaps cleanly.
+ *  Runs at P_AMBIENT so interactive hover swaps jump ahead of P_IDLE background overlays while staying behind P_GATE/P_MODEL. */
+export function swapWhenMade(o, mat) {
+  if (o.material === mat && !swaps.has(o)) return;
   if (globalThis.__syncGate || typeof renderer.compileAsync !== 'function' || readyMats.get(o)?.has(mat)) {
-    swaps.delete(o); o.material = mat; markReady(o, mat); then(); return;
+    swaps.delete(o); o.material = mat; markReady(o, mat); return;
   }
-  if (unmade.has(o)) { swaps.delete(o); o.material = mat; then(); return; }
-  const entry = { mat, then };
+  if (unmade.has(o)) { swaps.delete(o); o.material = mat; return; }
+  const entry = { mat };
   swaps.set(o, entry);
-  void warm(low ? 'overlay swap' : 'material swap', async () => {
+  void warm('overlay swap', async () => {
     if (swaps.get(o) !== entry) return;
     try { if (o.parent) await within(MAKE_MS, asIf(o, { ...ALONE, material: entry.mat }, () => renderer.compileAsync(o, camera, scene))).end; } catch { /* a frame will make it */ }
     markReady(o, entry.mat);
-    if (swaps.get(o) === entry) { swaps.delete(o); if (o.parent) o.material = entry.mat; entry.then(); }
-  }, { p: low ? P_IDLE : P_GATE });
+    if (swaps.get(o) === entry) { swaps.delete(o); if (o.parent) o.material = entry.mat; }
+  }, { p: P_AMBIENT });
 }
 /** Everything there is belongs in a still (capture.js): what is kept back is shown now, and its shaders made as the still is drawn. */
 export function showUnmade() {
   for (const [o, { layers, then }] of unmade) { unmade.delete(o); o.layers.mask = layers; markReady(o, o.material); then(); }
-  for (const [o, { mat, then }] of swaps) { swaps.delete(o); o.material = mat; markReady(o, mat); then(); }
+  for (const [o, { mat }] of swaps) { swaps.delete(o); o.material = mat; markReady(o, mat); }
 }

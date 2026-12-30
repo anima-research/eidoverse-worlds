@@ -348,7 +348,7 @@ console.log('PERFSCOPE — switch-on freeze guards: drawWhenMade, bounds, cullin
     try {
       prewarm.drawWhenMade(m, undefined, { low: true });
       for (let i = 0; i < 200 && !resolvers.length; i++) await tick();
-      prewarm.swapWhenMade(m, thick, undefined, { low: true });
+      prewarm.swapWhenMade(m, thick);
       resolvers.shift()!();   // finish compiling 'thin'
       for (let i = 0; i < 200 && seen.length < 2; i++) await tick();
       const stayedHiddenForThick = m.layers.mask === 0 && seen.join(',') === 'thin,thick';
@@ -401,6 +401,25 @@ console.log('PERFSCOPE — switch-on freeze guards: drawWhenMade, bounds, cullin
       stub.renderer.compileAsync = origCompile;
       ps.setSolid(false);
       ps.setMode('off');
+    }
+  }
+
+  // Priority: hover swapWhenMade (P_AMBIENT) jumps ahead of queued P_IDLE background overlays
+  { const order: string[] = [];
+    const bg = [1, 2, 3].map((i) => { const x = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()); x.name = `bg${i}`; scene.add(x); return x; });
+    const hov = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()); hov.name = 'hov'; scene.add(hov);
+    const thickMat = new THREE.MeshBasicMaterial(); thickMat.name = 'thick';
+    stub.renderer.compileAsync = (o: any) => { order.push(o.name); return Promise.resolve(); };
+    try {
+      for (const b of bg) prewarm.drawWhenMade(b, undefined, { low: true });
+      prewarm.swapWhenMade(hov, thickMat);
+      for (let i = 0; i < 60 && order.length < 4; i++) await tick();
+      check('swapWhenMade (hover) jumps ahead of queued P_IDLE background overlays',
+        order.indexOf('hov') >= 0 && order.indexOf('hov') < order.indexOf('bg3'), JSON.stringify(order));
+    } finally {
+      prewarm.showUnmade();
+      stub.renderer.compileAsync = origCompile;
+      for (const x of [...bg, hov]) scene.remove(x);
     }
   }
 
