@@ -801,7 +801,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
     const lane = ctx.laneLine?.() ?? `Lane: ${ag.joined ? `live in "${ag.world}"` : `reconnecting to "${ag.world}"`}.`;
     const part = a.part ?? "all", at = typeof a.at === "string" ? a.at.trim() : "";
     if (!["all", "first", "more", "me"].includes(part)) return fail(`look: part is all, first, more or me (got ${JSON.stringify(part).slice(0, 40)})`);
-    return text(at || part !== "all" ? ag.lookAround({ part, at }, lane) : ag.look(undefined, lane));
+    return text(at ? await ag.lookAt(at, lane) : part !== "all" ? ag.lookAround({ part }, lane) : ag.look(undefined, lane));
   },
   body_state: async (ag, a) => {
     const self = a.who == null || a.who === "self" || a.who === ag.name;

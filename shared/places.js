@@ -14,10 +14,10 @@ import { unshown } from "./entity-ref.js";
 export const DESCRIPTION_MAX = 500;
 /** Has an entry of the `places` component a position of its own? */
 export const placed = (p) => p?.at !== undefined || p?.min !== undefined || p?.max !== undefined;
-/** What a model's file says of a place. No authority checked it, so it is cleaned and cut here; one that can't be is left out. */
+/** What a model's file says of a place, its lines kept. No authority checked it, so it is cleaned and cut here; one that can't be is left out. */
 function saidIn(x) {
   if (typeof x?.description !== "string") return undefined;
-  const t = graphemeList(oneLine(x.description.slice(0, 20 * DESCRIPTION_MAX))).slice(0, DESCRIPTION_MAX).join("");
+  const t = graphemeList(x.description.slice(0, 20 * DESCRIPTION_MAX).split(/\r\n?|[\n\v\f\x85\u2028\u2029]/).map(oneLine).join("\n").trim()).slice(0, DESCRIPTION_MAX).join("");
   return t && !cleanText(t) ? t : undefined;
 }
 
@@ -61,8 +61,8 @@ export function placesFromComponent(data) {
   for (const [name, v] of Object.entries(data)) {
     if (!NAME.test(name)) continue;
     if (v === null) { out.set(name, null); continue; }
-    const label = typeof v?.label === "string" ? v.label.slice(0, 80) : undefined;
-    const words = { name, label, ...(typeof v?.description === "string" ? { description: graphemeList(v.description).slice(0, DESCRIPTION_MAX).join("") } : {}) };
+    const label = typeof v?.label === "string" ? v.label : undefined;   // as long as the authority let it be; a reader's marks cut it
+    const words = { name, label, ...(typeof v?.description === "string" ? { description: v.description } : {}) };
     if (isFiniteVec3(v?.at)) out.set(name, { ...words, kind: "point", at: v.at, source: "component" });
     else if (isFiniteVec3(v?.min) && isFiniteVec3(v?.max)) {
       const min = [0, 1, 2].map((k) => Math.min(v.min[k], v.max[k]));

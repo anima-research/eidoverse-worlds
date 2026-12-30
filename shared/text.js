@@ -52,13 +52,15 @@ export function words(s, { max = WORDS_MAX, lines = false, indent = '' } = {}) {
 /** words() on one line, clipped to max: a title's, a label's, a description's. */
 export const quoted = (s, max = 200) => words(s, { max });
 /** The first sentence of s, on one line; past max graphemes it is cut between words (+ "…"). Found by the language's own
- *  rules, so 。 and ؟ end one too. A short word and its dot isn't one yet: "Dr. Moss lived here." */
+ *  rules, so 。 and ؟ end one too. A title's or an initial's dot doesn't: "The house of Dr. J. Moss." */
+const UNENDED = /(?:^|\s)(?:Dr|Mr|Mrs|Ms|Prof|St|Mt|\p{Lu})\.$/u;
 export function firstSentence(s, max = 160) {
   let t = '';
-  for (const { segment } of SENTENCES?.segment(String(s ?? '').trim()) ?? [{ segment: String(s ?? '') }]) { t += segment; const said = oneLine(t); if (said && !/^\S{1,4}\.$/u.test(said)) break; }
-  t = oneLine(t); if (graphemes(t) <= max) return t;
-  let out = ''; for (const { segment } of WORDS?.segment(t) ?? []) { if (graphemes(out + segment) > max) break; out += segment; }
-  return `${(out || graphemeList(t).slice(0, max).join('')).replace(/[\s,;:]+$/u, '')}…`;
+  for (const { segment } of SENTENCES?.segment(String(s ?? '').trim()) ?? [{ segment: String(s ?? '') }]) { t += segment; const said = t.trim(); if (said && !UNENDED.test(said)) break; }
+  t = oneLine(t); const all = graphemeList(t); if (all.length <= max) return t;
+  const head = all.slice(0, max).join(''); let end = 0;   // the last place a word begins or ends in what fits
+  for (const { index } of WORDS?.segment(t) ?? []) { if (index > head.length) break; end = index; }
+  return `${head.slice(0, end || head.length).replace(/[\s,;:]+$/u, '')}…`;
 }
 /** Is s one plain word, which may stand among the world's own words unmarked? Never with a Hangul filler: those count as letters and look like spaces. */
 export const plainWord = (s, plain = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*$/u) => plain.test(s) && !/[\u115f\u1160\u3164\uffa0]/u.test(s);

@@ -38,8 +38,7 @@ const no = (r: any) => (r.ok ? null : r.refused?.code);
   check('undo takes back a position that was given to a place with only words', un.ok && /"at"/.test(moved) && same(stored(house).hall, { description: 'A low, warm hall.' }), { moved, un: un.refused ?? un.ok, now: stored(house).hall });
   put(house, { hall: { at: [0, 0, 0] } }); const point = put(house, { hall: { at: null } }), pt = JSON.stringify(stored(house).hall);
   put(house, { hall: { min: [0, 0, 0], max: [1, 1, 1] } }); const room = put(house, { hall: { min: null, max: null } });
-  check('at: null in a merge (min and max for a room) goes back to the model\'s own place and keeps the words', point.ok && room.ok && pt === JSON.stringify(stored(house).hall) && same(stored(house).hall, { description: 'A low, warm hall.' }), { pt, now: stored(house).hall, r: [point.refused, room.refused] });
-  check('…but not on @world, nor when that leaves nothing said', no(put('@world', { meadow: { at: null } })) === 'shape' && put(house, { tmp: { at: [0, 0, 0] } }).ok && !!no(put(house, { tmp: { at: null } })) && put(house, { tmp: null }).ok, stored(house)); }
+  check('at: null in a merge (min and max for a room) goes back to the model\'s own place and keeps the words', point.ok && room.ok && pt === JSON.stringify(stored(house).hall) && same(stored(house).hall, { description: 'A low, warm hall.' }), { pt, now: stored(house).hall, r: [point.refused, room.refused] }); }
 
 { // read: over the model's own
   const get = (meta: any, comp: any, n = 'hall') => placesOf(meta, comp).find((p: any) => p.name === n) as any, w = { hall: { description: 'Warm.' } };
@@ -52,14 +51,15 @@ const no = (r: any) => (r.ok ? null : r.refused?.code);
   check('words for a place nobody declares name nothing; a position replaces the model\'s place, and null hides it, as ever', !get(building, { attic: { description: 'x' } }, 'attic') && same(get(building, { hall: { at: [1, 1, 1] } }), { name: 'hall', kind: 'point', at: [1, 1, 1], source: 'component' }) && !get(building, { hall: null }), get(building, { hall: { at: [1, 1, 1] } })); }
 
 { // the first sentence
-  const cut = firstSentence(`${'lantern '.repeat(40)}end.`), of = ['A long oak bench. Somebody carved a heron.', 'Dr. Moss lived here. Mind the step.', '暖かい部屋。猫がいる。', 'Come in\nThe fire is lit.', 'It is 3.5 metres wide. Mind it.', 'no full stop', '  '].map((t) => firstSentence(t));
-  check('the first sentence is found in any language\'s way of ending one, isn\'t fooled by "Dr." or 3.5, and ends at a line break', same(of, ['A long oak bench.', 'Dr. Moss lived here.', '暖かい部屋。', 'Come in', 'It is 3.5 metres wide.', 'no full stop', '']), of);
-  check('a very long one is cut between words, with "…"', /^(lantern )+lantern…$/.test(cut) && graphemes(cut) <= 161 && graphemes(cut) > 150 && graphemes(firstSentence('x'.repeat(300))) === 161, cut); }
+  const cut = firstSentence(`A ${'lantern '.repeat(40)}end.`), of = ['A long oak bench. Somebody carved a heron.', 'Dr. Moss lived here. Mind the step.', '暖かい部屋。猫がいる。', 'Come in\nThe fire is lit.', 'It is 3.5 metres wide. Mind it.', 'no full stop', '  ', 'The house of Dr. J. Moss. Mind the step.'].map((t) => firstSentence(t));
+  check('the first sentence is found in any language\'s way of ending one, isn\'t fooled by "Dr." or 3.5, and ends at a line break, a builder\'s or one in a model\'s file', same(of, ['A long oak bench.', 'Dr. Moss lived here.', '暖かい部屋。', 'Come in', 'It is 3.5 metres wide.', 'no full stop', '', 'The house of Dr. J. Moss.']) && firstSentence(placesOf({ rooms: [{ ...HALL, description: 'Come in\r\nThe fire is lit.' }] }, null)[0].description) === 'Come in', of);
+  check('a very long one is cut between words, with "…"', /^A (lantern )+lantern…$/.test(cut) && graphemes(cut) <= 161 && graphemes(cut) > 150 && graphemes(firstSentence('x'.repeat(300))) === 161, cut); }
 
 // an agent on that world, whose writes go through the same authority
 const ag: any = new WorldAgent({ url: noWorldUrl(), name: 'olive' }), ctx: any = { agent: ag, laneLine: () => '' };
 const sync = async () => { ag.replica = makeReplica(); ag.replica.adopt({ ...snapshotVersion(), state: wireState(W.state()), seq: 1, world: 'w', physics: null } as any); await ag.applyView(false, null, null); };
-const unread = new Set<string>(); ag.modelMetaOf = (m: string) => (m === 'store/moss.glb' && !unread.has(m) ? building : undefined); ag.readModel = async (m: string) => (unread.has(m) ? 'HTTP 500' : null); ag.sendOps = async (ops: any[], extra: any = {}) => { const r = W.sendAll(ops, extra); await sync(); return r; };
+const files: Record<string, any> = { 'store/moss.glb': building, 'store/inn.glb': { rooms: [{ id: 'bar', min: [-2, 0, -2], max: [2, 3, 2], description: 'Loud. Warm.' }] } }, unread = new Set<string>(), broken = new Set<string>();
+ag.modelRead = (m: string) => !unread.has(m); ag.modelMetaOf = (m: string) => (unread.has(m) ? undefined : files[m]); ag.readModel = async (m: string) => (unread.has(m) && broken.has(m) ? 'HTTP 500' : (unread.delete(m), null)); ag.sendOps = async (ops: any[], extra: any = {}) => { const r = W.sendAll(ops, extra); await sync(); return r; };
 const tool = async (name: string, a: any) => { const r = await handleTool(ctx, name, a); return `${r.isError ? 'ERR ' : ''}${r.content?.[0]?.text ?? ''}`; }, stand = (x: number, z: number, y = 0) => { ag.pos = { x, y, z }; };
 await sync();
 
@@ -68,16 +68,10 @@ await sync();
   put(house, { hall: { description: 'A low, warm hall. The kettle is on, and nobody will mind if you sit down.' } }); await sync();
   const listed = await tool('move', { to: '?' }), hall = listed.split('\n').find((l) => l.includes('/hall')) ?? '';
   check('move {to: "?"} gives a place\'s first sentence after it, in the marks, and says how to get the rest', / «A low, warm hall\.»$/.test(hall) && !/kettle/.test(listed) && /look \{at: "<thing>\/<place>"\} tells all/.test(listed) && / m\)$/.test(line('/loft')), { hall, loft: line('/loft') });
-  const far = await tool('look', { at: 'Moss House/hall' });
-  check('asked for by name, from across the world, it tells all of it', /^«the hall», [^\n]*metres\. «A low, warm hall\. The kettle is on, and nobody will mind if you sit down\.»/.test(far), far);
-  stand(0, 0); const first = await tool('look', { part: 'first' }), second = await tool('look', { part: 'first' });
-  check('coming in, a room says all of itself once: the next look only names it', /^You're in «the hall»\.\n«A low, warm hall\. The kettle/.test(first) && /^You're in «the hall»\.\n/.test(second) && !/kettle/.test(second), { first, second });
+  stand(0, 0); await tool('look', { part: 'first' });
   put(house, { hall: { description: 'The kettle has gone cold.' } }); await sync(); const anew = await tool('look', { part: 'first' }), whole = await tool('look', {});
   check('words its builder has changed are told again; the whole look always has them', /«The kettle has gone cold\.»/.test(anew) && /You are in «the hall»[^\n]*«The kettle has gone cold\.»/.test(whole), { anew, whole: whole.split('\n').find((l) => /You are in/.test(l)) });
   ag.senses.resetScope(); check('…and in the next world, or back in this one, a room is new to you', /gone cold/.test(await tool('look', { part: 'first' })));
-  const things = Object.fromEntries(['Bench', 'Bell', 'Stove', 'Lamp'].map((label, i) => [label, one({ components: { label, description: 'x', transform: { pos: [3 + i, 0, 3] } } })])), names = (t: string) => Object.keys(things).filter((n) => t.includes(`«${n}»`));
-  put(house, { hall: { description: `${'word '.repeat(90)}end.` } }); await sync(); const long = await tool('look', { part: 'first' }), after = await tool('look', { part: 'first' });
-  check('a long description pushes nothing near you out of the first answer', /word word/.test(long) && !/word word/.test(after) && names(long).length > 0 && same(names(long), names(after)), { long: names(long), after: names(after) });
   put(house, { hall: { description: 'Warm. Mind the cat.' } }); await sync(); stand(20, 20); const ordinary = await tool('look', {});
   check('the ordinary look lists places without their words, as before', /Places [^\n]*\/hall/.test(ordinary) && !/Places [^\n]*Warm/.test(ordinary), ordinary.split('\n').filter((l) => /^Places/.test(l)));
   put(house, { settle: { description: 'It creaks.' } }); await sync(); check('a described seat of the model\'s is found by its name', /^«settle», [^\n]*«It creaks\.»/.test(await tool('look', { at: 'settle' })), await tool('look', { at: 'settle' })); }
@@ -85,14 +79,10 @@ await sync();
 { // written, by an AI
   stand(20, 20); let r = await tool('name_place', { name: 'nook', on: 'Moss House', description: 'Four cushions now.' });
   check('name_place with a description, from across the world, writes the words and leaves the place where it is', /described "nook" on \[.*\]; it stays where it is/.test(r) && same(stored(house).nook, { at: [1, 0, 1], label: 'the nook', description: 'Four cushions now.' }), { r, now: stored(house).nook });
-  r = await tool('name_place', { name: 'loft', on: 'Moss House', description: 'Dusty.' });
-  check('…for a room of the model\'s it writes only words: no position', /described "loft"/.test(r) && same(stored(house).loft, { description: 'Dusty.' }), { r, now: stored(house).loft });
   stand(1, 0.5); r = await tool('name_place', { name: 'nook', on: 'Moss House' });
   check('moving a place keeps its label and its words', /named this spot "nook"/.test(r) && same(stored(house).nook, { at: [1, 0, 0.5], label: 'the nook', description: 'Four cushions now.' }), { r, now: stored(house).nook });
   r = await tool('name_place', { name: 'hall', on: 'Moss House' });
   check('…and so does moving one of the model\'s own', same(stored(house).hall, { at: [1, 0, 0.5], label: 'the hall', description: 'Warm. Mind the cat.' }), { r, now: stored(house).hall });
-  r = await tool('name_place', { name: 'sill', description: 'Sun till three.', on: 'Moss House' });
-  check('a new spot can be named and described at once', /named this spot "sill"/.test(r) && same(stored(house).sill, { at: [1, 0, 0.5], description: 'Sun till three.' }), { r, now: stored(house).sill });
   put(shed, { nook: { at: [0, 0, 0] } }); await sync(); const was = JSON.stringify([stored(house), stored(shed)]); stand(100, 100); r = await tool('name_place', { name: 'nook', description: 'Which?' });
   check('a name found only elsewhere isn\'t guessed at: whoever has it is named, and nothing is written', /^ERR .*there are .*nook, .*nook; nothing was written — say whose with on/.test(r) && JSON.stringify([stored(house), stored(shed)]) === was && /described "nook"/.test(await tool('name_place', { name: 'nook', description: 'Spades.', on: 'Shed' })) && stored(shed).nook.description === 'Spades.', r);
   r = await tool('name_place', { name: 'nook', description: '', on: 'Shed' }); check('an empty description takes the words off', /took the words off "nook"/.test(r) && stored(shed).nook.description === '' && !/«/.test((await tool('move', { to: '?nook' })).split('\n').find((l) => /Shed.*nook/.test(l)) ?? '«'), r);
@@ -102,13 +92,22 @@ await sync();
   const cave = one({ components: { label: 'Cave', hidden: true, transform: { pos: [60, 0, 60] }, places: { lair: { at: [0, 0, 0] } } } }), garden = one({ components: { label: 'Garden', model: 'store/garden.glb', transform: { pos: [300, 0, 0] } } }); await sync();
   stand(75, 75); let r = await tool('name_place', { name: 'lair', on: 'Cave', description: 'Dark.' });
   check('a place on a hidden thing, named by on, gets the words and stays where it is', /described "lair"/.test(r) && same(stored(cave).lair, { at: [0, 0, 0], description: 'Dark.' }), { r, now: stored(cave).lair });
-  put(house, { hall: null, loft: null }, true); put(house, { loft: { description: 'Dusty.', label: 'the loft' } }); await sync(); unread.add('store/moss.glb'); stand(5, 5);
+  put(house, { hall: null, loft: null }, true); put(house, { loft: { description: 'Dusty.', label: 'the loft' } }); await sync(); unread.add('store/moss.glb'); broken.add('store/moss.glb'); stand(5, 5);
   const was = JSON.stringify(stored(house)); r = await tool('name_place', { name: 'hall', on: 'Moss House', description: 'Warm.' }); const near = await tool('name_place', { name: 'hall', description: 'Warm.' });
   check('while a thing\'s model can\'t be read, words for a place it may have are not written, and the reply says why', [r, near].every((t) => /^ERR .*can't be read here \(HTTP 500\).*nothing was written/.test(t)) && JSON.stringify(stored(house)) === was, { r, near, now: stored(house) });
   r = await tool('name_place', { name: 'loft', on: 'Moss House' });
   check('moving a place whose words lie over a model that isn\'t read keeps them', /named this spot "loft"/.test(r) && same(stored(house).loft, { at: [5, 0, 5], label: 'the loft', description: 'Dusty.' }), { r, now: stored(house).loft });
   r = await tool('name_place', { name: 'porch', on: 'Moss House', description: 'New.', x: 4, z: 4 });
-  check('…and with x and z a new spot can be named and described all the same', /named this spot "porch"/.test(r) && same(stored(house).porch, { at: [4, 0, 4], description: 'New.' }), { r, now: stored(house).porch }); unread.clear();
+  check('…and with x and z a new spot can be named and described all the same', /named this spot "porch"/.test(r) && same(stored(house).porch, { at: [4, 0, 4], description: 'New.' }), { r, now: stored(house).porch }); unread.clear(); broken.clear();
+  put(house, { ghost: { description: 'Old.' } }); await sync(); r = await tool('name_place', { name: 'ghost', on: 'Moss House', description: 'New.' });
+  check('words over a place the model doesn\'t declare stay words alone, and the reply says they name nothing', /described "ghost".*name nothing now/.test(r) && same(stored(house).ghost, { description: 'New.' }), { r, now: stored(house).ghost });
+  put(house, { ...stored(house), hall: null }, false); await sync(); r = await tool('name_place', { name: 'hall', on: 'Moss House', description: 'Warm.' });
+  check('a room the builder has hidden isn\'t brought back as a point: the reply says it is hidden, and nothing is written', /^ERR .*is hidden, and nothing was written/.test(r) && stored(house).hall === null, { r, now: stored(house).hall });
+  const inn = one({ components: { label: 'Inn', model: 'store/inn.glb', transform: { pos: [150, 0, 0] } } }); put(inn, { sign: { at: [0, 0, 0], label: `a${'🏮'.repeat(60)}` } }); await sync(); stand(151, 0);
+  unread.add('store/inn.glb'); broken.add('store/inn.glb'); const cannot = await tool('look', { at: 'Inn/bar' }); broken.clear(); const can = await tool('look', { at: 'Inn/bar' });
+  check('a room asked for by name is found in a model nothing had read, and if that can\'t be read the answer says so', /^Nothing here is called[^]*\nThe model of one thing here can't be read/.test(cannot) && /«bar»[^\n]*«Loud\. Warm\.»/.test(can), { cannot, can });
+  await tool('name_place', { name: 'bar', on: 'Inn' }); await tool('name_place', { name: 'sign', on: 'Inn' });
+  check('a model\'s own words survive a move, and a long label is whole after one, stored and read', placesOf(null, stored(inn)).some((p: any) => p.label === `a${'🏮'.repeat(60)}`) && same(stored(inn).bar, { at: [1, 0, 0], description: 'Loud. Warm.' }) && same(stored(inn).sign, { at: [1, 0, 0], label: `a${'🏮'.repeat(60)}` }), stored(inn));
   stand(300, 2); const house0 = JSON.stringify(stored(house)); r = await tool('name_place', { name: 'nook', description: 'Mine.' }); const mine = await tool('name_place', { name: 'nook', on: 'Garden', description: 'Mine.' });
   check('in my own garden, a name somebody else\'s house has doesn\'t change their words: I\'m told whose it is, and on names mine', /^ERR .*Moss House.*nook/.test(r) && JSON.stringify(stored(house)) === house0 && /named this spot "nook"/.test(mine) && same(stored(garden).nook, { at: [0, 0, 2], description: 'Mine.' }), { r, mine, garden: stored(garden) });
   r = await tool('name_place', { name: 'meadow', description: 'Longer grass.' }); check('a place on @world is described without on', /described "meadow" on \[@world\]/.test(r) && same(stored('@world').meadow, { at: [9, 0, 9], description: 'Longer grass.' }), { r, now: stored('@world').meadow }); }

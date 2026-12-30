@@ -157,7 +157,7 @@ export function describe(w, { part = 'first', at = '', told = new Set(), known =
   told.clear();
   const m = mine(), f = faced(), ps = people(), nobody = ps.length ? [] : [{ kind: 'person', text: 'Nobody else is here.' }];
   for (const k of spoken) told.add(k);
-  if (part === 'all') { const rows = [...ps.map(meet), ...(f ? [f.line] : []), ...grouped(things.filter((t) => !spoken.has(t.id)).sort((a, b) => a.d - b.d)).map(thingLine), ...places.filter((x) => !spoken.has(x.key)).map((x) => wayLine(x, invites(x)))], over = rows.length - ALL_MAX;
+  if (part === 'all') { const rows = [...ps.map(meet), ...(f ? [f.line] : []), ...grouped(things.filter((t) => !spoken.has(t.id)).sort((a, b) => a.d - b.d)).map(thingLine), ...places.filter((x) => !spoken.has(x.key)).map((x, i) => wayLine(x, i < ALL_MAX ? invites(x) : ''))], over = rows.length - ALL_MAX;
     return [m.line, ...roomSays(true), ...nobody, ...rows.slice(0, ALL_MAX), ...(over > 0 ? [{ kind: 'left', text: `And ${over} more lines, farther off.` }] : [])]; }
 
   const lines = [m.line, ...nobody, ...ps.slice(0, FIRST.people).map(meet)];

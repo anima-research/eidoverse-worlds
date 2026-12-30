@@ -190,9 +190,9 @@ try {
       await tool("move", walkWords({ to: "entrance", run: true }));
       r = await tool("name_place", { name: "hall", description: "A low, warm hall. Mind the cat." });
       const said = await tool("look", { at: "tower/hall" }), list = await tool("move", { to: "?hall" }), kept = JSON.stringify(a.entities.get(sceneId(a, "tower")).places.hall);
-      r += ` | ${await tool("move", walkWords({ to: "tower/hall", run: true }))}`; const come = [await tool("look", { part: "first" }), await tool("look", { part: "first" })];
+      const walk = await tool("move", walkWords({ to: "tower/hall", run: true })), come = [walk, await tool("look", { part: "first" }), await tool("look", { part: "first" })];
       R.g3.check("a room the model declares is described from outside: only the words are stored, its place in the list opens with the first sentence, its name tells all of it, the walk still finds it, and coming in tells it once",
-        /described "hall" on \[tower\]; it stays where it is/.test(r) && kept === '{"description":"A low, warm hall. Mind the cat."}' && /«A low, warm hall\. Mind the cat\.»/.test(said) && /«A low, warm hall\.»\s*$/.test(list) && /arrived at tower\/hall/.test(r) && come.filter((t) => /Mind the cat/.test(t)).length <= 1, JSON.stringify({ r, kept, said, list, come }));
+        /described "hall" on \[tower\]; it stays where it is/.test(r) && kept === '{"description":"A low, warm hall. Mind the cat."}' && /«A low, warm hall\. Mind the cat\.»/.test(said) && /«A low, warm hall\.»\s*$/.test(list) && /arrived at tower\/hall/.test(walk) && come.filter((t) => /Mind the cat/.test(t)).length === 1, JSON.stringify({ r, kept, said, list, come }));
       // …and when nothing has had a reason to read the model's file yet, the tool reads it (hesperus on #696: it named the spot outside instead)
       const lib2 = await upload("barge", await buildGlb(boxes, { building: { rooms: [{ id: "attic", min: [-2, 0.3, -2], max: [2, 2.9, 2] }] } }));
       await legacyVerb(a, "spawn", { id: "barge", lib: lib2, pos: [0, gy, 60], yaw: 0, collide: false }); await tryUntil("the barge is here", () => a.entities.get(sceneId(a, "barge")), { ms: 3000, step: 20 });

@@ -724,6 +724,12 @@ export class AgentSenses {
   private known = new Map<string, string>();
   /** The short look (shared/describe.js, the sentences /look says in the browser), with each thing's handle and where it
    *  is after its line. hint: false leaves the last line out. What was said meanwhile stays unread, and the last line says how to get everything it leaves out. */
+  /** One thing, person or place by name. A name found nowhere may be a room of a model that wasn't read: it is, and then asked again. */
+  async lookAt(at: string, laneLine?: string): Promise<string> {
+    const missed = (t: string) => /^Nothing here is called /m.test(t); let said = this.lookAround({ at }, laneLine); if (!missed(said)) return said;
+    const left = await this.a.places.readRooms(); said = this.lookAround({ at }, laneLine);
+    return left && missed(said) ? `${said}\nThe model${left === 1 ? " of one thing" : `s of ${left} things`} here can't be read, so a room of ${left === 1 ? "its" : "theirs"} may be missing.` : said;
+  }
   lookAround(o: { part?: "first" | "more" | "me"; at?: string; hint?: boolean } = {}, laneLine?: string, nowMs = this.a.serverNow()): string {
     const at = this.a.myPlace(nowMs), st = this.a.replica?.st, all = 'look {part: "all"}';
     if (!at || !st) return [laneLine, `Where you are isn't known yet (${st ? "your seat hasn't resolved; vacate gets you up" : "the world hasn't arrived"}). ${all} says what is known.`].filter(Boolean).join("\n");
