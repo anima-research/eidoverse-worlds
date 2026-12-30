@@ -8,10 +8,10 @@ let toldThem = false;
 export function playWhenAllowed(audio, who = 'someone') {
   audio.__ewWantPlay = true;
   audio.play().then(() => { pending.delete(audio); }).catch((err) => {
-    if (err?.name === 'AbortError' || audio.__ewWantPlay === false) { pending.delete(audio); return; }
+    if (audio.__ewWantPlay === false) { pending.delete(audio); return; }
     pending.add(audio);
     arm();
-    if (!toldThem) {
+    if (!toldThem && err?.name !== 'AbortError') {
       toldThem = true;
       logChat('*', 'tap anywhere to enable audio — your browser is holding it until you do');
       console.warn(`[voice] autoplay blocked (${who}) — waiting for a user gesture. `

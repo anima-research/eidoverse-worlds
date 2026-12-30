@@ -84,9 +84,18 @@ const atPos = (p: [number, number, number]) => ({ getWorldPosition: (v: any) => 
   SO.tickSounds();
   S.check("one-shot that finished while out of earshot stays paused on return",
     pausedFar && el.paused, { pausedFar, paused: el.paused });
+  // Re-rung while still far away, then walked up to: plays at new playhead
+  pos[0] = 200;
+  ST.setServerNow(20000);
+  ST.bus.emit("comp", { id: "bell", type: "sound", data: { src: "store/audio/b.mp3", playing: true, loop: false, radius: 10, near: 2, volume: 1, t0: 20000 } });
+  pos[0] = 2;
+  ST.setServerNow(22000);
+  SO.tickSounds();
+  S.check("finished one-shot re-rung while far away plays on return at the new playhead",
+    !el.paused && Math.abs(el.currentTime - 2) < 1e-6, { paused: el.paused, currentTime: el.currentTime });
 }
 
-// audio-unlock.js: AbortError from pausing a loading sound is NOT autoplay block, and a paused sound is dropped on click
+// audio-unlock.js: paused (__ewWantPlay=false) drops with no banner/retry; wanted AbortError stays held without banner
 {
   const r = Bun.spawnSync(["bun", "-e", `
     const { mock } = await import("bun:test");
@@ -96,22 +105,24 @@ const atPos = (p: [number, number, number]) => ({ getWorldPosition: (v: any) => 
     globalThis.addEventListener = (e, fn) => listeners.push({ e, fn });
     globalThis.removeEventListener = () => {};
     const { playWhenAllowed } = await import(path.resolve("client/lib/audio/audio-unlock.js"));
-    let plays = 0;
-    const aborting = { play: () => { plays++; return Promise.reject(Object.assign(new Error("aborted"), { name: "AbortError" })); } };
-    playWhenAllowed(aborting, "far-radio");
+    let farPlays = 0;
+    const farAbort = { play: () => { farPlays++; return Promise.reject(Object.assign(new Error("aborted"), { name: "AbortError" })); } };
+    playWhenAllowed(farAbort, "far-radio");
+    farAbort.__ewWantPlay = false; // paused while loading
     await Promise.resolve(); await Promise.resolve();
-    const afterAbort = { chats: chats.length, listeners: listeners.length };
-    let blockedPlays = 0;
-    const blocked = { play: () => { blockedPlays++; return Promise.reject(Object.assign(new Error("blocked"), { name: "NotAllowedError" })); } };
-    playWhenAllowed(blocked, "near-radio");
+    const afterFar = { chats: chats.length, listeners: listeners.length };
+    let voicePlays = 0;
+    const wantedAbort = { play: () => { voicePlays++; return voicePlays === 1 ? Promise.reject(Object.assign(new Error("aborted"), { name: "AbortError" })) : Promise.resolve(); } };
+    playWhenAllowed(wantedAbort, "voice");
     await Promise.resolve(); await Promise.resolve();
-    blocked.__ewWantPlay = false; // moved out of earshot before user tapped
+    const afterWantedAbort = { chats: chats.length, listeners: listeners.length };
     for (const l of listeners.filter((x) => x.e === "click")) l.fn();
-    console.log(JSON.stringify({ afterAbort, blockedPlays, chats: chats.length }));
+    await Promise.resolve();
+    console.log(JSON.stringify({ afterFar, afterWantedAbort, farPlays, voicePlays }));
   `], { stdout: "pipe", stderr: "pipe" });
   const got = JSON.parse(r.stdout.toString().trim().split("\n").pop() || "{}");
-  S.check("audio-unlock ignores AbortError (no false tap banner) and drops __ewWantPlay=false elements on click",
-    got.afterAbort?.chats === 0 && got.afterAbort?.listeners === 0 && got.blockedPlays === 1 && got.chats === 1,
+  S.check("audio-unlock drops paused far sound silently, while wanted AbortError stays held without banner and retries on click",
+    got.afterFar?.chats === 0 && got.afterFar?.listeners === 0 && got.afterWantedAbort?.chats === 0 && got.farPlays === 1 && got.voicePlays === 2,
     JSON.stringify(got) + (r.stderr.toString() || ""));
 }
 

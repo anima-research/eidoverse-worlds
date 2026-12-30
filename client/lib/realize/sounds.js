@@ -164,6 +164,7 @@ function applyFrom(id, data) {
     const root = entities.get(id);
     const far = isMineMuted(id) || (!!root && (root.getWorldPosition(_pos), camera.getWorldPosition(_me), _pos.distanceTo(_me) >= sound.radius));
     if (far) {
+      h.done = false;
       h.capped = true;
       h.el.__ewWantPlay = false;
       try { h.el.pause(); } catch { }
