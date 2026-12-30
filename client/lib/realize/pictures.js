@@ -96,16 +96,19 @@ async function hang(id, picture, rev) {
   hung.set(id, { picture, quad: q, root, aspect });
 }
 
-/** The picture that hangs there, wider or narrower: true when that is all that changed. */
-function resize(id, picture) {
-  const h = hung.get(id), was = h?.picture; if (!was || entities.get(id) !== h.root || was.src !== picture.src || was.lit !== picture.lit || was.width === picture.width) return false;
+/** Same picture already hanging (or loading) on this root: resize if width changed, otherwise no-op. */
+function sameOrResize(id, picture) {
+  const h = hung.get(id), was = h?.picture;
+  if (!was || entities.get(id) !== h.root || was.src !== picture.src || was.lit !== picture.lit) return false;
   if (clientMayFetch(picture.src, 'image', allowUntrusted()) === blocked.has(id)) return false;
-  h.picture = picture; h.quad.userData.size(picture.width ?? 1, (picture.width ?? 1) * (h.aspect ?? 1)); holdExtent(h.root, h.quad, picture, h.aspect ?? 1);
+  if (was.width !== picture.width) {
+    h.picture = picture; h.quad.userData.size(picture.width ?? 1, (picture.width ?? 1) * (h.aspect ?? 1)); holdExtent(h.root, h.quad, picture, h.aspect ?? 1);
+  }
   return true;
 }
 function applyFrom(id, data) {
   const norm = data == null ? null : normalizePicture(data, { clip: true });
-  if (norm?.ok && resize(id, norm.picture)) return;
+  if (norm?.ok && sameOrResize(id, norm.picture)) return;
   const rev = bump(id);
   if (data == null) { pending.delete(id); takeDown(id); return; }
   if (!norm.ok) {
@@ -126,12 +129,12 @@ bus.on('entity', ({ id, kind }) => {
   if (kind === 'remove' || kind === 'demote') {
     bump(id);
     const h = hung.get(id);
-    if (h) { hung.delete(id); h.quad.userData.dispose?.(); if (kind === 'demote') pending.set(id, h.picture); }
+    if (h) { takeDown(id); if (kind === 'demote') pending.set(id, h.picture); }
     if (kind === 'remove') pending.delete(id);
   } else if (kind === 'spawn') {
     const rev = bump(id);
     const h = hung.get(id);
-    if (h) { hung.delete(id); h.quad.userData.dispose?.(); pending.set(id, h.picture); }
+    if (h) { takeDown(id); pending.set(id, h.picture); }
     if (pending.has(id)) void hang(id, pending.get(id), rev);
   }
 });

@@ -19,3 +19,10 @@ export const renderer = { getMaxAnisotropy: () => 16 };
 export const primeFiles = async () => {};
 export const toasts = [];
 export const toast = (t) => { toasts.push(String(t)); };
+// material.js: world.js findPart + render/materials.js prepareMaterial
+export const findPart = (root, name) => {
+  let hit = null;
+  root?.traverse?.((o) => { if (!hit && o.name === name) hit = o; });
+  return hit;
+};
+export const prepareMaterial = () => {};

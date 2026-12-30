@@ -18,7 +18,7 @@ const S = suite("picture-realize");
 const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok, detail);
 
 plugin({ name: 'picture-realize-stubs', setup(b) {
-  for (const m of ['core', 'base', 'assets', 'world', 'edit/inspect', '(ui/)?ui'])
+  for (const m of ['core', 'base', 'assets', 'world', 'edit/inspect', '(ui/)?ui', 'render/materials'])
     stubResolve(b, new RegExp(`^(\\.\\.?/)+${m}\\.js$`), () => ({ path: here('../stubs/guard-label-stub.mjs') }));
 } });
 
@@ -231,6 +231,75 @@ console.log('\n10. a picture takes the viewer\'s anisotropy, a library file and 
   settings.set('textures.anisotropy', null); (await import('../../client/lib/render/anisotropy.js')).__resetForTest();
   check('A1 a library picture asks the image door for up to 16, and a link\'s texture is set to the booted 8 before its upload',
     !err && asked.length === 1 && asked[0]?.anisotropy === 16 && link?.anisotropy === 8, { err, asked, link: link?.anisotropy });
+}
+
+console.log('\n11. promote replay (entity: spawn + comp) does not double-load, and demote cleans up owned CanvasTextures + quads');
+{
+  const matReal: any = await import('../../client/lib/realize/material.js');
+  // 11a: pictures.js demote detaches quad from old root, and spawn + immediate comp replay triggers 1 load (not 2)
+  {
+    const r1 = spawn('frame'), n0 = loads.length;
+    comp('frame', { src: IMG('p1'), description: 'promote test' });
+    const l1 = await held(IMG('p1'), n0); l1.release(); await settled(l1);
+    stub.bus.emit('entity', { id: 'frame', kind: 'demote' });
+    const oldRootCleared = quadsOn(r1) === 0 && l1.tex.disposed;
+    const n1 = loads.length;
+    const r2 = spawn('frame');
+    comp('frame', { src: IMG('p1'), description: 'promote test' });
+    const l2 = await held(IMG('p1'), n1); l2.release(); await settled(l2);
+    check('11a picture demote detaches quad from old root and spawn + comp replay starts one load, not two',
+      oldRootCleared && loads.length === n1 + 1 && mapOf('frame') === IMG('p1') && quadsOn(r2) === 1,
+      JSON.stringify({ oldRootCleared, newLoads: loads.length - n1, quads: quadsOn(r2) }));
+    remove('frame');
+  }
+
+  // 11b: material.js owned CanvasTexture disposal on demote + no double-load on spawn + comp replay + stale completion disposal
+  {
+    const makeHost = () => {
+      const root = new Node();
+      const mat: any = {
+        disposed: 0,
+        dispose() { this.disposed++; },
+        clone() { return { ...this, disposed: 0, dispose() { this.disposed++; } }; },
+      };
+      const screen = new Mesh(null, mat); screen.name = 'Screen';
+      root.add(screen);
+      return { root, screen, orig: mat };
+    };
+    const mComp = (id: string, data: unknown) => stub.bus.emit('comp', { id, type: 'material', data });
+    const h1 = makeHost(); stub.entities.set('tv', h1.root); stub.bus.emit('entity', { id: 'tv', kind: 'spawn' });
+    const n0 = loads.length;
+    mComp('tv', { node: 'Screen', texture: IMG('m1'), description: 'screen' });
+    const l1 = await held(IMG('m1'), n0); l1.release();
+    await until('tv wears m1', () => matReal._worn.has('tv'), { ms: 2000 });
+    const clone1 = h1.screen.material;
+
+    // demote must restore original material, dispose clone, and dispose owned texture
+    stub.bus.emit('entity', { id: 'tv', kind: 'demote' });
+    const demoteClean = h1.screen.material === h1.orig && clone1.disposed === 1 && l1.tex.disposed;
+
+    // promote: spawn immediately followed by comp replay (as models.js emitCompBag does) must start ONE load
+    const h2 = makeHost(); stub.entities.set('tv', h2.root);
+    const n1 = loads.length;
+    stub.bus.emit('entity', { id: 'tv', kind: 'spawn' });
+    mComp('tv', { node: 'Screen', texture: IMG('m1'), description: 'screen' });
+    const l2 = await held(IMG('m1'), n1); l2.release();
+    await until('tv re-wears m1', () => matReal._worn.has('tv'), { ms: 2000 });
+    check('11b material demote restores original & disposes owned texture; spawn + comp replay starts one load',
+      demoteClean && loads.length === n1 + 1 && !l2.tex.disposed && h2.screen.material?.map === l2.tex,
+      JSON.stringify({ demoteClean, newLoads: loads.length - n1, l2Disposed: l2.tex.disposed }));
+
+    // stale in-flight load released after remove must dispose its owned texture
+    const n2 = loads.length;
+    mComp('tv', { node: 'Screen', texture: IMG('m2'), description: 'screen 2' });
+    const l3 = await held(IMG('m2'), n2);
+    stub.entities.delete('tv'); stub.bus.emit('entity', { id: 'tv', kind: 'remove' });
+    l3.release();
+    await until('stale material texture disposed', () => l3.tex.disposed, { ms: 2000 });
+    check('11c stale material load released after remove disposes its owned texture',
+      l3.tex.disposed && l2.tex.disposed && !matReal._worn.has('tv'),
+      JSON.stringify({ l3Disposed: l3.tex.disposed, l2Disposed: l2.tex.disposed, worn: matReal._worn.has('tv') }));
+  }
 }
 
 S.done();

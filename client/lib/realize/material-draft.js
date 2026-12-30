@@ -75,7 +75,7 @@ function applyMaterials(id, obj = entities.get(id)) {
     const next = orig.map((mat, i) => {
       const o = mat ? overrideFor(bag, slots.get(mat)) : null;
       const sh = mat ? shaderFor(bag, slots.get(mat)) : null;
-      if (!o && !sh) return mat;
+      if (!o && !sh) { if (clones[i]) { clones[i].dispose(); clones[i] = null; } return mat; }
       n++;
       let c = clones[i];
       if (!c || c.__from !== mat || c.__code !== (sh?.code ?? null)) {
