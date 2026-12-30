@@ -29,7 +29,7 @@ for (const refused of [true, false]) {
 // thing up would start the walk that was just stopped. A route refused still tries it (the control)
 for (const why of ["superseded by a newer walk or a stop", "no route: the way there is sealed"]) {
   const walks: number[][] = [];
-  const ag: any = { pos: { x: 0, z: 0 }, myOccupancy: null,
+  const ag: any = { pos: { x: 0, z: 0 }, myPlace: () => null, myOccupancy: null,
     destination: () => ({ x: 1, z: 1, y: 1, label: "cup", orBeside: { x: 2, z: 2, y: 0, label: "cup" } }),
     walkTo: async (x: number, z: number, _r: boolean, _t: number, _tol: number, _y: unknown, _n: unknown, receipt: any) => { walks.push([x, z]); receipt.refusal = why; return false; } };
   const out: any = await handleTool({ agent: ag } as any, "move", { to: "cup" });
@@ -42,7 +42,7 @@ for (const why of ["superseded by a newer walk or a stop", "no route: the way th
 // route refused, then the walk stopped during the fallback beside what holds it up: the tries end there (not the next
 // spot beside), and the stop is what's said, not the first refusal
 { const walks: number[][] = []; const answers = ["no route: the way there is sealed", "superseded by a newer walk or a stop", "no route: never asked"];
-  const ag: any = { pos: { x: 0, z: 0 }, myOccupancy: null,
+  const ag: any = { pos: { x: 0, z: 0 }, myPlace: () => null, myOccupancy: null,
     destination: () => ({ x: 1, z: 1, y: 1, label: "cup", orBeside: { x: 2, z: 2, y: 0, label: "cup", orBeside: { x: 3, z: 3, y: 0, label: "cup" } } }),
     walkTo: async (x: number, z: number, _r: boolean, _t: number, _tol: number, _y: unknown, _n: unknown, receipt: any) => { receipt.refusal = answers[walks.length]; walks.push([x, z]); return false; } };
   const out: any = await handleTool({ agent: ag } as any, "move", { to: "cup" });
