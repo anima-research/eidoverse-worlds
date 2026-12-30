@@ -19,8 +19,9 @@ const ARGV = process.argv.slice(2);
 const argOf = (f) => { const i = ARGV.indexOf(f); return i < 0 ? null : ARGV[i + 1]; };
 const CASE = argOf('--case');
 
-// main: four shadowed lamps at full detail; default: the medium quality's; nocache: ?shadowcache=0, the lab's A/B switch
-const CASES = { main: { dial: '4', url: '' }, starve: { dial: '4', url: '' }, default: { dial: null, url: '' }, nocache: { dial: '4', url: '?shadowcache=0' } };
+// main: four shadowed lamps at full detail; default: the medium quality's; nocache: ?shadowcache=0, the lab's A/B switch;
+// still: the still things past the sun's list, on a renderer that remembers what was drawn into each map
+const CASES = { main: { dial: '4', url: '' }, starve: { dial: '4', url: '' }, default: { dial: null, url: '' }, nocache: { dial: '4', url: '?shadowcache=0' }, still: { dial: '4', url: '' } };
 
 if (CASE) {
   const C = CASES[CASE];
@@ -102,6 +103,80 @@ if (CASE) {
     settle();
     const keys = Object.keys(lamps), n = over(keys, () => frames(60));
     check('ST1 four dirty lamps, budget 2: the two in view redraw nearly every frame, and the two behind still redraw', rig.shadowUpdateBudget() === 2 && n[0] >= 56 && n[1] >= 56 && n[2] >= 1 && n[3] >= 1, Object.fromEntries(keys.map((k, i) => [k, n[i]])));
+    out();
+  }
+
+  if (CASE === 'still') {
+    // what each map holds: 'texture/layer' → 'face id' → { o, m: where it stood, as: how much of it }. Drawn over what is there, a thing that moved is there twice
+    const maps = new Map(), F = new THREE.Frustum(), M = new THREE.Matrix4(); let rt = null, layer = 0, fn = null, drew = [];
+    const held = (r = rt, l = layer) => { const k = `${r.texture.name}/${l}`; if (!maps.has(k)) maps.set(k, new Map()); return maps.get(k); };
+    const at = (o) => o.matrixWorld.elements.map((x) => +x.toFixed(4)).join();
+    Object.assign(renderer, { getRenderTarget: () => rt, setRenderTarget: (r, l = 0) => { rt = r; layer = l; }, getRenderObjectFunction: () => fn, setRenderObjectFunction: (f) => { fn = f; }, _textures: { updateRenderTarget: (r) => { for (const k of maps.keys()) if (k.startsWith(`${r.texture.name}/`)) maps.delete(k); } },
+      renderObject(o) { const f = rt.viewport.toArray().slice(0, 2).join(), key = `${f} ${o.id} ${at(o)}`, as = o.userData.shadowFade ?? 1, had = held().get(key); drew.push(o); held().set(key, { o, m: at(o), as: Math.max(as, had?.as ?? 0) }); },
+      render(sc, cam) {
+        const name = sc.children[0]?.material?.name; if (name === 'shadow wipe') { held().clear(); return; }
+        if (name === 'shadow static copy') { const from = maps.get(`LampShadowStatic/${sc.userData.layer.value}`) ?? new Map(); maps.set(`${rt.texture.name}/${layer}`, new Map(from)); return; }
+        if (renderer.autoClear) held().clear();
+        F.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse.copy(cam.matrixWorld).invert()));
+        world.traverseVisible((o) => { if (o.isMesh && o.layers.test(cam.layers) && (!o.frustumCulled || F.intersectsObject(o))) fn(o, sc, cam, o.geometry, o.material, null, null, null, null); });
+      } });
+    const mapOf = (k) => { const r = row(k), o = new THREE.Vector3(...r.pos); return [...(maps.get(`LampShadow/${r?.layer}`)?.values() ?? [])].filter((e) => { const [x, y, z] = e.m.split(',').slice(12).map(Number), g = e.o.geometry.boundingSphere; return o.distanceTo(new THREE.Vector3(x, y, z)) < r.far + g.radius; }); };   // past its light a map may hold what it likes: no surface there reads it
+    const inMap = (k, o) => mapOf(k).filter((e) => e.o === o).reduce((a, e) => Math.max(a, e.as), 0);
+    const tick = async (n = 1, ms = 16) => { for (let i = 0; i < n; i++) { frame(ms); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); } };
+    const soft = (more = {}) => { const m = new THREE.MeshStandardMaterial(more); m.userData.shadowFade = true; return m; };
+    const things = new Map(), thing = (id, pos, size, mat = soft()) => { const g = new THREE.Group(), m = new THREE.Mesh(new THREE.BoxGeometry(...size), mat); g.position.set(...pos); g.add(m); world.add(g); g.updateMatrixWorld(true); rig.registerCaster(id, g); things.set(id, m); return m; };
+    const lose = (id) => { const m = things.get(id); rig.releaseCaster(id); world.remove(m.parent); things.delete(id); };
+    const lamp = (id, pos, range = 5) => rig.requestLight(id, { authored: true, intensity: 20, range, shadows: true, pos });
+    rig.setCasterBudget(2); lamp('a', [0, 2.4, 0]); lamp('b', [6, 2.4, 0]);
+    thing('wallA', [0, 1.4, -3], [6, 2.8, 0.1]); thing('wallB', [6, 1.4, -3], [6, 2.8, 0.1]);   // the sun's two
+    const sofa = thing('sofa', [-1.5, 0.4, 1], [1.6, 0.8, 0.9]), cat = thing('cat', [1, 0.1, 0.5], [0.3, 0.2, 0.2]); for (let i = 0; i < 38; i++) thing(`cup${i}`, [(i % 19) * 0.45 - 1.5, 0.5 + (i > 18 ? 0.5 : 0), -2], [0.1, 0.12, 0.1]);
+    await tick(200);
+    const whole = (k) => [...things].filter(([, m]) => inMap(k, m) === 1).length;
+    check('ST2 past the sun\'s two, the sofa, the cat and the cups are in the maps of the lamps that reach them, and castShadow stays the sun\'s list', inMap('a', sofa) === 1 && inMap('a', cat) === 1 && inMap('b', sofa) === 0 && !sofa.castShadow && [...things.values()].filter((m) => m.castShadow).length === 2 && whole('a') + whole('b') >= 42, [whole('a'), whole('b')]);
+    { let n = 0; for (const m of things.values()) { const w = m.matrixWorld; Object.defineProperty(m, 'matrixWorld', { configurable: true, get() { n++; return w; } }); }
+      rig.updateRig(t += 16); world.updateMatrixWorld(true); n = 0; const d0 = drew.length; scene.onBeforeRender(renderer, scene, camera, null); const one = n; n = 0; rig.updateRig(t += 16); world.updateMatrixWorld(true); n = 0; scene.onBeforeRender(renderer, scene, camera, null); const two = n;
+      for (const m of things.values()) { const w = m.matrixWorld; delete m.matrixWorld; Object.defineProperty(m, 'matrixWorld', { configurable: true, writable: true, value: w }); }
+      check('ST3 in a still room nothing is drawn, and an eighth of the things is looked at in a frame, beside the sun\'s two', drew.length === d0 && one <= 2 + Math.ceil(42 / 8) && two <= 2 + Math.ceil(42 / 8) && one > 2, { one, two, of: things.size }); }
+    // somebody walks past, on the sun's list
+    { const s0 = cache('a').staticDraws; rig.setCasterBudget(3); const who = thing('who', [0, 0.9, 1.5], [0.7, 1.7, 0.5]); const go = async (n) => { let least = 1; for (let i = 0; i < n; i++) { who.parent.position.x = Math.sin(t / 900); await tick(); least = Math.min(least, inMap('a', cat), inMap('a', sofa)); } return least; };
+      await go(60); const s1 = cache('a').staticDraws, least = await go(200), twice = mapOf('a').filter((e) => e.o === who && e.m !== at(who)).length;
+      check('ST4 somebody walks past: the cat and the sofa stay in the map, nothing that stands is drawn again, and the walker is where he is and nowhere else', least === 1 && cache('a').staticDraws === s1 && inMap('a', who) > 0 && twice === 0, { least, s0, s1, now: cache('a').staticDraws, twice }); lose('who'); rig.setCasterBudget(2); await tick(120); }
+    // a cup is put down
+    { drew = []; const cup = thing('new', [0.5, 0.5, 1], [0.1, 0.1, 0.1]); let half = 0, left = 0; for (let i = 0; i < 80; i++) { await tick(); if (cup.userData.shadowFade !== undefined) left++; const n = inMap('a', cup); if (n > 0 && n < 1) half++; }
+      check('ST5 a cup that is put down fades onto the map that is there, and nothing else is drawn again for it; the fade is the lamp\'s, not the thing\'s', inMap('a', cup) === 1 && half > 5 && left === 0 && drew.length > 0 && drew.every((o) => o === cup), { half, left, others: drew.filter((o) => o !== cup).length }); lose('new'); await tick(60);
+      rig.setCasterBudget(3); const who = thing('who', [0, 0.9, 1.5], [0.7, 1.7, 0.5]); await tick(90); thing('new', [0.5, 0.5, 1], [0.1, 0.1, 0.1]); let x = 0, twice = 0; for (let i = 0; i < 60; i++) { who.parent.position.x += 0.02; if (inMap('a', things.get('new')) > 0 && !x) rig.updateRequest('a', { pos: [x = 0.02, 2.4, 0] }); await tick(); twice += mapOf('a').filter((e) => e.o === who && e.m !== at(who)).length; }
+      check('ST12 the lamp is nudged while somebody walks and a cup fades in: the walker is not left where he was', x > 0 && twice === 0, { x, twice }); rig.updateRequest('a', { pos: [0, 2.4, 0] }); lose('who'); lose('new'); rig.setCasterBudget(2); await tick(120); }
+    // small things that move: a door's length of time, and longer
+    { let least = 1; const push = async (n, m = cat) => { for (let i = 0; i < n; i++) { m.parent.rotation.y += 0.03; await tick(); least = Math.min(least, inMap('a', m)); } };
+      await push(60); await tick(80); const door = least, late = []; await push(1); for (let i = 0; i < 9; i++) await tick(); await push(110); const gone = inMap('a', cat), others = inMap('a', sofa);
+      await tick(20); const still = inMap('a', cat); for (let i = 0; i < 40; i++) { await tick(); late.push(inMap('a', cat)); }
+      check('ST6 the cat pushed about for a second keeps her shadow; one that goes on moving fades out, the sofa beside her does not, and she fades in again when she has stood for half a second', door === 1 && gone === 0 && others === 1 && still === 0 && late.at(-1) === 1 && late.some((x) => x > 0 && x < 1), { door, gone, others, still, late: late.at(-1) }); }
+    // the lamp itself
+    { let x = 0; const carry = (n) => { return (async () => { for (let i = 0; i < n; i++) { rig.updateRequest('a', { pos: [x += 0.01, 2.4, 0] }); await tick(); } })(); }, wall = things.get('wallA');
+      await carry(1); const nudged = inMap('a', cat); await tick(70); await carry(5); const going = [inMap('a', cat), inMap('a', wall)], d0 = drew.length; await carry(1); const list = new Set(drew.slice(d0)).size; await tick(25); const set = inMap('a', cat); const a0 = cache('a'); await tick(35); const a1 = cache('a');
+      check('ST7 a lamp that is carried shows the sun\'s list and no more; set down it has them all again after half a second, in three drawings over what is there; nudged once it loses nothing', nudged === 1 && going.join() === '0,1' && list <= 2 && set === 0 && inMap('a', cat) === 1 && inMap('a', wall) === 1 && a1.addDraws - a0.addDraws === 3 && a1.staticDraws === a0.staticDraws, { nudged, going, list, set, adds: a1.addDraws - a0.addDraws, statics: a1.staticDraws - a0.staticDraws }); }
+    { let x = 60; lamp('hand', [x, 2, 0]); await tick(60); const carry = async (n) => { for (let i = 0; i < n; i++) { rig.updateRequest('hand', { pos: [x += i % 2 ? 0.01 : -0.01, 2, 0] }); await tick(); } }; await carry(10);
+      thing('dish', [60, 0.5, 0], [0.2, 0.2, 0.2]); const known = () => d().casterList.find((c) => c.id === 'dish').lamps; await carry(80); const passing = known(); await tick(120);
+      check('ST11 a lamp that is carried past brings no new thing in, for its map would not show it; standing, it does', !passing && known() && inMap('hand', things.get('dish')) === 1, { passing, now: known() }); lose('dish');
+      for (const [i, z] of [-9, 9, 12].entries()) lamp(`more${i}`, [0, 2, z], 3); rig.updateRequest('hand', { pos: [x = 4, 2, 4] }); await tick(120); const from = row('hand').near; await carry(10); let shown = 0; for (let i = 0; i < 90; i++) { rig.updateRequest('hand', { pos: [x += 0.5, 2, 4] }); await tick(); shown = Math.max(shown, cache('hand').rest); }
+      check('ST13 carried on until it has to make do with a smaller map, it is still one that is carried', from === true && row('hand').near === false && shown === 0, { from, to: row('hand').near, shown }); for (let i = 0; i < 3; i++) rig.releaseLight(`more${i}`); rig.releaseLight('hand'); await tick(120); }
+    // what bends is drawn every frame: the sun's things alone
+    { const flag = thing('flag', [0.8, 1, 1], [0.4, 0.3, 0.02], soft({})); flag.material.positionNode = { isNode: true }; await tick(80); const small = inMap('a', flag), h0 = ho('a'); await tick(20); const idle = ho('a') - h0; flag.parent.scale.setScalar(12); await tick(120);
+      check('ST8 a small thing that bends is in no lamp\'s map, and costs none; grown onto the sun\'s list it is', small === 0 && idle === 0 && flag.castShadow && inMap('a', flag) > 0, { small, idle, big: inMap('a', flag) }); lose('flag'); await tick(80); }
+    // whatever happens, once it is quiet each map is as one drawn new, and until then holds nothing that is not there (for longer than a round of looks)
+    { let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = () => [...things.keys()][Math.floor(rnd() * things.size)]; let wrong = null, ghosts = 0, n = 0; const age = new Map(), on = { a: true, b: true };
+      const far = (m, l) => Math.max(0, m.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...l)) - m.geometry.boundingSphere.radius * m.matrixWorld.getMaxScaleOnAxis()), pos = { a: [0, 2.4, 0], b: [6, 2.4, 0] }; for (const k of ['a', 'b']) rig.updateRequest(k, { pos: pos[k] });
+      const ops = [() => { const m = things.get(pick()); m.parent.position.x += rnd() - 0.5; }, () => { const m = things.get(pick()).parent; m.visible = !m.visible; }, () => thing(`r${n++}`, [rnd() * 8 - 1, rnd() * 2, rnd() * 4 - 2], [0.2, 0.2, 0.2]), () => { if (things.size > 20) lose(pick()); }, () => { const m = things.get(pick()); m.material = rnd() < 0.5 ? soft() : soft({ transparent: true, opacity: 0.2 }); },
+        () => { const k = rnd() < 0.5 ? 'a' : 'b'; pos[k] = [pos[k][0] + rnd() - 0.5, 2.4, pos[k][2] + rnd() - 0.5]; rig.updateRequest(k, { pos: pos[k] }); }, () => { const k = rnd() < 0.5 ? 'a' : 'b'; on[k] = !on[k]; rig.updateRequest(k, { intensity: on[k] ? 20 : 0 }); }, () => rig.setCasterBudget(Math.floor(rnd() * 6)), () => { const m = things.get(pick()); m.geometry = new THREE.BoxGeometry(0.2, 0.1 + rnd() / 10, 0.2); m.geometry.computeBoundingSphere(); }];
+      for (let round = 0; round < 60 && !wrong; round++) {
+        const movers = [pick(), pick()], going = rnd() < 0.5;
+        for (let i = 0; i < 40; i++) { if (rnd() < 0.4) ops[Math.floor(rnd() * ops.length)](); if (going) for (const id of movers) if (things.has(id)) things.get(id).parent.position.z += 0.01; await tick(1, 10 + Math.floor(rnd() * 30));
+          for (const k of ['a', 'b']) { if (cache(k).stale || !on[k]) continue; const bad = new Set(mapOf(k).filter((e) => e.m !== at(e.o) || !e.o.parent?.visible || !e.o.parent.parent).map((e) => `${k} ${e.o.id} ${e.m}`)); for (const b of age.keys()) if (b.startsWith(k) && !bad.has(b)) age.delete(b); for (const b of bad) { age.set(b, (age.get(b) ?? 0) + 1); if (age.get(b) > 9) ghosts++; } } }
+        for (const k of ['a', 'b']) { on[k] = true; rig.updateRequest(k, { intensity: 20 }); } await tick(160);
+        for (const k of ['a', 'b']) { const map = mapOf(k); for (const [id, m] of things) { if (far(m, pos[k]) >= 5) continue; /* out of its light */ const want = m.parent.visible && !m.material.transparent, es = map.filter((e) => e.o === m), ok = es.every((e) => e.m === at(m) && e.as === 1) && want === es.length > 0; if (!ok) wrong ??= { round, k, id, want, as: es.map((e) => e.as), c: cache(k) }; } for (const e of map) if (![...things.values()].includes(e.o)) wrong ??= { round, k, stray: e.o.id }; }
+      }
+      check('ST9 sixty rounds of moving, hiding, bringing, taking, repainting and reshaping things, moving and switching lamps and changing the sun\'s list: once quiet, each lamp\'s map is as one drawn new', wrong === null, wrong);
+      check('ST10 ...and on the way nothing stays in one that is no longer there', ghosts === 0, { ghosts }); }
     out();
   }
 

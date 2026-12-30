@@ -10,7 +10,7 @@ import { aimCookie, gridTurn, setCookieUsers } from './cookies.js';
 import { ovalOfHost, aimOval, penumbraOf } from './oval-spot.js';
 import { settings, lightBudget } from '../settings.js';
 import { initShadowCache, armShadowCache, drawAtOnce, lampReaches, cacheRow, cacheState } from './shadow-cache.js';
-import { emitterGlow, casterPass, casterDebug, stepFades, releaseCaster, RENDER_LAYER_BODY, FADE_MS } from './casters.js';
+import { emitterGlow, casterPass, beginSome, casterDebug, stepFades, releaseCaster, RENDER_LAYER_BODY, FADE_MS } from './casters.js';
 import { shadowCuts, sharedNodes } from './layers.js';
 import { makeClusterLights } from './cluster-lights.js';
 import { warmTwin } from './shader-prewarm.js';
@@ -635,8 +635,9 @@ export function updateRig(now) {
     lastCasterPass = now;
     let n = 0;
     for (const q of requests.values()) worldPosOf(q, _lightAt[n++] ??= new THREE.Vector3());
-    casterPass(camera.getWorldPosition(_cw), _lightAt, n, inShadowReach);
+    casterPass(camera.getWorldPosition(_cw), _lightAt, n, inShadowReach, lampOn() ? _places : []);
   }
+  beginSome();
   for (const r of requests.values()) {
     if (!r.mirror || !(r.mirror.intensity > 0)) continue;
     r._litAt = now;

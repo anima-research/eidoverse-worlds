@@ -28,7 +28,7 @@ export const SETTINGS = {
     hint: 'Sharpness of the shadows the sun casts. Changes live.' },
   'shadows.casters': { type: 'enum', values: [6, 12, 24, 48, 96], tiers: { low: 6, medium: 24, high: 48, ultra: 96 },
     was: 'ew-shadow-casters', label: 'Shadow casters', showIf: 'shadows.enabled',
-    hint: 'About how many nearby objects and bodies cast shadows at once.' },
+    hint: 'About how many objects and bodies cast shadows from the sun at once. A lamp shows every still thing near it.' },
   'shadows.spotResolution': { type: 'enum', values: [512, 1024, 2048], tiers: { low: 512, medium: 1024, high: 2048, ultra: 2048 },
     shed: { floor: 512 },
     label: 'Lamp shadow resolution', showIf: 'shadows.enabled',   // the id is from when only spots had a size of their own: viewers have it stored

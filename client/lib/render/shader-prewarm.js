@@ -57,7 +57,7 @@ async function compileInto(into, start, mine) {
   const ours = ([r]) => r.context === into.context && mine(r.object, r.scene);
   instead(objects, 'get', (a) => a[5] === into.context && mine(a[0], a[2]), (next, a) => { const back = a[7] === 'backSide'; if (!into.main) a[7] = `${a[7] ?? 'default'} ${into.shading?.id}`;
     const r = pointedAt(into, () => sided(a[1], back, () => next(...a))); if (back) backs.add(r); return r; });
-  instead(pipes, 'getForRender', ours, (next, a) => as(a[0], () => next(...a)));
+  instead(pipes, 'getForRender', ours, (next, a) => { const p = as(a[0], () => next(...a)); into.made?.push(p); return p; });
   instead(nodes, 'getForRenderAsync', ours, (next, [r]) => Promise.resolve(as(r, () => nodes.getForRender(r))));
   try {
     let done; contexts.get = () => into.context;   // compileAsync looks its context up before its first await
@@ -65,7 +65,7 @@ async function compileInto(into, start, mine) {
     await done;
   } finally { for (const f of undo) f(); }
 }
-setCompileInto(compileInto);
+setCompileInto(compileInto, meshKey);
 /** compileAsync as the world's own pass draws, when a post effect draws it (`drawnWith()`: post.js sceneDrawnWith). Compiled as the plain renderer
  *  would draw it, a model, a body or the ground was thrown away, and made again inside the frame that first showed it. (No render target
  *  also means: not already inside compileInto, which points the renderer elsewhere.) */
