@@ -147,9 +147,10 @@ const TOOL_ROWS = [
       altitude: { type: "number", description: "fly: climb to this many metres" },
       run: { type: "boolean" },
       tolerance: { type: "number", minimum: 0, maximum: 0.4, description: "how many metres from the point count as arrived (default 0.01)" } } } },
-  { name: "name_place", description: "Name a spot, so that anyone can move {to} it by name: where you stand, or x and z. The name belongs to a thing and moves with it. It takes builder rights, and undo takes it back.",
+  { name: "name_place", description: "Name a spot, so that anyone can move {to} it by name: where you stand, or x and z. The name belongs to a thing and moves with it. With a description, a place that's there already gets the words and stays where it is, wherever you stand. It takes builder rights, and undo takes it back.",
     inputSchema: { type: "object", properties: {
       name: { type: "string" }, label: { type: "string", description: "how it reads, e.g. \"the window seat\"" },
+      description: { type: "string", maxLength: 500, description: "what you'd tell somebody about it before they go. Lists of places give its first sentence, look {at: \"<thing>/<place>\"} all of it from anywhere, and a room tells it to whoever comes in. An empty one takes the words off" },
       on: { type: "string", description: "the thing it belongs to (default: the one you're in, else the nearest within 15 m); \"@world\" for none" },
       x: { type: "number", description: "world metres" }, y: { type: "number", description: "world metres (default: the floor there nearest your height)" }, z: { type: "number", description: "world metres" },
       remove: { type: "boolean", description: "true retires the name, even one the model itself came with" } }, required: ["name"] } },
@@ -1114,7 +1115,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         return { content: [{ type: "text", text: "name_place's y, when given, must be a finite height in metres" }], isError: true };
       const at = given ? { x: a.x as number, z: a.z as number, y: a.y as number | undefined } : undefined;
       let on = a.on; if (typeof on === "string" && on.trim()) { const t = ag.thingRef(on); if ("refusal" in t) return { content: [{ type: "text", text: `name_place: ${t.refusal}` }], isError: true }; if ("id" in t) on = t.id; }
-      return act(await ag.namePlace(String(a.name ?? ""), { on, label: a.label, remove: a.remove === true, at }));
+      return act(await ag.namePlace(String(a.name ?? ""), { on, label: a.label, ...(typeof a.description === "string" ? { description: a.description } : {}), remove: a.remove === true, at }));
   },
   face: async (ag, a, ctx, name) => {
       if (a.target) {

@@ -561,7 +561,7 @@ export class AgentSenses {
     this.inboxSeen = -1;
     this.inboxCursor = 0;
     this.saysTrimmed = false;
-    this.told.clear();
+    this.told.clear(); this.known.clear();
   }
 
   /** The newest `limit` says this body heard (limit above 0), and whether older chat existed: more says than that, or
@@ -720,6 +720,8 @@ export class AgentSenses {
 
   /** What the short look has told since its last first answer: `more` goes on from it. */
   private told = new Set<string>();
+  /** What each room said of itself when I last had it whole (describe's `known`): for as long as I'm in this world. */
+  private known = new Map<string, string>();
   /** The short look (shared/describe.js, the sentences /look says in the browser), with each thing's handle and where it
    *  is after its line. hint: false leaves the last line out. What was said meanwhile stays unread, and the last line says how to get everything it leaves out. */
   lookAround(o: { part?: "first" | "more" | "me"; at?: string; hint?: boolean } = {}, laneLine?: string, nowMs = this.a.serverNow()): string {
@@ -731,7 +733,7 @@ export class AgentSenses {
       people: [...this.a.people.values()].map((p) => ({ id: p.id, pose: p.pose, stalled: p.stalled, declares: p.declares, blocked: this.a.hidden.isHidden(p.id), seat: this.a.mounts.get(p.id)?.to ?? null })),
       poseOf: (id: string) => { const f = this.a.eff(id, nowMs); return f.ok ? { pos: f.pos, yaw: f.yaw, q: f.quat, scale: f.scale3 ?? f.scale } : null; },
       sizeOf: (model: string) => this.a.modelSizes.get(model) ?? null, metaOf: (model: string) => this.a.modelMetaOf(model),
-    }, { ...o, told: this.told });
+    }, { ...o, told: this.told, known: this.known });
     const unread = this.heard(this.inboxCursor).length, L = lines.map((l: any) => l.text + (l.ids?.length ? ` ${l.ids.slice(0, 6).map((k: string) => `[${this.a.handle(k)}]`).join(" ")}${l.ids.length > 6 ? ` and ${l.ids.length - 6} more` : ""}` : "") + (l.pos ? ` (${l.pos[0].toFixed(1)}, ${l.pos[2].toFixed(1)})` : ""));
     // what was said to you comes with the people, before the furniture
     if (unread) L.splice(lines.findLastIndex((l: any) => l.kind === "person" || l.kind === "me") + 1, 0, `${unread} new line${unread === 1 ? "" : "s"} said or done that you haven't read.`);
@@ -775,7 +777,8 @@ export class AgentSenses {
     }
     if (meKnown) {
       const here = this.a.placesAt([me.x, me.y, me.z]);
-      if (here.length) L.push(`You are in ${here.map(({ entity, place }) => `${place.label ? quoted(place.label, 80) : nameWords(place.name)} (${this.a.refName(entity.id)}/${nameWords(place.name)})`).join(", within ")}.`);
+      if (here[0]?.place.description) this.known.set(`${here[0].entity.id}/${here[0].place.name}`, here[0].place.description);
+      if (here.length) L.push(`You are in ${here.map(({ entity, place }) => `${place.label ? quoted(place.label, 80) : nameWords(place.name)} (${this.a.refName(entity.id)}/${nameWords(place.name)})`).join(", within ")}.${here[0].place.description?.trim() ? ` ${quoted(here[0].place.description, 500)}` : ""}`);
       const sight = this.a.placesInSight([me.x, me.y, me.z]);
       if (sight.lines.length || sight.more) L.push(`Places ${sight.byDistance ? `within ${PLACE_SIGHT_M} m (line of sight not checked yet: the collision modules are still loading)` : "you can see"}, nearest first: ${sight.lines.length ? sight.lines.join("; ") : "none"}${sight.more ? ` — and ${sight.more} more out of sight or farther: move {to: "?"} lists them all, nearest 200 ("?<text>" narrows)` : ""}.`);
     }

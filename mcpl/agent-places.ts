@@ -3,7 +3,7 @@ import { type ActResult, type Entity, done, refused, RAGDOLL_ROOT_DROP, PLACE_SI
 import { standOn, inWorld, lineOfSight } from "./physics.ts";
 import { placesOf, inRegion, names, destinationOf, toLocal, frameVolume, type Place, type Destination, type PlaceHolder } from "../shared/places.js";
 import { shown } from "../shared/shown.js";
-import { quoted, nameWords } from "../shared/text.js";
+import { firstSentence, quoted, nameWords } from "../shared/text.js";
 import { isNamed, searchForm, unshown } from "../shared/entity-ref.js";
 import { nameShown } from "../shared/protocol/names.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
@@ -11,8 +11,9 @@ import * as OP from "../shared/requests.js";
 import { partHint } from "./effective.ts";
 import { footprint } from "../shared/shove.js";
 import { recordComponents } from "../shared/protocol/view.js";
+import { unseenBy } from "../shared/protocol/perceive.js";
 
-const WORLD_ENTITY = "@world", PLACE_LOOK_MAX = 12, PLACE_LIST_MAX = 200;
+const WORLD_ENTITY = "@world", PLACE_LOOK_MAX = 12, PLACE_LIST_MAX = 200, PLACE_WORDS_MAX = 40;   // PLACE_WORDS_MAX: how many of the listed say their first sentence
 /** A thing with no entrance is walked up to: stopped this far short of its origin (its footprint unknown) / out from its
  *  footprint's nearest point (metres; the body's own, not the thing's). */
 export const THING_STOP = 0.8, THING_STANDOFF = 0.5;
@@ -44,8 +45,9 @@ export class AgentPlaces {
     const out: { id: string; h: PlaceHolder | null; ps: Place[]; e: Entity | null }[] = [];
     const wp = this.a.worldPlaces();
     if (wp.length) out.push({ id: WORLD_ENTITY, h: AgentPlaces.WORLD_HOLDER, ps: wp, e: null });
+    const st = this.a.replica?.st;
     for (const e of this.a.entities.values()) {
-      if (switchedOff(this.a.entities, e.id)) continue;
+      if (switchedOff(this.a.entities, e.id) || st?.entities?.[e.id] && unseenBy(st, e.id)) continue;   // a hidden thing's places are left out for whoever may inspect it too, as look leaves it out
       const ps = this.a.placesOn(e);
       if (ps.length) out.push({ id: e.id, h: this.placeHolder(e, nowMs), ps, e });
     }
@@ -65,15 +67,17 @@ export class AgentPlaces {
     return `${x.ref}${x.place.label && x.place.label !== x.place.name.replace(/_/g, " ") ? ` ${quoted(x.place.label, 80)}` : ""} (${x.d.toFixed(1)} m, floor ${x.dest.y.toFixed(2)} m)`;
   }
   /** move {to: "?"}: every named place, seen or not, nearest first, at most PLACE_LIST_MAX. move {to: "?<text>"}
-   *  lists only those whose "thing/place" or label holds that text (any case). */
+   *  lists only those whose "thing/place" or label holds that text (any case). The nearest PLACE_WORDS_MAX that their
+   *  builder has described say so, by the first sentence. */
   placeList(filter = ""): string {
     const f = searchForm(filter);
     const at = this.a.myPlace();
     const all = this.a.placesNear(at ? [at.x, at.y, at.z] : undefined).filter((x) => !f || searchForm(`${x.ref} ${x.place.label ?? ""}`).includes(f));
     if (!all.length) return f ? `no named places here whose name or label holds "${filter.trim()}" — move {to: "?"} lists them all`
       : "no named places here — a model can declare them, and name_place names a spot";
+    const says = (x: { place: Place }) => !!x.place.description?.trim();
     const shown = all.slice(0, PLACE_LIST_MAX), more = all.length - shown.length;
-    return `named places here${f ? ` holding "${filter.trim()}"` : ""}, nearest first${at ? "" : " (seat unresolved: distances from where you boarded)"} (move {to: "<thing>/<place>"} or a place's name):\n${shown.map((x) => `  ${AgentPlaces.placeLine(x)}`).join("\n")}`
+    return `named places here${f ? ` holding "${filter.trim()}"` : ""}, nearest first${at ? "" : " (seat unresolved: distances from where you boarded)"} (move {to: "<thing>/<place>"} or a place's name${shown.slice(0, PLACE_WORDS_MAX).some(says) ? '; look {at: "<thing>/<place>"} tells all that is written of one' : ""}):\n${shown.map((x, i) => `  ${AgentPlaces.placeLine(x)}${i < PLACE_WORDS_MAX && says(x) ? ` ${quoted(firstSentence(x.place.description))}` : ""}`).join("\n")}`
       + (more ? `\n…and ${more} more, farther away — narrow it with move {to: "?<text>"} (e.g. "?${shown[shown.length - 1].ref.split("/")[0]}"): only places whose name or label holds that text` : "");
   }
   /** look's listing: the places this body can SEE — a ray from its eye to the place (a point, or a room's
@@ -212,15 +216,40 @@ export class AgentPlaces {
   /** Name a spot (the body's own by default) as a place on a thing, in its
    *  `places` component and frame. `remove` retires a name (null also hides a
    *  model-declared one). `at` may omit y: the floor there nearest the body's
-   *  height. Answers once the world accepts or refuses it. */
-  namePlace(name: string, opts: { on?: string; label?: string; remove?: boolean; at?: { x: number; z: number; y?: number } } = {}): Promise<ActResult> {
+   *  height. `description` for a place that is there already, with no `at`, writes the words and leaves it where it is.
+   *  A place that is moved keeps the words it had. Answers once the world accepts or refuses it. */
+  namePlace(name: string, opts: { on?: string; label?: string; description?: string; remove?: boolean; at?: { x: number; z: number; y?: number } } = {}): Promise<ActResult> {
     const run = this.placeEdits.then(() => this.namePlaceNow(name, opts));
     this.placeEdits = run.catch(() => {});
     return run;
   }
 
-  private async namePlaceNow(name: string, opts: { on?: string; label?: string; remove?: boolean; at?: { x: number; z: number; y?: number } }): Promise<ActResult> {
+  /** Words for a place that is there already: only them, so it stays where it is, and one of the model's own stays the model's. */
+  private async describePlace(id: string, key: string, opts: { label?: string; description?: string }): Promise<ActResult> {
+    const nm = id === WORLD_ENTITY ? id : this.a.refName(id), t0 = Date.now(), before = opts.description;
+    const r: any = await this.a.sendOps([OP.set(id, "places", { [key]: { description: opts.description, ...(opts.label ? { label: opts.label.slice(0, 80) } : {}) } }, { merge: true })]);
+    const no = this.notWritten(r, key, id); if (no) return no;
+    while (Date.now() - t0 < 3000 && (this.entryOf(id, key) as any)?.description !== before) await new Promise((res) => setTimeout(res, 50));
+    return done(`${opts.description!.trim() ? "described" : "took the words off"} "${key}" on [${nm}]; it stays where it is${opts.description!.trim() ? ` — look {at: "${nm}/${key}"} tells it` : ""}`);
+  }
+  private entryOf(id: string, key: string): unknown {
+    const e = this.a.entities.get(id), ps: any = id === WORLD_ENTITY ? this.a.replica?.st?.entities?.[WORLD_ENTITY]?.c?.places : e && recordComponents(e).places;
+    return ps?.[key];
+  }
+  private notWritten(r: any, name: string, id: string): ActResult | null {
+    if (r && !r.ok && (r.refused?.code === "timeout" || r.refused?.code === "no-answer"))
+      return refused(`"${name}" was sent, but the world didn't answer, so whether it landed is unknown — look, or [${this.a.refName(id)}]'s places component, will show it`);
+    return r && !r.ok ? refused(`not named — the world refused: ${r.refused?.reason ?? r.refused?.code ?? JSON.stringify(r.refused ?? r)}`) : null;
+  }
+
+  private async namePlaceNow(name: string, opts: { on?: string; label?: string; description?: string; remove?: boolean; at?: { x: number; z: number; y?: number } }): Promise<ActResult> {
     if (!/^[A-Za-z0-9_][A-Za-z0-9_ .:'-]{0,47}$/.test(name)) return refused("a place name is 1-48 letters, digits, spaces, _ . : ' or -, starting with a letter, digit or _");
+    if (opts.description !== undefined && !opts.at && !opts.remove) {
+      const on = opts.on?.toLowerCase(), called = this.placeHolders().filter((x) => !on || x.id.toLowerCase() === on).flatMap((x) => x.ps.filter((p) => names(p, name)).map((p) => ({ id: x.id, p })));
+      const exact = called.filter((x) => x.p.name === name), which = exact.length ? exact : called;
+      if (which.length > 1) return refused(`"${name}" names ${which.length} places here: ${which.slice(0, 8).map((x) => `${x.id === WORLD_ENTITY ? x.id : this.a.refName(x.id)}/${nameWords(x.p.name)}`).join(", ")} — say whose with on`);
+      if (which.length) return this.describePlace(which[0].id, which[0].p.name, opts);
+    }
     let w: number[];
     if (opts.at) {
       const { x, z } = opts.at;
@@ -269,7 +298,9 @@ export class AgentPlaces {
         cur[name] = null;
       } else {
         const l = toLocal(h, w).map((v) => Math.round(v * 1000) / 1000);
-        cur[name] = { at: l, ...(opts.label ? { label: opts.label.slice(0, 80) } : {}) };
+        const e = this.a.entities.get(id), was = (id === WORLD_ENTITY ? this.a.worldPlaces() : e ? this.placesOn(e) : []).find((p) => p.name === name);
+        const label = opts.label || (was?.label !== was?.name.replace(/_/g, " ") ? was?.label : undefined), description = opts.description ?? was?.description;
+        cur[name] = { at: l, ...(label ? { label: label.slice(0, 80) } : {}), ...(description !== undefined ? { description } : {}) };
       }
       // an ordinary set of the places component, through the authority (rights, the gate and undo apply). Adding a name
       // merges just that name (RFC 7396); retiring one replaces the bag with the name held as null (a merge's null would
@@ -282,12 +313,9 @@ export class AgentPlaces {
       for (const until = Date.now() + 1000; Date.now() < until && JSON.stringify(placesNow()) === JSON.stringify(had);) await new Promise((res) => setTimeout(res, 50));
       had = placesNow();
     }
-    if (r && !r.ok && (r.refused?.code === "timeout" || r.refused?.code === "no-answer"))
-      return refused(`"${name}" was sent, but the world didn't answer, so whether it landed is unknown — look, or [${this.a.refName(id)}]'s places component, will show it`);
-    if (r && !r.ok) return refused(`not named — the world refused: ${r.refused?.reason ?? r.refused?.code ?? JSON.stringify(r.refused ?? r)}`);
+    const no = this.notWritten(r, name, id); if (no) return no;
     for (const deadline = t0 + 3000; Date.now() < deadline;) {
-      const got = id === WORLD_ENTITY ? this.a.replica?.st?.entities?.[WORLD_ENTITY]?.c?.places : recordComponents(this.a.entities.get(id) as Entity).places;
-      if (JSON.stringify(got?.[name] ?? null) === JSON.stringify(cur[name] ?? null)) {
+      if (JSON.stringify(this.entryOf(id, name) ?? null) === JSON.stringify(cur[name] ?? null)) {
         { const nm = id === WORLD_ENTITY ? id : this.a.refName(id);
           const d = opts.remove ? null : this.destination(`${nm}/${name}`);
           return done(opts.remove ? `retired "${name}" on [${nm}]` : d && "refusal" in d ? `named this spot "${name}" on [${nm}], but move {to: "${nm}/${name}"} doesn't reach it now: ${d.refusal}`
