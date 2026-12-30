@@ -452,7 +452,6 @@ if (M) {
     made("air-cup", { mesh: box8([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: { pos: [0, 6, 0.3] } });
     made("air-seat", { mesh: box8([0.6, 0.4, 0.6]), transform: { pos: [0, 5, 1.4] } });
     made("air-seat-sock", { parent: { to: "air-seat" }, socket: { name: "seat", accepts: ["body"] }, station: { action: "sit", who: "basic" }, transform: { pos: [0, 0.2, 0] } });
-    made("carry-cup", { mesh: box8([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: { pos: [0, 21, 0.3] } });
     made("swing", { mesh: box8([3, 0.2, 3]), transform: { pos: [200, 10, 0] }, motion: { type: "oscillate", axis: [1, 0, 0], amp: 60, period: 16 } });
     made("mast", { mesh: box8([0.2, 12, 0.2]), transform: { pos: [-200, 0, 0] }, climb: { points: [[0, 0, 1.2], [0, 12, 1.2]] } });
     made("mast-cup", { mesh: box8([0.2, 0.2, 0.2]), grabbable: { who: "basic" }, transform: { pos: [-200, 7, 1.5] } });
@@ -474,17 +473,22 @@ if (M) {
     const uAir = call(W8, "vic", "use", { id: "air-seat", action: "sit" });
     ok(movedUp && at8("vic")[1] === 5 && !gAir.ok && gAir.refused.code === "out-of-reach" && !uAir.ok && uAir.refused.code === "out-of-reach" && at8("vic")[1] === 5,
       "FT1 hovering 5 m up without fly: move succeeds and leaves body record intact, while grab and sit reach from the ground below", { movedUp, at: at8("vic"), gAir: gAir.refused, uAir: uAir.refused });
-    // FT2: carried up to a 60 m tower and set down on top — draggedBy counts as held, and landing restores reach immediately
-    const carriedUp = stepTo("vic", [0, 0, 0], [0, 20, 0]);
-    { const w = openWorld(root, W8); w.presence.bodies.vic.draggedBy = "ann"; w.savePresence(); }
-    const gCarry = call(W8, "vic", "grab", { id: "carry-cup" });
-    if (gCarry.ok) call(W8, "vic", "drop", { id: "carry-cup" });
-    const toTower = stepTo("vic", [0, 20, 0], [0, 60, 100]);
-    { const w = openWorld(root, W8); delete w.presence.bodies.vic.draggedBy; w.savePresence(); }
+    const { footing } = await import(ENGINE + "shared/protocol/authority.js"), { withCatalogue } = await import(ENGINE + "shared/protocol/authority/catalogue.js"), { worldPoseAt } = await import(ENGINE + "shared/zone.js");
+    // FT2: carried up to a 60 m tower (present().carried), set down on top, and stepping off holding a cup to drop/throw mid-fall
+    const toTower = stepTo("vic", [0, 0, 0], [0, 60, 100]);
     const gTower = call(W8, "vic", "grab", { id: "tower-cup" });
-    if (gTower.ok) call(W8, "vic", "drop", { id: "tower-cup" });
-    ok(carriedUp && gCarry.ok && toTower && gTower.ok,
-      "FT2 carried up to a 60 m tower and set down: draggedBy holds reach in midair, and landing on top restores reach immediately with no death spiral", { carriedUp, gCarry: gCarry.refused ?? "ok", toTower, gTower: gTower.refused ?? "ok" });
+    // step off the tower to y=40 while holding tower-cup, then drop at pos=[5, 41, 100.3] (uses real body, not jump-capped y=0.98)
+    let stepOff = call(W8, "vic", "move", { to: [2.5, 60, 100] }, 500).ok && call(W8, "vic", "move", { to: [5, 60, 100] }, 500).ok;
+    for (let y = 57; stepOff && y >= 40; y -= 3) stepOff = call(W8, "vic", "move", { to: [5, Math.max(40, y), 100] }, 500).ok;
+    if (stepOff) stepOff = call(W8, "vic", "move", { to: [5, 40, 100] }, 500).ok;
+    const dropMidFall = call(W8, "vic", "drop", { id: "tower-cup", pos: [5, 41, 100.3] });
+    const w8c = openWorld(root, W8);
+    const carriedHost = Object.create(w8c, { present: { value: () => [{ id: "vic", carried: true }] } });
+    const staleDrag = footing(w8c, w8c.state(), "vic", { at: [0, 20, 0], draggedBy: "ann" });
+    const liveCarry = footing(carriedHost, w8c.state(), "vic", { at: [0, 20, 0] });
+    ok(toTower && gTower.ok && stepOff && dropMidFall.ok && liveCarry.at[1] === 20 && near(staleDrag.at[1], (MOVER.jump.speed ** 2) / (2 * MOVER.fall.gravity)),
+      "FT2 landing on a 60 m tower restores reach immediately, dropping a held cup mid-fall uses real body, live present().carried holds reach, and stale draggedBy does not",
+      { toTower, gTower: gTower.refused ?? "ok", stepOff, dropMidFall: dropMidFall.refused ?? "ok", liveCarry: liveCarry.at, staleDrag: staleDrag.at });
     // FT3: standing near the curved edge of a sphere (feet box hitsIx loop) reaches; hovering beside it does not
     const onBall = stepTo("vic", [10.8, 0, 2], [10.8, 1.6, 0]);
     const gBall = call(W8, "vic", "grab", { id: "ball-cup" });
@@ -495,7 +499,6 @@ if (M) {
     ok(onBall && gBall.ok && besideBall && !gBeside.ok && gBeside.refused.code === "out-of-reach",
       "FT3 standing on the curved edge of a sphere counts as held (feet-box hitsIx), while hovering in open air beside it does not", { onBall, gBall: gBall.refused ?? "ok", besideBall, gBeside: gBeside.refused });
     // FT4: moving platform 60 m from rest (worldPoseAt), climb route, raised water volume (no @world.water), and unread model
-    const { footing } = await import(ENGINE + "shared/protocol/authority.js"), { withCatalogue } = await import(ENGINE + "shared/protocol/authority/catalogue.js"), { worldPoseAt } = await import(ENGINE + "shared/zone.js");
     const w8now = openWorld(root, W8);
     // advance clock until swing is > 50 m from its stored rest pose [200, 10, 0]
     let swingPos = worldPoseAt(w8now.state(), "swing", w8now.now()).pos;

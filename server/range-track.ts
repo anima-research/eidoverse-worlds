@@ -102,6 +102,16 @@ function activeDriveSpeed(c: Client, st: any): { speed: number; climb: number } 
   return null;
 }
 
+export function isBeingDragged(c: Client, now: number): boolean {
+  if (c.gen == null || !c.world) return false;
+  for (const o of c.world.clients) {
+    if (o === c) continue;
+    const d = o.drags?.get(c.gen);
+    if (d && d.by === o.gen && now - d.at <= DRAG_SILENCE_MS) return true;
+  }
+  return false;
+}
+
 function activeDraggerPair(c: Client, now: number): RangePair | null {
   if (c.gen == null || !c.world) return null;
   for (const o of c.world.clients) {

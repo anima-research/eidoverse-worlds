@@ -201,7 +201,7 @@ function releasePos(me, pos) {
   return pos.map(noNeg0);
 }
 function launch(w, actor, a, verb, g = null) {
-  const me = body(w, actor); const h = gripOf(w, actor, a.id); occupiedRefuse(w, w.state(), a.id, actor, verb === "drop" ? "dropped" : "thrown");
+  const me = body(w, actor, { raw: true }); const h = gripOf(w, actor, a.id); occupiedRefuse(w, w.state(), a.id, actor, verb === "drop" ? "dropped" : "thrown");
   const spec = flyingWorld(w.state());
   shaped(w.state().entities[a.id], a.id, spec);
   if (!Array.isArray(a.v) || a.v.length !== 3 || a.v.some((n) => !Number.isFinite(n))) refuse("shape", "throw needs v: [x, y, z] in m/s", "e.g. v: [0, 3, 4] tosses it up and forward (+z)");

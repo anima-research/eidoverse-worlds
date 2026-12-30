@@ -139,10 +139,10 @@ function buildEpoch(ctx, v, a) {
   ctx.refs.add("@world");
   return [...ops, setOp("@world", "physics-engine", spec)];
 }
-function body(w, actor) {
+function body(w, actor, { raw = false } = {}) {
   const b = w.presence.bodies[actor];
   if (!b) refuse("not-here", "your body isn't in the world yet", "move {to: [x, y, z]} puts it somewhere (bodies are presence: never logged)");
-  if (occupantOf(w, w.state(), actor)) return b;
+  if (raw || occupantOf(w, w.state(), actor)) return b;
   return footing(w, w.state(), actor, b);
 }
 function facingOf(w, actor) { for (const p of w.present?.() ?? []) if (p && p.id === actor && Number.isFinite(p.yaw)) return p.yaw; return null; }

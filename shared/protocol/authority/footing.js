@@ -65,11 +65,11 @@ function held(w, st, p, s, now = null) {
   return Object.values(livePoses(w.sim())).some((b) => flat(b.pos, p) < 6);
 }
 
-/** Pure reach projection for body record `b`: returns `b` as-is when the actor may fly, is carried (`draggedBy`), or has
- *  support under `b.at`; otherwise clamps `at[1]` to at most one jump (`JUMP_HEIGHT`) above the ground below (`supportBelow`). */
+/** Pure reach projection for body record `b`: returns `b` as-is when the actor may fly, is actively carried (`present().carried`),
+ *  or has support under `b.at`; otherwise clamps `at[1]` to at most one jump (`JUMP_HEIGHT`) above the ground below (`supportBelow`). */
 export function footing(w, st, actor, b) {
   if (!b || !Array.isArray(b.at)) return b;
-  if (b.draggedBy || may(st, actor, "fly") || w.present?.().some((p) => p.id === actor && p.fly) || held(w, st, b.at, bodyScale(b.size?.scale), w.now())) return b;
+  if (may(st, actor, "fly") || w.present?.().some((p) => p.id === actor && (p.fly || p.carried)) || held(w, st, b.at, bodyScale(b.size?.scale), w.now())) return b;
   const cap = supportBelow(st, b.at[0], b.at[2], b.at[1]).y + JUMP_HEIGHT;
   return b.at[1] <= cap ? b : { ...b, at: [b.at[0], cap, b.at[2]] };
 }
