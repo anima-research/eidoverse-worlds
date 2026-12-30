@@ -83,7 +83,7 @@ export const idWithName = (id) => { const d = dec(id), n = d != null && /^x--efb
  *  system, sim: names nobody can join under, server.ts) stays bare. Inside, whatever could seem to close the name, break the
  *  line or vanish shows as \uXXXX (brackets like these, a backslash, control and format characters, letters that look like a
  *  blank, a leading accent). entity-ref.js unshown reads it back. */
-export const nameShown = (s) => { const n = String(s); return /^(?:world|system|sim)$/.test(n) ? n : `⟨${n.replace(/^\p{M}|[⟨⟩\u2329\u232a\u3008\u3009\u276c\u276d\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0]/gu, unsafe)}⟩`; };
+export const nameShown = (s) => { const n = String(s); return /^(?:world|system|sim)$/.test(n) ? n : `⟨${n.replace(/^\p{M}|[⟨⟩\u2329\u232a\u3008\u3009\u276c\u276d\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u2800\u3164\uffa0]/gu, unsafe)}⟩`; };
 
 export const ACTOR_ID = /\bu-[a-z2-7]{20}(?:[a-z2-7]{4})?\b/g;
 const NAMES = Object.create(null);

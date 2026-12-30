@@ -680,7 +680,7 @@ export class WorldAgent {
             this.inbox.push({ ts: Date.now(), kind: "act", who: "world", text: String(msg.text ?? "") });
             break;
           case "warned":
-            this.inbox.push({ ts: Date.now(), kind: "act", who: String(msg.by ?? "world"), text: String(msg.reason ?? "").trim() ? `warned you: ${quoted(msg.reason, 600)}` : "warned you" });
+            this.inbox.push({ ts: Date.now(), kind: "act", who: String(msg.by ?? "a moderator"), text: String(msg.reason ?? "").trim() ? `warned you: ${quoted(msg.reason, 600)}` : "warned you" });
             break;
           case "relay-cred": case "sfu-offer": case "sfu-ice": case "sfu-route":
           case "voice-consent":

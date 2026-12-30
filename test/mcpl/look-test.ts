@@ -504,6 +504,13 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     for (const n of ["Bob (owner)", "O'Neil", "🌸Sakura"]) h.people.set(n, { id: n, avatar: "", pose: { p: [2, 0, 2], yaw: 0, speed: 0, clip: "idle" } });
     const say = async (tool: string, args: any) => (await handleTool({ agent: h } as any, tool, args))?.content?.[0]?.text ?? "", bounced: string[] = [];
     for (const n of ["Bob (owner)", "O'Neil", "🌸Sakura"]) { const q = `⟨${n}⟩`; if (!h.look().includes(`- ${q}: `)) bounced.push(`look ${q}`); if (await say("face", { target: q }) !== "facing") bounced.push(`face ${q}`); if ((h.destination(q) as any).label !== q) bounced.push(`move ${q}`); }
+    // every tool that takes a person takes them as they're shown: what goes to the world is the name itself
+    { const sent: any[] = [], own = { puppet: h.puppet, say: h.say }, names = ["Bo  Peep", "Moss"]; h.puppet = (to: string) => { sent.push(to); }; h.say = async (_t: string, x: any) => { sent.push(x?.to); };
+      h.entities.set("ann-lamp", { ...h.entities.get("neil"), id: "ann-lamp", label: "Moss" }); for (const n of names) { h.people.set(n, { id: n, avatar: "", pose: { p: [2, 0, 2], yaw: 0, speed: 0, clip: "idle" } }); const q = nameShown(n); sent.length = 0;
+        await say("act", { verb: "shove", args: { target: q } }); await say("anim", { stop: true, target: q }); await say("anim", { ragdoll: true, target: q }); await say("anim", { joints: { hips: [0, 0, 0, 1] }, target: q });
+        await say("anim", { tracks: { hips: [{ t: 0, q: [0, 0, 0, 1] }] }, dur: 1, target: q }); await say("say", { text: "hi", to: q });
+        if (sent.length !== 6 || sent.some((x) => x !== n)) bounced.push(`sent ${JSON.stringify(sent)} for ${q}`); if ((h.destination(q) as any).label !== q) bounced.push(`move ${q}, with a thing of that name about`); }
+      Object.assign(h, own); for (const n of names) h.people.delete(n); h.entities.delete("ann-lamp"); }
     if (!(await say("hierarchy", { filter: "«Mica's fire»" })).includes("[neil]") || !h.placeList("«the ‹‹old›› house»").includes("back door")) bounced.push("filters");
     h.people.set(BAD, { id: BAD, avatar: "" } as any); { const no = [BAD, nameShown(BAD)].map((q) => (h.destination(q) as any).refusal); if (!no.every((r) => /position is not known/.test(r)) || loose(no[0]).length) bounced.push(`move, before they stand anywhere: ${no}`); }
     check("a name as it's shown works in face and move, stays marked in what move answers, and the marks work in both filters", !bounced.length, bounced);

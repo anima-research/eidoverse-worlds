@@ -301,7 +301,7 @@ const cases: Case[] = [
       const T = await import(TREE + "mcpl/tools.ts"); const sent: any[] = [];
       const ag: any = { joined: true, name: "me", people: new Map([["ann", { pose: { p: [1, 0, 0] } }]]), pos: { x: 0, z: 0 }, puppet: (to: string) => sent.push(to) };
       const act = (target: string) => T.HANDLERS.act(ag, { verb: "shove", args: { target } }, {}); const sp = await act("   "), far = await act("zed");
-      return { sp: sp?.isError === true && /only spaces/.test(sp.content[0].text), far: far?.isError === true && /zed isn't here/.test(far.content[0].text), sent: sent.length }; },
+      return { sp: sp?.isError === true && /only spaces/.test(sp.content[0].text), far: far?.isError === true && /⟨zed⟩ isn't here/.test(far.content[0].text), sent: sent.length }; },
     good: (o) => o.sp && o.far && o.sent === 0 },
   // ---------------- M: move {client} is gone ----------------
   { id: "M1", what: "(research #14) move takes no `client`: arriving leaves no client kind on the authority's track, and `move {client}` is refused unknown-arg; VERBSPEC.move lists no client", run(s) {

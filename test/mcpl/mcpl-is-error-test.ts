@@ -1072,7 +1072,7 @@ const puppets: [string, unknown][] = [];
 const realPuppet = ag.puppet;
 ag.puppet = (target: string, spec: unknown) => { puppets.push([target, spec]); };
 r = await call('anim', { stop: true, target: 'someone' });
-check('releasing someone else\'s pose says it was asked, and that they decide', ok(r) && said(r) === 'asked someone to release their pose. They decide whether to.', said(r));
+check('releasing someone else\'s pose says it was asked, and that they decide', ok(r) && said(r) === 'asked ⟨someone⟩ to release their pose. They decide whether to.', said(r));
 check('...and asks them to clear it', JSON.stringify(puppets.at(-1)) === '["someone",{"pose":{}}]', JSON.stringify(puppets.at(-1)));
 ag.puppet = realPuppet;
 ag.people.delete('someone');

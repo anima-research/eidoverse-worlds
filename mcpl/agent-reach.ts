@@ -245,6 +245,7 @@ export class AgentReach {
     if (this.a.clip === "ragdoll") return { ok: false, text: "your body is limp, so its arms can't reach, and nothing was reached: get up first (move does)" };
     if (!this.a.joined) await this.reachBodyFor(this.a.avatar);
     if (t.who !== undefined) t.who = personNamed(t.who, this.a.people);
+    if (t.space !== undefined) t.space = personNamed(t.space, this.a.people);
     if (t.who !== undefined && t.who !== this.a.name) {
       const person = this.a.people.get(t.who);
       if (!person) {
