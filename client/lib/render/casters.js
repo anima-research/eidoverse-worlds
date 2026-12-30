@@ -46,7 +46,8 @@ function localBounds(obj, meshes) {
 export function registerCaster(id, obj, { body = false, skip = null } = {}) {
   const meshes = [];
   obj.traverse((o) => { if (o.isMesh && o.userData.emitterOf == null && !(skip && skip.test(o.name || ''))) { o.castShadow = false; if (body) o.userData.renderLayers = RENDER_LAYER_BODY; meshes.push(o); } });
-  casters.set(id, { id, obj, meshes, body, casting: false, lamps: false, warm: 'none', released: false, fade: 0, ...localBounds(obj, meshes) });
+  const kept = !!casters.get(id)?.lamps && meshes.length > 0 && meshes.every((m) => offered.has(m));   // reshaped where it stands: the lamps go on showing it
+  casters.set(id, { id, obj, meshes, body, casting: false, lamps: kept, warm: 'none', released: false, fade: 0, ...localBounds(obj, meshes) });
 }
 /** Whether the caster `id` casts now (its shadow drawn or fading in). */
 export const casterCasting = (id) => !!casters.get(id)?.casting;

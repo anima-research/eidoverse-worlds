@@ -157,6 +157,8 @@ console.log('LAMPS SHOW MORE THAN THE SUN — walls held every place, and the ar
   check('LS4 losing its place in the sun\'s list the chair fades out of the sun\'s shadow, and the lamps have it throughout', kept && part > 3 && !sun(chair), { kept, part, sun: sun(chair) });
   chair.children[0].material = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.2 }); await passes(1); const glass = to(chair); chair.children[0].material = plain(); await passes(1);
   check('LS5 made of glass the lamps let go of it, made solid they have it again', !glass && to(chair), [glass, to(chair)]);
+  let blink = 0; chair.children[0].geometry = new THREE.BoxGeometry(1, 1.2, 1); registerCaster('chair', chair); for (let i = 0; i < 60; i++) { await some(1); if (!to(chair)) blink++; }
+  check('LS14 a chair that is reshaped where it stands (realize/models.js registers it again) is the lamps\' throughout', blink === 0 && to(chair), blink);
   const host = new THREE.Group(); ids.push('host'); host.add(cat); host.updateMatrixWorld(true); registerCaster('host', host); await passes(3); await some(2); releaseCaster('host'); let had = true; for (let i = 0; i < 20; i++) { await some(1); had &&= to(cat); }
   check('LS6 a cat held by two things stays when one of them goes', had);
   wall.visible = false; await passes(6); check('LS7 a hidden wall takes no place in the sun\'s list, and the lamps need not be offered it again', !sun(wall) && sun(chair) && to(wall), [sun(wall), sun(chair), to(wall)]);

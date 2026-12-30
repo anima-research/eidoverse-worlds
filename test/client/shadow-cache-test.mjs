@@ -121,6 +121,7 @@ if (CASE) {
         world.traverseVisible((o) => { if (o.isMesh && o.layers.test(cam.layers) && (!o.frustumCulled || F.intersectsObject(o))) fn(o, sc, cam, o.geometry, o.material, null, null, null, null); });
       } });
     const mapOf = (k) => { const r = row(k), o = new THREE.Vector3(...r.pos); return [...(maps.get(`LampShadow/${r?.layer}`)?.values() ?? [])].filter((e) => { const [x, y, z] = e.m.split(',').slice(12).map(Number), g = e.o.geometry.boundingSphere; return o.distanceTo(new THREE.Vector3(x, y, z)) < r.far + g.radius; }); };   // past its light a map may hold what it likes: no surface there reads it
+    const { offerToLamps } = await import('../../client/lib/render/shadow-cache.js');
     const inMap = (k, o) => mapOf(k).filter((e) => e.o === o).reduce((a, e) => Math.max(a, e.as), 0);
     const tick = async (n = 1, ms = 16) => { for (let i = 0; i < n; i++) { frame(ms); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); } };
     const soft = (more = {}) => { const m = new THREE.MeshStandardMaterial(more); m.userData.shadowFade = true; return m; };
@@ -151,6 +152,10 @@ if (CASE) {
       await push(60); await tick(80); const door = least, late = []; await push(1); for (let i = 0; i < 9; i++) await tick(); await push(110); const gone = inMap('a', cat), others = inMap('a', sofa);
       await tick(20); const still = inMap('a', cat); for (let i = 0; i < 40; i++) { await tick(); late.push(inMap('a', cat)); }
       check('ST6 the cat pushed about for a second keeps her shadow; one that goes on moving fades out, the sofa beside her does not, and she fades in again when she has stood for half a second', door === 1 && gone === 0 && others === 1 && still === 0 && late.at(-1) === 1 && late.some((x) => x > 0 && x < 1), { door, gone, others, still, late: late.at(-1) }); }
+    // a clock's hand, a blinking sign: once a second
+    { await tick(700); const s0 = cache('a').staticDraws; cat.parent.rotation.y += 0.1; await tick(60); const nudge = cache('a').staticDraws - s0; await tick(700); const run = async (f) => { const s1 = cache('a').staticDraws; let late = 0, d = 0; for (let i = 0; i < 10; i++) { f(i); await tick(10); const es = mapOf('a').filter((e) => e.o === cat); if (cat.parent.visible ? !es.length || es.some((e) => e.m !== at(cat)) : es.length) late++; const d0 = drew.length; await tick(52); d += drew.length - d0; } return [cache('a').staticDraws - s1, late, d]; };
+      const turned = await run(() => { cat.parent.rotation.y += 0.1; }); await tick(700); const back = [cache('a').still, cache('a').dynamicCount], blinked = await run((i) => { cat.parent.visible = i % 2 === 1; }); await tick(700);
+      check('ST14 a cat that turns once a second, or is hidden and shown, has the lamp draw everything again twice and not each time, and is where she is; nudged once it is one drawing; quiet for ten seconds she is in the kept map again', nudge === 1 && [turned, blinked].every(([n, late, idle]) => n === 2 && late === 0 && idle === 0) && back[1] === 0 && inMap('a', cat) === 1, { nudge, turned, blinked, back }); }
     // the lamp itself
     { let x = 0; const carry = (n) => { return (async () => { for (let i = 0; i < n; i++) { rig.updateRequest('a', { pos: [x += 0.01, 2.4, 0] }); await tick(); } })(); }, wall = things.get('wallA');
       await carry(1); const nudged = inMap('a', cat); await tick(70); await carry(5); const going = [inMap('a', cat), inMap('a', wall)], d0 = drew.length; await carry(1); const list = new Set(drew.slice(d0)).size; await tick(25); const set = inMap('a', cat); const a0 = cache('a'); await tick(35); const a1 = cache('a');
@@ -177,6 +182,10 @@ if (CASE) {
       }
       check('ST9 sixty rounds of moving, hiding, bringing, taking, repainting and reshaping things, moving and switching lamps and changing the sun\'s list: once quiet, each lamp\'s map is as one drawn new', wrong === null, wrong);
       check('ST10 ...and on the way nothing stays in one that is no longer there', ghosts === 0, { ghosts }); }
+    { const many = []; for (let i = 0; i < 4000; i++) { const m = new THREE.Mesh(sofa.geometry, sofa.material); m.position.set((i % 60) * 0.05 - 1.5, 0.3, Math.floor(i / 60) * 0.05 - 1.5); world.add(m); m.updateMatrixWorld(true); offerToLamps(m); many.push(m); } for (const k of ['a', 'b']) rig.updateRequest(k, { intensity: 20 }); await tick(60);
+      let n = 0; for (const m of many) { const w = m.matrixWorld; Object.defineProperty(m, 'matrixWorld', { configurable: true, get() { n++; return w; } }); }
+      rig.updateRig(t += 16); world.updateMatrixWorld(true); n = 0; scene.onBeforeRender(renderer, scene, camera, null); const looked = n;
+      check('ST15 with four thousand things in a room a frame looks at no more than 256 of them', looked > 100 && looked <= 256, { looked }); }
     out();
   }
 

@@ -133,14 +133,17 @@ let _seenMask = 1;
 // ---- the still things ----
 // The sun draws its casters again every frame, so the world has a budget of them (castShadow: casters.js). A lamp keeps its map, so it shows every
 // still thing it reaches: those offered here, on the sun's list or not. Nearly all of them stand as they stood, so an eighth of them is looked
-// at in a frame; every frame, one that has just changed or bends, and what is on the sun's list.
+// at in a frame, and never more than MOST_LOOKS: in a bigger world a nudge is seen later, and a frame costs the same. Every frame, one that has
+// changed lately or bends, and what is on the sun's list.
+// Drawing a kept map again is drawing everything in it, so what changes a second time within OUT_MS (somebody walking, a clock's hand, a blinking
+// sign) is kept out of it until it has been quiet for that long, and drawn over it when it changes: standing still out there it costs nothing.
 // Past the sun's list, what goes on moving for longer than a door takes (SWING_MS), or bends, fades out until it stands again: drawn every
 // frame, it would cost what the sun's do. For the same reason a lamp that moves itself shows the sun's list alone until it has stood for SETTLE_MS.
-const LOOKS = 8, SWING_MS = 1200, REST_STEPS = 3;   // the still things come back to a lamp in three drawings, not one a frame
+const LOOKS = 8, MOST_LOOKS = 256, OUT_MS = 10000, SWING_MS = 1200, REST_STEPS = 3;   // the still things come back to a lamp in three drawings, not one a frame
 const _things = new Map(), _hot = new Set(), _suns = new Map(); let _order = null, _next = 0;
 export function offerToLamps(o) {
   if (_things.has(o)) return;
-  _things.set(o, { is: null, shown: false, moving: false, at: new THREE.Sphere(), from: _rigNow, frame: -1 }); _hot.add(o); _order = null;
+  _things.set(o, { is: null, shown: false, moving: false, changedAt: -Infinity, out: false, at: new THREE.Sphere(), from: _rigNow, frame: -1 }); _hot.add(o); _order = null;
 }
 export function takeFromLamps(o) {
   if (!_things.delete(o)) return;
@@ -171,7 +174,9 @@ const keeps = (c, w, o, t) => t.shown && !t.moving && (c.rest > 0 || o.castShado
 function look(o, t = _things.get(o)) {
   if (t.frame === _cacheFrame) return;
   t.frame = _cacheFrame;
-  const s = shapeOf(o), shown = inScene(o), recent = _rigNow - s.movedAt < SETTLE_MS, moving = s.is.deforming || (recent && ran(s) > 0) || stands(s) < 1;
+  const s = shapeOf(o), shown = inScene(o), recent = _rigNow - s.movedAt < SETTLE_MS, quiet = _rigNow - t.changedAt >= OUT_MS;
+  if (t.is && (t.is !== s.is || t.shown !== shown)) { t.out = !quiet; t.changedAt = _rigNow; } else if (quiet) t.out = false;
+  const moving = s.is.deforming || t.out || stands(s) < 1;
   if (t.is !== s.is || t.shown !== shown || t.moving !== moving) {
     const why = (t.is && differs(t.is, s.is)) ?? 'casters';
     boundsOf(o); t.at.copy(_ckS); t.is = s.is; t.shown = shown; t.moving = moving;
@@ -189,7 +194,7 @@ function look(o, t = _things.get(o)) {
 }
 function lookAround() {
   _order ??= [..._things.keys()];
-  for (let i = Math.ceil(_order.length / LOOKS); i > 0; i--) look(_order[_next = (_next + 1) % _order.length]);
+  for (let i = Math.min(MOST_LOOKS, Math.ceil(_order.length / LOOKS)); i > 0; i--) look(_order[_next = (_next + 1) % _order.length]);
   for (const o of _hot) look(o);
 }
 /** Whether the lamp of `p` moves, and which still things its map keeps: worked out again when it stands otherwise than a frame ago. */
