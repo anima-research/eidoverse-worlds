@@ -137,14 +137,14 @@ let _seenMask = 1;
 // Past the sun's list, what goes on moving for longer than a door takes (SWING_MS), or bends, fades out until it stands again: drawn every
 // frame, it would cost what the sun's do. For the same reason a lamp that moves itself shows the sun's list alone until it has stood for SETTLE_MS.
 const LOOKS = 8, SWING_MS = 1200, REST_STEPS = 3;   // the still things come back to a lamp in three drawings, not one a frame
-const _things = new Map(), _hot = new Set(); let _order = null, _next = 0;
+const _things = new Map(), _hot = new Set(), _suns = new Map(); let _order = null, _next = 0;
 export function offerToLamps(o) {
   if (_things.has(o)) return;
   _things.set(o, { is: null, shown: false, moving: false, at: new THREE.Sphere(), from: _rigNow, frame: -1 }); _hot.add(o); _order = null;
 }
 export function takeFromLamps(o) {
   if (!_things.delete(o)) return;
-  _hot.delete(o); _order = null;
+  _hot.delete(o); _suns.delete(o); _order = null;
   for (const { cache: c } of _places()) if (c?.still.delete(o)) { c.todo.delete(o); c.again ??= 'casters'; }
 }
 export const offeredToLamps = (o) => _things.has(o);
@@ -152,6 +152,7 @@ export const offeredToLamps = (o) => _things.has(o);
 const stands = (s) => (ran(s) <= SWING_MS ? 1 : Math.max(back(s), 1 - (ran(s) - SWING_MS) / FADE_MS));
 /** How much of `o` the map of the lamp of record `c` shows, 0 to 1. */
 function showsIn(o, c) {
+  if (c.rest === 0 && o.castShadow !== true) return 0;   // carried: asked of everything in its light, every frame
   const t = _things.get(o); if (!t?.is) return sunShows(o);
   if (!c.still.has(o) && !c.dynSet.has(o)) return 0;   // out of its light
   return fadeIn(o, t, c);
@@ -201,7 +202,7 @@ function lookAtLamp(p) {
     c.head = c.cur.slice();
   }
   c.rest = ran(c) > 0 ? Math.floor(back(c) * REST_STEPS) / REST_STEPS : 1;   // moved once, it was put somewhere: that is one drawing
-  if (other || (was === 0 && c.rest > 0)) { c.still.clear(); for (const [o, t] of _things) if (keeps(c, p.want, o, t)) c.still.add(o); }
+  if (other || (was === 0 && c.rest > 0)) { c.still.clear(); for (const [o, t] of c.rest > 0 ? _things : _suns) if (keeps(c, p.want, o, t)) c.still.add(o); }
   if (other || c.rest > was) c.todo = new Set(c.still);
 }
 function pushDynamic(c, o, is, fade, at) {
@@ -214,7 +215,7 @@ function pushDynamic(c, o, is, fade, at) {
 function visitCasters(o) {
   if (!o.visible || o === _skip) return;
   if (o.castShadow && o.geometry && (o.isMesh || o.isLine || o.isPoints) && (o.layers.mask & _seenMask) !== 0 && !(o.isInstancedMesh && o.count === 0)) {
-    const t = _things.get(o); if (t) look(o, t); else {
+    const t = _things.get(o); if (t) { look(o, t); _suns.set(o, t); } else {
     boundsOf(o);
     let s = null, fade, dyn = false;
     for (const p of _on) {
@@ -287,6 +288,7 @@ function shadowCacheCheck(cam) {
     c.headerEnd = c.cur.length;
     lookAtLamp(p);
   }
+  _suns.clear();   // what of the things is on the sun's list, for the next frame's carried lamps
   if (scene.children) visitCasters(scene);
   lookAround();
   // never left undrawn for being out of view (captures draw from other poses, render-real LS5); only ordered after
