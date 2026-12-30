@@ -59,7 +59,9 @@ const entries = () => readLog(fs.readFileSync(LOG()));
 const MY = () => entries().find((e: any) => e?.kind === "request" && e.verb === "create-world")?.actor;
 // my acts that CHANGED something: a refused request is never appended; myRefused counts the legacy shape, so
 // "nothing was written" below means no change and no entry
-const myActs = () => entries().map((e, seq) => ({ e, seq })).filter(({ e }) => e?.kind === "request" && e.actor === MY() && !e.body?.refused);
+// A request and what it changed are two lines, each synced: an act counts once its change is there too, or a slow disk
+// shows the act and not yet what it did (K6, 12-30).
+const myActs = () => entries().map((e, seq) => ({ e, seq })).filter(({ e, seq }, _, all) => e?.kind === "request" && e.actor === MY() && !e.body?.refused && seq < all.length - 1);
 const myRefused = () => entries().filter((e) => e?.kind === "request" && e.actor === MY() && e.body?.refused).length;
 const disk = () => fold(entries());
 const waitFor = pageWaiter(evalJson);
