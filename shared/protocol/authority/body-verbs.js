@@ -21,6 +21,7 @@ import { thingSaid } from "./blueprints.js";
 import { heldEvent } from "./script-run.js";
 import { clearOccupant, leftOccupied, occupiedRefuse, occupantOf, vacateAt } from "./occupants.js";
 import { endDrivesBy } from "./drive.js";
+import { footing, letFall } from "./footing.js";
 import { arrivalBox, body, dist, facingOf, gripPoint, gripOf, heldQ, pathBlocked, refuseForeign, shearFree, sizeOf, solidAt } from "./physics.js";
 import { fliesIn, flyingWorld, gripHow, launch, recentRests, releasePos, returnHome, returnPlan, secondGrip, shaped, shoveGate, snapTarget, socketTaken } from "./manipulate.js";
 import { isSocketC, socketPoint } from "./sockets.js";
@@ -124,7 +125,10 @@ const EMBODIED_VERBS = {
     const block = pathBlocked(w, st, me.at, to, size);
     if (block?.ground) refuse("solid", block.reason, "walk around it: a gentler slope, or out of the water where the bank is lower", { at: me.at, blocker: "ground" });
     if (block) refuse("solid", `${thingSaid(st, block)} is in the way`, "walk around it (or through a door someone opens)", { at: me.at, ...(unseen(block) ? {} : { blocker: block }) });
-    const prev = me.at; w.presence.bodies[actor] = { ...me, at: to, ts: now, tokens: tokens - d }; if (size) w.presence.bodies[actor].size = size; else delete w.presence.bodies[actor].size; leftOccupied(w, st, actor, to);
+    const { air, fell: down } = footing(w, st, actor, me, to, size, now);
+    if (down) { letFall(w, actor, me, down, now);
+      refuse("rights", "there's nothing under your body there, it has been in the air for longer than a jump or a fall, and you may not fly in this world, so the world has you on the ground below", "come down, or ask an owner for the fly permission", { at: down, needs: "fly" }); }
+    const prev = me.at; w.presence.bodies[actor] = { ...me, at: to, ts: now, tokens: tokens - d }; if (air) w.presence.bodies[actor].air = air; else delete w.presence.bodies[actor].air; if (size) w.presence.bodies[actor].size = size; else delete w.presence.bodies[actor].size; leftOccupied(w, st, actor, to);
     const carrying = [];
     for (const [id, h] of Object.entries(w.presence.holds)) if (h.by === actor) { h.pose.pos = h.pose.pos.map((n, i) => n + to[i] - prev[i]); carrying.push(id); }
     w.savePresence();

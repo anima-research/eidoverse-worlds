@@ -17,12 +17,12 @@ const needWords = (...a) => UP.needWords(...a);
 
 function occupantOf(w, st, who) { const s = w.presence.occupants?.[who];
   return s && typeof s.to === "string" && isSocketC(st.entities[s.to]?.c) && !offChain(st, s.to) ? s : null; }
-const setOccupant = (w, who, to, near = false) => { (w.presence.occupants ??= {})[who] = { to, since: w.entries.length, t: w.pace ? w.pace() : w.now(), ...(near ? { near: true } : {}) }; w.presenceDirty = true; };
-const clearOccupant = (w, who) => { if (w.presence.occupants?.[who]) { delete w.presence.occupants[who]; w.presenceDirty = true; } };
+const setOccupant = (w, who, to, near = false) => { (w.presence.occupants ??= {})[who] = { to, since: w.entries.length, t: w.pace ? w.pace() : w.now(), ...(near ? { near: true } : {}) }; if (w.presence.bodies?.[who]?.air) delete w.presence.bodies[who].air; w.presenceDirty = true; };
+const clearOccupant = (w, who) => { if (w.presence.occupants?.[who]) { delete w.presence.occupants[who]; if (w.presence.bodies?.[who]?.air) delete w.presence.bodies[who].air; w.presenceDirty = true; } };
 function vacateAt(w, st, who, seat) {
   const b = w.presence.bodies?.[who]; if (!b || !st?.entities[seat] || w.presence.occupants?.[who]?.near !== true) return null;
   const at = worldT(st, seat).pos.map(r3); if (!at.every(Number.isFinite)) return null;
-  w.presence.bodies[who] = { ...b, at, ts: w.pace ? w.pace() : w.now(), tokens: TRACK.cap }; w.presenceDirty = true;
+  w.presence.bodies[who] = { ...b, at, ts: w.pace ? w.pace() : w.now(), tokens: TRACK.cap }; w.presenceDirty = true; delete w.presence.bodies[who].air;
   return at;
 }
 function occupantOn(w, st, sock, actor) {
