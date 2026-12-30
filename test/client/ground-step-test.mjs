@@ -1,4 +1,4 @@
-// groundstep-test — walking downhill keeps the feet on the ground (client/lib/player/ground-step.js, floor snap).
+// groundstep-test — walking downhill keeps the feet on the ground (shared/ground-step.js, floor snap).
 //
 // Drives the REAL groundStep and the REAL selectClip down a slope at 30/60/144 fps, the way controller.js does
 // (airborneFor += dt while not grounded), plus a check that controller.js calls groundStep.
@@ -9,12 +9,14 @@
 //   groundStep: SNAP_SLOPE 1 → 0          → GS1 (downhill flickers into the jump clip, the bug)
 //   groundStep: drop the `s.grounded &&` guard → GS4 (a jump on a downhill stride is snapped back down)
 //   groundStep: SNAP_SLOPE 1 → 99          → GS3 (ground steeper than walkable no longer falls)
-//   groundStep: SNAP_MAX 0.3 → 99          → GS6 (a hitch frame snaps a ledge)
+//   groundStep: law.body.step → 99         → GS6 (a hitch frame snaps a ledge)
+//   groundVel: the brake dropped, or `top` ignored → GS7; airVel: nothing asked read as asked to stop → GS8
 //   controller.js: a dropped floor, or the stride's attempted distance in place of the ground covered → GS5
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { groundStep, SNAP_SLACK } from '../../client/lib/player/ground-step.js';
+import { groundStep, SNAP_SLACK } from '../../shared/ground-step.js';
+import { groundVel, airVel } from '../../shared/mover.js';
 import { selectClip } from '../../client/lib/avatar/locomotion-clip.js';
 
 let fail = 0;
@@ -52,15 +54,27 @@ for (const slope of [2, 3]) for (const fps of [30, 60, 144]) { if (slope * 1.4 /
   check('GS4', !f.grounded && f.y > -0.05, `falling toward ground 5 cm down: grounded ${f.grounded}, y ${f.y.toFixed(4)}`); }
 // GS5: the controller calls it with the ground actually covered this frame and the swimmer's floor (plus any arrival hold floor)
 { const here = dirname(fileURLToPath(import.meta.url)); const src = readFileSync(join(here, '../../client/lib/player/controller.js'), 'utf8');
-  const call = "groundStep({ y: myState.pos.y, vy, grounded }, effSupport, dt, walked, { floor: effFloor })";
+  const call = "groundStep({ y: myState.pos.y, vy: vel[1], grounded }, effSupport, dt, walked, { floor: effFloor })";
   const floorDef = "swimming ? ground : support";
   const covered = "const walked = Math.hypot(myState.pos.x - x0, myState.pos.z - z0);";
-  check('GS5', src.includes(call) && src.includes(floorDef) && src.includes(covered) && src.indexOf(covered) < src.indexOf(call) && /import \{ groundStep \} from '\.\/ground-step\.js'/.test(src), 'controller.js passes the ground covered (after bounds and pushes) and the floor'); }
+  check('GS5', src.includes(call) && src.includes(floorDef) && src.includes(covered) && src.indexOf(covered) < src.indexOf(call) && /import \{ groundStep \} from '\.\.\/\.\.\/\.\.\/shared\/ground-step\.js'/.test(src), 'controller.js passes the ground covered (after bounds and pushes) and the floor'); }
 // GS6: a hitch frame (dt 0.1, running 7 m/s: 0.7 m walked) off a 0.6 m ledge still falls; standing still never snaps
 { const s = { y: 0, vy: 0, grounded: true }; groundStep(s, -0.6, 0.1, 0.7);
   check('GS6', !s.grounded && s.y > -0.6, `hitch off a 0.6 m ledge: grounded ${s.grounded}, y ${s.y.toFixed(3)}`);
   const t = { y: 0, vy: 0, grounded: true }; groundStep(t, -0.05, 1 / 60, 0);
   check('GS6', !t.grounded, `not walking, floor 5 cm lower: falls (grounded ${t.grounded})`); }
+
+// GS7: the ground law (shared/mover.js groundVel): a landing at 10 m/s with nothing asked runs out 2.1 m, never gaining, then
+// rests; up to a run the legs own the speed, to the bit
+for (const fps of [30, 60, 144]) { let v = [6, -8], gone = 0, rose = false;
+  for (let i = 0; i < fps; i++) { const n = groundVel(v, [0, 0], { top: 4, dt: 1 / fps }); rose ||= Math.hypot(...n) > Math.hypot(...v); v = n; gone += Math.hypot(...v) / fps; }
+  check('GS7', !rose && Math.abs(gone - 2.1) < 0.2 && v[0] === 0 && v[1] === 0, `@${fps}fps: slid ${gone.toFixed(2)} m, gained ${rose}, ended at ${v}`); }
+{ const legs = [0.1 + 0.2, -3.9]; const v = groundVel([-2, 3], legs, { top: 4, dt: 1 / 60 });
+  check('GS7', v[0] === legs[0] && v[1] === legs[1], `a turn at a run is the legs' own velocity at once: ${v}`); }
+// GS8: the air law (airVel): with nothing asked a fall keeps its speed; keys turn it by 8 m/s each second, never past the faster
+{ let v = [6, 0]; for (let i = 0; i < 60; i++) v = airVel(v, [0, 0], { dt: 1 / 60 }); const kept = v[0] === 6 && v[1] === 0;
+  let w = [4, 0], top = 0; for (let i = 0; i < 30; i++) { w = airVel(w, [0, 4], { dt: 1 / 60 }); top = Math.max(top, Math.hypot(...w)); }
+  check('GS8', kept && w[0] > 0.5 && w[0] < 3 && w[1] > 1 && top <= 4 + 1e-9, `nothing asked: ${v}; asked to turn at 4 m/s for half a second: ${w.map((n) => n.toFixed(2))}, at most ${top.toFixed(2)}`); }
 
 console.log(fail ? `${fail} FAILED` : 'all passed');
 process.exit(fail ? 1 : 0);

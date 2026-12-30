@@ -29,7 +29,7 @@ for (const refused of [true, false]) {
 // thing up would start the walk that was just stopped. A route refused still tries it (the control)
 for (const why of ["superseded by a newer walk or a stop", "no route: the way there is sealed"]) {
   const walks: number[][] = [];
-  const ag: any = { pos: { x: 0, z: 0 }, myOccupancy: null,
+  const ag: any = { pos: { x: 0, z: 0 }, myPlace: () => null, myOccupancy: null,
     destination: () => ({ x: 1, z: 1, y: 1, label: "cup", orBeside: { x: 2, z: 2, y: 0, label: "cup" } }),
     walkTo: async (x: number, z: number, _r: boolean, _t: number, _tol: number, _y: unknown, _n: unknown, receipt: any) => { walks.push([x, z]); receipt.refusal = why; return false; } };
   const out: any = await handleTool({ agent: ag } as any, "move", { to: "cup" });
@@ -42,7 +42,7 @@ for (const why of ["superseded by a newer walk or a stop", "no route: the way th
 // route refused, then the walk stopped during the fallback beside what holds it up: the tries end there (not the next
 // spot beside), and the stop is what's said, not the first refusal
 { const walks: number[][] = []; const answers = ["no route: the way there is sealed", "superseded by a newer walk or a stop", "no route: never asked"];
-  const ag: any = { pos: { x: 0, z: 0 }, myOccupancy: null,
+  const ag: any = { pos: { x: 0, z: 0 }, myPlace: () => null, myOccupancy: null,
     destination: () => ({ x: 1, z: 1, y: 1, label: "cup", orBeside: { x: 2, z: 2, y: 0, label: "cup", orBeside: { x: 3, z: 3, y: 0, label: "cup" } } }),
     walkTo: async (x: number, z: number, _r: boolean, _t: number, _tol: number, _y: unknown, _n: unknown, receipt: any) => { receipt.refusal = answers[walks.length]; walks.push([x, z]); return false; } };
   const out: any = await handleTool({ agent: ag } as any, "move", { to: "cup" });
@@ -63,14 +63,14 @@ for (const why of ["superseded by a newer walk or a stop", "no route: the way th
   await handleTool({ agent: ag } as any, "act", { verb: "batch", args: { requests: [{ verb: "put", args: { id: "k", to: "Mira" } }, { verb: "say", args: { text: "hi", to: "Mira" } }] } });
   ok(sent[4]?.[1]?.to === "lamp-7f3a" && sent[5]?.[1]?.requests?.[0]?.args?.to === "lamp-7f3a" && sent[5][1].requests[1].args.to === "Mira", "put's to is a thing (its socket's host), alone or in a batch; a say's to beside it stays a person", sent.slice(4)); }
 
-// anim {bodyMode} beside stop or ragdoll runs them too, after declaring the mode
+// anim {posture} beside stop or ragdoll runs them too, after taking the posture
 { const calls: string[] = [];
   const ag: any = { anims: [{ name: "dance", kind: "clip" }], clip: "dance", myOccupancy: null, target: null, heldPose: null,
-    restClip: () => "sit", bodyModeNow: () => ag.bodyMode, stopAnims: async (w: unknown) => { calls.push(`stop:${w}:${ag.bodyMode}`); ag.anims = []; return ["dance"]; },
-    animEnded: (why: string) => calls.push(`ended:${why}`), knockDown: () => calls.push(`fell:${ag.bodyMode}`), withFoldRelease: (t: string) => t };
-  const stopOut: any = await handleTool({ agent: ag } as any, "anim", { bodyMode: "sit", stop: true });
-  await handleTool({ agent: ag } as any, "anim", { bodyMode: "sit", ragdoll: true });
-  ok(ag.bodyMode === "sit" && calls.includes("stop:null:sit") && calls.includes("fell:sit") && !stopOut.isError, "bodyMode with stop stops, and with ragdoll falls, each after the mode is declared", [calls, stopOut.content?.[0]?.text]); }
+    restClip: () => "sit", stopAnims: async (w: unknown) => { calls.push(`stop:${w}:${ag.posture}`); ag.anims = []; return ["dance"]; },
+    animEnded: (why: string) => calls.push(`ended:${why}`), knockDown: () => calls.push(`fell:${ag.posture}`), withFoldRelease: (t: string) => t };
+  const stopOut: any = await handleTool({ agent: ag } as any, "anim", { posture: "sit", stop: true });
+  await handleTool({ agent: ag } as any, "anim", { posture: "sit", ragdoll: true });
+  ok(ag.posture === "sit" && calls.includes("stop:null:sit") && calls.includes("fell:sit") && !stopOut.isError, "posture with stop stops, and with ragdoll falls, each after the posture is taken", [calls, stopOut.content?.[0]?.text]); }
 
 // a held frame says what validation left out, as animate does
 { const ag: any = { anims: [], setPose: () => {}, animBegan: () => {}, animEnded: () => {} };
@@ -97,7 +97,7 @@ for (const dur of [2, undefined]) {
 // stop before the new loop, and only the tracks layer ends: a clip playing beside it goes on
 { const { WorldAgent } = await import("../../mcpl/agent.ts");
   const sent: string[] = []; const ag: any = Object.create(WorldAgent.prototype);
-  Object.assign(ag, { name: "me", inbox: [], animStops: [], modeTracker: { declared: null, declare() {} }, joined: true, anims: [{ name: "live", kind: "track" }, { name: "dance", kind: "clip", clip: "dance" }],
+  Object.assign(ag, { name: "me", inbox: [], animStops: [], joined: true, anims: [{ name: "live", kind: "track" }, { name: "dance", kind: "clip", clip: "dance" }],
     ws: { readyState: 1, send: (m: string) => sent.push(m) }, animate: () => sent.push("animate") });
   await handleTool({ agent: ag } as any, "anim", { tracks: { hips: [{ t: 0, q: [0, 0, 0, 1] }, { t: 1, q: [0, 0, 0, 1] }] }, mode: "loop", dur: 2 });
   ok(sent[0] === JSON.stringify({ type: "anim", stop: true }) && sent.indexOf("animate") > 0, "a new loop sends the renderers its stop before the new one", sent);
@@ -108,9 +108,9 @@ for (const dur of [2, undefined]) {
 // layer and takes no clip, so the rest clip still comes back (a clip begun meanwhile, the control, keeps its own)
 for (const kind of ["track", "clip"]) {
   const { WorldAgent } = await import("../../mcpl/agent.ts"); const ag: any = Object.create(WorldAgent.prototype);
-  Object.assign(ag, { name: "me", inbox: [], animStops: [], modeTracker: { declared: null, declare() {} }, joined: false, bodyEpoch: 0, heldPose: null,
+  Object.assign(ag, { name: "me", inbox: [], animStops: [], joined: false, bodyEpoch: 0, heldPose: null,
     anims: [{ name: "fold", kind: "pose" }, { name: "dance", kind: "clip", clip: "dance" }], wingsFolded: true, clip: "dance",
-    restClip: () => "idle-rest", bodyModeNow: () => "stand", stop() { this.clip = "idle"; },
+    restClip: () => "idle-rest", stop() { this.clip = "idle"; },
     foldWings: async (fold: boolean) => { await Promise.resolve(); ag.wingsFolded = fold;
       ag.anims.push(kind === "track" ? { name: "live", kind: "track" } : { name: "wave", kind: "clip", clip: "wave" }); if (kind === "clip") ag.clip = "wave"; return { ok: true, text: "" }; } });
   await ag.stopAnims(null);

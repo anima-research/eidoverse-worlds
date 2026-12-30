@@ -32,6 +32,7 @@ const lamp = new THREE.Group();
 const entities = new Map<string, any>([['lamp', lamp]]);
 const things = new Map<string, any>();
 const avatarMounts = new Map<string, any>();
+const fell: { lean: number[] | null; v: number[] }[] = [];
 let ladder = false, seated = false, seatLeaveBy = 'any', seatMove = 'none';
 const me = {
   root: new THREE.Object3D(), pitch: 0, vrm: { scene: { visible: true } },
@@ -39,7 +40,7 @@ const me = {
   headWorldPosition: () => null, restBonePositions: () => new Map(),
 };
 
-const REAL = new Set(['edit/selection.js', 'base.js', 'player/device-label.js', 'player/input.js', 'player/controller.js', 'player/eye-ease.js', 'player/local-body.js', 'edit/build.js', 'ui/use-prompt.js', 'ui/markup.js', 'ui/windows.js', 'edit/multi-move.js', 'edit/dropdown.js']);
+const REAL = new Set(['avatar/locomotion-clip.js', 'edit/selection.js', 'base.js', 'player/device-label.js', 'player/input.js', 'player/controller.js', 'player/eye-ease.js', 'player/local-body.js', 'edit/build.js', 'ui/use-prompt.js', 'ui/markup.js', 'ui/windows.js', 'edit/multi-move.js', 'edit/dropdown.js']);
 const overrides: Record<string, Record<string, unknown>> = {
   'core.js': { THREE, scene, camera, canvas, renderer: null },
   'ui/ui.js': {
@@ -50,7 +51,7 @@ const overrides: Record<string, Record<string, unknown>> = {
     html: (s: TemplateStringsArray, ...v: unknown[]) => String.raw({ raw: s }, ...v),
   },
   'player/climb.js': { climbing: () => false, startClimb: () => ladder, cancelClimb() {} },
-  'colliders.js': { resolveColliders: (p: any) => p, lastBlockedTop: () => null, findSeat: () => null, raySegment: () => null },
+  'colliders.js': { resolveColliders: () => 0, lastBlockedTop: () => null, findSeat: () => null, raySegment: () => null },
   'world.js': {
     entities, avatarMounts, bags: () => things, componentMapOf: (id: string) => things.get(id) ?? null, drawnBagOf: (id: string) => things.get(id) ?? null,
     comps: new Map(), entityMeta: new Map(), editHolds: new Set(), objectOfId: (id: string) => id,
@@ -69,7 +70,7 @@ const overrides: Record<string, Record<string, unknown>> = {
   'player/body-act.js': { bodyActAsPuppet() {}, refusedNotice() {} },
   'player/reach-net.js': { clearMyReach() {}, reachAnswered() { return null; } },
   'player/remotes.js': { serverNow: () => 0 },
-  'ragdoll/body-sim.js': { makeRagdoll: () => ({ step: () => null, dispose() {}, setPin() {}, impulse() {}, done: false }) },
+  'ragdoll/body-sim.js': { makeRagdoll: (_me: any, lean: any) => ({ step: () => null, dispose() {}, setPin() {}, impulse() {}, carry(v: any) { fell.push({ lean: lean && lean.toArray(), v: v.toArray() }); }, done: false }) },
   'ragdoll/ragdoll.js': { jointPositions: () => new Map() },
   'ragdoll/body-drag.js': { initBodyDrag() {}, beingDragged: () => false, revokeDragged() {} },
   'get-up.js': { floorUnderLyingBody: () => 0, standingYWithoutAvatar: () => 0 },
@@ -548,6 +549,30 @@ neutralPad(); seatMove = 'none'; avatarMounts.delete('me');
   }
   Win.setHudHidden(false);
   for (const el of [door, field, mic, ear, xr, top, vid, veil]) el.remove();
+}
+
+// ---- one velocity: going limp ---------------------------------------------
+{
+  const ctl = await import('../../client/lib/player/controller.js');
+  if (isDowned()) { const { getUp } = await import('../../client/lib/player/local-body.js'); getUp(); }
+  ctl.landMe(); fell.length = 0; goLimp();
+  assert.ok(fell[0].lean && Math.abs(Math.hypot(...fell[0].lean) - 0.9) < 1e-9 && Math.hypot(...fell[0].v) === 0, 'limp standing still: the topple, and no speed of its own');
+  (await import('../../client/lib/player/local-body.js')).getUp();
+  ctl.setRightsHook(() => ({ fly: true })); ctl.armFlight(['L_Wing_Upper', 'R_Wing_Upper']);
+  bus.emit('key', { code: 'KeyF' });
+  assert.equal(ctl.flying(), true, 'fixture: F takes off');
+  for (let i = 0; i < 40; i++) ctl.updateMe(1 / 60, me as any);
+  const v = [...myState.v!]; assert.ok(Math.hypot(v[0], v[2]) > 3, 'fixture: the flight is under way');
+  fell.length = 0; goLimp();
+  assert.equal(ctl.flying(), false, 'going limp ends the flight, so getting up never takes it up again');
+  assert.deepEqual(fell, [{ lean: null, v }], 'and the body goes down at the whole of the flight\'s velocity, with no topple of its own');
+
+  // coming down faster along the ground than legs can run out
+  const { getUp } = await import('../../client/lib/player/local-body.js');
+  const land = (v: number, headset = false) => { getUp(); ctl.setXrProbe(() => headset); myState.pos.set(0, 0.05, 0); ctl.handBack({ v: [v, 0, 0] }); fell.length = 0;
+    for (let i = 0; i < 10; i++) { if (!isDowned()) ctl.updateMe(1 / 60, me as any); } const went = isDowned(); ctl.setXrProbe(() => false); return [went, fell[0] ? Math.round(fell[0].v[0]) : null]; };
+  assert.deepEqual([land(11.5), land(14), land(14, true)], [[false, null], [true, 14], [true, 14]], 'a landing at 14 m/s along the ground knocks a body over on desktop and in a headset alike, while 11.5 runs out');
+  if (isDowned()) getUp();
 }
 
 console.log('Escape priority, input lifetime, limp/seat thresholds and E arbitration checks passed');

@@ -699,6 +699,9 @@ export class Ragdoll extends BodyEngineBase {
     }
   }
 
+  /** The velocity the body already had as it went down, m/s: the whole of it moves on at it. */
+  carry(v) { for (const j of Object.keys(this.prev)) this.prev[j].addScaledVector(v, -FIXED_DT); }
+
   _topple(lean) {
     const keys = Object.keys(this.p);
     let lo = Infinity, hi = -Infinity;

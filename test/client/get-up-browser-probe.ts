@@ -233,8 +233,8 @@ try {
     check('reloading while standing upstairs wakes upstairs (3.3m) — held until the house is solid, not dropped to the ground floor', Math.abs(stood.y - UPPER) < 0.06, JSON.stringify(stood));
   }
   // rejoin while lying: the server remembers the body standing on the floor it lay on, and the reload wakes there,
-  // not at its root. A 2× body, whose size is remembered too: its step-up is twice as long (1.6m), and a settled heap
-  // lies within it, so its root is placed past it (sinkRoot). The remembered floor (presence `floor` → settledPose)
+  // not at its root. A 2× body, whose size is remembered too: its step-up is twice as long (0.8m), and a settled heap
+  // can lie near it, so its root is placed well past it (sinkRoot). The remembered floor (presence `floor` → settledPose)
   // wakes it on the dais; without that rewrite it wakes at its root, out of the step-up's reach, and stays under it.
   // Its size is chosen as Profile › Avatar chooses it (my-body.js setMyBodyPref): saved for this body in this browser, so the
   // reloaded page wears it again, as a real reload does
@@ -244,7 +244,7 @@ try {
   const big = await body();
   check('(a 2× body lies on the dais and knows it)', big.floor != null && Math.abs(big.floor - DAIS) < 0.02, JSON.stringify(big));
   await floorSent(DAIS);
-  const bigSunk = await sinkRoot(stepUp(2) + 0.4);
+  const bigSunk = await sinkRoot(2.0);
   check(`(a 2× body lying on the dais sends its root more than 1.2m, and more than its step-up (${stepUp(2)}m), below it)`,
     DAIS - bigSunk.root > Math.max(1.2, stepUp(2) + 0.3) && Math.abs(bigSunk.floor - DAIS) < 0.02,
     `settled root ${big.y.toFixed(2)} (${(DAIS - big.y).toFixed(2)}m under); sent root ${bigSunk.root.toFixed(2)} (${(DAIS - bigSunk.root).toFixed(2)}m under), floor ${bigSunk.floor}`);

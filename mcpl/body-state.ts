@@ -14,7 +14,7 @@ import { clampBodyScale } from "../shared/presence-wire.js";
 import { R2D, wrapDeg } from "../shared/euler.js";
 import { isFiniteVec3 } from "../shared/protocol/is.js";
 import { foldedIn } from "../shared/wing-presence.js";
-import { readBodyMode } from "../shared/body-mode.js";
+import { readPosture, readSupport } from "../shared/body-state.js";
 import { poseChannels } from "../shared/humanoid.js";
 import { shown } from "../shared/shown.js";
 import { nameShown } from "../shared/protocol/names.js";
@@ -105,6 +105,7 @@ function validate(o: BodyObservation) {
   return null;
 }
 
+const SUPPORT_WORDS: Record<string, string> = { ground: "on the ground", water: "in water", air: "flying", held: "held", none: "falling", unknown: "support unknown" };
 function freshness(o: BodyObservation, now = Date.now()) {
   const ageMs = o.receivedAt == null ? null : Math.max(0, now - o.receivedAt);
   const status = validate(o) || ageMs == null ? "unknown"
@@ -321,10 +322,10 @@ export class BodyStateReader {
         ok: f.status === "current", who, avatar: o.avatar || null, self: o.self,
         bodyGeneration: { scope: "this observer", value: o.generation }, freshness: f,
         frame: o.frame ?? { source: "presence" },
-        summary: `${nameShown(who)}: ${f.status}; ${valid ? `${readBodyMode(p) ?? "body-mode unknown"}${p!.clip ? ` (playing ${nameWords(p!.clip)})` : ""}${wing}${clampBodyScale(p!.scale) !== 1 ? `, ${clampBodyScale(p!.scale)}× size` : ""} at (${p!.p.map(round).join(", ")}), ${count} published bone override(s)${unreadable.length ? ` (${unreadable.length} unreadable: ${unreadable.map((b) => nameWords(b)).join(", ")})` : ""}, ${Object.keys(reaches).length} held reach(es)${meetings.map((m) => `, ${meetingWords(m)}`).join("")}${incomingTail(incoming)}` : "pose unknown"}.`,
+        summary: `${nameShown(who)}: ${f.status}; ${valid ? `${SUPPORT_WORDS[readSupport(p) ?? "unknown"]}${readPosture(p) ? `, posture ${readPosture(p)}` : ""}${p!.clip ? ` (playing ${nameWords(p!.clip)})` : ""}${wing}${clampBodyScale(p!.scale) !== 1 ? `, ${clampBodyScale(p!.scale)}× size` : ""} at (${p!.p.map(round).join(", ")}), ${count} published bone override(s)${unreadable.length ? ` (${unreadable.length} unreadable: ${unreadable.map((b) => nameWords(b)).join(", ")})` : ""}, ${Object.keys(reaches).length} held reach(es)${meetings.map((m) => `, ${meetingWords(m)}`).join("")}${incomingTail(incoming)}` : "pose unknown"}.`,
         root: valid ? { position: [...p!.p], yaw: wrapDeg(p!.yaw * R2D), forward: new THREE.Vector3(0, 0, 1).applyQuaternion(rootQ(p!)).toArray() } : null,
         scale: clampBodyScale(p?.scale),
-        bodyMode: readBodyMode(p), clip: p?.clip ?? null, posture: p?.clip ?? null,
+        support: readSupport(p), posture: readPosture(p), v: p?.v ?? null, clip: p?.clip ?? null,
         wingsFolded: foldedIn(p), poses: Array.isArray(p?.poses) ? p.poses : null,
         overrides: { state: valid ? count ? "held" : "none" : "unknown", count, source: o.source,
           sourceBasis: o.self ? "owner state" : o.source === "physics" ? "ragdoll clip; original author unknown" : "producer does not publish provenance" },

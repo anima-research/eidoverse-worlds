@@ -1296,7 +1296,8 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
         return { r: st(s, r), seen: comp(s, "watch", "t/seen"), late: SEEN.filter((x) => x.key === "script:see").map((x) => x.late) }; } finally { D.WORK_BUDGET.ms = was; } },
     good: (o) => o.r === "ran" && o.seen === 1 && JSON.stringify(o.late) === "[false]" },
   { id: "E8", what: "a write whose warnings run out of budget (here: a nudge of one of 80 crates in a heap, under a 300-unit budget) still lands, says what went unchecked, and leaves its cascade the budget it had, not the spent one (Carbon r3 SHOULD 1): the script it wakes runs with work left and writes", opts: { scripts: CLOCKED }, run(s) { cast(s); SEEN.length = 0;
-      const was = D.WORK_BUDGET.units;
+      const was = D.WORK_BUDGET.units, wasMs = D.WORK_BUDGET.ms;
+      D.WORK_BUDGET.ms = 20000;   // the row counts units: on a busy host the 80 crates took longer than 150 ms, were refused, and there was no heap
       try { s.call("bob", "batch", { requests: Array.from({ length: 80 }, (_, k) => ({ verb: "create", args: { id: `heap${k}`, model: "crate", place: { at: [0, 0] } } })) }, 20000);
         const heap = Object.keys(s.w().state().entities).filter((k) => s.w().state().entities[k].c.model === "crate");
         s.call("bob", "create", { id: "watch", model: "crate", place: { at: [6, 0] } });
@@ -1304,7 +1305,7 @@ console.log(JSON.stringify({ platform: process.platform, available: SANDBOX.avai
         D.WORK_BUDGET.units = 300;
         const r = s.call("bob", "set", { id: heap[0], component: "transform", value: { pos: [0.01, 0, 0], q: [0, 0, 0, 1], scale: [1, 1, 1] } });
         return { heap: heap.length, r: show(r), unchecked: (r?.warnings ?? []).some((x: any) => x.kind === "unchecked"), moved: comp(s, "watch", "transform")?.pos?.[2], left: SEEN.filter((x) => x.key === "script:see").map((x) => x.left), last: s.call("bob", "scripts", {}).scripts?.find((x: any) => x.id === "watch")?.last?.at(-1) }; }
-      finally { D.WORK_BUDGET.units = was; } },
+      finally { D.WORK_BUDGET.units = was; D.WORK_BUDGET.ms = wasMs; } },
     good: (o) => o.heap >= 80 && o.r === "ok" && o.unchecked && o.moved === 0.02 && o.left.length >= 1 && o.left[0] > 0 },
   // ---------------- P: params (the one signal store) ----------------
   { id: "P1", what: "world.param(id, name, n) writes params.<name> (merged into what's there; a seat pose reads it as param.<name>); a param.<name> key in another registered component (light, here) is refused like any unknown key", run(s) { cast(s);

@@ -2,6 +2,7 @@ import { THREE, camera } from '../core.js';
 import { isPresenting, turnMagnitude } from './xr.js';
 import { xrPrefs } from './xr-prefs.js';
 import { xrIntent } from '../player/input.js';
+import { myState } from '../player/controller.js';
 
 let mesh = null, level = 0;
 function ensure() {
@@ -22,7 +23,8 @@ function ensure() {
 export function tickXRVignette(dt) {
   if (!isPresenting() || !xrPrefs.vignette) { if (mesh) mesh.material.opacity = 0; return; }
   const m = ensure();
-  const move = Math.min(1, Math.hypot(xrIntent.fwd || 0, xrIntent.strafe || 0));
+  const speed = Math.hypot(...(myState.v ?? []).map((n) => n || 0));
+  const move = Math.min(1, Math.max(Math.hypot(xrIntent.fwd || 0, xrIntent.strafe || 0), speed / 4));
   const want = Math.min(1, Math.max(move, turnMagnitude()) * 1.2) * 0.85;
   level += (want - level) * Math.min(1, dt * 8);
   m.material.opacity = level;
