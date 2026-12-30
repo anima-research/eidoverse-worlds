@@ -35,7 +35,7 @@ export const laneBusy = () => false;
 export const warm = (label, fn) => Promise.resolve().then(() => fn(() => {}));
 export const warmDepth = () => Promise.resolve();
 export const within = (_ms, p) => ({ end: p }), asIf = (_o, _as, f) => f();
-export const P_GATE = 0, P_MODEL = 1, P_AMBIENT = 2, P_IDLE = 3;
+export const P_GATE = 0, P_MODEL = 1, P_AMBIENT = 2;
 export const warmStats = () => ({ pending: 0, running: false });
 
 // ---- materials.js / draw-batches.js ----------------------------------------
