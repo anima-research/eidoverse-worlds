@@ -175,7 +175,7 @@ const VEIL_OPACITY = 0.25;
 const MASK_LAYER = 29, NONE = 99, OUTLINE_PX = 2, OUTLINE_HOT_PX = 4, WARM_SLICE_MS = 4, MAKE_MS = 10000;
 const TIER_RGB = TIERS.map((c) => new THREE.Color(c));
 const ALONE = { frustumCulled: false, visible: true };
-const texel = uniform(new THREE.Vector2(1, 1)), inward = uniform(0), veilAlpha = uniform(VEIL_OPACITY), hotId = uniform(0);
+const texel = uniform(new THREE.Vector2(1, 1)), veilAlpha = uniform(VEIL_OPACITY), hotId = uniform(0);
 const size = new THREE.Vector2(), clearColor = new THREE.Color(), BLACK = new THREE.Color(0);
 
 const idOf = new Map();
@@ -212,7 +212,7 @@ function tierColorNode(t) {
 
 function ensureMaskPass() {
   if (quad) return;
-  mask = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  mask = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
   maskMat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, fog: false, forceSinglePass: true });
   maskMat.name = 'perfscope-mask';
   maskMat.allowOverride = false;
@@ -224,11 +224,10 @@ function ensureMaskPass() {
   );
   const world = viewportDepthTexture();
   const pickedNode = texture(mask.texture);
-  const step = (off) => vec2(...off.map((n) => float(n).sub(inward.mul(Math.sign(n)))));
   const at = (off) => {
-    const uv = screenUV.add(step(off).mul(texel)), m = pickedNode.sample(uv), r = m.r.max(0.001), z = m.g.div(r);
+    const uv = screenUV.add(vec2(...off).mul(texel)), m = pickedNode.sample(uv);
     const front = perspectiveDepthToViewZ(world.sample(uv).r, cameraNear, cameraFar).negate();
-    return { cover: m.r, z, id: m.b.div(r), tier: m.a.div(r), seen: m.r.greaterThan(0.05).and(z.lessThan(front.add(z.mul(0.01)).add(0.02))) };
+    return { z: m.g, id: m.b, tier: m.a, seen: m.r.greaterThan(0.5).and(m.g.lessThan(front.add(m.g.mul(0.01)).add(0.02))) };
   };
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
   m.name = 'perfscope-quad';
@@ -247,7 +246,7 @@ function ensureMaskPass() {
       const diffSubj = here.seen.not().or(s.id.sub(here.id).abs().greaterThan(0.5).and(s.z.lessThan(here.z.mul(0.99).sub(0.01))));
       const isHot = hotId.greaterThan(0.5).and(s.id.sub(hotId).abs().lessThan(0.5));
       const wPx = isHot.select(float(OUTLINE_HOT_PX), float(OUTLINE_PX));
-      const d = float(distPx).add(0.5).sub(s.cover);
+      const d = float(distPx);
       If(s.seen.and(diffSubj).and(d.lessThan(wPx.add(0.5))).and(d.lessThan(bestD)), () => {
         bestD.assign(d);
         edgeA.assign(wPx.add(0.5).sub(d).clamp(0, 1));
@@ -286,7 +285,6 @@ function drawPerfMask() {
   if (mask.width !== size.x || mask.height !== size.y) mask.setSize(size.x, size.y);
   const ratio = renderer.getPixelRatio();
   texel.value.set(1 / size.x, 1 / size.y).multiplyScalar(ratio);
-  inward.value = Math.max(0, 0.5 - 0.5 / ratio);
   const was = { over: scene.overrideMaterial, bg: scene.background, bgNode: scene.backgroundNode, cam: camera.layers.mask, alpha: renderer.getClearAlpha(), on: drawList.map((m) => m.layers.mask), mat: drawList.map((m) => m.material) };
   renderer.getClearColor(clearColor);
   renderer.setClearColor(BLACK, 0);
