@@ -21,13 +21,16 @@ const EDGE = 0.5, AROUND = 40;
 
 /** The water's level at a point (its volumes and zones over the world's `lv`), or null. */
 const ZONES = new WeakMap();
-function levelAt(st, lv, p, now = null) {
+function levelAt(st, lv, p, now = null, local = false) {
+  if (lv == null && !local) return null;
   let z = ZONES.get(st.entities); if (!z) { const zs = zonesOf(st); ZONES.set(st.entities, (z = { zs, volumes: waterVolumes(zs) })); }
   const zs = z.zs.hasMoving && now != null ? zonesAt(st, z.zs, now) : z.zs;
   const volumes = zs === z.zs ? z.volumes : waterVolumes(zs);
-  const m = mediumOf(p, zs, { volumes });
-  if (m.medium === "water") return m.level;
-  if (volumes.waters.length) { const below = mediumOf([p[0], p[1] - 1, p[2]], zs, { volumes }); if (below.medium === "water" && below.body !== "@world" && below.level <= p[1]) return below.level; }
+  if (local) {
+    const m = mediumOf(p, zs, { volumes });
+    if (m.medium === "water") return m.level;
+    if (volumes.waters.length) { const below = mediumOf([p[0], p[1] - 1, p[2]], zs, { volumes }); if (below.medium === "water" && below.body !== "@world" && below.level <= p[1]) return below.level; }
+  }
   return lv == null ? null : worldLevelAt(p, zs, lv, { volumes });
 }
 
@@ -48,10 +51,10 @@ const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 /** Does anything hold a body up at `p`, or can the authority not tell? */
 function held(w, st, p, s, now = null) {
   if (!groundReady(st)) return true;
-  const level = levelAt(st, groundOf(st).level, p, now);
   const low = p[1] - MOVER.body.clear * s;
-  if (level != null && p[1] <= level + 1) return true;
   if (supportBelow(st, p[0], p[2], p[1]).y >= low - 0.02) return true;
+  const level = levelAt(st, groundOf(st).level, p, now, true);
+  if (level != null && p[1] <= level + 1) return true;
   const feet = { min: [p[0] - EDGE, low, p[2] - EDGE], max: [p[0] + EDGE, p[1] + 0.1, p[2] + EDGE] };
   // a model is measured as boxes: anywhere in its own is close enough to a floor of it
   for (const id of near(st, feet.min, feet.max)) if (st.entities[id].c.model !== undefined || spatial(st).rec.get(id)?.surfs.length === 0 || hitsIx(st, feet, id, 0)) return true;
