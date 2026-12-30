@@ -20,6 +20,7 @@ import { cullAsOneBody } from './avatar/body-bounds.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { beginWork, enqueue, nextFrame, loadNote } from './render/load-work.js';
 import { warm } from './render/warm-queue.js';
+import { lightFeatures } from './render/light-features.js';
 import { prepareObject } from './render/materials.js';
 import { registerFoliage } from './vegetation/foliage.js';
 import { setKeeper, discardNow } from './render/discard.js';
@@ -572,7 +573,7 @@ const compileStateKey = () => {
     scene.environmentNode?.id ?? '',
     scene.fog?.type ?? '',
     scene.fogNode?.id ?? '',
-    scene.userData?.lightFeatures ?? '',
+    [...lightFeatures].sort().join(','),
     lights,
     renderer.contextNode?.id ?? '',
     renderer.shadowMap?.enabled ? renderer.shadowMap.type : -1,

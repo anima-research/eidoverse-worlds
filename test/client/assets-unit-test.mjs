@@ -515,20 +515,20 @@ console.log('\nLOADGLB CLONE COMPILE');
       mFirst === 1 && uSecond === 2 && uThird === 2,
       `mFirst=${mFirst}, uSecond=${uSecond}, uThird=${uThird}`);
 
-    // If scene/shadow state changes (e.g. lightFeatures or shadowMap.enabled), the next clone re-compiles once for the new state
-    const prevSM = renderer.shadowMap.enabled;
+    // If scene/shadow/lightFeatures state changes, the next clone re-compiles once for the new state
+    const { lightFeatures } = await import('../../client/lib/render/light-features.js');
     compiles = 0;
-    renderer.shadowMap.enabled = !prevSM;
+    lightFeatures.add('soft-lamp');
     try {
       await loadGLB(P);
       const afterToggle = compiles;
       await loadGLB(P);
       const afterSecond = compiles;
-      check('changing shadow/light state invalidates compiledLibs and re-compiles once for the new state',
+      check('changing lightFeatures invalidates compiledLibs and re-compiles once for the new state',
         afterToggle === 1 && afterSecond === 1,
         `afterToggle=${afterToggle}, afterSecond=${afterSecond}`);
     } finally {
-      renderer.shadowMap.enabled = prevSM;
+      lightFeatures.delete('soft-lamp');
     }
     // If the first clone is discarded without ever being drawn (and nothing else holds the proto), compiledLibs must clear
     const { discardObject } = await import('../../client/lib/render/discard.js');
