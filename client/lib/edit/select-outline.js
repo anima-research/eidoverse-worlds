@@ -11,6 +11,16 @@ const COLOR = 0x8fe8c8, WIDTH_PX = 3, REST = 0.55;   // the active thing (the fi
 const LAYER = 30, NONE = 99;
 const texel = uniform(new THREE.Vector2(1, 1)), inward = uniform(0), size = new THREE.Vector2(), clear = new THREE.Color(), BLACK = new THREE.Color(0);
 let meshes = [], drawn = new Map(), order = new Map(), failed = false, quad = null, mask = null, maskMat = null, warm = false;
+const customMaskMats = new WeakMap();
+
+function maskMatFor(src) {
+  const m = Array.isArray(src) ? src[0] : src;
+  const pos = m?.positionNode;
+  if (!pos) return maskMat;
+  let cm = customMaskMats.get(pos);
+  if (!cm) { cm = maskMat.clone(); cm.positionNode = pos; customMaskMats.set(pos, cm); }
+  return cm;
+}
 
 function build() {
   // Smoothed like the picture's own edges: red is how much of the pixel is the thing (0 to 1), green that times its distance, blue that times its place in the selection (1 for the first).
@@ -57,15 +67,17 @@ function drawMask() {
   renderer.getDrawingBufferSize(size);
   if (mask.width !== size.x || mask.height !== size.y) mask.setSize(size.x, size.y);
   const ratio = renderer.getPixelRatio(); texel.value.set(1 / size.x, 1 / size.y).multiplyScalar(ratio); inward.value = Math.max(0, 0.5 - 0.5 / ratio);
-  const was = { over: scene.overrideMaterial, bg: scene.background, bgNode: scene.backgroundNode, cam: camera.layers.mask, alpha: renderer.getClearAlpha(), on: meshes.map((m) => m.layers.mask) };
+  const was = { over: scene.overrideMaterial, bg: scene.background, bgNode: scene.backgroundNode, cam: camera.layers.mask, alpha: renderer.getClearAlpha(), on: meshes.map((m) => m.layers.mask), mats: meshes.map((m) => m.material) };
   renderer.getClearColor(clear); renderer.setClearColor(BLACK, 0);
-  scene.overrideMaterial = maskMat; scene.background = null; scene.backgroundNode = null;
-  camera.layers.set(LAYER); for (const m of meshes) m.layers.enable(LAYER);
+  // Swap each selected mesh's material directly instead of scene.overrideMaterial: three r186 copies transparent/alphaTest/alphaMap
+  // from each mesh onto scene.overrideMaterial, mutating a shared override every frame when opaque and transparent meshes mix.
+  scene.overrideMaterial = null; scene.background = null; scene.backgroundNode = null;
+  camera.layers.set(LAYER); for (let i = 0; i < meshes.length; i++) { meshes[i].layers.enable(LAYER); meshes[i].material = maskMatFor(was.mats[i]); }
   failed = true;
   try { renderAside(scene, camera, mask); failed = false; } finally {
     scene.overrideMaterial = was.over; scene.background = was.bg; scene.backgroundNode = was.bgNode;
     renderer.setClearColor(clear, was.alpha);
-    camera.layers.mask = was.cam; meshes.forEach((m, i) => { m.layers.mask = was.on[i]; });
+    camera.layers.mask = was.cam; meshes.forEach((m, i) => { m.layers.mask = was.on[i]; m.material = was.mats[i]; });
   }
   quad.visible = true;
 }
