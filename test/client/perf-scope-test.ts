@@ -296,35 +296,57 @@ console.log('PERFSCOPE — switch-on freeze guards: drawWhenMade, bounds, cullin
     ps.setMode('off');
   }
 
-  // Priority: a real new part queued behind many low-priority overlays compiles NEXT (never waits behind the crowd)
-  { const resolvers: Array<() => void> = [];
-    const compiledOrder: any[] = [];
-    stub.renderer.compileAsync = (o: any) => { compiledOrder.push(o); return new Promise<void>((r) => resolvers.push(r)); };
-    const ov1 = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-    const ov2 = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-    const ov3 = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-    const chair = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
-    scene.add(ov1, ov2, ov3, chair);
+  // Priority: new parts (P_GATE), arriving avatars (P_GATE), and models (P_MODEL) all preempt queued low-priority overlays (P_AMBIENT)
+  { const { warm, P_GATE } = await import('../../client/lib/render/warm-queue.js');
+    const order: string[] = []; const mk = () => new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    let releaseFirst: (() => void) | null = null;
+    stub.renderer.compileAsync = (o: any) => { order.push(o.name); if (o.name === 'ov0') return new Promise<void>((r) => { releaseFirst = r; }); return Promise.resolve(); };
+    const ovs = Array.from({ length: 12 }, (_, i) => { const m = mk(); m.name = 'ov' + i; scene.add(m); return m; });
+    const chair = mk(); chair.name = 'chair'; scene.add(chair);
     try {
-      prewarm.drawWhenMade(ov1, undefined, { low: true });
-      prewarm.drawWhenMade(ov2, undefined, { low: true });
-      prewarm.drawWhenMade(ov3, undefined, { low: true });
-      for (let i = 0; i < 60 && !resolvers.length; i++) await tick();
-      // ov1 is now in-flight; queue a real new part behind ov2 and ov3
+      for (const o of ovs) prewarm.drawWhenMade(o, undefined, { low: true });
+      for (let i = 0; i < 200 && !releaseFirst; i++) await tick();
+      let body = false, model = false;
       prewarm.drawWhenMade(chair);
-      for (let i = 0; i < 120 && (resolvers.length || prewarm.stillUnmade() > 0); i++) {
-        const next = resolvers.shift();
-        if (next) next();
-        await tick();
-      }
-      check('priority: a real new part queued behind low-priority overlays compiles next, ahead of remaining overlays',
-        compiledOrder[0] === ov1 && compiledOrder[1] === chair,
-        JSON.stringify(compiledOrder.map((o) => o === ov1 ? 'ov1' : o === ov2 ? 'ov2' : o === ov3 ? 'ov3' : o === chair ? 'chair' : '?')));
+      void warm('avatar', async () => { order.push('BODY'); body = true; }, { p: P_GATE });
+      void warm('glb', async () => { order.push('MODEL'); model = true; });
+      releaseFirst!();
+      for (let i = 0; i < 4000 && !(body && model && order.includes('chair')); i++) await tick();
+      const ci = order.indexOf('chair'), bi = order.indexOf('BODY'), mi = order.indexOf('MODEL');
+      check('priority: new parts, arriving avatars, and models all run ahead of remaining low-priority overlays',
+        ci > 0 && bi > 0 && mi > 0 && Math.max(ci, bi, mi) < 4,
+        order.join(' '));
+    } finally {
+      releaseFirst?.();
+      prewarm.showUnmade();
+      stub.renderer.compileAsync = origCompile;
+      for (const o of [...ovs, chair]) scene.remove(o);
+    }
+  }
+
+  // Mid-compile swap: hovering a mesh while its initial drawWhenMade compile is in-flight compiles the new material before unhiding
+  { const seen: string[] = []; const resolvers: Array<() => void> = [];
+    stub.renderer.compileAsync = (o: any) => { seen.push(o.material.name); return new Promise<void>((r) => resolvers.push(r)); };
+    const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    m.material.name = 'thin'; const thick = new THREE.MeshBasicMaterial(); thick.name = 'thick';
+    scene.add(m);
+    try {
+      prewarm.drawWhenMade(m, undefined, { low: true });
+      for (let i = 0; i < 200 && !resolvers.length; i++) await tick();
+      prewarm.swapWhenMade(m, thick, undefined, { low: true });
+      resolvers.shift()!();   // finish compiling 'thin'
+      for (let i = 0; i < 200 && seen.length < 2; i++) await tick();
+      const stayedHiddenForThick = m.layers.mask === 0 && seen.join(',') === 'thin,thick';
+      if (resolvers.length) resolvers.shift()!();   // finish compiling 'thick'
+      for (let i = 0; i < 200 && m.layers.mask === 0; i++) await tick();
+      check('mid-compile swap keeps mesh hidden until the swapped material finishes compiling',
+        stayedHiddenForThick && m.layers.mask === 1 && m.material === thick,
+        JSON.stringify({ seen, stayedHiddenForThick, mask: m.layers.mask, mat: m.material.name }));
     } finally {
       while (resolvers.length) resolvers.shift()!();
       prewarm.showUnmade();
       stub.renderer.compileAsync = origCompile;
-      scene.remove(ov1, ov2, ov3, chair);
+      scene.remove(m);
     }
   }
 
