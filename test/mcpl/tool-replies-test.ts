@@ -475,10 +475,10 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   const seated = ag.placeList().split("\n")[1] ?? "";
   ok(/near\/spot/.test(standing) && /far\/spot/.test(seated) && /\(1\.4 m/.test(seated), "28 seated far from where it boarded, the body's nearest place is the one by its seat", { standing, seated }); }
 
-// #106b (bot2 #106): anim {bodyMode, name} with a bad name changes nothing — the name is checked before the mode is declared
-{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); const before = ag.bodyMode;
-  const r = await handleTool(ctxOf(ag), "anim", { bodyMode: "fly", name: "bad name" });
-  ok(r?.isError === true && ag.bodyMode === before, "106b a refused anim name leaves the body-mode as it was", { before, after: ag.bodyMode, r: textOf(r) }); }
+// #106b (bot2 #106): anim {posture, name} with a bad name changes nothing: the name is checked before the posture is taken
+{ const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() }); const before = ag.posture;
+  const r = await handleTool(ctxOf(ag), "anim", { posture: "sit", name: "bad name" });
+  ok(r?.isError === true && ag.posture === before, "106b a refused anim name leaves the posture as it was", { before, after: ag.posture, r: textOf(r) }); }
 
 // #83 (bot2): a moderation reply's persistence warning reaches the agent's result
 { const ag: any = { request: async () => ({ ok: true, logged: "the moderator log", warning: "NOT persisted: .bans.json unwritable" }) };
@@ -519,10 +519,10 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
   const r = await handleTool(ctxOf(ag), "move", { to: "?" });
   ok(!r?.isError && /^named places here/.test(textOf(r)), "454 move {to: \"?\"} lists places from a seat that holds you", textOf(r)); }
 
-// bot #459: a malformed anim call (name AND joints) declares no body-mode
-{ const ag: any = { bodyMode: "stand", anims: [], target: null, clip: "idle" };
-  const r = await handleTool(ctxOf(ag), "anim", { bodyMode: "sit", name: "wave", joints: {} });
-  ok(r?.isError === true && ag.bodyMode === "stand", "459 anim {bodyMode, name, joints} is refused and leaves the body-mode as it was", { text: textOf(r), bodyMode: ag.bodyMode }); }
+// bot #459: a malformed anim call (name AND joints) takes no posture
+{ const ag: any = { posture: null, anims: [], target: null, clip: "idle" };
+  const r = await handleTool(ctxOf(ag), "anim", { posture: "sit", name: "wave", joints: {} });
+  ok(r?.isError === true && ag.posture === null, "459 anim {posture, name, joints} is refused and leaves the posture as it was", { text: textOf(r), posture: ag.posture }); }
 
 // bot #462: a shove's refusal is the one naming its target; an unrelated error meanwhile is not read as the shove's
 { const mk = (err: string) => { const ag: any = { joined: false, people: new Map(), pos: { x: 0, y: 0, z: 0 }, lastRefusal: null, puppet() { setTimeout(() => { ag.lastRefusal = { ts: Date.now(), text: err }; }, 0); } }; return ag; };
@@ -589,20 +589,20 @@ const creator = (reply: any = { ok: true, after: {} }) => { const sent: any[] = 
     return { ag, sent };
   };
   const a1 = seatAgent();
-  const seatedClip = a1.ag.bodyClip(), seatedMode = a1.ag.bodyModeNow();
+  const seatedClip = a1.ag.bodyClip(), seated = a1.ag.bodyStateNow();
   const r1 = await handleTool(ctxOf(a1.ag), "act", { verb: "vacate" });
   const a2 = seatAgent("script");
   const r2 = await handleTool(ctxOf(a2.ag), "act", { verb: "vacate" });
   const heldOcc = a2.ag.myOccupancy?.to, heldClip = a2.ag.bodyClip(), heldSent = a2.sent.length;
   const r3 = await handleTool(ctxOf(a2.ag), "act", { verb: "vacate", args: { escape: true } });
-  ok(seatedClip === "sitchair" && seatedMode === "sit"
-    && !r1?.isError && a1.ag.myOccupancy === null && !a1.ag.mounts.has("me") && a1.ag.bodyClip() === "idle" && a1.ag.bodyModeNow() === "stand"
+  ok(seatedClip === "sitchair" && seated.support === "held" && seated.posture === "sit"
+    && !r1?.isError && a1.ag.myOccupancy === null && !a1.ag.mounts.has("me") && a1.ag.bodyClip() === "idle" && a1.ag.bodyStateNow().posture === undefined
     && a1.sent.length === 1 && a1.sent[0][0] === "vacate" && a1.sent[0][1]?.socket === "seat"
     && r2?.isError === true && heldOcc === "seat" && heldClip === "sitchair" && heldSent === 0
-    && !r3?.isError && a2.ag.myOccupancy === null && a2.ag.bodyClip() === "idle" && a2.ag.bodyModeNow() === "stand"
+    && !r3?.isError && a2.ag.myOccupancy === null && a2.ag.bodyClip() === "idle" && a2.ag.bodyStateNow().posture === undefined
     && a2.sent.length === 1 && a2.sent[0][0] === "vacate" && a2.sent[0][1]?.socket === "seat",
     "act {verb: \"vacate\"} stands the agent up, sends vacate {socket}, and enforces mayVacate until escape: true",
-    { seatedClip, seatedMode, r1: textOf(r1), occ1: a1.ag.myOccupancy, clip1: a1.ag.bodyClip(), mode1: a1.ag.bodyModeNow(), sent1: a1.sent, r2: textOf(r2), heldOcc, heldClip, heldSent, r3: textOf(r3), occ2: a2.ag.myOccupancy, sent2: a2.sent }); }
+    { seatedClip, seated, r1: textOf(r1), occ1: a1.ag.myOccupancy, clip1: a1.ag.bodyClip(), state1: a1.ag.bodyStateNow(), sent1: a1.sent, r2: textOf(r2), heldOcc, heldClip, heldSent, r3: textOf(r3), occ2: a2.ag.myOccupancy, sent2: a2.sent }); }
 
 // wake_on_say + earmuffs on activity tool: defaults off, sets & persists both, rejects invalid earmuffs without mutating, and 0/null clears earmuffs
 { const ag: any = new WorldAgent({ name: "me", world: "w", url: noWorldUrl() });

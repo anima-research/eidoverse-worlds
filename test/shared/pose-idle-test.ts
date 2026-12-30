@@ -36,7 +36,7 @@ const basePose = (over: Record<string, unknown> = {}) => ({
     ["presence", basePose(), basePose({ presence: "away" })],
     ["mic", basePose(), basePose({ mic: true })],
     ["wingsFolded", basePose(), basePose({ wingsFolded: true })],
-    ["bodyMode", basePose(), basePose({ bodyMode: "fly" })],
+    ["support", basePose({ support: "ground" }), basePose({ support: "none" })],
     ["seat", basePose(), basePose({ seat: { to: "chair-1", pose: "sit", at: 0 } })],
     ["held pose", basePose(), basePose({ pose: { head: [0, 0.2, 0, 0.98] } })],
     ["talkAt", basePose(), basePose({ talkAt: false })],

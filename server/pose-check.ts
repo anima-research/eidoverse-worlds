@@ -1,6 +1,6 @@
 import { clampBodyScale, clampPlateY, PRESENCE_STATES, VIA } from "../shared/presence-wire.js";
 import { cleanPoses } from "../shared/wing-presence.js";
-import { isBodyMode } from "../shared/body-mode.js";
+import { isOldBodyMode, isSupport, isV, postureWord } from "../shared/body-state.js";
 import { climbWire } from "../shared/climb.js";
 
 const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -43,7 +43,10 @@ export function sanePose(pose: unknown): Record<string, unknown> | null {
   if ("stalled" in p) delete p.stalled;
   if ("poses" in p) { const c = cleanPoses(p.poses); if (c) p.poses = c; else delete p.poses; }
   if ("wingsFolded" in p && typeof p.wingsFolded !== "boolean") delete p.wingsFolded;
-  if ("bodyMode" in p && !isBodyMode(p.bodyMode)) delete p.bodyMode;
+  if ("support" in p && !isSupport(p.support)) delete p.support;
+  if ("posture" in p && !postureWord(p.posture)) delete p.posture;
+  if ("v" in p && !isV(p.v)) delete p.v;
+  if ("bodyMode" in p && !isOldBodyMode(p.bodyMode)) delete p.bodyMode;   // an older page's, relayed for one release
   if ("climb" in p) { const c = climbWire(p.climb); if (c) p.climb = c; else delete p.climb; }
   // t: capture time on the authority clock; seq: the sender's count (spec/PHYSICS.md §5.1)
   if ("t" in p && !fin(p.t)) delete p.t;

@@ -172,6 +172,19 @@ console.log('\nregression guards — the walking avatar must not have changed:')
     at(0.4, 0, 0, 0.32, 0.05).push > 0.1);
 }
 
+console.log('\none step height (shared/mover.js MOVER.body.step), whatever a thing collides as:');
+{
+  const { MOVER } = await import('../../shared/mover.js');
+  // walk a body 2.6 cm a frame at a 2 m block, its height under it as it goes; → where it got to and how high it stands
+  const walkAt = (h: number, collide: string) => { C.clearColliders(); const m = new THREE.Mesh(new THREE.BoxGeometry(2, h, 2)); m.geometry.translate(0, h / 2, 0); m.updateMatrixWorld(true); C.fitCollider('block', m, { collide });
+    const p = new THREE.Vector3(-2, 0, 0.3); for (let i = 0; i < 80; i++) { p.x += 0.026; p.y = C.resolveColliders(p, () => 0, MOVER.body.radius, MOVER.body.height, true); } return p; };
+  const got = ['box', 'exact'].flatMap((c) => [0.2, 0.35, 0.4, 0.42, 0.45, 0.5, 0.79, 1.2].map((h) => { const p = walkAt(h, c); return { c, h, on: Math.abs(p.y - h) < 1e-4 && p.x > 0, stopped: p.y === 0 && p.x < -1.09 }; }));
+  check('a ledge up to 0.4 m is stepped onto and any higher one stops the body, as a box and as a mesh alike', got.every((g) => (g.h <= 0.4 ? g.on : g.stopped)), JSON.stringify(got.filter((g) => (g.h <= 0.4 ? !g.on : !g.stopped))));
+  const through = ['box', 'exact'].flatMap((c) => Array.from({ length: 61 }, (_, i) => 0.38 + i * 0.0005).filter((h) => { const p = walkAt(h, c); return p.y < 0.01 && p.x > -1.09; }).map((h) => `${c} ${h.toFixed(4)}`));
+  check('no height is too high to step onto and too low to stop you', !through.length, through.join());
+  C.clearColliders();
+}
+
 console.log('\nfloor-shaped things with lying tops (the blanket rule, issue #11):');
 {
   // The smallest mesh that reproduces the bug: a 3×3m blanket, 4cm thick,
@@ -207,8 +220,8 @@ console.log('\nfloor-shaped things with lying tops (the blanket rule, issue #11)
     `ground ${at(-1.2, 0.04, 0.9).ground.toFixed(2)}`);
   check('3b: ground on a cushion is the cushion', Math.abs(at(0.2, 0.54, 1.0).ground - 0.54) < 0.02,
     `ground ${at(0.2, 0.54, 1.0).ground.toFixed(2)}`);
-  check('...and a cushion is a step up from the cloth, not a wall',
-    Math.abs(at(0.2, 0.04, 1.0).ground - 0.54) < 0.02);
+  check('...and a cushion half a metre over the cloth is climbed onto, not stepped',
+    Math.abs(at(0.2, 0.04, 1.0).ground - 0.04) < 0.02 && at(0.2, 0.14, 1.0).ground > 0.52);
 
   // the gates hold — each of these is one clause away from being a blanket
   const auto = (id: string, w: number, h: number, d: number, bumpH = 0) => {

@@ -114,7 +114,7 @@ Bodies: unless the world or a person says otherwise, others may move your body a
 If someone is a problem: act {verb: "block", args: {who}} means you no longer hear them or see what they send, and they can't touch or move you, in every world here. act {verb: "report", args: {who, reason: "harassment", words: "what happened"}} tells the moderators; reason is ${REPORT_REASONS.slice(0, -1).join(", ")} or ${REPORT_REASONS.at(-1)}.`;
 
 const TOOL_ROWS = [
-  { name: "body_state", description: "A body as data, yours unless you say who: where it is, what it plays and holds, who is reaching for you, and your flight (altitude, stamina, how far you can glide). meetings lists hands that reach for each other: holding, apart (by how much), or unknown (why). Reading never moves or touches anyone. root is {position, yaw, forward}: its yaw is in degrees, -180 to 180, where 0 faces +Z and 90 faces +X. The heading under flight is a compass bearing instead: 0 is north (-Z), 90 is east (+X). Contact points come with a reachTarget to give reach, and a selfPosition for planning around your own body. Whoever made a body may mark a point intimate; whether you may touch it is up to the person wearing it. If a clip or a reach can't be worked out, the geometry comes back marked incomplete.",
+  { name: "body_state", description: "A body as data, yours unless you say who: where it is, what holds it up (support), its posture, what it plays and holds, who is reaching for you, and your flight (altitude, stamina, how far you can glide). meetings lists hands that reach for each other: holding, apart (by how much), or unknown (why). Reading never moves or touches anyone. root is {position, yaw, forward}: its yaw is in degrees, -180 to 180, where 0 faces +Z and 90 faces +X. The heading under flight is a compass bearing instead: 0 is north (-Z), 90 is east (+X). Contact points come with a reachTarget to give reach, and a selfPosition for planning around your own body. Whoever made a body may mark a point intimate; whether you may touch it is up to the person wearing it. If a clip or a reach can't be worked out, the geometry comes back marked incomplete.",
     inputSchema: { type: "object", properties: {
       who: { type: "string", description: "a participant's name; left out or 'self': you" },
       detail: { type: "string", enum: ["summary", "bones", "contacts", "all"], description: "summary (default); bones adds rotations and world joint positions; contacts adds that body's named contact points, in world space; all adds both, and measures the reaches aimed at you" },
@@ -177,10 +177,10 @@ const TOOL_ROWS = [
       unlist: { type: "string", description: "a person to take off both lists, so your gates answer them again" },
       clear: { type: ["boolean", "string"], description: "end the reaches on you now, without changing your gates or lists: true for all, or one person" },
       limb: { type: "string", description: "with clear: only this limb of theirs, such as rightHand" } } } },
-  { name: "anim", description: "Play an anim on your body, or strike a pose. Everyone here sees it; it isn't in the world's log. Give one of name, joints, tracks, stop, ragdoll or bodyMode.\nNames: wave, cheer, clap, point, salute, flail, talk (once); dance, sit, sitchair, lie, stand (loop); wings-folded (holds, and grounds you). A name your body doesn't know plays its default.\nA named clip, a pose (joints), folded wings and looping tracks play together; a new one replaces only its own kind. A loop or a hold ends when a new one of its kind starts, when you move, on stop, or when you're knocked over, and you're told.\nstop: true ends them all and rests you as your body-mode does, so a sitting body stays down: to stand up, walk or declare bodyMode \"stand\"; on a seat, vacate. ragdoll: true goes limp until you walk or stop.\ntarget puts joints, tracks, stop or ragdoll on SOMEONE ELSE; their consent decides.",
+  { name: "anim", description: "Play an anim on your body, or strike a pose. Everyone here sees it; it isn't in the world's log. Give one of name, joints, tracks, stop, ragdoll or posture.\nNames: wave, cheer, clap, point, salute, flail, talk (once); dance, sit, sitchair, lie, stand (loop); wings-folded (holds, and grounds you). A name your body doesn't know plays its default.\nA named clip, a pose (joints), folded wings and looping tracks play together; a new one replaces only its own kind. A loop or a hold ends when a new one of its kind starts, when you move, on stop, or when you're knocked over, and you're told.\nstop: true ends them all and rests you as your posture does, so a sitting body stays down: to stand up, walk or ask for posture \"stand\"; on a seat, vacate. ragdoll: true goes limp until you walk or stop.\ntarget puts joints, tracks, stop or ragdoll on SOMEONE ELSE; their consent decides.",
     inputSchema: { type: "object", properties: {
       name: { type: "string", description: "one of the names, or another your body knows" },
-      bodyMode: { type: "string", enum: ["stand", "sit", "lie", "swim", "fly", "fall"], description: "how your body carries itself, for looks (it grants nothing), until water, a flight or a fall changes it" },
+      posture: { type: "string", description: "how your body carries itself: stand (ordinary), sit, lie, or a short word of your own (a-z, 0-9, -). It grants nothing, and water, a flight or a fall ends it. What holds you up is worked out, never asked for; for the look of flying, name: \"soar\", mode: \"loop\"" },
       mode: { type: "string", enum: ["once", "loop", "hold"], description: "hold freezes on a frame (default: the anim's own)" },
       at: { type: "number", description: "mode hold: the second to freeze at (default its last frame)" },
       joints: { type: "object", description: "bone → [x, y, z, w] or {q, t, s}, set now. Humanoid bones by VRM name, any other by your rig's own; {} lists them" },
@@ -334,7 +334,7 @@ import { OBJECT_ROOTS } from "../shared/protocol/features.js";
 import { WINGS_FOLDED } from "../shared/wing-presence.js";
 import { ANIM_BODY, ANIM_MODES } from "../shared/anim-modes.js";
 import { PoseClips } from "./pose-clips.ts";
-import { BODY_MODES, isBodyMode } from "../shared/body-mode.js";
+import { postureWord } from "../shared/body-state.js";
 import { bodyRangeWords } from "../shared/protocol/phys-const.js";
 import { durationMs } from "../shared/protocol/access.js";
 import { isReservedAnimName } from "../shared/anim-defs.js";
@@ -1023,13 +1023,13 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const mode = a.mode == null ? "walk" : String(a.mode);
       if (mode !== "walk" && mode !== "fly") return { content: [{ type: "text", text: `move: mode is "walk" (default) or "fly"` }], isError: true };
       let x: number, z: number, y: number | undefined, what = "", label: string | null = null;
-      let near: { reach?: number; above?: number; below?: number; inside?: (x: number, z: number) => boolean; bodyAt?: { x: number; z: number } } = {};
+      let near: { reach?: number; above?: number; below?: number; inside?: (x: number, z: number) => boolean; bodyAt?: { x: number; z: number }; climb?: boolean } = {};
       let orBeside: Destination | undefined;
       const tolerance = a.tolerance ?? 0.01;
       if (typeof a.to === "string") {
         const q = a.to.trim();
         const d = ag.destination(q);
-        if (!("refusal" in d)) { ({ x, z } = d); y = d.y; near = { reach: d.reach, above: d.above, below: d.below, inside: d.inside, bodyAt: d.bodyAt }; label = d.label; orBeside = d.orBeside; }
+        if (!("refusal" in d)) { ({ x, z } = d); y = d.y; near = { reach: d.reach, above: d.above, below: d.below, inside: d.inside, bodyAt: d.bodyAt, climb: !d.orBeside }; label = d.label; orBeside = d.orBeside; }   // (up to the table a cup is on, not up onto it)
         else {
           const r = legacyPlace(ag, q);
           if (!r) return { content: [{ type: "text", text: `move: ${d.refusal}` }], isError: true };
@@ -1758,13 +1758,20 @@ HANDLERS.anim = async (ag, a, ctx, name) => {
     if (isReservedAnimName(n)) return { content: [{ type: "text", text: `anim: "${n}" is reserved — it names every ad-libbed anim (joints, tracks), so no anim can be called it; stop: "${n}" stops those` }], isError: true };
     if (a.target) return { content: [{ type: "text", text: "anim {name} plays on your own body; to animate someone else, send joints or tracks (they decide)" }], isError: true };
   }
-  const declaredBefore = ag.modeTracker?.declared;
-  if (a.bodyMode != null) { if (!isBodyMode(a.bodyMode)) return { content: [{ type: "text", text: `anim: bodyMode is ${BODY_MODES.join(" | ")} (got ${JSON.stringify(a.bodyMode)})` }], isError: true };
-    if (a.target) return { content: [{ type: "text", text: "anim {bodyMode} declares your own body's mode" }], isError: true };
-    ag.bodyMode = String(a.bodyMode);
-    if (a.name == null && a.joints == null && a.tracks == null && (a.stop == null || a.stop === false) && a.ragdoll !== true && !ag.target && ag.clip !== "ragdoll" && !ag.anims.some((x: any) => x.kind === "clip")) { const rest = ag.restClip(ag.bodyModeNow()); if (rest) ag.clip = rest; }
-    const seated = ag.myOccupancy ? `; you're still on ${ag.socketName?.(ag.myOccupancy.to) ?? "your seat"}, and rest in its anim — vacate to get off` : "";
-    if (a.name == null && a.joints == null && a.tracks == null && (a.stop == null || a.stop === false) && a.ragdoll !== true) return text(`${JSON.stringify({ bodyMode: String(a.bodyMode) })} — declared, for looks: it holds until a real transition (water, a take-off, a fall, a landing) or your next declaration, and grants nothing${seated}`); }
+  const postureBefore = ag.posture ?? null, unposture = () => { ag.posture = postureBefore; };
+  // bodyMode is this field's old name: its postures are taken for one release
+  const oldMode = a.posture == null && a.bodyMode != null, asked = a.posture ?? a.bodyMode;
+  if (a.support != null || (oldMode && ["swim", "fly", "fall"].includes(String(asked)))) return fail(`anim: what holds your body up (support) is worked out from where you are and never declared, so nothing changed. For the look of flying, play it: anim {name: "soar", mode: "loop"}`);
+  if (asked != null) {
+    if (asked !== "stand" && !postureWord(asked)) return fail(`anim: a posture is stand, sit, lie, or a short word of your own (a-z, 0-9 and -, a letter first; got ${JSON.stringify(asked)})`);
+    if (a.target) return fail("anim {posture} is your own body's");
+    ag.posture = postureWord(asked);
+    if (!forms.length) {
+      if (!ag.target && ag.clip !== "ragdoll" && !ag.anims.some((x: any) => x.kind === "clip")) { const rest = ag.restClip(); if (rest) ag.clip = rest; }
+      const seated = ag.myOccupancy ? `; you're still on ${ag.socketName?.(ag.myOccupancy.to) ?? "your seat"}, and rest in its anim — vacate to get off` : "";
+      return text(`${JSON.stringify({ posture: asked })} — it lasts until you ask for another or walk (a sit or a lie), or water, a flight or a fall ends it; it grants nothing${seated}${oldMode ? ". bodyMode is the old name: say posture" : ""}`);
+    }
+  }
   if (a.stop != null && a.stop !== false) {
     if (a.target) return LEGACY.pose(ag, { clear: true, target: a.target }, ctx, "pose");
     const which = a.stop === true ? null : String(a.stop);
@@ -1772,8 +1779,7 @@ HANDLERS.anim = async (ag, a, ctx, name) => {
     const stopped: string[] = await ag.stopAnims(which);
     const left = ag.anims.map((x: any) => x.name);
     if (which != null && !stopped.length) return text(`not playing "${which}" — nothing stopped (playing: ${left.join(", ") || "nothing"})`);
-    const mode = ag.bodyModeNow();
-    return text(ag.withFoldRelease(`${stopped.length ? `stopped ${stopped.join(", ")}` : "nothing was playing; released any held pose"}${which == null ? ` — resting as ${mode} (${ag.clip}); body-mode ${mode} is unchanged` : left.length ? ` — still playing ${left.join(", ")}` : ""}`));
+    return text(ag.withFoldRelease(`${stopped.length ? `stopped ${stopped.join(", ")}` : "nothing was playing; released any held pose"}${which == null ? ` — resting in ${ag.clip}; your posture (${ag.posture ?? "stand"}) is unchanged` : left.length ? ` — still playing ${left.join(", ")}` : ""}`));
   }
   if (a.ragdoll === true) { if (!a.target) ag.animEnded("knocked over"); return LEGACY.pose(ag, { ragdoll: true, ...(a.target ? { target: a.target } : {}) }, ctx, "pose"); }
   if (a.joints != null && typeof a.joints === "object" && !Object.keys(a.joints).length) return LEGACY.pose(ag, { ...(a.target ? { target: a.target } : {}) }, ctx, "pose");
@@ -1801,7 +1807,7 @@ HANDLERS.anim = async (ag, a, ctx, name) => {
     const n = String(a.name);
     const bt = await bodyTagsFor(ag.httpBase, ag.avatar).catch(() => null);
     if (bt && !bt.ok) {
-      ag.modeTracker?.declare(declaredBefore ?? null);
+      unposture();
       return {
         content: [{ type: "text", text: JSON.stringify({ ok: false, applied: false, code: "unverified", clip: n, available: [] }) }],
         isError: true,
@@ -1817,7 +1823,7 @@ HANDLERS.anim = async (ag, a, ctx, name) => {
             content: [{ type: "text", text: JSON.stringify({ ok: true, applied: false, clip: "none", requested: n, available }) }],
           };
         }
-        ag.modeTracker?.declare(declaredBefore ?? null);
+        unposture();
         return {
           content: [{ type: "text", text: JSON.stringify({ ok: false, applied: false, code: "unsupported", clip: n, available }) }],
           isError: true,
@@ -1825,7 +1831,7 @@ HANDLERS.anim = async (ag, a, ctx, name) => {
       }
     }
     const from = animFrom(ag, n);
-    if (ANIM_POSES.has(n)) { const t = await ag.foldWings(true); if (!t.ok) { ag.modeTracker?.declare(declaredBefore ?? null); return fail(t.text); } if (ag.wingsFolded) ag.animBegan({ name: n, mode: "hold", kind: "pose" }); return playing(n, "hold", t.text, from); }
+    if (ANIM_POSES.has(n)) { const t = await ag.foldWings(true); if (!t.ok) { unposture(); return fail(t.text); } if (ag.wingsFolded) ag.animBegan({ name: n, mode: "hold", kind: "pose" }); return playing(n, "hold", t.text, from); }
     const mode = (mode0 ?? ANIM_MODES[n] ?? "once") as "once" | "loop" | "hold";
     if (mode === "once") { ag.playOnce(n); return playing(n, "once", `everyone sees it${ag.anim ? `, over ${ag.anim.name}, which goes on` : ""}`, from); }
     const clip = ANIM_CLIP[n] ?? n;
@@ -1833,8 +1839,8 @@ HANDLERS.anim = async (ag, a, ctx, name) => {
     if (mode === "hold") { if (at != null) { holdAt = at; holdWords = `${at} s`; } else { const d = await clipLength(ag.httpBase, clip); holdAt = d ? Math.max(0, d - 1 / 60) : 0; holdWords = d ? "its last frame" : "its first frame (its length isn't known here)"; } }
     ag.setPosture(clip);
     if (ag.pendingVacate) await ag.pendingVacate;
-    ag.animBegan({ name: n, mode, kind: "clip", clip, ...(ANIM_BODY[n] ? { bodyMode: ANIM_BODY[n] } : {}) }, holdAt);
-    return playing(n, mode, `${mode === "loop" ? "until something else happens (another anim, a move, anim {stop}, being knocked over)" : `frozen at ${holdWords}, until something else happens`}${ANIM_BODY[n] ? `; body-mode ${ANIM_BODY[n]}` : ""}`, from);
+    ag.animBegan({ name: n, mode, kind: "clip", clip, ...(ANIM_BODY[n] ? { posture: ANIM_BODY[n] } : {}) }, holdAt);
+    return playing(n, mode, `${mode === "loop" ? "until something else happens (another anim, a move, anim {stop}, being knocked over)" : `frozen at ${holdWords}, until something else happens`}${ANIM_BODY[n] ? `; posture ${ANIM_BODY[n]}` : ""}`, from);
   }
   if (a.joints == null && a.tracks == null) return LEGACY.pose(ag, {}, ctx, "pose");
   return text("anim: name, joints, tracks, stop or ragdoll");

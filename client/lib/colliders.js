@@ -605,6 +605,7 @@ export function bodyRoom(x, y, z, tall) {
   return { inside, room };
 }
 
+const LEDGE_OVER = 0.03;
 let blockedTop = null;
 export const lastBlockedTop = () => blockedTop;
 const touched = new Set();
@@ -639,10 +640,6 @@ export function frameOf(e) {
   return f;
 }
 
-/** A box no taller than this is walked onto (a floor, a kerb, a stair tread); a taller one is a wall you climb (mantle), so walking
- *  into a chair doesn't stand you on it. Unity's CharacterController default; Unreal's is 0.45. */
-const BOX_STEP = 0.3;
-
 /** Push `pos` out of anything solid and return the ground height under it. Mutates pos.x/pos.z, never pos.y. `r` is
  *  a horizontal radius (a vertical cylinder). `terrainAt` supplies the base ground. `tall` is how far the body extends
  *  above pos.y (MOVER.body.height, 1.7 m, for a standing avatar, ~cm for a ragdoll joint): it decides what you pass under and scales the
@@ -652,8 +649,10 @@ const BOX_STEP = 0.3;
 export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = MOVER.body.height, climbs = tall >= MOVER.body.height, head = pos.y + tall) {
   blockedTop = null; touched.clear();
   let ground = terrainAt(pos.x, pos.z);
-  const step = climbs ? MOVER.body.step * (tall / MOVER.body.height) : Math.min(MOVER.body.step, tall * 0.3);
-  const boxStep = climbs ? BOX_STEP * (tall / MOVER.body.height) : 0.08;
+  const step = (climbs ? MOVER.body.step * Math.max(1, tall / MOVER.body.height) : Math.min(MOVER.body.step, tall * 0.3)) + 0.002;   // (a compressed model's points are rounded, by a millimetre or so; small avatars keep 0.4 m for standard stairs)
+  const boxStep = climbs ? step : 0.08;
+  // a surface with no sides can't stop anybody, so one too high to step onto lifts the body where a wall would hold it
+  const sideless = climbs ? MOVER.body.clear * (tall / MOVER.body.height) : step;
   const probeY = Math.min(HIP, tall * 0.5);
   const spanY = Math.max(r, tall * 0.26);
   for (const e0 of cellsNear(pos.x, pos.z)) {
@@ -666,7 +665,7 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
       if (_local.x > box.min.x && _local.x < box.max.x
           && _local.z > box.min.z && _local.z < box.max.z) {
         const topY = obj.position.y + box.max.y * ss;
-        if (topY <= pos.y + step && topY > ground) { ground = topY; touched.add(e0); }
+        if (topY <= pos.y + sideless && topY > ground) { ground = topY; touched.add(e0); }
       }
       continue;
     }
@@ -680,7 +679,7 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
         const top = grid.tops[gz * grid.n + gx];
         if (top !== null) {
           const gy = obj.position.y + top * gs;
-          if (gy <= pos.y + step && gy > ground) { ground = gy; touched.add(e0); }
+          if (gy <= pos.y + sideless && gy > ground) { ground = gy; touched.add(e0); }
         }
       }
       continue;
@@ -706,8 +705,17 @@ export function resolveColliders(pos, terrainAt, r = MOVER.body.radius, tall = M
         if (dh < r && dy < spanY && dh > 1e-6) {
           _push.set(dx / dh, 0, dz / dh).applyAxisAngle(UP, yaw)
             .multiplyScalar(r - dh);
-          pos.x += _push.x; pos.z += _push.z; touched.add(e0);
+          pos.x += _push.x; pos.z += _push.z; touched.add(e0); continue;
         }
+      }
+      if (!climbs) continue;
+      // a ledge just over a step is under the hip's probe: its own, close in, so the next tread but one of a stair isn't it
+      _hip.y = localY + (step + LEDGE_OVER) / s;
+      const ledge = exact.bvh.closestPointToPoint(_hip, _cp, 0, r / s);
+      const dx = ledge ? (_hip.x - ledge.point.x) * s : 0, dz = ledge ? (_hip.z - ledge.point.z) * s : 0, dh = Math.hypot(dx, dz);
+      if (ledge && dh < r / 2 && dh > 1e-6 && (ledge.point.y - localY) * s > step) {
+        _push.set(dx / dh, 0, dz / dh).applyAxisAngle(UP, yaw).multiplyScalar(r / 2 - dh);
+        pos.x += _push.x; pos.z += _push.z; touched.add(e0);
       }
       continue;
     }

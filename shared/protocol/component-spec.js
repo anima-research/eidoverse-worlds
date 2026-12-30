@@ -194,7 +194,7 @@ export const COMPONENTS = {
     ranges: { tickMs: { min: 16, max: 1000 } }, units: { tickMs: "ms" },
     docs: { engine: "the engine and its version, name@semver (eidosim@1.0.0); a request may name the engine alone (eidosim), and the authority stamps the version it carries. A version is what its conformance digests say it computes (spec/conformance/physics/)", tickMs: "milliseconds a step (33 = 30 steps a second)" },
     absentMeans: { gravity: "not a field: the engine's own (eidosim: [0, −9.81, 0] m/s², world frame)" },
-    help: "on @world only (owner): the physics engine this world runs: {engine: 'eidosim' or 'eidosim@1.0.0', tickMs? (ms a step, default 33)}. Name no version and the authority stamps the one it carries. Gravity is the engine's own (eidosim: [0, −9.81, 0] m/s²). Delete it to turn physics off (refused while things are in flight)" },
+    help: "on @world only (owner): the physics engine this world runs: {engine: 'eidosim' or 'eidosim@1.0.0', tickMs? (ms a step, default 33)}. Name no version and the authority stamps the one it carries. Gravity is the engine's own (eidosim: [0, −9.81, 0] m/s²), for things; a walking body falls under its own law, 16 m/s². Delete it to turn physics off (refused while things are in flight)" },
   surface:   { status: "reserved", instead: "nothing yet: no engine here reads surfaces (eidosim's friction and bounce are its own constants)", on: "world", keyed: true, key: "instance",
                help: "reserved (refused until an engine reads surfaces): on @world, keyed by name, a surface material things name with physics.surface; no shape is pinned until a world needs one (a sketch: docs/reference/RESERVED-SHAPES.md)" },
   "physics-joint": { status: "reserved", instead: "parent {to} attaches rigidly; openable animates a door, lid or gate; motion swings a pendulum (PHYSICS §3.3)", on: "thing", keyed: true, key: "instance",
@@ -578,7 +578,7 @@ export const COMPONENTS = {
 
 for (const [name, what] of Object.entries({
   "anim-pose": "a pose: one frame, only the bones it names (a station's or a grabbable's anim may name one)",
-  "anim-clip": "an animation clip (more than one key) and its playhead; when it has a shape, its own mode (once | loop | hold) and the bodyMode it asks for are fields of it (the agent's anim reads both)",
+  "anim-clip": "an animation clip (more than one key) and its playhead; when it has a shape, its own mode (once | loop | hold) and the posture it asks for are fields of it (the agent's anim reads both)",
   "anim-states": "an animation state machine (states, transitions, params driving clips)",
   camera: "a camera a world places (a view, a screen's source)",
   "spring-joint": "a spring between two bodies",

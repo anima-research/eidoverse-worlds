@@ -42,7 +42,7 @@ const src = (p) => fs.readFileSync(path.join(ENGINE, p), "utf8");
     agent: fs.readdirSync(path.join(ENGINE, "mcpl")).filter((f) => /^agent(-[a-z]+)?\.ts$/.test(f)).map((f) => src("mcpl/" + f)).join("\n").match(/^const (WALK|RUN|ARRIVE|GRAVITY)\b\s*=.*$/m)?.[0] ?? null,   // the agent and its pieces
     authority: auth.match(/^const TRACK\s*=.*$/m)?.[0] ?? null,
     colliders: [coll.match(/^const STEP\s*=.*$/m)?.[0], coll.match(/^const TALL\s*=.*$/m)?.[0]].filter(Boolean),
-    fall: src("client/lib/player/ground-step.js").match(/GRAVITY\s*=.*$/m)?.[0] ?? null,
+    fall: src("shared/ground-step.js").match(/GRAVITY\s*=.*$/m)?.[0] ?? null,
     bodyscale: scale.match(/COLLIDER_R\s*=\s*[\d.]+/)?.[0] ?? null,
     // the controller's pace and stride are the mover's calls, in its code (a comment naming them is not a call; stripping
     // comments can only hide a call, so it can't make this pass)
@@ -75,11 +75,14 @@ if (M) {
     ok(near(easeSpeed(0, 1.55, 0.1), 1.55 * (1 - Math.exp(-1))) && easeSpeed(0.01, 0, 1) === 0, "M1 easeSpeed is the client's ramp (10/s) and snaps to 0 under 0.02");
   }
   { const flat = { floorAt: () => 0 }, ledge = (top) => ({ floorAt: (x, z) => (z > 1 ? top : 0) });
-    const on7 = stepWalk({ pos: [0, 0, 0.95], dir: [0, 1], dt: 0.1 }, ledge(0.7)); ok(on7.blocked === null && near(on7.pos[1], 0.7) && near(on7.pos[2], 1.105), "M2 a 0.7 m ledge is stepped onto (y follows the floor)", on7);
-    const on8 = stepWalk({ pos: [0, 0, 0.95], dir: [0, 1], dt: 0.1 }, ledge(0.8)); ok(on8.blocked === null && near(on8.pos[1], 0.8), "M2 so is one exactly a step (0.8 m) high", on8);
-    const no9 = stepWalk({ pos: [0, 0, 0.95], dir: [0, 1], dt: 0.1 }, ledge(0.9)); ok(no9.blocked?.by === "ledge" && near(no9.blocked.top, 0.9) && no9.pos.join() === "0,0,0.95" && no9.moved === 0, "M2 a 0.9 m ledge is a wall: the body stays put and the step says why", no9);
+    const on3 = stepWalk({ pos: [0, 0, 0.95], dir: [0, 1], dt: 0.1 }, ledge(0.35)); ok(on3.blocked === null && near(on3.pos[1], 0.35) && near(on3.pos[2], 1.105), "M2 a 0.35 m ledge is stepped onto (y follows the floor)", on3);
+    const on4 = stepWalk({ pos: [0, 0, 0.95], dir: [0, 1], dt: 0.1 }, ledge(0.4)); ok(on4.blocked === null && near(on4.pos[1], 0.4), "M2 so is one exactly a step (0.4 m) high", on4);
+    const steep = stepWalk({ pos: [0, 0, 0], dir: [1, 0], dt: 0.1, run: true }, { floorAt: (x) => 2 * x }); ok(steep.blocked === null && near(steep.pos[1], 0.8), "M2 a run up a steep slope is no ledge, however far a stride rises", steep);
+    const no9 = stepWalk({ pos: [0, 0, 0.95], dir: [0, 1], dt: 0.1 }, ledge(0.45)); ok(no9.blocked?.by === "ledge" && near(no9.blocked.top, 0.45) && no9.pos.join() === "0,0,0.95" && no9.moved === 0, "M2 a 0.45 m ledge is a wall: the body stays put and the step says why", no9);
     const down = stepWalk({ pos: [0, 0.7, 1.5], dir: [0, -1], dt: 1 }, ledge(0.7)); ok(down.blocked === null && near(down.pos[1], 0), "M2 stepping off it is free (any drop)", down);
-    const small = stepWalk({ pos: [0, 0, 0.95], dir: [0, 1], dt: 0.1, scale: 0.5 }, ledge(0.5)); ok(small.blocked?.by === "ledge", "M2 a 50% body's step is 0.4 m: 0.5 m is a wall to it", small);
+    const smallOk = stepWalk({ pos: [0, 0, 0.95], dir: [0, 1], dt: 0.1, scale: 0.5 }, ledge(0.35));
+    const smallNo = stepWalk({ pos: [0, 0, 0.95], dir: [0, 1], dt: 0.1, scale: 0.5 }, ledge(0.45));
+    ok(smallOk.blocked === null && near(smallOk.pos[1], 0.35) && smallNo.blocked?.by === "ledge", "M2 a 50% body keeps the 0.4 m step floor for standard stairs (0.35 m stepped, 0.45 m a wall)", { smallOk, smallNo });
     const keep = stepWalk({ pos: [0, 2.5, 0], dir: [1, 0], dt: 0.1 }, {}); ok(near(keep.pos[1], 2.5), "M2 no floorAt: y is kept (the client's collider pass owns it)");
     const unk = stepWalk({ pos: [0, 2.5, 0], dir: [1, 0], dt: 0.1 }, { floorAt: () => NaN }); ok(near(unk.pos[1], 2.5), "M2 an unknown floor keeps y too");
     void flat;
@@ -109,26 +112,26 @@ if (M) {
     const root = scratch("mover"); const clock = labClock(1_700_000_000_000);
     const call = (actor, verb, args = {}, step = 100) => { clock.advance(step); return request(openWorld(root, "walk"), actor, verb, args); };
     call("olive", "create-world", { title: "walk" });
-    // a 0.7 m ledge ahead (+z), a 0.9 m one to the side (+x), a wall behind (−z)
-    ok(call("olive", "create", { id: "ledge7", components: { mesh: { shape: "box", size: [2, 0.7, 2] }, transform: { pos: [0, 0, 5] } } }).ok, "A0 a 0.7 m ledge");
+    // a 0.35 m ledge ahead (+z), a 0.9 m one to the side (+x), a wall behind (−z)
+    ok(call("olive", "create", { id: "ledge3", components: { mesh: { shape: "box", size: [2, 0.35, 2] }, transform: { pos: [0, 0, 5] } } }).ok, "A0 a 0.35 m ledge");
     ok(call("olive", "create", { id: "ledge9", components: { mesh: { shape: "box", size: [2, 0.9, 2] }, transform: { pos: [5, 0, 0] } } }).ok, "A0 a 0.9 m ledge");
     ok(call("olive", "create", { id: "wall", components: { mesh: { shape: "box", size: [4, 2.6, 0.2] }, transform: { pos: [0, 0, -5] } } }).ok, "A0 a wall");
     const st = openWorld(root, "walk").state();
     const boxOf = (id) => { const e = st.entities[id]; const p = e.c.transform.pos, s = e.c.mesh.size; return { min: [p[0] - s[0] / 2, p[1], p[2] - s[2] / 2], max: [p[0] + s[0] / 2, p[1] + s[1], p[2] + s[2] / 2] }; };
     const inXZ = (b, x, z) => x >= b.min[0] && x <= b.max[0] && z >= b.min[2] && z <= b.max[2];
     const meets = (a, b) => a.min[0] <= b.max[0] && a.max[0] >= b.min[0] && a.min[1] <= b.max[1] && a.max[1] >= b.min[1] && a.min[2] <= b.max[2] && a.max[2] >= b.min[2];
-    const L7 = boxOf("ledge7"), L9 = boxOf("ledge9"), W = boxOf("wall");
+    const L3 = boxOf("ledge3"), L9 = boxOf("ledge9"), W = boxOf("wall");
     // the agent's env: a floor map (the client's collider pass answers the same question from the drawn geometry)
-    const env = { floorAt: (x, z) => (inXZ(L7, x, z) ? L7.max[1] : inXZ(L9, x, z) ? L9.max[1] : 0), blocked: (box) => (meets(box, W) ? "wall" : meets(box, L9) ? "ledge9" : null) };
+    const env = { floorAt: (x, z) => (inXZ(L3, x, z) ? L3.max[1] : inXZ(L9, x, z) ? L9.max[1] : 0), blocked: (box) => (meets(box, W) ? "wall" : meets(box, L9) ? "ledge9" : null) };
     const arrive = call("ann", "move", { to: [0, 0, 0] }); ok(arrive.ok, "A1 the body arrives at the origin", arrive.refused);
-    // walk +z onto the 0.7 m ledge: every stride the mover takes is a move the authority accepts, at the same spot
+    // walk +z onto the 0.35 m ledge: every stride the mover takes is a move the authority accepts, at the same spot
     let p = [0, 0, 0], strides = 0, mism = null, refusedAt = null, climbed = false;
     for (let i = 0; i < 60 && !mism && !refusedAt; i++) { const r = walkToward({ pos: p, target: [0, 5], dt: 0.1 }, env); if (r.arrived) break; strides++;
       const r3 = (n) => Math.round(n * 1000) / 1000; const to = r.pos.map(r3);
       const m = call("ann", "move", { to }, 100); if (!m.ok) { refusedAt = { to, refused: m.refused }; break; }
       if (!(near(m.at[0], to[0]) && near(m.at[1], to[1]) && near(m.at[2], to[2]))) mism = { to, at: m.at };
-      p = r.pos; if (p[1] > 0.69) climbed = true; }
-    ok(!mism && !refusedAt && climbed && strides >= 30, "A1 every stride the mover walks (onto the 0.7 m ledge included) the authority accepts at the same millimetre", { mism, refusedAt, strides, p });
+      p = r.pos; if (p[1] > 0.34) climbed = true; }
+    ok(!mism && !refusedAt && climbed && strides >= 30, "A1 every stride the mover walks (onto the 0.35 m ledge included) the authority accepts at the same millimetre", { mism, refusedAt, strides, p });
     // the 0.9 m ledge: the mover calls it a wall, and so does the authority for the same step
     const back = call("ann", "move", { to: [0, 0, 0], teleport: true }); ok(back.ok, "A2 back to the origin (a teleport)", back.refused);
     let q = [0, 0, 0], moverRef = null, authRef = null;
@@ -154,7 +157,7 @@ if (M) {
     const BS = await import(ENGINE + "shared/body-scale.js");
     const c1 = BS.colliderFor(1), c2 = BS.colliderFor(2), m1 = capsule(1), m2 = capsule(2);
     ok(near(c1.r, m1.r) && near(c1.tall, m1.tall) && near(c2.r, m2.r) && near(c2.tall, m2.tall) && near(c1.r, 0.2) && near(c1.tall, 1.7), "A5 the client's walking capsule is the mover's body (0.2 × 1.7, scaled)", { c1, m1 });
-    ok(BS.canMantle === canMantle && canMantle(0.8, 1) === false && canMantle(0.81, 1) === true && canMantle(1.7, 1) === true && canMantle(1.71, 1) === false, "A5 the client's mantle starts where the mover's step ends (0.8 m) and reaches its height (1.7 m)");
+    ok(BS.canMantle === canMantle && canMantle(0.4, 1) === false && canMantle(0.41, 1) === true && canMantle(1.7, 1) === true && canMantle(1.71, 1) === false, "A5 the client's mantle starts where the mover's step ends (0.4 m) and reaches its height (1.7 m)");
   }
   // A6 the speed track is paced by elapsed time, not by the wall clock: a wall clock stepped back (a host's time sync
   // does it) froze the running server's clock — never backwards — and with it the bucket's refill, so a run's permits
@@ -364,21 +367,23 @@ if (M) {
   // ---- G6 THE BODY'S OWN SIZE (holes r3 F2): the mover judges water by the body's stature and ledges by its scale; so does the
   // authority, from the height and scale the body sends with its moves. A 1.2 m body in 1.0 m of water by a bank 0.5 m above
   // the surface swims and hauls out (the reviewer's case: before, the authority judged a 1.7 m wader and refused every stride);
-  // a 2.2 m body in 1.5 m wades and the same bank is a wall to both; a scale-2 body steps a 1.2 m terrain ledge and onto a
-  // 1.2 m crate (a 1.6 m step, its box 1.6 m up), a scale-0.5 body is refused a 0.6 m ledge (a 0.4 m step)
+  // a 2.2 m body in 1.5 m wades and the same bank is a wall to both; a scale-2 body steps a 0.6 m terrain ledge and onto a
+  // 0.6 m crate (a 0.8 m step), which smaller bodies climb
   const SHALLOW = { amplitude: 0, size: 80, features: [{ type: "flatten", x: 0, z: 0, radius: 4, height: -1.5, edge: 0.01 }], water: { level: -0.5 } };
   const DEEP = { amplitude: 0, size: 80, features: [{ type: "flatten", x: 0, z: 0, radius: 4, height: -2.0, edge: 0.01 }], water: { level: -0.5 } };
-  const SHELF = { amplitude: 0, size: 80, features: [{ type: "flatten", x: 10, z: 0, radius: 4, height: 1.2, edge: 0.01 }, { type: "flatten", x: -10, z: 0, radius: 4, height: 0.6, edge: 0.01 }, { type: "flatten", x: 0, z: 10, radius: 4, height: 2.0, edge: 0.01 }] };
+  const SHELF = { amplitude: 0, size: 80, features: [{ type: "flatten", x: 10, z: 0, radius: 4, height: 0.6, edge: 0.01 }, { type: "flatten", x: -10, z: 0, radius: 4, height: 0.3, edge: 0.01 }, { type: "flatten", x: 0, z: 10, radius: 4, height: 4.0, edge: 0.01 }] };
   const worlds6 = { shallow: SHALLOW, deep: DEEP, shelf: SHELF };
   for (const [wn, tv] of Object.entries(worlds6)) { call(wn, "olive", "create-world", { title: wn }); ok(ground(wn, tv).ok, `G0 the ${wn} world's terrain`); }
   const hS = fieldOf(SHALLOW), hD = fieldOf(DEEP), hF = fieldOf(SHELF);
   const envS = envOf(hS, -0.5, []), envD = envOf(hD, -0.5, []), envF = envOf(hF, null, []);
   const both = (r) => r.moverRef && r.authRef && !r.authRef.ok && r.mism === null;
+  // the walk stops at it, and the authority lets a body up it: a climb (a person's jump at it, a walk's own)
+  const climbed = (r) => r.moverRef?.by === "ledge" && r.authRef?.ok === true && r.mism === null;
   for (const claim of ["mover", "bed"]) {
     const s12 = agree("shallow", "bea", [0, 0], [6, 0], envS, { claim, h: hS, body: { height: 1.2 } });
     ok(s12.accepted && s12.seen.swim && s12.at[0] > 5.9 && near(s12.seen.maxY, 0, 1e-3), `G6 [${claim}] a 1.2 m body in 1.0 m of water swims and hauls out onto a bank 0.5 m above the surface: accepted by both (r3 F2: the authority judged a 1.7 m wader)`, s12);
     const s17 = agree("shallow", "cal", [0, 0], [6, 0], envS, { claim, h: hS });
-    ok(both(s17) && s17.moverRef.by === "ledge" && s17.seen.wade && !s17.seen.swim, `G6 [${claim}] a 1.7 m body there wades and the bank is a 1.5 m ledge: refused by both, the same stride`, s17);
+    ok(climbed(s17) && s17.seen.wade && !s17.seen.swim, `G6 [${claim}] a 1.7 m body there wades and the bank is a 1.5 m ledge: the walk stops, and it may climb out`, s17);
     const s12once = agree("shallow", "dee", [0, 0], [6, 0], envS, { claim, h: hS, body: { height: 1.2 }, once: true });
     ok(s12once.accepted && s12once.at[0] > 5.9, `G6 [${claim}] the height sent with the arrival only is kept on the body's record: the same haul-out`, s12once);
     const d22 = agree("deep", "eve", [0, 0], [6, 0], envD, { claim, h: hD, body: { height: 2.2 } });
@@ -386,26 +391,28 @@ if (M) {
     const d17 = agree("deep", "fay", [0, 0], [6, 0], envD, { claim, h: hD });
     ok(d17.accepted && d17.seen.swim && d17.at[0] > 5.9, `G6 [${claim}] a 1.7 m body there swims and hauls out: accepted by both`, d17);
     const up2 = agree("shelf", "gus", [2, 0], [10, 0], envF, { claim, h: hF, body: { scale: 2 } });
-    ok(up2.accepted && near(up2.seen.maxY, 1.2, 1e-3) && up2.at[0] > 9.9, `G6 [${claim}] a scale-2 body steps up a 1.2 m terrain ledge (its step is 1.6 m): accepted by both`, up2);
+    ok(up2.accepted && near(up2.seen.maxY, 0.6, 1e-3) && up2.at[0] > 9.9, `G6 [${claim}] a scale-2 body steps up a 0.6 m terrain ledge (its step is 0.8 m): accepted by both`, up2);
     const up1 = agree("shelf", "hal", [2, 0], [10, 0], envF, { claim, h: hF });
-    ok(both(up1) && up1.moverRef.by === "ledge", `G6 [${claim}] a scale-1 body at the same ledge: refused by both`, up1);
+    ok(climbed(up1), `G6 [${claim}] a scale-1 body at the same ledge: the walk stops, and it may climb it`, up1);
     const lo5 = agree("shelf", "ivy", [-2, 0], [-10, 0], envF, { claim, h: hF, body: { scale: 0.5 } });
-    ok(both(lo5) && lo5.moverRef.by === "ledge", `G6 [${claim}] a scale-0.5 body at a 0.6 m ledge (its step is 0.4 m): refused by both (the authority let a 0.8 m step through)`, lo5);
+    ok(lo5.accepted && near(lo5.seen.maxY, 0.3, 1e-3) && lo5.at[0] < -9.9, `G6 [${claim}] a scale-0.5 body keeps the 0.4 m step floor and walks up a 0.3 m ledge: accepted by both`, lo5);
   }
-  // a flat world (no terrain): a crate 1.2 m tall. A scale-2 body walks up onto it (a 1.6 m step; its box starts 1.6 m up)
+  // a flat world (no terrain): crates 0.6 and 1.2 m tall
   call("flat2", "olive", "create-world", { title: "flat2" });
   const CR = { id: "crate12", p: [5, 0, 0], s: [2, 1.2, 2] };
   ok(call("flat2", "olive", "create", { id: CR.id, components: { mesh: { shape: "box", size: CR.s }, transform: { pos: CR.p } } }).ok, "G0 a 1.2 m crate on a flat world");
-  const envC = envOf(() => 0, null, [{ id: CR.id, box: meshBox(CR.p, CR.s) }]);
-  const cr2 = agree("flat2", "jo", [0, 0], [5, 0], envC, { body: { scale: 2 } });
-  ok(cr2.accepted && near(cr2.seen.maxY, 1.2, 1e-6) && cr2.at[0] > 4.9, "G6 flat world: a scale-2 body walks up onto a 1.2 m crate: accepted by both", cr2);
+  const LOW = { id: "crate6", p: [-5, 0, 0], s: [2, 0.6, 2] };
+  ok(call("flat2", "olive", "create", { id: LOW.id, components: { mesh: { shape: "box", size: LOW.s }, transform: { pos: LOW.p } } }).ok, "G0 a 0.6 m crate too");
+  const envC = envOf(() => 0, null, [{ id: CR.id, box: meshBox(CR.p, CR.s) }, { id: LOW.id, box: meshBox(LOW.p, LOW.s) }]);
+  const cr2 = agree("flat2", "jo", [0, 0], [-5, 0], envC, { body: { scale: 2 } });
+  ok(cr2.accepted && near(cr2.seen.maxY, 0.6, 1e-6) && cr2.at[0] < -4.9, "G6 flat world: a scale-2 body walks up onto a 0.6 m crate: accepted by both", cr2);
   const cr1 = agree("flat2", "kit", [0, 0], [5, 0], envC);
-  ok(cr1.moverRef && cr1.authRef && !cr1.authRef.ok && cr1.mism === null, "G6 flat world: a scale-1 body at the same crate: refused by both", cr1);
+  ok(cr1.moverRef && cr1.authRef && !cr1.authRef.ok && cr1.mism === null, "G6 flat world: a scale-1 body walks into a 1.2 m crate: refused by both", cr1);
   // the bounds: what a body may say about itself (a liar's reach is the size slider's, no further)
   const bnd = (args) => call("shelf", "lia", "move", { to: [0, 0, 0], teleport: true, ...args });
   ok(!bnd({ height: "tall" }).ok && !bnd({ scale: -1 }).ok && !bnd({ scale: NaN }).ok && !bnd({ height: 0 }).ok, "G6 a height or scale that isn't a positive number is refused (shape)", [bnd({ height: "tall" }).refused?.code, bnd({ scale: -1 }).refused?.code]);
-  { const r = call("shelf", "lia", "move", { to: [0, 0, 5.5], teleport: true, scale: 50 }), up = r.ok && call("shelf", "lia", "move", { to: [0, 2, 6.3] });
-    ok(r.ok && up && !up.ok && up.refused.code === "solid" && /ground/.test(up.refused.blocker ?? ""), "G6 a claimed scale of 50 is the mover's largest body (2): a 2 m terrain ledge is still a wall (its step is 1.6 m)", { r, up }); }
+  { const r = call("shelf", "lia", "move", { to: [0, 0, 5.5], teleport: true, scale: 50 }), up = r.ok && call("shelf", "lia", "move", { to: [0, 4, 6.3] });
+    ok(r.ok && up && !up.ok && up.refused.code === "solid" && /ground/.test(up.refused.blocker ?? ""), "G6 a claimed scale of 50 is the mover's largest body (2): a 4 m terrain ledge is still a wall (it climbs 3.4 m)", { r, up }); }
   { const r = call("shelf", "lia", "move", { to: [0, 0, 5.5], teleport: true, height: 0.1 }), kept = openWorld(root, "shelf").presence.bodies.lia?.size?.height;
     ok(r.ok && kept === 0.5, "G6 a claimed height of 0.1 m is kept as 0.5 m: the walker's own floor (the browser's bodyHeight and the agent's rigbones bound 0.5-4) (review r4 F7)", { r: r.refused, kept }); }
 
@@ -431,6 +438,9 @@ if (M) {
       ok(r.ok, `G7 [${claim}] the authority: the same stride up the sloped rim, accepted (judged from where it last swam)`, r.refused);
     }
   }
+
+  { const va0 = (await import(ENGINE + "shared/mover.js")).velAfter([3, -2], [0, 0], 0);
+    ok(va0[0] === 3 && va0[1] === -2, "velAfter(v, [0, 0], 0) keeps v without NaN", va0); }
 
   // ---- GH a heightmap whose grid isn't here (holes r3 F3): the height law would fall back to noise (amplitude 3 here: a
   // phantom metre and more), so the authority commits NO ground until the grid is here (terrainshape's own rule; the

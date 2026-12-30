@@ -921,7 +921,7 @@ console.log('\nISOLATION -- only the gated entry points (and physics.ts below th
         /if \(next\.phase !== 'PILOT'\)/.test(ctl) &&
         /\bflight = next;/.test(ctl));
   check('and a GROUNDED flight cannot hold the body',
-        /if \(flight\.phase === 'GROUND'\) \{[\s\S]{0,220}?flight = null;/.test(ctl));
+        /if \(flight\.phase === 'GROUND'\) \{[\s\S]{0,220}?landMe\(\);/.test(ctl) && /const landMe = \(\) => handBack\(/.test(ctl));
   // A take-off that throws must not leave a half-built flight behind.
   check('a throw during take-off releases the body instead of freezing it',
         /catch \(e\) \{\s*\n?\s*return `flight failed to start/.test(ctl));
@@ -1016,8 +1016,8 @@ console.log('\nISOLATION -- only the gated entry points (and physics.ts below th
   // about; the per-frame assertion covers the ones we do not (a revoked
   // capability, a body swapped mid-air), so "stuck at full power" cannot
   // survive one frame of not flying whatever route got us there.
-  check('F-to-land releases the wings, not just a natural landing',
-        /flight = null; releaseWings\(\); return 'landed'/.test(ctl));
+  check('every way out of a flight releases the wings: they all go through handBack',
+        /if \(flight\) \{ flight = null; releaseWings\(\); \}/.test(ctl) && ctl.match(/\bflight = null\b/g)?.length === 2);
   check('...and not-flying asserts the resting wings every frame',
         /if \(me\.wingEffort\) me\.wingEffort = 0;/.test(ctl));
 
@@ -1064,6 +1064,17 @@ console.log('\nISOLATION -- only the gated entry points (and physics.ts below th
     const cLow = climbed(1.0), cHigh = climbed(8.0);
     check('flapClimb is read from config: harder flap, more climb',
           cHigh > cLow + 5.0, `1.0 -> ${cLow.toFixed(2)} m/s, 8.0 -> ${cHigh.toFixed(2)} m/s`);
+  }
+
+  // One velocity through flight's doors: what the body had, it takes off with, and what the flight had, it lands with.
+  {
+    const cfg = makeConfig(), at = (y: number) => initialState({ phase: 'GROUND', pos: { x: 0, y, z: 0 } }, cfg), flat = { groundY: () => 0 };
+    const drop = takeOff(cfg, at(30), { groundY: 0, vel: { x: 0, y: -8, z: 9 } }), next = step(cfg, drop, DT, flat);
+    check('a take-off from an 8 m/s fall, going 9 m/s along the ground, starts where the body is, at both speeds, the way it went',
+      drop.pos.y === 30 && Math.abs(next.vel.y + 8) < 0.3 && Math.abs(Math.hypot(next.vel.x, next.vel.z) - 9) < 0.1 && next.vel.z > 8.9, JSON.stringify(next.vel));
+    let down: any = { ...initialState({ phase: 'PILOT', pos: { x: 0, y: 0.5, z: 0 } }, cfg), airspeed: 5, launchV: 0 };
+    for (let i = 0; i < 600 && down.phase === 'PILOT'; i++) down = step(cfg, down, DT, { ...flat, input: { spoil: true } });
+    check('a touchdown at 5 m/s hands on its speed along the ground, and none downward', down.phase === 'LANDED' && Math.abs(Math.hypot(down.vel.x, down.vel.z) - 5) < 0.6 && down.vel.y === 0, `${down.phase} ${JSON.stringify(down.vel)}`);
   }
 
   // WING NAMES ARE EXACT-CASE, and this pins it so the decision is explicit; a mis-cased rig still flies (the grant

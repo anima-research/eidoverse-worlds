@@ -13,7 +13,7 @@ import { foldedIn } from "../shared/wing-presence.js";
 import { presenceLabel, CUE_MS, MIC_HANG_MS } from "../shared/presence-wire.js";
 import { plainPose } from "../shared/hidden.js";
 import { onceAnimOf } from "../shared/once-anim.js";
-import { readBodyMode } from "../shared/body-mode.js";
+import { readPosture, readSupport } from "../shared/body-state.js";
 import { describeSky, effectiveSky, effectiveClock, dayPhase, hoursAt } from "../shared/forecast.js";
 import { describeParticles, emitterTransition, transitionLine } from "../shared/particles.js";
 import { saysOf } from "../shared/says.js";
@@ -350,7 +350,7 @@ export class AgentSenses {
    *  direction and the head's on it (shared/socket-body.js seatLook), but for a body that comes through an agent server,
    *  which doesn't say where its head is; else the way the body faces. */
   private lookYaw(id: string, p: any): number | null {
-    if (!p || p.clip === "ragdoll" || readBodyMode(p) === "lie") return null;
+    if (!p || p.clip === "ragdoll" || readPosture(p) === "lie") return null;
     const own = Number.isFinite(p.yaw) ? (p.yaw as number) : null;
     const head = qNorm(p.xr?.h);
     if (head && own !== null) return own + qHeading(head);
@@ -811,8 +811,8 @@ export class AgentSenses {
       const held = (p.pose as { pose?: Record<string, unknown> | null }).pose;
       const posed = held ? `, holding a pose (${Object.keys(held).length} bones)` : "";
       const winged = foldedIn(p.pose) === true ? ", wings folded" : "";
-      const mode = readBodyMode(p.pose);
-      const moded = ((m) => (m && m !== "stand" ? `, ${m === "sit" ? "sitting" : m === "lie" ? "lying down" : m === "swim" ? "swimming" : m === "fly" ? "flying" : "falling"}` : ""))(mode);
+      const posture = readPosture(p.pose), carried = readSupport(p.pose);
+      const moded = [carried && { water: "swimming", air: "flying", none: "falling" }[carried as string], posture && ({ sit: "sitting", lie: "lying down" }[posture as string] ?? `posture ${posture}`)].filter(Boolean).map((w) => `, ${w}`).join("");
       const occ = this.a.mounts.get(p.id);
       const occupying = occ ? ` — on ${this.a.socketName(occ.to)}${this.a.seatSuffix(p.id, occ)}` : "";
       const rel = meKnown && Number.isFinite(selfYaw) ? relativeBearing([me.x, me.y, me.z], selfYaw, xyz) : null;

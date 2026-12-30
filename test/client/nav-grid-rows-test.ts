@@ -78,9 +78,9 @@ const CRATE = [[-0.5, 0, -0.5, 0.5, 1, 0.5]];
 type Row = { name: string; boxes: number[][]; collide?: string; from: number[]; to: any;
   refused?: RegExp; maxProbes?: number; arrives?: (end: any, r: any, from: any) => string | null };
 const ROWS: Row[] = [
-  // the gap sits between two lattice columns (x = 0.0131, 0.2131): both stand at 1 m, only the floor BETWEEN says no
-  { name: "two platforms at one height with a gap between them are no path across", boxes: [[-3, 0.8, -1, 0.04, 1.0, 1], [0.19, 0.8, -1, 3, 1.0, 1]],
-    from: [-2, 1.0, 0], to: { x: 2, z: 0, y: 1.0 }, refused: /./ },
+  // the gap sits between two lattice columns (x = 0.0131, 0.2131): both stand at 2 m, only the floor BETWEEN says no
+  { name: "two platforms at one height with a gap between them are no path across", boxes: [[-3, 1.8, -1, 0.04, 2.0, 1], [0.19, 1.8, -1, 3, 2.0, 1]],
+    from: [-2, 1.0, 0], to: { x: 2, z: 0, y: 2 }, refused: /./ },
   { name: "a route round a tight corner keeps the corner: every leg walkable at 3 cm steps", boxes: [[0, 0.8, 0, 5, 1.0, 0.9], [4.1, 0.8, 0, 5, 1.0, 5]],
     from: [0.45, 1.0, 0.45], to: { x: 4.55, z: 4.55, y: 1.0 }, arrives: (_e, r, from) => r.points.length >= 2 ? walks(from, r.points) : "one point" },
   { name: "a destination a hand's width inside a crate's reach ends where a body can stand, snapped", boxes: CRATE, collide: "box",

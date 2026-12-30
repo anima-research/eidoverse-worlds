@@ -9,7 +9,7 @@ is kept by identity in `poses.json` for `restore`. `settledPose` (server/server.
 by how far a lying root sits below its floor at its `scale` (shared/presence-wire.js standingYFromLyingRoot). At the source
 (`server/pose-check.ts`) a sample is dropped whole when `p`, `yaw`/`pitch`/`speed`, `q`, `locomotion`, `xr` or
 `pose`/`pins`/`reach`/`seat` is non-finite or malformed, or it is too big; a bad optional field (`use`, `mic`, `hear`,
-`poses`, `wingsFolded`, `bodyMode`, `climb`, `t`, `seq`, `scale`, `plateY`, `floor`, an over-long string) is deleted and the
+`poses`, `wingsFolded`, `support`, `posture`, `v`, `bodyMode`, `climb`, `t`, `seq`, `scale`, `plateY`, `floor`, an over-long string) is deleted and the
 rest kept.
 
 | field | type | meaning |
@@ -20,7 +20,9 @@ rest kept.
 | `speed`, `clip` | | locomotion for the remote's mixer |
 | `anim` | string | an anim played once (a gesture); sent once (its pre-release key is still read for one release) |
 | `pose` | `{bone: quat}` | a held custom pose (bodydrag / gestures); blended a→b by receivers |
-| `bodyMode` | string | stand \| sit \| lie \| swim \| fly \| fall: the body's mode, apart from `clip` (what plays); the mover sets it on real transitions, the owner may declare any for looks; it grants nothing (`shared/body-mode.js`; a sample without it: read off `clip`) |
+| `support` | string | ground \| water \| air \| held \| none: what mainly holds the body up. Its mover works it out; it is never declared (`shared/body-state.js`) |
+| `posture` | string | `sit`, `lie`, or another word matching `[a-z][a-z0-9-]{0,23}`: how the body carries itself, its owner's choice; absent: its ordinary carriage (`stand` is never sent) |
+| `v` | `[x, y, z]` | the root's velocity, m/s, vertical included; absent: still, or a sender that doesn't say |
 | `poses` | `[name]` | the poses this body holds by NAME (one frame each; R 10-17): `"wings-folded"` today, each rig resolving it its own way; `[]` holds none, absent says nothing (`shared/wing-presence.js`; was the boolean `wingsFolded`, still read) |
 | `floor` | number | sent only while lying limp (`clip: 'ragdoll'`): the height of the surface the settled body lies on (client/lib/get-up.js), and only while its root is still where it measured it (shared/presence-wire.js floorStillUnder). `settledPose` stands a remembered body on it, then strips it |
 | `pins`, `reach`, presence | | see their modules (`shared/reach-wire.js`, `shared/presence-wire.js`) |
@@ -86,9 +88,9 @@ sockets (`mcpl/agent.ts` keeps the raw pose in `people`, and `look`, in `mcpl/ag
 Bound by `test/shared/voice-wire-test.ts` (owner → fence → frame → peer, spectator, agent; latest wins; fence; unknown;
 not remembered) and `test/server/voice-wire-mutation-test.ts` (sender, fence, settledPose and the look note each turn it red).
 
-## Named poses, body-mode, anims, size and voice (moved from PROTOCOL §5, the house's view #260 10-20: one list)
+## Named poses, support, posture and velocity, anims, size and voice (moved from PROTOCOL §5, the house's view #260 10-20: one list)
 
-Verbatim when moved; PROTOCOL §5 keeps the rules that bind (a declared body-mode grants nothing; a once-anim is never replayed; `live` is reserved; receivers clamp).
+Verbatim when moved; PROTOCOL §5 keeps the rules that bind (a body's description of itself grants nothing; a once-anim is never replayed; `live` is reserved; receivers clamp).
 
 Named poses
   travel the same way: `pose.poses` lists the poses a body holds by name (a
@@ -118,17 +120,27 @@ Named poses
   The same packet carries a body's
   size and a person's voice state, each optional, absence meaning the
   default (or, for voice, *unknown*):
-  - `pose.bodyMode` — what the body is doing as a whole: `stand` | `sit` |
-    `lie` | `swim` | `fly` | `fall` (R 10-17; was the posture, read off the
-    clip, which is what a sample without it still means). The body's owner
-    publishes it: the mover sets it on real transitions (into water, an
-    actual take-off, airborne, landing) and the owner may declare any of the
-    six for looks; a declaration holds until the next real transition or
-    declaration. It is apart from `clip` (what plays). It is a self-declared
-    description: the authority and every server MUST NOT grant or relax any
-    rule, consent check or permission because of a declared body-mode; a rule
-    that depends on a body's state checks what it can verify on the act (the
-    water at the position, the fly permission at take-off).
+  - `pose.support`, `pose.posture`, `pose.v` — the body as a whole, apart
+    from `clip` (what plays). `support` is what mainly holds it up:
+    `ground`, `water`, `air` (it holds itself up: flying), `held` (a seat, a
+    hand, a nail or a climb, which `seat`, `pins` or `climb` names) or `none`
+    (falling, jumping). The mover works it out and nobody declares it; feet
+    on their way down to a floor within a step are still on the ground.
+    `posture` is how the body carries itself, its owner's choice and an open
+    word: a reader treats one it doesn't know as absent, and absent is the
+    body's ordinary carriage, whatever that is for a person, a cloud or a
+    car. Water, a flight or a fall ends a posture; a seat doesn't, and
+    sitting on one with none chosen is `sit`. `v` is what actually moved the
+    root. A server remembers `posture` for joiners and forgets the other
+    two, which a returning body reads from the world.
+    An older sender says `bodyMode` instead (`stand` | `sit` | `lie` |
+    `swim` | `fly` | `fall`), relayed for one release; a reader takes its
+    posture or support from it, and from the clip when there is neither.
+    Names held for later fields: `wish` (the velocity the owner is asking
+    for), `on` (the thing it stands on), `placed` (a count that rises when
+    the root is placed rather than moved), `w` (angular velocity, rad/s) and
+    `contacts` (named contacts, which never decide `support`). `p`, `v`,
+    `wish` and `w` are world frame, always.
   - `pose.anim` — the name of an anim the body plays ONCE (a gesture: a pose
     or a clip, by name), riding exactly one packet: a receiver plays it over
     whatever the body holds and returns to that, and nothing remembers it
@@ -138,9 +150,9 @@ Named poses
     held pose (`pose.pose`, `pose.poses`) and live animations relayed by the
     `anim` message each play at once, and a new one replaces only its own
     layer. When a body stops them — all, or one by name — it rests in its
-    CURRENT body-mode's own anim (`stand`: idle; `sit`: its sit loop; `lie`;
-    `swim`: tread; `fly`: its hover), never the bind pose, and its
-    `bodyMode` is unchanged by the stop. `{type: "anim", stop: true}` is the
+    CURRENT posture's own anim (none: idle; `sit`: its sit loop; `lie`;
+    afloat: tread), never the bind pose, and its
+    `posture` is unchanged by the stop. `{type: "anim", stop: true}` is the
     relay message that fades out every live animation the sender is
     playing (each receiver hands the bones back to what is beneath). The
     name `live` is reserved: it names every ad-libbed anim (one started from

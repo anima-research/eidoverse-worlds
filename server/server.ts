@@ -17,6 +17,7 @@ import { setupLine } from "./setup.ts";
 import { resolveLibFile } from "./lib-file.ts";
 import { bodyProfileForAvatarPath } from "./vrm-height.ts";
 import { standingYFromLyingRoot } from "../shared/presence-wire.js";
+import { readSupport } from "../shared/body-state.js";
 import { summarizeGlb } from "./geometry.ts";
 import { World, type Client, worlds, getWorld, wireSettledPose, wireRights, authorityNow } from "./world.ts";
 import { catchUpRangeTrack } from "./range-track.ts";
@@ -95,11 +96,12 @@ function settledPose(pose: unknown): Record<string, unknown> | null {
   // mic/hear/via are a live reading re-sent every packet; remembered, a client would replay a voice state its new session
   // never had
   // t/seq: a sample's capture time and count (spec/PHYSICS.md §5.1) belong to that one sample, never to a remembered body
-  const { mic: _mic, hear: _hear, via: _via, t: _t, seq: _seq, ...still } = withoutOnceAnim(pose as Record<string, unknown>);
+  // support, v: what held it up and how it moved then; a body that comes back reads both from the world
+  const { mic: _mic, hear: _hear, via: _via, t: _t, seq: _seq, support: _support, v: _v, ...still } = withoutOnceAnim(pose as Record<string, unknown>);
   if (still.clip === "ragdoll") {
     still.clip = "idle"; delete still.pose; delete still.reach;
     const p = still.p as number[] | undefined;
-    if (Array.isArray(p) && p.length === 3 && still.bodyMode !== "fall")
+    if (Array.isArray(p) && p.length === 3 && readSupport(pose) !== "none")
       still.p = [p[0], standingYFromLyingRoot(p[1], { floor: still.floor, scale: still.scale }), p[2]];
   }
   delete still.floor;
