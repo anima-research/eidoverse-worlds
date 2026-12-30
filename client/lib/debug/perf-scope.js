@@ -395,7 +395,7 @@ function applyTint() {
   hotId.value = hotKey ? (keyToId.get(hotKey) ?? 0) : 0;
   if (toWarm.length) {
     const gen = ++warmGen;
-    const camPos = camera.getWorldPosition(_v);
+    const camPos = camera.getWorldPosition(new THREE.Vector3());
     const distSq = (m) => {
       if (!meshWorldBox(m, _meshBox)) return Infinity;
       const cx = (_meshBox.min.x + _meshBox.max.x) * 0.5 - camPos.x;
@@ -435,12 +435,13 @@ function applyTint() {
         while (idx < groups.length && inFlight.size < MAX_IN_FLIGHT) {
           if (warmGen !== gen || mode === 'off') return;
           const g = groups[idx++];
-          if (!activeMeshes.has(g.rep) || !g.rep.parent) continue;
-          const mat = maskMatFor(g.rep.material);
+          const rep = g.list.find((m) => activeMeshes.has(m) && m.parent);
+          if (!rep) continue;
+          const mat = maskMatFor(rep.material);
           const prevRt = renderer.getRenderTarget();
           let made;
           renderer.setRenderTarget(mask);
-          try { made = asIf(g.rep, { ...ALONE, material: mat }, () => renderer.compileAsync(g.rep, camera, scene)); }
+          try { made = asIf(rep, { ...ALONE, material: mat }, () => renderer.compileAsync(rep, camera, scene)); }
           finally { renderer.setRenderTarget(prevRt); }
           const p = within(MAKE_MS, made).end.catch(() => {}).then(() => { inFlight.delete(p); finish(g.list); });
           inFlight.add(p);

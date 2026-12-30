@@ -351,6 +351,39 @@ console.log('PERFSCOPE — screen-space mask pre-warm, instant hover, bounds & c
     check('castAt performs 0 SkinnedMesh.prototype.raycast calls and sets hotId synchronously with 0 shader compiles',
       skinRayCalls === 0 && loupeCard?.classList.contains('pinned') && hitName === 'skintest' && hotSet && hoverCompiles === 0,
       JSON.stringify({ skinRayCalls, pinned: loupeCard?.classList.contains('pinned'), hitName, hotId: dbg().hotId, hoverCompiles }));
+
+    // Nearest-first sort: with a far skinned body added before a near skinned body (different bone counts so distinct keys),
+    // camPos must not be clobbered by meshWorldBox's scratch _v — the near body compiles first
+    ps.perfscopeOff();
+    const mkSkinned = (who: string, z: number, nBones: number) => {
+      const g = new THREE.BoxGeometry(1, 2, 1);
+      const vc = g.attributes.position.count;
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(vc * 4), 4));
+      const w = new Float32Array(vc * 4); for (let i = 0; i < vc; i++) w[i * 4] = 1;
+      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w, 4));
+      const bones = Array.from({ length: nBones }, (_, i) => { const b = new THREE.Bone(); b.position.set(0, i * 0.5, 0); return b; });
+      for (let i = 1; i < bones.length; i++) bones[i - 1].add(bones[i]);
+      const grp = new THREE.Group(); grp.userData.who = who; grp.position.set(0, 0, z);
+      const sm = new THREE.SkinnedMesh(g, new THREE.MeshStandardMaterial()); sm.name = who;
+      sm.add(bones[0]); sm.bind(new THREE.Skeleton(bones));
+      grp.add(sm); scene.add(grp);
+      return { grp, sm };
+    };
+    const farBody = mkSkinned('farbody', -40, 3);
+    const nearBody = mkSkinned('nearbody', 4, 4); // camera is at (0, 1.6, 6)
+    scene.updateMatrixWorld(true);
+    const order: string[] = [];
+    stub.renderer.compileAsync = (o: any) => { order.push(o.name); return Promise.resolve(); };
+    try {
+      ps.setMode('tris');
+      for (let i = 0; i < 40 && !(order.includes('nearbody') && order.includes('farbody')); i++) await tick();
+      check('toWarm sorts skinned bodies nearest-to-camera first (camPos not aliased with meshWorldBox _v)',
+        order.includes('nearbody') && order.includes('farbody') && order.indexOf('nearbody') < order.indexOf('farbody'),
+        order.join(','));
+    } finally {
+      ps.perfscopeOff();
+      scene.remove(farBody.grp, nearBody.grp);
+    }
   } finally {
     stub.renderer.compileAsync = origCompile;
     THREE.Box3.prototype.expandByObject = origExpand;
