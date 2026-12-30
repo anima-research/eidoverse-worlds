@@ -4,7 +4,7 @@
 // a scene, not by which scene it is, so when the change is made they are there. A caller makes its change whether or not this
 // worked: without it the change is only slower.
 import { THREE, scene, camera, renderer } from '../core.js';
-import { warm, within, asIf, setCompileInto, P_AMBIENT, P_GATE, P_IDLE } from './warm-queue.js';
+import { warm, within, asIf, setCompileInto, P_AMBIENT, P_GATE } from './warm-queue.js';
 import { nextFrame } from './load-work.js';
 
 /** Put `how(next, args)` round `on[name]`; returns what takes it off again. Several may be on at once and come off in any order: if each
@@ -148,36 +148,7 @@ export async function warmMeshes(meshes, live) {
 
 const ALONE = { visible: true, frustumCulled: false, children: [] };   // seen, and by itself: what hangs from it has a turn of its own
 const MAKE_MS = 10000;   // once it is a thing's turn, it is kept back no longer than this for its own shaders: past it a frame makes them, as it would have
-const unmade = new Map();   // mesh → { layers, then, low }
-const swaps = new Map();    // visible mesh → { mat, then } (old material stays drawn until `mat` compiles)
-const readyMats = new WeakMap();   // mesh → WeakSet<Material> already compiled for that mesh
-let makingFast = false;
-const markReady = (o, m) => { if (!m) return; let s = readyMats.get(o); if (!s) readyMats.set(o, (s = new WeakSet())); s.add(m); };
-async function compileUnmade(o, entry) {
-  if (unmade.get(o) !== entry) return;
-  const compiledMat = o.material;
-  try { if (o.parent) await within(MAKE_MS, asIf(o, ALONE, () => { o.layers.mask = entry.layers; try { return renderer.compileAsync(o, camera, scene); } finally { o.layers.mask = 0; } })).end; } catch { /* a frame will make it, as before */ }
-  markReady(o, compiledMat);
-  if (unmade.get(o) !== entry) return;
-  if (o.material !== compiledMat && !readyMats.get(o)?.has(o.material)) { drawWhenMade(o, undefined, { low: entry.low }); return; }
-  unmade.delete(o); o.layers.mask = entry.layers; entry.then();
-}
-async function makeFast(alive) {
-  try {
-    for (;;) {
-      let next = null;
-      for (const pair of unmade) if (!pair[1].low) { next = pair; break; }
-      if (!next) break;
-      const [o, entry] = next;
-      const t0 = performance.now(); alive();
-      await compileUnmade(o, entry);
-      if (performance.now() - t0 > 8) await nextFrame();
-    }
-  } finally {
-    makingFast = false;
-    for (const e of unmade.values()) if (!e.low) { makingFast = true; void warm('new things', makeFast, { p: P_GATE }); break; }
-  }
-}
+const unmade = new Map();   // mesh → the layers it is drawn on, and what waits for it
 // out of the picture, not out of reach: a ray (a press, an aim) meets what is kept back as if it were drawn
 for (const k of ['intersectObject', 'intersectObjects']) { const cast = THREE.Raycaster.prototype[k];
   THREE.Raycaster.prototype[k] = function (...a) { for (const [o, u] of unmade) o.layers.mask = u.layers; try { return cast.apply(this, a); } finally { for (const o of unmade.keys()) o.layers.mask = 0; } }; }
@@ -186,42 +157,19 @@ export const stillUnmade = () => unmade.size;
 /** The layers a thing is drawn on, kept back or not. */
 export const drawnLayers = (o) => unmade.get(o)?.layers ?? o.layers.mask;
 /** Keep a thing that has just joined the scene out of every picture until its shaders are made, then call `then`: one whose shaders are
- *  there already waits a few frames, and none is written inside a frame. On WebGL a frame does this itself (sync-gate.js).
- *  Normal things share one `P_GATE` batch loop (no frame wait between cached parts); `low: true` queues one `P_IDLE` job per mesh so
- *  new parts (`P_GATE`), arriving bodies/models (`P_MODEL`), and shadows (`P_AMBIENT`) always go ahead of overlays. */
-export function drawWhenMade(o, then = () => {}, { low = false } = {}) {
-  if (globalThis.__syncGate || typeof renderer.compileAsync !== 'function') { markReady(o, o.material); then(); return; }
-  const prev = unmade.get(o);
-  const cb = prev ? () => { prev.then(); then(); } : then;
-  const entry = { layers: prev ? prev.layers : o.layers.mask, then: cb, low: prev ? prev.low && low : low };
-  unmade.set(o, entry); o.layers.mask = 0;
-  if (entry.low) {
-    void warm('overlay', () => compileUnmade(o, entry), { p: P_IDLE });
-  } else if (!makingFast) {
-    makingFast = true;
-    void warm('new things', makeFast, { p: P_GATE });
-  }
-}
-/** Swap a visible mesh to `mat` without hiding it: if `mat` is already compiled for `o` (or `o` is still hidden in `unmade`),
- *  assigns synchronously; otherwise keeps drawing the old material until `mat` finishes compiling, then swaps cleanly.
- *  Runs at P_AMBIENT so interactive hover swaps jump ahead of P_IDLE background overlays while staying behind P_GATE/P_MODEL. */
-export function swapWhenMade(o, mat) {
-  if (o.material === mat && !swaps.has(o)) return;
-  if (globalThis.__syncGate || typeof renderer.compileAsync !== 'function' || readyMats.get(o)?.has(mat)) {
-    swaps.delete(o); o.material = mat; markReady(o, mat); return;
-  }
-  if (unmade.has(o)) { swaps.delete(o); o.material = mat; return; }
-  const entry = { mat };
-  swaps.set(o, entry);
-  void warm('overlay swap', async () => {
-    if (swaps.get(o) !== entry) return;
-    try { if (o.parent) await within(MAKE_MS, asIf(o, { ...ALONE, material: entry.mat }, () => renderer.compileAsync(o, camera, scene))).end; } catch { /* a frame will make it */ }
-    markReady(o, entry.mat);
-    if (swaps.get(o) === entry) { swaps.delete(o); if (o.parent) o.material = entry.mat; }
-  }, { p: P_AMBIENT });
+ *  there already waits a few frames, and none is written inside a frame. On WebGL a frame does this itself (sync-gate.js). */
+export function drawWhenMade(o, then = () => {}) {
+  if (globalThis.__syncGate || typeof renderer.compileAsync !== 'function') { then(); return; }
+  unmade.set(o, { layers: o.layers.mask, then }); o.layers.mask = 0;
+  if (unmade.size === 1) void warm('new things', makeNew, { p: P_GATE });
 }
 /** Everything there is belongs in a still (capture.js): what is kept back is shown now, and its shaders made as the still is drawn. */
-export function showUnmade() {
-  for (const [o, { layers, then }] of unmade) { unmade.delete(o); o.layers.mask = layers; markReady(o, o.material); then(); }
-  for (const [o, { mat }] of swaps) { swaps.delete(o); o.material = mat; markReady(o, mat); }
+export function showUnmade() { for (const [o, { layers, then }] of unmade) { unmade.delete(o); o.layers.mask = layers; then(); } }
+async function makeNew(alive) {
+  for (const [o, { layers, then }] of unmade) {
+    const t0 = performance.now(); alive();
+    try { if (o.parent) await within(MAKE_MS, asIf(o, ALONE, () => { o.layers.mask = layers; try { return renderer.compileAsync(o, camera, scene); } finally { o.layers.mask = 0; } })).end; } catch { /* a frame will make it, as before */ }
+    if (unmade.delete(o)) { o.layers.mask = layers; then(); }
+    if (performance.now() - t0 > 8) await nextFrame();
+  }
 }

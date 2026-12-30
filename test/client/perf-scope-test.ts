@@ -65,13 +65,11 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(50, 8, 6), new THREE.MeshBas
 scene.add(terrain, sky);
 scene.updateMatrixWorld(true);
 
-// ---- counting helpers: overlays are the perfscopeIgnore children perfscope hangs under the originals
-type Ov = { veils: any[]; hulls: any[] };
-const overlays = (root: any = scene): Ov => { const r: Ov = { veils: [], hulls: [] }; root.traverse((o: any) => { if (!o.userData?.perfscopeIgnore || !o.isMesh) return; const n = o.material?.name ?? ''; if (n.startsWith('perfscope-hull')) r.hulls.push(o); else if (/^perfscope-(tint|solid)/.test(n)) r.veils.push(o); }); return r; };
-const veilOf = (mesh: any) => overlays(mesh).veils.find((v) => v.parent === mesh);
-const hullOf = (mesh: any) => overlays(mesh).hulls.find((v) => v.parent === mesh);
-const hex = (m: any) => '#' + m.color.getHexString();
-const shownOverlayMeshes = () => { let n = 0; const visit = (o: any) => { if (!o.visible) return; if (o.isMesh && o.userData?.perfscopeIgnore) n++; for (const c of o.children) visit(c); }; visit(scene); return n; };
+// ---- inspection helpers: screen-space mask + full-screen quad (zero cloned overlay meshes)
+const dbg = () => ps.perfScopeDebug();
+const tierOf = (mesh: any) => { const t = dbg().tierOfMesh.get(mesh); return t ? t - 1 : -1; };
+const inMask = (mesh: any) => dbg().idOf.has(mesh);
+const clonedOverlays = (root: any = scene) => { const out: any[] = []; root.traverse((o: any) => { if (o.isMesh && o.userData?.perfscopeIgnore && o !== dbg().quad) out.push(o); }); return out; };
 
 // statsOf: one tree's numbers, as the avatar stamp sends them (avatar-thumbnail.js; avatar-stamp-test S2 holds the wiring)
 { const shared = new THREE.MeshStandardMaterial({ map: flatTex }), glassy = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.5 });
@@ -82,26 +80,20 @@ const shownOverlayMeshes = () => { let n = 0; const visit = (o: any) => { if (!o
 
 // ============================================================ off → tris
 console.log('PERFSCOPE — modes: off, tris');
-{ check('starts off, no overlays', ps.activeMode() === 'off' && overlays().veils.length === 0 && overlays().hulls.length === 0);
+{ check('starts off, no mask pass or quad', ps.activeMode() === 'off' && dbg().activeCount === 0 && !dbg().quad?.parent);
   check('MODES carries the seven lenses plus off', Object.keys(ps.MODES).join(',') === 'off,rank,tris,draws,tex,mat,bones,alpha', Object.keys(ps.MODES).join(','));
   ps.setMode('tris');
+  for (let i = 0; i < 20 && dbg().readyMeshes.length < 7; i++) await tick();
   check('activeMode is tris', ps.activeMode() === 'tris');
-  const o = overlays();
-  // veils: fountain, ktx, red, lodLow, lodHigh, crowd, keir = 7 ; hulls: the six opaque ones (keir is see-through)
-  check('one veil per subject mesh, fabric excluded (7)', o.veils.length === 7, `${o.veils.length}`);
-  check('one hull per opaque subject mesh (6)', o.hulls.length === 6, `${o.hulls.length}`);
-  check('the fabric (terrain, sky) is untouched in overlay mode', !veilOf(terrain) && !veilOf(sky) && !hullOf(terrain));
-  check('a see-through body gets a veil but no hull', !!veilOf(keirMesh) && !hullOf(keirMesh));
-  const v = veilOf(fountainMesh), h = hullOf(fountainMesh);
-  check('the veil is a 25% transparent tint that rides the original', v && v.material.transparent && v.material.opacity === 0.25 && v.material.depthWrite === false && v.geometry === fountainMesh.geometry, v && JSON.stringify([v.material.transparent, v.material.opacity]));
-  check('the veil draws after the original and never raycasts', v && v.renderOrder === 1 && v.raycast({}, []) === undefined && v.userData.perfscopeIgnore === true);
-  check('the hull is an inverted (BackSide) node material with a displaced positionNode', h && h.material.side === THREE.BackSide && h.material.isNodeMaterial && !!h.material.positionNode);
-  check('every subject is tier 0 by triangles (12–600 tris) → veils wear TIERS[0]', o.veils.every((x) => hex(x.material) === T[0]), o.veils.map((x) => hex(x.material)).join(','));
-  const cv = veilOf(crowdMesh);
-  check('an instanced original gets an instanced twin sharing its instance buffer', cv && cv.isInstancedMesh && cv.count === 50 && cv.instanceMatrix === crowdMesh.instanceMatrix);
-  check('the hidden LOD level is overlaid too (it keeps its VRAM) but stays hidden', !!veilOf(lodHigh) && !lodHigh.visible);
+  check('7 subject meshes in mask, fabric excluded, 0 cloned overlay meshes', dbg().activeCount === 7 && dbg().readyMeshes.length === 7 && clonedOverlays().length === 0, `${dbg().activeCount}/${dbg().readyMeshes.length}/${clonedOverlays().length}`);
+  check('the fabric (terrain, sky) is untouched in overlay mode', !inMask(terrain) && !inMask(sky));
+  check('a see-through body is included in the mask', inMask(keirMesh));
+  const q = dbg().quad;
+  check('one full-screen quad (renderOrder 97, perfscopeIgnore) and one shared maskMat', !!q?.parent && q.renderOrder === 97 && q.raycast({}, []) === undefined && q.userData.perfscopeIgnore === true && dbg().maskMat?.isNodeMaterial === true);
+  check('overlay mode uses 25% veilAlpha', dbg().veilAlpha === 0.25, String(dbg().veilAlpha));
+  check('every subject is tier 0 by triangles (12–600 tris)', [fountainMesh, ktxMesh, redMesh, lodLow, lodHigh, crowdMesh, keirMesh].every((m) => tierOf(m) === 0));
+  check('the hidden LOD level stays hidden', !lodHigh.visible);
   check('the originals\' materials are never touched', fountainMesh.material.map === bigTex && !fountainMesh.material.name.startsWith('perfscope'));
-  check('hull materials are shared per tier (6 hulls, 1 material)', new Set(o.hulls.map((x) => x.material)).size === 1);
 }
 
 // ============================================================ tex: the estimate
@@ -109,9 +101,9 @@ console.log('PERFSCOPE — texture VRAM estimate (mode tex + the receipt)');
 let receipt: any = null;
 { ps.setMode('tex');
   check('activeMode is tex', ps.activeMode() === 'tex');
-  check('texture VRAM counts the mip chain: 2400×2100×4 × 4/3 = 26.9 MB → tier 2 (> 24 MB)', hex(veilOf(fountainMesh).material) === T[2], `${hex(veilOf(fountainMesh).material)} want ${T[2]}`);
-  check('a flat 4 MB texture is tier 0', hex(veilOf(redMesh).material) === T[0] && hex(veilOf(lodLow).material) === T[0]);
-  check('a compressed texture bills its mip payloads (3.6 MB → tier 0)', hex(veilOf(ktxMesh).material) === T[0]);
+  check('texture VRAM counts the mip chain: 2400×2100×4 × 4/3 = 26.9 MB → tier 2 (> 24 MB)', tierOf(fountainMesh) === 2, `${tierOf(fountainMesh)} want 2`);
+  check('a flat 4 MB texture is tier 0', tierOf(redMesh) === 0 && tierOf(lodLow) === 0);
+  check('a compressed texture bills its mip payloads (3.6 MB → tier 0)', tierOf(ktxMesh) === 0);
   // the receipt: the same numbers, written down. The 'copy receipt' button is the product's own route.
   let clip = '';
   // happy-dom's navigator.clipboard is a read-only accessor; copyReceipt falls back to console.log when
@@ -161,56 +153,44 @@ let receipt: any = null;
 // ============================================================ solid
 console.log('PERFSCOPE — setSolid / isSolid / applyTint when solid');
 { ps.setMode('tris');
-  const before = veilOf(fountainMesh), hullsBefore = overlays().hulls.length;
-  check('overlay by default', ps.isSolid() === false && before.material.name.startsWith('perfscope-tint-'));
+  check('overlay by default', ps.isSolid() === false && dbg().veilAlpha === 0.25);
   ps.setSolid(true);
-  prewarm.showUnmade();
-  check('isSolid flips', ps.isSolid() === true);
-  const v = veilOf(fountainMesh);
-  check('the same veil object is kept, its material swapped to the opaque solid', v === before && v.material.name.startsWith('perfscope-solid-') && v.material.transparent === false, v?.material.name);
-  check('solid tints the fabric: terrain and sky get veils', !!veilOf(terrain) && !!veilOf(sky), `terrain=${!!veilOf(terrain)} sky=${!!veilOf(sky)}`);
-  check('…in the solid material', veilOf(terrain)?.material.name.startsWith('perfscope-solid-') === true);
-  check('…but the fabric is never hulled (hull count unchanged)', !hullOf(terrain) && !hullOf(sky) && overlays().hulls.length === hullsBefore, `${overlays().hulls.length} vs ${hullsBefore}`);
-  check('veils: 7 subjects + 2 fabric = 9', overlays().veils.length === 9, `${overlays().veils.length}`);
+  for (let i = 0; i < 20 && dbg().readyMeshes.length < 9; i++) await tick();
+  check('isSolid flips and sets veilAlpha to 1', ps.isSolid() === true && dbg().veilAlpha === 1);
+  check('solid tints the fabric: terrain and sky enter the mask', inMask(terrain) && inMask(sky), `terrain=${inMask(terrain)} sky=${inMask(sky)}`);
+  check('mask holds 7 subjects + 2 fabric = 9', dbg().activeCount === 9, `${dbg().activeCount}`);
   const cb = [...document.querySelectorAll('input[type=checkbox]')].find((c) => c.closest('label')?.textContent?.includes('solid')) as HTMLInputElement;
   check('the panel\'s solid checkbox follows the state', cb?.checked === true);
   ps.setSolid(false);
-  prewarm.showUnmade();
-  check('back to overlay: the fabric veils are dropped', !veilOf(terrain) && !veilOf(sky) && overlays().veils.length === 7, `${overlays().veils.length}`);
-  check('…and the subject veil is the tint again, same object', veilOf(fountainMesh) === before && before.material.name.startsWith('perfscope-tint-'));
+  check('back to overlay: fabric dropped and veilAlpha back to 0.25', !inMask(terrain) && !inMask(sky) && dbg().activeCount === 7 && dbg().veilAlpha === 0.25, `${dbg().activeCount}`);
   check('the checkbox follows back', cb?.checked === false);
 }
 
 // ============================================================ churn
-console.log('PERFSCOPE — scene churn: removed mesh, swapped geometry');
+console.log('PERFSCOPE — scene churn: removed mesh');
 { const ktxGroup = entities.get('ktxthing');
   scene.remove(ktxGroup);
-  const stale = veilOf(ktxMesh);
   ps.setMode('tris');   // a re-sync is what the 3 s census does
-  check('a subject churned out of the scene loses its overlays', !veilOf(ktxMesh) && !hullOf(ktxMesh) && stale.parent === null, `${!!veilOf(ktxMesh)}`);
-  check('veils now 6, hulls 5', overlays().veils.length === 6 && overlays().hulls.length === 5, `${overlays().veils.length}/${overlays().hulls.length}`);
-  const oldVeil = veilOf(fountainMesh);
+  check('a subject churned out of the scene is dropped from the mask', !inMask(ktxMesh) && dbg().activeCount === 6, `${dbg().activeCount}`);
   fountainMesh.geometry = new THREE.SphereGeometry(1, 8, 6);
   ps.setMode('tris');
-  const nv = veilOf(fountainMesh);
-  check('a geometry swap rebuilds the twin on the new geometry', nv && nv !== oldVeil && nv.geometry === fountainMesh.geometry && oldVeil.parent === null);
-  check('still exactly one veil and one hull on that mesh', overlays(fountainMesh).veils.length === 1 && overlays(fountainMesh).hulls.length === 1);
+  check('fountain stays in mask with 0 cloned children after geometry swap', inMask(fountainMesh) && fountainMesh.children.length === 0);
   scene.add(ktxGroup);
 }
 
 // ============================================================ off: teardown
-console.log('PERFSCOPE — setMode(off) tears every overlay down');
+console.log('PERFSCOPE — setMode(off) tears down mask pass and quad');
 { ps.setMode('tris');
-  check('(control) overlays present before off', overlays().veils.length === 7 && overlays().hulls.length === 6, `${overlays().veils.length}/${overlays().hulls.length}`);
+  check('(control) mask active before off', dbg().activeCount === 7 && !!dbg().quad?.parent, `${dbg().activeCount}`);
   ps.setMode('off');
   check('activeMode is off', ps.activeMode() === 'off');
   let ignored = 0; scene.traverse((o: any) => { if (o.userData?.perfscopeIgnore) ignored++; });
-  check('off tears every overlay down: 0 veils, 0 hulls, no perfscope child anywhere', overlays().veils.length === 0 && overlays().hulls.length === 0 && ignored === 0, `${overlays().veils.length}/${overlays().hulls.length}/${ignored}`);
+  check('off removes quad and clears mask: 0 active, 0 perfscope children anywhere', dbg().activeCount === 0 && !dbg().quad?.parent && ignored === 0, `${dbg().activeCount}/${ignored}`);
   check('the originals still have their own children only', fountainMesh.children.length === 0 && crowdMesh.children.length === 0 && terrain.children.length === 0);
   ps.setMode('bogus' as any);
-  check('an unknown mode is off', ps.activeMode() === 'off' && overlays().veils.length === 0);
+  check('an unknown mode is off', ps.activeMode() === 'off' && dbg().activeCount === 0);
   ps.setMode('rank'); ps.setMode('off');
-  check('on/off again leaves nothing behind', overlays().veils.length === 0 && overlays().hulls.length === 0);
+  check('on/off again leaves nothing behind', dbg().activeCount === 0 && !dbg().quad?.parent);
 }
 
 // ============================================================ loupe + full teardown
@@ -222,9 +202,9 @@ console.log('PERFSCOPE — loupe switch and perfscopeOff');
   stub.canvas.dispatchEvent(new Event('pointerleave'));
   check('pointerleave on the canvas hides an unpinned loupe card', !loupeCard.classList.contains('show'));
   ps.setMode('draws');
-  check('(control) a mode is on alongside the loupe', ps.activeMode() === 'draws' && overlays().veils.length === 7);
+  check('(control) a mode is on alongside the loupe', ps.activeMode() === 'draws' && dbg().activeCount === 7);
   ps.perfscopeOff();
-  check('perfscopeOff: mode off, loupe off, overlays gone', ps.activeMode() === 'off' && !document.body.classList.contains('loupe-on') && overlays().veils.length === 0 && overlays().hulls.length === 0);
+  check('perfscopeOff: mode off, loupe off, mask gone', ps.activeMode() === 'off' && !document.body.classList.contains('loupe-on') && dbg().activeCount === 0 && !dbg().quad?.parent);
 }
 
 // ============================================================ drawStats: render.js's measured feed
@@ -244,9 +224,9 @@ console.log('DRAWSTATS — render.js measures the main pass through renderer.inf
   check('a hidden body drops one call and 12 tris — per frame, not cumulative', s.render.drawCalls === 7 && s.render.triangles === 828, JSON.stringify(s.render));
   keir.visible = true;
   ps.setMode('tris');
+  for (let i = 0; i < 20 && dbg().readyMeshes.length < 7; i++) await tick();
   render.renderWorld(); s = render.drawStats();
-  const extra = shownOverlayMeshes();
-  check('with an overlay on, the feed shows what the tool costs: +1 call per shown veil/hull', extra > 0 && s.render.drawCalls === 8 + extra, `${s.render.drawCalls} vs 8+${extra}`);
+  check('with perf-lens on, main pass adds only +1 call (the full-screen quad, zero cloned meshes)', s.render.drawCalls === 9 && dbg().shown === true, `${s.render.drawCalls} shown=${dbg().shown}`);
   ps.setMode('off');
   render.renderWorld(); s = render.drawStats();
   check('off: the feed is back to 8', s.render.drawCalls === 8, String(s.render.drawCalls));
@@ -266,161 +246,57 @@ console.log('PERFSCOPE — a tier threshold is CROSSED, not reached (tierOf: v >
   entity('overthreshold', 'library/over.glb', overMesh);
   scene.updateMatrixWorld(true);
   ps.setMode('tris');
-  check('exactly 5000 tris is still tier 0 (a threshold is crossed, not reached)', hex(veilOf(atMesh)!.material) === T[0], hex(veilOf(atMesh)!.material));
-  check('5100 tris is tier 1', hex(veilOf(overMesh)!.material) === T[1], hex(veilOf(overMesh)!.material));
+  check('exactly 5000 tris is still tier 0 (a threshold is crossed, not reached)', tierOf(atMesh) === 0, String(tierOf(atMesh)));
+  check('5100 tris is tier 1', tierOf(overMesh) === 1, String(tierOf(overMesh)));
   ps.setMode('off'); }
 
-// ============================================================ switch-on freeze guards (drawWhenMade, bounds, culling, skinned raycast)
-console.log('PERFSCOPE — switch-on freeze guards: drawWhenMade, bounds, culling, skinned raycast');
+// ============================================================ screen-space mask pre-warm, instant hover, bounds & coarse skinned raycast
+console.log('PERFSCOPE — screen-space mask pre-warm, instant hover, bounds & coarse skinned raycast');
 { const origCompile = stub.renderer.compileAsync;
+  const freshMesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  entity('freshwarm', 'library/fresh.glb', freshMesh);
+  scene.updateMatrixWorld(true);
   let releaseCompile: () => void = () => {};
   const gate = new Promise<void>((r) => { releaseCompile = r; });
-  stub.renderer.compileAsync = () => gate;
+  let compiles = 0;
+  stub.renderer.compileAsync = () => { compiles++; return gate; };
   try {
     ps.setMode('tris');
-    const v = veilOf(fountainMesh)!;
-    const gatedOn = v.layers.mask === 0 && prewarm.drawnLayers(v) === 1 && prewarm.stillUnmade() > 0;
-    let prevThenFired = 0;
-    prewarm.drawWhenMade(v, () => { prevThenFired++; });
-    // swapping material while still unmade must not overwrite saved layers with 0 or drop prev.then
+    const heldOut = inMask(freshMesh) && !dbg().readyMeshes.includes(freshMesh);
+    // Changing solid or mode compiles 0 times (just updates uniforms / maps)
+    const cBefore = compiles;
     ps.setSolid(true);
-    const preserved = v.layers.mask === 0 && prewarm.drawnLayers(v) === 1;
-    prewarm.showUnmade();
-    const restored = v.layers.mask === 1 && prevThenFired === 1;
-    check('drawWhenMade gates new overlays and preserves saved layers and prev.then across double-gating on setSolid(true)',
-      gatedOn && preserved && restored, JSON.stringify({ gatedOn, preserved, restored, mask: v.layers.mask, prevThenFired }));
+    ps.setSolid(false);
+    ps.setMode('tex');
+    const zeroSwapCompiles = compiles === cBefore;
+    releaseCompile();
+    for (let i = 0; i < 40 && !dbg().readyMeshes.includes(freshMesh); i++) await tick();
+    const readyAfter = dbg().readyMeshes.includes(freshMesh);
+    check('maskMat pre-warm holds uncompiled meshes in P_IDLE until ready, and solid/mode toggles trigger 0 extra compiles',
+      heldOut && zeroSwapCompiles && readyAfter, JSON.stringify({ heldOut, zeroSwapCompiles, readyAfter, compiles }));
   } finally {
     releaseCompile();
     stub.renderer.compileAsync = origCompile;
     ps.setSolid(false);
     ps.setMode('off');
+    scene.remove(entities.get('freshwarm'));
+    entities.delete('freshwarm');
   }
 
-  // Priority: new parts (P_GATE), arriving avatars (P_GATE), models (P_MODEL), and shadows (P_AMBIENT) all preempt queued low-priority overlays (P_IDLE),
-  // and many normal parts share ONE warm job (no per-part frame wait)
-  { const { warm, warmStats, P_GATE, P_AMBIENT } = await import('../../client/lib/render/warm-queue.js');
-    const order: string[] = []; const mk = () => new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  // Priority: P_GATE / P_MODEL / P_AMBIENT all preempt P_IDLE
+  { const { warm, P_GATE, P_MODEL, P_AMBIENT, P_IDLE } = await import('../../client/lib/render/warm-queue.js');
+    const order: string[] = [];
     let releaseFirst: (() => void) | null = null;
-    stub.renderer.compileAsync = (o: any) => { order.push(o.name); if (o.name === 'ov0') return new Promise<void>((r) => { releaseFirst = r; }); return Promise.resolve(); };
-    const ovs = Array.from({ length: 12 }, (_, i) => { const m = mk(); m.name = 'ov' + i; scene.add(m); return m; });
-    const chair = mk(); chair.name = 'chair'; scene.add(chair);
-    try {
-      for (const o of ovs) prewarm.drawWhenMade(o, undefined, { low: true });
-      for (let i = 0; i < 200 && !releaseFirst; i++) await tick();
-      let body = false, model = false, shadow = false;
-      prewarm.drawWhenMade(chair);
-      void warm('avatar', async () => { order.push('BODY'); body = true; }, { p: P_GATE });
-      void warm('glb', async () => { order.push('MODEL'); model = true; });
-      void warm('shadow', async () => { order.push('SHADOW'); shadow = true; }, { p: P_AMBIENT });
-      releaseFirst!();
-      for (let i = 0; i < 4000 && !(body && model && shadow && order.includes('chair')); i++) await tick();
-      const ci = order.indexOf('chair'), bi = order.indexOf('BODY'), mi = order.indexOf('MODEL'), si = order.indexOf('SHADOW');
-      check('priority: new parts, arriving avatars, models, and shadows all run ahead of remaining low-priority overlays',
-        ci > 0 && bi > 0 && mi > 0 && si > 0 && Math.max(ci, bi, mi, si) < 5,
-        order.join(' '));
-      // drain overlays, then verify 30 normal parts share 1 warm job (not 30 separate frame-waiting jobs)
-      prewarm.showUnmade();
-      for (let i = 0; i < 200 && warmStats().running; i++) await tick();
-      const doneBefore = warmStats().done;
-      const parts = Array.from({ length: 30 }, (_, i) => { const m = mk(); m.name = 'p' + i; scene.add(m); return m; });
-      for (const p of parts) prewarm.drawWhenMade(p);
-      for (let i = 0; i < 200 && prewarm.stillUnmade() > 0; i++) await tick();
-      for (let i = 0; i < 40 && warmStats().running; i++) await tick();
-      const jobsAdded = warmStats().done - doneBefore;
-      check('normal new parts share one warm job (no per-part frame wait across 30 parts)',
-        prewarm.stillUnmade() === 0 && jobsAdded <= 2,
-        JSON.stringify({ unmade: prewarm.stillUnmade(), jobsAdded }));
-      for (const p of parts) scene.remove(p);
-    } finally {
-      releaseFirst?.();
-      prewarm.showUnmade();
-      stub.renderer.compileAsync = origCompile;
-      for (const o of [...ovs, chair]) scene.remove(o);
-    }
-  }
-
-  // Mid-compile swap: hovering a mesh while its initial drawWhenMade compile is in-flight compiles the new material before unhiding
-  { const seen: string[] = []; const resolvers: Array<() => void> = [];
-    stub.renderer.compileAsync = (o: any) => { seen.push(o.material.name); return new Promise<void>((r) => resolvers.push(r)); };
-    const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-    m.material.name = 'thin'; const thick = new THREE.MeshBasicMaterial(); thick.name = 'thick';
-    scene.add(m);
-    try {
-      prewarm.drawWhenMade(m, undefined, { low: true });
-      for (let i = 0; i < 200 && !resolvers.length; i++) await tick();
-      prewarm.swapWhenMade(m, thick);
-      resolvers.shift()!();   // finish compiling 'thin'
-      for (let i = 0; i < 200 && seen.length < 2; i++) await tick();
-      const stayedHiddenForThick = m.layers.mask === 0 && seen.join(',') === 'thin,thick';
-      if (resolvers.length) resolvers.shift()!();   // finish compiling 'thick'
-      for (let i = 0; i < 200 && m.layers.mask === 0; i++) await tick();
-      check('mid-compile swap keeps mesh hidden until the swapped material finishes compiling',
-        stayedHiddenForThick && m.layers.mask === 1 && m.material === thick,
-        JSON.stringify({ seen, stayedHiddenForThick, mask: m.layers.mask, mat: m.material.name }));
-    } finally {
-      while (resolvers.length) resolvers.shift()!();
-      prewarm.showUnmade();
-      stub.renderer.compileAsync = origCompile;
-      scene.remove(m);
-    }
-  }
-
-  // Zero-blink swap: swapping a visible overlay keeps it visible (layers.mask === 1) with its old material while compiling,
-  // and swapping back to an already-compiled material happens synchronously with 0 compileAsync calls
-  { const resolvers: Array<() => void> = [];
-    let compileCount = 0;
-    stub.renderer.compileAsync = () => { compileCount++; return new Promise<void>((r) => resolvers.push(r)); };
-    try {
-      ps.setMode('tris');
-      const v = veilOf(fountainMesh)!;
-      const origMat = v.material;
-      prewarm.showUnmade();
-      while (resolvers.length) resolvers.shift()!();
-      for (let i = 0; i < 40; i++) await tick();
-      compileCount = 0;
-      // swap to solid material: must stay visible with origMat while compiling
-      ps.setSolid(true);
-      const stayedVisible = v.layers.mask === 1 && v.material === origMat;
-      for (let i = 0; i < 60 && !resolvers.length; i++) await tick();
-      for (let i = 0; i < 60 && v.material === origMat; i++) {
-        const next = resolvers.shift();
-        if (next) next();
-        await tick();
-      }
-      const swappedAfter = v.layers.mask === 1 && v.material !== origMat && compileCount >= 1;
-      // swap back to origMat (already compiled): must swap synchronously with 0 compileAsync calls and stay visible
-      compileCount = 0;
-      ps.setSolid(false);
-      const backInstant = v.layers.mask === 1 && v.material === origMat && compileCount === 0;
-      check('swapWhenMade keeps overlay visible (no blink) while compiling new material, and swaps back synchronously with 0 compiles',
-        stayedVisible && swappedAfter && backInstant,
-        JSON.stringify({ stayedVisible, swappedAfter, backInstant, compileCount, mask: v.layers.mask }));
-    } finally {
-      while (resolvers.length) resolvers.shift()!();
-      prewarm.showUnmade();
-      stub.renderer.compileAsync = origCompile;
-      ps.setSolid(false);
-      ps.setMode('off');
-    }
-  }
-
-  // Priority: hover swapWhenMade (P_AMBIENT) jumps ahead of queued P_IDLE background overlays
-  { const order: string[] = [];
-    const bg = [1, 2, 3].map((i) => { const x = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()); x.name = `bg${i}`; scene.add(x); return x; });
-    const hov = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()); hov.name = 'hov'; scene.add(hov);
-    const thickMat = new THREE.MeshBasicMaterial(); thickMat.name = 'thick';
-    stub.renderer.compileAsync = (o: any) => { order.push(o.name); return Promise.resolve(); };
-    try {
-      for (const b of bg) prewarm.drawWhenMade(b, undefined, { low: true });
-      prewarm.swapWhenMade(hov, thickMat);
-      for (let i = 0; i < 60 && order.length < 4; i++) await tick();
-      check('swapWhenMade (hover) jumps ahead of queued P_IDLE background overlays',
-        order.indexOf('hov') >= 0 && order.indexOf('hov') < order.indexOf('bg3'), JSON.stringify(order));
-    } finally {
-      prewarm.showUnmade();
-      stub.renderer.compileAsync = origCompile;
-      for (const x of [...bg, hov]) scene.remove(x);
-    }
+    void warm('idle0', () => new Promise<void>((r) => { order.push('idle0'); releaseFirst = r; }), { p: P_IDLE });
+    for (let i = 0; i < 40 && !releaseFirst; i++) await tick();
+    void warm('idle1', async () => { order.push('idle1'); }, { p: P_IDLE });
+    void warm('shadow', async () => { order.push('SHADOW'); }, { p: P_AMBIENT });
+    void warm('model', async () => { order.push('MODEL'); }, { p: P_MODEL });
+    void warm('part', async () => { order.push('PART'); }, { p: P_GATE });
+    releaseFirst!();
+    for (let i = 0; i < 200 && order.length < 5; i++) await tick();
+    check('P_GATE, P_MODEL, and P_AMBIENT all run ahead of queued P_IDLE work',
+      order.join(',') === 'idle0,PART,MODEL,SHADOW,idle1', order.join(','));
   }
 
   const skinGeo = new THREE.BoxGeometry(1, 2, 1);
@@ -437,9 +313,6 @@ console.log('PERFSCOPE — switch-on freeze guards: drawWhenMade, bounds, cullin
   const skinned = new THREE.SkinnedMesh(skinGeo, new THREE.MeshStandardMaterial());
   skinned.add(rootBone);
   skinned.bind(new THREE.Skeleton([rootBone, headBone]));
-  const customFrustum = () => true;
-  skinned.frustumCulled = true;
-  (skinned as any).intersectsFrustum = customFrustum;
   avatar.add(skinned);
   scene.add(avatar);
   scene.updateMatrixWorld(true);
@@ -461,23 +334,21 @@ console.log('PERFSCOPE — switch-on freeze guards: drawWhenMade, bounds, cullin
     const hasHelpers = scene.children.some((c: any) => c.type === 'Box3Helper');
     const onOk = expandCalls === 0 && skinBoxCalls === 0 && hasHelpers;
     olCb.checked = false; olCb.dispatchEvent(new Event('change'));
-    check('bounds: 0 expandByObject/SkinnedMesh.computeBoundingBox calls when outlinesOn is false or true (no overlay recursion)',
+    check('bounds: 0 expandByObject/SkinnedMesh.computeBoundingBox calls when outlinesOn is false or true',
       offOk && onOk, JSON.stringify({ expandCalls, skinBoxCalls, hasHelpers }));
 
-    const sv = veilOf(skinned), sh = hullOf(skinned);
-    check('skinned overlay inherits frustumCulled and intersectsFrustum from parent mesh',
-      sv?.isSkinnedMesh && sv.frustumCulled === true && sv.intersectsFrustum === customFrustum
-        && sh?.isSkinnedMesh && sh.frustumCulled === true && sh.intersectsFrustum === customFrustum,
-      JSON.stringify({ v: sv?.frustumCulled, vf: sv?.intersectsFrustum === customFrustum, h: sh?.frustumCulled, hf: sh?.intersectsFrustum === customFrustum }));
-
     ps.setLoupe(true);
+    let hoverCompiles = 0;
+    stub.renderer.compileAsync = () => { hoverCompiles++; return Promise.resolve(); };
     stub.canvas.dispatchEvent(new MouseEvent('click', { clientX: 320, clientY: 180 }));
     const loupeCard = document.querySelector('.perf-loupe') as HTMLElement;
     const hitName = loupeCard?.querySelector('.pl-name')?.textContent?.trim();
-    check('castAt performs 0 SkinnedMesh.prototype.raycast calls while still identifying the skinned avatar',
-      skinRayCalls === 0 && loupeCard?.classList.contains('pinned') && hitName === 'skintest',
-      JSON.stringify({ skinRayCalls, pinned: loupeCard?.classList.contains('pinned'), hitName }));
+    const hotSet = dbg().hotId > 0 && dbg().hotId === dbg().idOf.get(skinned);
+    check('castAt performs 0 SkinnedMesh.prototype.raycast calls and sets hotId synchronously with 0 shader compiles',
+      skinRayCalls === 0 && loupeCard?.classList.contains('pinned') && hitName === 'skintest' && hotSet && hoverCompiles === 0,
+      JSON.stringify({ skinRayCalls, pinned: loupeCard?.classList.contains('pinned'), hitName, hotId: dbg().hotId, hoverCompiles }));
   } finally {
+    stub.renderer.compileAsync = origCompile;
     THREE.Box3.prototype.expandByObject = origExpand;
     THREE.SkinnedMesh.prototype.computeBoundingBox = origSkinBox;
     THREE.SkinnedMesh.prototype.raycast = origSkinRay;

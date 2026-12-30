@@ -1,11 +1,14 @@
 import { PERF_THRESHOLDS, TIER_NAMES, TIER_COLORS, rankOf } from '../../../shared/perf-rank.js';
 import { THREE, scene, camera, renderer, canvas } from '../core.js';
-import { positionLocal, normalLocal, positionWorld, cameraPosition, modelScale } from 'three/tsl';
+import { Fn, If, Discard, float, vec2, vec3, vec4, uniform, texture, positionGeometry, positionView, screenUV, viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar } from 'three/tsl';
 import { entities, metaOf } from '../world.js';
 import * as icons from '../ui/icons.js';
 import { modelWord } from '../../../shared/eido.js';
 import { escapeHtml as esc } from '../ui/markup.js';
-import { drawWhenMade, drawnLayers, swapWhenMade } from '../render/shader-prewarm.js';
+import { drawnLayers } from '../render/shader-prewarm.js';
+import { renderAside, setBeforeWorld } from '../render/render.js';
+import { warm, within, asIf, P_IDLE } from '../render/warm-queue.js';
+import { nextFrame } from '../render/load-work.js';
 const fsvg = (name, size) => (typeof icons.fsvg === 'function' ? icons.fsvg(name, size) : '');
 
 
@@ -159,45 +162,149 @@ export const MODES = {
 
 let mode = 'off';
 let solidOn = false;
-export function setSolid(on) { solidOn = !!on; if (mode !== 'off') applyTint(); onSolidChange?.(); }
+export function setSolid(on) {
+  solidOn = !!on;
+  veilAlpha.value = solidOn ? 1.0 : VEIL_OPACITY;
+  if (mode !== 'off') applyTint();
+  onSolidChange?.();
+}
 export const isSolid = () => solidOn;
 let onSolidChange = null;
-const solidMats = TIERS.map((c) => {
-  const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(c), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  m.name = `perfscope-solid-${c}`;
-  return m;
-});
 const VEIL_OPACITY = 0.25;
-const tintMats = TIERS.map((c) => {
-  const m = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(c), transparent: true, opacity: VEIL_OPACITY,
-    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  });
-  m.name = `perfscope-tint-${c}`;
-  return m;
-});
-const HULL_K = 0.0022, HULL_K_HOT = 0.0060;
-const hullMats = new Map();
-function hullMatFor(tier, k = HULL_K) {
-  const key = `${tier}:${k}`;
-  let m = hullMats.get(key);
-  if (m) return m;
-  m = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(TIERS[tier]), side: THREE.BackSide, toneMapped: false });
-  const ws = modelScale.x.abs().add(modelScale.y.abs()).add(modelScale.z.abs()).div(3).max(1e-4);
-  const w = cameraPosition.sub(positionWorld).length().mul(k).div(ws);
-  m.positionNode = positionLocal.add(normalLocal.normalize().mul(w));
-  m.name = `perfscope-hull-${tier}`;
-  hullMats.set(key, m);
-  return m;
-}
-const overlays = new Map();
+const MASK_LAYER = 29, NONE = 99, OUTLINE_PX = 2, OUTLINE_HOT_PX = 4, WARM_SLICE_MS = 4, MAKE_MS = 10000;
+const TIER_RGB = TIERS.map((c) => new THREE.Color(c));
+const ALONE = { frustumCulled: false, visible: true };
+const texel = uniform(new THREE.Vector2(1, 1)), inward = uniform(0), veilAlpha = uniform(VEIL_OPACITY), hotId = uniform(0);
+const size = new THREE.Vector2(), clearColor = new THREE.Color(), BLACK = new THREE.Color(0);
+
+const idOf = new Map();
+const tierOfMesh = new Map();
+const keyToId = new Map();
+let nextSubjId = 1;
+const warmedMeshes = new WeakSet();
+let activeMeshes = new Set();
+let readyMeshes = [];
+let warmGen = 0;
+
+let quad = null, mask = null, maskMat = null, pickedNode = null, maskWarm = false, maskFailed = false;
 const outlines = new Set();
 let outlinesOn = false;
 const _box = new THREE.Box3();
 const _meshBox = new THREE.Box3();
 const _v = new THREE.Vector3();
 
-const setMat = (ov, mat) => swapWhenMade(ov, mat);
+function tierColorNode(t) {
+  const c = vec3(TIER_RGB[4].r, TIER_RGB[4].g, TIER_RGB[4].b).toVar();
+  If(t.lessThan(4.5), () => { c.assign(vec3(TIER_RGB[3].r, TIER_RGB[3].g, TIER_RGB[3].b)); });
+  If(t.lessThan(3.5), () => { c.assign(vec3(TIER_RGB[2].r, TIER_RGB[2].g, TIER_RGB[2].b)); });
+  If(t.lessThan(2.5), () => { c.assign(vec3(TIER_RGB[1].r, TIER_RGB[1].g, TIER_RGB[1].b)); });
+  If(t.lessThan(1.5), () => { c.assign(vec3(TIER_RGB[0].r, TIER_RGB[0].g, TIER_RGB[0].b)); });
+  return c;
+}
+
+function ensureMaskPass() {
+  if (!mask) {
+    mask = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    if (pickedNode) pickedNode.value = mask.texture;
+  }
+  if (quad) return;
+  maskMat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, fog: false });
+  maskMat.name = 'perfscope-mask';
+  maskMat.fragmentNode = vec4(
+    1,
+    positionView.z.negate(),
+    uniform(0).onObjectUpdate(({ object }) => idOf.get(object) ?? 0),
+    uniform(0).onObjectUpdate(({ object }) => tierOfMesh.get(object) ?? 0),
+  );
+  const world = viewportDepthTexture();
+  pickedNode = texture(mask.texture);
+  const step = (off) => vec2(...off.map((n) => float(n).sub(inward.mul(Math.sign(n)))));
+  const at = (off) => {
+    const uv = screenUV.add(step(off).mul(texel)), m = pickedNode.sample(uv), r = m.r.max(0.001);
+    return { uv, cover: m.r, z: m.g.div(r), id: m.b.div(r), tier: m.a.div(r) };
+  };
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
+  m.name = 'perfscope-quad';
+  m.allowOverride = false;
+  m.vertexNode = vec4(positionGeometry.xy, 0, 1);
+  m.colorNode = Fn(() => {
+    const here = at([0, 0]);
+    const front = perspectiveDepthToViewZ(world.sample(here.uv).r, cameraNear, cameraFar).negate();
+    const hereSeen = here.cover.greaterThan(0.05).and(here.z.lessThan(front.add(here.z.mul(0.01)).add(0.02)));
+    const edgeA = float(0).toVar();
+    const edgeTier = float(0).toVar();
+    const bestD = float(NONE).toVar();
+    for (let x = -OUTLINE_HOT_PX; x <= OUTLINE_HOT_PX; x++) for (let y = -OUTLINE_HOT_PX; y <= OUTLINE_HOT_PX; y++) {
+      if (x === 0 && y === 0) continue;
+      const distPx = Math.hypot(x, y);
+      if (distPx >= OUTLINE_HOT_PX + 0.5) continue;
+      const s = at([x, y]);
+      const sFront = perspectiveDepthToViewZ(world.sample(s.uv).r, cameraNear, cameraFar).negate();
+      const sSeen = s.cover.greaterThan(0.05).and(s.z.lessThan(sFront.add(s.z.mul(0.01)).add(0.02)));
+      const diffSubj = hereSeen.not().or(s.id.sub(here.id).abs().greaterThan(0.5).and(s.z.lessThan(here.z.mul(0.99).sub(0.01))));
+      const isHot = hotId.greaterThan(0.5).and(s.id.sub(hotId).abs().lessThan(0.5));
+      const wPx = isHot.select(float(OUTLINE_HOT_PX), float(OUTLINE_PX));
+      const d = float(distPx).add(0.5).sub(s.cover);
+      If(sSeen.and(diffSubj).and(d.lessThan(wPx.add(0.5))).and(d.lessThan(bestD)), () => {
+        bestD.assign(d);
+        edgeA.assign(wPx.add(0.5).sub(d).clamp(0, 1));
+        edgeTier.assign(s.tier);
+      });
+    }
+    const outCol = vec3(0, 0, 0).toVar();
+    const outA = float(0).toVar();
+    If(edgeA.greaterThan(0.01), () => {
+      outCol.assign(tierColorNode(edgeTier));
+      outA.assign(edgeA);
+    }).ElseIf(hereSeen, () => {
+      outCol.assign(tierColorNode(here.tier));
+      outA.assign(veilAlpha);
+    }).Else(() => {
+      Discard();
+    });
+    return vec4(outCol, outA);
+  })();
+  quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
+  quad.frustumCulled = false;
+  quad.raycast = () => {};
+  quad.renderOrder = 97;   // before select-outline (98) and name labels (99)
+  Object.assign(quad.userData, { perfscopeIgnore: true, skyExempt: true });
+}
+
+/** Just before the world is drawn: render the compiled perf-lens meshes into the offscreen mask with one overrideMaterial. */
+function drawPerfMask() {
+  const first = !maskWarm;
+  if (!quad) return;
+  quad.visible = false;
+  if (renderer.xr?.isPresenting) return;
+  maskWarm = true;
+  if (!readyMeshes.length || maskFailed || !mask) { quad.visible = first; return; }
+  renderer.getDrawingBufferSize(size);
+  if (mask.width !== size.x || mask.height !== size.y) mask.setSize(size.x, size.y);
+  const ratio = renderer.getPixelRatio();
+  texel.value.set(1 / size.x, 1 / size.y).multiplyScalar(ratio);
+  inward.value = Math.max(0, 0.5 - 0.5 / ratio);
+  const drawList = readyMeshes.filter((m) => m.parent);
+  if (!drawList.length) return;
+  const was = { over: scene.overrideMaterial, bg: scene.background, bgNode: scene.backgroundNode, cam: camera.layers.mask, alpha: renderer.getClearAlpha(), on: drawList.map((m) => m.layers.mask) };
+  renderer.getClearColor(clearColor);
+  renderer.setClearColor(BLACK, 0);
+  scene.overrideMaterial = maskMat;
+  scene.background = null;
+  scene.backgroundNode = null;
+  camera.layers.set(MASK_LAYER);
+  for (const m of drawList) m.layers.enable(MASK_LAYER);
+  maskFailed = true;
+  try { renderAside(scene, camera, mask); maskFailed = false; } finally {
+    scene.overrideMaterial = was.over;
+    scene.background = was.bg;
+    scene.backgroundNode = was.bgNode;
+    renderer.setClearColor(clearColor, was.alpha);
+    camera.layers.mask = was.cam;
+    drawList.forEach((m, i) => { m.layers.mask = was.on[i]; });
+  }
+  quad.visible = true;
+}
 
 function meshWorldBox(mesh, out) {
   out.makeEmpty();
@@ -218,73 +325,39 @@ function meshWorldBox(mesh, out) {
 }
 
 let hotKey = null;
-function hullable(mesh) {
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return mats.every((m) => !m || !(m.transparent || m.alphaTest > 0 || m.alphaHash || m.alphaToCoverage || m.depthWrite === false));
-}
 function setEmphasis(rec) {
   const next = rec?.key ?? null;
   if (next === hotKey) return;
   hotKey = next;
-  for (const o of overlays.values()) {
-    if (o.hull) setMat(o.hull, hullMatFor(o.tier, o.key === hotKey ? HULL_K_HOT : HULL_K));
-  }
-}
-function overlayFor(mesh, mat, orderBump) {
-  let ov = null;
-  if (mesh.isSkinnedMesh) {
-    ov = new THREE.SkinnedMesh(mesh.geometry, mat);
-    ov.bindMode = mesh.bindMode;
-    ov.bind(mesh.skeleton, mesh.bindMatrix);
-    ov.frustumCulled = mesh.frustumCulled;
-    if (mesh.intersectsFrustum) ov.intersectsFrustum = mesh.intersectsFrustum;
-  } else if (mesh.isInstancedMesh) {
-    ov = new THREE.InstancedMesh(mesh.geometry, mat, mesh.count);
-    ov.instanceMatrix = mesh.instanceMatrix;
-  } else {
-    ov = new THREE.Mesh(mesh.geometry, mat);
-  }
-  ov.userData.perfscopeIgnore = true;
-  ov.renderOrder = (mesh.renderOrder || 0) + orderBump;
-  ov.raycast = () => {};
-  mesh.add(ov);
-  drawWhenMade(ov, undefined, { low: true });
-  return ov;
-}
-function dropOverlay(mesh) {
-  const o = overlays.get(mesh);
-  if (!o) return;
-  o.veil.parent?.remove(o.veil);
-  o.hull?.parent?.remove(o.hull);
-  overlays.delete(mesh);
+  hotId.value = hotKey ? (keyToId.get(hotKey) ?? 0) : 0;
 }
 
 function applyTint() {
   clearOutlines();
+  ensureMaskPass();
+  if (!quad.parent) { scene.add(quad); setBeforeWorld(drawPerfMask, 'perfscope'); }
+  veilAlpha.value = solidOn ? 1.0 : VEIL_OPACITY;
   const keep = new Set();
+  const toWarm = [];
+  const nextReady = [];
+  const sync = !!(globalThis.__syncGate || typeof renderer.compileAsync !== 'function');
   for (const rec of subjects.values()) {
     const t = Math.min(4, MODES[mode].tier?.(rec) ?? 0);
     const fabric = rec.kind === 'fabric';
     if (fabric && !solidOn) continue;
-    const veilMat = solidOn ? solidMats[t] : tintMats[t];
+    let sid = keyToId.get(rec.key);
+    if (!sid) { sid = nextSubjId++; keyToId.set(rec.key, sid); }
     if (outlinesOn) _box.makeEmpty();
     for (const mesh of rec.meshList) {
       if (!mesh.parent) continue;
       keep.add(mesh);
-      const wantHull = !fabric && hullable(mesh);
-      let o = overlays.get(mesh);
-      if (o && (!!o.hull !== wantHull || o.geo !== mesh.geometry || o.n !== mesh.count || o.skel !== mesh.skeleton)) { dropOverlay(mesh); o = null; }
-      if (!o) {
-        o = { veil: overlayFor(mesh, veilMat, 1), hull: null, tier: t, key: rec.key,
-          geo: mesh.geometry, n: mesh.count, skel: mesh.skeleton };
-        if (wantHull) o.hull = overlayFor(mesh, hullMatFor(t, rec.key === hotKey ? HULL_K_HOT : HULL_K), 0);
-        overlays.set(mesh, o);
+      idOf.set(mesh, sid);
+      tierOfMesh.set(mesh, t + 1);
+      if (sync || warmedMeshes.has(mesh)) {
+        warmedMeshes.add(mesh);
+        nextReady.push(mesh);
       } else {
-        const migrated = o.key !== rec.key;
-        o.key = rec.key;
-        setMat(o.veil, veilMat);
-        if (o.hull && (o.tier !== t || migrated)) setMat(o.hull, hullMatFor(t, rec.key === hotKey ? HULL_K_HOT : HULL_K));
-        o.tier = t;
+        toWarm.push(mesh);
       }
       if (outlinesOn && meshWorldBox(mesh, _meshBox)) _box.union(_meshBox);
     }
@@ -296,7 +369,27 @@ function applyTint() {
       scene.add(o);
     }
   }
-  for (const mesh of [...overlays.keys()]) if (!keep.has(mesh) || !mesh.parent) dropOverlay(mesh);
+  for (const mesh of [...idOf.keys()]) if (!keep.has(mesh)) { idOf.delete(mesh); tierOfMesh.delete(mesh); }
+  activeMeshes = keep;
+  readyMeshes = nextReady;
+  hotId.value = hotKey ? (keyToId.get(hotKey) ?? 0) : 0;
+  if (toWarm.length) {
+    const gen = ++warmGen;
+    void warm('perf mask', async () => {
+      let t0 = performance.now();
+      for (const mesh of toWarm) {
+        if (warmGen !== gen || mode === 'off') return;
+        if (!activeMeshes.has(mesh) || !mesh.parent) continue;
+        if (!warmedMeshes.has(mesh)) {
+          try { await within(MAKE_MS, asIf(mesh, { ...ALONE, material: maskMat }, () => renderer.compileAsync(mesh, camera, scene))).end; } catch { /* a frame will make it */ }
+          if (warmGen !== gen || mode === 'off') return;
+          warmedMeshes.add(mesh);
+        }
+        if (activeMeshes.has(mesh) && !readyMeshes.includes(mesh)) readyMeshes.push(mesh);
+        if (performance.now() - t0 >= WARM_SLICE_MS) { await nextFrame(); t0 = performance.now(); }
+      }
+    }, { p: P_IDLE });
+  }
 }
 
 function clearOutlines() {
@@ -304,9 +397,18 @@ function clearOutlines() {
   outlines.clear();
 }
 function clearTint() {
-  for (const mesh of [...overlays.keys()]) dropOverlay(mesh);
+  warmGen++;
+  activeMeshes.clear();
+  readyMeshes = [];
+  idOf.clear();
+  tierOfMesh.clear();
+  hotId.value = 0;
+  maskFailed = false;
+  if (quad?.parent) { quad.removeFromParent(); setBeforeWorld(null, 'perfscope'); }
+  if (mask) { mask.dispose(); mask = null; }
   clearOutlines();
 }
+export const perfScopeDebug = () => ({ readyMeshes, activeCount: activeMeshes.size, idOf, tierOfMesh, hotId: hotId.value, veilAlpha: veilAlpha.value, quad, maskMat, shown: !!(quad?.parent && quad.visible) });
 
 let timer = null, idleRelease = null;
 function syncCycle() {

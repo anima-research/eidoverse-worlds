@@ -92,9 +92,9 @@ export const xrCurtainOn = () => curtainOn;
 /** Render the world from another camera the way the main pass does (draw batches included): the desktop mirror. */
 export const renderWorldFrom = (cam) => batches.render(renderer, scene, cam);
 let healed = 0;
-let beforeWorld = null;
-/** One pass to run just before each frame of the world (the selection outline's mask), or null. */
-export const setBeforeWorld = (fn) => { beforeWorld = fn; };
+const beforeWorld = new Map();
+/** Register a pass to run just before each frame of the world (e.g. selection outline or perf-lens mask), or null to clear. */
+export const setBeforeWorld = (fn, key = 'select') => { if (fn) beforeWorld.set(key, fn); else beforeWorld.delete(key); };
 let worldHold = false;
 export function setWorldHold(on) { worldHold = !!on; }
 export function renderWorld() {
@@ -114,7 +114,7 @@ export function renderWorld() {
     renderer.render(curtain, camera);
     return;
   }
-  try { beforeWorld?.(); } catch (e) { beforeWorld = null; report('before-world pass', e); }
+  for (const [k, fn] of beforeWorld) { try { fn(); } catch (e) { beforeWorld.delete(k); report('before-world pass', e); } }
   const before = { ...renderer.info.render };
   if (renderer.xr?.isPresenting) renderer.xr.updateCamera(camera);
   gpuBegin();
