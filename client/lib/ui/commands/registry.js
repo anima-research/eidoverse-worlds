@@ -54,7 +54,7 @@ export const COMMANDS = [
   { name: 'unstuck', help: 'Caught inside something? /unstuck lifts you onto its top, or moves you a few metres to a free spot nearby.' },
   { name: 'respawn', help: '/respawn takes you back to the world\'s arrival place.' },
   { name: 'look', help: '/look — hear what\'s around you in a few sentences. /look more goes on from there, and /look all tells you everything. /look bench tells you all about the bench; a person\'s name works too' },
-  { name: 'where', help: '/where — hear where you are and which way you face. /where sides makes /look say left and right. /where clock makes it say clock hours again, where 12 o\'clock is ahead' },
+  { name: 'where', help: '/where — hear where you are and which way you face.' },
   { name: 'goto', help: '/goto <name> — how far away someone is, and which way' },
   { name: 'clear', help: 'clear your chat log' },
   { name: 'receipt', help: '/receipt [secs] — a performance receipt for a bug report: fps and frame times, GPU, backend, quality tier; downloads a JSON file' },

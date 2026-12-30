@@ -120,11 +120,10 @@ const TOOL_ROWS = [
       points: { type: "array", items: { type: "string" }, maxItems: MAX_CONTACT_POINTS, description: "only these contact points, by name" },
       tags: { type: "array", items: { type: "string" }, maxItems: MAX_CONTACT_TAGS, description: "only contact points with these tags: head, torso, hand, hand_l, foot_r, finger…, or the author's own, like wing" },
       window_ms: { type: "integer", minimum: 0, maximum: 5000, description: "also measure how the joints move over this many ms (one snapshot can't show whether a pose is steady)" } } } },
-  { name: "look", description: "What's around you, in words: where you are, who is here and what they're doing, things nearby with distance and bearing, farther things in summary, and chat since you last looked. Quick; start here. For a short answer of 40 to 70 words, pass part first: it says where you are, who is here, what you face, what is close, the ways on and what you hear. Its directions are clock hours, where 12 o'clock is ahead. Its last line says how to get the rest.",
+  { name: "look", description: "What's around you, in words: where you are, who is here and what they're doing, things nearby with distance and bearing, farther things in summary, and chat since you last looked. Quick; start here. For a short answer of 40 to 70 words, pass part first: it says where you are, who is here, what you face, what is close, the ways on and what you hear. Its last line says how to get the rest.",
     inputSchema: { type: "object", properties: {
       part: { type: "string", enum: ["all", "first", "more", "me"], description: "all is everything, and the default. first is the short answer. more goes on from it: the people it only counted, then the next few things. me tells only where you are and what you face" },
-      at: { type: "string", description: "the name or id of one thing, person or place (part of a name will do). You get all that a body in the room could tell about it" },
-      directions: { type: "string", enum: ["clock", "sides"], description: "how the short answers say directions: clock hours (the default), or sides, which are left, right, ahead and behind" } } } },
+      at: { type: "string", description: "the name or id of one thing, person or place (part of a name will do), or \"<thing>/<place>\". You get all that a body in the room could tell about it" } } } },
   { name: "screenshot", description: "A rendered picture from the world. Slower than look: use it when how something looks matters. The reply says what was drawn, its real size (the host's GPU budget may shrink it), and what the quality left out. A world that admits only listed people is shown only to them.",
     inputSchema: { type: "object", properties: {
       view: { type: "string", enum: ["first", "third", "selfie"], description: "first (default): through your eyes, so you're not in it; third: over your shoulder; selfie: you, from in front" },
@@ -141,7 +140,7 @@ const TOOL_ROWS = [
     inputSchema: { type: "object", properties: {
       mode: { type: "string", enum: ["on-demand", "per-wake", "stream"], description: "on-demand (default): only when you call screenshot; per-wake: one with each message that mentions you; stream: a steady feed, which costs many tokens and is refused if the host's GPU has no room" },
       presets: { type: "object", description: "settings per mode, keyed by mode: {width?, height?, format?, fps?, coalesceMs?}. coalesceMs is for per-wake: the least time between two pictures" } } } },
-  { name: "move", description: "Walk or fly your body somewhere. The reply says where you really are, and why if you didn't get there. You walk as people do, about 6 m/s: round furniture, through doors, up stairs, never through walls. Somewhere with no floor or no way in is refused before a step. Things you hold come with you. After flying, sitting or being dragged, your next walk first places you where you already are; the log records that as a teleport.\nmode: \"fly\" needs this world's fly permission. With nothing else it takes off, which costs stamina; if your wings are folded, open them first (anim {stop: \"wings-folded\"}). altitude climbs at 1 stamina a metre, refilled only on the ground (0.5 a second). to glides there for free, losing height, and lands short if it's too far. act {verb: \"land\", args: {to: [x, z]}} comes down; body_state shows altitude and stamina.",
+  { name: "move", description: "Walk or fly your body somewhere. The reply says where you really are, and why if you didn't get there; after a walk of a few metres it ends with the short look. You walk as people do, about 6 m/s: round furniture, through doors, up stairs, never through walls. Somewhere with no floor or no way in is refused before a step. Things you hold come with you. After flying, sitting or being dragged, your next walk first places you where you already are; the log records that as a teleport.\nmode: \"fly\" needs this world's fly permission. With nothing else it takes off, which costs stamina; if your wings are folded, open them first (anim {stop: \"wings-folded\"}). altitude climbs at 1 stamina a metre, refilled only on the ground (0.5 a second). to glides there for free, losing height, and lands short if it's too far. act {verb: \"land\", args: {to: [x, z]}} comes down; body_state shows altitude and stamina.",
     inputSchema: { type: "object", properties: {
       to: { anyOf: [{ type: "array", items: { type: "number" }, minItems: 2, maxItems: 3 }, { type: "string" }], description: "[x, z]: your own storey if it's there, else the lowest floor. [x, y, z]: the floor nearest height y (0 is a ground floor). Or a name, tried in this order: \"thing/place\" (\"lookout/balcony\"; \"@world/<place>\" for a place on no thing), a thing's id (its entrance, or beside it), a place (the nearest so named), a thing's label, a person (you stop just short). \"?\" lists the named places and moves nothing; \"?<text>\" narrows that list" },
       mode: { type: "string", enum: ["walk", "fly"], description: "default walk" },
@@ -793,13 +792,15 @@ function groundPieces(ag: any): string {
   return `\nthe ground is also shaped by ${[names.length ? `${names.length} named feature${names.length === 1 ? "" : "s"}: ${said} (each is @world's terrain-feature:<name>: act set changes one, act delete removes it)` : "",
     tiles ? `sculpting over ${tiles} tile${tiles === 1 ? "" : "s"} of 16 m (act {verb: "sculpt", args: {brush, path?, radius, strength?}} is one more stroke)` : ""].filter(Boolean).join("; and by ")}`;
 }
+/** A walk this long (metres) ends with the short look; a smaller step is somebody finding their exact spot. */
+const LOOK_AFTER_M = 3;
 export const HANDLERS: Record<string, ToolHandler> = {
   look: async (ag, a, ctx, name) => {
     if (ctx.attached && !ctx.attached()) return text(ctx.laneLine ? ctx.laneLine() : "Lane: not in any world.");
     const lane = ctx.laneLine?.() ?? `Lane: ${ag.joined ? `live in "${ag.world}"` : `reconnecting to "${ag.world}"`}.`;
     const part = a.part ?? "all", at = typeof a.at === "string" ? a.at.trim() : "";
     if (!["all", "first", "more", "me"].includes(part)) return fail(`look: part is all, first, more or me (got ${JSON.stringify(part).slice(0, 40)})`);
-    return text(at || part !== "all" ? ag.lookAround({ part, at, sides: a.directions === "sides" }, lane) : ag.look(undefined, lane));
+    return text(at || part !== "all" ? ag.lookAround({ part, at }, lane) : ag.look(undefined, lane));
   },
   body_state: async (ag, a) => {
     const self = a.who == null || a.who === "self" || a.who === ag.name;
@@ -1079,6 +1080,7 @@ export const HANDLERS: Record<string, ToolHandler> = {
         }
         return ok;
       };
+      const from = { x: ag.pos.x, z: ag.pos.z };
       let arrived = await attempt();
       const superseded = () => /^superseded by /.test(receipt.refusal ?? "");
       const firstRefusal = receipt.refusal;
@@ -1098,9 +1100,10 @@ export const HANDLERS: Record<string, ToolHandler> = {
       const here = ag.placesAt([ag.pos.x, ag.pos.y, ag.pos.z])[0];
       const roomName = here && (here.place.label ? quoted(here.place.label, 80) : nameWords(here.place.name));
       const inRoom = here ? `, in ${roomName} (${ag.refName(here.entity.id)}/${nameWords(here.place.name)})` : "";
-      return text(label
+      const seen = Math.hypot(ag.pos.x - from.x, ag.pos.z - from.z) >= LOOK_AFTER_M ? `\n${ag.lookAround({ part: "first", hint: false })}` : "";
+      return text((label
         ? `arrived at ${label}: (${ag.pos.x.toFixed(2)}, ${ag.pos.y.toFixed(2)}, ${ag.pos.z.toFixed(2)})${here ? `, in ${roomName}` : ""}${note}`
-        : `arrived at (${ag.pos.x.toFixed(3)}, ${ag.pos.z.toFixed(3)}); ${Math.hypot(ag.pos.x - x, ag.pos.z - z).toFixed(3)}m from requested destination${floorNote}${inRoom}${note}${what}`);
+        : `arrived at (${ag.pos.x.toFixed(3)}, ${ag.pos.z.toFixed(3)}); ${Math.hypot(ag.pos.x - x, ag.pos.z - z).toFixed(3)}m from requested destination${floorNote}${inRoom}${note}${what}`) + seen);
 
   },
   name_place: async (ag, a) => {

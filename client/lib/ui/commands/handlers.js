@@ -541,9 +541,7 @@ register('anim', (arg) => {
 const lookSaid = (ask) => import('../look-around.js').then((m) => logChat('*', ask(m), '', { answer: true }), (e) => logChat('*', `couldn't look around (${e.message})`));
 register('look', (arg) => { const at = (arg || '').trim().replace(/^at\s+/i, ''), part = at.toLowerCase();
   lookSaid((m) => m.lookAround(part === 'more' || part === 'all' ? { part } : { at })); });
-register('where', (arg) => { const way = (arg || '').trim().toLowerCase();
-  if (way === 'sides' || way === 'clock') return lookSaid((m) => { m.setSides(way === 'sides'); return way === 'sides' ? 'Directions are left and right, ahead and behind.' : 'Directions are clock hours: 12 o\'clock is ahead, 3 is to your right.'; });
-  lookSaid((m) => m.lookAround({ part: 'me' })); });
+register('where', () => lookSaid((m) => m.lookAround({ part: 'me' })));
 register('goto', (arg) => {
   const target = [...remotes.values()].find((r) =>
     r.id.toLowerCase() === (arg || '').trim().toLowerCase());

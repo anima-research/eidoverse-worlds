@@ -32,14 +32,6 @@ const cap = (s) => s.replace(/^[a-z]/, (c) => c.toUpperCase());
 const list = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
 const metres = (d) => { const n = d < 10 ? Math.max(1, Math.round(d)) : Math.round(d / 5) * 5; return `${n} metre${n === 1 ? '' : 's'}`; };
 
-/** Which way `to` is for somebody at `from` facing `yaw`: "2 o'clock" (12 is ahead), or with `sides` "to your right". */
-export function direction(from, yaw, to, sides = false) {
-  if (sides) return relativeBearing(from, yaw, to);
-  const dx = to[0] - from[0], dz = to[2] - from[2]; if (!Number.isFinite(yaw) || Math.hypot(dx, dz) < 0.05) return null;
-  const turn = Math.atan2(dz * Math.sin(yaw) - dx * Math.cos(yaw), dx * Math.sin(yaw) + dz * Math.cos(yaw));
-  return `${Math.round((turn / Math.PI) * 6 + 12) % 12 || 12} o'clock`;
-}
-
 /**
  * @typedef {{kind: 'me' | 'person' | 'thing' | 'way' | 'sense' | 'left', text: string, ids?: string[], pos?: number[]}} Line
  *   ids: the things a line names; pos: where it stands. The browser speaks `text`; the tool prints ids and pos after it.
@@ -48,18 +40,18 @@ export function direction(from, yaw, to, sides = false) {
  *   poseOf: (id: string) => {pos: number[], q?: number[], yaw?: number, scale?: any} | null,
  *   sizeOf?: (model: string) => {size: number[], center?: number[]} | null, metaOf?: (model: string) => any, now: number, sky?: any}} w
  *   st: the fold, as this reader has it. me.yaw: where they look. sizeOf: a model's box, as the server sends it ("geom").
- * @param {{part?: 'first' | 'more' | 'me' | 'all', at?: string, told?: Set<string>, sides?: boolean}} o
+ * @param {{part?: 'first' | 'more' | 'me' | 'all', at?: string, told?: Set<string>}} o
  *   told: what this reader was told since their last first answer (kept by the caller; "more" goes on from it).
  * @returns {Line[]}
  */
-export function describe(w, { part = 'first', at = '', told = new Set(), sides = false } = {}) {
+export function describe(w, { part = 'first', at = '', told = new Set() } = {}) {
   const { st, me, now } = w, E = st?.entities ?? {}, rec = (id) => E[id]?.c;
   const kidsOf = new Map(); for (const id of Object.keys(E)) { const p = E[id]?.c?.parent?.to; if (p) (kidsOf.get(p) ?? kidsOf.set(p, []).get(p)).push(id); }
   const kids = (id) => kidsOf.get(id) ?? [];
   /** Where a point is, or a thing's box: its nearest side, since that's what you'd walk into. */
   const way = (pos, box = null) => { const d = Math.hypot(pos[0] - me.pos[0], pos[2] - me.pos[2]), up = (box ? box.min[1] : pos[1]) - me.pos[1], down = me.pos[1] - (box ? box.max[1] : pos[1]);
     const high = up > UP_M ? `, ${metres(up)} up` : down > UP_M ? `, ${metres(down)} down` : '';
-    const dir = d < 1 ? null : direction(me.pos, me.yaw, pos, sides);
+    const dir = d < 1 ? null : relativeBearing(me.pos, me.yaw, pos);
     return (d < 1 ? (high ? 'right here' : 'beside you') : `${dir ? `${dir}, ` : ''}${metres(d)}`) + high; };
   const far = (pos) => Math.hypot(pos[0] - me.pos[0], pos[2] - me.pos[2]);
   /** The box a thing fills in the world: its model's or its shape's, else its parts' together; null until its model's size is known. */
@@ -93,13 +85,12 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
     things.push({ id, pos, mid, box, d, worth, score: (use ? 2 : 0) + (told1 ? 1 : 0) + (read ? 1 : 0) - Math.log2(1 + d) }); }
 
   // ── places: named rooms, doors and spots (shared/places.js)
-  const places = [], here = [];
+  const places = [], here = [], quiet = [];   // quiet: a model's seats and arrival spots, told only to somebody who asks by name
   const holders = [['@world', { id: '@world', pos: [0, 0, 0], yaw: 0, scale: 1 }]];
   for (const id of Object.keys(E)) if (id !== '@world' && (rec(id)?.places || w.metaOf && rec(id)?.model) && perceivable(st, id)) { const p = w.poseOf(id); if (p?.pos) holders.push([id, { id, ...p }]); }
   for (const [id, h] of holders) for (const p of placesOf(rec(id)?.model ? w.metaOf?.(rec(id).model) : null, rec(id)?.places)) {
-    if (p.kind === 'seat' || /^arrive_/.test(p.name)) continue;
     const dest = destinationOf(h, p), name = quoted(p.label ?? p.name.replace(/_/g, ' '), 80), x = { key: `${id}/${p.name}`, id, p, name, pos: [dest.x, dest.y, dest.z], d: far([dest.x, 0, dest.z]) };
-    if (inRegion(h, p, me.pos)) here.push({ ...x, vol: frameVolume(h) * [0, 1, 2].reduce((v, i) => v * (p.max[i] - p.min[i]), 1) }); else places.push(x); }
+    if (inRegion(h, p, me.pos)) here.push({ ...x, vol: frameVolume(h) * [0, 1, 2].reduce((v, i) => v * (p.max[i] - p.min[i]), 1) }); else (p.kind === 'seat' || /^arrive_/.test(p.name) ? quiet : places).push(x); }
   here.sort((a, b) => a.vol - b.vol); places.sort((a, b) => a.d - b.d);
 
   // ── where I am: the room by name; else what I'm inside (its box, or the spread of what stands on it; of several, the one
@@ -138,7 +129,7 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
   const count = (n, one, many = `${one}s`) => (n ? [`${n} more ${n === 1 ? one : many}`] : []);
   /** Things of one name are one line: "3 chairs" said once, at the nearest. */
   const grouped = (ts) => { const by = new Map(); for (const t of ts) { const n = nameOf(t.id); (by.get(n) ?? by.set(n, []).get(n)).push(t); } return [...by].map(([name, all]) => ({ name, all: all.sort((a, b) => a.d - b.d) })); };
-  const thingText = ({ name, all }) => `${cap(`${name}, ${all.length > 1 ? `${all.length} of them, nearest ` : ''}${where(all[0])}`)}.`;
+  const thingText = ({ name, all }) => `${cap(`${name}, ${all.length > 1 ? `${all.length} of them, the nearest ` : ''}${where(all[0])}`)}.`;
   const thingLine = (g) => { const { all } = g; for (const t of all) told.add(t.id);
     return { kind: 'thing', text: thingText(g), ids: all.map((t) => t.id), pos: all[0].mid }; };
   const wayLine = (x) => { told.add(x.key); return { kind: 'way', text: `${cap(x.name)}, ${way(x.pos)}.`, pos: x.pos }; };
@@ -184,8 +175,11 @@ export function describe(w, { part = 'first', at = '', told = new Set(), sides =
   // ── one thing, person or place, by name: everything a body in the room could tell about it
   function one(raw) { const q = unshown(raw), plain = (s) => searchForm(s).replace(/^(the|an?)\s+/, ''), lq = plain(q), out = [];
     const listOf = things.map((t) => ({ id: t.id, label: rec(t.id)?.label })), r = resolveEntity(raw, listOf);
+    // "Moss House/hearth": a thing as anybody would call it, then a place on it, as move takes it
+    const cut = String(raw).indexOf('/'), host = cut > 0 ? resolveEntity(raw.slice(0, cut), holders.map(([id]) => ({ id, label: rec(id)?.label }))) : {}, hosts = host.id ? [host.id] : (host.ambiguous ?? []).map((x) => x.id);
+    const onThing = (x) => hosts.includes(x.id) && namesPlace(x.p, raw.slice(cut + 1));
     let hits = r.id ? [r.id] : r.ambiguous ? r.ambiguous.map((x) => x.id) : [];
-    const persons = w.people.filter((p) => !p.blocked && isNamed(raw, p.id)), spots = [...here, ...places].filter((x) => x.key.toLowerCase() === q.toLowerCase() || namesPlace(x.p, raw));
+    const persons = w.people.filter((p) => !p.blocked && isNamed(raw, p.id)), spots = [...here, ...places, ...quiet.sort((a, b) => a.d - b.d)].filter((x) => x.key.toLowerCase() === q.toLowerCase() || namesPlace(x.p, raw) || onThing(x));
     if (!hits.length) hits = things.filter((t) => plain(rec(t.id)?.label) === lq).map((t) => t.id);   // "Orb" is "the Orb"
     if (!hits.length && !persons.length && !spots.length) hits = things.filter((t) => searchForm(`${rec(t.id)?.label ?? ''} ${drawnWords(t.id)}`).includes(lq)).map((t) => t.id);
     for (const p of persons) { const l = person(p).line, word = declaredLabel(p.declares); out.push(word ? { ...l, text: `${l.text} They say they are: ${quoted(word)}.` } : l); }

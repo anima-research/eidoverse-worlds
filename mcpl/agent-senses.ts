@@ -721,8 +721,8 @@ export class AgentSenses {
   /** What the short look has told since its last first answer: `more` goes on from it. */
   private told = new Set<string>();
   /** The short look (shared/describe.js, the sentences /look says in the browser), with each thing's handle and where it
-   *  is after its line. What was said meanwhile stays unread, and the last line says how to get everything it leaves out. */
-  lookAround(o: { part?: "first" | "more" | "me"; at?: string; sides?: boolean } = {}, laneLine?: string, nowMs = this.a.serverNow()): string {
+   *  is after its line. hint: false leaves the last line out. What was said meanwhile stays unread, and the last line says how to get everything it leaves out. */
+  lookAround(o: { part?: "first" | "more" | "me"; at?: string; hint?: boolean } = {}, laneLine?: string, nowMs = this.a.serverNow()): string {
     const at = this.a.myPlace(nowMs), st = this.a.replica?.st, all = 'look {part: "all"}';
     if (!at || !st) return [laneLine, `Where you are isn't known yet (${st ? "your seat hasn't resolved; vacate gets you up" : "the world hasn't arrived"}). ${all} says what is known.`].filter(Boolean).join("\n");
     const mount = this.a.mounts.get(this.a.name), seatEff = mount ? this.a.eff(this.a.name, nowMs) : null;
@@ -737,7 +737,7 @@ export class AgentSenses {
     if (unread) L.splice(lines.findLastIndex((l: any) => l.kind === "person" || l.kind === "me") + 1, 0, `${unread} new line${unread === 1 ? "" : "s"} said or done that you haven't read.`);
     if (laneLine && !this.a.joined) L.unshift(laneLine);
     const b = this.a.briefing; if (b?.consent && this.arrivalSaid !== b) { L.push(`On arrival: ${b.consent}`); this.arrivalSaid = b; }
-    L.push(`${o.at || o.part === "me" ? "" : 'look {part: "more"} tells the next few, and look {at: "<name or id>"} all about one. '}${all} tells everything: also what was said, how things are used, heights, water, sky, who hears you, and the world's settings and guide.`);
+    if (o.hint !== false) L.push(`${o.at || o.part === "me" ? "" : 'look {part: "more"} tells the next few, and look {at: "<name or id>"} all about one. '}${all} tells everything: also what was said, how things are used, heights, water, sky, who hears you, and the world's settings and guide.`);
     return L.join("\n");
   }
 
