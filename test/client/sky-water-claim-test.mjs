@@ -62,7 +62,7 @@ mock.module(lib('world.js'), () => ({ entities }));
 mock.module(lib('render/materials.js'), () => ({ prepareObject() {} }));
 mock.module(lib('colliders.js'), () => ({ fitStructureBoxes: () => 0, removeStructureBoxes() {}, removeCollider() {}, fitCollider() {} }));
 mock.module(lib('defs.js'), () => ({ defsRegistry: async () => ({}) }));
-mock.module(lib('realize/models.js'), () => ({ applyHidden() {} }));
+mock.module(lib('realize/models.js'), () => ({ applyHidden() {}, ownedByRoot: () => false }));
 mock.module(lib('realize/models-field.js'), () => ({ collisionOwnedElsewhere: () => false, offIn: () => false, hiddenIn: () => false }));
 
 localStorage.setItem('ew-cloud-quality', 'medium');

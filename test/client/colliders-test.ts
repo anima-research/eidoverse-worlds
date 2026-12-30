@@ -402,5 +402,57 @@ console.log('These rows hold a crate while its collider is fitted.');
   check('The same crate comes back, and it blocks me.', at(0.4, 0, 0).push > 0.1);
 }
 
+// #689: a mounted non-part child entity (e.g. furniture attached to a rotated building) collides at its world pose,
+// not its local offset, and is not swallowed by its parent's localBox / buildExact.
+console.log('\nmounted child entities (world pose):');
+{
+  C.clearColliders();
+  const parent = new THREE.Group();
+  parent.userData.entityId = 'house';
+  parent.position.set(50, 0, 50);
+  parent.rotation.y = Math.PI / 2;   // local +X → world -Z, local +Z → world +X; local [1, 0, 1] → world [51, 0, 49]
+  const pMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), undefined);
+  parent.add(pMesh);
+
+  const child = new THREE.Group();
+  child.userData.entityId = 'chair';
+  const cMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 0.6, 1).translate(0, 0.3, 0), undefined);
+  child.add(cMesh);
+  child.position.set(1, 0, 1);
+  parent.add(child);
+  parent.updateMatrixWorld(true);
+
+  C.fitCollider('house', parent, { collide: 'box', localFrame: true });
+  C.fitCollider('chair', child, { collide: 'box', localFrame: true });
+
+  // parent's localBox must not swallow the mounted non-part child
+  const hBox = C.colliders.get('house').box;
+  check('parent localBox excludes mounted non-part child',
+    Math.abs(hBox.max.x - 0.5) < 1e-6 && Math.abs(hBox.max.z - 0.5) < 1e-6,
+    JSON.stringify([hBox.min.toArray(), hBox.max.toArray()]));
+
+  // child collides at rotated world [51, 0, 49], not local [1, 0, 1] or unrotated [51, 0, 51]
+  const atWorld = at(51.4, 0, 49);
+  const atLocal = at(1.4, 0, 1);
+  const atUnrot = at(51.4, 0, 51);
+  check('mounted child collides at rotated world [51, 0, 49]', atWorld.push > 0.1, `push ${atWorld.push.toFixed(3)}`);
+  check('mounted child does NOT collide at local [1, 0, 1] or unrotated [51, 0, 51]',
+    atLocal.push === 0 && atUnrot.push === 0, `local ${atLocal.push.toFixed(3)} unrot ${atUnrot.push.toFixed(3)}`);
+  const under = C.surfaceUnder(51, 49, flat);
+  check('surfaceUnder finds mounted child at [51, 49]', under.onto === 'chair' && Math.abs(under.y - 0.6) < 1e-6, JSON.stringify(under));
+  const ctr = C.entityWorldCenter('chair');
+  check('entityWorldCenter reports [51, 0.3, 49]',
+    !!ctr && Math.abs(ctr.x - 51) < 1e-6 && Math.abs(ctr.y - 0.3) < 1e-6 && Math.abs(ctr.z - 49) < 1e-6,
+    JSON.stringify(ctr?.toArray()));
+  const rayHit = C.raySegment(new THREE.Vector3(51, 0.3, 46), new THREE.Vector3(0, 0, 1), 10);
+  check('raySegment hits mounted child at world pose', typeof rayHit === 'number' && Math.abs(rayHit - 2.5) < 1e-6, String(rayHit));
+  const seat = C.findSeat(new THREE.Vector3(51.8, 0, 49), 1.2);
+  check('findSeat finds mounted child at world pose with inherited yaw',
+    seat?.id === 'chair' && Math.abs(seat.x - 51) < 1e-6 && Math.abs(seat.z - 49) < 1e-6 && Math.abs(seat.yaw - Math.PI / 2) < 1e-6,
+    JSON.stringify(seat));
+  const room = C.bodyRoom(51, 0.1, 49, AVATAR);
+  check('bodyRoom detects inside mounted child at world pose', room.inside === true, JSON.stringify(room));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

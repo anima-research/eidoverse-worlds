@@ -84,14 +84,15 @@ const light = () => ({ pos: [0, 1, 0], light: { color: 0xffd9a0, intensity: 16, 
 // 8. whose collision is it?
 //
 // An entity whose collision is owned elsewhere must not have a box inferred
-// here. Mounted cargo collides as its carrier; a `structure` entity's collision
-// is DECLARED by the structure realizer. Inferring one from the structure's
-// placeholder lib left an invisible crate-sized obstacle at the origin of every
-// building — mesh hidden, collider not.
+// here. A part of a non-structure object-root collides as its root; a
+// `structure` entity's collision is DECLARED by the structure realizer.
+// Inferring one from the structure's placeholder lib left an invisible
+// crate-sized obstacle at the origin of every building — mesh hidden,
+// collider not.
 {
-  check("an ordinary model owns its collision",
+  check("an ordinary model (or mounted non-part) owns its collision",
     !collisionOwnedElsewhere(model("crate.glb"), false));
-  check("mounted cargo does not", collisionOwnedElsewhere(model("crate.glb"), true));
+  check("a part owned by a non-structure object-root does not", collisionOwnedElsewhere(model("crate.glb"), true));
   check("a structure anchor does not",
     collisionOwnedElsewhere({ ...model("placeholder.glb"), structure: { levels: [] } }, false));
   check("...even unmounted, which is the whole point",

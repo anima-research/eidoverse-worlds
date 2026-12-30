@@ -9,7 +9,7 @@ import { planStructure, makeShader } from '../../../shared/structure.js';
 import { colliderOf } from '../../../shared/components.js';
 import { solidOff } from '../../../shared/protocol/sim-layer.js';
 import { defsRegistry } from '../defs.js';
-import { applyHidden } from './models.js';
+import { applyHidden, ownedByRoot } from './models.js';
 import { collisionOwnedElsewhere, hiddenIn, offIn } from './models-field.js';
 import { transformOf } from './structure-tf.js';
 import { worldPose, ancestors } from '../../../shared/hierarchy.js';
@@ -202,7 +202,7 @@ function hideAnchor(id) {
   const anchor = entities.get(id);
   if (!anchor) return;
   if (anchor.isMesh) anchor.visible = false;
-  else for (const c of anchor.children) if (c.userData?.entityId == null && !c.userData?.emptyMarker && c.visible) { c.visible = false; c.userData.underBuilding = true; }
+  else for (const c of anchor.children) if (c.userData?.entityId == null && !c.userData?.emptyMarker && !c.userData?.isGizmo && c.visible) { c.visible = false; c.userData.underBuilding = true; }
   removeCollider(id);
 }
 function showAnchor(anchor) { for (const c of anchor.children) if (c.userData?.underBuilding) { c.visible = true; delete c.userData.underBuilding; } }
@@ -214,7 +214,7 @@ function retire(id) {
   if (anchor) {
     applyHidden(id); showAnchor(anchor);
     const ent = state.st.entities[id];
-    if (!collisionOwnedElsewhere(ent, anchor.userData?.mountedTo)) {
+    if (!collisionOwnedElsewhere(ent, ownedByRoot(id, anchor))) {
       try { fitCollider(id, anchor, { collide: colliderOf(ent), localFrame: true, scale: anchor.scale?.x || 1 }); }
       catch (e) { report(`structure anchor restore ${id}`, e); }
     }

@@ -296,7 +296,7 @@ function runPromoteTail(id, obj) {
   const cur = state.st.entities[id];
   if (!cur) return;
   registerCaster(id, obj);
-  if (obj.userData.tier !== 'lod' && !collisionOwnedElsewhere(cur, obj.userData.mountedTo)) {
+  if (obj.userData.tier !== 'lod' && !collisionOwnedElsewhere(cur, ownedByRoot(id, obj))) {
     fitCollider(id, obj, {
       collide: colliderOf(cur), scale: cur.scale || 1,
       lib: shareableLib(id, cur), localFrame: true,
@@ -394,7 +394,7 @@ function partsChanged(id, obj, ent) {
   if (isPlaceholder(obj) || obj.userData.tier === 'lod' || promoteTail.has(id)) return;
   refitThingOf(id);
   if (obj.userData.empty) { fitThing(id); releaseCaster(id); return; }
-  if (!collisionOwnedElsewhere(ent, obj.userData.mountedTo)) fitCollider(id, obj, { collide: colliderOf(ent), scale: ent.scale || 1, localFrame: true });
+  if (!collisionOwnedElsewhere(ent, ownedByRoot(id, obj))) fitCollider(id, obj, { collide: colliderOf(ent), scale: ent.scale || 1, localFrame: true });
   registerCaster(id, obj);
   bus.emit('entity', { id, kind: 'place' });
 }
@@ -402,11 +402,12 @@ function partsChanged(id, obj, ent) {
 // its collider is fitted over its subtree, and refitted when a part mounts, leaves or reshapes. An empty with no parts
 // has none. userData.part is set at mount and when an object-root comes or goes (rootChanged).
 const isPartNow = (id) => objectInView(state.st.entities, String(id)) !== String(id);
+export const ownedByRoot = (id, obj) => obj?.userData?.part === true && !state.st.entities[objectInView(state.st.entities, String(id))]?.structure;
 const hasParts = (id) => [...(sceneChildren.get(id) ?? [])].some((cid) => entities.get(cid)?.userData?.part === true);
 function fitThing(id) {
   const ent = state.st.entities[id], obj = entities.get(id);
   if (!ent || !obj || isPlaceholder(obj) || obj.userData.tier === 'lod' || promoteTail.has(id)) return;
-  if (collisionOwnedElsewhere(ent, obj.userData.mountedTo) || (obj.userData.empty && !hasParts(id))) { if (colliders.has(id)) removeCollider(id); return; }
+  if (collisionOwnedElsewhere(ent, ownedByRoot(id, obj)) || (obj.userData.empty && !hasParts(id))) { if (colliders.has(id)) removeCollider(id); return; }
   obj.updateMatrixWorld(true);   // its parts as they stand now (a rescale or a move may not have been drawn yet)
   fitCollider(id, obj, { collide: colliderOf(ent), scale: ent.scale || 1, localFrame: true });
   bus.emit('entity', { id, kind: 'place' });
@@ -416,7 +417,8 @@ function rootChanged(id, n = 0) {
   if (n > 64) return;
   const obj = entities.get(id); if (obj && obj.userData.mountedTo != null) { if (isPartNow(id)) obj.userData.part = true; else delete obj.userData.part; }
   for (const cid of sceneChildren.get(id) ?? []) rootChanged(cid, n + 1);
-  if (n === 0) { fitThing(id); const up = obj?.userData.mountedTo; if (up != null) refitThingOf(id, up); }
+  fitThing(id);
+  if (n === 0) { const up = obj?.userData.mountedTo; if (up != null) refitThingOf(id, up); }
 }
 /** The one path when a part changes (mounts, leaves, reshapes, rescales, is retired): its object refits. `up` is what
  *  it hangs under (its object is that one's), for a part already gone from the fold. */
@@ -499,13 +501,23 @@ bus.on('selection', (s) => { const was = selectedLights; selectedLights = new Se
 
 function applyColliderPref(id) {
   const ent = state.st.entities[id], obj = entities.get(id);
-  if (collisionOwnedElsewhere(ent, obj?.userData?.mountedTo)) { if (colliders.has(id)) removeCollider(id); return; }
+  if (collisionOwnedElsewhere(ent, ownedByRoot(id, obj))) { if (colliders.has(id)) removeCollider(id); return; }
   if (!colliders.has(id) && obj?.userData?.empty && hasParts(id)) { fitThing(id); return; }
   if (!colliders.has(id) && obj && !isPlaceholder(obj) && obj.userData.tier !== 'lod' && !obj.userData.empty) { fitCollider(id, obj, { collide: colliderOf(ent), scale: ent.scale || 1, localFrame: true }); bus.emit('entity', { id, kind: 'place' }); return; }
   const e = colliders.get(id);
   if (!e) return;
   e.pref = colliderOf(state.st.entities[id]);
   refitCollider(id);
+}
+
+function reindexMounted(id, depth = 0) {
+  if (depth > 32) return;
+  const kids = sceneChildren.get(id);
+  if (!kids) return;
+  for (const cid of kids) {
+    if (colliders.has(cid)) reindexCollider(cid);
+    reindexMounted(cid, depth + 1);
+  }
 }
 
 function refreshModel(id, ent) {
@@ -517,7 +529,8 @@ function refreshModel(id, ent) {
     if (ent.scale != null) applyScale(obj, entScale(ent));
     obj.userData.base = restOf(obj, ent);
   }
-  if (!isPlaceholder(obj) && obj.userData.tier !== 'lod') refitCollider(id);
+  if (!isPlaceholder(obj) && obj.userData.tier !== 'lod' && colliders.has(id)) refitCollider(id);
+  else reindexMounted(id);
   if (obj.userData.part) refitThingOf(id);   // a part moved or rescaled inside its object
   bus.emit('entity', { id, kind: 'place' });
 }
@@ -595,7 +608,8 @@ function restAtBase(id) {
   if (!obj || !base) return;
   obj.position.set(...base.pos);
   orientObj(obj, base);
-  reindexCollider(id);
+  if (colliders.has(id)) reindexCollider(id);
+  else reindexMounted(id);
 }
 
 function execMount(id) {
@@ -634,7 +648,9 @@ function execMount(id) {
   child.userData.mountRel = relKey;
   if (isPartNow(id)) child.userData.part = true; else delete child.userData.part;
   indexSceneMount(id, rel.to);
-  removeCollider(id);
+  if (collisionOwnedElsewhere(ent, ownedByRoot(id, child))) { removeCollider(id); reindexMounted(id); }
+  else if (colliders.has(id)) reindexCollider(id);
+  else { fitThing(id); reindexMounted(id); }
   if (left) refitThingOf(id, left);
   if (child.userData.part) refitThingOf(id);
   bus.emit('mount', { id, to: rel.to });
@@ -669,6 +685,7 @@ function placeStandIn(cid) {
   const w = worldPose(state.st.entities, cid); if (!w) return;
   g.position.set(...w.pos); g.quaternion.set(...w.q); applyScale(g, w.scale ?? 1);
   g.visible = componentMapOf(cid)?.hidden !== true && !isMineHidden(cid) && !isolatedOut(cid);
+  reindexMounted(cid);
 }
 function pruneStandIn(cid) {
   const g = standIns.get(cid);
@@ -696,6 +713,7 @@ function execDismount(id, ent) {
     applyScale(obj, entScale(ent) ?? 1);
     obj.userData.base = restOf(obj, ent);
     fitThing(id);   // an object by itself now (an empty with parts collides as them)
+    reindexMounted(id);
     pruneStandIn(was);
   }
   bus.emit('mount', { id, to: null });
