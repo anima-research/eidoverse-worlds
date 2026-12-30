@@ -140,7 +140,7 @@ export const warm = (label, fn) => Promise.resolve().then(() => fn(() => {}));
 export const setCompileInto = () => {};
 export const warmDepth = () => Promise.resolve();
 export const within = (_ms, p) => ({ end: p }), asIf = (_o, _as, f) => f();
-export const P_GATE = 0, P_MODEL = 1, P_AMBIENT = 2;
+export const P_GATE = 0, P_MODEL = 1, P_AMBIENT = 2, P_IDLE = 3;
 export const laneBusy = () => false;
 // light-rig.js / emitters.js / terrain.js / frame-loop.js / remotes.js: every lever
 // BELOW 'lod' in the ladder answers "nothing to shed", so a slow window
