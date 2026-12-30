@@ -116,6 +116,7 @@ function teardown(id) {
   const h = playing.get(id);
   if (!h) return;
   playing.delete(id);
+  h.el.__ewWantPlay = false;
   try { h.el.pause(); } catch { }
   h.el.removeAttribute('src'); try { h.el.load(); } catch { }
   try { h.srcNode?.disconnect(); h.gain?.disconnect(); h.panner?.disconnect(); } catch { }
@@ -160,9 +161,20 @@ function applyFrom(id, data) {
   h.el.loop = sound.loop;
   h.el.playbackRate = sound.pitch ?? 1;
   if (sound.playing) {
-    if (prev.t0 !== sound.t0 || prev === sound || h.el.paused) seekTo(h);
-    if (!h.capped && !h.done) playWhenAllowed(h.el, `sound ${id}`);
+    const root = entities.get(id);
+    const far = isMineMuted(id) || (!!root && (root.getWorldPosition(_pos), camera.getWorldPosition(_me), _pos.distanceTo(_me) >= sound.radius));
+    if (far) {
+      h.done = false;
+      h.capped = true;
+      h.el.__ewWantPlay = false;
+      try { h.el.pause(); } catch { }
+    } else {
+      if (prev.t0 !== sound.t0 || prev === sound || h.el.paused) seekTo(h);
+      if (!h.capped && !h.done) playWhenAllowed(h.el, `sound ${id}`);
+    }
   } else {
+    h.capped = false;
+    h.el.__ewWantPlay = false;
     h.el.pause();
   }
 }
@@ -197,8 +209,8 @@ export function tickSounds() {
     const on = heard.has(h);
     if (h.plain) setLoudness(h, on ? Math.min(1, h.want * (worldBus?.gain.value ?? volumeFor('world'))) : 0);
     else h.gain.gain.value = on ? h.want : 0;
-    if (on && h.capped) { h.capped = false; if (h.sound.playing && !h.done) { seekTo(h); playWhenAllowed(h.el, `sound ${h.id}`); } }
-    else if (!on && h.want > 0 && !h.capped) { h.capped = true; try { h.el.pause(); } catch { } }
+    if (on && h.capped) { h.capped = false; if (h.sound.playing && !h.done) { seekTo(h); if (!h.done) playWhenAllowed(h.el, `sound ${h.id}`); } }
+    else if (!on && h.sound.playing && !h.done && !h.capped) { h.capped = true; h.el.__ewWantPlay = false; try { h.el.pause(); } catch { } }
   }
 }
 
