@@ -69,6 +69,8 @@ W.seed({
   houseon: { pos: [-20, 0, 10], structure: HOUSE, mesh: MESH },
   househulls: { pos: [0, 0, 20], structure: HOUSE, mesh: MESH, collider: { blocks: ['hulls'] } },
   househidden: { pos: [10, 0, 20], structure: HOUSE, mesh: MESH, hidden: true },
+  sofa: { pos: [0, 0, 0], mesh: MESH, parent: { to: 'houseon', offset: [1, 0, 0] } },
+  sofahidden: { pos: [0, 0, 0], mesh: MESH, parent: { to: 'househidden', offset: [1, 0, 0] } },
   houseexact: { pos: [-10, 0, 20], structure: HOUSE, mesh: MESH, collider: { shape: 'mesh' } },
   cart: { pos: [0, 0, -20], mesh: MESH },
   housedis: { pos: [30, 0, -20], structure: HOUSE },
@@ -156,6 +158,11 @@ check('collision off: no floor or wall box, only the grass mask', boxes('houseof
   JSON.stringify(C.structureBoxIds('houseoff')));
 check('collider {blocks: ["hulls"]}: no floor or wall box, only the grass mask', boxes('househulls').length === 0 && C.structureBoxIds('househulls').some((k: string) => k.endsWith('#mask')),
   JSON.stringify(C.structureBoxIds('househulls')));
+// what a building was placed as isn't drawn, and the furniture in it is
+{ await until('the furniture in its house', () => { settled(); return stub.entities.get('sofa')?.userData?.mountedTo === 'houseon' && stub.entities.get('sofahidden')?.userData?.mountedTo === 'househidden'; });
+  const seen = (o: any): boolean => { for (; o; o = o.parent) if (o.visible === false) return false; return true; };
+  const own = stub.entities.get('houseon')?.children.find((c: any) => c.userData?.meshPart), drawn = [seen(own), seen(stub.entities.get('sofa')), seen(stub.entities.get('sofahidden'))];
+  check('a thing attached to a building is drawn, the building\'s own box isn\'t, and in a hidden building neither is', !!own && !drawn[0] && drawn[1] && !drawn[2], JSON.stringify(drawn)); }
 // the same wall, 40 m east: houseoff stands at [20, 0, 10], houseon at [-20, 0, 10]
 const atOff = onWall ? step(onWall[0] + 40, onWall[1]) : null;
 check('collision off: a walker where its wall stands stays where it stepped', !!atOff && !moved(atOff, onWall![0] + 40, onWall![1]), JSON.stringify(atOff));
@@ -168,7 +175,7 @@ live('delete', { id: 'houseoff', component: 'structure' });
 check('a collision-off building\'s structure removed: its anchor comes back with no collider', !has('houseoff') && C.structureBoxIds('houseoff').length === 0);
 live('delete', { id: 'houseon', component: 'structure' });
 check('control: a collision-on building\'s structure removed: its anchor comes back drawn and solid',
-  has('houseon') && stub.entities.get('houseon')?.visible === true, JSON.stringify([has('houseon'), stub.entities.get('houseon')?.visible]));
+  has('houseon') && stub.entities.get('houseon')?.visible === true && stub.entities.get('houseon').children.find((c: any) => c.userData?.meshPart)?.visible === true, JSON.stringify([has('houseon'), stub.entities.get('houseon')?.visible]));
 live('delete', { id: 'househidden', component: 'structure' });
 check('a hidden building\'s structure removed: its anchor comes back still hidden', stub.entities.get('househidden')?.visible === false,
   JSON.stringify(stub.entities.get('househidden')?.visible ?? 'no object'));

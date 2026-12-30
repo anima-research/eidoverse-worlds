@@ -196,19 +196,23 @@ function buildGroup(plan) {
   return { group, geoms };
 }
 
+/** The model a building was placed as isn't drawn (its walls are) and doesn't collide; what hangs on the building (a door
+ *  in its doorway, a picture on its wall) stands under the same node and is drawn. */
 function hideAnchor(id) {
   const anchor = entities.get(id);
   if (!anchor) return;
-  anchor.visible = false;
+  if (anchor.isMesh) anchor.visible = false;
+  else for (const c of anchor.children) if (c.userData?.entityId == null && !c.userData?.emptyMarker && c.visible) { c.visible = false; c.userData.underBuilding = true; }
   removeCollider(id);
 }
+function showAnchor(anchor) { for (const c of anchor.children) if (c.userData?.underBuilding) { c.visible = true; delete c.userData.underBuilding; } }
 
 function retire(id) {
   const t = tracked.get(id);
   if (!t) return;
   const anchor = entities.get(id);
   if (anchor) {
-    applyHidden(id);
+    applyHidden(id); showAnchor(anchor);
     const ent = state.st.entities[id];
     if (!collisionOwnedElsewhere(ent, anchor.userData?.mountedTo)) {
       try { fitCollider(id, anchor, { collide: colliderOf(ent), localFrame: true, scale: anchor.scale?.x || 1 }); }
