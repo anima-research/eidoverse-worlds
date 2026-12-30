@@ -163,6 +163,7 @@ function applyFrom(id, data) {
     if (prev.t0 !== sound.t0 || prev === sound || h.el.paused) seekTo(h);
     if (!h.capped && !h.done) playWhenAllowed(h.el, `sound ${id}`);
   } else {
+    h.capped = false;
     h.el.pause();
   }
 }
@@ -197,8 +198,8 @@ export function tickSounds() {
     const on = heard.has(h);
     if (h.plain) setLoudness(h, on ? Math.min(1, h.want * (worldBus?.gain.value ?? volumeFor('world'))) : 0);
     else h.gain.gain.value = on ? h.want : 0;
-    if (on && h.capped) { h.capped = false; if (h.sound.playing && !h.done) { seekTo(h); playWhenAllowed(h.el, `sound ${h.id}`); } }
-    else if (!on && h.want > 0 && !h.capped) { h.capped = true; try { h.el.pause(); } catch { } }
+    if (on && h.capped) { h.capped = false; if (h.sound.playing && !h.done) { seekTo(h); if (!h.done) playWhenAllowed(h.el, `sound ${h.id}`); } }
+    else if (!on && h.sound.playing && !h.done && !h.capped) { h.capped = true; try { h.el.pause(); } catch { } }
   }
 }
 
