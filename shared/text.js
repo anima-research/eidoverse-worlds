@@ -51,9 +51,9 @@ export function words(s, { max = WORDS_MAX, lines = false, indent = '' } = {}) {
 }
 /** words() on one line, clipped to max: a title's, a label's, a description's. */
 export const quoted = (s, max = 200) => words(s, { max });
+const UNENDED = /(?:^|\s)(?:Dr|Mr|Mrs|Ms|Prof|St|Mt|\p{Lu})\.$/u;
 /** The first sentence of s, on one line; past max graphemes it is cut between words (+ "…"). Found by the language's own
  *  rules, so 。 and ؟ end one too. A title's or an initial's dot doesn't: "The house of Dr. J. Moss." */
-const UNENDED = /(?:^|\s)(?:Dr|Mr|Mrs|Ms|Prof|St|Mt|\p{Lu})\.$/u;
 export function firstSentence(s, max = 160) {
   let t = '';
   for (const { segment } of SENTENCES?.segment(String(s ?? '').trim()) ?? [{ segment: String(s ?? '') }]) { t += segment; const said = t.trim(); if (said && !UNENDED.test(said)) break; }
