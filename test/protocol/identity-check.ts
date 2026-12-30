@@ -417,7 +417,7 @@ if (runs("RS1", "RS2", "RS2b", "RS2c", "RS3", "RS5", "RS5c", "RS5b", "RS5d", "RS
       ok(caps.includes("free words") && !caps.includes("muted words"), "RS5c a muted person's caption reaches nobody; the moderator's own still does", caps); }
     // RS5b: the warning's moderator is told it went (as a mute or kick tells them), and no bystander is
     const toldWarn = (x: { msgs: any[] }) => x.msgs.filter((m) => m.type === "moderated" && m.verb === "warn");
-    ok(wn.ok && toldWarn(fern).length === 1 && /warned Moss/.test(toldWarn(fern)[0].text ?? "") && toldWarn(own).length === 0 && toldWarn(rejoin).length === 0,
+    ok(wn.ok && toldWarn(fern).length === 1 && /warned ⟨Moss⟩/.test(toldWarn(fern)[0].text ?? "") && toldWarn(own).length === 0 && toldWarn(rejoin).length === 0,
       "RS5b the moderator's /warn is confirmed to the moderator alone", [toldWarn(fern), toldWarn(own).length, toldWarn(rejoin).length]);
     { const k = fern.msgs.length; const wa = await fern.req("warn", { who: "u-nobody-here", reason: "for the record" });
       const line = await tryUntil("the absent warning's line reaches its moderator", () => fern.msgs.slice(k).find((m) => m.type === "moderated" && m.verb === "warn"), { ms: 3000, step: 20 });

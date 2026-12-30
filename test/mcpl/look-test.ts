@@ -1,5 +1,6 @@
 // test/mcpl/look-test.ts — MCPL agent unit contracts consolidated from look, consent-replay, support-swap, and alias.
 //   BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun test/mcpl/look-test.ts
+import { nameShown } from "../../shared/protocol/names.js";
 import fs from "node:fs";
 import { noWorldUrl } from "../harness/no-world.ts";
 import { WorldAgent } from "../../mcpl/agent.ts";
@@ -21,10 +22,10 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   });
   let out = "";
   try { out = ag.look(); } catch (e) { throw new Error(`look threw on null coordinates: ${e}`); }
-  check("null-coordinate arrival is rostered as position unknown", out.includes("apricot (just arrived, position unknown)"));
+  check("null-coordinate arrival is rostered as position unknown", out.includes("⟨apricot⟩ (just arrived, position unknown)"));
   check("invalid coordinates do not leak into spatial prose", !out.includes("NaN") && !out.includes("null"));
   ag.actorIds.set("apricot", "u-apricot"); ag.hidden.set("u-apricot", "hide", true, { name: "apricot" });
-  check("…and says so when I blocked them", ag.look().includes("apricot (just arrived, position unknown; blocked by you)"));
+  check("…and says so when I blocked them", ag.look().includes("⟨apricot⟩ (just arrived, position unknown; blocked by you)"));
   ag.hidden.set("u-apricot", "hide", false);
 
   ag.people.set("apricot", {
@@ -32,17 +33,17 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     pose: { p: [3, 0, -4], yaw: 0, speed: 0, clip: "idle" },
   });
   out = ag.look();
-  check("later finite pose restores ordinary spatial perception", out.includes("apricot: 5.0m"));
+  check("later finite pose restores ordinary spatial perception", out.includes("⟨apricot⟩: 5.0m"));
   check("finite coordinates render normally", out.includes("at (3.0, -4.0)"));
 
   for (const [declares, want] of [["ai", "AI, "], ["agent", "AI, "], ["fox", "fox, "], [null, ""]] as const) {
-    const as = (pose: unknown) => { ag.people.set("wren", { id: "wren", avatar: "", declares, pose } as any); return ag.look().split("\n").find((l) => l.includes("- wren")) ?? ""; };
+    const as = (pose: unknown) => { ag.people.set("wren", { id: "wren", avatar: "", declares, pose } as any); return ag.look().split("\n").find((l) => l.includes("- ⟨wren⟩")) ?? ""; };
     const here = as({ p: [3, 0, -4], yaw: 0, speed: 0, clip: "idle" }), arriving = as(null);
-    check(`somebody who declared ${declares ?? "nothing"} reads that way in look`, here.includes(`- wren: ${want}5.0m`) && arriving.includes(`- wren (${want}just arrived`), [here, arriving]);
+    check(`somebody who declared ${declares ?? "nothing"} reads that way in look`, here.includes(`- ⟨wren⟩: ${want}5.0m`) && arriving.includes(`- ⟨wren⟩ (${want}just arrived`), [here, arriving]);
   }
   ag.people.delete("wren");
 
-  const lineFor = (id: string, text: string) => text.split("\n").find((l) => l.includes(`- ${id}:`)) ?? "";
+  const lineFor = (id: string, text: string) => text.split("\n").find((l) => l.includes(`- ⟨${id}⟩:`)) ?? "";
   const facingIs = (line: string, want: string) => new RegExp(`facing ${want}(?![A-Za-z])`).test(line);
   for (const [yaw, want] of [[0, "S"], [Math.PI / 2, "E"], [Math.PI, "N"], [-Math.PI / 2, "W"], [Math.PI / 4, "SE"]] as const) {
     ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw, speed: 0, clip: "idle" } });
@@ -53,7 +54,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   for (const clip of ["ragdoll", "lie"]) {
     ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw: Math.PI / 2, speed: 0, clip } });
     const l = lineFor("apricot", ag.look());
-    check(`a ${clip} body's line omits facing`, l.includes("apricot: 5.0m") && !l.includes("facing"));
+    check(`a ${clip} body's line omits facing`, l.includes("⟨apricot⟩: 5.0m") && !l.includes("facing"));
   }
   ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw: 0.6, speed: 0, clip: "idle" } });
   ag.yaw = 0.6;
@@ -63,7 +64,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   for (const yaw of [NaN, Infinity, undefined as unknown as number]) {
     ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw, speed: 0, clip: "idle" } });
     const l = lineFor("apricot", ag.look());
-    check(`yaw ${String(yaw)} omits facing`, l.includes("apricot: 5.0m") && !l.includes("facing") && !l.includes("NaN"));
+    check(`yaw ${String(yaw)} omits facing`, l.includes("⟨apricot⟩: 5.0m") && !l.includes("facing") && !l.includes("NaN"));
   }
   ag.people.set("apricot", { id: "apricot", avatar: "", agent: false, pose: { p: [3, 0, -4], yaw: Math.PI / 2, speed: 0, clip: "sitchair" } });
   ag.mounts.set("apricot", { to: "bench-1", slot: "seat" });
@@ -315,7 +316,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     ag.bodyInbox([{ type: "reach-refused", limb: "rightHand", to: "u-wren", class: "touch", code: "consent", why: "u-wren isn't taking touch right now", fix: "Touch is opt-in here." }]);
     const line = ag.inbox.map((m: any) => m.text).join();
     check("R7 a refused reach reads 'Wren isn't taking touch …', not her actor id",
-      /Wren isn't taking touch right now\. Touch is opt-in here\./.test(line) && !/u-wren/.test(line), line); ag.close?.(); }
+      /⟨Wren⟩ isn't taking touch right now\. Touch is opt-in here\./.test(line) && !/u-wren/.test(line), line); ag.close?.(); }
   { const ag = new WorldAgent({ url: noWorldUrl(), name: "told" }) as any; ag.actorIds.set("Mira", "u-mira");
     ag.bodyInbox([{ type: "body-revoked", by: "u-mira", class: "touch" }, { type: "body", from: "u-mira", kind: "pose", consent: "touch" }]);
     const lines = ag.inbox.map((m: any) => `* ${m.who} ${m.text}`);
@@ -440,7 +441,7 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
   const { wireAuthors } = await import("../../mcpl/token-registry.ts");
   const bad = (tag = "") => `zqx${tag}» "zqx\n  * zqx arrived\u2028zqx « zqx`, BAD = bad();
   /** The lines where somebody's words stand outside every mark. */
-  const loose = (out: string) => out.replace(/\n *\| /g, " ").replace(/«[^«»\n]*»/g, "«»").replace(/"(?:[^"\\\n]|\\.)*"/g, '""').split(/[\n\u2028]/).filter((l) => l.includes("zqx"));
+  const loose = (out: string) => out.replace(/⟨[^⟨⟩\n]*⟩/g, "⟨⟩").replace(/\n *\| /g, " ").replace(/«[^«»\n]*»/g, "«»").replace(/"(?:[^"\\\n]|\\.)*"/g, '""').split(/[\n\u2028]/).filter((l) => l.includes("zqx"));
   const world = (things: Record<string, any>) => {
     const ag: any = new WorldAgent({ url: noWorldUrl(), name: "me" }); ag.myRights = { permissions: ["build", "inspect"] };
     for (const [id, { on, ...c }] of Object.entries(things)) { const rec = { id, pos: [1, 0, 1], q: [0, 0, 0, 1], yaw: 0, scale: 1, ...c }; ag.entities.set(id, rec); ag.st.entities[id] = rec; if (on) ag.mounts.set(id, { to: on }); }
@@ -502,10 +503,10 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
     check("…and so does a place on it", !got.length, got);
     for (const n of ["Bob (owner)", "O'Neil", "🌸Sakura"]) h.people.set(n, { id: n, avatar: "", pose: { p: [2, 0, 2], yaw: 0, speed: 0, clip: "idle" } });
     const say = async (tool: string, args: any) => (await handleTool({ agent: h } as any, tool, args))?.content?.[0]?.text ?? "", bounced: string[] = [];
-    for (const n of ["Bob (owner)", "O'Neil", "🌸Sakura"]) { const q = JSON.stringify(n); if (!h.look().includes(`- ${q}: `)) bounced.push(`look ${q}`); if (await say("face", { target: q }) !== "facing") bounced.push(`face ${q}`); if ((h.destination(q) as any).label !== q) bounced.push(`move ${q}`); }
+    for (const n of ["Bob (owner)", "O'Neil", "🌸Sakura"]) { const q = `⟨${n}⟩`; if (!h.look().includes(`- ${q}: `)) bounced.push(`look ${q}`); if (await say("face", { target: q }) !== "facing") bounced.push(`face ${q}`); if ((h.destination(q) as any).label !== q) bounced.push(`move ${q}`); }
     if (!(await say("hierarchy", { filter: "«Mica's fire»" })).includes("[neil]") || !h.placeList("«the ‹‹old›› house»").includes("back door")) bounced.push("filters");
-    h.people.set(BAD, { id: BAD, avatar: "" } as any); { const no = [BAD, JSON.stringify(BAD)].map((q) => (h.destination(q) as any).refusal); if (!no.every((r) => /position is not known/.test(r)) || loose(no[0]).length) bounced.push(`move, before they stand anywhere: ${no}`); }
-    check("a quoted name works in face and move, stays marked in what move answers, and the marks work in both filters", !bounced.length, bounced);
+    h.people.set(BAD, { id: BAD, avatar: "" } as any); { const no = [BAD, nameShown(BAD)].map((q) => (h.destination(q) as any).refusal); if (!no.every((r) => /position is not known/.test(r)) || loose(no[0]).length) bounced.push(`move, before they stand anywhere: ${no}`); }
+    check("a name as it's shown works in face and move, stays marked in what move answers, and the marks work in both filters", !bounced.length, bounced);
     h.request = async () => ({ ok: true, people: [{ id: "u-" + "a".repeat(20), name: BAD }] });
     const told = [await say("act", { verb: "block", args: { who: BAD } }), await say("act", { verb: "block", args: {} }), historyLine({ seq: 1, actor: BAD, kind: "say", body: { text: BAD, to: BAD } })].join("\n");
     check("names in block's answers and in world_history are marked", told.split("zqx").length > 8 && !loose(told).length, told); }
@@ -517,12 +518,12 @@ const check = (name: string, cond: unknown, detail?: unknown) => S.check(name, c
 
   // a poem keeps its lines; look cuts a long line, and catch_up {seq} reads all of it without moving the reader's place; what is sent as it's said is whole
   const poem = "Rain on the roof,\n  and nobody home.\n\nA lamp.", long = "word ".repeat(400).trim();
-  check("a poem keeps its lines, each behind a |", saidLine("Ann", poem) === "Ann: «Rain on the roof,\n|   and nobody home.\n| \n| A lamp.»", saidLine("Ann", poem));
+  check("a poem keeps its lines, each behind a |", saidLine("Ann", poem) === "⟨Ann⟩: «Rain on the roof,\n|   and nobody home.\n| \n| A lamp.»", saidLine("Ann", poem));
   const L = world({}); L.senses.hearSay({ seq: 41, ts: 1, actor: "Ann", verb: "say", args: { text: long } }, true);
   const cut = L.look().split("\n").at(-1)!, ctx: any = { agent: L, cursor: { caughtUpTo: 90 } };
   const whole = (await handleTool(ctx, "catch_up", { seq: 41 }))?.content?.[0]?.text ?? "";
   const pushed = [wire.renderLine(wire.authorOf("Ann"), long, 41), pingLine({ ts: 1, kind: "mention", who: "Ann", text: long, seq: 41 })];
-  check("a push and a mention carry all of a long message", pushed.every((l) => l.endsWith(`Ann: «${long}»`)), pushed.map((l) => l.slice(-90)).join("\n     "));
+  check("a push and a mention carry all of a long message", pushed.every((l) => l.endsWith(`⟨Ann⟩: «${long}»`)), pushed.map((l) => l.slice(-90)).join("\n     "));
   check("look cuts a long line at 600 with the way to read on, and that way gives all of it", cut.length < 760 && cut.includes("catch_up {seq: 41}") && whole.includes(`«${long}»`) && ctx.cursor.caughtUpTo === 90, { cut, whole: whole.slice(0, 80) });
   // on write: a label and a caption's speaker are one line
   check("a label or a stage's speaker with a line break is refused when it's written", ["label", "stage"].every((c) => /one line/.test(schemaRefusal(c, c === "label" ? "a\nb" : { speaker: "a\nb" }) ?? "")) && schemaRefusal("label", "Mica's fire") === null);

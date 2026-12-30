@@ -53,13 +53,13 @@ async function scene(f: (x: any) => Promise<void>) {
   try { await f({ ann, leg, ag, net, heard, reach, told }); } finally { clearInterval(tick); }
 }
 const shoulder = { who: "Ann", point: "shoulder_l" };
-const NO = "Ann isn't taking touch right now. Touch is opt-in here. Opt in with `consent {touch: true}`.";
+const NO = "⟨Ann⟩ isn't taking touch right now. Touch is opt-in here. Opt in with `consent {touch: true}`.";
 const yes = (r: any) => r.ok && r.relayed && r.holds && !/not confirmed/.test(r.text);
 const no = (r: any) => !r.ok && !r.relayed && !r.holds;
 
 await scene(async ({ ann, reach, ag }) => {
   const shut = await reach(); consent(ann, { touch: true }); const open = await reach();
-  check("refused, they open up, reach again: a no in her words, then a yes", no(shut) && shut.text.includes(`not shown to anyone — Ann's consent refused it (class touch): ${NO}`) && !/again/.test(shut.text) && yes(open), JSON.stringify([shut, open]));
+  check("refused, they open up, reach again: a no in her words, then a yes", no(shut) && shut.text.includes(`not shown to anyone — ⟨Ann⟩'s consent refused it (class touch): ${NO}`) && !/again/.test(shut.text) && yes(open), JSON.stringify([shut, open]));
   const tries = consent(ann, {}).attempts;
   check("...and one row in Ann's own list, however the reacher was answered", tries.length === 1 && tries[0].n === 1, JSON.stringify(tries));
 });
@@ -67,19 +67,19 @@ await scene(async ({ ann, reach, told, ag, leg, heard }) => {
   const first = await reach(); consent(ann, { touch: true }); const held = await reach();
   consent(ann, { touch: false }); const heardNo = await told(/no longer shown/);
   check("a held hand whose yes becomes a no: the reacher hears it, and lets go", no(first) && yes(held) && !ag.reaches.size && !leg.lastPose.reach
-    && heardNo === `your right hand toward Ann's shoulder_l is no longer shown (consent class touch): ${NO} It is withdrawn.` && heard.length === 1, JSON.stringify([held, heard]));
+    && heardNo === `your right hand toward ⟨Ann⟩'s shoulder_l is no longer shown (consent class touch): ${NO} It is withdrawn.` && heard.length === 1, JSON.stringify([held, heard]));
   const tries = consent(ann, {}).attempts;
   check("...and the closing itself is no try", tries.length === 1 && tries[0].n === 1, JSON.stringify(tries));
 });
 await scene(async ({ ann, reach, told, heard }) => {
   consent(ann, { touch: true }); await reach();
   consent(ann, { clear: true }); const cleared = await told(/let go/); const again = await reach();
-  check("they let go of the hand: said so, and a hand offered again is shown", cleared === "your right hand toward Ann's shoulder_l is no longer shown: Ann let go of it. It is withdrawn." && heard.length === 1 && yes(again), JSON.stringify([heard, again]));
+  check("they let go of the hand: said so, and a hand offered again is shown", cleared === "your right hand toward ⟨Ann⟩'s shoulder_l is no longer shown: ⟨Ann⟩ let go of it. It is withdrawn." && heard.length === 1 && yes(again), JSON.stringify([heard, again]));
 });
 await scene(async ({ ann, reach, net, ag }) => {
   consent(ann, { touch: true }); await reach(); net.lag = 60;
   consent(ann, { clear: true }); const crossed = await reach();   // sent before the news of the clear arrives
-  check("a reach that crosses their letting go is told so, not taken for a yes", no(crossed) && /Ann let go of it/.test(crossed.text), JSON.stringify(crossed));
+  check("a reach that crosses their letting go is told so, not taken for a yes", no(crossed) && /⟨Ann⟩ let go of it/.test(crossed.text), JSON.stringify(crossed));
 });
 await scene(async ({ ann, reach, told, ag }) => {
   consent(ann, { touch: true }); range(2);
@@ -87,14 +87,14 @@ await scene(async ({ ann, reach, told, ag }) => {
     const near = await reach();
     await tryUntil("Ann is 3 m off", () => { pose(ann, { p: [3, 0, 0], yaw: 0 }); w.commitRelayedPoses(["Ann", "me"]); w.regateReaches(); return !ag.reaches.size; }, { ms: 6000, step: 50 });
     const left = await told(/no longer shown/), far = await reach();
-    check("out of this world's range: told how far, and never that it's their consent", yes(near) && /^your right hand toward Ann's shoulder_l is no longer shown: Ann is \d\.\d m away \(this world's range is 2 m\)/.test(left ?? "")
+    check("out of this world's range: told how far, and never that it's their consent", yes(near) && /^your right hand toward ⟨Ann⟩'s shoulder_l is no longer shown: Ann is \d\.\d m away \(this world's range is 2 m\)/.test(left ?? "")
       && no(far) && /Ann is \d\.\d m away/.test(far.text) && !/consent/.test(far.text), JSON.stringify([near, left, far]));
   } finally { range(null); }
 });
 await scene(async ({ ann, reach, told, net, ag }) => {
   net.lag = 500; consent(ann, { touch: true });
   const open = await reach(), late = await told(/is shown now/);
-  check("a yes that comes late: not confirmed first, then said", open.ok && /^not confirmed yet: /.test(open.text) && late === "your right hand toward Ann's shoulder_l is shown now", JSON.stringify([open, late]));
+  check("a yes that comes late: not confirmed first, then said", open.ok && /^not confirmed yet: /.test(open.text) && late === "your right hand toward ⟨Ann⟩'s shoulder_l is shown now", JSON.stringify([open, late]));
 });
 await scene(async ({ ann, reach, told, net, ag, leg }) => {
   net.lag = 500; const shut = await reach(), late = await told(/not shown/);
@@ -115,7 +115,7 @@ await scene(async ({ ann, leg, ag, reach, net }) => {
   let sent = 0; const send = leg.ws.send;   // a relay from before 2026-12: refuses for consent only, repeats no number, never says yes
   leg.ws.send = (d: string) => { const m = JSON.parse(d); m.messages = m.messages?.filter((x: any) => x.type !== "reach-shown").map(({ n, code, ...x }: any) => x); send(JSON.stringify(m)); setTimeout(() => { sent += m.messages?.length ?? 0; }, net.lag + 5); };
   const shut = await reach();
-  check("an older relay's no is taken, in her words, and the hand is withdrawn", no(shut) && shut.text.includes(`Ann's consent refused it (class touch): ${NO}`), JSON.stringify(shut));
+  check("an older relay's no is taken, in her words, and the hand is withdrawn", no(shut) && shut.text.includes(`⟨Ann⟩'s consent refused it (class touch): ${NO}`), JSON.stringify(shut));
   net.lag = 500; await reach(); net.lag = 0; ag.actorIds.set("Cy", person("Cy", [0.6, 0, 0.6]).actorId); ag.people.set("Cy", { id: "Cy", avatar: "", pose: { p: [0.6, 0, 0.6], yaw: 0 } });
   consent(w.clients.values().toArray().at(-1), { touch: true }); const cy = await reach({ who: "Cy", point: "shoulder_l" }); await tryUntil("Ann's late no has come", () => sent >= 2, { ms: 3000, step: 10 });
   check("...and one that comes late, after I've turned to somebody else, leaves that hand alone", cy.ok && ag.reaches.has("rightHand"), JSON.stringify(cy));
@@ -138,7 +138,7 @@ await scene(async ({ ann, reach, ag }) => {
   const HELD = "and you are holding hands (your right, their left)", read = async () => { ag.reaching.reachTick(); await tryUntil("the reading is over", () => !ag.reaching.reachReadingBusy, { ms: 3000, step: 5 }); return !!ag.reaches.get("rightHand")?.reached; };
   const r = await reach({ who: "Ann", point: "hand_l" }), first = said.splice(0).join();
   sees = { state: "err", err: "a clip that can't be read" }; const lost = await read(); sees = { state: "ok", reached: true, gap: 0, bound: [] }; const back = await read();
-  check("the reply says we hold hands, and no event does, nor when a reading can't tell and the next can", r.text === `Ann ${HELD}. reach {release: true} lets go.` && !first && !lost && back && !said.length, JSON.stringify([r.text, first, lost, back, said]));
+  check("the reply says we hold hands, and no event does, nor when a reading can't tell and the next can", r.text === `⟨Ann⟩ ${HELD}. reach {release: true} lets go.` && !first && !lost && back && !said.length, JSON.stringify([r.text, first, lost, back, said]));
   ag.reaching.linkLost();
   check("a lost connection ends it: my hand is down", !ag.reaches.size && ag.inbox.at(-1)?.text === "and you no longer reach for each other (your right, their left)", JSON.stringify(ag.inbox.at(-1)));
   sees.reached = false; const apart = await reach({ who: "Ann", point: "hand_l" }); sees.reached = true; await read(); await read();

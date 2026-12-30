@@ -131,7 +131,7 @@ try {
   await artie.say("legacy-name-marker");
   const legacy = await listener.message("legacy-name-marker");
   check("speech carries the admitted credential's display name", legacy.author.name === "Artie (kube)");
-  check("rendered speech retains the id prefix", legacy.content[0].text === "artie-kube: «legacy-name-marker»");
+  check("rendered speech retains the id prefix", legacy.content[0].text === "⟨artie-kube⟩: «legacy-name-marker»");
 
   await listener.say("@Visitor timestamp-short-marker");
   await listener.say("@Visitor (guest) timestamp-full-marker");

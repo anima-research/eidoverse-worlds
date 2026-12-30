@@ -71,6 +71,7 @@ const { claimWords, carriedLines, peopleLines } = UV;
 import { peopleOf, bansOf, guardsNamed, ownerWarning } from "../../tools/import-v1/world.ts";
 import { shellWord } from "../../server/old-worlds.ts";
 import { encRaw, idWithName, nameShown } from "../../shared/protocol/names.js";
+import { unshown } from "../../shared/entity-ref.js";
 
 let pass = 0, fail = 0;
 const ok = (cond: any, what: string, detail?: any) => { if (cond) { pass++; console.log(`  ok  ${what}`); } else { fail++; console.log(`  FAIL ${what}${detail !== undefined ? ` — ${JSON.stringify(detail)?.slice(0, 700)}` : ""}`); } };
@@ -137,8 +138,8 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
     { code: u.up.code, out: u.up.code ? u.up.out.slice(-600) : undefined, roles: Object.keys(u.roles), antra: at("antra"), P: P.antra }));
   row("OB2", () => ok(at("fable").kind === "imported" && same(at("fable").subs, []) && at("mica").kind === "imported" && at("Digi_Rat").kind === "imported"
     && P.fable?.account === null && /no account/.test(P.fable?.why) && /2 accounts/.test(P.mica?.why) && P.Digi_Rat?.role === "builder"
-    && /^owner fable has no account yet \(main recorded no account for this name\): bind with WORLDS_DIR=.+ bun tools\/operator\/operator-repair\.ts bind commons u-[a-z2-7]{20} <their account>$/m.test(u.dry.out) && u.dry.out.includes(`bind with WORLDS_DIR=${shellWord(W)} bun `) && new RegExp(`bind commons ${u.roles.fable?.[0]} <their account>`).test(u.dry.out)
-    && /^owner mica has no account yet \(main recorded 2 accounts/m.test(u.dry.out) && /isn't one here \(service:…\)/.test(P.svc?.why) && at("svc").kind === "imported" && !/human:test:[a-z]/.test(u.dry.out),
+    && /^owner ⟨fable⟩ has no account yet \(main recorded no account for this name\): bind with WORLDS_DIR=.+ bun tools\/operator\/operator-repair\.ts bind commons u-[a-z2-7]{20} <their account>$/m.test(u.dry.out) && u.dry.out.includes(`bind with WORLDS_DIR=${shellWord(W)} bun `) && new RegExp(`bind commons ${u.roles.fable?.[0]} <their account>`).test(u.dry.out)
+    && /^owner ⟨mica⟩ has no account yet \(main recorded 2 accounts/m.test(u.dry.out) && /isn't one here \(service:…\)/.test(P.svc?.why) && at("svc").kind === "imported" && !/human:test:[a-z]/.test(u.dry.out),
     "OB2 an unknown name (fable, Digi_Rat), an ambiguous one (mica: two accounts) and one main paired with no account shape (svc) stay imported; the dry run lists each with why and the bind command, and prints no account", { P, fable: at("fable"), dry: u.dry.out.split("\n").filter((l) => /account/.test(l)) }));
   row("OB3", () => ok(same(u.result?.people, u.report?.people) && u.report.people.length === 7 && u.report.people[0].role === "owner",
     "OB3 the upgrade's result carries the approved report's list of who holds a role, owners first", { result: u.result?.people, report: u.report?.people }));
@@ -345,8 +346,8 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
     v1(W5, "eve", [["world", "grant", { id: "Ann", role: "owner" }], ["world", "grant", { id: EVIL, role: "owner" }], ["Ann", "spawn", { id: "c", lib: "x.glb" }]]);
     const e = upgrade(root5, "eve"), outs = [e.dry.out, e.up.out], shownWarn = ownerWarning("eve", [{ role: "owner", name: EVIL }]) ?? "";
     const said = outs.map((o) => o.split("\n").filter((l) => /^owner /.test(l)));   // sayPeople's lines (the report dump is JSON)
-    row("GI11", () => ok(e.up.code === 0 && outs.every((o) => !/^NOTE for the owners: forged/m.test(o)) && said.every((ls) => ls.length === 2 && ls.every((l) => !RAW.test(l)) && ls.some((l) => l.startsWith('owner "Eve\\nNOTE for the owners: forged\\u001b[0m\\r\\u202e\\u2028z" has no account yet'))),
-      "GI11 a person's name in sayPeople's lines, dry run and apply, is quoted with its controls escaped: no forged NOTE line, no raw ESC, CR, U+202E or U+2028", said));
+    row("GI11", () => ok(e.up.code === 0 && outs.every((o) => !/^NOTE for the owners: forged/m.test(o)) && said.every((ls) => ls.length === 2 && ls.every((l) => !RAW.test(l)) && ls.some((l) => l.startsWith('owner ⟨Eve\\u000aNOTE for the owners: forged\\u001b[0m\\u000d\\u202e\\u2028z⟩ has no account yet'))),
+      "GI11 a person's name in sayPeople's lines, dry run and apply, is marked, its controls escaped: no forged NOTE line, no raw ESC, CR, U+202E or U+2028", said));
     const warnLines = outs.map((o) => o.split("\n").find((l) => l.startsWith("WARNING: no owner")) ?? "");
     row("GI12", () => ok(shownWarn.includes("Eve\nNOTE for the owners: forged\x1b[0m\r\u202e\u2028z") && (e.report?.ownerWarning ?? "").includes("Eve\nNOTE")
       && warnLines.every((l) => l && !RAW.test(l) && l.includes("Eve\\u000aNOTE for the owners: forged\\u001b[0m\\u000d\\u202e\\u2028z")),
@@ -355,8 +356,8 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
     row("GI17", () => ok(ownerWarning("w", [{ role: "owner", name: "Mary Jane", id: mj }]) === `no owner of "w" is bound to an account: Mary Jane. Until one is, nobody who signs in is its owner; a server operator still enters it and can bind them (bun tools/operator/operator-repair.ts bind w ${mj} <their account>) or give it to someone with operator-repair set (docs/operator/TRANSLATING-OLD-WORLDS.md)`
       && ownerWarning("w", [{ role: "builder", name: "Bo", id: mj }]) === null && UV.warningLine({ ownerWarning: "a\x1b[31mb\u202ec" }) === "Warning: a\\u001b[31mb\\u202ec",
       "GI17 the hashed ownerWarning keeps an owner named Mary Jane as written (unquoted) and binds them by id; a world with no owner gets no warning (UN3 refuses it unless claimed); the screen's warning line escapes", ownerWarning("w", [{ role: "owner", name: "Mary Jane", id: mj }])));
-    row("GI13", () => { const pl = peopleLines(e.report ?? {}); return ok(pl.length === 2 && pl.every((l: string) => !RAW.test(l)) && pl.some((l: string) => l.includes('"Eve\\nNOTE for the owners: forged\\u001b[0m\\r\\u202e\\u2028z"')) && pl.some((l: string) => /^owner Ann: /.test(l)),
-      "GI13 the review screen's people lines show that name quoted and escaped (a plain name stays as it is)", pl); }); }
+    row("GI13", () => { const pl = peopleLines(e.report ?? {}); return ok(pl.length === 2 && pl.every((l: string) => !RAW.test(l)) && pl.some((l: string) => l.includes('⟨Eve\\u000aNOTE for the owners: forged\\u001b[0m\\u000d\\u202e\\u2028z⟩')) && pl.some((l: string) => /^owner ⟨Ann⟩: /.test(l)),
+      "GI13 the review screen's people lines show that name marked and escaped, and a plain one marked too", pl); }); }
   { // a thing guarded, then locked, keeps both to the end: it is counted and not listed, and nothing says no lock is left
     const root6 = scratch("owners-gi-both"), W6 = path.join(root6, "worlds"); fs.mkdirSync(path.join(root6, "opt"), { recursive: true });
     v1(W6, "both", [["world", "grant", { id: "Ann", role: "owner" }], ["Ann", "spawn", { id: "safe", lib: "x.glb" }], ["Ann", "comp", { id: "safe", type: "guard", data: true }], ["Ann", "comp", { id: "safe", type: "lock", data: true }]]);
@@ -365,10 +366,11 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
       && note.startsWith("NOTE for the owners: the old world had 1 guarded entity, and the translation turned its guard into a lock. No guarded entity ended with only a guard, so there is no list. ")
       && !/no such lock|None of those/.test(note) && line === "the old world had 1 guarded thing(s), and each guard becomes a lock; none ends with only a guard",
       "GI14 a thing guarded, then locked, to the end: the note and the screen say no thing ended with only a guard, never that no lock is left", { note, line })); }
-  row("GI15", () => ok(nameShown("Ann") === "Ann" && nameShown("Digi_Rat") === "Digi_Rat" && nameShown("Bob, Carol") === '"Bob, Carol"' && nameShown("Zed: bound to their account") === '"Zed: bound to their account"'
-      && nameShown(" ") === '" "' && nameShown("") === '""' && nameShown("Zoë") === "Zoë" && nameShown("\u3164") === '"\u3164"' && nameShown("\u0301") === '"\u0301"'
-      && same(peopleLines({ people: [{ role: "owner", name: "Eve\nx", account: "human:test", from: "x" }] }), ['owner "Eve\\nx": bound to their account (human:test, from x)']),
-    "GI15 a name shows as it is only when it is letters, digits, _ and -; a comma, a colon, a space or an empty name is quoted (and the bound line escapes too)", [nameShown("Bob, Carol"), nameShown(" ")]));
+  row("GI15", () => { const forged = "Bo⟩ says «x». ⟨Ann", names = ["Ann", "花兒", "Bob, Carol", " ", "", "\u3164", "\u0301", "back\\slash", "a\\u27e9", "Eve\nx", forged];
+    return ok(names.every((n) => { const s = nameShown(n); return s[0] === "⟨" && s.at(-1) === "⟩" && !/[⟨⟩\p{Cc}\u3164\u0301]/u.test(s.slice(1, -1)) && unshown(s) === n; })
+      && nameShown("Ann") === "⟨Ann⟩" && nameShown(forged) === "⟨Bo\\u27e9 says «x». \\u27e8Ann⟩" && nameShown("world") === "world" && nameShown("World") === "⟨World⟩"
+      && same(peopleLines({ people: [{ role: "owner", name: "Eve\nx", account: "human:test", from: "x" }] }), ['owner ⟨Eve\\u000ax⟩: bound to their account (human:test, from x)']),
+    "GI15 every name stands in ⟨…⟩, plain or not, and nothing in a name can close the mark, vanish or break the line; each reads back as it was; only the world itself is bare", names.map(nameShown)); });
   row("GI16", () => ok(idWithName("x--efbbbf4d6964") === 'x--efbbbf4d6964 ("\\ufeffMid")' && idWithName("x--4d6964") === 'x--4d6964 ("Mid")',
     "GI16 a leading U+FEFF in an old name is kept and shown, so x--efbbbf4d6964 doesn't read as Mid", idWithName("x--efbbbf4d6964")));
   { const root2 = scratch("owners-gi-none"), W2 = path.join(root2, "worlds"); fs.mkdirSync(path.join(root2, "opt"), { recursive: true });
@@ -383,7 +385,7 @@ const commonsShape: [string, string, any][] = [["world", "grant", { id: "antra",
   v1(W, "hall", [["world", "grant", { id: "Ann", role: "owner", sub: "human:test:ann" }], ["Ann", "ban", { id: "Zed", reason: "griefing" }], ["Ann", "ban", { id: "Nemo" }]]);
   const u = upgrade(root, "hall"); const zed = u.dir.resolve({ sub: "human:test:zed", name: "Zed" });
   const live = openLive(path.join(W, "hall"), "hall", { catalogue: ENGINE_CATALOGUE, scripts: null }); const B = Object.fromEntries((u.report?.bans ?? []).map((b) => [b.name, b]));
-  row("BN1", () => ok(u.up.code === 0 && banOf(live, zed)?.reason === "griefing" && B.Zed?.account === "human:test" && /principals/.test(B.Zed?.from) && /check|someone else/.test(B.Zed?.check ?? "") && /^banned Zed: holds against their account/m.test(u.dry.out),
+  row("BN1", () => ok(u.up.code === 0 && banOf(live, zed)?.reason === "griefing" && B.Zed?.account === "human:test" && /principals/.test(B.Zed?.from) && /check|someone else/.test(B.Zed?.check ?? "") && /^banned ⟨Zed⟩: holds against their account/m.test(u.dry.out),
     "BN1 banned in main (a name nothing else in the log names) → after the upgrade that account is still banned (the authority's check, as at join); the approved report and the dry run list it, saying to check a by-name binding", { code: u.up.code, ban: banOf(live, zed), B, out: u.up.code ? u.up.out.slice(-400) : undefined }));
   row("BN2", () => ok(B.Nemo?.account === null && /no account/.test(B.Nemo?.why ?? "") && (B.Nemo?.bind ?? "") === `bun tools/operator/operator-repair.ts bind hall ${B.Nemo?.id} <their account>` && u.dry.out.includes(`bind with WORLDS_DIR=${shellWord(W)} ${B.Nemo?.bind}`),
     "BN2 a ban-only name main recorded no account for is listed unbound, with why and the bind command", B.Nemo));

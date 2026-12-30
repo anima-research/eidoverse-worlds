@@ -1063,7 +1063,7 @@ try {
       await type("/ban carl being rude");
       const modf = path.join(worldsDir, WORLD, "world.mod.jsonl");
       check("CP4 /ban carl reaches carl, who left (it said \"carl isn't here\")", !!CARL && await waitDisk(() => fs.existsSync(modf) && fs.readFileSync(modf, "utf8").includes(`"who":"${CARL}"`)), (await lines() as string[]).slice(-3));
-      check("CP4 …and the room is told, with names and without the reason", await lineLike(`/editbot banned carl from this world/`) && !(await lines() as string[]).some((l) => /being rude/.test(l)), (await lines() as string[]).slice(-3)); }
+      check("CP4 …and the room is told, with names and without the reason", await lineLike(`/⟨editbot⟩ banned ⟨carl⟩ from this world/`) && !(await lines() as string[]).some((l) => /being rude/.test(l)), (await lines() as string[]).slice(-3)); }
     // CP7 a refused say is shown (the rate limit: the reply was ignored, and the line just didn't appear)
     { await page(`const m = await import('/lib/net.js'); await Promise.all(Array.from({ length: 24 }, (_, i) => m.say('flood ' + i))); return true;`);
       check("CP7 a say refused by the rate limit is shown, in words", await lineLike(`/Slow down — .*wasn't sent/`), (await lines() as string[]).slice(-3)); }

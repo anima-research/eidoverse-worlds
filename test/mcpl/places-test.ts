@@ -260,7 +260,7 @@ try {
       await friend.walkTo(-1.5, -1.5, true);
       r = await tool("move", walkWords({ to: "friend", run: true }));
       const d = Math.hypot(a.pos.x - friend.pos.x, a.pos.z - friend.pos.z);
-      R.g5.check("move {to} a person stops short of them, beside them", /arrived at friend/.test(r) && d > 0.5 && d < 1.3, `${r} — ${d.toFixed(2)}m apart`);
+      R.g5.check("move {to} a person stops short of them, beside them", /arrived at ⟨friend⟩/.test(r) && d > 0.5 && d < 1.3, `${r} — ${d.toFixed(2)}m apart`);
 
       // review r3 F4: a person whose name is a thing's doesn't capture the walk — things and places come first
       {
