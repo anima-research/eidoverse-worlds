@@ -278,7 +278,7 @@ export function navProbe(heightAt: (x: number, z: number) => number): NavProbe |
       const ground = C.resolveColliders(v, heightAt, PLAN_R, WALKING.tall, true);
       const push = Math.hypot(v.x - x, v.z - z);
       v.set(x, y + WALKING.tall / 2, z);
-      C.resolveColliders(v, heightAt, PLAN_R, WALKING.tall, false);
+      C.resolveColliders(v, heightAt, PLAN_R, WALKING.tall, false, y + WALKING.tall);   // and no higher than the head: a box was looked at over the whole body above
       return { ground, push: Math.max(push, Math.hypot(v.x - x, v.z - z)) };
     },
   };
