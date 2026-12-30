@@ -18,6 +18,7 @@ const stats = { queued: 0, done: 0, failed: 0, stuck: 0, lastLabel: null };
 export const P_GATE = 0;
 export const P_MODEL = 1;
 export const P_AMBIENT = 2;
+export const P_IDLE = 3;
 const STUCK_MS = 20000;
 
 /** `p`'s end, or `ms` without it. `again()` starts the time over. Rejects as `p` does. */

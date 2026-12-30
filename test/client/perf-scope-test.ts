@@ -296,8 +296,9 @@ console.log('PERFSCOPE — switch-on freeze guards: drawWhenMade, bounds, cullin
     ps.setMode('off');
   }
 
-  // Priority: new parts (P_GATE), arriving avatars (P_GATE), and models (P_MODEL) all preempt queued low-priority overlays (P_AMBIENT)
-  { const { warm, P_GATE } = await import('../../client/lib/render/warm-queue.js');
+  // Priority: new parts (P_GATE), arriving avatars (P_GATE), models (P_MODEL), and shadows (P_AMBIENT) all preempt queued low-priority overlays (P_IDLE),
+  // and many normal parts share ONE warm job (no per-part frame wait)
+  { const { warm, warmStats, P_GATE, P_AMBIENT } = await import('../../client/lib/render/warm-queue.js');
     const order: string[] = []; const mk = () => new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
     let releaseFirst: (() => void) | null = null;
     stub.renderer.compileAsync = (o: any) => { order.push(o.name); if (o.name === 'ov0') return new Promise<void>((r) => { releaseFirst = r; }); return Promise.resolve(); };
@@ -306,16 +307,30 @@ console.log('PERFSCOPE — switch-on freeze guards: drawWhenMade, bounds, cullin
     try {
       for (const o of ovs) prewarm.drawWhenMade(o, undefined, { low: true });
       for (let i = 0; i < 200 && !releaseFirst; i++) await tick();
-      let body = false, model = false;
+      let body = false, model = false, shadow = false;
       prewarm.drawWhenMade(chair);
       void warm('avatar', async () => { order.push('BODY'); body = true; }, { p: P_GATE });
       void warm('glb', async () => { order.push('MODEL'); model = true; });
+      void warm('shadow', async () => { order.push('SHADOW'); shadow = true; }, { p: P_AMBIENT });
       releaseFirst!();
-      for (let i = 0; i < 4000 && !(body && model && order.includes('chair')); i++) await tick();
-      const ci = order.indexOf('chair'), bi = order.indexOf('BODY'), mi = order.indexOf('MODEL');
-      check('priority: new parts, arriving avatars, and models all run ahead of remaining low-priority overlays',
-        ci > 0 && bi > 0 && mi > 0 && Math.max(ci, bi, mi) < 4,
+      for (let i = 0; i < 4000 && !(body && model && shadow && order.includes('chair')); i++) await tick();
+      const ci = order.indexOf('chair'), bi = order.indexOf('BODY'), mi = order.indexOf('MODEL'), si = order.indexOf('SHADOW');
+      check('priority: new parts, arriving avatars, models, and shadows all run ahead of remaining low-priority overlays',
+        ci > 0 && bi > 0 && mi > 0 && si > 0 && Math.max(ci, bi, mi, si) < 5,
         order.join(' '));
+      // drain overlays, then verify 30 normal parts share 1 warm job (not 30 separate frame-waiting jobs)
+      prewarm.showUnmade();
+      for (let i = 0; i < 200 && warmStats().running; i++) await tick();
+      const doneBefore = warmStats().done;
+      const parts = Array.from({ length: 30 }, (_, i) => { const m = mk(); m.name = 'p' + i; scene.add(m); return m; });
+      for (const p of parts) prewarm.drawWhenMade(p);
+      for (let i = 0; i < 200 && prewarm.stillUnmade() > 0; i++) await tick();
+      for (let i = 0; i < 40 && warmStats().running; i++) await tick();
+      const jobsAdded = warmStats().done - doneBefore;
+      check('normal new parts share one warm job (no per-part frame wait across 30 parts)',
+        prewarm.stillUnmade() === 0 && jobsAdded <= 2,
+        JSON.stringify({ unmade: prewarm.stillUnmade(), jobsAdded }));
+      for (const p of parts) scene.remove(p);
     } finally {
       releaseFirst?.();
       prewarm.showUnmade();
