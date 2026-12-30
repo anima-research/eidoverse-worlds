@@ -17,6 +17,7 @@ import { readBodyMode } from "../shared/body-mode.js";
 import { describeSky, effectiveSky, effectiveClock, dayPhase, hoursAt } from "../shared/forecast.js";
 import { describeParticles, emitterTransition, transitionLine } from "../shared/particles.js";
 import { saysOf } from "../shared/says.js";
+import { readVarDef, resolveSignVars, saidValue } from "../shared/vars.js";
 import { readOut, openAction } from "../shared/a11y.js";
 import { quoted, nameWords, WORDS_MAX } from "../shared/text.js";
 import { nameShown } from "../shared/protocol/names.js";
@@ -868,9 +869,28 @@ export class AgentSenses {
       { const gr = grabOf(c); if (gr) aff.push(`${describeGrab(gr, "it")} — act {verb: "grab", args: {id: "${this.a.handle(e.id)}"}}`); }
       if (c.motion?.type) aff.push(`in motion (${nameWords(c.motion.type)})`);
       if (c.particles) aff.push(describeParticles(c.particles));
+      const myActor = this.a.actorId ?? null;
+      const varNameOf = (id: string) => this.a.playNameOf(id) ?? this.a.people.get(id)?.name ?? null;
       { const ents = this.a.st.entities as Record<string, any>;
-        for (const line of saysOf(c, { nameOf: (x: string) => (ents[x]?.label ? quoted(ents[x].label, 80) : x), now: Date.now(), videoStates: this.a.videoStates })) aff.push(line); }
+        const signC = typeof c.text?.text === "string" && c.text.text.includes("{{") && this.a.replica?.st
+          ? { ...c, text: { ...c.text, text: resolveSignVars(this.a.replica.st, e.id, c.text.text, (addr: string, act: string | null) => this.a.getPlayValue(addr, act), myActor, varNameOf) } }
+          : c;
+        for (const line of saysOf(signC, { nameOf: (x: string) => (ents[x]?.label ? quoted(ents[x].label, 80) : x), now: Date.now(), videoStates: this.a.videoStates })) aff.push(line); }
       if (c.captions) aff.push(describeCaptions(c.captions));
+      {
+        const varBits: string[] = [];
+        for (const [k, rawV] of Object.entries(c)) {
+          if (!k.startsWith("var:") || !rawV || typeof rawV !== "object") continue;
+          const def = readVarDef(rawV);
+          if (!def || def.seenBy === "nobody") continue;
+          const slug = k.slice(4);
+          const pv = this.a.getPlayValue(`${e.id}/${k}`, def.per === "person" ? myActor : null);
+          if (pv === undefined && (rawV as any).start === undefined && def.seenBy !== "everyone" && def.seenBy !== "self") continue;
+          const val = pv !== undefined ? pv : def.start;
+          if (val !== undefined) varBits.push(`${slug}=${saidValue(def, val, varNameOf)}`);
+        }
+        if (varBits.length) aff.push(`values: ${varBits.join(", ")}`);
+      }
       if (c.lock) aff.push(`🔒 locked (to lift the lock: edit {id: "${this.a.handle(e.id)}", set: {"flags.lock": false}}; to change the thing anyway: edit with throughLock: true; both need the right to edit the thing and, in a world with an owner, a rank of at least builder and at least the lock setter's)`);
       if (c.hidden === true) aff.push(`hidden (not drawn; edit {id: "${this.a.handle(e.id)}", set: {"flags.hidden": false}} shows it)`);
       const copy = c["copy-of"] ? this.a.copyLine(e.id) : null;

@@ -1,4 +1,5 @@
 import { bodyOf } from "../shared/components.js";
+import { createPlayCache } from "../shared/play.js";
 import { CLASSES } from "../shared/protocol/consent.js";
 import { makePosedBy, mayNotPose } from "../shared/posed-by.js";
 import { helloOf, refusalWords } from "../shared/protocol/hello.js";
@@ -208,6 +209,10 @@ export class WorldAgent {
   /** off for the session when this server doesn't know shove (an older deployment answers unknown-arg) */
   private shoveOff = false;
   private holdsNow: Record<string, any> = {};
+  private playCache = createPlayCache();
+  getPlayValue(addr: string, actor: string | null = null): any { return this.playCache.get(addr, actor); }
+  playNameOf(id: string): string | null { return this.playCache.nameOf(id); }
+  applyPlayMessage(msg: any): void { this.playCache.apply(msg); }
   private walkCap: { v: number; until: number } | null = null;
   entities = new Map<string, Entity>();
   requires: string[] = [];
@@ -693,6 +698,9 @@ export class WorldAgent {
           case "holds":
             this.holdsNow = (msg as any).holds && typeof (msg as any).holds === "object" ? (msg as any).holds : {};
             break;
+          case "play":
+            this.applyPlayMessage(msg);
+            break;
           case "your-rights":
             if (msg.rights) this.flying.acceptEffectiveRights(msg.rights, "world");
             break;
@@ -721,7 +729,7 @@ export class WorldAgent {
             if (typeof msg.gen === "number") this.surfaceGen = msg.gen;
             if (msg.yourRights) this.flying.acceptEffectiveRights(msg.yourRights, "world");
             this.reaching.linkLost();   // before the poses and answers that follow it
-            this.entities.clear(); this.people.clear(); this.senses.voices.clear(); this.mounts.clear(); this.bodySeats.clear();
+            this.entities.clear(); this.people.clear(); this.senses.voices.clear(); this.mounts.clear(); this.bodySeats.clear(); this.playCache.reset();
             forgetAllSourceStates(this.videoStates);
             { const h = (msg as any).holds; this.holdsNow = h && typeof h === "object" ? h : {}; }
             this.bodyReader?.forget();

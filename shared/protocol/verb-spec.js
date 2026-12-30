@@ -137,6 +137,8 @@ export const VERBSPEC = {
   "fork-copy": { doc: "a fork's copy of its parent's state (the server's own, while forking; never a person's request)", args: { requests: { type: "any" } } },
   use: { doc: "do something to a thing (inspect shows what it offers you). While you hold it, use {id} with no action fires its grabbable.use (its down; args {phase: 'up'} its up)", args: { id: ref("the thing"), action: { type: "string" }, args: { type: "object" }, dry: { type: "bool", doc: "preview only: what it would write (a script runs dry); nothing is logged" } }, required: ["id"],
     example: { id: "door-1", action: "open" } },
+  var: { ephemeral: true, doc: "set a variable (var:<name>) in the play overlay (not logged). Resolves on the named thing, its object-root, or @world", args: { id: ref("the thing (or '@world') to start lookup from"), name: { type: "string", doc: "the variable name (<name> in var:<name>)" }, value: { type: "any", doc: "the new value (checked against the variable's type and bounds)" }, for: { type: "string", doc: "for per: 'person' variables: whose value to set (default: you; another person needs edit rights and must be present or known to this world)" } }, required: ["id", "name", "value"],
+    example: { id: "board-1", name: "score", value: 3 } },
 };
 // Request words held for a shape that isn't built (PROTOCOL §7a: the avatar guard rails). The authority refuses each by name
 // (`reserved`), never as an unknown verb, so nobody ships a client that sends one with a guessed shape.

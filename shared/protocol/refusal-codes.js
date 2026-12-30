@@ -120,6 +120,7 @@ export const REFUSAL_CODES = Object.freeze({
   "action-taken":   { meaning: "that action name is taken", when: "a socket's station action that a reaction on the host already uses" },
   "name-taken":     { meaning: "that socket name is taken", when: "two sockets of one host with one name" },
   "outside-link":   { meaning: "a link points outside what you publish", when: "publish of a set whose refs name things outside it" },
+  "read-only-var":  { meaning: "you may not change this variable", when: "a var write when changedBy ('rules' or a role) does not admit the caller" },
 });
 export const REFUSAL_SOURCES = Object.freeze(["shared/protocol/verb-spec.js", "shared/protocol/roles.js", "shared/protocol/consent.js", "shared/protocol/script-rules.js", "shared/socket-body.js", "shared/grab.js"]);
 export const DYNAMIC_REFUSALS = Object.freeze(["code", "bad.code", "e.code", "dirty.code", "r.code", "g.code"]);

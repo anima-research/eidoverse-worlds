@@ -802,6 +802,7 @@ await C("D15", "transform rule freeze (PROTOCOL §9.2): every registry field out
     "terrain.layers": "other", "terrain.features": "other", "terrain.heightmap": "other",
     "water.waves": "other", "water.splashes": "other", "water.ripples": "other", "physics-volume.modes": "other", "terrain-tile.mm": "other",
     "script.scope": "other", "script.on": "other", "script.knobs": "other",
+    "var.start": "other", "var.options": "other",
   };
   const NO_FIELDS_ALLOWED = new Set([
     "places", "params", "reactions", "surface", "physics-joint", "joint", "imported", "imported-roles", "imported-bans",

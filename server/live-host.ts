@@ -18,6 +18,7 @@ import { cloneState } from "../shared/protocol/fold.js";
 import { seedPurgedSeqs } from "../shared/protocol/authority/storage.js";
 import { offClock } from "../shared/protocol/authority/ctx.js";
 import { foldWorldName } from "../shared/world-name.js";
+import { PlayValues } from "./play-values.ts";
 
 type Any = any;
 
@@ -122,9 +123,11 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   const custodyFile = opts.custodyFile ?? custodyFileIn(path.dirname(dir));
   const cv = custodyVerdict(custodyFile, entries, from0);
   if (!cv.ok) console.warn(`[world:${name}] read-only: ${cv.why} (expected ${cv.expected}, held ${cv.held ?? "none"}); no key is minted`);
+  const playValues = new PlayValues(dir);
   const w: Any = worldOf({
     name, entries, getBlob, putBlob, now, pace, catalogue: opts.catalogue, rate: opts.rate, workClockMs: opts.workClockMs, scriptWallMs: opts.scriptWallMs,
     scripts: opts.scripts === undefined ? SANDBOX : opts.scripts, present: opts.present, sayFloor: opts.sayFloor, sayAudible: opts.sayAudible, scriptHearsSay: opts.scriptHearsSay, sayIsPrivate: opts.sayIsPrivate, bodyProfileOf: opts.bodyProfileOf, clearIncomingReaches: opts.clearIncomingReaches,
+    play: playValues.store, playValues, knownActor: opts.knownActor,
     writeLine: (line: string) => appendDurable(logPath, line),
     presence: { bodies: {}, holds: {}, ...loadConsent(dir) }, savePresence: saveConsent(dir),
     custody: cv.ok ? custodyAt(custodyFile) : readOnlyCustody(custodyFile, cv.why), provenance: serverProvenance,
@@ -155,6 +158,7 @@ export function openLive(dir: string, name: string, opts: LiveOpts = {}) {
   const resumed = hit ? resumeFold(hit, entries, refused, ckpt && ckpt.seq >= hit.coversIndex ? ckpt.seq : undefined) : null;
   if (lazy && !resumed) return openLive(dir, name, { ...opts, eager: true, [RETRY]: true } as LiveOpts);
   let st = resumed?.st ?? fold(entries);
+  if (st.status === "ok") playValues.loadWorld(st);
   let cachedAt = resumed ? hit!.coversIndex : -1;
   const useCk = ckpt && !simCover ? ckpt : null;
   const ckptSt = useCk ? (resumed?.snap ?? atCover ?? (lazy?.prefix.loadAll(), fold(entries, { until: useCk.seq }))) : null;

@@ -21,6 +21,7 @@ import { shieldOf } from "./body-consent.js";
 import { actionsOf, offersFor, pivotOf } from "./use.js";
 import { BLUEPRINTS } from "./blueprints.js";
 import { baseKinds, entryFor, hasLevel, kindFor, levelFor, perceivable } from "../perceive.js";
+import { mayRead } from "../../play.js";
 const danglingRefs = (...a) => UP.danglingRefs(...a);
 const guess = (...a) => UP.guess(...a);
 const guessEntity = (...a) => UP.guessEntity(...a);
@@ -70,7 +71,7 @@ const READ_VERBS = {
         world: ["create-world {title, text?} — found this world if it doesn't exist (you become its owner)"],
         write: ["create {model?, components?, id?: '$name'} | {from: <blueprint hash | a thing to duplicate>, at?} — the authority mints ids; a '$name' placeholder names the new thing within one request (the reply's ids map it)", "set {id, component, value, merge?}", "delete {id} | {id, component}",
           "place {id, on|beside|hang|against|near|at, facing?, height?, along?, level?, offset?, side?, gap?, attach?}", "turn {id, axis, deg, space?: object|parent|world, about?: pivot|origin}", "batch {requests: [{verb, args}…], label?}", "use {id, action?, args?}", "say {text, to?}",
-          "undo {label?|act?}: a bare undo takes back your latest change (a redo first); the reply names what it undid", "publish {from, name}", "update {copy, to, resolve?}", "sculpt {brush, radius, path?, strength?, height?}: the ground", "sky {…} / weather {…}", "caption {id, session, n, t0, t1, text}: a line of a screen's captions, if its captioners name you", "force {at, radius?, power?}: a blast"],
+          "undo {label?|act?}: a bare undo takes back your latest change (a redo first); the reply names what it undid", "publish {from, name}", "update {copy, to, resolve?}", "sculpt {brush, radius, path?, strength?, height?}: the ground", "sky {…} / weather {…}", "caption {id, session, n, t0, t1, text}: a line of a screen's captions, if its captioners name you", "force {at, radius?, power?}: a blast", "var {id, name, op?, value?, person?}: read or change a live variable on a thing"],
         people: ["warn {who, reason}", "mute {who, minutes, channels?: ['voice','chat'], reason?} / unmute {who}", "kick {who, reason?} (out now; they may come straight back: a ban keeps someone out)", "ban {who, days?, reason?} (leave days out for until lifted) / unban {who}",
           "modlog {who?, before?, limit?}", "bans {}", "who may: your permissions (you.permissions); act only on ranks below yours"],
         scripts: ["upload {text} → src (JavaScript; docs/guide/SCRIPTS.md)", "set {id, component: 'script:<name>', value: {src, scope, on, every?, knobs?}}", "scripts {id?} — what runs here and why not", "scripts {id, script, test: {on: 'use'}} — a dry run", "adopt {id, script, base?} — become a dormant script's sponsor"],
@@ -104,7 +105,16 @@ const READ_VERBS = {
     if (!hasLevel(lvl, "inspect")) return inspection(a.id, "inspect");
     const piv = e.c.motion?.type === "pendulum" ? pivotOf(st, a.id) : undefined;
     const keys = Object.keys(e.c).filter((k) => !k.startsWith("terrain-tile:")), said = Object.fromEntries(Object.entries(e.c).map(([k, v]) => [k, tileSaid(k, v)]));
-    return { ok: true, ...describe(st, a.id, enginePoses(w.sim()), w.presence.holds, { full: true, w, canInspect: true }), born: e.born, components: said, versions: Object.fromEntries(keys.map((k) => [k, versionOf(w, lastTouch(w, a.id, k)?.seq)])), touched: touchedOf(w, a.id, keys), world: worldT(st, a.id),
+    const playMap = {};
+    if (w.play) {
+      const viewerAnon = CTX.isAnon(actor);
+      for (const entry of w.play.entriesForEntity(a.id)) {
+        if (!mayRead(entry, actor, st, viewerAnon)) continue;
+        const k = entry.actor ? `${entry.addr}@${entry.actor}` : entry.addr;
+        playMap[k] = entry.value;
+      }
+    }
+    return { ok: true, ...describe(st, a.id, enginePoses(w.sim()), w.presence.holds, { full: true, w, canInspect: true }), born: e.born, components: said, ...(Object.keys(playMap).length ? { play: playMap } : {}), versions: Object.fromEntries(keys.map((k) => [k, versionOf(w, lastTouch(w, a.id, k)?.seq)])), touched: touchedOf(w, a.id, keys), world: worldT(st, a.id),
       derived: { madeBy: madeBy(w, a.id), ...(piv !== undefined ? { pivot: piv } : {}), ...(modelOf(e.c.model)?.credits ? { asset: modelOf(e.c.model).credits } : {}) },
       children: Object.keys(st.entities).filter((k) => st.entities[k].c.parent?.to === a.id), ...offersFor(st, a.id, actor), yourRole: roleOf(st, actor) };
   },

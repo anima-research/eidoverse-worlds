@@ -70,7 +70,7 @@ export { keyKind, seniorOwnerOf } from "./authority/gate.js";
 import { clearRefsTo, danglingRefs, historyDiff, holdsRefs, lastTouch, opsTouching, stampMedia, stampModelHash, stampShapes, touched, touchedOf, warnOrNot, warnings, withoutRefs } from "./authority/follow-ups.js";
 export { TOUCH_HORIZON } from "./authority/follow-ups.js";
 import { requestEntry, requestOf, boundsOf, buildCreate, buildDelete, buildPlace, buildSet, buildTurn, changeEntry, changeShape, commit, letGoEdited, mint, needEntity, refuseSocket, offRefuse, outsideWorld, resolve, serverWritten } from "./authority/writes.js";
-import { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, WRITE_VERBS } from "./authority/verbs.js";
+import { BATCH_VERBS, FOUNDING_VERBS, SAY_VERBS, SCHEMA_VERBS, VAR_VERBS, WRITE_VERBS } from "./authority/verbs.js";
 import { objectIn } from "./objects.js";
 import { inspects, perceivable, perceivedReply } from "./perceive.js";
 
@@ -292,6 +292,7 @@ const VERBS = {
   ...READ_VERBS,
   ...SCHEMA_VERBS,
   ...WRITE_VERBS,
+  ...VAR_VERBS,
   ...USE_VERBS,
   ...MOD_VERBS,
   ...SAY_VERBS,

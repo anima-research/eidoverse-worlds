@@ -56,10 +56,21 @@ export function reactionsSeen(v) {
   return out;
 }
 
+/** A thing's `var:<k>` as perceived: what a reader needs to show the value the play overlay sends them (its kind, whose it is, its bounds),
+ *  and where it starts, unless only some may see it. One nobody may see isn't there. (Without it a panel or a bind reads blank for
+ *  everybody who can't inspect, while the value itself reaches them.) */
+export function varSeen(v) {
+  if (!isObj(v) || v.seenBy === "nobody") return undefined;
+  const { type, of, per, seenBy, changedBy, start, min, max, options, maxLen, maxItems } = v, open = seenBy === undefined || seenBy === "everyone" || seenBy === "self";
+  return Object.fromEntries(Object.entries({ type, of, per, seenBy, changedBy, ...(open ? { start } : {}), min, max, options, maxLen, maxItems }).filter(([, x]) => x !== undefined));
+}
+
 /** A perceived component's value without its references to things `sees` says no to; undefined when nothing is left. */
 export function perceivedValue(k, v, sees) {
   if (v === REDACTED) return v;
-  const pv = k === "reactions" ? reactionsSeen(v) : v;
+  const base = baseOf(k);
+  const pv = k === "reactions" ? reactionsSeen(v) : base === "var" ? varSeen(v) : v;
+  if (pv === undefined) return undefined;
   if (!sees || !refsOf(k, pv).some((r) => !sees(r.id))) return pv;
   return mapRefs(k, pv, (x) => (sees(x) ? x : null)).value;
 }
@@ -108,10 +119,12 @@ const REPLY = {
   ok: W, dry: W, recorded: W, seq: W, head: W, act: W, txn: W, at: W, inHandAt: W, hand: W, second: W, note: W, release: W, from: W, v: W, volley: W,
   next: W, more: W, floored: W, left: W, vacated: W, pose: W, driver: W, consent: W, outcome: W, delivered: W, class: W, table: W, now: W, channels: W, until: W, logged: W,
   truncated: W, total: W, bounds: W, size: W, front: W, surfaces: W, models: W, blueprints: W, components: W, statuses: W, server: W, effects: W,
-  src: W, name: W, effect: W, undid: W, sculpted: W, grip: W, offset: W, state: W, attempts: W, blocked: W, verbs: W, verb: W, doc: W, oneOf: W,
+  src: W, name: W, effect: W, undid: W, sculpted: W, grip: W, offset: W, state: W, attempts: W, blocked: W, verbs: W, verb: W, doc: W, ephemeral: W, oneOf: W,
   args: W, example: W, held: W, target: W, operator: W,
+  address: W, changed: W, value: TOLD,
   script: NO,
-  id: T, socket: T, holding: T, flying: T, carrying: T, resettles: T,
+  id: T, foundOn: T, socket: T, holding: T, flying: T, carrying: T, resettles: T,
+  for: A,
   settled: { id: T, in: T, pos: W, home: { parent: { to: T }, pos: W, q: W, scale: W } },
   attach: { to: T, host: T, socket: W, action: W, who: W, sync: W, reach: W, poses: W, pose: W, look: W, leave: W, leaveBy: W, input: W, hold: W,
     fromSeat: W, exit: W, enter: W, approach: W, anchor: W },

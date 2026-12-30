@@ -18,6 +18,7 @@ import { hear } from "../shared/chat-window.js";
 import { openLive, isWorldDir, isSwapUnfinished, worldDirConflict } from "./live-host.ts";
 import { dropCache } from "./state-cache.ts";
 import { ENGINE_CATALOGUE, warm, modelsIn } from "./model-catalogue.ts";
+import { namedIn } from "../shared/play.js";
 
 type Any = any;
 /** One chat line as this server's readers hold it (the chat window, history pages, the attest lookup): a say entry
@@ -63,6 +64,8 @@ export type LogHost = {
   /** after a request: every standing pose that carries a reach is held to the tables as they are now, so a hand a consent
    *  no longer allows leaves at once */
   regateReaches?(): void;
+  /** broadcast pending play-overlay deltas to connected clients */
+  broadcastPlay?(): void;
   /** somebody turned touch off, before the reaches are judged again */
   saidStop?(actor: string): void;
   /** the state was replaced under everyone (a fold cache's re-derive disagreed): every client takes a fresh snapshot */
@@ -94,7 +97,7 @@ export class WorldLog {
   stats = { requests: 0, writes: 0 };
   retired = false;
   private retiredAs: Any = WorldLog.RESET;
-  retire(as: Any = WorldLog.RESET) { this.retired = true; this.retiredAs = as; }
+  retire(as: Any = WorldLog.RESET) { this.retired = true; this.retiredAs = as; this.live.playValues?.close?.(); }
   private static RESET = { ok: false, refused: { code: "reset", reason: "this world was reset while the request waited; it is a new world now", fix: "reload, then send it again" } };
   static HALF_RESET = { ok: false, refused: { code: "reset", reason: "this world's reset failed partway and its log was moved aside, so this world takes no writes until the server's operator puts it back",
     fix: "sending it again won't change that; the world's senior owner may reset it again, which is safe: it finishes the erase, and the old log stays in the archive the first attempt made" } };
@@ -112,6 +115,7 @@ export class WorldLog {
       sayIsPrivate: (actor: string) => (this.host?.sayIsPrivate ? this.host.sayIsPrivate(actor) : false),
       bodyProfileOf: (actor: string) => (this.host?.bodyProfileOf ? this.host.bodyProfileOf(actor) : null),
       clearIncomingReaches: (target: string, from: string | null, limb: string | null) => this.host?.clearIncomingReaches?.(target, from, limb) ?? null,
+      knownActor: (id: string) => this.knownIds().has(id),
       ...(STATE_CACHE_EVERY > 0 ? { stateCache: { every: STATE_CACHE_EVERY, onRefold: () => { this.stale = true; for (const a of this.live.actors()) this.actors.add(a); this.host?.resync?.("the world was refolded from its log"); } } } : {}),
       ...(SIM_CHECKPOINT_EVERY > 0 ? { simCheckpoint: { every: SIM_CHECKPOINT_EVERY } } : {}) });
     for (const a of this.live.actors()) this.actors.add(a);
@@ -148,6 +152,14 @@ export class WorldLog {
     this.record(line);
   }
   saveStateCache() { if (!this.retired) this.live.saveCache?.(); }
+  flushPlay() { if (!this.retired) this.live.playValues?.flush?.(); }
+  playSnapshotFor(actor: string | null, anon = false, reader: Any = {}, others: Iterable<Any> = []) {
+    const frame = this.live.play.snapshotFor(actor, this.live.state(), anon);
+    return { ...frame, ...this.playNames(frame.values, { ...reader, actorId: actor }, others) };
+  }
+  playNames(values: Any[], reader: Any = {}, others: Iterable<Any> = []): { names?: Record<string, string> } {
+    const ids = namedIn(values, reader, others); return ids.size ? { names: this.names(ids) } : {};
+  }
   /** A clean shutdown: a sim checkpoint when the engine's tail is a tenth of SIM_CHECKPOINT_EVERY or more (so the next boot
    *  replays little), before saveStateCache (which then covers it). Never throws: the log is already whole without it. */
   checkpointSim() {
@@ -201,6 +213,7 @@ export class WorldLog {
     try { if (this.holdsKey() !== held) this.host?.broadcast({ type: "holds", world: this.name, holds: this.holds() }); this.forwardInbox(); }
     catch (err) { console.error(`[world:${this.name}] holds/inbox after a request failed`, err); }
     try { this.host?.regateReaches?.(); } catch (err) { console.error(`[world:${this.name}] re-gating reaches after a request failed`, err); }
+    try { this.host?.broadcastPlay?.(); } catch (err) { console.error(`[world:${this.name}] broadcasting play values failed`, err); }
   }
   /** A server operator's recorded repair (authority.js operatorRepair: @world's roles/access/default-role/role-defs, unban;
    *  recorded as the operator's act with operator: true). Only server/request-wire.ts's operator-repair reaches it, behind
@@ -619,14 +632,19 @@ export function resetWorld(log: WorldLog): string {
   const arch = path.join(dir, `reset-${new Date().toISOString().replace(/[:.]/g, "-")}`);
   mkdirDurable(arch);
   dropCache(dir);
-  const logFile = path.join(dir, "world.jsonl"), poses = path.join(dir, "poses.json"); let linked = false, posesMoved = false;
+  const logFile = path.join(dir, "world.jsonl"), poses = path.join(dir, "poses.json"), playFile = path.join(dir, "play.json"), playersDir = path.join(dir, "players");
+  let linked = false, posesMoved = false, playMoved = false, playersMoved = false;
   try {
     if (fs.existsSync(logFile)) { keepCopy(logFile, path.join(arch, "world.jsonl")); linked = true; }
     if (fs.existsSync(poses)) { fs.renameSync(poses, path.join(arch, "poses.json")); posesMoved = true; }
+    if (fs.existsSync(playFile)) { fs.renameSync(playFile, path.join(arch, "play.json")); playMoved = true; }
+    if (fs.existsSync(playersDir)) { fs.renameSync(playersDir, path.join(arch, "players")); playersMoved = true; }
     syncDir(arch);
     fs.renameSync(path.join(fresh, "world.jsonl"), logFile);
   } catch (e: Any) { const err: Any = new Error(String(e?.message ?? e)); err.movedTo = arch; err.freshAt = fresh;
     if (posesMoved) try { fs.renameSync(path.join(arch, "poses.json"), poses); } catch { }
+    if (playMoved) try { fs.renameSync(path.join(arch, "play.json"), playFile); } catch { }
+    if (playersMoved) try { fs.renameSync(path.join(arch, "players"), playersDir); } catch { }
     if (linked) try { fs.unlinkSync(path.join(arch, "world.jsonl")); } catch { } try { fs.rmdirSync(arch); } catch { }
     err.logMoved = !fs.existsSync(logFile); throw err; }
   try { syncDir(dir); } catch (e) { console.warn(`[world] reset: ${dir} wasn't synced after the swap (the fresh log is in place): ${e}`); }

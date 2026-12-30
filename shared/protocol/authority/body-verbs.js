@@ -356,7 +356,7 @@ const EMBODIED_VERBS = {
     const wasLeaving = w.leaving; w.leaving = actor; let out; try { out = mine.map((id) => ({ id, r: request(w, actor, "drop", { id }) })); } finally { w.leaving = wasLeaving ?? null; }
     for (const { id, r } of out) if (!r.ok && w.presence.holds[id]?.by === actor) returnHeld(w, actor, id, r.refused?.real ?? r.refused?.code, "left");   // the true reason (a lock), not the one line a basic holder was told
     endDrivesBy(w, w.state(), actor);
-    if (CTX.isAnon(actor)) C.forgetIdentity(w.presence, actor);
+    if (CTX.isAnon(actor)) { C.forgetIdentity(w.presence, actor); w.play?.forgetActor?.(actor); }
     const at = w.presence.bodies[actor]?.at, left = (w.presence.left ??= {}); delete left[actor];
     if (at && !CTX.isAnon(actor)) { left[actor] = at; for (const who of Object.keys(left).slice(0, -LEFT.max)) delete left[who]; }
     delete w.presence.bodies[actor]; forgetReaches(w.presence, actor); clearOccupant(w, actor);

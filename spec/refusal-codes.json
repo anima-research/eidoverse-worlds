@@ -482,6 +482,10 @@
   "outside-link": {
    "meaning": "a link points outside what you publish",
    "when": "publish of a set whose refs name things outside it"
+  },
+  "read-only-var": {
+   "meaning": "you may not change this variable",
+   "when": "a var write when changedBy ('rules' or a role) does not admit the caller"
   }
  }
 }

@@ -25,6 +25,7 @@ import { stepSpeechNotice } from '../../shared/speech.js';
 import { SAMPLE_BYTES } from '../../shared/live-edit.js';
 import { CHORD } from './ui/command-bar.js';
 import { isHidden, hiddenPeople, drops, unheard, metPerson, useIdentities } from './hidden.js';
+import { applyPlayMessage, resetPlayValues } from './play-values.js';
 export const replica = makeReplica({ freeze: CONFIG.dev });
 /** Is this client in a world (it has adopted the authority's cut)? */
 export const replicaActive = () => replica.active;
@@ -908,6 +909,10 @@ async function handle(msg, at) {
       break;
     case 'speech-state': onSpeechState(msg); break;
     case 'log': onLog(msg); break;
+    case 'play':
+      applyPlayMessage(msg);
+      bus.emit('play', msg);
+      break;
     case 'view': onView(msg); break;
     case 'reply': onReply(msg); break;
 
@@ -1006,6 +1011,7 @@ async function handle(msg, at) {
 }
 
 async function onSnapshot(msg) {
+  resetPlayValues();
   if (!msg.state) {
     replica.reset(); report('snapshot', new Error('the server sent no world snapshot (an old server?)'));
     net.joined = false; net.status = 'rejected'; bus.emit('net', net); failSays();
@@ -1042,6 +1048,7 @@ async function onSnapshot(msg) {
   } else if (msg.renameRefused) { CONFIG.name = msg.you; localStorage.setItem('ew-name', msg.you);
     try { const u = new URL(location.href); if (u.searchParams.has('name')) { u.searchParams.set('name', msg.you); history.replaceState(null, '', u); } } catch { } }
   const nextWorldId = typeof msg.world === 'string' ? msg.world : null;
+  net.actor = typeof msg.actor === 'string' ? msg.actor : null;
   const nextActorId = !msg.guest && typeof msg.actor === 'string' ? msg.actor : null;
   const scopeSwitched = (onSnapshot._worldId !== undefined && onSnapshot._worldId !== nextWorldId)
     || (onSnapshot._actorId !== undefined && onSnapshot._actorId !== nextActorId);
