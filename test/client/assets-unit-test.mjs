@@ -514,6 +514,22 @@ console.log('\nLOADGLB CLONE COMPILE');
     check('a mutated first clone does not poison compiledLibs for the first unmodified clone (which then caches for #3)',
       mFirst === 1 && uSecond === 2 && uThird === 2,
       `mFirst=${mFirst}, uSecond=${uSecond}, uThird=${uThird}`);
+
+    // If scene/shadow state changes (e.g. lightFeatures or shadowMap.enabled), the next clone re-compiles once for the new state
+    const prevSM = renderer.shadowMap.enabled;
+    compiles = 0;
+    renderer.shadowMap.enabled = !prevSM;
+    try {
+      await loadGLB(P);
+      const afterToggle = compiles;
+      await loadGLB(P);
+      const afterSecond = compiles;
+      check('changing shadow/light state invalidates compiledLibs and re-compiles once for the new state',
+        afterToggle === 1 && afterSecond === 1,
+        `afterToggle=${afterToggle}, afterSecond=${afterSecond}`);
+    } finally {
+      renderer.shadowMap.enabled = prevSM;
+    }
   } finally {
     renderer.compileAsync = origCompile;
   }

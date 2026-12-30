@@ -478,12 +478,13 @@ export async function loadGLB(libPath, { tier = 'full', beforeCompile = null } =
       .finally(() => { meshes.forEach((m, i) => { m.frustumCulled = prev[i]; }); });
   };
   // all compile paths go through the warm conductor (warm-queue.js): a bare compileAsync starves rAF.
-  // Once glbKey is compiled, unmodified clones share the same pipelines (kept alive by the keeper) and need no warm turn.
+  // Once glbKey is compiled for the current scene/shadow/post state, unmodified clones share the same pipelines (kept alive by the keeper).
   if (mutated) {
     await warm(`compile ${short}`, () => compileUnculled(obj));
     return obj;
   }
-  if (compiledLibs.has(glbKey)) return obj;
+  const stateKey = compileStateKey();
+  if (compiledLibs.get(glbKey) === stateKey) return obj;
   if (!libCompiles.has(glbKey)) {
     loadTrack(`compile:${glbKey}`, `⚙ ${short}`);
     const p = warm(`compile ${short}`, async (alive) => {
@@ -498,16 +499,17 @@ export async function loadGLB(libPath, { tier = 'full', beforeCompile = null } =
         if (performance.now() - t0 >= 4) { await nextFrame(); alive(); t0 = performance.now(); }
       }
     })
-      .then(() => { compiledLibs.add(glbKey); })
+      .then(() => { compiledLibs.set(glbKey, stateKey); })
       .finally(() => { libCompiles.delete(glbKey); loadDone(`compile:${glbKey}`); });
     libCompiles.set(glbKey, p);
     await p;
     return obj;
   }
   await libCompiles.get(glbKey).catch(() => {});
-  if (!compiledLibs.has(glbKey)) {
+  const afterKey = compileStateKey();
+  if (compiledLibs.get(glbKey) !== afterKey) {
     await warm(`compile ${short}`, () => compileUnculled(obj));
-    compiledLibs.add(glbKey);
+    compiledLibs.set(glbKey, afterKey);
   }
   return obj;
   } finally {
@@ -556,7 +558,16 @@ export const parkedClones = () => parked.values();
 export const isParked = (o) => [...parked.values()].includes(o);
 export const wasDrawn = (o) => drawn.has(o);
 
-const compiledLibs = new Set();
+const compiledLibs = new Map();
+const compileStateKey = () => [
+  scene.environment?.uuid ?? '',
+  scene.environmentNode?.id ?? '',
+  scene.fog?.type ?? '',
+  scene.fogNode?.id ?? '',
+  scene.userData?.lightFeatures ?? '',
+  renderer.contextNode?.id ?? '',
+  renderer.shadowMap?.enabled ? renderer.shadowMap.type : -1,
+].join('|');
 const libCompiles = new Map();
 const loadsInFlight = new Map();
 
