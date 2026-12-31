@@ -188,13 +188,13 @@ export function restScene() {
 }
 
 // The default ground: what a world with no terrain stands on (the floor a body meets there is the authority's; this is
-// its picture). A plain dark floor (as dark as main's construct was in October: a desaturated blue-grey ink, so the seafoam HUD stands out without clashing; its lines a soft step lighter) with faint metre tiles and the two lines through the origin, so a walk across an empty world reads
-// as movement and has a middle. It is
-// content, drawn for everyone; the builder's grid is an overlay of its own (edit/edit-grid.js), in build mode only.
+// its picture). A blue-grey floor, light enough that a dark panel (--panel-rgb) and a dark avatar stand out against it, with faint
+// metre tiles and the two lines through the origin. It is content, drawn for everyone; the builder's grid is an overlay of its
+// own (edit/edit-grid.js), in build mode only.
 // It has no edge and no horizon line: it is a disc that travels with the eye (its tiles stay where they are, read from
 // the world position), solid out to `solid` metres and then thinning to nothing by `end`, so what lies beyond it is
 // whatever stands behind: the scene's dark in the construct, the sky's own lower half under a sky. Its own haze (groundHaze) has taken nearly all of it before it thins.
-export const GROUND_LOOK = Object.freeze({ solid: 120, end: 260, base: 0x23262b, tile: 0x2b2f35, axis: 0x3f444c, tileM: 1, fade: [8, 30] });
+export const GROUND_LOOK = Object.freeze({ solid: 120, end: 260, base: 0x454b54, tile: 0x555c67, axis: 0x767f8c, tileM: 1, fade: [8, 30] });
 const groundFollow = () => TSL.positionLocal.add(TSL.vec3(TSL.cameraPosition.x, 0, TSL.cameraPosition.z));
 const groundColor = () => {
   const toEye = TSL.cameraPosition.sub(TSL.positionWorld), far = toEye.length(), xz = TSL.positionWorld.xz;
