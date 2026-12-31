@@ -1,20 +1,6 @@
-// bodyruntime_core — the pure half of a body that brings its own runtime (avatar defs: `runtime`, shared/avatar-defs.js).
-// body-runtime.js maps the declared kind to reviewed built-in code; this half knows the frame order and runs it, with no
-// DOM and no THREE of its own, so test/client/body-runtime-test.ts drives it headless.
-//
-// kind 'claude-robot-dof' (client/lib/avatar/body-runtimes/claude-robot-dof.js): a hardware-DOF runtime. Retargeted human clips
-// ask a machine for poses its joints can't take; the module projects each pose onto the body's real joints and clamps
-// it to their ranges. Its order, and where it lands in Avatar.update:
-//   at load, before anything poses the body   initArmDOF(vrm, hinges), setupHandDOF(vrm, hinges), setupLegDOF(vrm),
-//                                             setupCrown(vrm)
-//   right after the clip's mixer.update       every bound value written (three's PropertyMixer.apply skips a value that
-//                                             didn't change, so a held key would leave a pass reading its own output
-//                                             from the frame before), then keepArmPose(vrm): the clip's arm pose
-//   last before vrm.update (after every       rehomeBody, applyHardwareDOF(LEG_JOINTS), applyLegClearance, applyArmDOF,
-//   other bone writer: reach, one-shot anims, XR)     applyHandDOF, applyHeadExpression, applyCrown. The body's own limits
-//                                             get the final word over every pose but a held pose's raw bones (Avatar._applyRawPose, after)
-// Every step is optional (a module exports what it has). None can break a frame: a step that throws is reported once
-// and skipped from then on, and the body plays on unclamped rather than not at all.
+// Pure headless core for avatar body runtimes (shared/avatar-defs.js `runtime`).
+// For 'claude-robot-dof', runs writeAll + keepArmPose after mixer.update (Three's PropertyMixer.apply skips unchanged
+// held keys), then hardware DOF/crown limits before vrm.update. Any throwing step is reported once and skipped.
 
 /** Write every active binding's current value, as PropertyMixer.apply would if the value had changed. */
 export function writeAll(mixer) {

@@ -15,7 +15,6 @@ export const GOOD_FAITH_WORDS = 'This is me, or I act for them. I say this in go
 export const FORM_OFF_HOURS = 24;
 export const FORM_OFF_WORDS = `When too many messages come, you can turn off the form for people outside. It comes back by itself after ${FORM_OFF_HOURS} hours. Until then the page shows your mail address and says what to write. People can still look up a number.`;
 export const FORM_NEEDS_EMAIL = 'The form for people outside can’t be turned off yet, because there’s no mail address to show instead. Set REPORT_EMAIL and restart the server.';
-/** For whoever answers a report. */
 export const ANSWER_WORDS = 'Whoever sent it may read your answer. Put no keys, names or other people’s words in it.';
 /** The hours an operator is asked to look at a notice in. */
 export const NOTICE_HOURS = 48;

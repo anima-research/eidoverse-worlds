@@ -3,7 +3,6 @@ import { makeHidden } from '../../shared/hidden.js';
 
 export const HIDDEN_KEY = 'ew-hidden';
 const here = { identityOf: () => null, met: new Map() };   // met: name → {session, guest}
-/** net.js tells this who is behind a name here. */
 export function useIdentities(identityOf) { here.identityOf = identityOf; }
 
 const people = makeHidden({
@@ -11,7 +10,6 @@ const people = makeHidden({
   save: (o) => { try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(o)); } catch { /* private mode */ } },
   idOf: (name) => here.identityOf(name),
 });
-/** Is this person (a name or an identity) hidden or muted for me? */
 export const { isHidden, isMuted, idFor, drops, unheard, list: hiddenPeople } = people;
 
 /** Hide or mute someone for me (`what`: 'hide' | 'mute'), or stop. The server is told (net.js `unheard`), and takes a
@@ -34,6 +32,5 @@ export function metPerson({ id: name, actorId, session = null, guest = false }) 
   here.met.set(name, { session, guest });
   return guest && people.meet(actorId, session);
 }
-/** What Block means (the word people read for `hide`), said once it is done. */
 export const blockWords = (name) => `${name} is blocked: you won't see, hear or read them, and they can't touch or move you. They can still see and hear you.`
   + (here.met.get(name)?.guest ? ' They are a guest: if they come back as a new one, block them again.' : '');

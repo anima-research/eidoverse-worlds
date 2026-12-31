@@ -3,7 +3,6 @@ import fs from "node:fs"; import { spawn, spawnSync } from "node:child_process";
 /** `born` is when the process started, on Windows only: read for comparing within one table, so its unit doesn't matter. */
 export type Row = { pid: number; pgid: number; ppid: number; zombie: boolean; born?: number };
 
-// ---- Windows: the process table from the kernel's own list, in process (the same processes Win32_Process reports) ----
 /** Which source answered the last Windows table read: "kernel" (in process) or "powershell" (Win32_Process). */
 export const winTable = { source: "" as "" | "kernel" | "powershell" };
 /** The rows of a SystemProcessInformation buffer (64-bit Windows). Each entry holds the distance to the next one at 0 (0: the
@@ -32,7 +31,6 @@ export function kernelTable(): Row[] | null {
   return tableFailed("the list is over 64 MB");
 }
 
-/** Every process on this machine, as far as this OS lets us see it. */
 export function processTable(platform: NodeJS.Platform = process.platform): Row[] {
   const proc = platform === "linux" ? procTable() : null; if (proc) return proc;
   if (platform === "win32") {
@@ -95,7 +93,7 @@ export function killSuite(root: number, sig: NodeJS.Signals, platform: NodeJS.Pl
   for (const pid of (members.length ? members : [root]).reverse()) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", timeout: 15_000 });
 }
 
-// ---- the gate's kill path, asynchronous end to end: on Windows a synchronous WMI query or taskkill can block forever when a
+// Asynchronous kill path: on Windows a synchronous WMI query or taskkill can block forever when a
 // grandchild holds its pipe. Each child call here has a bound, past which we give up on the answer and say so.
 
 function outputOf(cmd: string, args: string[], ms: number): Promise<string | null> {
@@ -137,7 +135,7 @@ export async function stillRunning(read: () => number[] | null | Promise<number[
 }
 let unlistedSaid = false;
 
-// ---- Windows: a job object. A process id and a parent id are not proof of ancestry there: ids are reused and a parent id is
+// Windows job object: a process id and a parent id are not proof of ancestry there: ids are reused and a parent id is
 // never updated, so a walk from a suite's id can claim processes that ran long before it (CI run 46055310133: 127 of them,
 // the runner's own ancestors among them). A job is the kernel's own record of what a process started, whoever has exited since.
 type Job32 = { CreateJobObjectW(a: null, n: null): bigint; OpenProcess(access: number, inherit: number, pid: number): bigint; AssignProcessToJobObject(j: bigint, h: bigint): number;
@@ -208,18 +206,9 @@ export async function killSuiteAsync(root: number, sig: NodeJS.Signals, platform
 /** What the POSIX at-exit wait saw: how many of its groups still had a member at its last answered read (0: all gone; null:
  *  no read answered), after `polls` reads of the table. */
 export type AtExitWait = { left: number | null; polls: number };
-/** At exit, nothing async: signal each group and wait for it (POSIX), or kill every still-running root's tree with one bounded synchronous
- *  taskkill (Windows). It has to end before we do: a child spawned attached is in Bun's kill-on-close job and dies with us,
- *  and then /T finds nothing of what it started (a non-Bun grandchild, a detached leaf): a kill started and left running
- *  orphaned both (PG24). One taskkill names every root, so the wait is one bound, not one per root. On Windows the caller
- *  passes only roots it knows are still running (an exited root's id may be someone else's by now); on POSIX it may pass an
- *  exited leader too, since its group outlives it while a member runs (run-client). On POSIX a SIGKILL is only delivered,
- *  not done: a member still runs until the kernel schedules its exit (a big heap takes ~100 ms a GB to free), so this waits,
- *  up to `ms`, until no group has a member that isn't a zombie (PG24, CI run 46298736909: both grandchildren still up after
- *  run-client exited); a `ps` that fails or doesn't answer in the time left counts as unknown, so the wait goes on (review
- *  #395); when the bound runs out first, one line on stderr names the groups left, or all of them when no read answered.
- *  A zombie is ps's sense of gone: on Linux a multithreaded process whose leading thread has exited reads as one while its
- *  other threads still free its memory (cold read, 11-29). */
+/** Synchronous at-exit kill: SIGKILLs each POSIX group and polls up to `ms` until no non-zombie members remain
+ *  (SIGKILL delivery isn't exit completion, and Linux reports exiting multithreaded leaders as zombies while sibling
+ *  threads free memory). On Windows, runs one bounded `taskkill /T /F` over live roots (pass only live PIDs: PID reuse). */
 export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = platform === "win32" ? 5000 : 2000): AtExitWait | undefined {
   const ids = [roots].flat();
   if (platform !== "win32") {

@@ -64,12 +64,8 @@ export const UNSEEN_ZONE = "this space";
 /** A room's name in a notice: marked as somebody's words unless it's one plain word. */
 export const roomWords = (label) => (label === UNSEEN_ZONE ? label : nameWords(label));
 
-/** Server-authored disclosure shown on entering or editing an audio-volume:
- *  - Any containing volume with inOut === 0 (even when wrapped in a higher-priority volume): private booth disclosure
- *    naming every role allowed to read all chat in this world (not only owners).
- *  - Attenuated room (0 < inOut < 1): honest notice that voice is quieter outside while text still carries to full range.
- *  - Reach-changing volume (widening or narrowing speaking radius vs world open-air reach): explicit reach notice.
- *  `entered === false` (in-place edit while stationary inside the same volume) phrases it as "<Name> changed:" instead of "Entered <Name>." */
+/** Server-authored disclosure on entering (`entered: true`) or editing (`entered: false`) an audio-volume:
+ *  private booth (`inOut === 0`, naming all `readChat` roles), attenuated room (`0 < inOut < 1`), or reach-changing volume. */
 export function audioVolumeNotice(vol, cfg = null, containingVols = null, entered = true, readChatRoles = null) {
   const list = Array.isArray(containingVols) && containingVols.length ? containingVols : (vol ? [vol] : []);
   const priv = list.find((v) => v && v.inOut === 0) ?? null;
@@ -130,15 +126,10 @@ export function stepSpeechNotice(prev, msg, worldKey = null) {
   return { next, lines, warn };
 }
 
-/**
- * Evaluate audibility & perceived loudness (0..1) from speakerPos to listenerPos.
- * - `mode`: "text" (say/caption) or "voice" (SFU/WebAudio).
- * - `wasInRange`: applies SPEECH_HYSTERESIS (1.10×) to the exit rim so boundary steps never flap.
- * - `maxHearingRadius` (compat alias: `earmuffs`): listener-side narrow-only radius cap (never widens past world or volume rules).
- * - `bodilessListener`: spectator or unbound aux leg without readChat.
- * Privacy invariant (PB): EVERY containing volume's boundary multiplies `mult` when crossed, so an
- * enclosing higher-priority volume can never dissolve an inner `inOut === 0` (or `outIn === 0`) booth.
- */
+/** Audibility & loudness (0..1) from `speakerPos` to `listenerPos` (`mode`: "text"|"voice", `wasInRange`: 1.10× exit
+ *  hysteresis, `maxHearingRadius`/`earmuffs`: narrow-only cap, `bodilessListener`: spectator/unbound aux).
+ *  Privacy invariant: every crossed containing volume multiplies `mult`, so an outer volume never dissolves an inner
+ *  `inOut === 0` or `outIn === 0` booth. */
 export function speechGain(cfg, volumes, speakerPos, listenerPos, { mode = "text", wasInRange = false, maxHearingRadius = null, earmuffs = null, bodilessListener = false } = {}) {
   const sp = pos3(speakerPos) ? speakerPos : null;
   const lp = pos3(listenerPos) ? listenerPos : null;

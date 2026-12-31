@@ -7,18 +7,8 @@ const mk = (tag, className, cssText) => {
   return n;
 };
 
-/** A column of labelled sliders over a mutable table.
- *
- *  fields: [key, lo, hi, step][] — a field whose current value reads undefined
- *  is skipped (the joint panel's specs differ per joint).
- *  opts:
- *    get/set   — indirection for nested tables (default: obj[key])
- *    fmt(k, v) — readout text (default String(v))
- *    label(k)  — row name (default the key itself)
- *    onSet(k)  — called after every write (live retune hooks)
- *    vW        — the value column's width (the label column's is CSS's: index.html's row rule)
- *  Returns { el, repaint } — repaint re-reads the table into fresh rows, which
- *  is the whole reset story: write the defaults, call repaint. */
+/** Column of labelled range sliders over a mutable table (`fields`: `[key, lo, hi, step][]`, skipping `undefined` values).
+ *  Returns `{ el, repaint }`; call `repaint()` after resetting table values to refresh rows. */
 export function sliderTable(fields, obj, {
   get = (k) => obj[k], set = (k, v) => { obj[k] = v; },
   fmt = (k, v) => String(v), label = (k) => k, onSet = null,
@@ -114,7 +104,6 @@ export function checkRow(labelText, get, set, { className = 'row', hint = '', ar
   return wrap;
 }
 
-/** Convenience wrapper for live on/off Settings toggles (pill switch style). */
 export const toggleRow = (labelText, get, set, opts = {}) =>
   checkRow(labelText, get, set, { ...opts, toggle: true });
 
@@ -165,7 +154,6 @@ export function noteRow(text, { className = 'row-note', dataNote = '' } = {}) {
   return d;
 }
 
-/** Append an inline "reload" chip inside a row's `.ctl` when a setting takes effect on page reload. */
 export function needsReload(row, title) {
   if (row.querySelector('.reload')) return;
   const b = document.createElement('button');
@@ -180,7 +168,6 @@ export function needsReload(row, title) {
   }
 }
 
-/** Toggle the inline "reload" chip to match whether a setting still differs from its boot value. */
 export function syncReload(row, needed, title) {
   if (needed) needsReload(row, title);
   else row.querySelector('.reload')?.remove();
@@ -193,7 +180,6 @@ export function btn(labelText, fn, cssText = '') {
   return b;
 }
 
-/** A row of buttons that share the width. */
 export function btnRow(...buttons) {
   const wrap = mk('div', null, 'display:flex; flex-wrap:wrap; gap:3px;');
   for (const b of buttons) { b.style.flex = '1 0 auto'; wrap.appendChild(b); }
@@ -231,7 +217,6 @@ export function infoBadge(tip, label = 'More information') {
   return frag;
 }
 
-/** A titled group of rows wrapped in a subtle card surface (.sec-group > .sec-cap + .sec-card). */
 export function sectionCard(title, ...children) {
   const group = mk('div', 'sec-group');
   if (title) group.appendChild(sectionHead(title));
@@ -248,7 +233,6 @@ export function rowHtml(label, ctl, { title = '', cls = '', tag = 'label' } = {}
   return `<${tag} class="row wide${cls ? ` ${cls}` : ''}"${t}><span class="nm"${t}>${escapeHtml(label)}</span> <span class="ctl">${ctl}</span></${tag}>`;
 }
 
-/** HTML string sibling of sectionCard() (.sec-group > .sec-cap + .sec-card). */
 export function cardHtml(title, innerHtml, { headCls = '', cardCls = '' } = {}) {
   const head = title ? `<h4 class="sec-cap${headCls ? ` ${headCls}` : ''}">${escapeHtml(title)}</h4>` : '';
   return `<div class="sec-group">${head}<div class="sec-card${cardCls ? ` ${cardCls}` : ''}">${innerHtml}</div></div>`;

@@ -1,5 +1,3 @@
-// camview — a refresh keeps the camera: its angle and distance are left in this tab's storage as the page goes, and put back when
-// the same world is reloaded and my body is back where it stood. Any other arrival gets the camera behind the body (restore.js).
 const KEY = 'ew-cam-view';
 const reloaded = () => { try { return performance.getEntriesByType('navigation')[0]?.type === 'reload'; } catch { return false; } };
 

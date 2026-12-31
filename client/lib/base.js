@@ -218,13 +218,11 @@ function preferredColor(name) {
 
 const claimed = new Map();
 
-/** The colour to draw `name` in, anywhere in the UI. */
 export function colorFor(name) {
   const k = String(name ?? '').toLowerCase();
   return claimed.get(k) ?? preferredColor(name);
 }
 
-/** Re-negotiate colours for the people present. Call on roster changes. */
 export function assignColors(names) {
   const present = [...new Set(names.map((n) => String(n ?? '').toLowerCase()))].filter(Boolean).sort();
   const used = new Set();

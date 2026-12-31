@@ -1,15 +1,6 @@
-// simmath — deterministic sin/cos/atan2/exp for sim code. The host's Math.* are implementation-approximated, and two
-// correct engines disagreeing in the last bit is a forked world; everything here is built only from IEEE-754-exact
-// operations (+ − × ÷, sqrt, comparisons, floor/abs/min/max, explicit-endian byte views) in a FIXED order, so the
-// result is bit-identical on every conforming engine.
-//
-// THE COEFFICIENTS ARE THE VERSION: changing any constant, reduction word or polynomial order changes what old logs
-// replay to. That is an epoch bump (SIMMATH_ID), never a patch.
-//
-// Accuracy: within ~4.5e-16 absolute of libm (about 2 ulp of a result near 1; near a zero of sin/cos that is many ulps of
-// the tiny result), not correctly rounded (identical matters, not perfect). Two-word Cody–Waite reduction keeps full
-// accuracy to |x| ≤ ~1e6 rad; beyond that it degrades identically everywhere. NaN in → NaN out; sinT/cosT(±∞) → NaN;
-// expT(−∞) → 0, expT(+∞) → +∞.
+// Deterministic sin/cos/atan2/exp built solely from IEEE-754-exact ops in a fixed order (host Math.* varies across engines).
+// FROZEN COEFFICIENTS: changing any constant, reduction word, or polynomial order alters log replay and requires a
+// SIMMATH_ID epoch bump. Accuracy: ~4.5e-16 abs to |x| <= 1e6 rad (Cody-Waite); NaN->NaN, sinT/cosT(±∞)->NaN, expT(-∞)->0.
 
 export const SIMMATH_ID = 'simmath@0.1.0';
 

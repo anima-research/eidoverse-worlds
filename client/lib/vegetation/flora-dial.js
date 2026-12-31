@@ -3,7 +3,6 @@
 import { densityCount } from './grass-quality.js';
 import { mulberry32 } from '../../../shared/rand.js';
 
-// ---- density dial ----------------------------------------------------------
 // The perf governor thins the meadow before dropping resolution: the instanced attributes are shuffled once
 // (deterministically: a field must stay the same field), so InstancedMesh.count is a uniform-density dial.
 /** Put a stroke's first `n` plants in the order the dial thins them in: the same shuffle every time. `lists`: [{array, itemSize}]. */
@@ -30,7 +29,6 @@ export function wireDensityDial(field) {
   for (const a of attrs) a.needsUpdate = true;
   // the stem mesh (shrub wood) reads the same arrays, so only the count needs mirroring
   field.setDensity = (f) => {
-    // densityCount owns the clamp, including genuine zero for `off`
     const keep = densityCount(field.count, f);
     field.mesh.count = keep;
     if (field.stemMesh) field.stemMesh.count = keep;

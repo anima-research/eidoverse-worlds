@@ -1,13 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Deterministic generator for `#14` non-humanoid resident-body test fixtures:
- *   - `test/fixtures/dumb-cloud.glb`: faceted low-poly white puff cloud with dark gem eyes, rosy cheeks,
- *     smile, two floating knit red-and-cream mittens (`reach:mitten_l`, `reach:mitten_r`, `mode: "ik"`,
- *     `stretch: "free"`, capped `maxExtendM: 2.0`), and a 3-joint top antenna (`reach:antenna`,
- *     `mode: "aim"`, weighted FK with per-joint clamps). Zero VRM, zero humanBones, zero animation clips.
- *   - `test/fixtures/dumb-cloud-single.glb`: minimal single-effector variant with only `reach:antenna`
- *     (proving pairing is never assumed).
- *
+ * Generates deterministic `#14` non-humanoid test fixtures (`test/fixtures/dumb-cloud.glb` and `dumb-cloud-single.glb`).
  * Run: bun tools/build-dumb-cloud.ts
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -89,7 +82,6 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
     { name: "StarBobble", pbrMetallicRoughness: { baseColorFactor: [0.94, 0.56, 0.06, 1], metallicFactor: 0.15, roughnessFactor: 0.35 } },
   ];
 
-  // Mesh 0: CloudBody (puffy faceted cloud + cute face)
   const cloudWhite: PrimData = { positions: [], normals: [], material: 0 };
   addIco(cloudWhite, 0.0, 1.14, 0.0, 0.33, 0.31, 0.27);
   addIco(cloudWhite, -0.29, 0.97, 0.02, 0.27, 0.25, 0.24);
@@ -101,7 +93,6 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
   const cloudFace: PrimData = { positions: [], normals: [], material: 1 };
   addIco(cloudFace, -0.13, 0.97, 0.29, 0.042, 0.048, 0.032);
   addIco(cloudFace, 0.13, 0.97, 0.29, 0.042, 0.048, 0.032);
-  // Cute U-smile from 3 tiny faceted segments
   addBox(cloudFace, -0.035, 0.895, 0.305, 0.016, 0.014, 0.012);
   addBox(cloudFace, 0.0, 0.882, 0.308, 0.028, 0.011, 0.012);
   addBox(cloudFace, 0.035, 0.895, 0.305, 0.016, 0.014, 0.012);
@@ -110,11 +101,9 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
   addIco(cloudCheeks, -0.22, 0.90, 0.26, 0.052, 0.028, 0.018);
   addIco(cloudCheeks, 0.22, 0.90, 0.26, 0.052, 0.028, 0.018);
 
-  // Mesh 1: Antenna stem segment (extends +Y from 0 to 0.13)
   const stemPrim: PrimData = { positions: [], normals: [], material: 5 };
   addBox(stemPrim, 0, 0.065, 0, 0.018, 0.065, 0.018);
 
-  // Mesh 2: Antenna star/bobble tip
   const tipPrim: PrimData = { positions: [], normals: [], material: 6 };
   addIco(tipPrim, 0, 0.045, 0, 0.055, 0.055, 0.055);
 
@@ -125,7 +114,6 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
   ];
 
   if (withMittens) {
-    // Mesh 3: Left Mitten (thumb toward +X inward)
     const mitRedL: PrimData = { positions: [], normals: [], material: 3 };
     addIco(mitRedL, 0, 0.02, 0, 0.075, 0.105, 0.055);
     addIco(mitRedL, 0.065, 0.015, 0.015, 0.035, 0.045, 0.032);
@@ -133,7 +121,6 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
     addBox(mitCuffL, 0, -0.075, 0, 0.068, 0.028, 0.052);
     meshDefs.push({ name: "MittenLMesh", prims: [mitRedL, mitCuffL] });
 
-    // Mesh 4: Right Mitten (thumb toward -X inward)
     const mitRedR: PrimData = { positions: [], normals: [], material: 3 };
     addIco(mitRedR, 0, 0.02, 0, 0.075, 0.105, 0.055);
     addIco(mitRedR, -0.065, 0.015, 0.015, 0.035, 0.045, 0.032);
@@ -142,7 +129,6 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
     meshDefs.push({ name: "MittenRMesh", prims: [mitRedR, mitCuffR] });
   }
 
-  // Pack geometry buffers
   const chunks: Uint8Array[] = [];
   const bufferViews: any[] = [];
   const accessors: any[] = [];
@@ -203,19 +189,6 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
     meshes.push({ name: md.name, primitives });
   }
 
-  // Node hierarchy:
-  // 0: CloudRoot (tags: root, seat)
-  // 1: CloudBody (mesh 0)
-  // 2: CloudHead (tags: head, gaze) @ (0, 0.97, 0.20)
-  // 3: Antenna_1 (mesh 1) @ (0, 1.43, 0)
-  // 4: Antenna_2 (mesh 1) @ (0, 0.13, 0) [child of 3]
-  // 5: Antenna_Tip (mesh 2, tag reach:antenna) @ (0, 0.13, 0) [child of 4]
-  // 6: NameplateAnchor (tag nameplate) @ (0, 1.92, 0)
-  // If withMittens:
-  // 7: MittenL_Anchor @ (-0.42, 0.96, 0.06)
-  // 8: MittenL (mesh 3, tag reach:mitten_l) @ (-0.18, 0.04, 0.08) [child of 7]
-  // 9: MittenR_Anchor @ (0.42, 0.96, 0.06)
-  // 10: MittenR (mesh 4, tag reach:mitten_r) @ (0.18, -0.04, 0.08) [child of 9]
   const rootChildren = withMittens ? [1, 2, 3, 6, 7, 9] : [1, 2, 3, 6];
   const nodes: any[] = [
     { name: "CloudRoot", children: rootChildren, extras: { eidoverse: { tags: ["root", "seat"] } } },
@@ -364,16 +337,13 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
 
   const out = new Uint8Array(totalLen);
   const dv = new DataView(out.buffer);
-  // GLB header
   dv.setUint32(0, 0x46546c67, true); // 'glTF'
   dv.setUint32(4, 2, true);          // version 2
   dv.setUint32(8, totalLen, true);
-  // JSON chunk
   dv.setUint32(12, jsonLen, true);
   dv.setUint32(16, 0x4e4f534a, true); // 'JSON'
   out.set(jsonBytesRaw, 20);
   for (let i = 0; i < jsonPad; i++) out[20 + jsonBytesRaw.byteLength + i] = 0x20;
-  // BIN chunk
   const binOff = 20 + jsonLen;
   dv.setUint32(binOff, binLen, true);
   dv.setUint32(binOff + 4, 0x004e4942, true); // 'BIN\0'

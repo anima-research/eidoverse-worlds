@@ -45,12 +45,9 @@ export function waterCurrent(w) {
   return [0, 0];
 }
 
-/** The water's force on one floating part, excluding gravity (the solver applies that): `mass` kg, its
- *  centre at height `y` with extent `r` (metres either side), moving at `v` [x,y,z], under a surface at
- *  `surface`. The water itself moves at `current` [x, z, y?] — a river's flow, the surf's drift, and (the
- *  third, optional) the swell's own rise and fall, which carries a floating body with it. Drag is linear
- *  plus quadratic in the velocity RELATIVE to that. Writes newtons into `out` [x,y,z] and returns the
- *  submerged share (0 when the part is clear of the water). */
+/** Buoyancy + linear/quadratic drag (excluding gravity) for a part of `mass` kg, centre `y`, half-extent `r`,
+ *  velocity `v` [x,y,z], under `surface`. Note `current` is `[x, z, y?]` (optional vertical swell rise).
+ *  Writes newtons to `out` [x,y,z] and returns submerged fraction `[0, 1]`. */
 export function partWaterForce(mass, y, r, v, surface, current, out) {
   const sub = Math.min(1, Math.max(0, (surface - (y - r)) / (2 * r)));
   if (sub <= 0) { out[0] = out[1] = out[2] = 0; return 0; }

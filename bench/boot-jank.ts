@@ -211,7 +211,6 @@ if (MBIT > 0) {
   });
 }
 
-// ---- the document-start recorder --------------------------------------------
 // Installed before any module runs. Wraps the GPU entry points so each frame
 // knows what landed inside it. Chrome compiles in the GPU process, so a long
 // rAF gap right AFTER pipeline creation is the compile stall even when the

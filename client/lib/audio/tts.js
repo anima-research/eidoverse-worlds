@@ -288,7 +288,6 @@ export function stopPacer() {
 
 let _lastRms = 0, _audibleAt = 0;
 
-/** Probe seam: is the mouth open, and how much is waiting to be said? */
 export const mouthInfo = () => ({ pacing: !!pacer, queued: queue.length, playhead });
 
 export function speakOwnSays(bus, myId) {
@@ -305,7 +304,6 @@ export function speakOwnSays(bus, myId) {
   });
 }
 
-/** The generator track's identity, for a probe to compare against the sender's track. */
 export const genTrackInfo = () => (genTrack
   ? { id: genTrack.id, kind: genTrack.kind, readyState: genTrack.readyState, enabled: genTrack.enabled }
   : null);

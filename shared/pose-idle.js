@@ -1,9 +1,6 @@
-/** Idle pose suppression shared by browser (`client/lib/net.js`) and `/mcpl` (`mcpl/agent.ts`).
- *
- *  Suppresses repeated 15 Hz / 10 Hz `pose` frames when motionless and unchanged within `POSE_EPS`, while sending
- *  immediately on any change, one-shot `anim` (plus its clearing frame), active `reach`, or `POSE_KEEPALIVE_MS`.
- *  Liveness is tracked independently by `server/server.ts` (`PRESENCE_STALL_MS` ping/pong) and late-join visibility
- *  by `buildSnapshot` (`settledPose(o.lastPose)`). */
+/** Idle pose suppression shared by browser and MCPL: drops unchanged frames within `POSE_EPS`, flushing
+ *  immediately on any delta, active `anim`/`reach`, or `POSE_KEEPALIVE_MS`. Liveness is tracked independently
+ *  by `server/server.ts` (`PRESENCE_STALL_MS`). */
 
 export const POSE_EPS = 0.001;
 export const POSE_KEEPALIVE_MS = 5_000;

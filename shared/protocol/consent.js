@@ -84,12 +84,9 @@ const inBodyClamp = (dx, dy, dz, margin = 0) =>
   && dy >= MIN_CONTACT_Y_M - margin
   && dy <= MAX_CONTACT_Y_M + margin;
 
-/** What a point in a body's own frame is on: its declared contact receivers (capsules, spheres) and its coarse volume, which is a
- *  non-humanoid's clamped `meshBox`, else an upright cylinder as wide as the body's parts may be from its middle in `pose`
- *  (partsWithin). Nobody here knows where a part is now, so a point in that cylinder counts as intimate wherever it is: the other
- *  places are touched by name. A non-humanoid mesh is what its maker marked, the nearest mark first.
- *  `dist` is how far the point is from the body, for its personal space: that is kept round the narrow cylinder, whatever the
- *  body does, so that nobody's bubble grows by lying down. Callers convert with `worldToBodyLocal` first. */
+/** Classify a body-local point (caller converts via `worldToBodyLocal`) against declared receivers and coarse
+ *  volume (non-humanoid `meshBox`, else upright humanoid cylinder counted as intimate). `dist` measures from
+ *  the narrow core cylinder so lying down never grows personal space. */
 function bodyHit(bodyAt, p, extent, pose) {
   const dx = p[0] - bodyAt[0], dy = p[1] - bodyAt[1], dz = p[2] - bodyAt[2];
   if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return { cls: null, dist: Infinity };
@@ -128,12 +125,9 @@ export function reachHitClass(bodyAt, p, extent = null, spaceM = 0, pose = null)
 
 /** How far from its middle a body may have a part now, in world metres: when it grows, a hand resting there is asked about again. */
 export const bodyWidth = (extent, pose) => partsWithin(extent, pose) * Math.max(1, (extent?.height ?? 0) / CORE_HEIGHT_M) * clampBodyScale(pose?.scale);
-/** Who a hand touches: the one question, for the relay (server/reach-gate.ts) and for the authority's `reach` alike.
- *  `bodies`: everybody here as {key: whose body, at: root [x, y, z] or null, pose: presence, contacts, bounds, space: world metres};
- *  `me`: the reacher's key. The target is {owner, point, standoff?} (a named point of the body `owner`), {owner, p} (a place in that
- *  body's frame) or {p} (a place in the world). A named point is on its owner by its own class. Every target is also a place, and
- *  whoever is at that place is touched too: a point an avatar's maker put beside the body may lie on somebody else.
- *  → {point?, hits: [{body, cls, point, at?}]}, the owner first and never the reacher, or {no: "point" | "place"}. */
+/** Resolve all bodies hit by a reach target (`{owner, point, standoff?}`, `{owner, p}`, or `{p}`).
+ *  Named points hit their owner by point class and also check their world position against other bodies.
+ *  Returns `{point?, hits: [{body, cls, point, at?}]}` (owner first, excluding `me`) or `{no: "point"|"place"}`. */
 export function whoIsAt(bodies, me, { owner = null, point, standoff = 0, p }) {
   const hits = [], named = point === undefined ? null : namedPointClass(point, owner.contacts ?? CONTACT_POINTS);
   let at = p;

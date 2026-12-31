@@ -136,17 +136,9 @@ export const gateRunning = () => !_gain || !_ctx?.state || _ctx.state === 'runni
 /** Does a release have a lookahead tail to let out? null with no graph yet (a raw or synth lane has none). */
 export const gateLookahead = () => (_gain ? !!_look : null);
 
-// The envelope runs on performance.now, the gain on the audio clock, and a suspended context stops only the latter: a
-// suspend during the release fade leaves the gain where it was (measured: 0.37 on resume). So when the context runs
-// again, the envelope restarts from the gain's own value. A cut is 5 ms and stays a cut.
-// A push-to-talk release's tail is the other way about: its hold is scheduled on the audio clock, so a suspend inside it
-// leaves the rest of the hold to run on resume, by when the tail is over on the wall clock: the held word would go out
-// with no gold. driveGate cuts at once when a tick finds the context suspended, but only if a tick runs in time (timers
-// are often throttled when contexts are suspended). So the moment the context leaves 'running', a pending tail is cut
-// from the gain's own value, and on resume only the cut's 5 ms ramp is left, as after any cut. Any statechange inside a
-// tail cuts it: a suspend and a resume told together, late, both read 'running' (mic-gate-envelope-test.mjs §4).
-// One listener per context (_anchored), reading the module's live _ctx, _gain and _env: a rebuilt lane on the same
-// context adds none, and a listener on a context the gate has left does nothing.
+// Envelope uses performance.now() while WebAudio gain uses the audio clock, which freezes on suspend.
+// On any statechange (one listener per context via _anchored), cut any pending PTT release tail from the live gain
+// (late suspend+resume can both read 'running') and re-anchor the envelope on resume.
 const _anchored = new WeakSet();
 function anchorOnResume(ctx) {
   if (!ctx?.addEventListener || _anchored.has(ctx)) return;
@@ -232,7 +224,6 @@ export const monitoring = () => !!_mon;
 /** Is any signal reaching the wire right now? Reports the gate's intent, not the mid-fade .value, so the indicator
  *  never flickers through an envelope. */
 export const gateOpenness = () => (_gain ? _wanted : (_gateUnavailable && _rawStream ? _rawWanted : 0));
-/** What the gain node holds this moment (the mic tests read it). */
 export const gateGainNow = () => (_gain ? _gain.gain.value : 0);
 
 
@@ -319,18 +310,8 @@ export const SYNTH_HANG_MS = 700;
  *  SYNTH_HANG_MS, and tts.js's pacer records when the generator last took a frame over this (audibleAt). */
 export const SYNTH_AUDIBLE = 1e-5;
 
-/** The speech-onset gate: a block-minima noise floor, a fixed threshold with ~3 dB hysteresis and a HANG_MS hang-time,
- *  counted from the last sound over the lower line.
- *  It sends no 🎙 (voice-mouths.js, the cue's one writer, is told as mic-state.js roomHears changes). `drive(open)` is the
- *  transport's gain hand (it applies its own lane/mute authority first); `level()` returning 0 means muted: close,
- *  drop the speaking latch, learn nothing.
- *
- *  Invariants:
- *  - drive the gate before any early return;
- *  - learn before judging (~160 ms settle window: 8 ticks; or a loud room opens the gate on itself);
- *  - the floor is min-of-block-minima (6 × 0.4 s), so speech shorter than that 2.4 s window can't raise it;
- *  - `speaking` reports threshold plus hang-time, or the bar flickers through pauses;
- *  - 20 ms tick: a word opens the gate OPEN_TICKS after it starts, and LOOKAHEAD has held its start back until then. */
+/** Speech-onset gate: 6x0.4s block-minima noise floor, ~3 dB hysteresis, HANG_MS hang-time, 8-tick (160ms) settle.
+ *  Invariants: always calls `drive(open)` before returning; `level() <= 0` closes and drops without updating the floor. */
 export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
   let _timer = null, _above = false, _openUntil = -Infinity, _hits = 0, _low = 0, _word = -Infinity;
   let _noise = 0.01, _settle = 0;
@@ -377,7 +358,7 @@ export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
       _openUntil = now + HANG_MS;
       _above = true; _word = now;
     // a word trailing off keeps its hang, for as long as a word trails: a fan just under the line would hold it for good
-    } else if (_above && _low >= OPEN_TICKS && now - _word < TRAIL_MS) _openUntil = now + HANG_MS;   // a click is one tick
+    } else if (_above && _low >= OPEN_TICKS && now - _word < TRAIL_MS) _openUntil = now + HANG_MS;
     else if (_above && now > _openUntil) _above = false;
     apply();
   }

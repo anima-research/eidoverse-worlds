@@ -5,7 +5,7 @@ import { CONFIG } from '../base.js';
 /** How long a said line stays in the page, how many are said in one BUSY_MS, before the rest are only counted. */
 const KEEP_MS = 20_000, BUSY_MS = 5000, BUSY_MAX = 6;
 let region = null;
-const lastSaid = new Map();   // words -> when
+const lastSaid = new Map();
 let recent = [], missed = 0, missedT = null;
 
 function put(text) {

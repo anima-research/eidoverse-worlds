@@ -219,13 +219,9 @@ function twistAbout(q, axis) {
 }
 
 export class Ragdoll extends BodyEngineBase {
-  /** @param avatar   the OWNER's Avatar.
-   *  @param lean     optional topple velocity in m/s (see _topple).
-   *  @param rest     optional map joint -> neutral-rest WORLD position (Avatar.restBonePositions()), captured with
-   *                  the root where it is NOW: hipsOffset is the pelvis's height above the root. Every limit is
-   *                  measured against this, not the live skeleton, or a body limp mid-stride takes the stride's
-   *                  angles as its zero.
-   *  @param seedVel  optional map joint -> velocity (m/s), to inherit motion from a sim replaced mid-flight. */
+  /** @param avatar   owner's Avatar; @param lean optional topple velocity (m/s).
+   *  @param rest     neutral-rest world joint map (limits measure against rest, not live pose, so mid-stride angles aren't zero).
+   *  @param seedVel  optional joint -> velocity (m/s) inherited from a replaced sim. */
   constructor(avatar, lean = null, rest = null, seedVel = null) {
     super(avatar);
     this.acc = 0;

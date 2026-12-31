@@ -1,10 +1,5 @@
-// gidirect — the light a lamp throws by itself, worked out on the processor against the still room's triangles: what a static
-// lamp (light.bakeMode, Godot's BAKE_STATIC) leaves in a bake so that it need not be drawn live. Rays, not pictures: a lamp
-// either sees a point or a wall is between them, so the answer has no noise to clean, and no limit on how many lamps there are.
-// Everything is in the gi-volume's own frame, as the stored bake is (shared/gi-bake.js). gi.js adds it to the light probes (for
-// people and whatever moves); gi-lightmap.js writes it into a lightmap's texels (for still, flat surfaces).
-// The falloff and cone are three r186's own (LightUtils getDistanceAttenuation, SpotLightNode.getSpotAttenuation), as
-// light-rig.js and cluster-lights.js draw a live lamp: a lamp looks the same baked or live, but for its highlights.
+// CPU raycast direct lighting for static baked lamps (light.bakeMode === 'static') in the gi-volume's local frame.
+// Matches Three r186's distance/spot attenuation so baked lamps (probes + lightmap) match live lights.
 import { THREE } from '../core.js';
 import { MeshBVH } from 'three-mesh-bvh';
 
@@ -39,7 +34,6 @@ export function lampsIn(lights, toLocal, ownOf = () => null) {
   return lights.map((L) => {
     const c = new THREE.Color(L.color), k = Number.isFinite(L.intensity) ? L.intensity : 0, pos = L.pos.clone().applyMatrix4(toLocal);
     const dir = L.spot && L.dir ? L.dir.clone().transformDirection(toLocal) : null, angle = L.spot?.angle ?? 0;
-    // an oval beam (oval-spot.js): the lamp's right and up, each over its share of the wider side
     const oval = L.oval && L.turn ? [[1, 0, 0], [0, 1, 0]].map((e, k) => new THREE.Vector3(...e).applyQuaternion(L.turn).transformDirection(toLocal).divideScalar(L.oval[k])) : null;
     return { pos, dir, oval, rgb: [c.r * k, c.g * k, c.b * k], range: L.range > 0 ? L.range : 0, decay: L.decay ?? 2, cosOuter: dir ? Math.cos(angle) : -2, cosInner: dir ? Math.cos(Math.min(angle, L.spot.inner ?? 0)) : -1.5, own: ownOf(L) };
   });
@@ -62,7 +56,6 @@ export function sees(room, lamp, from) {
   for (const h of room.bvh.raycast(_ray, THREE.DoubleSide, CLEAR, d - CLEAR)) if (!lamp.own.has(room.owner[h.faceIndex])) return false;
   return true;
 }
-/** The cosine a spot's cone is judged by, for the unit way to the lamp: off its axis, or in an oval beam as its round one would have it. */
 function coneCos(lamp, toLamp) {
   const z = -toLamp.dot(lamp.dir); if (!lamp.oval) return z;
   return z / Math.hypot(toLamp.dot(lamp.oval[0]), toLamp.dot(lamp.oval[1]), z);
@@ -77,7 +70,6 @@ export function lit(room, lamp, p, n, toLamp = _to) {
   return sees(room, lamp, p) ? e : 0;
 }
 
-// ---- light probes ----
 const Y = new Float64Array(9);
 /** three's L2 basis (SphericalHarmonics3.getBasisAt; LightProbeGrid's bake projects onto the same). */
 function basis(x, y, z) {

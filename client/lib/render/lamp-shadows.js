@@ -1,17 +1,6 @@
-// lampshadows — the maps of every shadowed lamp, in ONE depth texture, read by the lamps' loop (cluster-lights.js).
-//
-// A material may read 16 textures, so a texture for each lamp would let two cast at once on most cards, and one more or fewer
-// would make every program again. Here a lamp's shadow is a few numbers in the lamps' table: which square of the texture, and how the map was drawn. How many
-// cast changes no program and no texture count.
-//
-// The shape is Godot's (one positional shadow atlas for omni and spot lights, read inside its clustered loop) and Unity URP's (the
-// additional lights' atlas, a point light six squares of it). What differs is that the squares are layers of a depth array, one a
-// lamp, so a lamp's map is cleared by its own render pass while the still ones beside it stay as they are (shadow-cache.js); in one
-// flat texture a pass clears all of it or nothing. three r186 renders into a layer (setRenderTarget) and samples one (.depth);
-// its own TileShadowNode is a sun's, and draws every layer every time.
-//
-// A spot is one square; a point lamp's cube is six of a third each way. Every face is drawn a little wider than it is read (GUARD
-// texels a side), so the filter never needs a neighbour's.
+// Single depth-array atlas for all shadowed lamps (read by cluster-lights.js), keeping texture count and shaders invariant.
+// Uses array layers so individual lamp passes clear without disturbing cached layers (shadow-cache.js); spots take one
+// square, point cubes take six 1/3-size squares, each padded by GUARD texels for filtering.
 import { Mesh, NodeMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Quaternion, RenderTarget, DepthTexture, RedFormat, LinearFilter, NearestFilter, LessEqualCompare, AlwaysDepth, NoBlending, Compatibility, Scene, Matrix4, Vector3, Frustum, Sphere } from 'three/webgpu';
 import { Fn, If, abs, cross, float, int, ivec2, max, mix, normalWorld, positionGeometry, positionWorld, screenCoordinate, select, texture, textureLoad, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import { taps5, slopeTo, REACH_TEXELS, FOOTPRINT_TEXELS } from './shadow-filter.js';
@@ -129,7 +118,7 @@ export function makeLampShadows() {
       cam.quaternion.copy(spot ? w.q : FACES[f]); cam.updateMatrixWorld(true);
       if (bounds && !spot && !faceSeesAny(cam, bounds)) continue;
       rt.viewport.set(x0 + (f % 3) * n, y0 + Math.floor(f / 3) * n, n, n);
-      renderer.autoClear = clear && p.side === 1 && f === 0;   // the first face's pass clears the layer
+      renderer.autoClear = clear && p.side === 1 && f === 0;
       renderer.render(scene, cam); S.drawn++;
       if (isDyn) S.dynamicFaces++; else S.staticFaces++;
     }
@@ -166,7 +155,6 @@ export function makeLampShadows() {
             renderFaces(renderer, scene, staticTarget, p, w, spot, n, x0, y0, false, p.cache.todoBounds, false);
             filterDyn = p.cache.dynSet;
           }
-          // Restore static depth into live target (1 quad covers the whole near layer or far sub-square)
           renderer.setRenderTarget(target, p.layer);
           copyLayer.value = p.layer;
           renderQuad(renderer, target, copyScene, x0, y0, p.side); S.copies++;
@@ -187,7 +175,6 @@ export function makeLampShadows() {
     }
   }
 
-  // ---- reading: five rows of the lamps' table from ROW on, a column a lamp ----
   /** Fill a lamp's column: `put(row, channel, value)`. `d`: how its map was drawn, or null for a lamp that throws no shadow. */
   function write(put, d, strength, size) {
     if (!d || !(strength > 0)) { put(0, 0, 0); return; }

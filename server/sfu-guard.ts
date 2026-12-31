@@ -1,10 +1,6 @@
 /**
- * Containment for a werift bug: its UDP sockets bind "message" but never "error", so a peer leaving (ICMP port-unreachable →
- * ECONNREFUSED on our next send) would take the whole process down.
- * Every raw socket werift creates flows through `UdpTransport.init`, so patching it gives each one an "error" handler that
- * swallows positively-identified benign errnos (counted in /relay-diag) and treats everything else as fatal; `send` is
- * wrapped for the callback path. The process-global handlers are pure fatal reporters: an unowned socket with the same
- * errno still dies (test/server/sfu-test.ts). Bind-time errors stay fatal. server.ts installs this once at boot.
+ * Containment for werift's missing UDP "error" handler (ICMP port-unreachable -> ECONNREFUSED would crash the process).
+ * Patches `UdpTransport.init` and `send` to swallow benign errnos; bind errors and unowned sockets stay fatal. Install before constructing any Sfu.
  */
 
 import { UdpTransport } from "werift";

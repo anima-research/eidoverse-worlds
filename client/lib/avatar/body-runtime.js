@@ -18,7 +18,6 @@ export async function bodyDefFor(libPath) {
   return defForBody(reg?.avatars, libPath);
 }
 
-/** Cap a body's emissive strength (its def's `emissiveMax`): every material of the VRM, once per load. */
 export function capEmissive(vrm, max) {
   if (typeof max !== 'number' || !vrm?.scene) return;
   vrm.scene.traverse((o) => {
@@ -28,12 +27,8 @@ export function capEmissive(vrm, max) {
   });
 }
 
-/** The runtime for the body at libPath, or null when its def declares none.
- * A declared runtime that cannot load FAILS the body load instead of silently
- * presenting the same named body without its defining joint limits. A failed /defs fetch is not that: no def is
- * found, so the body loads without its runtime (bodyDefFor).
- * @param {string} libPath @param {(msg:string,err?:unknown)=>void} report
- * @param {{name:string,def:any}|null} [hit] */
+/** Load the declared body runtime for `libPath`, or return `null` if its def declares none.
+ *  Throws if a declared runtime fails to load so the body never loads without its joint limits. */
 export async function bodyRuntimeFor(libPath, report, hit) {
   hit ??= await bodyDefFor(libPath);
   const rt = hit?.def?.runtime;

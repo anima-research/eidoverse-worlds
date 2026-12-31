@@ -13,12 +13,10 @@ export function holdHeightUntilSolid(ms = 120_000) { armed = ms; until = 0; floo
 /** Disarm any pending or active arrival hold (used when mount, flight, climb, or swim owns vertical support). */
 export function releaseHeightHold() { armed = 0; until = 0; floorY = null; }
 
-/** Is a solid placed model near (x, z) still on its way? */
 export function solidArriving(x, z, entities = state.st?.entities ?? {}) {
   return arrivingNear(x, z, entities, modelArriving, modelFootprint, true).length > 0;
 }
 
-/** Should the controller provide a safety floor under the restored body this frame? */
 export function heightHeld(pos) {
   if (armed) { until = performance.now() + armed; heldFor = armed; armed = 0; }
   if (!until) return false;

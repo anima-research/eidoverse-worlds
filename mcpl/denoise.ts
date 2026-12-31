@@ -28,12 +28,7 @@ export const APPROACH_REFRACT_MS = env("EW_APPROACH_REFRACT_SEC", 600) * 1000;
 export const APPROACH_RADIUS = 2.5;
 export const REARM_RADIUS = 6;
 
-/** DWELL: an approach means "came within arm's reach and lingered", so a
- *  straight pass-through never counts. The inward crossing only opens a pending
- *  approach; it is delivered once the person has been still (under
- *  APPROACH_STILL_MPS, so a slow drift counts) inside the radius this long, or
- *  inside it at all for APPROACH_MAX_WAIT_MS (pacing included), and cancelled
- *  if they leave the radius first. */
+/** Inward crossing opens a pending approach; delivered after remaining under `APPROACH_STILL_MPS` for this duration (or inside radius for `APPROACH_MAX_WAIT_MS`), cancelled on exit. */
 export const APPROACH_DWELL_MS = env("EW_APPROACH_DWELL_SEC", 2.5) * 1000;
 /** Below this observed ground speed (m/s) a body counts as STILL. Measured
  *  from observed positions, never the sender-controlled pose `speed` field.
@@ -142,7 +137,6 @@ export class NoiseGate {
     this.emit({ kind: "act", who: id, text, ts });
   }
 
-  /** Cancel all held narration (session ending). */
   dispose() {
     for (const s of this.ids.values()) {
       if (s.pending) { clearTimeout(s.pending.timer); s.pending = null; }

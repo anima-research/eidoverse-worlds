@@ -61,7 +61,6 @@ export function clearStatusChip(id) {
   place();
 }
 
-/** Re-seat the strip now (edit/layout.js calls it once the builder's menu bar is laid out). */
 export const placeStatusChips = () => place();
 
 function expand(id) {

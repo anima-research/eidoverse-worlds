@@ -66,12 +66,9 @@ export function normalizeCaptionArgs(a) {
   return { ok: true, args };
 }
 
-/** Why the folded bag refuses these (already normalized, server-stamped)
- *  args, or null. Lives HERE, before append, so a refusal never becomes
- *  history: a superseded leg (a lower generation than the one that wrote
- *  the bag), a duplicate or old `n` in the bag's session, or an `end` for a
- *  session that is not the current one. `gen` is the server's stamp
- *  (server/request-wire.ts); entries that predate it read as generation 0. */
+/** Pre-append refusal reason for normalized, server-stamped caption args, or null.
+ *  Rejects superseded legs (`gen` < bag's `gen`, where legacy entries read as 0), duplicate/out-of-order `n`,
+ *  or `end` for a non-current session. */
 export function captionRefusal(bag, args) {
   const cur = bag && typeof bag === 'object' ? bag : null;
   if (!cur) return args.end ? `"${args.id}" has no captions to end, so it's already quiet` : null;

@@ -47,7 +47,6 @@ function build() {
   Object.assign(quad.userData, { perfscopeIgnore: true, skyExempt: true });
 }
 
-/** Just before the world is drawn: the selected meshes, from the same camera, at the picture's size. */
 function drawMask() {
   const first = !warm;
   quad.visible = false;   // until this frame's mask is drawn: a draw that throws leaves no line behind

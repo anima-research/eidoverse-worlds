@@ -6,7 +6,6 @@ import { ovalOfHost } from './oval-spot.js';
 // arrow in a ring of rays for a sun, spikes all round for a lamp. All look down -Z, the way a light shines.
 const TAU = Math.PI * 2, CONE = 0.7;
 const ring = (n, at) => { const out = []; for (let i = 0; i < n; i++) out.push(...at(i / n * TAU), ...at((i + 1) / n * TAU)); return out; };
-/** A cone of half-angle `a` whose edge is `r` long, `spokes` lines to its rim: line segments, xyz each. An oval's sides (oval-spot.js) are each `r` long too. */
 const cone = (a, r, spokes, oval) => { const rim = (t) => { const p = [Math.cos(t) * Math.sin(a) * (oval?.[0] ?? 1), Math.sin(t) * Math.sin(a) * (oval?.[1] ?? 1), -Math.cos(a)], k = oval ? r / Math.hypot(...p) : r; return p.map((v) => v * k); }, out = ring(32, rim); for (let i = 0; i < spokes; i++) out.push(0, 0, 0, ...rim(i / spokes * TAU)); return out; };
 const spikes = () => { const out = []; for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) { const l = Math.hypot(x, y, z); if (l) out.push(...[x, y, z].map((v) => v / l * 0.15), ...[x, y, z].map((v) => v / l * 0.28)); } return out; };
 const arrow = () => { const out = []; for (let i = 0; i < 8; i++) { const c = Math.cos(i / 8 * TAU), s = Math.sin(i / 8 * TAU); out.push(c * 0.16, s * 0.16, 0, c * 0.3, s * 0.3, 0); } for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) out.push(0, 0, -1.4, x * 0.12, y * 0.12, -1.15); return [...out, 0, 0, 0, 0, 0, -1.4]; };
@@ -39,7 +38,7 @@ const DOT_PX = 14, DOT_XR = 0.008, _at = new THREE.Vector3(), _s = new THREE.Vec
  *  oval and whose shape shows it. The reach stays real. */
 export function sizeShape(m) {
   if (!m.parent) return;
-  if (m.userData.worn?.[0].kind === 'spot') shapeLightGizmo(m, ...m.userData.worn);   // an uneven scale is an oval beam: another shape while it is dragged
+  if (m.userData.worn?.[0].kind === 'spot') shapeLightGizmo(m, ...m.userData.worn);
   const s = m.parent.getWorldScale(_s); m.scale.set(1 / (s.x || 1), 1 / (s.y || 1), 1 / (s.z || 1));
   const k = Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z)) || 1; for (const l of m.children) if (l.userData.reach === false) l.scale.setScalar(k);
 }

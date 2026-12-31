@@ -55,7 +55,6 @@ export function goLimp(lean = null) {
   getUpLatch.disarm();
   me.setLimp(true, { bake: true });
   clearMyReach();
-  // it goes down at the speed it had; standing still, it needs a push to go over at all
   ragdoll = makeRagdoll(me, lean ?? (Math.hypot(vx, vz) < 0.5 ? toppleVelocity() : null), me.restBonePositions());
   ragdoll.carry(_shove.set(vx, vy, vz));
   myState.clip = 'ragdoll';
@@ -158,7 +157,7 @@ export function dismountMe(kind = 'menu', at = null, end = 'stand') {
     me?.root.rotation.set(0, exitYaw, 0);
     myState.pos.set(off.x, off.y, off.z); myState.yaw = exitYaw;
     myState.q = undefined;
-    setPosture(end); handBack();   // on at the seat's own speed
+    setPosture(end); handBack();
   }
   return true;
 }
@@ -240,7 +239,6 @@ export function updateMountedMe(dt) {
 }
 
 const getUpLatch = neutralLatch();
-/** Stand a limp body up on fresh movement or jump after a neutral frame. */
 export function updateGetUp() {
   if (!downed) return;
   const input = readActions(_getUpMove);
@@ -521,7 +519,6 @@ const KEEP = 'ew-posed-by';
 const posedBy = makePosedBy((() => { try { return JSON.parse(sessionStorage.getItem(KEEP)); } catch { return null; } })(),
   (v) => { try { sessionStorage.setItem(KEEP, JSON.stringify(v)); } catch { /* private mode */ } });   // a reload wakes holding the pose (restore.js)
 let animBy = null;   // { who, layer }: the animation someone else last put on me
-/** Let go of what anyone `denied(who)` says yes to set on my body. Everyone else sees it with my next pose. */
 function letGoOfPoses(denied) {
   const r = posedBy.letGo(myState.pose, denied);
   if (r.from.length) { myState.pose = r.pose; flashHint("you're out of the pose they put you in"); }
@@ -533,7 +530,7 @@ function letGoOfPoses(denied) {
 }
 
 function applyPuppet({ by, byActor, pose, merge, anim, ragdoll: rag }) {
-  const who = byActor === net.you ? null : byActor ?? by;   // null: my own
+  const who = byActor === net.you ? null : byActor ?? by;
   if (rag) {
     const l = Array.isArray(rag?.lean) && rag.lean.length === 3 && rag.lean.every(Number.isFinite)
       ? _shove.set(rag.lean[0], rag.lean[1], rag.lean[2]) : null;

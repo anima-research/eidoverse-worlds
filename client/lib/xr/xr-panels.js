@@ -27,7 +27,7 @@ export const xrPanelIds = () => registry.map((d) => d.id);
 export function makePanel(def, i, n) {
   const canvas = document.createElement('canvas');
   const tex = new THREE.CanvasTexture(canvas);
-  tex.anisotropy = textureAnisotropy(renderer, 4);   // 4 at most, under the viewer's dial
+  tex.anisotropy = textureAnisotropy(renderer, 4);
   tex.colorSpace = THREE.SRGBColorSpace;   // canvas pixels are sRGB; unmarked they'd be read as linear
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),

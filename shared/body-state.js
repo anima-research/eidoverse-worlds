@@ -1,13 +1,6 @@
-// body-state — what holds a body up, how it carries itself, and how fast it goes, on the presence plane.
-//
-// The body's OWNER publishes these in its own presence packet (relayed as sent, never logged; the server checks only the
-// grammar). They describe, and grant nothing (spec/PROTOCOL.md §5): no rule, consent check or permission reads them.
-//   support  what mainly holds the body up: ground | water | air (it holds itself up: flying) | held (a seat, a hand, a
-//            nail or a climb, which `seat`, `pins` or `climb` names) | none (falling, jumping). The mover works it out;
-//            nobody declares it. Absent: unknown.
-//   posture  how the body carries itself: the owner's choice, an open word. Absent: the body's ordinary carriage, whatever
-//            that is for a person, a cloud or a car. The engine knows sit and lie; it relays any other word.
-//   v        the root's velocity [x, y, z], m/s, world frame, vertical included. Absent: still.
+// Presence-plane body state (`support`, `posture`, `v`), published by the body's owner and relayed as sent (never logged).
+// Descriptive only (spec/PROTOCOL.md §5): no rule, consent check, or permission reads these fields.
+// `support`: ground|water|air|held|none; `posture`: open word (absent = ordinary carriage); `v`: world-frame m/s [x,y,z].
 
 export const SUPPORTS = Object.freeze(['ground', 'water', 'air', 'held', 'none']);
 export const isSupport = (s) => typeof s === 'string' && SUPPORTS.includes(s);
@@ -35,7 +28,7 @@ export function bodyStateWire({ support, posture, v }) {
   return out;
 }
 
-// ---- samples from before these fields: they said `bodyMode` (a fact or a choice, in one word), and before that only a clip
+// Legacy samples used `bodyMode`, or before that only `clip`.
 const OLD_MODES = { stand: null, sit: null, lie: null, swim: 'water', fly: 'air', fall: 'none' };
 export const isOldBodyMode = (m) => typeof m === 'string' && Object.hasOwn(OLD_MODES, m);
 const CLIP_SUPPORT = { swim: 'water', tread: 'water', fly: 'air', soar: 'air', glide: 'air', flap: 'air', hover: 'air', fall: 'none', jump: 'none' };

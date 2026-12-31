@@ -1,21 +1,8 @@
 /**
- * Source-agnostic, harness-agnostic agent audio pipe on the human WebRTC SFU lane.
- *
- * Single attachment path: joins the world server as a cryptographically bound
- * `surface: "voice"` auxiliary leg (attached to the agent's live embodied primary),
- * negotiates directly with the world's in-process SFU, and exposes:
- *   - Loopback WebSocket (`--listen`, bound strictly to 127.0.0.1; refuses any HTTP
- *     request or WS upgrade carrying an `Origin` header to block browser CSRF):
- *       - Binary frames: raw PCM16LE at `inRate` Hz (ffmpeg resamples to 48 kHz mono -> Opus)
- *         or raw 20 ms Opus payloads (`inFormat: "opus"`).
- *       - JSON control: `{type:"clear"}` (alias `hush`), `{type:"hear", recv:true|false}`,
- *         `{type:"status"}`, `{type:"attest-mode", auto:true|false}`, `{type:"attest-after", seq, text}`.
- *       - Outbound JSON events: `{type:"say", seq, text, by}` (own world says for external TTS
- *         adapters), `{type:"heard", speaker, format, rate, pcm|opus}` (opt-in `--hear`),
- *         `{type:"aired", seq}`, `{type:"ended", seq, aired}` (that say is over, heard or not), `{type:"status", ...}`.
- *   - Optional stdin PCM16LE stream (`--stdio-in`).
- *   - Own-say `attest {seq, digest, gen}` sent ONLY after `RtpPacer.mark()` confirms the
- *     utterance's packets actually aired, and cancelled unconditionally by `clear()`.
+ * Agent audio pipe on the WebRTC SFU lane (`surface: "voice"` auxiliary leg).
+ * Loopback WS (`127.0.0.1` only; rejects any `Origin` header to block browser CSRF): binary PCM16LE/Opus frames in;
+ * JSON control (`clear`/`hush`, `hear`, `status`, `attest-mode`, `attest-after`) and events (`say`, `heard`, `aired`, `ended`, `status`).
+ * Own-say `attest` fires only after `RtpPacer.mark()` confirms packets aired and is cancelled by `clear()`.
  */
 import type { RtpPacket } from "werift";
 import { helloOf } from "../../shared/protocol/hello.js";
@@ -223,8 +210,6 @@ export class AgentAudioPipe {
     this.close();
   }
 
-  // ---- World WebSocket (bound surface: "voice" aux leg) ----
-
   private connectWorld(): void {
     if (this.closed) return;
     const url = new URL(this.cfg.worldUrl);
@@ -399,8 +384,6 @@ export class AgentAudioPipe {
     if (this.joined) this.sendWorld({ type: "voice-consent", recv });
   }
 
-  // ---- Outbound audio ingestion & barge-in ----
-
   private ensureEncoder(): OpusEncoder {
     if (!this.encoder) {
       this.encoderGen = this.clearGen;
@@ -540,8 +523,6 @@ export class AgentAudioPipe {
     return dropped;
   }
 
-  // ---- Inbound audio (opt-in --hear) ----
-
   setHear(recv: boolean): void {
     this.hearEnabled = recv;
     this.sendConsent(recv);
@@ -597,8 +578,6 @@ export class AgentAudioPipe {
       if (!this.decoders.has(id) && now - startedAt > SPEAKER_IDLE_MS) this.decoderLastStart.delete(id);
     }
   }
-
-  // ---- Loopback WS + /status server (strictly 127.0.0.1, Origin CSRF refused) ----
 
   private startLoopbackServer(port: number): void {
     this.httpServer = Bun.serve({

@@ -1,4 +1,3 @@
-/** Bones every humanoid rig has. */
 export const REQUIRED_BONES = [
   'hips', 'spine', 'chest', 'neck', 'head',
   'leftUpperLeg', 'leftLowerLeg', 'leftFoot',
@@ -32,7 +31,6 @@ export const FINGER_BONES = (() => {
   return out;
 })();
 
-/** Every bone name a VRM humanoid can carry. */
 export const HUMANOID_BONES = [...REQUIRED_BONES, ...OPTIONAL_BONES, ...FINGER_BONES];
 const HUMANOID_SET = new Set(HUMANOID_BONES);
 
@@ -103,16 +101,8 @@ export function normalizeQuat(v) {
   return { q: off <= 1e-9 ? n : n.map((c) => c / len), renormalized: off > 1e-2 };
 }
 
-/**
- * One bone's entry in a held pose, read into its channels. A pose value is
- * either the original bare quaternion `[x,y,z,w]`, or `{q?, t?, s?}`:
- *   q  rotation [x,y,z,w] — the parent-relative rotation, as ever
- *   t  translation [x,y,z] in model metres (Y up, +Z forward), measured in the
- *      parent's rest axes turned by the parent's pose; on hips, plain model
- *      space — `{t:[0,-0.3,0]}` on hips lowers the body 30 cm
- *   s  scale in the bone's own axes: [x,y,z], or one number for uniform
- * Returns `{q, t, s}` with absent channels null, or null when nothing in the value is usable.
- */
+/** Parse one pose entry (bare `[x,y,z,w]` or `{q?, t?, s?}`) into `{q, t, s}` (absent channels null), or null.
+ *  `q`: parent-relative quat; `t`: metres in parent's posed rest axes (model space on hips); `s`: `[x,y,z]` or uniform scalar. */
 export function poseChannels(v) {
   const fin = (a, n) => Array.isArray(a) && a.length === n && a.every((x) => typeof x === 'number' && Number.isFinite(x));
   if (fin(v, 4)) return { q: v, t: null, s: null };
@@ -193,29 +183,14 @@ function nearest(name, names) {
   return best;
 }
 
-/**
- * Validate a sparse pose map, reporting everything it did rather than
- * silently keeping the good parts.
- *
- * Names resolve in this order: an exact VRM humanoid name; then an exact bone of the rig (`opts.rig`), read as its VRM
- * name or kept as a CUSTOM bone; then humanoid synonyms ("forearm"). Exact rig names outrank synonyms because rigs reuse
- * them (a real `Pelvis` below the hips). Bones ABOVE the hips are refused: the body is placed from hips every frame.
- *
- * @param {unknown} bones raw input, straight off the wire or a tool call
- * @param {{known?: string[]|null, rig?: {bones: string[], humanoidOf: Record<string,string>,
- *          aboveHips?: string[]}|null}} [opts]
- *        `known` = the humanoid bones THIS rig has (a valid name it lacks is
- *        `absent`); `rig` = every bone it has. Without a rig, a name that is
- *        no humanoid bone and no likely typo of one is kept but `unchecked`.
- * A null value RELEASES that bone (listed in `released`, kept as null in
- * `pose` for mergePose), after the same name checks — a typo'd release is
- * as silent a failure as a typo'd pose.
- *
+/** Validate a sparse pose map; reports renames, normalizations, absent/unchecked bones, and rejections.
+ *  Resolution order: exact VRM humanoid -> exact rig bone (outranks synonyms; above-hips refused) -> synonym.
+ *  `null` releases a bone (kept as `null` in `pose` for `mergePose`, after name checks).
+ * @param {unknown} bones
+ * @param {{known?: string[]|null, rig?: {bones: string[], humanoidOf: Record<string,string>, aboveHips?: string[]}|null}} [opts]
  * @returns {{pose: Record<string, number[]|object|null>, accepted: string[], released: string[], custom: string[],
- *            unchecked: string[], renamed: Array<{from: string, to: string}>,
- *            renormalized: string[], absent: string[],
- *            rejected: Array<{name: string, why: string, suggest?: string}>}}
- */
+ *            unchecked: string[], renamed: Array<{from: string, to: string}>, renormalized: string[],
+ *            absent: string[], rejected: Array<{name: string, why: string, suggest?: string}>}} */
 export function validatePose(bones, opts = {}) {
   const out = {
     pose: {}, accepted: [], released: [], custom: [], unchecked: [], renamed: [], renormalized: [], absent: [], rejected: [],
@@ -290,13 +265,9 @@ export function poseReport(v) {
   return bits.join('; ');
 }
 
-/**
- * Validate keyframe tracks for a one-off animation: the pose vocabulary check plus the time axis. Keys are sorted by
- * `t`; a track with no usable keyframes is dropped with a reason.
- *
+/** Validate keyframe tracks (sorted by `t`; empty tracks dropped with reason).
  * @param {unknown} tracks bone -> [{t, q:[x,y,z,w]}]
- * @param {{known?: string[]|null, maxKeys?: number}} [opts]
- */
+ * @param {{known?: string[]|null, maxKeys?: number}} [opts] */
 export function validateTracks(tracks, opts = {}) {
   const out = { tracks: {}, accepted: [], renamed: [], absent: [], rejected: [] };
   if (!tracks || typeof tracks !== 'object' || Array.isArray(tracks)) {

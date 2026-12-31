@@ -1,30 +1,6 @@
 import { helloOf, refusalWords } from "../../shared/protocol/hello.js";
-// Chat bridge: mirrors a world's spoken chat into one Discord text channel,
-// and carries that channel's messages back in as speech.
-//
-//   world WS (embodied "discord") ── `say` entries of the log stream ──▶ Discord channel
-//   Discord channel ── messages ──▶ a door `say` request {text: "author: …"}
-//
-// The world speaks the protocol: the join says `replica: true` (a client that
-// doesn't is refused), chat arrives as `say` entries in the `log` stream
-// (actors are opaque ids; the stream's `names` and the snapshot's `names` say
-// who they are), and a say is a door request {type: "request", id, verb: "say",
-// args: {text}} answered by `reply` (a refusal is logged, not retried — except `rate`,
-// which waits and resends in place).
-//
-// The bridge joins EMBODIED, not as a spectator, because authoring (even
-// `say`, rank 0) needs a body — and that is honest UX anyway: the world
-// shows a presence named "discord" standing where the channel is listening.
-// Everything it relays is attributed inside the say text ("author: …", the
-// Discord display name cut to 64 characters: a label, not a unique identity).
-//
-// Loop safety (both directions, both by identity):
-//   world → Discord: entries whose actor is the bridge's own identity (the
-//     snapshot's `actor`) are skipped — that covers the echo of every line it
-//     just spoke.
-//   Discord → world: the bridge's own posts (its webhook, or its bot account)
-//     are always skipped; other bots/webhooks too unless ALLOW_BOTS (humans
-//     only by default).
+// Chat bridge: mirrors world `say` log entries <-> one Discord channel (joins embodied so authoring is allowed; skips own actor/bot/webhook for loop safety).
+// Discord app requires the MESSAGE CONTENT privileged intent or messages arrive empty.
 //
 // Env:
 //   WORLD_URL      ws(s)://host/ws            (default ws://127.0.0.1:8940/ws)
@@ -38,12 +14,6 @@ import { helloOf, refusalWords } from "../../shared/protocol/hello.js";
 //   DRY_RUN=1      no Discord: world lines print to stdout, stdin lines of the
 //                  form "Name: text" play the part of Discord messages — lets
 //                  the world half be rehearsed before bot credentials exist
-//
-// The Discord application needs the MESSAGE CONTENT privileged intent enabled
-// (dev portal → Bot → Message Content Intent), or every message arrives empty.
-//
-// Queue policy, both directions: bounded, oldest dropped with a log line — a
-// mirror that runs minutes behind is worse than one with a hole it admits to.
 
 const WORLD_URL = process.env.WORLD_URL ?? "ws://127.0.0.1:8940/ws";
 const WORLD_TOKEN = process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? "";
@@ -60,8 +30,6 @@ const SEND_GAP_MS = 550;       // world say pacing: under the door's 20 says per
 const RATE_BACKOFF_MS = 2000;  // a say refused `rate` anyway goes back to the front of the queue and waits this long
 
 const log = (m: string) => console.log(`[chatbridge ${new Date().toISOString().slice(11, 19)}] ${m}`);
-
-// ---------------------------------------------------------------- world → discord
 
 type Out = { actor: string; text: string; at: number };
 const toDiscord: Out[] = [];
@@ -133,8 +101,6 @@ async function pumpDiscord() {
   posting = false;
 }
 
-// ---------------------------------------------------------------- discord → world
-
 type In = { author: string; text: string; at: number };
 const toWorld: In[] = [];
 let worldWs: WebSocket | null = null;
@@ -165,8 +131,6 @@ async function pumpWorld() {
   }
   speaking = false;
 }
-
-// ---------------------------------------------------------------- world socket
 
 let lastSeq = -Infinity; // dedupe guard across reconnects (a log re-delivery overlaps live)
 let myId: string | null = null; // the bridge's own identity (opaque), from the snapshot
@@ -222,7 +186,7 @@ function connectWorld() {
       const seq = msg.from + i;
       if (seq <= lastSeq) return;
       lastSeq = seq;
-      if (myId && e.actor === myId) return; // our own speech echoing back
+      if (myId && e.actor === myId) return;
       const text = String(e.body?.text ?? "").trim();
       if (!text) return;
       const actor = names[e.actor] ?? String(e.actor);
@@ -231,8 +195,6 @@ function connectWorld() {
     });
   };
 }
-
-// ---------------------------------------------------------------- discord
 
 /** The Discord → world loop gate: our own posts always (the webhook mirror, or the bot account's plain posts); other
  *  bots and webhooks unless ALLOW_BOTS. */

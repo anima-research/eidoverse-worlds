@@ -136,7 +136,6 @@ function releaseLimbs(av, st) {
   av._seatArms = null;
 }
 
-/** Everything a seat put on a body, let go: the pose layer, held bones, the head's turn, the hands, the anchor. */
 export function releaseOccupied(av) {
   if (!av) return;
   const st = av._seatState;

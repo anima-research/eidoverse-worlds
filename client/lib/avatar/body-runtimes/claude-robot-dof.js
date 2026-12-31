@@ -610,20 +610,9 @@ function wristDevRange(bDeg) {
             Math.min(box[1], r0.dev_max + t * (r1.dev_max - r0.dev_max))];
 }
 
-// (VERIFY3 part B1b: THE NATURAL BRANCH, AND A TURN LIMIT AT ITS CUTS. B1's continuity kept the branch nearer the last
-//  output, and in every continuous run of the set that was the natural branch (scan_N: 0 frames apart in 827 runs), while
-//  its memo held the far one after a fresh start mid-vault and let go only by a flip. So the natural branch is taken every
-//  frame: a fresh start or a cut lands where a continuous run is, and a reachable ask is solved exactly. It is continuous
-//  but at three cuts, where alone it turns the hand up to 180 deg in a frame. So each hand keeps a memo (W.memo, in
-//  initArmDOF's per-VRM record): the last input and output in the stages' basis and the output's angles. A new input turns
-//  the hand at most its own turn since the last input plus ARM.wristLimit.turn: a step from the last output's angles
-//  toward the natural branch's, inside the stops (the box is convex in the stages' angles; the deviation re-clamped in the
-//  coupled range at the stepped flexion), the largest within that. Only a cut asks more, and no clip comes within 19.7 deg
-//  of one. An input that moved more than ARM.wristLimit.jump takes the natural branch at once (a cut). An input equal to
-//  the last OUTPUT (a second call in the same frame) returns the last solution and changes nothing; the last INPUT
-//  again is not returned early, so a step under way goes on while a clip holds its pose. That
-//  needs the frame loop to feed the clip's pose (keepArmPose, VERIFY3 part B1c): three's mixer does not
-//  write a held key, and the pass would otherwise read its own output there, return early and freeze the step)
+// Solve natural wrist Euler branch with per-frame angular turn limiting (ARM.wristLimit.turn) across branch cuts;
+// jumps > ARM.wristLimit.jump snap directly. Same-frame re-entry matching M.out returns the memoized solve
+// (requires keepArmPose so held clip keys do not feed the prior clamped output back in).
 const qAngle = (p, q) => 2 * Math.acos(Math.min(1, Math.abs(p.dot(q))));
 function wristSolve(q, W) {
     const THREE = globalThis.THREE;
@@ -665,15 +654,8 @@ function wristSolve(q, W) {
     return s;
 }
 
-// THE CLIP'S POSE FOR THE ARM PASS, EVERY FRAME (VERIFY3 part B1c, 11-05; the lead's call, FIX2/BRIEF_b2.md call 2). three's
-// mixer writes a bone only when its mixed value changed since its last write (PropertyMixer.apply), and the passes write
-// their solve into the same normalized bones, so on a held key the arm pass read its own output as the clip's ask: a wrist
-// step under way froze, a held hand took its forearm's twist again every frame (climbLedge's left: 87 deg over the clip)
-// and a held forearm lost its twist (ask_me's right at 24 fps: a 93 deg pop). keepArmPose(vrm), right after
-// mixer.update, keeps the clip's pose of the bones the arm pass reads (the clavicles, which rehomeBody folds into the upper
-// arms, the upper arms, the forearms, the hands); the frame loop has the mixer write every bound value first
-// (body-runtime-core.js), so what it keeps is the clip's, not the pass's:
-//   mixer.update(dt); writeAll(mixer); keepArmPose(vrm); rehomeBody(...); ...; applyArmDOF(...); ...
+// Snapshot clip arm bones right after mixer.update + writeAll(mixer): Three's PropertyMixer.apply skips unchanged
+// held keys, which would otherwise make applyArmDOF re-read its own clamped output from the previous frame.
 const ARM_POSE_BONES = ['Shoulder', 'UpperArm', 'LowerArm', 'Hand'].flatMap((b) => ['left' + b, 'right' + b]);
 const _armPose = new WeakMap();
 export function keepArmPose(vrm) {
@@ -950,19 +932,9 @@ export function applyHandDOF(vrm, stats) {
     }
 }
 
-// THE CROWN (10-19: the petals take part in the face's expressions). VRM expressions bind morph targets
-// and materials, never bones, so the crown reads the face's expression weights each frame and blends each petal's fold
-// phi from its states (refstudy/SPEC.md 3.3: phi 0 = radial in the face plane, + folding back; the petal bones rest at
-// 35 with local X on the hinge, + folding back), adds the listening bias toward where the eyes look (the petals facing
-// it open flatter), holds every petal on its BUILT stops (PETAL_FOLD), keeps SPEC's stem interlock (a stem at 70 or more
-// while the head rolls 4 deg or more toward it), and moves no petal faster than its lead-screw actuator would (240 deg/s).
-//   setupCrown(vrm) once at load; applyCrown(vrm, dt[, { state, weight }]) each frame after the face's expressions are
-//   set and before vrm.update (state: one of CROWN_STATES blended on top, e.g. 'thinking', 'resting', 'curious')
-// THE STATIONS' CLOCK ANGLES (fix round 1, 10-29), deg from 12 o'clock, + toward the robot's left: v2_crown.CLOCKS, as
-// built, petal_00 .. petal_11 in its _stations() order (the left side top to bottom, then the right bottom to top;
-// test_crown_dof.mjs checks them against v2_crown.py). The look's bias weighs each petal by its own station (the even
-// steps of 19 .. 140 used before lay up to 15.8 deg off them). A petal's rank (the top pair 0, down each side to the
-// stems 5) is its index's: i on the left, 11 - i on the right
+// Crown petals (VRM expressions cannot bind bones): blends petal fold from expression weights + eye-gaze bias,
+// clamped to PETAL_FOLD with STEM_LOCK interlock and 240 deg/s actuator rate limit. Call setupCrown at load and
+// applyCrown each frame before vrm.update. PETAL_A: built station clock angles (deg from 12 o'clock, + toward robot's left).
 const PETAL_A = [18.4, 49.4, 79.8, 107.4, 128.2, 148.5, -148.5, -128.2, -107.4, -79.8, -49.4, -18.4];
 const PETAL_REST = 35;
 const PETAL_FOLD = [[-6, 100], [-6, 100], [-6, 100], [-6, 100], [10, 100], [30, 100],

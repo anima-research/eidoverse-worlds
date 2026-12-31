@@ -201,14 +201,10 @@ export function beatRemaining(cfg, t) {
   return since < 1e-9 ? 0 : half - since;
 }
 
-/** A fresh flight state. The caller owns this value; the integrator returns a
- *  new one each step and never mutates in place, so a replay from a snapshot
- *  is exact and a caller may keep history cheaply. */
-/**
+/** Fresh flight state (step() returns a new value and never mutates in place).
  * @param {Partial<FlightState>} [over]
- * @param {{stamina?:{pool?:number}}|null} [cfg]  bind the stamina pool to an effective config
- * @returns {FlightState}
- */
+ * @param {{stamina?:{pool?:number}}|null} [cfg]
+ * @returns {FlightState} */
 export function initialState(over = {}, cfg = null) {
   const pool = cfg?.stamina?.pool ?? DEFAULT_CONFIG.stamina.pool;
   return {
@@ -236,13 +232,10 @@ export function initialState(over = {}, cfg = null) {
   };
 }
 
-/** Involuntary. Never enterable by verb (down-spec §4). Entering LEAF from the
- *  air; on the ground it is a ragdoll where you stand (down-spec §2). */
-/**
+/** Involuntary down transition: LEAF when airborne, RAGDOLL on ground (never enterable by verb).
  * @param {FlightState} state
  * @param {{eventId?:string, state?:string}} [ev]
- * @returns {FlightState}
- */
+ * @returns {FlightState} */
 export function bodyDown(state, ev = {}) {
   const { eventId, state: kind = 'DOWN' } = ev;
   const s = { ...state, events: [] };

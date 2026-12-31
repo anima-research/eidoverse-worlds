@@ -119,5 +119,4 @@ function start(job) {
     });
 }
 
-/** Test/debug introspection — counts only, never the jobs. */
 export const loadStats = () => ({ running: running.size, queued: queued.size, max: MAX_RUNNING });

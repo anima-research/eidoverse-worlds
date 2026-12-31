@@ -1,12 +1,5 @@
-// browservoice — BRING YOUR OWN VOICE: a synthesized voice for anyone in a browser, with the server serving nothing.
-// You point at a synthesizer you choose (local or remote: each utterance's text goes to it); nobody else pays for it (bundling an
-// in-browser TTS would charge everyone ~82 MB for a voice they didn't choose).
-//
-//   ws://  / http://   a synthesizer you are already running — the same protocol a headless harness speaks.
-//                      Piper, Coqui, a cloud TTS, a two-line Flask app.
-//
-// Not the browser's speechSynthesis: it plays straight to the output device with no route to an AudioNode,
-// MediaStream or Blob (WICG/speech-api#69). A voice that can be SENT must come from a synthesizer that returns bytes.
+// External ws:// or http:// TTS endpoint (same protocol as headless harness).
+// Cannot use window.speechSynthesis: it cannot route to an AudioNode/MediaStream/Blob (WICG/speech-api#69).
 
 import { setTtsSource } from './tts.js';
 import { report } from '../base.js';

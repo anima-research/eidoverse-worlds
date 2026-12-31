@@ -3,7 +3,7 @@
 // loaded Image, and from its second asking it is drawn in the turn (the VR mic icon and the ring's slots, whose glyphs
 // are a small fixed set per ink).
 import { warnRarely } from '../base.js';
-const _loaded = new Map();   // the SVG's text → its loaded Image
+const _loaded = new Map();
 
 /** Draw `svg` through `draw(img)`: now if it has loaded before (returns true), else once it loads (returns false).
  *  An image that fails to load draws nothing and keeps nothing, so the next asking tries again; the console is told

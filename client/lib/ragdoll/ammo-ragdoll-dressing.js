@@ -58,7 +58,6 @@ function extBox(nd, ext, floor = 0.01) {
   };
 }
 
-/** The constructor's hair stage: `doll` is the AmmoRagdoll being built, `kit` the constructor's own builders. */
 export function buildHair(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
   // ---- Bullet hair, when the rig carries Hair_<chain>_<idx> bones: each becomes a thin box chained by 6DOF
   // springs to a kinematic anchor, limits ramping down the lock, equilibrium the combed pose, fractional gravity,
@@ -300,7 +299,6 @@ export function buildWings(doll, avatar, { H, keep, localOf, mkBody, boxFor }) {
   }
 }
 
-/** Push WING_TUNING into the running wings, no rebuild — same contract as retuneHair. */
 export function retuneWings(doll) {
   if (!AMMO || !doll._wingSegs?.length) return 0;
   const WT = WING_TUNING;

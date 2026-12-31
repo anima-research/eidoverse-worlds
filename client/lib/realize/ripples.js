@@ -1,6 +1,4 @@
-// ripples — rings on the level water, summed in its shader (water.js) from a small ring buffer of sources. Normals only.
-// From socketteer's #265; analytic rings, not a render-target sim (the PR description says why).
-
+// From socketteer's #265.
 import { THREE, TSL } from '../core.js';
 import { weakestRing } from '../../../shared/splash-logic.js';
 
@@ -29,12 +27,10 @@ export function addRipple(x, z, strength) {
   slots[weakestRing(slots, now, RIPPLE)].set(x, z, now, Math.max(0, Math.min(1, strength)));
   added++;
 }
-/** Advance the shader's clock (the water's onBeforeRender). */
 export function tickRipples() { rippleTime.value = rippleNow(); }
 /** Rings live now, and made ever (probes: a count a slow frame can't age away). */
 export const liveRipples = () => { const t = rippleNow(); return slots.filter((v) => v.w > 0 && t - v.z < RIPPLE.LIFE).length; };
 export const ripplesMade = () => added;
-/** Forget every ring (a world change). */
 export function clearRipples() { for (const v of slots) v.set(0, 0, -1e6, 0); }
 
 /** The rings at world (px, pz): vec3(−∂h/∂x, −∂h/∂z, crown foam). */
@@ -46,9 +42,9 @@ export const rippleField = Fn(([px, pz]) => {
     const age = rippleTime.sub(R.z);
     If(age.lessThan(0).or(age.greaterThan(LIFE)).or(R.w.lessThanEqual(0)), () => { Continue(); });
     const dx = px.sub(R.x), dz = pz.sub(R.y);
-    const width = age.mul(0.3).add(0.15);                                   // the packet widens as it runs
-    const reach = age.mul(SPEED).add(width.mul(3));                         // past three widths the ring adds nothing
-    If(dx.mul(dx).add(dz.mul(dz)).greaterThan(reach.mul(reach)), () => { Continue(); });   // the cheap test before exp/cos
+    const width = age.mul(0.3).add(0.15);
+    const reach = age.mul(SPEED).add(width.mul(3));
+    If(dx.mul(dx).add(dz.mul(dz)).greaterThan(reach.mul(reach)), () => { Continue(); });
     const r = max(length(vec2(dx, dz)), float(0.02));
     const off = r.sub(age.mul(SPEED));
     const q = off.div(width);
@@ -56,7 +52,7 @@ export const rippleField = Fn(([px, pz]) => {
     const slope = cos(off.mul(K)).mul(env).mul(R.w).mul(AMP * K);           // ∂h/∂r of AMP·w·env·sin(K·off)
     acc.x.subAssign(slope.mul(dx).div(r));
     acc.y.subAssign(slope.mul(dz).div(r));
-    const c = off.div(0.12);                                                // a strong ring's white crown, early on
+    const c = off.div(0.12);
     acc.z.addAssign(exp(c.mul(c).negate()).mul(exp(age.mul(-3.5))).mul(smoothstep(0.45, 1.0, R.w)));
   });
   return acc;

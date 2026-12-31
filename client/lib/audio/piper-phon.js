@@ -51,7 +51,6 @@ function ask(op, payload, timeoutMs = 120_000) {
 }
 
 
-/** Text → phoneme ids, computed in the worker. */
 export async function phonemize(text, voice, wasmPaths) {
   const ids = await ask('phonemize', { text, voice, wasmPaths: wasmBundle(wasmPaths) });
   _ready = true;

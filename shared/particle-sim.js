@@ -1,37 +1,13 @@
-// particlesim — the particle simulation every client runs for a `particles` effect: one emitter's particles, stepped on
-// the CPU. Pure (no THREE, no DOM): the renderer (client/lib/realize/particle-fx.js) reads its arrays each frame, and
-// test/protocol/describe-particles-check.ts steps it in bun.
-//
-// Ported from Godot Engine 4.7.2-stable, scene/3d/cpu_particles_3d.cpp (CPUParticles3D::_particles_process and
-// _update_internal), commit ed1daf0bf001b61586d9930840f2f1394092c079 (see THIRD-PARTY.md, which points here for the list
-// of changes). The module vocabulary is Godot's ParticleProcessMaterial's. What differs:
-//   - `space` (Unity's simulationSpace; Godot's local_coords): local (our default, Unity's) rides its thing; world keeps a
-//     particle where it was born, through the frame (setFrame) at birth, with radial and tangential about the emitter's
-//     origin now (Godot's emission_xform), its accelerations × the frame's mean scale, and births along the emitter's way
-//     inside a step (GPUParticles3D's interpolate). sim.pos is always in the emitter's frame (where its mesh draws);
-//   - gravity alone is a WORLD vector: the renderer hands the sim its frame every frame (setFrame), which turns gravity into
-//     the emitter's frame so a tipped brazier's smoke still rises; tangential's axis is the document's gravity as written, in the emitter's frame;
-//   - no 2D (DISABLE_Z), no emission points, no attractors, no turbulence, no orbit velocity;
-//   - `sphere` is uniform by VOLUME (cube root of the draw) with per-axis extents (an ellipsoid), where Godot crowds the centre;
-//   - `velocity` may also be a per-axis box {min, max} beside Godot's cone (the Essentials launch from a box);
-//   - a particle's own randoms are mulberry32, seeded per particle and cycle (Godot: PCG32); rand_from_seed and idhash are Godot's;
-//   - hue variation applies without a curve, and the anim-offset curve isn't the angle curve (two slips in Godot's CPU path);
-//   - every angle is radians (PROTOCOL §9.2); the arithmetic is Godot's with deg_to_rad dropped;
-//   - four modules of our own applied at output, never fed back into the integration: drift (a slow sway), swirl (a small
-//     circle with age), converge (the offset from the axis narrows over life: a flame's taper), flicker (alpha twinkles);
-//   - GPUParticles3D's features, on the CPU here, and where each differs from Godot's:
-//     emit() (emit_particle): the particle keeps its emitter's shape and launch draw about `at`, scaled by `scale`
-//       (Godot skips the shape when a position is given), and ADDS velocity.inherit × emitterVelocity (Godot's
-//       sub_emitter_keep_velocity replaces the velocity; inherit 1 is that case);
-//     velocity.inherit (inherit_velocity_ratio): its source is emit()'s emitterVelocity, a sub-emitter's parent
-//       particle, or a world-space emitter's own motion (as Unity and Godot: world space only; a jump carries none);
-//     collision (collision_mode rigid | hide, Godot's bounce, friction and slide rule) against heightfield colliders
-//       only, found anywhere along the step, and under a heightfield is inside it (as Godot's);
-//     sub-emitters (sub_emitter_mode at_collision) as a list, fired after the response (a rigid parent's bounced
-//       velocity, as Godot); a target is driven: born only from its sources;
-//     stretched particles (stretchOf: Unity's freeform stretched billboard; Godot's align_y), length by on-screen speed;
-//   - the quality share (sim.ratio) applies at birth, to the cycle's particles and emit()'s alike: a viewer on a low
-//     tier simulates, collides and sub-emits fewer, not only draws fewer.
+// Pure CPU particle simulation (no THREE/DOM), ported from Godot Engine 4.7.2-stable
+// scene/3d/cpu_particles_3d.cpp (commit ed1daf0bf001b61586d9930840f2f1394092c079; see THIRD-PARTY.md).
+// Changes from Godot:
+//   - `space` (local default; world keeps birth frame, interpolates births, outputs in emitter frame);
+//     gravity is always world-space (rotated via setFrame); angles are radians (spec/PROTOCOL.md §9.2);
+//   - uniform-volume ellipsoid `sphere`, box `velocity`, mulberry32 per-particle RNG; fixes Godot's CPU
+//     hue-without-curve and anim-offset curve bugs; drops 2D, emission points, attractors, turbulence, orbit;
+//   - adds output-only drift/swirl/converge/flicker, `sim.ratio` birth scaling, and CPU ports of
+//     GPUParticles3D emit() (with shape + additive velocity.inherit), heightfield collision, sub-emitters,
+//     and stretched billboards.
 //
 // Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md).
 // Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
@@ -137,12 +113,8 @@ export function stretchOf(vx, vy, vz, right, up, st, out = [0, 1]) {
   return out;
 }
 
-/**
- * A quad's two axes in the WORLD for render.mode (out: right, up; the quad spans size × each): billboard and stretched face
- * the camera (its right and up); horizontal (Unity's Horizontal Billboard) lies flat on the world's floor plane, its normal
- * world up; vertical (Unity's Vertical Billboard) stands on world up and turns about it to face the camera, so a head's
- * roll never tips it. camRight, camUp: the camera's, unit, world.
- */
+/** World-space quad axes `[right, up]` for `render.mode`: billboard/stretched copy camera axes,
+ *  `horizontal` lies flat on XZ (+Y normal), `vertical` faces camera around world +Y (immune to head roll). */
 export function quadAxes(mode, camRight, camUp, right = [1, 0, 0], up = [0, 1, 0]) {
   if (mode === 'horizontal') { right[0] = 1; right[1] = 0; right[2] = 0; up[0] = 0; up[1] = 0; up[2] = -1; return [right, up]; }
   if (mode === 'vertical') {
@@ -155,13 +127,9 @@ export function quadAxes(mode, camRight, camUp, right = [1, 0, 0], up = [0, 1, 0
   return [right, up];
 }
 
-/**
- * The order to draw a sim's living particles in (render.sort), into `order` (a Uint32Array of n); returns how many.
- * index: slot order (Godot's draw_order default); distance (Unity's By Distance): farthest first, by the squared distance
- * |p − camPos|² in the WORLD (m: the emitter's world matrix, 16, column-major), never camera-space depth, so turning a
- * head (VR) never reorders them; oldest-in-front (Unity's Oldest in Front): the oldest drawn last, over the rest;
- * youngest-in-front: the youngest last. Only an alpha blend shows the difference.
- */
+/** Fill `order` with living particle indices sorted by `render.sort` (`index`, `distance`, `oldest-in-front`,
+ *  `youngest-in-front`) and return count. `distance` uses world-space squared distance to `camPos` (via emitter
+ *  matrix `m`), not camera depth, so VR head turns never reorder particles. */
 export function drawOrder(sim, sort, m, camPos, order, keys = new Float32Array(sim.amount)) {
   let k = 0; for (let i = 0; i < sim.amount; i++) if (sim.alive[i]) order[k++] = i;
   if (sort === 'index' || k < 2) return k;
@@ -175,16 +143,9 @@ export function drawOrder(sim, sort, m, camPos, order, keys = new Float32Array(s
   return k;
 }
 
-/**
- * One emitter's simulation. `em` is a RESOLVED emitter (shared/particle-effects.js resolveEmitter). Returns the sim:
- * step(dt) advances it, and these arrays hold what to draw (index i < amount): alive[i], pos[3i..], size[i], angle[i]
- * (rad), color[4i..] (rgba; rgb may exceed 1 for additive), frame[i] (flipbook frame, a float). setEmitting(on) stops or
- * restarts spawning. Structure of arrays, nothing allocated per particle per frame (except hueRotate's few small arrays).
- * For em.collision: `colliders` [{name, heightAt(x, z) → world y | null}] (Godot's heightfield colliders, in the WORLD:
- * setFrame gives the emitter's world matrix), and `onCollision(hit)` hears each impact {x, y, z (world), collider, size}
- * (an arrival: a particle resting on a collider is in contact, not hitting it again every step)
- * (Unity's collision messages; hit is reused, read it in the call).
- */
+// makeSim(em, opts): SoA simulation for a resolved emitter (shared/particle-effects.js). Exposes step(dt) and
+// alive/pos/size/angle/color/frame arrays. `colliders` provide `heightAt(x, z) -> y|null`; `onCollision(hit)`
+// fires on impact arrival (hit object is reused; read synchronously).
 /** One effect's sims, linked as its emitters say: each `sub` to its targets, and every target (as written: em.driven) driven. */
 export function linkSubEmitters(emitters, sims) {
   for (const [i, em] of emitters.entries()) {
@@ -216,7 +177,6 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     ratio: 1, dropped: 0, driven: false };   // ratio: the share born (quality); dropped: emits a full pool refused; driven: drive()
   const rgba = new Float64Array(4);
   let S, V, F, R, Z, C, SH, FB, lifetime, ramp, initRamp, dirN, bin, nrm, gN, gx, gy, gz, hueOn, RADIAL, INHERIT, COL, SUBS, BURSTS;
-  /** What the document says, as the steps read it. */
   function read() {
     ({ spawn: S, velocity: V, forces: F, rotation: R, size: Z, color: C, shape: SH } = em); FB = em.render.flipbook; lifetime = S.lifetime; BURSTS = S.bursts ?? [];
     ramp = decodeRamp(C.ramp); initRamp = decodeRamp(C.initialRamp); hueOn = C.hue[0] !== 0 || C.hue[1] !== 0;
@@ -325,10 +285,10 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
         const ha = c.heightAt(A[0], A[2]); if (ha == null) continue;   // a shore's edge: no crossing
         s = sides[i * NH + ci] ||= A[1] >= ha ? 1 : -1;   // its side, from where it was first seen; under it now: the surface came past
         const dA = A[1] - ha - s * r, dB = W[1] - hb - s * r;
-        if (s * dB >= 0) continue;   // ends on its own side
+        if (s * dB >= 0) continue;
         t = s * dA <= 0 ? 0 : dA / (dA - dB);
       } else {
-        if (W[1] >= hb + r) continue;   // ends above it (most steps: one lookup)
+        if (W[1] >= hb + r) continue;
         const ha = c.heightAt(A[0], A[2]);
         t = 0;   // began under it, as a wave rose past it (Godot: under a heightfield is inside it): out at its start
         if (ha == null) t = 1;
@@ -342,9 +302,9 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     const arrived = rest[i] !== bi;
     hit.x = A[0] + (W[0] - A[0]) * first; hit.y = hy; hit.z = A[2] + (W[2] - A[2]) * first; hit.collider = by.name; hit.size = size;
     if (arrived) onCollision?.(hit);
-    const cy = hy + side * r;   // its centre, on its side of the surface
+    const cy = hy + side * r;
     if (framed && !WORLD) lin(Li, hit.x - T[0], cy - T[1], hit.z - T[2], A); else { A[0] = hit.x; A[1] = cy; A[2] = hit.z; }
-    const lx = A[0], ly = A[1], lz = A[2];   // where it meets the surface, in this sim's coordinates
+    const lx = A[0], ly = A[1], lz = A[2];
     if (COL.mode === 'hide') { kill(i); if (arrived) subEmit(i, lx, ly, lz, 'collision'); return; }   // not a death (Godot: hide_on_contact deactivates; at_end is a lifetime's end)
     // rigid (Godot's response): at the surface, the normal part of the velocity out, friction across it, bounce back
     ox[i] = lx; oy[i] = ly; oz[i] = lz;
@@ -357,7 +317,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     for (let k = 0; k < 3; k++) v[k] = (v[k] - N[k] * vn) * f - N[k] * vn * bounce;
     if (framed && !WORLD) lin(Li, v[0], v[1], v[2], W); else { W[0] = v[0]; W[1] = v[1]; W[2] = v[2]; }
     vx[i] = W[0]; vy[i] = W[1]; vz[i] = W[2];
-    rest[i] = bounce === 0 ? bi : 0;   // no bounce: it stays on the surface, in contact from now on
+    rest[i] = bounce === 0 ? bi : 0;
     if (arrived) subEmit(i, lx, ly, lz, 'collision');   // after the response, as Godot: a rigid parent's targets leave with its bounced velocity
   }
   /** Still on the collider it rests on (within CONTACT of its surface, on its side)? Leaving it ends the contact. */
@@ -402,7 +362,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   function births(delta) {
     const t0 = spawnClock, end = t0 + delta, t1 = end; spawnClock = end;
     if (S.rate > 0) { const r = S.rate * sim.ratio, a0 = rateAcc, a1 = a0 + r * (t1 - t0);
-      const k = Math.floor(a1), want = Math.min(k, n - live); sim.dropped += k - want;   // past the free slots: dropped in one count, never a call each
+      const k = Math.floor(a1), want = Math.min(k, n - live); sim.dropped += k - want;
       for (let m = 1; m <= want; m++) bornAt(end - (t0 + (m - a0) / r));
       rateAcc = a1 - Math.floor(a1); }
     for (const [j, B] of BURSTS.entries()) {
@@ -444,7 +404,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
       }
       let tv = 0;
       if (restart) {
-        if (active[i] && ON_DEATH) subEmit(i, ox[i], oy[i], oz[i], 'death');   // its life is over: the slot is reborn (or rests)
+        if (active[i] && ON_DEATH) subEmit(i, ox[i], oy[i], oz[i], 'death');
         if (!sim.emitting) { kill(i); continue; }
         if (keep < n && Math.floor((i + 1) * keep / n) === Math.floor(i * keep / n)) { kill(i); continue; }
         spawnOne(i, null, localDelta / S.speedScale);   // its age in this step, on the viewer's clock (a world birth's place on the emitter's way)
@@ -544,13 +504,8 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   /** Godot's emitting: off lets the living finish; on again starts emitting where the cycle stands. */
   sim.setEmitting = (on) => { on = !!on && !sim.driven; if (on === sim.emitting) return; sim.emitting = on; if (on) { sim.active = true; sim.finished = false;
     if (RATE) { spawnClock = 0; rateAcc = 0; burstAcc.fill(0); nextCycle.fill(0); sim.time = 0; sim.cycle = 0; } } };   // a rate emitter plays again from its start (Unity's Play)
-  /**
-   * Godot's emit_particle: `count` × sim.ratio (or × `share`: 1 from a sub-emitter, whose parents are the share) particles born now about `at` (this emitter's frame), drawn by its own
-   * shape and launch velocity scaled by `scale` (as through a scaled emitter: offset, speed and size together), plus
-   * velocity.inherit × `emitterVelocity` (Godot's EMITTER_VELOCITY: the source's, a thrower or a parent particle). Each
-   * takes a free slot and lives its lifetime; a full pool drops the rest (Godot, Unity) into sim.dropped. Works with
-   * emitting off: a burst pool, a sub-emitter's target. Returns how many were born.
-   */
+  /** Spawn `count * share` particles about `at` using the emitter's shape/velocity (scaled by `scale`) plus
+   *  `velocity.inherit * emitterVelocity`. Works with emitting off; excess over pool capacity increments `sim.dropped`. */
   sim.emit = (count, { at = ORIGIN, scale = 1, emitterVelocity = ORIGIN, space = 'local', sides = null, share = sim.ratio } = {}) => {
     if (!(isNum(count) && isNum(scale) && isNum(share) && isFiniteVec3(at) && isFiniteVec3(emitterVelocity))) return 0;   // non-finite: refused, never kept in emitAcc
     emitAcc += Math.max(0, count) * share; let k = Math.floor(emitAcc); emitAcc -= k;

@@ -1,14 +1,5 @@
-// cookies — the pictures spotlights shine through (light.cookie, Unity's and Resonite's word; Godot's light_projector, a gobo on
-// a stage): leaf shadows, a window frame, stained glass. All of them are layers of ONE array texture, so however many lamps have
-// one a lit material spends one texture unit (Godot and Unity keep an atlas; three's SpotLight.map would spend one a lamp).
-//
-// The picture fills the square round the cone, as Godot's does, upright with the lamp's +Y, read as someone looking out from the
-// lamp sees it. White lets the light through, black stops it, a colour tints it, and what is transparent stops it. It costs
-// nothing until a world has one (light-features.js 'cookies'), and works whether or not the lamp casts shadows (Godot's needs
-// them), in the pool or in the grid past it (cluster-lights.js), on both renderers.
-//
-// Spotlights only: a point lamp's picture would need a whole sphere of it (Godot folds one in two halves), another mapping to
-// draw and to explain. light.cookie is refused on one.
+// Spotlight cookie/gobo textures packed into one DataArrayTexture (one texture unit for all lamps; point lights unsupported).
+// Upright with lamp +Y; lazy-allocated on first use (light-features.js 'cookies').
 import { THREE, renderer } from '../core.js';
 import { Fn, If, dFdx, dFdy, float, int, log2, max, positionWorld, renderGroup, texture, uniform, vec2, vec4 } from 'three/tsl';
 
@@ -17,9 +8,8 @@ const COOKIE_PX = 512;
 export const COOKIES = 16;
 let array = null, load = null, inUse = () => new Set();
 const layers = new Map();   // picture → {layer, ready}; a picture whose load failed or may not be fetched is in `failed`
-const failed = new Set(), leftOut = new Set();   // leftOut: those there was no room for, each said once
+const failed = new Set(), leftOut = new Set();
 
-/** The array, made when the first lamp asks. */
 function arrayTexture() {
   if (array) return array;
   array = new THREE.DataArrayTexture(new Uint8Array(COOKIE_PX * COOKIE_PX * 4 * COOKIES), COOKIE_PX, COOKIE_PX, COOKIES);
@@ -30,7 +20,6 @@ function arrayTexture() {
 /** realize/pictures.js: `fn(src)` gives a drawable image, or throws when this viewer may not have it. `users()`: the pictures lamps have now. */
 export function setCookieSource(fn) { load = fn; }
 export function setCookieUsers(fn) { inUse = fn; }
-/** Ask again for what could not be had (the viewer now allows untrusted links). */
 export function retryCookies() { failed.clear(); }
 
 async function fill(src, e) {
@@ -57,7 +46,6 @@ export function cookieLayer(src) {
 }
 export const cookieDebug = () => ({ px: COOKIE_PX, max: COOKIES, layers: Object.fromEntries([...layers].map(([s, e]) => [s, { ...e }])), failed: [...failed] });
 
-// ---- a lamp's frame: where the picture's right and up are ----
 const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _a = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
 /** A pool spot's cookie this frame (squeezed with an oval beam): its layer, and world → the picture (x right, y down, both × the cone's width, z along the beam). */
 export function aimCookie(light, src, q, oval = null) {
@@ -74,13 +62,11 @@ export function gridTurn(src, q, oval, out) {
   out[1] = _x.dot(_r); out[2] = _x.dot(_u); return out;
 }
 const UP_MAX = 0.99;
-const frame = (axis, right, up) => { if (Math.abs(axis.y) < UP_MAX) right.set(axis.z, 0, -axis.x); else right.set(0, -axis.z, axis.y); right.normalize(); up.crossVectors(axis, right); };   // Y × axis, or X × axis when the lamp looks straight up or down
+const frame = (axis, right, up) => { if (Math.abs(axis.y) < UP_MAX) right.set(axis.z, 0, -axis.x); else right.set(0, -axis.z, axis.y); right.normalize(); up.crossVectors(axis, right); };
 
-// ---- the shader ----
 const sample = (layer, uv, foot, across) => texture(arrayTexture(), uv).depth(layer).level(log2(max(foot.mul(COOKIE_PX).div(across), 1))).rgb;
 /** How much ground one pixel covers, m: call it outside any loop. */
 export const footprint = () => max(dFdx(positionWorld).length(), dFdy(positionWorld).length()).toVar();
-/** What a pool spot's light is multiplied by here. */
 export const poolCookie = (light, foot) => Fn(() => {
   const c = light.userData.cookie ??= { layer: -1, toUv: new THREE.Matrix4() }, out = vec4(1).toVar();
   const layer = uniform(0, 'int').setGroup(renderGroup).onRenderUpdate(() => c.layer), M = uniform(new THREE.Matrix4()).setGroup(renderGroup).onRenderUpdate(() => c.toUv);

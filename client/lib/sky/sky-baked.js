@@ -25,7 +25,6 @@ export function holdLiveDomes(skyApi, why = 'in a headset until the baked dome i
   tee(`[sky] ${xrHeld.length} live sky dome(s) held out ${why}`);
   return true;
 }
-/** Put held domes back (the baked dome is attaching, the sky is being torn down, or the session ended). */
 export function releaseLiveDomes() {
   if (!xrHeld) return;
   for (const [d, p] of xrHeld) if (!d.parent) p.add(d);
@@ -41,7 +40,7 @@ let blendU = null;
 let front = 0;
 let bakeGen = 0;
 export const bakeGeneration = () => bakeGen;
-let strips = null;   // the re-bake's strips (render/sliced-bake.js)
+let strips = null;
 let bakeCam = null;
 let pinnedCloudsOn = null;
 /** Whether the pinned bake graph has a cloud branch (nothing in client/ reads it; sky.js's fence respells 'clear'

@@ -27,19 +27,9 @@ function nearestInBoth(p, a, ra, b, rb) {
   return add(centre, side, Math.sqrt(Math.max(0, ra * ra - along * along)));
 }
 
-/**
- * Where two limbs that reach for each other meet: one place for both, from their poses WITHOUT the reach, so it comes
- * out the same whoever asks and whichever is named first.
- *
- * Each limb is { root, tip, length, dir?, palm?, right? }: its shoulder and its palm in the world, how far the palm gets
- * from the shoulder, and, where the rig has a palm, the directions of the arm and of the palm at rest (world, carried by
- * the live shoulder) and whether it is a right limb.
- *
- * The place starts between the two palms, nearer the shorter arm's, and moves only as far as both arms need. When they
- * can't meet, it lies between the two outstretched palms.
- * `normals` are the surface each palm meets, a's then b's: opposite.
- * @returns {{pos: number[], normals: [number[], number[]]}}
- */
+/** Deterministic meeting point & opposite palm normals for two mutually reaching limbs (computed from
+ *  un-reached poses so order/caller never matters). Each limb: `{root, tip, length, dir?, palm?, right?}`.
+ *  @returns {{pos: number[], normals: [number[], number[]]}} */
 export function meetAt(a, b) {
   const both = a.length + b.length, share = a.length / both;
   const between = sub(b.root, a.root), D = len(between), toB = unit(between, [1, 0, 0]);
@@ -80,13 +70,9 @@ export const gapWords = (s) => (Math.hypot(s.sideways, s.height) > TOUCH_GAP ? `
 /** A pair that doesn't hold: how far apart, or `why` that can't be told. */
 export const apartWords = (p, { short = null, why = '' }) => `your ${limbWord(p.limb)} and ${p.with}'s ${limbWord(p.theirs)} reach for each other, ${short ? gapWords(short) : `but how far apart they are can't be told: ${why}`}`;
 
-/**
- * Which of my limbs are in whose, by the two newest poses and nothing else: mine aims at a limb of theirs that aims back at
- * it, and they hold when both `reached`. The browser, an agent and body_state all ask this.
- * `bagOf(who)`: what they reach for by their newest pose (reachOf), or null without one. `limbAt(who, point)`: which of their
- * limbs a point is the end of (limbEnd).
- * @returns {{with: string, limb: string, theirs: string, holding: boolean}[]}
- */
+/** Mutual reach pairs for `id` from current poses (`bagOf(who)` -> reach map; `limbAt(who, point)` -> limb name).
+ *  `holding` is true when both sides have `reached`.
+ *  @returns {{with: string, limb: string, theirs: string, holding: boolean}[]} */
 export const heldLimbs = (id, bagOf, limbAt) => Object.entries(bagOf(id) ?? {}).flatMap(([limb, e]) => {
   const theirs = meetingLimb(id, limb, e.t, (who, l) => bagOf(who)?.[l]?.t, limbAt);
   return theirs ? [{ with: e.t.who, limb, theirs, holding: !!e.reached && !!bagOf(e.t.who)[theirs].reached }] : [];

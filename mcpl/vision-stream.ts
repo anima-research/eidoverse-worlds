@@ -1,12 +1,4 @@
-/**
- * MCPL server vision stream controller (docs/design/LOCAL-INFERENCE-STACK.md §2.1, §3.1, §3.4, §5 Slice 1c).
- *
- * Manages discrete low-rate MCPL frame streaming (0.1–15 fps JPEG/WebP) behind ONE session contract:
- *  - Calls `POST /inference/stream/start` on the world server to validate GPU budget admission.
- *  - Pulls bounded non-overlapping frames at the admitted `fps` and delivers them via `onFrame`.
- *  - Automatically stops & calls `POST /inference/stream/stop` (releasing the GPU budget lease)
- *    on disconnect, leave, travel, idle, or mode change.
- */
+/** MCPL vision stream controller (docs/design/LOCAL-INFERENCE-STACK.md): acquires/releases `/inference/stream/{start,stop}` GPU leases and pulls non-overlapping frames. */
 
 export interface StreamStartConfig {
   httpBase: string;

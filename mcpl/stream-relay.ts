@@ -1,32 +1,12 @@
 /**
- * Streams in-flight `say` tool input into the world as an ephemeral `caption`
- * presence bubble over the body's head (#33). Never writes to the world log.
- *
- * Implements **MCPL RFC-017** (`tools/input/chunk`, `tools/input/abort`, paired
- * `tools/call` `_meta["mcpl/toolCallId"]`) with zero text matching:
- * - Each `say` stream gets a monotonic per-speaker utterance ID starting at 1.
- * - One `Map<toolCallId, StreamEntry>` (single cap `MAX_ENTRIES = 64`) tracks
- *   every known toolCallId's phase: `streaming` | `awaiting` | `timed-out` |
- *   `aborted` | `committed`.
- * - While `streaming` (before `last: true`), chunks coalesce under server rate
- *   limits and one silence watchdog (`STREAM_OVERDUE_MS = 15s`) guards against
- *   abandoned streams. Starting a new `toolCallId` while another is still
- *   `streaming` supersedes and aborts the prior stream (plain `"—"` seam).
- * - On `last: true` (RFC-017 §4.5), the final chunk flushes with `{ last: true }`,
- *   ending the idle watch and parking the entry as `awaiting` so a second `say`
- *   in the same turn can stream immediately without falsely aborting the first.
- * - Chunks arriving for any non-`streaming` entry (`awaiting`, `timed-out`,
- *   `aborted`, `committed`) are dropped (§4.1).
- * - When `tools/call` arrives with `_meta["mcpl/toolCallId"]`, `consumeToolCall`
- *   closes the stream (including `timed-out` per §3.4 so late calls still commit),
- *   and `markCommitted` / `isCommitted` ensures duplicate calls commit once.
+ * Ephemeral in-flight `say` caption relay implementing MCPL RFC-017 (`tools/input/chunk`,
+ * `tools/input/abort`, `_meta["mcpl/toolCallId"]`). Never writes to the world log.
  */
 
 import { graphemeList } from "../shared/text.js";
 
 export type CaptionState = "streaming" | "aborted";
 
-/** What the relay signals through: the body the host's stream belongs to. */
 export interface StreamBody {
   caption(text: string, utt: number, state?: CaptionState): void;
 }
@@ -101,7 +81,6 @@ interface StreamEntry {
 }
 
 export class StreamRelay {
-  /** Single source of truth for every `toolCallId`'s lifecycle phase. */
   private entries = new Map<string, StreamEntry>();
   /** ToolCallIds aborted by door-side barge-in whose paired `tools/call` has not yet arrived (maps id -> shown text). */
   private interrupted = new Map<string, string>();

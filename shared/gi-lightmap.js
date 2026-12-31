@@ -1,21 +1,14 @@
-// gilightmap — a gi-volume's lightmap: the file beside its baked probes (shared/gi-bake.js names it by sha256), and the arithmetic
-// both ends share. Pure: the server checks an upload with it, a page writes and reads one. What it is for: the still, flat
-// surfaces of a room (walls, floors, anything built of flat faces) hold the light of the room's STATIC lamps texel by texel, with
-// the shadows probes are too coarse for; everything else is lit by the probes. Godot's LightmapGI, Unity's baked lightmaps.
-//
-// Little-endian: 'EILM'; u16 version; u16 width; u16 height; u16 how many meshes; f32 texels a metre; then for each mesh 8 bytes
-// (the hash of the thing it is part of, as the probes' file lists it), u16 which of that thing's meshes (in the order they are
-// met under it), u16 0, u32 its triangles; then for each mesh in turn, for each triangle corner as the mesh draws them, u, v as
-// u16 (0..65535 across the atlas); then width × height texels, rows from v = 0, each a u32 of red, green, blue with one shared
-// exponent (RGB9E5, as OpenGL's GL_RGB9_E5): the light arriving there (irradiance, three's lightMap), the volume's energy 1.
-//
-// The corners are stored, never worked out again by a viewer: what unwraps a mesh may change, and a file must not.
+// Pure encoder/decoder for `EILM` baked static-lamp lightmaps (referenced by sha256 from shared/gi-bake.js).
+// Little-endian binary layout:
+//   header (16 B): 'EILM' | u16 version | u16 width | u16 height | u16 meshCount | f32 texelsPerMetre
+//   meshes (16 B each): 8 B thing hash | u16 nth mesh | u16 0 | u32 triangles
+//   UVs: per mesh, per triangle corner, u16 u, v (0..65535; stored so viewers never re-unwrap)
+//   texels: width * height u32 RGB9E5 irradiance values (GL_RGB9_E5, rows from v = 0, volume energy 1).
 export const MAGIC = "EILM", VERSION = 1, MAX_SIDE = 2048, MAX_MESHES = 1024, MAX_TRIANGLES = 200_000;
 const HEAD = 16, ENTRY = 16, LITTLE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;   // the processor's own byte order: a file of megabytes is read in one piece where it is the file's
 /** The longest file there can be, in bytes: what the server reads of one before it says no. */
 export const MAX_BYTES = HEAD + ENTRY * MAX_MESHES + 12 * MAX_TRIANGLES + 4 * MAX_SIDE * MAX_SIDE;
 
-// ---- RGB9E5 ----
 const N = 9, B = 15, EMAX = 31, MAXV = ((2 ** N - 1) / 2 ** N) * 2 ** (EMAX - B);
 /** r, g, b ≥ 0 → the u32 (the OpenGL spec's own rounding). */
 export function packRGB9E5(r, g, b) {
@@ -58,7 +51,6 @@ export function decodeLightmap(bytes) {
   return { width, height, density, meshes, texels };
 }
 
-// ---- charts: a mesh's flat faces, each laid flat ----
 /** The most flat faces a mesh may have and still be lightmapped. A box has 6, a 32-sided column 34; a ball has hundreds, and is lit by the probes. */
 export const MAX_CHARTS = 64;
 const QN = 1e3, QD = 1e3;   // a plane's normal to a thousandth, its offset to a millimetre

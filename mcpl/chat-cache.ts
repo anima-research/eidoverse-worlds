@@ -1,12 +1,5 @@
-// mcpl/chat-cache.ts — agent-local personal chat transcript cache (#546, Model A).
-// Persists ONLY says actually delivered to an authenticated agent, stored as one append-only 0600 JSONL file
-// per actor under `cacheDir` (`<actorId>.jsonl`) keyed internally by `(worldId, seq)` so:
-//   - returning to a world keeps what the agent was present to hear across reconnects, travels, and restarts,
-//   - speech from before the agent's first visit or while away stays unseen (#67 privacy),
-//   - one actor's volume never evicts another actor's transcript (no shared bucket cap),
-//   - hot-path appends are O(1) async line appends with zero synchronous fsync or full-file rewrite,
-//   - operator redactions (`purgeSeqs`) rewrite only affected actor files atomically with `writePrivate` (0600),
-//   - world resets/forks (new genesis worldId) and distinct agent identities (actorId) never collide.
+// Per-actor 0600 JSONL transcript cache (`<actorId>.jsonl`, keyed by `(worldId, seq)`, #546).
+// Stores only says delivered to the authenticated agent (#67 privacy); hot path is O(1) async append, redaction rewrites atomically.
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -27,11 +20,9 @@ type ActorState = {
   worlds: Map<string, CachedSay[]>;
   /** Total lines currently on disk in `<actorId>.jsonl` (triggers compaction past 2 * maxPerBucket). */
   diskLines: number;
-  /** Unflushed JSONL lines queued for O(1) append. */
   pending: string[];
   /** True when compaction or redaction requires an atomic rewrite of this actor's file. */
   needsRewrite: boolean;
-  /** True once loaded from disk (if cacheDir is set). */
   loaded: boolean;
 };
 
@@ -285,7 +276,6 @@ export class ChatCache {
             await appendFile(file, batch.join(""), { mode: 0o600 });
             st.diskLines += batch.length;
           } catch (e) {
-            // Re-queue failed lines at the front so a subsequent flush retries.
             st.pending.unshift(...batch);
             console.error("[mcpl] chat-cache append failed:", (e as Error).message);
           }

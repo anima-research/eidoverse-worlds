@@ -28,7 +28,6 @@ export async function reachVoiceProgram(url, open) {
   return got;
 }
 
-/** An open WebSocket to a voice program, or null. */
 export const openVoiceSocket = (url) => reachVoiceProgram(url, (ms) => new Promise((resolve) => {
   let s; try { s = new WebSocket(url); } catch { return resolve(null); }
   const t = setTimeout(() => { s.onopen = s.onerror = null; try { s.close(); } catch { } resolve(null); }, ms);   // a late yes opens nothing behind the person's back

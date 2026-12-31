@@ -12,7 +12,6 @@ export function ownHook(fn) {
   return fn;
 }
 
-/** Register a host-owned per-frame hook. */
 export function pushHostHook(fn) {
   autoHooks().push(ownHook(fn));
   return fn;

@@ -26,7 +26,6 @@ export function makeEmitterRegistry({ autos, build, same, onError } = {}) {
     const key = keyOf(emitter);
     const cur = live.get(id);
     if (cur && cur.key === key) return cur.handle;
-    // the same one with other numbers goes on running and takes them (one still being made takes them when it is)
     if (cur && emitter && same?.(cur.emitter, emitter)) { cur.key = key; cur.emitter = emitter; cur.handle?.retune(emitter); return cur.handle; }
 
     const mine = ++gen;

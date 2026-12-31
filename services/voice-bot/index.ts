@@ -1,16 +1,4 @@
-// Show voice bot: gives the world's agent performers audible voices.
-//
-//   world WS (spectator "voice") ── `say` entries (log) by configured speakers ──▶
-//   ElevenLabs streaming TTS ──▶ Discord voice channel (@discordjs/voice)
-//
-// Humans in the channel just talk; this bot voices the speakers SPEAKERS names (`*` = everyone who says, humans included).
-// Captions need nothing extra — every say is already in-world chat + log.
-//
-// The world speaks the protocol: the join says `replica: true` (a client that
-// doesn't is refused), and chat arrives as `say` entries in the `log`
-// stream. Their actors are opaque ids; the stream's `names` (and the
-// snapshot's `names`) say who they are, and SPEAKERS / voices.json name
-// speakers by that display name.
+// Show voice bot: streams world `say` log entries for configured display names (SPEAKERS) through ElevenLabs TTS to a Discord voice channel.
 //
 // Env:
 //   WORLD_URL      ws(s)://host/ws          (default ws://127.0.0.1:8940/ws)
@@ -24,10 +12,6 @@
 //   GUILD_ID / CHANNEL_ID  the show voice channel
 //   DRY_RUN=1      synthesize to /tmp/voicebot-*.mp3 instead of Discord —
 //                  lets the TTS half be rehearsed before bot credentials exist
-//
-// Queue policy: lines play sequentially; if the backlog exceeds MAX_BACKLOG
-// the oldest unplayed lines are dropped with a log. The cap is a count, not an
-// age: with slow synthesis a queued line can still be minutes old. A hard per-line cap guards runaway synthesis.
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -53,8 +37,6 @@ if (!ELEVEN_KEY) console.warn("⚠ no ELEVEN_KEY — synthesis will fail");
 
 const log = (m: string) => console.log(`[voicebot ${new Date().toISOString().slice(11, 19)}] ${m}`);
 
-// ---------------------------------------------------------------- synthesis
-
 async function synth(actor: string, text: string): Promise<ArrayBuffer | null> {
   const voice = voices[actor] ?? voices["*"];
   if (!voice || voice.startsWith("REPLACE")) { log(`no voice for "${actor}" — skipped${DRY_RUN ? `: ${text.slice(0, 60)}` : ""}`); return null; }   // DRY_RUN names the line (voicebot-test greps it)
@@ -67,12 +49,10 @@ async function synth(actor: string, text: string): Promise<ArrayBuffer | null> {
   return await r.arrayBuffer();
 }
 
-// ---------------------------------------------------------------- playback
-
 type Line = { actor: string; text: string; at: number };
 const queue: Line[] = [];
 let playing = false;
-let player: any = null; // AudioPlayer when Discord is up
+let player: any = null;
 
 async function playDiscord(mp3: ArrayBuffer) {
   const { createAudioResource, StreamType, AudioPlayerStatus, entersState } = await import("@discordjs/voice");
@@ -108,8 +88,6 @@ async function pump() {
   playing = false;
 }
 
-// ---------------------------------------------------------------- discord
-
 async function connectDiscord() {
   if (DRY_RUN) { log("DRY_RUN — skipping Discord"); return; }
   const TOKEN = process.env.DISCORD_TOKEN ?? "";
@@ -130,8 +108,6 @@ async function connectDiscord() {
   conn.subscribe(player);
   log(`voice: joined channel ${CHANNEL_ID} in ${guild.name}`);
 }
-
-// ---------------------------------------------------------------- world
 
 const names: Record<string, string> = {}; // identity → display name, as the world sends them
 let head = -1;                             // the log's head at join: lines at or before it are history

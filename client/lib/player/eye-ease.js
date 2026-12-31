@@ -6,15 +6,13 @@ const RATE = 14;          // 1/s: 90% there in 0.28 s
 const SLACK = 0.02;       // m a frame may add unexplained
 export const FAR = 4;     // m: further is a teleport, and the view goes with it
 
-/** The state of one eye. */
 export const makeEyeEase = () => ({ last: null, vel: [0, 0, 0], raw: [0, 0, 0], off: [0, 0, 0], rate: [0, 0, 0] });
-/** The body was put somewhere (a respawn, /unstuck, a headset taken off): the view goes with it, through no wall. */
 export const resetEye = (s) => Object.assign(s, makeEyeEase());
 /** `p` [x, y, z], where the eye is to be this frame, moved by what is still to be given back. `speed`, `vy`: what the body says it
  *  does, m/s; a slope up to 45° may take the eye up or down as fast as it walks. `carried`: something else moves it (a ride already
  *  sat in, a flight, a climb onto a ledge, a limp body dragged), however unevenly: nothing of that is a pop. */
 export function easeEye(s, p, dt, { speed = 0, vy = 0, carried = false } = {}) {
-  if (!p.every(Number.isFinite)) return p;   // a frame's bad number isn't kept
+  if (!p.every(Number.isFinite)) return p;
   if (!s.last || Math.hypot(p[0] - s.last[0], p[1] - s.last[1], p[2] - s.last[2]) > FAR) { resetEye(s).last = [...p]; return p; }
   if (!(dt > 0)) return p.map((x, i) => x + s.off[i]);
   const d = [0, 1, 2].map((i) => p[i] - s.last[i]);
@@ -34,8 +32,6 @@ export function easeEye(s, p, dt, { speed = 0, vy = 0, carried = false } = {}) {
 
 const REST_S = 1, REST_RATE = 8;   // how long the eye takes to come to rest once the body settles into a pose, and how fast it closes in
 
-/** Where the eye rests while you sit, lie or hold a pose: near the head, and still. An animation keeps the head swaying, and in
- *  first person that is your whole view. */
 export const makeEyeRest = () => ({ key: null, at: null, left: 0 });
 /** The held spot this frame, in the body's own frame (so a swing or a car still carries you). `key`: what the body is doing, an array
  *  compared item by item; when it changes the eye eases to `live()`, where the head is now, and then holds. `moving`: the head is
@@ -46,7 +42,7 @@ export function restEye(s, key, live, dt, moving = false) {
   if (s.left <= 0) return s.at;
   const p = live();
   if (!p) return (s.at = null);   // no head to look from: the caller's standing eye, never the last body's
-  if (!p.every(Number.isFinite)) return s.at;   // a frame's bad number
+  if (!p.every(Number.isFinite)) return s.at;
   const k = moving || !s.at ? 1 : 1 - Math.exp(-REST_RATE * dt);
   s.at = p.map((x, i) => (s.at ? s.at[i] + (x - s.at[i]) * k : x));
   s.left -= dt;

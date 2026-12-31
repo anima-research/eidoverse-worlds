@@ -1,8 +1,3 @@
-// distanceguard — pure client-side viewer distance guard (#559, modeled on VRChat's Personal Space).
-// One on/off viewer setting persisted in localStorage. Zero wire traffic, zero mutations to anyone else's pose:
-// when enabled, any remote avatar (headset, agent, or desktop) whose body, head, or `pose.xr` hand enters
-// DISTANCE_GUARD_M (1.0 m) of the viewer's head is hidden on the viewer's screen only, leaving its nameplate
-// and a small ghost-diamond marker visible.
 import { clampBodyScale } from '../../../shared/presence-wire.js';
 import { qNorm, qFromYaw, qRotate } from '../../../shared/rot.js';
 
@@ -24,10 +19,8 @@ const fin3 = (p) => Array.isArray(p) && p.length === 3 && p.every((n) => typeof 
 let enabled = lsGet(DISTANCE_GUARD_KEY) === '1';
 const listeners = new Set();
 
-/** Whether the viewer's local distance guard is currently enabled. */
 export const distanceGuard = () => enabled;
 
-/** Toggle the viewer's local distance guard (persisted to localStorage; no wire messages). */
 export function setDistanceGuard(on) {
   const next = !!on;
   if (next === enabled) return false;

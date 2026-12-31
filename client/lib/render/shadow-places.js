@@ -1,14 +1,6 @@
-// shadowplaces — which shadowed lamps have a map, and which map (no imports: a test runs it alone). lamp-shadows.js draws the maps.
-//
-// A place is a square of the lamps' one depth texture. The `near` places are a whole layer each. When more lamps ask than there are
-// near places, one more layer is cut into FAR_PLACES smaller squares, and the lamps further off have those: a quarter of the
-// sharpness each way, and still no light through a wall. Godot sizes its atlas squares by a light's size on screen, from 1024 to
-// 64 texels; Unity's URP halves every map until they fit. Two sizes are the least that does the same here.
-//
-// Who has one goes by how near a lamp's light is to the viewer and never by which way they look: picked by view, a lamp in a room of
-// three lost its shadow when the camera turned, and lit the ground outside. A lamp keeps what it has until another
-// is STAY_M nearer. One that moves between sizes goes on using its old map until the new one is drawn, so one small place is kept
-// empty to move through: two lamps change places by way of it.
+// Pure shadow-atlas slot allocator for lamp-shadows.js: full-layer near places plus a 4x4 subdivided far layer.
+// Ranks by distance to viewer only (never view direction, preventing shadow pop on camera turn) with STAY_M hysteresis
+// and one reserved empty far slot so lamps can swap tiers without losing their current map mid-transition.
 const FAR_SIDE = 4;
 export const FAR_PLACES = FAR_SIDE * FAR_SIDE, STAY_M = 2;
 
@@ -31,7 +23,6 @@ export function makePlaces({ near, far }) {
 
 const free = (places, near) => places.find((p) => p.near === near && p.lamp === null) ?? null;
 const take = (s, p) => { p.lamp = s; p.drawn = p.cache = null; s.next = p; };   // cache: what its map showed (shadow-cache.js)
-/** Give up what a lamp holds. */
 export function letGo(s) { for (const p of [s.place, s.next]) if (p?.lamp === s) { p.lamp = null; p.drawn = null; } s.place = s.next = null; }
 /** The map a lamp was waiting for is drawn: it reads that one from now on. */
 export function arrive(s) { const old = s.place; s.place = s.next; s.next = null; if (old) { old.lamp = null; old.drawn = null; } }

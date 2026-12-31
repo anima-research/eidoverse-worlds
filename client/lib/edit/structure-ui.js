@@ -156,7 +156,6 @@ export function newBuilding(ev) {
     setTimeout(refreshGrid, 120); });
 }
 
-// ---- pointer ----------------------------------------------------------------
 // mousedown, not pointerdown: build.js picks off mouse events, and synthetic PointerEvents never reach it
 
 function onDown(ev) {
@@ -190,7 +189,6 @@ function onUp(ev) {
   clearGhost();
 }
 
-/** Which tool is live, for tests and for anything that wants to drive it. */
 export const currentTool = () => tool;
 export const structureTools = () => TOOLS.map(([k, label, hint, icon]) => ({ k, label, hint, icon }));
 export function setTool(t) {

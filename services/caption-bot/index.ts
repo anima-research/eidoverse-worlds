@@ -1,14 +1,5 @@
-// The projector's captioner — voicebot run backwards.
-//
-//   mediamtx (RTSP audio) ──▶ ffmpeg ──▶ AudioTap ──▶ Captioner (VAD + STT)
-//        ──▶ the world's door: caption {id: <screen>, session, n, t0, t1, text, speaker?}
-//
-// One door `caption` per final line (resent until a receipt comes; the door dedupes); the door folds the current
-// line on the screen (shared/captions.js; history is the log). Captions are durable world
-// testimony like `say`; `end` clears current perception, not history.
-// The bot needs to be one of its screen's captioners — whoever may edit the
-// screen sets `captioners {ids: [<the bot's identity>]}` on it (the bot logs
-// its identity when it joins) — and nothing more: it joins with whatever role the world gives it.
+// Projector captioner: mediamtx RTSP (or FILE=.wav/.jsonl) -> ffmpeg -> AudioTap -> Captioner (VAD+STT) -> door `caption`.
+// Bot identity must be listed in the target screen's `captioners {ids}`; fails closed on spool write errors unless SPOOL_BEST_EFFORT=1.
 //
 // Env:
 //   STREAM_URL     rtsp://127.0.0.1:8554/screen   (deploy/projector; or FILE=path.wav, 16 kHz mono PCM16, to rehearse,
@@ -114,15 +105,12 @@ if (file) {
   await new Promise((r) => setTimeout(r, 2000)); // let the last final settle
   world?.end();
   await new Promise((r) => setTimeout(r, 1500)); // and the receipts land
-  // where the unconfirmed entries are: the spool, memory only, or partly
-  // memory only, by which entries
   const missing = world ? [world.spoolMissed ? `${world.spoolMissed} of this run's lines` : '', world.endMissed ? 'its end' : ''].filter(Boolean) : [];
   const where = !spool ? ' (in memory only: there is no spool)'
     : missing.length ? ` (${missing.join(' and ')} ${missing.length > 1 || (world?.spoolMissed ?? 0) > 1 ? 'are' : 'is'} NOT in the spool: ${world?.spoolFailed})`
     : ' (in the spool)';
   log(`done — ${lines} lines, ${captioner.lateRevisions} late revisions dropped${world ? `; ${world.acked} confirmed, ${world.pendingCount} unconfirmed${where}${world.spoolRefused ? `, ${world.spoolRefused} REFUSED (spool unwritable: ${world.spoolFailed})` : ''}${world.overflow ? `, ${world.overflow} DROPPED for overflow` : ''}` : ''}`);
   world?.close();
-  // exit non-zero when the spool's promise was not kept or lines were dropped for overflow
   process.exit(world && (world.spoolLost || world.overflow) ? 1 : 0);
 } else {
   const url = env('STREAM_URL', 'rtsp://127.0.0.1:8554/screen');

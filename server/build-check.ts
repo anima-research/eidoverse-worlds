@@ -19,7 +19,6 @@ export type CheckReport = {
     places: Record<string, unknown>;
   };
   warnings: Warning[];
-  /** the scale it was checked at (1: the file's own size) */
   scale: number;
   ms: number;
 };

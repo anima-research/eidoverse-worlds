@@ -107,7 +107,6 @@ export function makeClearingMask(area) {
   return { tex, wire, resize: (a) => { cover(a); paint(); }, dispose: () => { unsubscribe(); releaseHook(tick); tex.dispose(); } };
 }
 
-// ---- frustum culling -------------------------------------------------------
 // Upstream ships frustumCulled = false (instanceMatrix is all identity, so three's own sphere sits at the origin).
 // aPosRot IS the world placement, so one pass gives a correct sphere; assigned, it is never recomputed.
 function wireFieldCulling(field) {
@@ -188,7 +187,6 @@ function matrixPathCaps() {
   return { threshold, cross: cross * 64 <= 262144 ? cross : 0 };
 }
 
-/** Where a stroke's plants lie: {minX, spanX, minZ, spanZ, maxScale}. */
 function spread({ posRot, scaleVar, count }) {
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, maxScale = 1;
   for (let i = 0; i < count; i++) {
@@ -411,7 +409,6 @@ function wirePushers(field) {
   return hook;
 }
 
-/** What a planting is made of beside its numbers: which strokes, of what. */
 const strokeKind = (strokes) => JSON.stringify(strokes.map(({ width: _w, depth: _d, size: _s, density: _k, height, center: _c, ...rest }) => ({ ...rest, tall: height != null })));
 /** Build a flora field from a `grass` verb bag. Returns a field shaped to
  *  terrain.js's setGrass contract: { mesh, material, update, autoHooks,
@@ -505,7 +502,6 @@ export async function buildFloraField(rawArgs, { scene, heightFn }) {
   return field;
 }
 
-// ---- the warm ---------------------------------------------------------------
 // compileAsync skips invisible and out-of-frustum objects, and tiles are already culled against the boot camera, so a
 // field-level compile leaves tiles cold (a synchronous codegen in the first render that sees them). So: per render
 // object, culling defeated, one real frame between. One warm covers both LOD twins. docs/research/meadow-grass-rendering.md.

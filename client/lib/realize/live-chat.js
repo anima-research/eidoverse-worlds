@@ -48,7 +48,7 @@ export function handleLiveCause(entry) {
         const gen = voiceCapable.get(actor);
         const timer = setTimeout(() => {
           pendingSpeech.delete(entry.seq);
-          if (!isHidden(actor)) bus.emit('speech', say);   // hidden since they said it
+          if (!isHidden(actor)) bus.emit('speech', say);
         }, PERFORMANCE_TIMEOUT_MS);
         pendingSpeech.set(entry.seq, { timer, actor, gen, say, spoken: args.spoken === true });
       } else {

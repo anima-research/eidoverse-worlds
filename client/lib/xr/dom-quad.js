@@ -191,7 +191,7 @@ export function domQuadsPick(handRay, click = false) {
   if (click && hit.uv) {
     const data = { x: hit.uv.x, y: 1 - hit.uv.y };
     try { const el = hit.object.material.map.elementAt?.(data.x, data.y); tee(`[xr] quad click ${quads.find((q) => q.mesh === hit.object)?.id ?? '?'} → ${el ? `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''} "${(el.textContent || '').trim().slice(0, 24)}"` : 'nothing'}`); } catch {}
-    fire(hit.object, data);   // pressed and clicked at once
+    fire(hit.object, data);
   }
   return hit.distance;
 }
@@ -207,7 +207,7 @@ function aim(handRay) {
   _rc.ray.direction.set(0, 0, -1).applyMatrix4(_m);
   _rc.far = 3;
 }
-let firing = null;   // while a quad click is dispatched: when the trigger press behind it began
+let firing = null;
 /** while a quad click is being dispatched (synchronously): when its trigger press began (performance.now), else null.
  *  The click comes at the release; a question's arm time (xr-ask.js) counts from the press */
 export const quadPressAt = () => firing;

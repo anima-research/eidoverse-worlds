@@ -6,14 +6,9 @@ import { THREE, TSL, renderer } from '../core.js';
 import { COEFFICIENTS } from '../../../shared/gi-bake.js';
 
 const PAD = 1;   // three's ATLAS_PADDING: a copy of the end slice each side of every seventh of the texture, for the filter
-// three r186's LightProbeGridNode keeps the grid's box, resolution, intensity and falloff as plain uniform()s, which land in
-// the per-OBJECT uniform group, and three refreshes that group for a material with no nodes of its own (every glTF model's
-// plain MeshStandardMaterial) only when the object, its material or its geometry changes (NodeMaterialObserver.needsRefresh).
-// updateGi dims the grid by day every frame: a model first drawn by day kept the day's 0.0012 at night, one first drawn at
-// night kept 1 by day (23 of 25 model meshes; night frame luma 40.86 after a day preview, 45.55 without).
-// The render group is where three keeps a light's own values (AnalyticLightNode's colour): refreshed every render.
-// These are three's PRIVATE field names (LightProbeGridNode.js, r186); gi-test W2 reads three's file for them, and ready() asks
-// gridNodeProblem before it registers the node: a three upgrade that renames one turns GI off, saying which.
+// Three r186's LightProbeGridNode puts these uniforms in the per-object group, which plain MeshStandardMaterials never
+// refresh when updateGi dims the grid. Moving them to renderGroup fixes per-frame updates; private r186 field names
+// guarded by gi-test W2 and gridNodeProblem().
 export const GRID_UNIFORMS = Object.freeze(['_min', '_max', '_resolution', '_intensity', '_falloff']);
 /** three's light node (Base, its uniforms put in `group`) reading the grid in its own frame: light.userData.toLocal, the
  *  world → volume turn and shift. */

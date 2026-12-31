@@ -5,11 +5,8 @@ export const QUALITY_DENSITY = { full: 1, medium: 0.6, low: 0.35, off: 0 };
 export function makeGrassQuality(readQuality) {
   let shed = 1;
   return {
-    /** the resident's chosen level ('full' | 'medium' | 'low' | 'off') */
     get quality() { return readQuality(); },
-    /** the governor's session dial, before the cap is applied */
     get shed() { return shed; },
-    /** the resident's cap as a density factor */
     get cap() { return QUALITY_DENSITY[readQuality()]; },
     effective() { return Math.min(QUALITY_DENSITY[readQuality()], shed); },
     /** the governor's handle — clamped to [0, 1] */

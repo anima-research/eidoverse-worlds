@@ -5,19 +5,8 @@ import { scale3 } from '../../shared/scale3.js';
 /** How near the circle around a model's footprint has to come to the body to matter (m, across the ground). */
 export const NEAR = 16;
 
-/** A tracked model's arrival: is more of it still coming here? A stand-in's
- *  load in flight is, a retry included, and so is a realized model whose
- *  promote tail, which fits its collider, is still queued. A stand-in (a bare
- *  reservation, null, or a placeholder) is while the realizer will or may load
- *  it: as models.js modelArriving says, within its residency radius or of a
- *  size the geom has yet to give, and not waiting out a failed load's back-off.
- *  A model realized and fitted has arrived, collider or not (decorative, a
- *  structure's walls, mounted cargo, a reduced tier), and stays arrived while
- *  it fetches another tier: its collider stands meanwhile. So has an id the
- *  realizer holds nothing for (undefined).
- *  t: the realizer's tracked entry ({ kind, loading? }); obj: what it holds for
- *  the id (realize/models.js `entities`); tailPending, resident, backingOff:
- *  its answers for the id (models.js modelArriving). */
+/** Whether a tracked model still has initial arrival work pending (stand-in load/residency or queued collider tail).
+ *  Once realized and fitted, fetching another tier stays arrived because its collider already stands. */
 export function stillArriving(t, obj, { tailPending = false, resident = false, backingOff = false } = {}) {
   if (!t || t.kind !== 'model') return false;
   if (tailPending) return true;
@@ -30,14 +19,8 @@ export function stillArriving(t, obj, { tailPending = false, resident = false, b
  *  as its number. Absent or empty is NaN. */
 const num = (v) => (v == null || v === '' ? NaN : Number(v));
 
-/** Where a placed model stands on the ground: its footprint's centre (x, z)
- *  and the radius r of the circle around it, from the server's geom bbox
- *  ({ center, size }, model-local) placed at its WORLD pose ({ pos, q or yaw,
- *  scale: one number or [x, y, z] }; for a parented model, its chain folded:
- *  shared/hierarchy.js worldPose, as the renderer places it). The circle holds
- *  every corner of the box as turned, so a tilted model's height counts too.
- *  Until the geom has said the model's size, or while its place isn't a
- *  number, r is Infinity: a model that can't be ruled out is near. */
+/** Ground-plane bounding circle { x, z, r } for a model at its WORLD pose (parent chain folded) using geom.bbox.
+ *  Returns r: Infinity until geom.bbox.size and finite pos are available, so unknown models cannot be ruled out. */
 export function footprintOf(pose, geom) {
   const [px, , pz] = Array.isArray(pose?.pos) ? pose.pos.map(num) : [NaN, NaN, NaN];
   const b = geom?.bbox;

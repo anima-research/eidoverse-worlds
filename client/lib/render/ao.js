@@ -1,32 +1,7 @@
-// ao — the world's ambient occlusion: Godot 4's Environment SSAO (the `environment` component's ssao* fields, Godot's
-// defaults), drawn as three's GTAO. Part of the post pipeline (render/post.js), which decides when it is drawn; this file is
-// what it draws and how the scene's lighting reads it.
-//
-// Where the occlusion goes (Godot's scene shader, forward_clustered, ssao_light_affect 0 and ssao_ao_channel_affect 0, its
-// defaults): ao = min(the material's own AO, SSAO), and only the AMBIENT light is multiplied by it, i.e. three's indirect
-// diffuse and indirect specular (the sky's hemisphere and image light, the environment's ambient), the specular by Godot's
-// specular occlusion (below: smooth metal keeps its reflections). Direct light and its
-// shadows are never darkened twice. three's hook for this is the builder context's getAO (its builtinAOContext), read where
-// a lit material sets up its ambientOcclusion. Unlit materials (MeshBasic: pictures, text, screens, the sky dome) and
-// transparent ones are left alone (but a decal, realize/decals.js, whose pixels are an opaque surface's): Godot's SSAO reads an opaque depth pre-pass, and an unlit surface has no ambient term.
-//
-// Each frame, in this order and never nested inside another pass (render/post.js draw):
-//   1. the screen-space pre-pass (render/prepass.js): the opaque scene's depth and view-space normals, one override material,
-//      lighting off.
-//   2. GTAO at half resolution on that depth and those normals (gather below, in three's GTAONode: its target, its size, its dials),
-//      then a box blur matched to its tile (tileBlur, depth- and normal-aware, which is also the upsample) and Godot's mapping from obscurance to visibility (ssao.glsl):
-//        visibility = pow(clamp(1 − min(intensity × obscurance, 0.98), 0, 1), power),  obscurance = (1 − GTAO's visibility) × 0.5
-//      into the pre-pass's full-resolution one-channel target. So visibility is in [0, 1] by construction: an occlusion pass never
-//      brightens (post-pixels PXO1).
-//   3. the scene pass reads that target at its own pixel (screenUV) through the getAO context below.
-// The context is ONE node for the page (made once per renderer contextNode), so turning AO, glow or auto exposure on and
-// off reuses each material's two builds (with AO and without) instead of making new ones: three keys a material's build by
-// the context's id, and the render lab's per-pipeline context made a new build of every material on every change, never
-// freed (V8 out of memory on the third change; post-pixels PXO6 pins it).
-//
-// What differs from Godot: three's GTAO is not Godot's ASSAO; its obscurance is halved (GTAO_TO_GODOT) so the same intensity
-// and power darken about as Godot's do, a calibration inferred from ASSAO's maths, unchecked against a Godot render; Godot's horizon, detail and sharpness have no GTAO dial (reserved names); the
-// blur is ours. ssao_light_affect and ssao_ao_channel_affect are held at Godot's default 0 (reserved).
+// Screen-space ambient occlusion (Godot 4 Environment ssao* fields via Three's half-res GTAONode + depth/normal-aware blur).
+// Multiplies only indirect lighting via Three's getAO context (unlit and transparent materials skipped, except surface decals).
+// Invariant: aoContext() returns one shared node per renderer.contextNode; Three keys material builds by context id, so
+// per-pipeline contexts leak compiled material builds until OOM.
 import { THREE } from '../core.js';
 import { screenUV, screenCoordinate, context, float, pow, clamp, min, max, abs, dot, cross, length, normalize, floor, mod, mix, sin, cos, acos, vec2, vec3, vec4, ivec2, uniform, texture, textureSize, Fn, Loop, getViewPosition, roughness, metalness, PI } from 'three/tsl';
 import { unlit } from './prepass.js';
@@ -71,7 +46,6 @@ if (THREE.PhysicalLightingModel) {
   };
 }
 
-/** The full-size pixel an AO texel stands on: the gather and the blur ask of the same one. */
 const pixelOf = (texel, half, full) => floor(texel.add(0.5).div(half).mul(full));
 
 /** GTAO by the published method (Jimenez et al. 2016), in place of three's gather. Three's starts each texel's steps at a random
@@ -86,16 +60,16 @@ function gather(occl, depth, normal, camera) {
     const P = at(here).toConst(), V = normalize(P.negate()).toConst(), N = normalize(normal.load(ivec2(here)).xyz).toConst();
     const c = floor(screenCoordinate).toConst(), a = mod(c.x.add(c.y.mul(2)), AO_TILE), b = mod(c.x.mul(2).add(c.y), AO_TILE);
     const turn = a.mul(AO_TILE).add(b).div(AO_TILE * AO_TILE).toConst(), start = b.mul(AO_TILE).add(a).add(0.5).div(AO_TILE * AO_TILE).toConst();
-    const reach = occl.radius.mul(proj[1][1]).mul(full.y).mul(0.5).div(proj.mul(vec4(P, 1)).w).toConst();   // the radius in pixels, here
+    const reach = occl.radius.mul(proj[1][1]).mul(full.y).mul(0.5).div(proj.mul(vec4(P, 1)).w).toConst();
     const sum = float(0).toVar();
     Loop({ start: 0, end: SLICES, type: 'int', name: 'i' }, ({ i }) => {
       const angle = float(i).add(turn).mul(Math.PI / SLICES).toConst(), dir = vec2(cos(angle), sin(angle)).toConst();   // y up in view, down on screen
       const D = vec3(dir, 0).toConst(), T = normalize(D.sub(V.mul(dot(D, V)))).toConst(), axis = normalize(cross(T, V)).toConst();
       const pn = N.sub(axis.mul(dot(N, axis))).toConst(), len = length(pn).toConst(), nCos = clamp(dot(pn, V).div(max(len, 1e-4)), 0, 1).toConst();
-      const g = acos(nCos).mul(dot(pn, T).lessThan(0).select(-1, 1)).toConst();   // the normal's angle from the view, towards T
-      const low = vec2(sin(g).negate(), sin(g)).toConst(), top = low.toVar();   // cosines of the surface's own horizons: along T, and back
+      const g = acos(nCos).mul(dot(pn, T).lessThan(0).select(-1, 1)).toConst();
+      const low = vec2(sin(g).negate(), sin(g)).toConst(), top = low.toVar();
       Loop({ start: 0, end: STEPS, type: 'int', name: 'j' }, ({ j }) => {
-        const off = (sign) => { const t = float(j).add(start).div(STEPS); return dir.mul(vec2(sign, -sign)).mul(t.mul(t).mul(reach).add(1)); };   // closer together near the pixel, and never the pixel
+        const off = (sign) => { const t = float(j).add(start).div(STEPS); return dir.mul(vec2(sign, -sign)).mul(t.mul(t).mul(reach).add(1)); };
         const one = (sign, k) => {
           const d = at(floor(here.add(0.5).add(off(sign)))).sub(P).toConst(), l = length(d).toConst();
           const far = max(l.div(occl.radius), abs(d.z)).toConst();   // faded out at the radius, and at a metre nearer or farther (three's thickness, without its edge)
@@ -150,7 +124,6 @@ export function makeAo(pre, camera) {
   return {
     occl, u,
     set(p) { u.radius.value = p.radius; u.intensity.value = p.intensity; u.power.value = p.power; },
-    /** After the pre-pass drew: the scene's context reads this view's AO. */
     bind() { aoTexture().value = pre.target.texture; },
     dispose() { occl.dispose(); },
   };

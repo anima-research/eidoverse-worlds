@@ -56,12 +56,7 @@ const CLOSURE: Record<string, string[]> = {
   [CHAT.dm]: [CHAT.addressed, CHAT.private],
 };
 
-/**
- * Build a conforming tag set: deduplicated (§16.1), closed under §16.3's core
- * implications, and never self-contradictory: `chat:addressed` drops
- * `chat:ambient`, as §16.3 tells hosts to. `chat:system` is a kind facet and is
- * left alone.
- */
+/** Build a deduplicated (§16.1), §16.3-closed tag set (`chat:addressed` drops `chat:ambient`; `chat:system` is kept). */
 export function tags(...list: (string | false | null | undefined)[]): string[] {
   const out = new Set<string>();
   for (const t of list) {
@@ -215,12 +210,7 @@ export interface FeatureSetDecl {
   tagOntology?: unknown;
 }
 
-/**
- * Separate feature sets because §6.4 disables a set whole when any of its `uses`
- * is denied: the split is the degradation report (losing typing never costs the
- * world). `uses` lists what the code actually exercises; security never depends
- * on it (§6.4.2: the grant catches an undeclared use).
- */
+/** Split by degradation boundary: §6.4 disables a set whole if any `uses` is denied (security is enforced by grants, §6.4.2). */
 export const FEATURE_SETS: Record<string, FeatureSetDecl> = {
   "eidoverse.world": {
     description:

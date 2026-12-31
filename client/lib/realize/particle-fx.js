@@ -10,19 +10,14 @@ export const WORLD_COLLIDERS = Object.freeze([{ name: 'water', solid: false, hei
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 const _st = [0, 1], _ra = [1, 0, 0], _ua = [0, 1, 0], _cr = [1, 0, 0], _cu = [0, 1, 0], _qr = [1, 0, 0], _qu = [0, 1, 0], _cp = [0, 0, 0];
 
-/**
- * Build the mesh for one resolved emitter. opts: {map (a texture or null), seed, name, budget () => 0..1 (the share
- * of particles this viewer has born: sim.ratio), colliders (default the world's) and
- * onCollision (makeSim's, for em.collision), far (m from the camera past which it isn't stepped or drawn; null: always, a world-wide pool)}.
- * Returns {mesh, sim, update(nowMs), setEmitting(on), retune(em), dispose()}; update is what the frame loop calls, and retune
- * takes the same emitter with other numbers (particle-sim.js retunable) without a new material: nothing is compiled.
- */
+/** Build an instanced particle emitter mesh and sim: `{ mesh, sim, update(nowMs), setEmitting(on), retune(em), dispose() }`.
+ *  `opts`: `{ map, seed, name, budget, colliders, onCollision, far }` (`far: null` disables distance culling).
+ *  `retune(em)` updates retunable parameters without recompiling the material. */
 export function buildEmitter(em, { map = null, seed = 0, name = 'particles', budget = () => 1, colliders = WORLD_COLLIDERS, onCollision = null, far = FAR } = {}) {
   const { Fn, vec2, vec3, vec4, float, attribute, uniform, uv, texture, positionLocal, clamp, max, smoothstep, sin, cos, floor, mod } = TSL;
   const sim = makeSim(em, { seed, colliders, onCollision });
   const stretched = em.render.mode === 'stretched', sorted = em.render.sort !== 'index';
   let order, keys, geo, aPos, aCol, aSa;   // aSa: size, angle, flipbook frame, length (× size along the quad's y: stretched)
-  /** The quads for as many particles as the sim has room for. */
   const makeRoom = () => {
     const n = sim.capacity, A = (k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * k), k); a.setUsage(THREE.DynamicDrawUsage); return a; };
     order = new Uint32Array(n); keys = sorted ? new Float32Array(n) : null; geo = new THREE.PlaneGeometry(1, 1);
@@ -66,17 +61,16 @@ export function buildEmitter(em, { map = null, seed = 0, name = 'particles', bud
   let last = null;
   const update = (nowMs = performance.now()) => {
     const dt = last == null ? 0 : (nowMs - last) / 1000; last = nowMs;
-    if (!sim.active && !sim.emitting && mesh.count === 0) { sim.skipFrame(); return; }   // nothing alive or drawn (an idle burst pool): only the clock moves
+    if (!sim.active && !sim.emitting && mesh.count === 0) { sim.skipFrame(); return; }
     mesh.getWorldPosition(_p);
     const cam = camera;
     if (!mesh.parent || (far != null && _p.distanceTo(cam.getWorldPosition(_v)) > far)) { mesh.visible = false; sim.skipFrame(); return; }
     mesh.visible = true;
     mesh.matrixWorld.decompose(_p, _q, _s); _qi.copy(_q).invert();
-    sim.setFrame(mesh.matrixWorld.elements);   // where it is: its gravity, its colliders, a world-space emitter's births
+    sim.setFrame(mesh.matrixWorld.elements);
     sim.ratio = Math.min(em.spawn.ratio, budget());
     sim.step(dt);
     cam.updateMatrixWorld();
-    // the quad's axes in the world for its mode (quadAxes), then into the emitter's frame, where it is drawn
     _v.setFromMatrixColumn(cam.matrixWorld, 0).normalize().toArray(_cr); _v.setFromMatrixColumn(cam.matrixWorld, 1).normalize().toArray(_cu);
     quadAxes(em.render.mode, _cr, _cu, _qr, _qu);
     uRight.value.fromArray(_qr).applyQuaternion(_qi); uUp.value.fromArray(_qu).applyQuaternion(_qi);

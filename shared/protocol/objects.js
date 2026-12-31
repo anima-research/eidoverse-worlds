@@ -22,7 +22,7 @@ export function rootOf(rec, id) {
   let at = id;
   for (let n = 0; n < 64; n++) {
     const c = rec(at); if (c === undefined || c === null) return id;
-    if (c.socket !== undefined || c[ROOT] !== undefined) return isRootC(c) ? at : id;   // the climb stops at a root or a socket
+    if (c.socket !== undefined || c[ROOT] !== undefined) return isRootC(c) ? at : id;
     const up = c.parent?.to; if (typeof up !== "string" || up === id) return id;
     at = up;
   }
@@ -118,13 +118,9 @@ const leavesRoot = (k) => toBody(k) || k === "pivot";
  *  Read from originPlan's own tables (object-root-check UN11). `kid`: it is one of the thing's children. */
 export const originCoupled = (comp, kid = false) => comp === undefined || comp === "transform" || comp === "parent"
   || (kid ? marksOf(comp, "hostFrame").length > 0 : leavesRoot(comp) || marksOf(comp, "frame").length > 0);
-/** "Set origin here": the writes that move a thing's origin to `p` (its own frame, before scale) and leave everything
- *  where it is in the world, as Godot's or Resonite's "insert parent" does. The thing keeps its id, behaviour, motion and
- *  whole transform; what it draws (BODY_COMPONENTS) moves to a new body part the first time; every child shifts, and
- *  each field componentspec marks as placed in the thing's frame (`frame`, a child's `hostFrame`) shifts with it.
- *  `rec` is the thing's fold record ({transform, parent?, model?, …components}); `kids` its children as [[id, record]].
- *  Returns {body: components | null, bodyTransform, drop: [names], transform, comps: [[name, value]], kids: [[id, transform]],
- *  kidComps: [[id, name, value]]}, or {refused: why} for what this can't carry yet: then the caller keeps a pivot. */
+/** Compute writes to move a thing's origin to local pre-scale `p` without moving anything in world space:
+ *  moves `BODY_COMPONENTS` to a body part, shifts children and `frame`/`hostFrame` fields.
+ *  Returns `{body, bodyTransform, drop, transform, comps, kids, kidComps}`, or `{refused}` (caller keeps pivot). */
 export function originPlan(rec, kids, p) {
   const c = rec ?? {}, why = [];
   if (c.physics?.kind === "dynamic") why.push("it is dynamic, and physics can't move a dynamic object with parts yet");

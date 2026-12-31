@@ -43,9 +43,7 @@ function extentOf(t) {
   }
   return e;
 }
-/** The standing terrain was given another shape (terrain-mesh.js). */
 export function terrainMoved() { if (current) extents.delete(current); bus.emit('ground-changed'); }
-/** The terrain mesh, for the perf diagnostics' cost attribution. */
 export const getTerrainMesh = () => current?.mesh ?? null;
 
 export function setTerrain(t) {
@@ -84,7 +82,6 @@ export function setGrass(field) {
 }
 export const clearGrass = () => setGrass(null);
 export const hasGrass = () => currentGrass !== null;
-/** The live field object (grass-diag.js). */
 export const getGrassField = () => currentGrass;
 
 const budget = makeGrassQuality(() => settings.get('grass.density'));
@@ -145,5 +142,4 @@ export function grassTiles() {
 
 settings.subscribe('grass.density', applyGrassBudget);
 export const getGrassQuality = () => budget.quality;
-/** the governor's uncapped session dial, for inspection */
 export const getGrassShed = () => budget.shed;

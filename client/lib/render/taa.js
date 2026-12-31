@@ -46,7 +46,6 @@ export function makeTaa(renderer, color, vel, reactive) {
   const resolve = Fn(() => {
     const res = vec2(color.size()).toConst(), p = floor(uv().mul(res)).toConst(), hi = res.sub(1).toConst();
     const ats = {}, at = (dx, dy) => (ats[`${dx},${dy}`] ??= ivec2(clamp(p.add(vec2(dx, dy)), vec2(0), hi)).toConst());   // once each, not per use
-    // Godot: the velocity of the 3 × 3's nearest surface
     const best = float(1e30).toVar(), bestAt = ivec2(at(0, 0)).toVar();
     for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
       const z = vel.load(at(x, y)).z, d = z.greaterThan(0).select(z, 1e30);   // view depth from the velocity target (0: nothing drawn, the far)
@@ -96,7 +95,6 @@ export function makeTaa(renderer, color, vel, reactive) {
 
   return {
     u, out, prevVel,
-    /** After the scene pass: this frame blended into the history; `out` then reads it. */
     resolve(r) {
       const { x: w, y: hgt } = r.getDrawingBufferSize(_db);
       if (size.x !== w || size.y !== hgt) { size.set(w, hgt); [...rt, prevVel].forEach((t) => { t.setSize(w, hgt); r.initRenderTarget(t); }); fresh = true; }   // init: a copy into a target never drawn fails
@@ -109,7 +107,7 @@ export function makeTaa(renderer, color, vel, reactive) {
     },
     /** Round the pre-pass and scene pass: this frame's sub-pixel step (velocity reads the projection without it). */
     jitter(cam, w, h) {
-      if (size.x !== w || size.y !== h) fresh = true;   // a new size: resolve() resizes, and this frame is drawn unjittered as a reset
+      if (size.x !== w || size.y !== h) fresh = true;
       // the reactive mask's other gate: the camera's screen motion since last frame, in pixels (rotation × focal length, plus
       // translation over a nominal depth), through the sprite's own curve; an eased stop fades it out (TR4). This frame's matrix.
       // The translation term assumes a perspective camera: for an orthographic one focal is px per metre, so it should divide by 1, not CAMERA_DEPTH
@@ -121,7 +119,7 @@ export function makeTaa(renderer, color, vel, reactive) {
       cameraPositionPrevious.value.copy(fresh ? camPos : lastPos); lastPos.copy(camPos);
       UNJITTERED.copy(cam.projectionMatrix);
       saved.copy(cam.projectionMatrix); savedInv.copy(cam.projectionMatrixInverse);
-      if (fresh) return;   // a reset frame is drawn unjittered
+      if (fresh) return;
       const [jx, jy] = TAA_JITTER[index]; index = (index + 1) % TAA_SAMPLES;
       const e = cam.projectionMatrix.elements, dx = 2 * jx / w, dy = 2 * jy / h;
       if (cam.isOrthographicCamera) { e[12] += dx; e[13] += dy; } else { e[8] -= dx; e[9] -= dy; }
@@ -129,7 +127,7 @@ export function makeTaa(renderer, color, vel, reactive) {
     },
     unjitter(cam) { if (!jittered) return; cam.projectionMatrix.copy(saved); cam.projectionMatrixInverse.copy(savedInv); jittered = false; },
     /** The next draw shows only itself (a still, a new world, and every frame an XR session presents: post.js). */
-    reset() { fresh = true; index = 0; },   // and the jitter starts its sequence again: what follows a reset draws the same
+    reset() { fresh = true; index = 0; },
     /** A still's draw k (0 … TAA_SAMPLES − 1; the first unjittered) averaged in through the accumulate material; null ends it. */
     still(k) { if (k === 0) fresh = true; stillK = k; },
     dispose() { [...rt, prevVel].forEach((t) => t.dispose()); material.dispose(); accumulate.dispose(); },

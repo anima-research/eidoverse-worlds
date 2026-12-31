@@ -1,16 +1,6 @@
-// Who owns window.requestAnimationFrame while a session presents. While presenting, frames must come
-// from the session's clock (the window's is throttled behind a headset), so window.rAF is shimmed onto
-// the session and restored at teardown. xr.js calls installEntryClock; this owns the rules, with no
-// imports. test/client/xr-session-lifecycle-test.mjs drives them.
-//
-// The rules that matter:
-//  • restore BEFORE three's own 'end' listener (registered in setSession), which restarts the desktop
-//    loop through window.rAF — on a dead session, no frame ever ticks again;
-//  • once ended, the shim falls through to the native clock;
-//  • a callback still waiting on the session when it ends is handed to the window's clock: a session that has ended
-//    never calls it, and every rAF loop (the audio panel's level bar, for one) would otherwise die mid-state;
-//  • the native pair is saved once per page, never per entry (a second save would capture the shim);
-//  • no shim under an emulator (IWER), whose session clock IS window.rAF.
+// Shim window.requestAnimationFrame onto XRSession while presenting (window.rAF is throttled in VR; skipped under IWER).
+// Native clock is captured once per page; restore runs before three's own 'end' listener (registered in setSession)
+// and hands any pending session callbacks back to the window clock so active rAF loops don't stall on exit.
 
 /** Save the window's own clock exactly once per page, never per entry. */
 export function captureNative(saved, win) {
@@ -54,13 +44,7 @@ export function clockIsRestored(win, native) {
   return !!native && win.requestAnimationFrame === native.raf && win.cancelAnimationFrame === native.caf;
 }
 
-/** Install and tear down as one sequence: capture, register the restore listener (before setSession), shim.
- *
- *  @param win     the window whose clock is being taken over
- *  @param session the XRSession (or anything with addEventListener/requestAnimationFrame)
- *  @param saved   the previously-saved native pair, or null on a first entry (save-once)
- *  @param emulated true under IWER, where the emulator drives frames itself
- *  @param onEnd   extra teardown to run after the clock is restored
+/** Capture native clock once, register 'end' restore before setSession, and shim window.rAF unless emulated.
  *  @returns {{ native, installed, restore }} */
 export function installFrameClock({ win, session, saved, emulated = false, onEnd = null }) {
   const native = captureNative(saved, win);

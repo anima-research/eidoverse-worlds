@@ -87,9 +87,7 @@ export type ResolvedCaller<TMcpl = unknown> = {
   name: string | null;
   /** Live session object (resolve again after any await; never cache across awaits). */
   session: IdentitySession | null;
-  /** Session id when a session matched. */
   sid: string | null;
-  /** Verified aid1 identity when aid1 matched. */
   aid1: { slug: string; payload: Aid1Payload } | null;
   /** Enrolled agent id from tokens.json when matched directly. */
   enrolledAgent: string | null;
@@ -99,13 +97,10 @@ export type ResolvedCaller<TMcpl = unknown> = {
   isJoinToken: boolean;
   /** True when the supplied token is authorized as the join token (`allowJoinToken && isJoinToken`). */
   key: boolean;
-  /** True when the supplied token matches store.rendererToken. */
   renderer: boolean;
   /** Every currently valid principal id on this input, in precedence order. */
   ids: string[];
-  /** True when `req` carried an `Authorization: Bearer` header. */
   hasBearer: boolean;
-  /** Extracted raw token string (or ""). */
   rawToken: string;
   /** Human-readable refusal when a credential token was supplied and rejected. */
   refused?: string;

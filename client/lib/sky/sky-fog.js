@@ -1,7 +1,3 @@
-// skyfog — the world's fog layer (environment.fogHeight, render/air-fog.js) over the sky. The skies are not fogged by
-// distance, and never were; but a layer you stand in hides the horizon and thins towards overhead, and one you look down
-// on reaches out to the horizon, and a clear sky down to the ground would cut it off in a line. So one dome is drawn over
-// whichever sky is up, in the fog's colour, as thick as the layer is along that way out to FAR. There is none until a world asks.
 import * as TSL from 'three/tsl';
 import { THREE, scene, camera } from '../core.js';
 import { fogLayerShare, muteFogLayer } from '../render/air-fog.js';
@@ -22,12 +18,10 @@ function build() {
   m.userData = { noPick: true, skyExempt: true, noCamCollide: true, noSupportCheck: true, perfscopeIgnore: true, noWet: true, noCloudShadow: true };
   return m;
 }
-/** Every frame (sky.js updateSky): the dome rides the eye, and is drawn while a layer has any density. */
 export function updateSkyFog(perMetre) {
   if (!dome && !perMetre) return;
   if (!dome) scene.add(dome = build());
   camera.getWorldPosition(dome.position);
   dome.visible = !hidden && perMetre !== 0;
 }
-/** Under water the sky is not seen, and neither is this, nor the layer on anything else. */
 export function hideSkyFogForWater(hide) { hidden = !!hide; muteFogLayer(hidden); if (dome && hide) dome.visible = false; }

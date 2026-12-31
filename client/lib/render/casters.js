@@ -11,7 +11,7 @@ export function emitterGlow(m) {
 }
 
 import { RENDER_LAYER_BODY } from './layers.js';
-export { RENDER_LAYER_DEFAULT, RENDER_LAYER_BODY, castsInto } from './layers.js';   // the one caster-mask rule
+export { RENDER_LAYER_DEFAULT, RENDER_LAYER_BODY, castsInto } from './layers.js';
 
 const casters = new Map();
 let casterCeiling = settings.get('shadows.casters');
@@ -36,20 +36,13 @@ function localBounds(obj, meshes) {
   return all.isEmpty() ? { centre: null, radius: SIZELESS_RADIUS } : { centre: all.center.clone(), radius: all.radius };
 }
 
-/** The models realizer registers every realized model here; retire releases. A body (avatar.js) registers with
- *  `body: true` and the meshes that may cast (`skip` names the rest): it is ranked like any thing, offered only while
- *  the viewer's shadows.groundCue is 'real' (else its blob stands in), and casts from the sun and spots, never into a
- *  point lamp's cube map (render layer RENDER_LAYER_BODY, which world point lamps' caster mask leaves out; lamp-shadows.js,
- *  shadow-cache.js): an animated body re-dirties all six
- *  faces every frame, and the ground contact comes from the sun and overhead spots. Lamp-wearers cast
- *  from their own lamp as before; they do not register. */
+/** Register a realized model or body (`body: true`, excluded from point-lamp cube maps) with the shadow budget. */
 export function registerCaster(id, obj, { body = false, skip = null } = {}) {
   const meshes = [];
   obj.traverse((o) => { if (o.isMesh && o.userData.emitterOf == null && !(skip && skip.test(o.name || ''))) { o.castShadow = false; if (body) o.userData.renderLayers = RENDER_LAYER_BODY; meshes.push(o); } });
-  const kept = !!casters.get(id)?.lamps && meshes.length > 0 && meshes.every((m) => offered.has(m));   // reshaped where it stands: the lamps go on showing it
+  const kept = !!casters.get(id)?.lamps && meshes.length > 0 && meshes.every((m) => offered.has(m));
   casters.set(id, { id, obj, meshes, body, casting: false, lamps: kept, warm: 'none', released: false, fade: 0, ...localBounds(obj, meshes) });
 }
-/** Whether the caster `id` casts now (its shadow drawn or fading in). */
 export const casterCasting = (id) => !!casters.get(id)?.casting;
 export function releaseCaster(id) {
   const c = casters.get(id);
@@ -110,7 +103,6 @@ const materialCasts = (m) => !m || (!(m.transmission > 0) && !m.transmissionNode
   && !(m.transparent && !(m.alphaTest > 0) && !m.alphaHash && (m.opacity ?? 1) < OPAQUE_UNIFORM));
 const surfaceCasts = (m) => (Array.isArray(m.material) ? m.material.some(materialCasts) : materialCasts(m.material));
 const isGlowBody = (c) => c.meshes.length > 0 && c.meshes.every((m) => emitterGlow(m.material) > 0);
-/** Its depth programs are made, or being made from now on. */
 function warmed(c) {
   if (c.warm === 'none') {
     c.warm = 'pending';
@@ -119,16 +111,14 @@ function warmed(c) {
   }
   return c.warm === 'done';
 }
-// The budget is the sun's, which draws its list again every frame. The lamps are offered every thing one of them has reached (shadow-cache.js), and
-// keep it. A thing's first drawing is work (three makes its records), so new ones take turns, the largest to the eye first.
-const NEW_A_FRAME = 8;   // meshes
+const NEW_A_FRAME = 8;
 let waiting = [], offered = new Set();
-/** A thing's copies, drawn beside it (realize/instances-draft.js): mesh → InstancedMesh. */
+/** Map from source mesh to its InstancedMesh copies (instances-draft.js). */
 export const copiesOf = new WeakMap();
 const _copyS = new THREE.Sphere();
 const reached = (lamps, c, r) => lamps.some((p) => lampReaches(p.want, _at, r)) || c.meshes.some((m) => { const k = copiesOf.get(m); if (!k?.boundingSphere) return false;
   _copyS.copy(k.boundingSphere).applyMatrix4(k.matrixWorld); return lamps.some((p) => lampReaches(p.want, _copyS.center, _copyS.radius)); });
-/** Every frame: the next few of the new ones. They count as loading, which the governor waits for: it would take the sun's shadows for a slow second here. */
+/** Admit up to `NEW_A_FRAME` queued meshes to lamp shadow maps each frame. */
 export function beginSome() {
   for (let n = 0; n < NEW_A_FRAME && waiting.length;) {
     const c = waiting.shift(); if (c.released) continue;
@@ -137,11 +127,9 @@ export function beginSome() {
   }
   reportPending('shadows', waiting.length);
 }
-/** One pass of the budget: `eye` is the camera's world position, `lightsAt[0..nLights)` where every requested light is
- *  (for the glow bodies), `inReach(at, r, eye)` whether any shadow map can hold a sphere there, and `places` the lamps' (shadow-places.js),
- *  dark ones too: the shadows are there when a lamp is switched on. */
+/** Rank casters against `eye`, update lamp offers, and apply the sun caster budget. */
 export function casterPass(eye, lightsAt, nLights, inReach, places = []) {
-  const lamps = places.filter((p) => p.lamp && p.want && p.cache?.rest !== 0), offers = new Set();   // one that is carried past shows no new thing
+  const lamps = places.filter((p) => p.lamp && p.want && p.cache?.rest !== 0), offers = new Set();
   const holdsALight = (at, r) => { for (let i = 0; i < nLights; i++) if (lightsAt[i].distanceTo(at) <= r + GLOW_BODY_MARGIN) return true; return false; };
   const ranked = [...casters.values()]
     .map((c) => {
@@ -151,15 +139,13 @@ export function casterPass(eye, lightsAt, nLights, inReach, places = []) {
       for (const m of c.meshes) if (surfaceCasts(m)) { casts = true; if (!c.lamps) break; offers.add(m); }
       if (!casts) return { c, s: -1 };
       const size = (r * r) / Math.max(1e-4, _at.distanceToSquared(eye)), fresh = !c.body && !c.lamps && reached(lamps, c, r);
-      if (!shownChain(c.obj)) return { c, s: -1, size, fresh };   // hidden (your own body in first person, a thing switched off): no place on the sun's list
+      if (!shownChain(c.obj)) return { c, s: -1, size, fresh };
       if (c.body && settings.get('shadows.groundCue') !== 'real') return { c, s: -1 };
-      // a body casts from the sun and spots only (point lamps' shadowCasterMask leaves it out): it is offered only where
-      // one of them reaches it, so a seat always means a shadow
       if (c.body && !inReach(_at, r, eye, 'sunspot')) return { c, s: -1 };
       return { c, s: inReach(_at, r, eye) ? size : 0, size, fresh };
     })
     .sort((a, b) => b.s - a.s);
-  for (const m of offered) if (!offers.has(m)) takeFromLamps(m);   // let go, or see-through now
+  for (const m of offered) if (!offers.has(m)) takeFromLamps(m);
   for (const m of offers) offerToLamps(m);
   offered = offers;
   let enables = 0;

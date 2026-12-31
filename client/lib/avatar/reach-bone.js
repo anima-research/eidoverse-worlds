@@ -148,16 +148,8 @@ export function palmOf(chain, offset = chain.palmOffset ?? chain.palmSeed) {
   return { pos: [at.x + o[0], at.y + o[1], at.z + o[2]], normal: qRot(q, qRot(qConj(chain.restQ.qH), chain.palmRest)) };
 }
 
-/**
- * Solve one chain for a world-space target, at this instant. The shoulder's limits are read live through the
- * bone's parent, which the locomotion clip rotates every frame; the rest frame is only right in T-pose.
- * @param {object} chain from measureChain
- * @param {object} avatar needs .root
- * @param {number[]} targetWorld
- * @param {number[]|null} poleHint previous elbow offset, for continuity
- * @param {object} opts `meet`: the target is a shared place for two palms, so a rig whose palm surface isn't known
- *        still brings its palm there, not its wrist, and so does a reach that leaves the palm's direction alone
- */
+/** Solve one arm chain for `targetWorld` using live parent bone limits (rest frame is only valid in T-pose).
+ *  `opts.meet` aligns palms even when `chain.palmOffset` is unknown (falls back to `palmSeed`). */
 export function solveChain(chain, avatar, targetWorld, poleHint = null, opts = {}) {
   const palmOffset = chain.palmOffset ?? (opts.meet ? chain.palmSeed : null);
   if (!(opts.palm || opts.meet) || !palmOffset) return solveWristChain(chain, avatar, targetWorld, poleHint, opts);

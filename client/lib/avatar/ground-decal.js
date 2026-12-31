@@ -1,19 +1,6 @@
-// The blob that meets the ground, projected as Godot's Decal is but drawn as a dark overlay after lighting, where Godot's mixes into
-// the albedo before it (so here it also darkens speculars: fine for a contact cue) (doc/classes/Decal.xml; its shading at servers/rendering/renderer_rd/
-// shaders/forward_clustered/scene_forward_clustered.glsl:1491-1503, read at 4.5-stable): a box over the ground under the
-// body, the texture projected down -Y onto what lies inside it, faded per fragment by
-//   fade = pow(1 - |y|, y > 0 ? upper_fade : lower_fade) * smoothstep(normal_fade, 1, dot(n, up) * 0.5 + 0.5)
-// where y is the surface point's height across the box (-1..1). Godot's Decal is centred on its node, and its fade assumes
-// the surface sits near that centre: ours is centred on the ground under the feet and reaches DECAL.up above it and
-// DECAL.down below (each half measured over its own extent), so a table top beside a body, or a ceiling downstairs, is
-// outside the box, and the ground itself gets the full strength. The cull mask: bodies never receive it.
-//
-// The surfaces it lands on are a patch of the receivers' own triangles, clipped by three's DecalGeometry
-// (examples/jsm/geometries/DecalGeometry.js) to a box DECAL.slack wider than the decal, and reused until the body leaves
-// it: the projection itself (where the texture sits, how big, the fades) is uniforms, so walking, jumping and growing
-// need no rebuild. Triangles that can only fade to zero (facing away: n.y <= 0 at normal_fade 0.5) are left out.
-// Terrain is read straight from its height grid. Past DECAL.triCap triangles the caller shows the flat sprite and
-// groundDecalStats counts it.
+// Projected ground contact blob (Godot Decal fade formula, drawn as a post-lighting dark overlay; bodies excluded).
+// Clips receiver triangles via Three's DecalGeometry into a DECAL.slack-padded box and updates projection via uniforms
+// until the body leaves it; terrain reads the height grid directly, and >DECAL.triCap falls back to a flat sprite.
 import { THREE, ground as coreGround } from '../core.js';
 import { texture, positionWorld, normalWorld, uniform, float, vec3, smoothstep, pow, abs, clamp, step, select } from 'three/tsl';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
@@ -27,7 +14,6 @@ export const DECAL = Object.freeze({ up: 0.3, down: 0.8, upperFade: 0.3, lowerFa
 const stats = { builds: 0, fallbacks: 0, deferred: 0, trianglesLast: 0, msLast: 0 };
 export const groundDecalStats = () => ({ ...stats });
 
-// at most DECAL.rebuildsPerFrame patch builds per frame across every body; the rest keep their patch a frame longer
 let budgetFrame = -1, budgetUsed = 0;
 export function takeRebuild(frame) {
   if (frame !== budgetFrame) { budgetFrame = frame; budgetUsed = 0; }
@@ -37,7 +23,6 @@ export function takeRebuild(frame) {
 
 const grids = new WeakMap();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _n = new THREE.Vector3(), _e = new THREE.Vector3();
-/** A receiver's triangles bucketed by world XZ cell; rebuilt when its geometry or world matrix changes. */
 function gridOf(mesh) {
   const g = mesh.geometry, pos = g?.attributes?.position;
   if (!pos) return null;
@@ -81,7 +66,6 @@ function heightfieldTris(mesh, x0, x1, z0, z1, out) {
   const at = (i, j) => _e.fromBufferAttribute(pos, j * (n + 1) + i).applyMatrix4(mw).toArray();
   for (let j = lo(Math.min(jA, jB)); j <= lo(Math.max(jA, jB)); j++) {
     for (let i = lo(Math.min(iA, iB)); i <= lo(Math.max(iA, iB)); i++) {
-      // PlaneGeometry's two triangles per cell over a = (i, j), b = (i, j + 1), c = (i + 1, j + 1), d = (i + 1, j)
       const a = at(i, j), b = at(i, j + 1), c = at(i + 1, j + 1), d = at(i + 1, j);
       out.push(...a, ...b, ...d, ...b, ...c, ...d);
     }

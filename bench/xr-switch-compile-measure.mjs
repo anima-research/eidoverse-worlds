@@ -1,14 +1,6 @@
-// A tool, not a gate test: a compile-cost measurement in real three + Chromium; the module rules are xrpass-test.
-// VR enter/exit compile cost, measured in real three (r186, WebGL backend) in real Chromium, no headset.
-//
-// The XR stereo ArrayCamera changes three's render-object cache key (`cameras.length`), so at the switch every
-// object is rebuilt and the old pipeline's program is released: stock three recompiles every pre-entry material
-// on the first EXIT. This probe renders N distinct materials desktop → XR → desktop → XR → desktop and counts
-// programs/pipelines built per switch: stock; with client/lib/xr/xr-pass.js (stereo in its own pass); and xrpass + a
-// desktop-side pre-warm through three's own XR camera with two eyes pushed for the warm (withXREyes: xr.getCamera() has none
-// before a session, and a separate stand-in camera froze head tracking).
-//
-// Run: bun bench/xr-switch-compile-measure.mjs   (~30 s; run it under a memory guard)
+// Bench (not a gate test): measures WebGL shader recompile counts across desktop <-> XR switches in three r186
+// (XR stereo ArrayCamera changes three's render-object cache key `cameras.length`, triggering full recompile on exit).
+// Run: bun bench/xr-switch-compile-measure.mjs   (~30 s; run under a memory guard)
 import { raw3Page, RAW3_IMPORTMAP } from '../test/harness/probe-harness.mjs';
 
 const N = Number(process.env.N ?? 60);

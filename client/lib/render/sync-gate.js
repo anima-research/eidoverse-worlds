@@ -1,20 +1,8 @@
-// syncgate — no world-pass pipeline is linked blocking on the render path (WebGL backend; a render into a target may: below).
-//
-// three's WebGL backend builds a pipeline the first time a frame meets a render object it has no program for, and on
-// that path (promises === null) the LINK_STATUS read blocks until the driver has linked (measured: up to a minute).
-// KHR_parallel_shader_compile lets the link be polled, but three only polls inside compileAsync. The warms
-// (assets.js, avatar.js, sky.js, warm-queue.js) keep builds off that path; this is the backstop for what they miss.
-//
-// With the extension present, a render-path build is handed three's polling branch; three itself skips drawing the
-// object until its program links (Pipelines.isReady), so it pops in late instead of stopping the world. Without the
-// extension nothing changes. ?syncgate=0 turns the gate off; the census stays.
-//
-// The census tees every render-path build that took ≥ SLOW_MS, naming object, material and shader sizes.
-//
-// three r186: a pipeline whose backend createRenderPipeline returns without a GL program is treated as still linking
-// (Pipelines.isReady is false), so its draw is skipped and compileAsync resolves without a promise for it. ANGLE on
-// D3D11 compiles through FXC, where a giant shader's link takes minutes and a page torn down mid-link stalls the GPU
-// process; WebGPU (DXC) is not gated.
+// WebGL sync-link backstop: Three r186 blocks on LINK_STATUS for render-path pipeline builds unless KHR_parallel_shader_compile
+// is polled via compileAsync. Redirects uncompiled builds to Three's polling branch so objects pop in instead of stalling
+// (WebGPU/DXC is not gated; ?syncgate=0 disables gating while keeping the slow-build census).
+// Three r186 quirk: a pipeline whose backend createRenderPipeline returns without a GL program stays `isReady() === false`,
+// so its draw is skipped and compileAsync resolves without a promise for it.
 import { SHADER_KB, effectiveShaderKB } from '../../../shared/shader-budget.js';
 
 /** sessionStorage: {token: {t, seen?}}, one per over-default program not yet linked. */
@@ -29,9 +17,7 @@ const readMarks = (store) => { try { const m = JSON.parse(store?.getItem(INFLIGH
   return m; } catch { return {}; } };
 const writeMarks = (store, m) => { try { if (Object.keys(m).length) store?.setItem(INFLIGHT_KEY, JSON.stringify(m)); else store?.removeItem(INFLIGHT_KEY); } catch {} };
 const mine = (k, page) => !!page && k.startsWith(`${page}:`);
-/** Put a mark up before an over-default program is submitted. */
 export function markInflight(store, token, now = Date.now()) { const m = readMarks(store); m[token] = { t: now }; writeMarks(store, m); }
-/** Take a mark down: its program linked or failed to. */
 export function clearInflight(store, token) { const m = readMarks(store); if (token in m) { delete m[token]; writeMarks(store, m); } }
 /** On a context loss: sets SAFE_KEY if a mark counts (this page's, or another page's unseen or seen less than STALE_MS
  *  ago) and returns whether the flag was written. */
@@ -40,7 +26,6 @@ export function noteContextLost(store, page = '', now = Date.now()) {
   if (!any) return false;
   try { store?.setItem(SAFE_KEY, '1'); return store?.getItem(SAFE_KEY) === '1'; } catch { return false; }
 }
-/** Whether SAFE_KEY is set. It stays set until clearSafeBoot. */
 export function readSafeBoot(store) { try { return store?.getItem(SAFE_KEY) === '1'; } catch { return false; } }
 export function clearSafeBoot(store) { try { store?.removeItem(SAFE_KEY); } catch {} }
 /** Stamps other pages' unseen marks `seen` at `now` and drops those seen STALE_MS ago or later. Returns how many were dropped. */

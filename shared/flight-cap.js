@@ -10,18 +10,9 @@ export const denyAllFlight = {
   },
 };
 
-/** THE PRODUCTION PROVIDER: a grant the SERVER made, for this identity, in this world (rights.fly).
- *
- *  This exists because an earlier cut shipped the tests' allow-list provider in both entry points, so wearing a winged rig
- *  authorized itself. mica, reviewing cea3c3c: "That collapses provenance ('is this a flier?') into permission ('may
- *  this person fly here?')." rights.fly is server-authoritative and per-world: a role's fly permission (owners always
- *  hold it; anyone else is given it); a URL cannot forge it. (That review also
- *  required a rig check; 11-12 retired it, see the PR.)
- *
- *  `rights` is read through a THUNK, not captured: grants change live.
- *
- * @param {{ rights?: (() => any) | any, label?: string }} [opts]
- */
+/** Production flight provider backed by server-authoritative per-world `rights.fly`.
+ *  `rights` is read via thunk because grants change live.
+ *  @param {{ rights?: (() => any) | any, label?: string }} [opts] */
 export function worldFlightProvider({ rights = null, label = 'world-grant' } = {}) {
   const read = typeof rights === 'function' ? rights : () => rights;
   return {

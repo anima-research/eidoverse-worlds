@@ -1,12 +1,6 @@
-// Stereo renders get their own pass, so entering and leaving VR doesn't rebuild the world.
-//
-// three r186 keeps render objects in a chain map chosen by passId, and the stereo ArrayCamera changes their cache
-// key, so while desktop and XR shared the default map every switch rebuilt every object (the first exit recompiled
-// every material: bench/xr-switch-compile-measure.mjs). Routing stereo cameras to their own map ('xr', 'xr:backSide')
-// lets both variants live side by side; compileAsync resolves through the same get(), so a stereo warm lands where
-// the headset reads. Test: test/client/xr-unit-test.mjs.
-// A mirror's camera (render/mirrors.js) names a map of its own the same way (userData.renderLane): it draws what the frame draws, but
-// without the frame's post effects in the materials' lighting, and sharing records rebuilt every object twice a frame.
+// Route stereo ArrayCameras ('xr') and mirror cameras (userData.renderLane) to separate three r186 _objects passId maps.
+// Sharing the default map rebuilds/recompiles render objects on every desktop/XR switch or mirror pass because
+// stereo cameras and mirror lighting change the cache key.
 const isStereo = (camera) => camera?.isArrayCamera === true && camera.cameras.length > 0;
 
 export function separateXRPass(renderer) {

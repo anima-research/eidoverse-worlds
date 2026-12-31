@@ -43,7 +43,6 @@ const LVL_LIVE = '#ffd66b';
 const LVL_WARM = '#9a8a5e';
 const LVL_DARK = '#6b5f42';
 
-// gold is what the code knows: your voice is going out to the server; who listens is not counted (mic-room-hears §1)
 const BAR_NOTE = 'The bar turns gold while your voice is going out to the room.';
 // the hints sit in title="…" attributes built as HTML: no straight double quotes in them
 const floorHint = () => !gateUnavailable()
@@ -130,7 +129,6 @@ function micFloorRow(onLook = () => {}, onChange = () => {}, onUserDrag = () => 
     lvl.style.width = `${Math.min(100, Math.max(0, (20 * Math.log10(Math.max(level, 1e-6)) + 60) / 60 * 100))}%`;
     const next = roomHears();
     const now = performance.now();
-    // a change seen here first is told (mic-toggle.js repaints the glyph, and through it the menus and the VR indicator)
     if (next !== hot) { hot = next; paintLive(); bus.emit('mic:hears', next); }
     else if (now - lookAt >= 125) { lookAt = now; paintLive(); }
   };

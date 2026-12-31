@@ -18,8 +18,6 @@ function byThing(ops) {
   return out;
 }
 
-// ---- mine ----
-/** One drag of values, of one thing or many. */
 export function liveEdit() {
   const me = {}, on = new Map();   // thing → the hold it has on that thing's pose (writes.js), 0 for none
   let ops = [], at = -Infinity, timer = 0;
@@ -48,7 +46,6 @@ export function liveEdit() {
   };
 }
 
-// ---- everyone else's ----
 const claims = new Map();   // thing → { by, box }: who is dragging it now
 const timers = new Map();   // key(by, thing) → what ends that preview: the drag's silence, or a release the log hasn't answered
 const key = (by, id = '') => `${by}\n${id}`;
@@ -70,7 +67,6 @@ function letGo(id, by, ms) {
   const c = claims.get(id); if (c?.by === by) { claims.delete(id); c.box?.removeFromParent(); c.box?.dispose(); told(); }
   later(key(by, id), () => endPreview(key(by), id), ms);
 }
-/** A pose sample (the gizmo's, a drag in the view) as the transform it stands for. */
 function poseOp({ id, pos, yaw, q, scale }) {
   const c = id == null || id === '@world' ? null : drawnBagOf(id), t = c?.transform;
   return c ? [{ id, comp: 'transform', value: transformOf({ ...t, scale3: t?.scale }, { pos: isFiniteVec3(pos) ? pos : null, q, yaw, scale }) }] : [];

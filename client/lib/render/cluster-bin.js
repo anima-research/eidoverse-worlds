@@ -1,13 +1,6 @@
-// clusterbin — which lamps reach which part of the view (the arithmetic of render/cluster-lights.js; no imports, so a
-// test runs it without a renderer). The view is cut into a grid of cells: nx × ny across the picture, nz slices in depth
-// that grow with distance (each slice `ratio` times as deep as the one before, as Godot's and three's cluster builders
-// slice). Each cell lists the lamps whose reach touches it, best first, at most `per`: a pixel then pays only for the
-// lamps that can light it. Built on the CPU each time a camera draws the lit scene, as Unity URP's Forward+ builds its
-// tiles (jobs, no compute pass), because WebGL 2 has no compute and three r186's own ClusteredLighting lights nothing
-// there (measured; notes in docs/guide/LOOK.md).
-//
-// The grid's numbers: 4 to a texel (RGBA), per/4 texels to a cell, the cells in order (slice · nx·ny + row · nx + column).
-// The k-th lamp of a cell is channel k&3 of its texel k>>2, as the lamp's index + 1; 0 ends the list. So at most 255 lamps.
+// Pure CPU frustum cluster binner for render/cluster-lights.js (CPU-side because WebGL 2 has no compute shaders).
+// Packing: per/4 RGBA texels per cell (slice*nx*ny + row*nx + col); lamp k is channel k&3 of texel k>>2 as index+1,
+// 0-terminated (max 255 lamps).
 export const GRID = Object.freeze({ nx: 16, ny: 9, nz: 16, per: 32, far: 250, max: 255 });
 /** How many numbers the grid holds (4 per texel). */
 export const gridLength = (g = GRID) => g.nx * g.ny * g.nz * g.per;
@@ -29,11 +22,10 @@ export function binLights(out, count, view, proj, camNear, lamps, n, g = GRID, a
   for (let i = 0; i < n && i < g.max; i++) {
     const x = lamps[i * 4], y = lamps[i * 4 + 1], z = lamps[i * 4 + 2], r = lamps[i * 4 + 3] > 0 ? lamps[i * 4 + 3] : Infinity;
     const cx = view[0] * x + view[4] * y + view[8] * z + view[12], cy = view[1] * x + view[5] * y + view[9] * z + view[13];
-    const d = -(view[2] * x + view[6] * y + view[10] * z + view[14]);   // depth in front of the eye
-    if (persp && d + r <= 0) continue;                                   // wholly behind the eye
+    const d = -(view[2] * x + view[6] * y + view[10] * z + view[14]);
+    if (persp && d + r <= 0) continue;
     const z0 = sliceOf(d - r), z1 = sliceOf(d + r);
     for (let s = z0; s <= z1; s++) {
-      // the part of the lamp's sphere inside this slice: depths lo..hi, and its widest circle there
       const zn = s === 0 ? -Infinity : near * ratio ** s, zf = s === nz - 1 ? Infinity : near * ratio ** (s + 1);
       const lo = Math.max(zn, d - r), hi = Math.min(zf, d + r);
       const dz = d < lo ? lo - d : d > hi ? d - hi : 0, rr = r === Infinity ? Infinity : Math.sqrt(Math.max(0, r * r - dz * dz));

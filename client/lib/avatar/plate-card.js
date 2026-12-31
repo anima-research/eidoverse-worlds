@@ -276,7 +276,6 @@ function paint() {
   const s = [mark, label, near, role, ...said, lets?.touch, lets?.move, r.mic, r.hear, dist == null ? '' : Math.round(dist), via, r.declares ?? ''].join('|');
   if (s === sig || sig === 'strip') return;
   sig = s;
-  // what they're here with and how it's set, as their own client says it; what it doesn't say is left out. Off has a slash through it: colour alone tells nobody
   const icon = (k, on, glyph, says) => `<span class="pc-icon" data-k="${k}" data-on="${on}" role="img" aria-label="${says}" title="${says}">${glyph}</span>`;
   const heard = near ? 'in earshot' : 'out of earshot';
   const icons = (VIA[via] ? icon('via', true, ...VIA[via]) : '')
@@ -295,7 +294,6 @@ function paint() {
     + (where ? `<div class="pc-line">${where}</div>` : '')
     + (said.length ? `<div class="pc-line pc-said" data-k="status">${esc(said.join(' · '))}</div>` : '')
     + (lets ? `<div class="pc-lets" role="group" aria-label="you let them"><span class="pc-line">you let them</span>${chip('touch', 'hand', lets.touch)}${chip('move', 'move', lets.move)}</div>` : '')
-    // a mouse right-clicks the person for the same menu
     + (d.personMenu && (vr || openedBy === 'tap') ? '<div class="pc-btns"><button type="button" class="pc-more" data-act="more" aria-haspopup="menu" title="more">⋯</button></div>' : '');
   card.setAttribute('aria-label', `About ${r.id}`);
 }
@@ -320,8 +318,6 @@ function follow() {
   card.dataset.side = side;
 }
 
-/** For probes: where the card is and for whom, without reaching into module state. */
 export const plateCardState = () => ({ open: !!card && !card.hidden, for: cardFor, by: openedBy, vr, hoverId, hoverSince, openedAt,
   aim: { ...xrAim }, mesh: xrMesh && { visible: xrMesh.visible, inScene: !!xrMesh.parent, built: xrBuilt } });
-/** For probes: the card's quad (VR), or null. */
 export const plateCardMesh = () => xrMesh;

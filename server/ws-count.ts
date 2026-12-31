@@ -13,7 +13,6 @@ export function takeSocket(key: string | null, cap: number): boolean {
   if (cap > 0 && n >= cap) return false;
   open.set(key, n + 1); return true;
 }
-/** Give back a socket taken for `key`. */
 export function releaseSocket(key: string | null | undefined) {
   if (!key) return;
   const n = (open.get(key) ?? 0) - 1;

@@ -29,7 +29,6 @@ export function pickEdges(g, lx, lz) {
   ].sort((a, b) => a.d - b.d);
 }
 
-/** The nearest edge of the kinds a tool accepts. */
 export function pickEdge(g, lx, lz, { diagonals = true } = {}) {
   const all = pickEdges(g, lx, lz).filter((e) => diagonals || e.axis < 2);
   return all[0] ?? null;

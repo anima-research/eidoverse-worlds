@@ -1,9 +1,6 @@
-// Treat a null eye framebuffer as the default framebuffer. A WebGL emulator (IWER) answers
-// XRWebGLLayer.framebuffer with null; three r186's WebGLState.drawBuffers keys a WeakMap on it and throws
-// (`Invalid value used as weak map key`), leaving the renderer with xr.enabled off. A real runtime never
-// returns null, so the wrapper installs at sessionstart only when the base layer's framebuffer really is null,
-// and answers with the default framebuffer's draw-buffer state ([BACK]). Tests: test/client/xr-unit-test.mjs,
-// xr-session-probe.mjs (rows R). Revisit at every three bump: if drawBuffers stops keying on the framebuffer, delete this.
+// Workaround for WebGL emulators (IWER) returning null for XRWebGLLayer.framebuffer: three r186's
+// WebGLState.drawBuffers keys a WeakMap on it and throws. Wraps drawBuffers at sessionstart only when
+// framebuffer is actually null, mapping it to default framebuffer state ([BACK]). Revisit on three bumps.
 export function tolerateNullXRFramebuffer(renderer) {
   const state = renderer?.backend?.isWebGLBackend ? renderer.backend.state : null;
   const xr = renderer?.xr;

@@ -1,9 +1,7 @@
 // onceanim — the pose packet's `anim` (spec/PROTOCOL.md pose.anim): an anim the body plays ONCE, riding exactly one
 // packet. Nothing remembers it: server/server.ts settledPose drops ONCE_KEYS, so a joiner never replays it.
 
-/** The key a once anim rides under. */
 export const ONCE_KEYS = Object.freeze(['anim']);
-/** The once anim a received sample carries, or null. */
 export function onceAnimOf(sample) {
   if (!sample || typeof sample !== 'object') return null;
   const v = sample.anim;

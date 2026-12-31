@@ -1,10 +1,5 @@
-// Shadow filtering: one fixed kernel for every light, no per-pixel noise. three r186's PCF rotates 5 Vogel taps by screen-space
-// IGN, made for TAA to average, and TAA is a viewer's choice here, off unless they ask for it. This is Castaño's
-// "optimized PCF" 5×5 (The Witness, 2013; MJP's Shadows sample; Bevy's non-TAA default, ShadowFilteringMethod::Gaussian):
-// a 5×5 tent from 9 bilinear compare taps whose offsets and weights follow the receiver's place in its texel, so a shadow
-// edge slides smoothly with its caster. Point lamps run the same kernel on their cube face's own texels.
-// The bias it needs: a lit plane's depth runs away across the kernel by reach × texel × tan(slope) (receiver-plane bias,
-// Castaño part 1; Godot scales its lamps' normal bias by the slope too), so a lamp's depth bias grows with the slope.
+// Castaño 5x5 tent PCF (9 bilinear compare taps, no per-pixel noise since TAA is optional; replaces Three's IGN Vogel PCF).
+// Uses receiver-plane slope scaling (slopeTo) so lamp depth bias grows with kernel reach on grazing slopes.
 import { Fn, abs, float, max, normalWorld, reference, renderGroup, sqrt, texture, vec2 } from 'three/tsl';
 
 /** The farthest texel centre the kernel reads from the receiver, per axis (test/client/render-shadow-test.mjs D3). */

@@ -1,10 +1,8 @@
 // xrringpaint — the VR ring's repaint, apart from xr.js so it runs headless (test/client/xr-ring-repaint-test.mjs).
 // A slot's art is a texture drawn from its entry; a repaint disposes the old one and draws anew.
 
-/** Does this entry draw a live glyph (its `svg` is a function, read on every repaint: the mic, the headphones)? */
 export const liveGlyph = (e) => typeof e?.svg === 'function';
 
-/** Redraw the ring's slots, or only those whose entry `only` picks. */
 export function repaintSlots(radial, texture, only = null) {
   if (!radial) return;
   radial.slots.forEach((m, i) => {

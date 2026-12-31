@@ -18,7 +18,6 @@ export class BodyEngineBase {
     this.p = {};
   }
 
-/** True while any pin holds this body (engines create `pins` lazily or at build). */
   get pinned() { return (this.pins?.size ?? 0) > 0; }
 
 /** Shove a body whose sim is still running, via the engine's _topple. Restarts both the settle clock and the

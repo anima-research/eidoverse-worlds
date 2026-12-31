@@ -1,12 +1,5 @@
-// bake-seat-clip: regenerate the checkout's patched/…/sitting_normal_chair.vrma (config.ts PATCH_DIR's default, served
-// first; a server with PATCH_DIR set elsewhere serves that copy instead), lowered onto the seat.
-// The stock clip is floor-origin but seats put the root on the surface, so the hips track is lowered by Δ ≈ 0.409
-// (createVRMAnimationClip rescales it per rig). How Δ is derived: docs/research/seat-clip-delta.md.
-// USAGE
-//   bun tools/assets/bake-seat-clip.ts               # write the patched file
-//   bun tools/assets/bake-seat-clip.ts --check       # verify the committed file matches
-//   bun tools/assets/bake-seat-clip.ts --delta=0.42  # a calibration round (hash not claimed)
-// The source is read from the PRISTINE eidoverse-video checkout, never patched in place.
+// bake-seat-clip — regenerates `patched/…/sitting_normal_chair.vrma` with hips lowered by Δ ≈ 0.409 onto the seat surface (see docs/research/seat-clip-delta.md).
+// Usage: bun tools/assets/bake-seat-clip.ts [--check | --delta=0.42]   (reads pristine EIDOVERSE_DIR, never mutates source)
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";

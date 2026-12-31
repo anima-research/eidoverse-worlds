@@ -1,16 +1,5 @@
-// import-tripo-avatar — a Blender export of a Tripo-rigged character becomes a wearable VRM, in one command.
-//   bun tools/assets/import-tripo-avatar.ts <in.glb> --name mythos_paint3 [--donor path.glb] [--max-verts 200000] [--height 1.7] [--out dir] [--no-hair-springs] [--no-wing-springs]
-// Stages, each detect-and-repair (a clean export passes through untouched):
-//   1. STRIP: the BODY_PROXY collision hull some exports carry.
-//   2. MATERIALS: tripo_* materials that lost their textures get a known-good donor's set (same mesh, UVs hold);
-//      PORCELAIN/RAVEN get factor materials, GOLD only double-sided; one with its own colour factor or extensions keeps
-//      it (a texture alone doesn't count: PORCELAIN drops it).
-//   3. DIET: weld + meshopt-simplify toward --max-verts; skipped when under budget.
-//   4. VRMIFY: a VRMC_vrm 1.0 humanoid map (Tripo→VRM; twist bones and finger metacarpals stay unmapped), hair and
-//      wing chains as VRMC_springBone (each on its own: --no-hair-springs, --no-wing-springs).
-//   5. SCALE: a uniform bake to --height into translations, positions and inverse-bind rows (no scale nodes).
-//   6. VERIFY: a fall under both the ammo and verlet engines with the fleet suite's fixtures.
-// Output: <out>/<name>.vrm + a report. Install is a copy into the opt store's vrms/; this tool never touches a box.
+// import-tripo-avatar — convert a Blender-exported Tripo GLB into a verified VRM 1.0 (strip proxy, fix materials, simplify, vrmify, scale, verify).
+// Usage: bun tools/assets/import-tripo-avatar.ts <in.glb> --name <name> [--donor path.glb] [--max-verts 200000] [--height 1.7] [--out dir] [--no-hair-springs] [--no-wing-springs]
 
 import { fileURLToPath } from "node:url";
 import { plugin } from 'bun';
@@ -24,7 +13,6 @@ import { ALL_EXTENSIONS, KHRMaterialsClearcoat, KHRMaterialsIridescence } from '
 import { prune, weld, simplify } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 
-// ---- args -------------------------------------------------------------------
 const args = process.argv.slice(2);
 const input = args.find((a) => !a.startsWith('--'));
 const opt = (k: string, d: string | null = null) => {
@@ -44,7 +32,6 @@ const DONOR = opt('donor', join(dirname(resolve(input!)), 'mythos-PAINT2.glb'));
 const say = (s: string) => console.log(`  ${s}`);
 console.log(`import-tripo-avatar: ${input} → ${NAME}.vrm`);
 
-// ---- 1-3: gltf-transform stages --------------------------------------------
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const doc = await io.read(input!);
 const root = doc.getRoot();
@@ -154,7 +141,7 @@ await doc.transform(prune());
 const tmpGlb = join(OUT_DIR, `.${NAME}.tmp.glb`);
 await io.write(tmpGlb, doc);
 
-// ---- 4: vrmify (JSON-chunk surgery — gltf-transform would strip VRMC_vrm) --
+// JSON-chunk surgery: gltf-transform would strip VRMC_vrm
 const buf = readFileSync(tmpGlb);
 const jsonLen = buf.readUInt32LE(12);
 const g = JSON.parse(buf.subarray(20, 20 + jsonLen).toString());
@@ -297,7 +284,6 @@ say(`vrmified: ${Object.keys(humanBones).length} humanoid bones`);
   }
 }
 
-// ---- 5: scale bake ----------------------------------------------------------
 // height from the hips..head span by a full TRS walk (translations alone once read a negative height on a rotated armature)
 let wpReset = () => {};
 let wq: (i: number) => number[] = () => [0, 0, 0, 1];
@@ -403,7 +389,7 @@ if (sparseScaled) say(`scaled ${sparseScaled} sparse morph-target accessor(s)`);
 for (const sk of g.skins ?? []) {
   const a = g.accessors[sk.inverseBindMatrices];
   const loc = accBytes(a);
-  if (!loc) continue;                 // a skin with no bind matrices to scale
+  if (!loc) continue;
   const { base, stride } = loc;
   const step = stride || 64;
   for (let i = 0; i < a.count; i++) for (const e of [12, 13, 14]) {
@@ -411,7 +397,7 @@ for (const sk of g.skins ?? []) {
     bin.writeFloatLE(bin.readFloatLE(off) * S, off);
   }
 }
-// ---- 5b: collider fit — a springbone collider must not intersect the authored rest pose (an eyeballed head sphere once
+// Collider fit: a springbone collider must not intersect the authored rest pose (an eyeballed head sphere once
 // expelled every back lock at idle). The largest safe sphere is a property of the rig: min rest-tail distance to the
 // center, minus the joint hitRadius and a margin, clamped. After the scale bake, so units match the emitted radii.
 {
@@ -460,7 +446,6 @@ writeFileSync(outPath, out);
 await Bun.file(tmpGlb).unlink?.() ?? Bun.spawnSync(['rm', tmpGlb]);
 say(`wrote ${outPath} (${(out.length / 1048576).toFixed(1)}MB)`);
 
-// ---- 6: verify with the fleet fixtures + both engines -----------------------
 const { glbJson, humanBones: hb, worldPositions, makeAvatar, toppleLean } = await import('./rig-load.mjs');
 const { AmmoRagdoll } = await import('../../client/lib/ragdoll/ammo-ragdoll.js');
 const { ensureAmmo } = await import('../../client/lib/ragdoll/ammo-load.js');

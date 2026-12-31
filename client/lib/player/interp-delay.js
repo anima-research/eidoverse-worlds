@@ -20,5 +20,4 @@ export function noteLateness(est, lateMs) {
   if (est == null) return l;
   return est + (l - est) * (l > est ? RISE : FALL);
 }
-/** The delay to draw a body at, from its estimate. */
 export const interpDelay = (est) => (est == null ? INTERP_MS : Math.min(INTERP_MAX_MS, Math.max(INTERP_MS, est + SEND_MS)));

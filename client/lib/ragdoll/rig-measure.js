@@ -42,7 +42,6 @@ export function closestParams(p1, q1, p2, q2, out) {
   out.s = s; out.t = t;
 }
 
-/** Distance between two segments — closestParams, evaluated. */
 export function segDistance(p1, q1, p2, q2) {
   closestParams(p1, q1, p2, q2, _sd);
   _p1.copy(p1).lerp(q1, _sd.s);

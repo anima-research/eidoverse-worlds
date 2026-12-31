@@ -1,11 +1,6 @@
-// Desktop view while presenting. The desktop canvas goes black in VR (WebXR owns the framebuffer), so after the eye
-// render this draws the scene once more onto the canvas from a desktop camera: 'first' = where the headset looks,
-// 'third' = behind and above the body. Settings › VR › desktop view (vr-panel.js).
-//
-// three's XRManager sizes the CanvasTarget to the XR layer for the whole session, so a canvas pass would draw through
-// a target the size of both eyes; for this pass only the CanvasTarget gets the canvas's real size back.
-// A mirror hanging in the world is another thing (render/mirrors.js); it shows here as the wearer's eyes last saw it.
-// Never read the XR layer's framebuffer (blitFramebuffer): on Windows it belongs to the SteamVR compositor and froze the GPU.
+// Desktop mirror pass while presenting (WebXR owns the framebuffer, leaving the desktop canvas black).
+// Temporarily restores three's _canvasTarget from eye-layer size to canvas size for the mirror render.
+// Never blitFramebuffer from the XR layer: on Windows it belongs to the SteamVR compositor and freezes the GPU.
 import { THREE, renderer, scene, camera } from '../core.js';
 import { isPresenting, withHeadShown } from './xr.js';
 import { xrPrefs } from './xr-prefs.js';

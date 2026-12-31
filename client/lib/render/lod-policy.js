@@ -13,18 +13,9 @@ export const PRESSURE_AT = 0.8;
  *  close (R ≥ 80m → an eco upgrade edge of 13.5m); a scaled-down placement would — a 0.1× rack at 4m. */
 export const LOD_NEAR_MIN = 10;
 
-/** The tier to fetch for a placement.
- *  `dist` metres from the resident's eye or body, the nearer; `radius` the entity's residency
- *  radius; `quality` settings.js models.detail ('eco' | 'balanced' | 'full'); `recipe` what /version published (null → no
- *  negotiation, ever); `pressure` gpu memory / budget (0..∞); `current` the tier it wears now, for hysteresis; `scale` the placement's uniform scale.
- *
- *  SCALE: the server budgets each LOD (2 px of error, 1 texel per pixel) at the unscaled model's closest switch
- *  distance, and a placement at scale s is s× bigger on screen at every distance — so its edge moves by exactly s: a
- *  3× pallet goes reduced at 3× the distance (its error stays 2 px, not 6), a 0.1× server rack at a tenth (down to
- *  LOD_NEAR_MIN). A scaled-UP placement can therefore skip the reduced tier altogether: residency (models.js) is
- *  unscaled, and a 3× pallet is demoted to its stand-in (~108 m) before its reduced edge (~150 m) — full detail until
- *  then, a memory cost, never a quality one. The scale is read as a number ("3" is 3, as three.js's setScalar reads
- *  it); anything that isn't a positive finite number is 1. */
+/** Choose 'full' or 'lod' for a placement given viewer distance, residency radius, quality ('eco'|'balanced'|'full'),
+ *  published recipe, GPU pressure, current tier (hysteresis), and uniform scale.
+ *  Switch distance scales proportionally with `scale` (clamped at LOD_NEAR_MIN) so screen-space error stays constant. */
 export function chooseTier({ dist, radius, quality = 'balanced', recipe = null, pressure = 0, current = null, scale = 1 }) {
   if (!recipe || quality === 'full') return 'full';
   const squeezed = quality === 'eco' || pressure >= PRESSURE_AT;
@@ -36,28 +27,16 @@ export function chooseTier({ dist, radius, quality = 'balanced', recipe = null, 
   return dist > edge ? 'lod' : 'full';
 }
 
-/** Which tier a parsed GLB actually is — the server's word, read off the
- *  identity stamp the reducer writes (asset.extras {lodOf, recipe,
- *  tools}) and bound to the RUNNING recipe. Not "any recipe extra": an
- *  authored model may carry an unrelated `recipe` of its own, and reading
- *  that as a lod would strip a full source model of its collider. lodOf must be
- *  present and recipe must equal what /version published; anything else —
- *  a wrong-generation stamp, a bare recipe, the original chain answering a
- *  lod ask — is 'full', honestly. */
+/** Read the actual tier of a parsed GLB from the reducer's `asset.extras.{lodOf, recipe}` stamp.
+ *  Requires both `lodOf` and an exact match on the running `recipe` so authored models with unrelated `recipe` extras stay 'full'. */
 export function tierOf(gltfJson, recipe) {
   const x = gltfJson?.asset?.extras;
   if (!recipe || !x || typeof x !== 'object') return 'full';
   return typeof x.lodOf === 'string' && x.lodOf.length > 0 && x.recipe === recipe ? 'lod' : 'full';
 }
 
-/** The WIRE truth of a tier choice: the URL a load
- *  actually fetches and which tier that URL asks for. A lod ask rides the
- *  KTX2 negotiation because the reduced variant's textures ARE KTX2 — a
- *  browser without the transcoder (`capable` false), a sequencer that
- *  published no key or no recipe, or a non-.glb path cannot ask, and the
- *  answer says so: tier 'full', no `lod=` on the wire. The realizer keys
- *  its hysteresis and its reporting on THIS, never on what the policy
- *  wished. */
+/** Resolve the wire URL and effective tier for a load (LOD rides KTX2 negotiation, so incapable clients or missing
+ *  key/recipe/non-.glb fall back to 'full' without `lod=`). The realizer keys hysteresis and reporting on this result. */
 export function askFor({ libPath, key = null, capable = false, recipe = null, tier = 'full' }) {
   const glb = typeof libPath === 'string' && libPath.endsWith('.glb');
   const k = glb && capable && key ? key : null;

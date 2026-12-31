@@ -1,14 +1,5 @@
-// bodytags — Non-Humanoid Resident-Body Tag Contract (#14, docs/design/NON-HUMANOID-BODY-CONTRACT.md).
-//
-// Pure, engine-neutral parser shared by browser (`client/lib/assets.js`, `avatar.js`), server (`upload.ts`,
-// `vrm-height.ts`), and headless MCPL (`rig-bones.ts`, `physics.ts`, `body-state.ts`).
-//
-// Core principles:
-//  1. No privileged body categories (`isHumanoid`, `quadruped`, `avian`, etc.) — only tags.
-//  2. VRM 1.0 `VRMC_vrm.humanoid.humanBones` is simply one automatic tag provider populating the same BodyTagMap.
-//  3. Singular tags (`root`, `head`, `gaze`, `seat`, `pelvis`, `nameplate`) refuse duplicates naming both nodes.
-//  4. Repeatable tags (`reach:<name>`, `foot:<name>`) compose freely on the same node, refuse duplicate `<name>`s.
-//  5. Unrecognised tags emit flat warnings naming the tag and node rather than failing closed or vanishing silently.
+// Pure parser for the non-humanoid body tag contract (docs/design/NON-HUMANOID-BODY-CONTRACT.md).
+// VRM 1.0 `VRMC_vrm.humanoid.humanBones` feeds the same BodyTagMap; unknown tags warn rather than fail closed.
 
 import { humanBones } from './rig.js';
 
@@ -83,7 +74,6 @@ export function normalizeBendLimits(raw, count, defaultDeg = DEFAULT_AIM_BEND_DE
   return Array.from({ length: count }, () => defaultDeg);
 }
 
-/** Normalize one `reach:<name>` chain/effector declaration. */
 export function normalizeReachChain(name, raw, fallbackNode = null) {
   const src = raw && typeof raw === 'object' ? raw : {};
   let nodes = Array.isArray(src.nodes)
@@ -197,7 +187,6 @@ export function bodyTagsFromGltf(gltf) {
     return null;
   };
 
-  // 1) Per-node `node.extras.eidoverse.tags`
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
     const nm = nodeNames[i];
@@ -233,7 +222,6 @@ export function bodyTagsFromGltf(gltf) {
     }
   }
 
-  // 2) Asset-level `asset.extras.eidoverse.body`
   const assetBody = gltf?.asset?.extras?.eidoverse?.body;
   if (assetBody && typeof assetBody === 'object') {
     if (assetBody.tags && typeof assetBody.tags === 'object') {

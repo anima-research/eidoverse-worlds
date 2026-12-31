@@ -1,12 +1,9 @@
-// static-room — what stands still in a room and lights it: what a bake sees (the bounce light of gi.js, the reflections of
-// reflection-probe.js). Never the live scene, whose people, gizmos and hundred systems are no part of a still picture.
 import { THREE } from '../core.js';
 import { state } from '../state.js';
 import { worldLights } from './light-rig.js';
 import { moves as movesIn, movingParts, LOOK_DRAFT } from '../../../shared/gi-bake.js';
 
 let objects = () => new Map();
-/** The world's live objects by id (main.js). */
 export function setRoomObjects(fn) { objects = fn; }
 export const roomObjects = () => objects();
 
@@ -18,9 +15,7 @@ export const worldBox = (v) => new THREE.Box3().setFromCenterAndSize(new THREE.V
 // What moves is no part of a still picture, by the components that move it (shared/gi-bake.js movesWhole): the thing itself or
 // anything it hangs under. A lamp counts as the thing that holds it, so the light of a carried lantern is never left on the
 // walls it was baked beside.
-/** A part by name under `root`: its first descendant so named (world.js findPart's rule). */
 function partNode(root, name) { let hit = null; root.traverse((c) => { if (!hit && c !== root && c.name === name) hit = c; }); return hit; }
-/** Visit `o` and what hangs under it, visible only (Object3D.traverseVisible), never entering a node `cut` says to leave. */
 function walk(o, cut, visit) { if (!o.visible) return; visit(o); for (const c of o.children) if (!cut(c)) walk(c, cut, visit); }
 export const moves = (id) => movesIn(state.st.entities, id);
 const READS = new Set(['zone', 'light', 'model', 'mesh', 'material', 'disabled', 'hidden']);
@@ -28,7 +23,7 @@ const READS = new Set(['zone', 'light', 'model', 'mesh', 'material', 'disabled',
 export function touchesRoom(ev) {
   if (ev?.type === 'hydrated' || ev?.type === 'reset') return true;
   const { type, what, comp: name } = ev ?? {};   // the event names a component (state.js), not a bag
-  return type === 'change' && (what !== 'comp' || READS.has(name) || LOOK_DRAFT.test(name));   // else born, gone, pose, parent
+  return type === 'change' && (what !== 'comp' || READS.has(name) || LOOK_DRAFT.test(name));
 }
 
 const _sz = new THREE.Vector3();
@@ -58,7 +53,6 @@ export function staticSet(boxes, bounds, takes = () => true) {
   const lights = top(near, bounds.lights, (L) => (Number.isFinite(L.intensity) ? L.intensity : 0) / (1 + Math.min(...boxes.map((bx) => bx.distanceToPoint(L.pos))) ** 2));
   return { meshes, lights, cut: { meshes: found.length - meshes.length, lights: near.length - lights.length } };
 }
-/** The `n` of `xs` that score highest (ties: the earlier), in their own order. */
 function top(xs, n, score) {
   if (xs.length <= n) return xs;
   const keep = new Set(xs.map((x, i) => [score(x), i]).sort((a, c) => c[0] - a[0] || a[1] - c[1]).slice(0, n).map(([, i]) => i));

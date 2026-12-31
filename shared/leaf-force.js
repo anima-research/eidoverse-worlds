@@ -20,17 +20,12 @@ export const DEFAULT_LEAF_FORCE = {
   vMax: 45,
 };
 
-/**
- * Aerodynamic force and torque for ONE rigid body this step.
- *
- * @param {LeafForceCfg} cfg   from DEFAULT_LEAF_FORCE (spread and override)
+/** Aerodynamic force and torque for one rigid body this step (`normal`: largest-face world normal;
+ *  `right`: perpendicular in plate for CoP). Apply via applyCentralForce / applyTorque / setDamping.
+ * @param {LeafForceCfg} cfg
  * @param {PlateBody} body
- *   `normal` is the body's largest-face normal in WORLD space; `right` is any
- *   perpendicular in the plate, used to place the centre of pressure.
- * @param {number} t        seconds since the fall began (for periodAssist)
- * @returns {{force:V3, torque:V3, angularDamping:number}}
- *   apply with applyCentralForce / applyTorque / setDamping
- */
+ * @param {number} t seconds since fall began
+ * @returns {{force:V3, torque:V3, angularDamping:number}} */
 export function leafForceFor(cfg, body, t) {
   const he = body.halfExtents;
   const dims = [he[0], he[1], he[2]];
@@ -69,22 +64,17 @@ export function leafForceFor(cfg, body, t) {
   return { force, torque, angularDamping: cfg.damp };
 }
 
-/**
- * The whole assembly at once.
- * @param {LeafForceCfg} cfg
+/** @param {LeafForceCfg} cfg
  * @param {PlateBody[]} bodies
- * @param {number} t
- */
+ * @param {number} t */
 export function leafForces(cfg, bodies, t) {
   return bodies.map(b => leafForceFor(cfg, b, t));
 }
 
-/**
- * Terminal speed a single plate would reach: mg = 1/2 rho v^2 Cd A  =>  v = sqrt(2mg / (rho Cd A)).
+/** Terminal speed for a single plate: `sqrt(2mg / (rho Cd A))`.
  * @param {LeafForceCfg} cfg
  * @param {{mass:number, halfExtents:number[]}} body
- * @param {number} [g]
- */
+ * @param {number} [g] */
 export function terminalOf(cfg, { mass, halfExtents }, g = 9.81) {
   const dims = halfExtents.slice().sort((x, y) => x - y);
   const area = 4 * dims[1] * dims[2];

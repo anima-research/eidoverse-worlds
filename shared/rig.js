@@ -2,7 +2,6 @@
 export const GLB_MAX_JSON = 16 * 1024 * 1024;
 /** Upper bound on glTF nodes for synchronous authoritative body profiling (well above any real avatar). */
 export const MAX_GLTF_NODES = 8192;
-/** The JSON chunk of a .glb / .vrm. */
 export function glbJson(buf) {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   if (dv.getUint32(0, true) !== 0x46546c67) throw new Error('not a GLB');
@@ -79,13 +78,9 @@ export const PARENT = {
   rightUpperLeg: 'hips', rightLowerLeg: 'rightUpperLeg', rightFoot: 'rightLowerLeg',
 };
 
-/** One shared, iterative, cycle-safe glTF node graph walker (shared by rig.js, contact.js, and physics.ts).
- *  - With `strict: true` (authoritative body profiling): enforces `MAX_GLTF_NODES` (8192) and throws on any off-spec
- *    graph structure (`nodes`/`children`/`scene.nodes` non-array, non-integer or out-of-range child/scene/mesh indices,
- *    multi-parent, cycle, or out-of-scene parent of a scene node) so callers fail closed rather than disagreeing with
- *    the browser loader.
- *  - With `strict: false` (default, for stature / non-authoritative readers): skips malformed entries safely without
- *    throwing and terminates on cycles via a visited set. */
+/** Iterative, cycle-safe glTF node graph walker (shared by rig.js, contact.js, physics.ts).
+ *  `strict: true` enforces `MAX_GLTF_NODES` and throws on off-spec/cyclic/multi-parent graphs (fail closed);
+ *  `strict: false` skips malformed entries and breaks cycles via visited set. */
 export function walkGltfGraph(g, { strict = false } = {}) {
   if (strict && g?.nodes !== undefined && !Array.isArray(g.nodes)) throw new Error('off-spec glTF nodes');
   const nodes = Array.isArray(g?.nodes) ? g.nodes : [];
@@ -174,7 +169,6 @@ export function walkGltfGraph(g, { strict = false } = {}) {
 
 /** The helpers that need vector maths, bound to the host's THREE (so this file imports none). */
 export function rigMath(THREE) {
-  /** World rest position of any node, by walking the TRS tree. */
   function worldPositions(g) {
     const world = worldMatrices(g);
     return (i) => new THREE.Vector3().setFromMatrixPosition(world(i));

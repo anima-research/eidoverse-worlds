@@ -1,12 +1,5 @@
-// collider-survey — how badly does one bounding box lie, across a real library?
-//   bun tools/assets/collider-survey.ts <dir-or-glb> [<dir-or-glb> ...]   (a dir's own *.glb only: not recursive)
-// colliders.js decide() gives most things one box whose top face is the only ground it can report. Before changing that
-// rule, this measures "is the top of the bounding box where a body would stand?" across the meshes given, so a
-// threshold is picked from where real objects fall. Two metrics per mesh:
-//   lie_ray   the honest one: a grid of downward rays, median surface height vs bbox.max.y (needs a BVH: fine offline,
-//             not at fitCollider time, where the BVH is the thing being decided)
-//   lie_cheap the shippable one: vertices bucketed into the same grid, max y per cell, median; one pass, no BVH
-// If lie_cheap tracks lie_ray across the library, decide() can afford the test at fit time.
+// collider-survey — compares exact BVH ray median height (`lie_ray`) vs vertex-bucketed (`lie_cheap`) against bbox top across GLBs.
+// Usage: bun tools/assets/collider-survey.ts <dir-or-glb> [...]  (non-recursive for dirs)
 
 import { readdirSync, statSync } from 'node:fs';
 import { join, basename, extname } from 'node:path';
@@ -17,8 +10,6 @@ const { MeshBVH }: any = await import('../../client/node_modules/three-mesh-bvh/
 
 const GRID = 24;          // columns per axis
 const MIN_HITS = 24;      // below this the sample says nothing
-
-// ---- loading ----------------------------------------------------------------
 
 let ioP: Promise<any> | null = null;
 async function getIO() {
@@ -74,8 +65,6 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2;
 };
 
-// ---- the two metrics --------------------------------------------------------
-
 function measure(v: Float32Array) {
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < v.length; i += 3) {
@@ -125,8 +114,6 @@ function measure(v: Float32Array) {
   return { tris, w, d, h, foot, kind, lieRay, lieCheap, hits: rayTops.length };
 }
 
-// ---- run --------------------------------------------------------------------
-
 const args = process.argv.slice(2);
 if (!args.length) {
   console.error('usage: bun tools/assets/collider-survey.ts <dir-or-glb> [...]');
@@ -165,7 +152,6 @@ for (const r of rows) {
     `${r.lieRay.toFixed(3).padStart(9)}${r.lieCheap.toFixed(3).padStart(11)}${(d >= 0 ? '+' : '') + d.toFixed(3)}`);
 }
 
-// ---- does the cheap proxy track the honest one? -----------------------------
 const n = rows.length;
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const mr = mean(rows.map((r) => r.lieRay)), mc = mean(rows.map((r) => r.lieCheap));
@@ -179,7 +165,6 @@ const absErr = rows.map((r) => Math.abs(r.lieCheap - r.lieRay));
 console.log(`\n  cheap-vs-ray over ${n} meshes: r=${corr.toFixed(4)}  ` +
   `mean|Δ|=${mean(absErr).toFixed(3)}m  max|Δ|=${Math.max(...absErr).toFixed(3)}m`);
 
-// ---- distribution, for choosing a threshold ---------------------------------
 console.log('\n  lie_ray distribution among things that collide as ONE BOX today:');
 const boxes = rows.filter((r) => r.kind === 'box').map((r) => r.lieRay).sort((a, b) => a - b);
 const q = (p: number) => boxes[Math.min(boxes.length - 1, Math.floor(p * boxes.length))];
@@ -190,7 +175,6 @@ for (const t of [0.05, 0.10, 0.15, 0.20, 0.30]) {
   console.log(`   threshold ${t.toFixed(2)}m → ${hit.length}/${boxes.length} boxes become exact`);
 }
 
-// ---- the candidate rule -----------------------------------------------------
 // A bare lie threshold flags cars, sharks and rubble with the blanket (a rounded thing also sits below its box top).
 // A blanket is floor-shaped AND lies: wide enough to stand on, low enough that standing is all you'd do. Shape first.
 const FOOT_MIN = 2.0;    // m² — smaller than this and nobody stands on it
@@ -219,7 +203,6 @@ if (flat.length) {
     (disagree.length ? ` — ${disagree.map((r) => r.name.slice(0, 24)).join(', ')}` : ''));
 }
 
-// ---- sensitivity ------------------------------------------------------------
 // H_MAX decides whether "floor-shaped" stops at rugs or reaches sofas and wrecks: show what each setting reclassifies
 console.log('\n  sensitivity — what each height gate would reclassify (foot >= 2m², lie > 0.10m):');
 for (const hmax of [0.6, 0.8, 1.0, 1.2, 1.5, 2.2]) {

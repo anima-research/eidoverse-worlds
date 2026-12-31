@@ -3,10 +3,6 @@ import { CONFIG } from '../base.js';
 import { settings, lightBudget } from '../settings.js';
 import { castsInto, sunShows, RENDER_LAYER_BODY } from './layers.js';
 
-// A lamp's map is drawn when something it shows has changed, and not otherwise (Godot redraws a positional shadow only when it is
-// dirty). Stationary lamps separate static casters from dynamic ones (Unity HDRP "mixed cached shadows"): static depth is baked
-// into a cached layer once, and while only dynamic casters move, each frame restores static depth and draws only the movers on top.
-// A map only ever gains depth by a thing drawn over it, so a thing that comes, or fades in, is drawn onto what is kept: nothing else is drawn again.
 const SHADOW_CACHE = CONFIG.params.get('shadowcache') !== '0';
 export const shadowCacheOn = () => SHADOW_CACHE;
 let _shadowBudget = lightBudget().shadowUpdates;
@@ -14,19 +10,17 @@ export function setShadowUpdateBudget(k) { if (Number.isFinite(+k)) _shadowBudge
 export const shadowUpdateBudget = () => _shadowBudget;
 settings.subscribe('tier', () => { _shadowBudget = lightBudget().shadowUpdates; });
 let _places = () => [], _draw = () => {}, _skip = null;
-/** A place's record (shadow-places.js), born with its map undrawn. */
 const newRecord = (was) => { const c = {
   drawn: null, headerEnd: 0, cur: [], marks: [],
   dynDrawn: null, dynCur: [], dynSet: new Set(), dynBounds: [],
   staticCached: false, mode: null, staticDraws: 0, dynamicDraws: 0,
   force: 'first', staleSince: -1, reason: null, deforming: false,
   handoffs: 0, deferred: 0, times: [], deferTimes: [], addDraws: 0,
-  // of the things offered to the lamps (below): those kept in its map, those still to be drawn onto it, and why they must all be drawn again
   still: new Set(), todo: new Set(), todoBounds: [], again: null,
   head: [], rest: was?.rest ?? 1, movedAt: was?.movedAt ?? -Infinity, since: was?.since ?? 0,
 }; c.shows = (o) => showsIn(o, c); return c; };
-const recordOf = (p) => (p.cache ??= newRecord(p.lamp?.place?.cache));   // a lamp that changes places goes on moving, or standing
-/** A map lost with its texture, and a lamp reading it: drawn in the next frame whatever the budget. */
+const recordOf = (p) => (p.cache ??= newRecord(p.lamp?.place?.cache));
+/** Force `p`'s shadow map to redraw on the next frame regardless of budget. */
 export const drawAtOnce = (p) => { recordOf(p).force = 'map'; };
 let _cacheHold = 0, _cacheArmed = false, _cacheFrame = 0, _rigNow = 0;
 export function armShadowCache(now) { _rigNow = now; _cacheArmed = true; }
@@ -37,16 +31,13 @@ export function holdShadowCache(on) {
 }
 
 const _ckS = new THREE.Sphere(), _ckV = new THREE.Frustum(), _ckM = new THREE.Matrix4();
-// over budget, a lamp whose light reaches the view goes first, but one that does not waits at most this many frames
 const VIEW_FIRST_FRAMES = 30;
-// a regular mesh promoted to dynamic after consecutive changes within PROMOTE_MS stays dynamic until still for SETTLE_MS
 const PROMOTE_MS = 150, SETTLE_MS = 500;
 export const FADE_MS = 300;
-/** `s` (a mesh's shape, a lamp's record) changed now. `since`: when it began to, with no pause long enough to have faded back in. */
 function moved(s) { if (_rigNow - s.movedAt > SETTLE_MS + FADE_MS) s.since = _rigNow; s.movedAt = _rigNow; }
 const ran = (s) => s.movedAt - s.since, back = (s) => Math.max(0, Math.min(1, (_rigNow - s.movedAt - SETTLE_MS) / FADE_MS));
 const _on = [], _axis = new THREE.Vector3(), _to = new THREE.Vector3();
-/** Whether a sphere at `at` (radius r) meets a lamp's light (`w`: a place's `want`): within its range, and a spot's cone. */
+/** Return true if sphere (`at`, `r`) intersects lamp `w`'s range and spot cone. */
 export function lampReaches(w, at, r) {
   const x = at.x - w.pos.x, y = at.y - w.pos.y, z = at.z - w.pos.z, far = w.far + r;
   if (x * x + y * y + z * z > far * far) return false;
@@ -60,7 +51,6 @@ function pushMaterial(s, m) {
   s.cur.push(m, m.version, m.side, m.shadowSide, m.visible, m.alphaTest);
   if (m.positionNode || m.castShadowPositionNode) s.deforming = true;
 }
-/** What of `o` a map shows (all of it but its fade), into `s`. Keep `standsAs` in sync with this layout. */
 function pushShape(s, o) {
   const g = o.geometry, pos = g.attributes?.position;
   mark(s.cur, s.marks, 'geometry'); s.cur.push(g, pos ? pos.version : -1, g.index ? g.index.version : -1, g.drawRange.start, g.drawRange.count);
@@ -71,7 +61,6 @@ function pushShape(s, o) {
   if (o.morphTargetInfluences) { mark(s.cur, s.marks, 'morph'); for (const v of o.morphTargetInfluences) s.cur.push(v); }
   if (o.isSkinnedMesh) s.deforming = true;
 }
-/** What tells shape `b` from `a`, or null: the word it was marked with. */
 function differs(a, b) {
   if (a === b) return null;
   const x = a.cur, y = b.cur, n = Math.min(x.length, y.length);
@@ -81,7 +70,7 @@ function differs(a, b) {
   for (let j = 0; j < b.marks.length && b.marks[j] <= i; j += 2) tag = b.marks[j + 1];
   return tag;
 }
-/** Fast in-place check for plain meshes (the 99% case) matching `pushShape`'s 27-slot layout: 0 allocations on steady frames. */
+// reads pushShape's 27-slot layout by position: change both
 function standsAs(c, o) {
   const g = o.geometry, m = o.material, e = o.matrixWorld.elements;
   if (c.length !== 27 || c[21] !== m) return false;
@@ -91,8 +80,6 @@ function standsAs(c, o) {
     && !m.positionNode && !m.castShadowPositionNode && !o.isSkinnedMesh && !o.isInstancedMesh && !o.morphTargetInfluences;
 }
 const _shapes = new WeakMap(); let _look = { cur: [], marks: [], deforming: false };
-/** Per-mesh-per-frame shape snapshot: inspected once per frame for all lamps, holding `is` (immutable identity while unchanged)
- *  and motion-promotion timestamps (`movedAt`, `streak`, `dynUntil`). */
 function shapeOf(o) {
   let s = _shapes.get(o);
   if (s) {
@@ -130,16 +117,7 @@ function boundsOf(o) {
 }
 let _seenMask = 1;
 
-// ---- the still things ----
-// The sun draws its casters again every frame, so the world has a budget of them (castShadow: casters.js). A lamp keeps its map, so it shows every
-// still thing it reaches: those offered here, on the sun's list or not. Nearly all of them stand as they stood, so an eighth of them is looked
-// at in a frame, and never more than MOST_LOOKS: in a bigger world a nudge is seen later, and a frame costs the same. Every frame, one that has
-// changed lately or bends, and what is on the sun's list.
-// Drawing a kept map again is drawing everything in it, so what changes a second time within OUT_MS (somebody walking, a clock's hand, a blinking
-// sign) is kept out of it until it has been quiet for that long, and drawn over it when it changes: standing still out there it costs nothing.
-// Past the sun's list, what goes on moving for longer than a door takes (SWING_MS), or bends, fades out until it stands again: drawn every
-// frame, it would cost what the sun's do. For the same reason a lamp that moves itself shows the sun's list alone until it has stood for SETTLE_MS.
-const LOOKS = 8, MOST_LOOKS = 256, OUT_MS = 10000, SWING_MS = 1200, REST_STEPS = 3;   // the still things come back to a lamp in three drawings, not one a frame
+const LOOKS = 8, MOST_LOOKS = 256, OUT_MS = 10000, SWING_MS = 1200, REST_STEPS = 3;
 const _things = new Map(), _hot = new Set(), _suns = new Map(); let _order = null, _next = 0;
 export function offerToLamps(o) {
   if (_things.has(o)) return;
@@ -151,13 +129,11 @@ export function takeFromLamps(o) {
   for (const { cache: c } of _places()) if (c?.still.delete(o)) { c.todo.delete(o); c.again ??= 'casters'; }
 }
 export const offeredToLamps = (o) => _things.has(o);
-/** How much of a thing that moves is shown past the sun's list, 0 to 1. */
 const stands = (s) => (ran(s) <= SWING_MS ? 1 : Math.max(back(s), 1 - (ran(s) - SWING_MS) / FADE_MS));
-/** How much of `o` the map of the lamp of record `c` shows, 0 to 1. */
 function showsIn(o, c) {
-  if (c.rest === 0 && o.castShadow !== true) return 0;   // carried: asked of everything in its light, every frame
+  if (c.rest === 0 && o.castShadow !== true) return 0;
   const t = _things.get(o); if (!t?.is) return sunShows(o);
-  if (!c.still.has(o) && !c.dynSet.has(o)) return 0;   // out of its light
+  if (!c.still.has(o) && !c.dynSet.has(o)) return 0;
   return fadeIn(o, t, c);
 }
 function fadeIn(o, t, c) {
@@ -170,7 +146,6 @@ function inScene(o) {
   return false;
 }
 const keeps = (c, w, o, t) => t.shown && !t.moving && (c.rest > 0 || o.castShadow) && castsInto(o, w.mask) && lampReaches(w, t.at.center, t.at.radius);
-/** Look at one thing, and tell the lamps if it changed; one that moves is drawn over their maps (dynCur). */
 function look(o, t = _things.get(o)) {
   if (t.frame === _cacheFrame) return;
   t.frame = _cacheFrame;
@@ -197,7 +172,6 @@ function lookAround() {
   for (let i = Math.min(MOST_LOOKS, Math.ceil(_order.length / LOOKS)); i > 0; i--) look(_order[_next = (_next + 1) % _order.length]);
   for (const o of _hot) look(o);
 }
-/** Whether the lamp of `p` moves, and which still things its map keeps: worked out again when it stands otherwise than a frame ago. */
 function lookAtLamp(p) {
   const c = p.cache, was = c.rest; let i = 0; while (i < c.headerEnd && c.head[i] === c.cur[i]) i++;
   const other = i < c.headerEnd || c.head.length !== c.headerEnd;
@@ -206,7 +180,7 @@ function lookAtLamp(p) {
     if (c.head.length && (tag === 'light' || tag === 'cone' || tag === 'range')) moved(c);
     c.head = c.cur.slice();
   }
-  c.rest = ran(c) > 0 ? Math.floor(back(c) * REST_STEPS) / REST_STEPS : 1;   // moved once, it was put somewhere: that is one drawing
+  c.rest = ran(c) > 0 ? Math.floor(back(c) * REST_STEPS) / REST_STEPS : 1;
   if (other || (was === 0 && c.rest > 0)) { c.still.clear(); for (const [o, t] of c.rest > 0 ? _things : _suns) if (keeps(c, p.want, o, t)) c.still.add(o); }
   if (other || c.rest > was) c.todo = new Set(c.still);
 }
@@ -236,7 +210,6 @@ function visitCasters(o) {
   const ch = o.children;
   for (let i = 0; i < ch.length; i++) visitCasters(ch[i]);
 }
-/** Diff a lamp's list: header [0..headerEnd) uses `marks`; triples [headerEnd..) are (object, shapeIs, fade). */
 function diffList(a, b, headerEnd, marks) {
   if (!a) return 'first';
   const n = Math.min(a.length, b.length);
@@ -293,10 +266,10 @@ function shadowCacheCheck(cam) {
     c.headerEnd = c.cur.length;
     lookAtLamp(p);
   }
-  _suns.clear();   // what of the things is on the sun's list, for the next frame's carried lamps
+  _suns.clear();
   if (scene.children) visitCasters(scene);
   lookAround();
-  // never left undrawn for being out of view (captures draw from other poses, render-real LS5); only ordered after
+  // out-of-view lamps are ordered after, never skipped (captures render from other poses)
   const view = cam?.projectionMatrix && cam.matrixWorldInverse;
   if (view) _ckV.setFromProjectionMatrix(_ckM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
   const waiting = []; let used = 0;
@@ -318,7 +291,7 @@ function shadowCacheCheck(cam) {
     }
     if (!reason) { c.staleSince = -1; continue; }
     c.reason = reason; c.nextMode = mode;
-    if (reason === 'map' || !SHADOW_CACHE) { handOff(p, mode); used++; continue; }   // the texture was made again under a lamp that is reading it: now, whatever the budget
+    if (reason === 'map' || !SHADOW_CACHE) { handOff(p, mode); used++; continue; }
     if (c.staleSince < 0) c.staleSince = _cacheFrame;
     c.aside = view && _cacheFrame - c.staleSince < VIEW_FIRST_FRAMES && !_ckV.intersectsSphere(_ckS.set(p.want.pos, p.want.far)) ? 1 : 0;
     waiting.push(p);
@@ -326,19 +299,19 @@ function shadowCacheCheck(cam) {
   waiting.sort((a, b) => a.cache.aside - b.cache.aside || a.cache.staleSince - b.cache.staleSince);
   for (const p of waiting) if (used < _shadowBudget) { handOff(p, p.cache.nextMode); used++; } else { p.cache.deferred++; p.cache.deferTimes.push(_rigNow); }
 }
-/** Keep the maps of `places()`: each place's `want` says how its lamp stands now (lamp-shadows.js draw) and whether it casts (`on`).
- *  `draw(renderer, scene, camera, places)` draws those that changed, and is called every frame; `skip` is a subtree no map shows. */
+/** Attach the shadow-cache hook to `scene.onBeforeRender`; `draw` receives only places needing a redraw. */
 export function initShadowCache({ places, draw, skip }) {
   _places = places; _draw = draw; _skip = skip;
   const before = scene.onBeforeRender;
   scene.onBeforeRender = function (r, sc, cam, ...rest) {
     if (typeof before === 'function') before.call(this, r, sc, cam, ...rest);
-    if (!_cacheArmed || sc !== scene || scene.overrideMaterial || r?._compilationPromises) return;   // a compile draws nothing: its pass would never come
-    if (cam.userData.renderLane === 'mirror') return;   // drawn before the frame, from behind the glass and with your own body shown: it reads the maps as they are, and the frame draws them (mirrors.js)
+    // three's compileAsync invokes onBeforeRender without drawing
+    if (!_cacheArmed || sc !== scene || scene.overrideMaterial || r?._compilationPromises) return;
+    if (cam.userData.renderLane === 'mirror') return;
     _cacheArmed = false;
     shadowCacheCheck(cam);
     _draw(r, sc, cam, _toDraw);
-    for (const { cache: c } of _toDraw) for (const o of c.todo) if (showsIn(o, c) >= c.rest) c.todo.delete(o);   // the rest are fading in
+    for (const { cache: c } of _toDraw) for (const o of c.todo) if (showsIn(o, c) >= c.rest) c.todo.delete(o);
   };
 }
 export const cacheRow = (p) => { const c = recordOf(p); return { handoffs: c.handoffs, redraws1s: c.times.length, deferred: c.deferred,
