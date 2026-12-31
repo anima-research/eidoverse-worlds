@@ -15,6 +15,7 @@ import { settings, AUTO_TIER } from './settings.js';
 import { classifyDevice, gatherDeviceInputs } from './render/device-class.js';
 import { installOutput } from './render/deband.js';
 import { airFogNode, withFogLayer } from './render/air-fog.js';
+import { stableBufferNames } from './render/stable-buffer-names.js';
 import { noGpuToLite } from './ui/lite-choice.js';
 
 export { THREE, TSL };
@@ -104,6 +105,7 @@ export function installRenderListTolerance() {
 }
 if (_choice.installTolerance) installRenderListTolerance();
 
+stableBufferNames(THREE);
 export const renderer = new THREE.WebGPURenderer({ canvas,
   antialias: CONFIG.params.has('msaa') ? CONFIG.params.get('msaa') !== '0' : settings.get('render.msaa'),
   forceWebGL: _forceWebGL });
