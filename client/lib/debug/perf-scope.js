@@ -1,6 +1,6 @@
 import { PERF_THRESHOLDS, TIER_NAMES, TIER_COLORS, rankOf } from '../../../shared/perf-rank.js';
 import { THREE, scene, camera, renderer, canvas } from '../core.js';
-import { Fn, If, Discard, float, vec2, vec3, vec4, uniform, texture, positionGeometry, positionView, screenUV, viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar } from 'three/tsl';
+import { Fn, If, Discard, bool, float, mix, smoothstep, vec2, vec3, vec4, uniform, texture, positionGeometry, positionView, screenUV, viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar } from 'three/tsl';
 import { entities, metaOf } from '../world.js';
 import * as icons from '../ui/icons.js';
 import { modelWord } from '../../../shared/eido.js';
@@ -171,7 +171,7 @@ export function setSolid(on) {
 }
 export const isSolid = () => solidOn;
 let onSolidChange = null;
-const VEIL_OPACITY = 0.25;
+const VEIL_OPACITY = 0.4;
 const MASK_LAYER = 29, NONE = 99, OUTLINE_PX = 2, OUTLINE_HOT_PX = 4, WARM_SLICE_MS = 4, MAKE_MS = 10000;
 const TIER_RGB = TIERS.map((c) => new THREE.Color(c));
 const ALONE = { frustumCulled: false, visible: true };
@@ -235,35 +235,31 @@ function ensureMaskPass() {
   m.vertexNode = vec4(positionGeometry.xy, 0, 1);
   m.colorNode = Fn(() => {
     const here = at([0, 0]);
-    const edgeA = float(0).toVar();
-    const edgeTier = float(0).toVar();
-    const bestD = float(NONE).toVar();
+    // The mask is sharp so two tiers never mix. The line is softened here: how much of a small disc round this pixel is in front of it, or past its own edge.
+    const front = float(0).toVar(), hot = float(0).toVar(), past = float(0).toVar();
+    const edgeTier = float(0).toVar(), bestD = float(NONE).toVar();
+    const disc = (r) => (d) => Math.min(1, Math.max(0, r + 0.5 - d));
+    const line = disc(OUTLINE_PX + 1), hotLine = disc(OUTLINE_HOT_PX), rim = disc(2.5);
+    const total = { line: 0, hotLine: 0, rim: 0 };
     for (let x = -OUTLINE_HOT_PX; x <= OUTLINE_HOT_PX; x++) for (let y = -OUTLINE_HOT_PX; y <= OUTLINE_HOT_PX; y++) {
-      if (x === 0 && y === 0) continue;
-      const distPx = Math.hypot(x, y);
-      if (distPx >= OUTLINE_HOT_PX + 0.5) continue;
+      const d = Math.hypot(x, y), w = { line: line(d), hotLine: hotLine(d), rim: rim(d) };
+      for (const k in w) total[k] += w[k];
+      if (!d || !w.hotLine) continue;
       const s = at([x, y]);
-      const diffSubj = here.seen.not().or(s.id.sub(here.id).abs().greaterThan(0.5).and(s.z.lessThan(here.z.mul(0.99).sub(0.01))));
+      const other = s.id.sub(here.id).abs().greaterThan(0.5);
       const isHot = hotId.greaterThan(0.5).and(s.id.sub(hotId).abs().lessThan(0.5));
-      const wPx = isHot.select(float(OUTLINE_HOT_PX), float(OUTLINE_PX));
-      const d = float(distPx);
-      If(s.seen.and(diffSubj).and(d.lessThan(wPx.add(0.5))).and(d.lessThan(bestD)), () => {
-        bestD.assign(d);
-        edgeA.assign(wPx.add(0.5).sub(d).clamp(0, 1));
-        edgeTier.assign(s.tier);
+      If(s.seen.and(here.seen.not().or(other.and(s.z.lessThan(here.z.mul(0.99).sub(0.01))))), () => {
+        front.addAssign(w.line);
+        hot.addAssign(isHot.select(float(w.hotLine), float(0)));
+        If(float(d).lessThan(bestD).and(isHot.or(bool(w.line > 0))), () => { bestD.assign(d); edgeTier.assign(s.tier); });
       });
+      if (w.rim) If(here.seen.and(s.seen.not().or(other.and(s.z.greaterThan(here.z.mul(1.01).add(0.01))))), () => { past.addAssign(w.rim); });
     }
-    const outCol = vec3(0, 0, 0).toVar();
-    const outA = float(0).toVar();
-    If(edgeA.greaterThan(0.01), () => {
-      outCol.assign(tierColorNode(edgeTier));
-      outA.assign(edgeA);
-    }).ElseIf(here.seen, () => {
-      outCol.assign(tierColorNode(here.tier));
-      outA.assign(veilAlpha);
-    }).Else(() => {
-      Discard();
-    });
+    const edgeA = smoothstep(0.04, 0.2, front.div(total.line)).max(smoothstep(0.01, 0.07, hot.div(total.hotLine))).toVar();
+    const ownA = here.seen.select(mix(veilAlpha, 1, smoothstep(0.3, 0.55, past.div(total.rim))), 0).toVar();
+    const outA = edgeA.max(ownA).toVar();
+    If(outA.lessThan(0.01), () => { Discard(); });
+    const outCol = tierColorNode(edgeA.greaterThan(ownA).select(edgeTier, here.tier));
     return vec4(outCol, outA);
   })();
   quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);

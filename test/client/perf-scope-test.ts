@@ -102,7 +102,7 @@ console.log('PERFSCOPE — modes: off, tris');
     try { walk(q.material.colorNode); for (let i = 0; i < s.nodes.length; i++) walk(s.nodes[i]); } finally { setCurrentStack(prev); }
     const hasAll = ps.TIERS.every((hex: string) => { const c = new THREE.Color(hex); return vecs.some((v) => Math.abs(v.x - c.r) < 1e-4 && Math.abs(v.y - c.g) < 1e-4 && Math.abs(v.z - c.b) < 1e-4); });
     check('quad colorNode carries all 5 tier colours as real Vector3 constants (not vec3(Color) which compiles black)', hasAll, `vecs=${vecs.length}`); }
-  check('overlay mode uses 25% veilAlpha', dbg().veilAlpha === 0.25, String(dbg().veilAlpha));
+  check('overlay mode uses 40% veilAlpha', dbg().veilAlpha === 0.4, String(dbg().veilAlpha));
 }
 
 // ============================================================ tex: the estimate
@@ -160,7 +160,7 @@ let receipt: any = null;
 // ============================================================ solid
 console.log('PERFSCOPE — setSolid / isSolid / applyTint when solid');
 { ps.setMode('tris');
-  check('overlay by default', ps.isSolid() === false && dbg().veilAlpha === 0.25);
+  check('overlay by default', ps.isSolid() === false && dbg().veilAlpha === 0.4);
   ps.setSolid(true);
   for (let i = 0; i < 20 && dbg().readyMeshes.length < 9; i++) await tick();
   check('isSolid flips and sets veilAlpha to 1', ps.isSolid() === true && dbg().veilAlpha === 1);
@@ -168,7 +168,7 @@ console.log('PERFSCOPE — setSolid / isSolid / applyTint when solid');
   const cb = [...document.querySelectorAll('input[type=checkbox]')].find((c) => c.closest('label')?.textContent?.includes('solid')) as HTMLInputElement;
   check('the panel\'s solid checkbox follows the state', cb?.checked === true);
   ps.setSolid(false);
-  check('back to overlay: fabric dropped and veilAlpha back to 0.25', !inMask(terrain) && !inMask(sky) && dbg().activeCount === 7 && dbg().veilAlpha === 0.25, `${dbg().activeCount}`);
+  check('back to overlay: fabric dropped and veilAlpha back to 0.4', !inMask(terrain) && !inMask(sky) && dbg().activeCount === 7 && dbg().veilAlpha === 0.4, `${dbg().activeCount}`);
   check('the checkbox follows back', cb?.checked === false);
 }
 
