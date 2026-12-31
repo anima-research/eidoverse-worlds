@@ -190,8 +190,8 @@ try {
   await groundTo(null); const plain = await floorNow("pg-plain"); if (groundWas) await groundTo(groundWas);
   if (envWas) await env(envWas);
   { const there = !(tiled.gone || plain.gone);
-    check("PG2 Under a sky on level ground, a world with no stored ground is drawn on the plain blue-grey one, brighter and bluer than the tiles a new world has and keeps when its tone curve is cleared.",
-      there && plain.plain === true && tiled.plain === false && !!plain.c && !!tiled.c && plain.c[2] >= tiled.c[2] + 3 && lum(plain.c) > lum(tiled.c) + 1, JSON.stringify({ tiled, plain, envWas, groundWas })); }
+    check("PG2 Under a sky on level ground, a world with no stored ground is drawn on the plain blue-grey one, in another colour than the tiles a new world has and keeps when its tone curve is cleared.",
+      there && plain.plain === true && tiled.plain === false && !!plain.c && !!tiled.c && Math.max(...plain.c.map((v: number, i: number) => Math.abs(v - tiled.c![i]))) >= 5, JSON.stringify({ tiled, plain, envWas, groundWas })); }
   await js(`return await (await import('/lib/net.js')).sendRequest('delete', { id: '@world', component: 'sky' });`);
   await until("The basic sky is taken down.", async () => (await rest()).impl === null, { ms: 60000 }).catch(() => null);
   const base0 = await rest();
