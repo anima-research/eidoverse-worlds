@@ -208,7 +208,9 @@ export async function killSuiteAsync(root: number, sig: NodeJS.Signals, platform
 /** What the POSIX at-exit wait saw: how many of its groups still had a member at its last answered read (0: all gone; null:
  *  no read answered), after `polls` reads of the table. */
 export type AtExitWait = { left: number | null; polls: number };
-/** Synchronous at-exit kill: SIGKILLs each POSIX group and polls up to `ms` until no non-zombie members remain (SIGKILL delivery isn't exit completion, and Linux reports exiting multithreaded leaders as zombies while sibling threads free memory); on Windows, runs one bounded `taskkill /T /F` over still-running roots (pass only live PIDs to avoid PID reuse). */
+/** Synchronous at-exit kill: SIGKILLs each POSIX group and polls up to `ms` until no non-zombie members remain
+ *  (SIGKILL delivery isn't exit completion, and Linux reports exiting multithreaded leaders as zombies while sibling
+ *  threads free memory). On Windows, runs one bounded `taskkill /T /F` over live roots (pass only live PIDs: PID reuse). */
 export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = platform === "win32" ? 5000 : 2000): AtExitWait | undefined {
   const ids = [roots].flat();
   if (platform !== "win32") {

@@ -66,7 +66,8 @@ export function derivePalmAnchor(avatar, side) {
 }
 
 /** Derive contact landmarks from `specs` (default: 27 humanoid `CONTACT_POINTS`) for humanoid, raw-node, or boneless rigs.
- *  @returns {Map<string, {bone: string|null, node: object, offset: THREE.Vector3, normal: THREE.Vector3, tier: string, how: 'declared'|'bounds'|'surface'|'fallback'}>} */
+ *  @returns {Map<string, {bone: string|null, node: object, nodeName?: string, offset: THREE.Vector3, normal: THREE.Vector3,
+ *    tier: string, how: 'declared'|'bounds'|'surface'|'fallback', declared?: boolean, tags?: string[]}>} */
 export function deriveLandmarks(avatar, specs = avatar?.vrm?.userData?.contactSpecs ?? CONTACT_POINTS) {
   const h = avatar?.vrm?.humanoid ?? null;
   const scene = avatar?.vrm?.scene ?? avatar?.root;

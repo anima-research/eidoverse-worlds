@@ -56,7 +56,9 @@ export function clampBehind(v, fwd, minFwd) {
 
 /** World-space two-bone IK solver using rest bone lengths (`L1`, `L2`).
  * @param {{root: number[], target: number[], L1: number, L2: number, pole: number[],
- *   fwd?: number[], coneAxis?: number[], limits?: object}} o
+ *   fwd?: number[], coneAxis?: number[],
+ *   limits?: {coneHalf?: number, behind?: number, maxFlex?: number, minFlex?: number}}} o
+ *   (`limits` angles are in radians)
  * @returns {{ok: true, upper: number[], lower: number[], elbow: number[], hand: number[],
  *   reached: boolean, gap: number, bound: string[], flex: number} | {ok: false, why: string}} */
 export function solveTwoBone(o) {

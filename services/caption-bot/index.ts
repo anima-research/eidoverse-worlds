@@ -1,6 +1,7 @@
 // Projector captioner: mediamtx RTSP (or FILE=.wav/.jsonl) -> ffmpeg -> AudioTap -> Captioner (VAD+STT) -> door `caption`.
 // Bot identity must be listed in the target screen's `captioners {ids}`; fails closed on spool write errors unless SPOOL_BEST_EFFORT=1.
-// Env: STREAM_URL|FILE, WORLD_URL, WORLD_TOKEN, AGENT_TOKEN, WORLD_NAME, ACTOR, SCREEN_ID (req), TITLE, STT (scribe|assemblyai), ELEVEN_KEY|ASSEMBLYAI_KEY, LANGUAGE, VAD_DB, SPOOL, SPOOL_BEST_EFFORT, MAX_PENDING, DRY_RUN, TRANSCRIPT.
+// Env: STREAM_URL|FILE, WORLD_URL, WORLD_TOKEN, AGENT_TOKEN, WORLD_NAME, ACTOR, SCREEN_ID (req), TITLE,
+//      STT (scribe|assemblyai), ELEVEN_KEY|ASSEMBLYAI_KEY, LANGUAGE, VAD_DB, SPOOL, SPOOL_BEST_EFFORT, MAX_PENDING, DRY_RUN, TRANSCRIPT.
 import { appendFileSync, readFileSync } from 'node:fs';
 import { ScribeSttProvider, AssemblyAiSttProvider } from '@animalabs/voice-kit';
 import { AudioTap } from './tap.ts';

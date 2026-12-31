@@ -1,6 +1,8 @@
 // WebGL sync-link backstop: Three r186 blocks on LINK_STATUS for render-path pipeline builds unless KHR_parallel_shader_compile
-// is polled via compileAsync. Redirects uncompiled render-path builds to Three's polling branch so objects pop in instead of
-// stalling (WebGPU/DXC is not gated; ?syncgate=0 disables gating while keeping the slow-build census).
+// is polled via compileAsync. Redirects uncompiled builds to Three's polling branch so objects pop in instead of stalling
+// (WebGPU/DXC is not gated; ?syncgate=0 disables gating while keeping the slow-build census).
+// Three r186 quirk: a pipeline whose backend createRenderPipeline returns without a GL program stays `isReady() === false`,
+// so its draw is skipped and compileAsync resolves without a promise for it.
 import { SHADER_KB, effectiveShaderKB } from '../../../shared/shader-budget.js';
 
 /** sessionStorage: {token: {t, seen?}}, one per over-default program not yet linked. */
