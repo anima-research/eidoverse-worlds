@@ -205,8 +205,8 @@ const _meshBox = new THREE.Box3();
 const _v = new THREE.Vector3();
 
 function tierColorNode(t) {
-  const c = vec3(TIER_RGB[4]).toVar();
-  for (let i = 3; i >= 0; i--) If(t.lessThan(i + 1.5), () => { c.assign(vec3(TIER_RGB[i])); });
+  const c = vec3(...TIER_RGB[4].toArray()).toVar();
+  for (let i = 3; i >= 0; i--) If(t.lessThan(i + 1.5), () => { c.assign(vec3(...TIER_RGB[i].toArray())); });
   return c;
 }
 

@@ -90,6 +90,18 @@ console.log('PERFSCOPE — modes: off, tris');
   check('a see-through body is included in the mask', inMask(keirMesh));
   const q = dbg().quad;
   check('one full-screen quad (renderOrder 97, perfscopeIgnore) and one shared maskMat (allowOverride false)', !!q?.parent && q.renderOrder === 97 && q.raycast({}, []) === undefined && q.userData.perfscopeIgnore === true && dbg().maskMat?.isNodeMaterial === true && dbg().maskMat?.allowOverride === false);
+  // Every tier colour baked into the quad's TSL colorNode must be a real Vector3 (vec3(Color) leaves x/y/z undefined → black in WGSL)
+  { const { stack, setCurrentStack, getCurrentStack } = await import('../../client/node_modules/three/build/three.tsl.js');
+    const s = stack(), prev = getCurrentStack(), vecs: any[] = [], seen = new Set();
+    const walk = (n: any) => { if (!n || typeof n !== 'object' || seen.has(n)) return; seen.add(n);
+      if (n.node) walk(n.node);
+      if (n.isConstNode && n.value?.isVector3) vecs.push(n.value);
+      if (typeof n.jsFunc === 'function') { try { walk(n.jsFunc([], null)); } catch {} }
+      for (const v of Object.values(n)) walk(v); };
+    setCurrentStack(s);
+    try { walk(q.material.colorNode); for (let i = 0; i < s.nodes.length; i++) walk(s.nodes[i]); } finally { setCurrentStack(prev); }
+    const hasAll = ps.TIERS.every((hex: string) => { const c = new THREE.Color(hex); return vecs.some((v) => Math.abs(v.x - c.r) < 1e-4 && Math.abs(v.y - c.g) < 1e-4 && Math.abs(v.z - c.b) < 1e-4); });
+    check('quad colorNode carries all 5 tier colours as real Vector3 constants (not vec3(Color) which compiles black)', hasAll, `vecs=${vecs.length}`); }
   check('overlay mode uses 25% veilAlpha', dbg().veilAlpha === 0.25, String(dbg().veilAlpha));
 }
 
