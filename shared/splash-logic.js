@@ -1,4 +1,5 @@
 // splashlogic — which bodies in the water ring it and throw it, and how hard. Pure; client/lib/realize/splashes.js draws it.
+// From socketteer's #265 (with nissa-seru's fixes).
 import { isNum, isFiniteVec3 } from './protocol/is.js';
 
 /** Tunables, in metres and seconds. */

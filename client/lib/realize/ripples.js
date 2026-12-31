@@ -1,3 +1,4 @@
+// From socketteer's #265.
 import { THREE, TSL } from '../core.js';
 import { weakestRing } from '../../../shared/splash-logic.js';
 

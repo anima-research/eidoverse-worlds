@@ -242,7 +242,7 @@ export async function bakeVolume(id, { write, upload }) {
   mapHeld = true; if (lit?.shown) mapSync(performance.now());   // a bake sees the room's own geometry and materials, never a lightmap that is on them
   const bakeIt = making = { id, vol, counts, i: 0, steps: counts[0] * counts[1] * counts[2] * (vol.bounces + 1) }; bus.emit?.('gi-status', id);
   try {
-    const may = await write(`sha256:${'0'.repeat(64)}`, { dry: true }); if (!may.ok) return no(may.refused?.reason ?? 'the world refused it');
+    const may = await write(`sha256:${'0'.repeat(64)}`, { dry: true }); if (!may.ok) return no(may.refused?.reason ?? 'the world refused it');   // asked before anything is baked or uploaded
     if (!await ready()) return no(failed);
     const set = staticSet([worldBox(vol)], { meshes: GI_BOUNDS.meshes, lights: Infinity }, (L) => L.bakeMode !== 'disabled'), seen = new Set([...set.meshes, ...set.lights.map((L) => L.obj)].map((o) => o && entityOf(o)).filter(Boolean));
     // a bake is drawn at one brightness: at noon too when every lamp in it burns by day, else dimmed by day. In a room with both kinds a

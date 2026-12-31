@@ -89,7 +89,7 @@ export function makeTaa(renderer, color, vel, reactive) {
   // a still: draw k of TAA_SAMPLES averaged in, 1/(k+1), with no reprojection or clip (the camera moved inside one animation frame)
   const uK = uniform(1), accumulate = new THREE.NodeMaterial(); accumulate.name = 'TAA still';
   // averaged as the resolve blends: in the compressed, exposed colour, near what the eye sees (TS1)
-  accumulate.fragmentNode = vec4(expand(mix(cc(history.sample(uv()).rgb), cc(color.sample(uv()).rgb), uK).clamp(0, 0.9999)).div(u.exp), 1);
+  accumulate.fragmentNode = vec4(expand(mix(cc(history.sample(uv()).rgb), cc(color.sample(uv()).rgb), uK).clamp(0, 0.9999)).div(u.exp), 1);   // clamped as the resolve: no Inf
   const quad = new THREE.QuadMesh(material); quad.name = 'TAA';
   let state;   // undefined, not null: RendererUtils makes one
 
