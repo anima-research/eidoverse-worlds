@@ -425,13 +425,8 @@ const _mtQ = new THREE.Quaternion();
 const _mtF = new THREE.Vector3();
 const _mtV = new THREE.Vector3();
 const _mtR = new THREE.Quaternion(), _mtS = new THREE.Quaternion(), _UP = new THREE.Vector3(0, 1, 0);
-/** Fill outPos with the occupant's root position on its seat; returns {q, socketPos, socketQ, body, sock, upright, yaw,
- *  pose, to (the socket), host, slot, seatState, seatReason} or null when not mounted. `occ` is {path, av}.
- *
- *  The root goes where the socket's anchor (shared/socket-body.js: hips, feet, head or root) lands on the socket,
- *  measured from the occupant's posed skeleton (avatar.anchorOffset); a pose may add an offset. Until the body is
- *  measured the root sits at the socket, declared approximate. A 'surface' anchor takes the seat-profile correction
- *  (occupants.js) instead. */
+/** Fill outPos with occupant root position on its seat; returns mount metadata or null when unmounted.
+ *  Non-'surface' anchors place the posed skeleton's anchor on the socket (approximate until measured); 'surface' uses the seat profile. */
 const _mtP = new THREE.Vector3(), _mtW = new THREE.Quaternion();
 export function mountTransform(occupantId, outPos, occ, poseOffset = null) {
   const m = avatarMounts.get(occupantId);

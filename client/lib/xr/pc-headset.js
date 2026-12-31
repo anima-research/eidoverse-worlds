@@ -1,12 +1,6 @@
-// Is this VR session drawn by a PC's graphics card, or by a headset's own chip? A PC headset gets a world's glow and a
-// standalone one stays plain (render/vr-glow.js), as VRChat's Android clients draw no post-processing.
-//
-// WebXR does not say. Neither does the user agent: Quest Browser asks for sites as "X11; Linux x86_64", and so do Chrome and
-// Samsung Internet on Android XR, which are told from a Linux desktop only by a client hint (formFactors "XR") that Firefox
-// and Safari lack. What does the drawing is what the question is about, so this asks for it by name (WebGL's
-// UNMASKED_RENDERER): the answer is yes only for the makes of card a PC has. A browser that hides or shares a name with none
-// of them is not a PC here: the plain picture, never a guess that costs frames in a headset. A Quest plugged into a PC
-// (Link, Virtual Desktop, Steam Link) runs the PC's browser on the PC's card, and counts as a PC, which it is.
+// Detect whether a VR session runs on a PC GPU (enabling post-processing) vs a standalone headset chip.
+// WebXR doesn't expose this, and Quest/Android XR UAs spoof "X11; Linux x86_64", so we check WebGL's
+// UNMASKED_RENDERER and default to non-PC when unknown or hidden.
 import { standaloneUA } from './xr-layer-choice.js';
 
 const PC_GPU = /nvidia|geforce|quadro|radeon|\bamd\b|\barc\b/i;

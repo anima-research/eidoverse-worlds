@@ -7,18 +7,8 @@ const mk = (tag, className, cssText) => {
   return n;
 };
 
-/** A column of labelled sliders over a mutable table.
- *
- *  fields: [key, lo, hi, step][] — a field whose current value reads undefined
- *  is skipped (the joint panel's specs differ per joint).
- *  opts:
- *    get/set   — indirection for nested tables (default: obj[key])
- *    fmt(k, v) — readout text (default String(v))
- *    label(k)  — row name (default the key itself)
- *    onSet(k)  — called after every write (live retune hooks)
- *    vW        — the value column's width (the label column's is CSS's: index.html's row rule)
- *  Returns { el, repaint } — repaint re-reads the table into fresh rows, which
- *  is the whole reset story: write the defaults, call repaint. */
+/** Column of labelled range sliders over a mutable table (`fields`: `[key, lo, hi, step][]`, skipping `undefined` values).
+ *  Returns `{ el, repaint }`; call `repaint()` after resetting table values to refresh rows. */
 export function sliderTable(fields, obj, {
   get = (k) => obj[k], set = (k, v) => { obj[k] = v; },
   fmt = (k, v) => String(v), label = (k) => k, onSet = null,

@@ -1,13 +1,8 @@
 export const BLADE_VERTS = 10;
 export const BLADE_INDICES = 24;
 
-/** Far-LOD index subset: keep ceil(blades × keep) whole blades, evenly
- *  strided across the tuft (every kth blade, NOT the first k — construction
- *  order scatters blades radially, so a stride keeps the tuft balanced).
- *  `index` is the source index array, `vertexCount` the geometry's position
- *  count, `keep` the fraction of blades the far field draws. Returns a
- *  same-typed array of index entries, or null when the geometry is not
- *  blade-shaped or the subset would not actually drop anything. */
+/** Far-LOD index subset: keeps ceil(blades * keep) whole blades strided across the tuft (not the first k, since
+ *  construction scatters blades radially). Returns a same-typed index array, or null if not blade-shaped / nothing dropped. */
 export function bladeLodIndex(index, vertexCount, keep) {
   if (!index || !(keep > 0) || keep >= 1) return null;
   const blades = index.length / BLADE_INDICES;

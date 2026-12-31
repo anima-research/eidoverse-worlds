@@ -1,16 +1,6 @@
-// vrmic_policy — WHEN to ask for the microphone around VR, as pure functions. vr-mic.js owns the effects (the 2D step,
-// getUserMedia, the in-headset message); this file owns the decisions, so a suite can drive every state × choice
-// without a browser (test/client/vr-mic-exec-test.mjs).
-//
-// Why: a browser's permission prompt cannot be relied on to show DURING an immersive session, so the question is asked
-// on the flat page before the headset goes on — once per browser, and only when the answer is actually unknown.
-//
-// Inputs:
-//   state       the Permissions API's answer for 'microphone', read WITHOUT prompting:
-//               'granted' | 'denied' | 'prompt' | 'unknown' (no Permissions API / no 'microphone' name / it threw)
-//   remembered  what this browser chose at the 2D step before: null (never asked) | 'allow' | 'later'
-//   pending     VR could not get an answer and promised "you'll be asked when you leave VR" (the in-VR fallback)
-//   micOn       the desktop mic is live now (mic-state.js): the browser has already said yes, whatever the query read
+// Pure decision policy for VR microphone prompts (effects live in vr-mic.js).
+// Browsers may not show permission prompts during an immersive session, so we prompt on the 2D page beforehand
+// once per browser when the Permissions API state is unknown/prompt (and not already live via micOn).
 
 export const MIC_CHOICE_KEY = 'ew-vr-mic-choice';
 export const MIC_PENDING_KEY = 'ew-vr-mic-pending';

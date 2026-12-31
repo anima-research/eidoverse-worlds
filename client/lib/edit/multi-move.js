@@ -183,14 +183,9 @@ function place(o, it, d, about) {
 const sample = (id, o, extra = {}) => { const p = o.position, q = o.quaternion;
   sendDrag(id, [p.x, p.y, p.z], new THREE.Euler().setFromQuaternion(q, 'YXZ').y, [q.x, q.y, q.z, q.w], { scale: o.scale.toArray(), ...extra }); };
 
-/** Pose every thing in the drag by one delta from its start, the grabbed thing and the rest alike:
- *    { move: Vector3 }                 each moves by it, in the world
- *    { turn: Quaternion }              each turns by it in world axes, about `about` (begin's), else about its own pivot
- *    { turn: Quaternion, local: true } each turns by it in its own axes, about its own pivot
- *    { scale: Vector3, axes? }         each one's size times it, per axis in its own axes, about its own pivot; with
- *                                      `about`, its pivot also moves from or to that point by it, along `axes` (the
- *                                      handles' turn in the world; not needed for a ratio alike on all three)
- *  Others see it at pose cadence: the grabbed thing every RELAY_MS, and RELAY_PER_TICK of the rest in turn. */
+/** Apply one drag delta from start pose to every item in `st` and relay at cadence:
+ *  `{ move }`, `{ turn }` (world axes, about `st.about` or own pivot), `{ turn, local: true }` (own axes/pivot),
+ *  or `{ scale, axes? }` (own axes/pivot; with `st.about`, also scales pivot offset along `axes`). */
 export function pose(st, d) {
   if (!st || !d) return;
   st.delta = d;
