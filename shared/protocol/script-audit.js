@@ -1,32 +1,8 @@
-// shared/protocol/script-audit.js — a READER's view of behaviour results. It needs only the
-// log, the fold, the source blobs and the sandbox: never the authority. For every `script:<id>` act (verb `script`) it checks
-//   sponsor — the act's `sponsor` / `sponsorAt` equal the sponsor view of `script:<name>` at that point (PROTOCOL §8:
-//             whose rights admitted the LATEST write to the key in its current life, a pause-only one aside). An authority that names someone else is caught.
-//   depth   — the number of behaviour acts in its cause chain, recomputed here, and the limit (8 by default).
-//   seed    — seed = H(world ‖ act seq ‖ entity/script key).
-//   re-run  — fold to `head`, load `src`, re-run with the recorded event, ts (the frozen clock), seed, presence reads and counted limits,
-//             drop no-ops (scriptrules.elide, the authority's own rule), and compare with the change entry the act caused and
-//             with its says. An authority that altered one op, or a script whose result depended on anything else, is caught.
-//   reads   — an act records what its presence reads ASKED and how much came back ({near: [{r, n}], count, names: k}), never
-//             who: the read record carries no ids or names (a script that says or writes one logs it as its output). So a re-run answers each
-//             near() with n opaque stand-ins and each name() with null. The reads are inputs the auditor can't replay, and
-//             it treats them so: (1) the re-run must ask the SAME reads (radii, counts, how many names) — a different shape
-//             is flagged `reads`; (2) when the re-run's writes and says equal the logged ones, the act is verified: a re-run
-//             with stand-ins matched the log (not proof the result is the same whoever was there); (3) when they differ and the act read who was near or what someone
-//             is called, the act is `skipped` with that reason, never flagged and never counted verified. An act with no
-//             such reads that differs is still flagged `rerun`. Soundness: everything but the identities is still checked
-//             (sponsor, depth, seed, src, the read shape); but an act that read who was near and differs is skipped even
-//             when its result didn't depend on them, so a forged write in such an act is never flagged: tampering
-//             there goes undetected, and no flag is not proof of none.
-//   arrivals — an `enter` / `leave` activation (and a `grab` / `release` whose event names no `by`) records no
-//             identity: the script heard `by` live, the act keeps neither a trigger actor nor event.by. A re-run gets a
-//             stand-in identity; a result that doesn't depend on who
-//             came is verified. One that differs from the log is re-run again with a SECOND stand-in of another shape (a
-//             minted-shaped one, then one of another valid shape), and each part that differs from the log (writes, says,
-//             world.use calls, body effects) is judged on its own: a part the two re-runs agree on is flagged `rerun-anon`
-//             (never `rerun`: two inputs can't prove a result is the same for every identity, so it is a mismatch to look at,
-//             not proof of a forgery); the act is `skipped` only when no differing part is agreed on.
-// Replay of the WORLD never runs code (PROTOCOL §8); this re-run is an optional audit view.
+// Optional reader-side audit of `script:<id>` acts (world replay never runs code; spec/PROTOCOL.md §8).
+// Checks sponsor, cause-chain depth, seed, and deterministic re-run against logged ops/says using `script-rules.elide`.
+// Presence reads omit identities (replayed with opaque stand-ins): mismatched read shapes flag `reads`; differing outputs
+// on acts that read identities are `skipped` (not verified — tampering there goes undetected). Anonymous `enter`/`leave`/
+// `grab`/`release` acts that differ are re-run with a second stand-in shape: agreed differing parts flag `rerun-anon`.
 import { fold, opsOf, cascadeOf, jcs, redactedBodies } from "./fold.js";
 import { COUNTED_BY_API, elide, seedOf, stampMotions, stampRoots } from "./script-rules.js";
 import { KNOWN_FEATURES, OBJECT_ROOTS, declaredBefore, featureDecision } from "./features.js";

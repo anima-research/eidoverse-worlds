@@ -17,13 +17,8 @@ export const SPLASH = {
   REPOSE: 8,             // …counted over at most this many frames: a far body's gap between poses (remotes.js: 4 × lodBias 2)
 };
 
-// The drops, as one particle-effect document (shared/particle-effects.js), so the splash is held to what any stored
-// effect is held to, and built from the general features any author has. Emitters: 0 the crown (thrown up from a ring
-// and flared out from it: velocity.radial, a quarter of the thrower's way kept), 1 the column a plunge throws straight
-// up, 2 the spray a column drop kicks up where it lands (its sub-emitter, on collision: once per landing). Every drop is
-// the world's once thrown (space world), streaks along its flight (#265: up to 3.5× long) and is gone where it meets
-// the water or the ground. A pool holds a full fall's five parts at full power (5 × 86 crown, 5 × 20 column); past that
-// a burst is cut short. #265's tuning.
+// Splash drops as a standard particle-effect (shared/particle-effects.js): 0 crown, 1 plunge column,
+// 2 landing-spray sub-emitter; pools sized for five body parts at full power.
 const DROP = { space: 'world', color: { base: 0xe6f2f8, alpha: 0.85 }, forces: { gravity: [0, -9.8, 0] }, collision: { mode: 'hide' },
   render: { mode: 'stretched', stretch: { length: 1, velocity: 0.35, max: 3.5 } } };
 export const SPLASH_EFFECT = Object.freeze({ kind: 'particle-effect', v: 1, name: 'splash', reads: 'water thrown up', emitters: [

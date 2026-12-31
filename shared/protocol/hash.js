@@ -1,10 +1,5 @@
-// shared/protocol/hash.js — SHA-256 of a string's UTF-8 bytes, as lowercase hex. Synchronous, everywhere.
-//
-// The protocol core hashes in three places: the world id (sha256 of genesis JCS), the state digest (§2.4) and blob names
-// (§2.2). A reader verifying a chain hashes once per entry, so it must be synchronous (awaiting WebCrypto per entry
-// measured ~18× slower): the browser uses the pure-JS sha256hex from ../sha256.js, the server Bun's native hasher.
-// test/protocol/sweep-check.ts proves both agree.
-// No node: import here — the browser imports this file as-is.
+// Synchronous SHA-256 (lowercase hex) for chain verification (awaiting WebCrypto per entry is ~18× slower).
+// Uses Bun.CryptoHasher on server and pure-JS ../sha256.js in browser; no `node:` imports.
 import { sha256hex, sha256hexBytes } from '../sha256.js';
 
 const BunHasher = typeof globalThis.Bun !== 'undefined' ? globalThis.Bun.CryptoHasher : null;

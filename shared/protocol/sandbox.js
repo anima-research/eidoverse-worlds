@@ -112,12 +112,8 @@ const firstLine = (e) => { const st = e && typeof e === "object" ? String(e.stac
 const standIns = (k, n) => Array.from({ length: Number.isSafeInteger(n) && n > 0 ? Math.min(n, 1000) : 0 }, (_, i) => `?near-${k + 1}-${i + 1}`);
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24) || "thing";
 
-/**
- * The HOST side of one activation: everything the script can ask of the world, answered from the authority's state on the
- * authority's thread (reads see the head plus the activation's own writes; writes are recorded as proposals; presence and
- * names are recorded, or replayed from `x.reads`). `call(json) → json` is what the VM's world.* functions reach, in
- * this process or, isolated, through the relay. `finish(vm)` turns the VM's outcome into the activation's result.
- */
+/** Host side of one script activation: serves `world.*` calls over authority state + pending writes,
+ *  records or replays presence reads (`x.reads`), and turns the VM result into the activation outcome via `finish(vm)`. */
 export function makeHost(x) {
   const L = { ...LIMITS, ...(x.limits ?? {}) };
   const logs = [], ops = [], says = [], bodies = [], uses = [], reads = { near: [], count: [], names: 0 }; let nearAt = 0, countAt = 0, nameAt = 0;
@@ -195,12 +191,8 @@ export function makeHost(x) {
   };
   return { call, finish, limits: L, input: { self: x.self, key: x.key, knobs: x.knobs ?? {}, now: x.now, seed: x.seed } };
 }
-/**
- * The VM side: QuickJS runs the prelude, the source and the one event, reaching the world only through `call`. Fuel and
- * the wall clock are counted from after the prelude (ours). Pure function of (text, input, event, limits, call's
- * answers): the same inputs give the same run. Never throws.
- * @returns {{fuel: number, ran?: number, fail?: {code: string, why: string}}}
- */
+/** Run prelude, script source, and one event in QuickJS (fuel/wall-clock counted after prelude). Pure; never throws.
+ * @returns {{fuel: number, ran?: number, fail?: {code: string, why: string}}} */
 export function vmRun(text, input, event, L, call, clock = () => performance.now()) {
   if (!Q) return { fuel: 0, fail: { code: "unavailable", why: "this server has no script sandbox, so no script runs here; its operator can install one, and asking again won't change it until then" } };
   let rt = null, ctx = null, fuel = 0, deadline = Infinity, vstop = null;
@@ -231,15 +223,11 @@ export function vmRun(text, input, event, L, call, clock = () => performance.now
     try { rt?.dispose(); } catch { }
   }
 }
-/**
- * Run one activation IN THIS PROCESS (an auditor's re-run, tools). Never throws for anything the script does; returns
- * {ok, ...}. A slow native builtin can hold this thread: an authority runs activations isolated (runIsolated, below).
+/** Run one activation in-process (auditor/tools; authorities use `runIsolated` since native builtins can hold the thread).
  * @param {{text: string, self: string, key: string, event: object, knobs?: object, now: number, seed: string, st: any,
  *   near?: (r: number) => ({id: string, d: number} | string)[], count?: () => number, name?: (id: string) => string | null,
- *   reads?: {near?: {r, n, ids?}[], count?: number[], names?: number | {id, name}[]},
- *   limits?: object, clock?: () => number}} x
- * @returns {{ok: true, ops, says, bodies, uses, reads, logs, fuel, ran} | {ok: false, code, why, logs, fuel}}
- */
+ *   reads?: {near?: {r, n, ids?}[], count?: number[], names?: number | {id, name}[]}, limits?: object, clock?: () => number}} x
+ * @returns {{ok: true, ops, says, bodies, uses, reads, logs, fuel, ran} | {ok: false, code, why, logs, fuel}} */
 export function runScript(x) {
   const h = makeHost(x);
   return h.finish(vmRun(x.text, h.input, x.event, h.limits, h.call, x.clock));
@@ -256,14 +244,9 @@ export function checkSyntax(text) {
   } catch (e) { return { code: "sandbox", why: String(e?.message ?? e).slice(0, 200) }; }
   finally { try { ctx?.dispose(); } catch { } try { rt?.dispose(); } catch { } }
 }
-// ---------- isolated: the VM side in a killable process (sandbox-child.js) ----------
-// The authority's thread sends the job down a named pipe and reads the process's lines back without blocking, answering the
-// script's world.* calls itself (makeHost). So an activation stays one synchronous step of the authority (L7: one act + one
-// batch, admitted at the head it read), and the authority holds the process's handle: at `wallMs + GRACE` after the job was
-// sent it SIGKILLs the process (certain: a signal, not a request) and returns "time" ("unavailable" if the host starved it: STARVED); a warm spare takes the next job.
-// Nothing a script does, a native builtin included, can hold the authority's thread past that deadline, give or take one
-// host answer: a world.* call is answered on this thread and runs to its end.
-// (Not a Worker: worker.terminate() doesn't stop a thread inside WASM under Bun 1.3.)
+// Isolated VM in a killable child process (sandbox-child.js) over named pipes: keeps activations synchronous on
+// the authority thread while guaranteeing SIGKILL at `wallMs + GRACE` even if a native builtin stalls.
+// (Cannot use Worker: worker.terminate() does not interrupt a thread inside WASM under Bun 1.3.)
 export const GRACE = 200;
 const MAX = 2 << 20;
 const WARM_MS = 300;

@@ -36,15 +36,10 @@ export const HINGE = [
 
 export const D2R = Math.PI / 180;
 
-/**
- * The cone axis for one bone, in BODY-FRAME coordinates: the bone's own rest direction, leaned `tilt` degrees toward
- * forward (centred on where THIS rig's limb rests, so T-pose and A-pose rigs read the same limit).
- *
- * @param {number[]} restDirBody bone->child rest direction, already expressed
- *        in body-frame coordinates [right, up, forward]
- * @param {number} tiltDeg lean toward forward, degrees
- * @returns {number[]} unit axis in body-frame coordinates
- */
+/** Cone axis in body-frame coordinates: `restDirBody` leaned `tiltDeg` toward forward (+Z).
+ * @param {number[]} restDirBody bone->child rest direction [right, up, forward]
+ * @param {number} tiltDeg
+ * @returns {number[]} */
 export function coneAxisBody(restDirBody, tiltDeg) {
   const a = [...restDirBody];
   if (tiltDeg) {
@@ -82,13 +77,9 @@ export const REACH_CHAINS = {
   rightFoot: { root: 'rightUpperLeg', mid: 'rightLowerLeg', end: 'rightFoot' },
 };
 
-/**
- * The body's own axes from rest bone positions: right (the pelvis bar), up (hips to head), forward (their cross), right
- * re-orthogonalized. The same construction as the ragdoll's `_frame`, minus its degenerate-fold handling (a rest pose is never degenerate).
- *
+/** Orthonormal body frame `{r, u, f}` from rest bone positions (pelvis bar + hips-to-head).
  * @param {Record<string, number[]>} P bone -> [x,y,z]
- * @returns {{r: number[], u: number[], f: number[]}|null}
- */
+ * @returns {{r: number[], u: number[], f: number[]}|null} */
 export function bodyFrame(P) {
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const cross = (a, b) => [
@@ -130,12 +121,8 @@ export const RADIUS_FRAC = {
 };
 
 
-/**
- * A body's torso half-thickness, measured (the same derivation the ragdoll uses): 0.42 × the wider of the shoulder or
- * hip span, or a fraction of the spine if the limbs are missing; clamped to 5..25 cm.
- *
- * @param {Record<string, number[]>} P rest bone positions
- */
+/** Torso half-thickness from rest bone positions (matching ragdoll derivation), clamped to 5..25 cm.
+ * @param {Record<string, number[]>} P */
 export function torsoRadius(P) {
   const d = (a, b) => (P[a] && P[b]
     ? Math.hypot(P[a][0] - P[b][0], P[a][1] - P[b][1], P[a][2] - P[b][2]) : 0);

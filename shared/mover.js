@@ -208,12 +208,9 @@ export function waterCost(level, ground, height = MOVER.body.height) {
   return s.swimming ? MOVER.walk.speed / MOVER.swim.speed : 1 / s.speedFactor;
 }
 
-/** THE FLOOR LAW for one step, shared by stepWalk and the authority's check of a move (the browser calls it only where
- *  water is involved; on dry ground its collider pass owns y). A body with feet at `y` on `ground0` in water of surface
- *  `level0` (null: dry) steps to where the floor is `f` and the water `level1`. → {y, stance, swim, blocked, level}:
- *    afloat at the new spot: the ground under the water is no ledge;
- *    afloat where it was: it hauls out onto anything up to `climb` above the surface; higher is a wall;
- *    on its feet: a floor up to a step above them (floorOk), else blocked {by: "ledge", top}. */
+/** Floor/water step rule shared by `stepWalk` and authority validation.
+ *  Afloat at target: floor is no ledge; afloat at origin: hauls out up to `climb` above surface;
+ *  on feet: accepts up to `stepFor(scale)` above `y`, else returns `blocked: {by: "ledge", top}`. */
 export function floorStep({ y, ground0 = y, level0 = undefined, f, level1 = level0, height = undefined, scale = 1 }) {
   const s = clampScale(scale), H = typeof height === "number" && height > 0 ? height : MOVER.body.height * s;
   const st0 = level0 !== undefined ? waterStance(level0, ground0, H) : null, st = level1 !== undefined ? waterStance(level1, f, H) : null;
@@ -226,14 +223,9 @@ export function floorStep({ y, ground0 = y, level0 = undefined, f, level1 = leve
   return { y: f, stance: st, swim: false, blocked: null, level: null };
 }
 
-/** One stride of a walk. `dir` is a ground-plane direction [dx, dz] (any length; zero = stand); `gain` scales the stride
- *  (a client's eased speed as a fraction of the mover's); `cap` is the most this step may cover; `height` (m) is the
- *  body's measured stature (absent: the mover's for its `scale`; it moves only where water reaches, and so a wading stride, never a dry one).
- *  env.floorAt(x, z, y) → the floor under the new spot (absent: y is kept; more than a step up is a wall);
- *  env.blocked(box, step) → truthy when the body's box at the new spot is inside a solid;
- *  env.waterAt(x, z) → the water surface's y, or null (with it a step wades or swims; `stance` picks the renderer's clip);
- *  env.speedAt([x, y, z], mode) → a physics-volume's factor on the stride (absent: 1).
- *  → {pos, moved, blocked, stance}. Never mutates its inputs. */
+/** Pure walk/wade/swim step along ground-plane `dir` (scaled by `gain`, capped by `cap`).
+ *  `env` callbacks: `floorAt(x,z,y)`, `blocked(box,step)`, `waterAt(x,z)`, `speedAt(pos,mode)`.
+ *  Returns `{pos, moved, blocked, stance}` without mutating inputs. */
 export function stepWalk({ pos, dir, dt, run = false, creep = false, scale = 1, gain = 1, cap = Infinity, mode = "walk", height = undefined }, env = {}) {
   const here = [pos[0], pos[1], pos[2]];
   if (mode !== "walk") return { pos: here, moved: 0, blocked: { by: `mode:${mode}` }, stance: null };

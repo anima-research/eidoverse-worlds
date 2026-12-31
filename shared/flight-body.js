@@ -1,12 +1,9 @@
 /** The wing chains, as the rig authors them: <side>_Wing_<row> then _1, _2 outward. Two rows per side, three deep. */
 export const WING_RE = /^([LR])_Wing_(Upper|Lower)(?:_(\d+))?$/;
 
-/**
- * @param {string[]} boneNames  every node name in the body (the renderer, client/lib/avatar/wings.js _findWings, moves
- *   any node whose name matches WING_RE, bone or not), in any order
- * @returns {{ canAnimateWings: boolean, chains: Record<string, string[]>, wingCount: number, notes: string[] }}
- *   canAnimateWings: the renderer finds at least one wing to move (and so to fold)
- */
+/** Inspect all node names in a body for `WING_RE` chains (client/lib/avatar/wings.js moves any matching node).
+ * @param {string[]} boneNames
+ * @returns {{ canAnimateWings: boolean, chains: Record<string, string[]>, wingCount: number, notes: string[] }} */
 export function inspectBody(boneNames) {
   const names = Array.isArray(boneNames) ? boneNames : [];
   const chains = /** @type {Record<string, string[]>} */ ({});

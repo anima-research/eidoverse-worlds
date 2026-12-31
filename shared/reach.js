@@ -54,26 +54,11 @@ export function clampBehind(v, fwd, minFwd) {
   return { v: add(mul(fwd, minFwd), mul(planar, s)), clamped: true };
 }
 
-/**
- * Solve a two-bone chain so the end effector reaches `target` as nearly as the
- * joints allow.
- *
- * Everything is world-space. Lengths come from the REST skeleton, never the live one (§2).
- *
- * @param {object} o
- * @param {number[]} o.root    shoulder (or hip) world position
- * @param {number[]} o.target  where the hand (or foot) is wanted
- * @param {number} o.L1        rest length root->mid
- * @param {number} o.L2        rest length mid->end
- * @param {number[]} o.pole    world-space hint for which way the elbow points
- * @param {number[]} [o.fwd]   body forward axis, for the frontal-plane stop
- * @param {number[]} [o.coneAxis] cone axis in WORLD space (the caller lifts joints.js coneAxisBody out of the body frame)
- * @param {object} [o.limits]  { coneHalf, behind, maxFlex, minFlex } radians
- * @returns {{ok: true, upper: number[], lower: number[], elbow: number[],
- *            hand: number[], reached: boolean, gap: number,
- *            bound: string[], flex: number}
- *          | {ok: false, why: string}}
- */
+/** World-space two-bone IK solver using rest bone lengths (`L1`, `L2`).
+ * @param {{root: number[], target: number[], L1: number, L2: number, pole: number[],
+ *   fwd?: number[], coneAxis?: number[], limits?: object}} o
+ * @returns {{ok: true, upper: number[], lower: number[], elbow: number[], hand: number[],
+ *   reached: boolean, gap: number, bound: string[], flex: number} | {ok: false, why: string}} */
 export function solveTwoBone(o) {
   const { root, target, L1, L2 } = o;
   if (!(L1 > 1e-6) || !(L2 > 1e-6)) return { ok: false, why: "a bone in this limb has no length in this body's rig, so the limb can't be solved" };
@@ -206,14 +191,8 @@ export function qFromUnitVectors(a, b) {
 
 export { qMulq, qConj, qRot, qAxisAngle };
 
-/**
- * Local rotations for a two-bone chain, given rest and wanted directions in
- * ONE common frame (the frame in which the rest pose has identity rotations —
- * i.e. the avatar root's local frame, not the world).
- *
- * @returns {{upper: number[], lower: number[]}} local quaternions, ready to
- *          write onto the normalized bone nodes.
- */
+/** Local bone quaternions for a two-bone chain from rest/wanted directions in avatar-root frame.
+ * @returns {{upper: number[], lower: number[]}} */
 export function chainLocalQuats(dRestUpper, dRestLower, dWantUpper, dWantLower, rest = null) {
   // `rest`: the rig's rest in the avatar root's frame (qU/qL the bones', qP the parent's). null assumes identity, false
   // on Mixamo-derived rigs (§13)
@@ -315,12 +294,8 @@ export function penetration(root, elbow, hand, rUpper, rLower, guards) {
   return pen;
 }
 
-/**
- * Cut the part of a guard that lies within `R` of the target, keeping the rest.
- *
- * Touching a hip puts the hand inside its capsule; dropping the whole guard would drop the whole torso column (§10).
- * The excluded span is one interval (a segment through a sphere), so at most two pieces remain.
- */
+/** Split guard segment `g` around the sphere of radius `R` at `target` (0–2 remaining segments),
+ *  so touching a hip does not drop the entire torso guard. */
 export function clipGuardNear(g, target, R) {
   const d = sub(g.b, g.a), m = sub(g.a, target);
   const A = dot(d, d);
@@ -343,14 +318,9 @@ const SWIVELS = (() => {
   return out;
 })();
 
-/**
- * Solve, and if the arm comes out inside the body, swivel the elbow until it does not; failing that, the least-bad
- * swivel rather than a refusal. Callers may pass the previous solve (lastElbow, lastGap, lastSwivel, lastPick) for
- * hysteresis without feedback (§11).
- *
- * @param {object} o the same options solveTwoBone takes
- * @param {Array<{a:number[],b:number[],r:number}>} guards live segments to avoid
- */
+/** Two-bone solve with elbow swivel / target retreat to clear `guards` (accepts previous solve for hysteresis).
+ * @param {object} o solveTwoBone options
+ * @param {Array<{a:number[],b:number[],r:number}>} guards */
 export function solveTwoBoneClear(o, guards) {
   const rU = o.rUpper ?? 0, rL = o.rLower ?? 0;
   const lim = o.limits ?? {};
@@ -509,19 +479,9 @@ function stepQuaternion(from, to, maxAngle) {
   return from.map((v, i) => (Math.sin((1-t)*half)*v + Math.sin(t*half)*target[i]) / sin);
 }
 
-/**
- * Turn the palm toward `want`, by twisting the forearm and then bending the
- * wrist for the remainder.
- *
- * @param {object} o
- * @param {number[]} o.lowerFrame solved orientation of the forearm
- * @param {number[]} o.dLower     forearm direction (unit), same frame
- * @param {number[]} o.palmRest   palm normal at rest, same frame
- * @param {number[]} o.qL0        forearm rest orientation
- * @param {number[]} o.qH0        hand rest orientation
- * @param {number[]} o.want       desired palm direction (unit)
- * @returns {{lowerFrame: number[], handLocal: number[], residualDeg: number}}
- */
+/** Orient palm toward `want` by twisting the forearm then bending the wrist for the remainder.
+ * @param {{lowerFrame: number[], dLower: number[], palmRest: number[], qL0: number[], qH0: number[], want: number[]}} o
+ * @returns {{lowerFrame: number[], handLocal: number[], residualDeg: number}} */
 export function orientPalm(o) {
   const relH = qMulq(qConj(o.qL0), o.qH0);
   const aPalm = qRot(qConj(o.qH0), o.palmRest);

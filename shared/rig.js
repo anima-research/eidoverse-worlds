@@ -79,13 +79,9 @@ export const PARENT = {
   rightUpperLeg: 'hips', rightLowerLeg: 'rightUpperLeg', rightFoot: 'rightLowerLeg',
 };
 
-/** One shared, iterative, cycle-safe glTF node graph walker (shared by rig.js, contact.js, and physics.ts).
- *  - With `strict: true` (authoritative body profiling): enforces `MAX_GLTF_NODES` (8192) and throws on any off-spec
- *    graph structure (`nodes`/`children`/`scene.nodes` non-array, non-integer or out-of-range child/scene/mesh indices,
- *    multi-parent, cycle, or out-of-scene parent of a scene node) so callers fail closed rather than disagreeing with
- *    the browser loader.
- *  - With `strict: false` (default, for stature / non-authoritative readers): skips malformed entries safely without
- *    throwing and terminates on cycles via a visited set. */
+/** Iterative, cycle-safe glTF node graph walker (shared by rig.js, contact.js, physics.ts).
+ *  `strict: true` enforces `MAX_GLTF_NODES` and throws on off-spec/cyclic/multi-parent graphs (fail closed);
+ *  `strict: false` skips malformed entries and breaks cycles via visited set. */
 export function walkGltfGraph(g, { strict = false } = {}) {
   if (strict && g?.nodes !== undefined && !Array.isArray(g.nodes)) throw new Error('off-spec glTF nodes');
   const nodes = Array.isArray(g?.nodes) ? g.nodes : [];

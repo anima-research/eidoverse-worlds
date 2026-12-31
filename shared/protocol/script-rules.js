@@ -1,13 +1,5 @@
-// shared/protocol/script-rules.js — the parts of scripts that the AUTHORITY, the SANDBOX and an AUDITOR must agree on
-// byte for byte. Pure: no node: imports, no sandbox (the authority is imported by browsers; the sandbox is injected).
-//   LIMITS   the budgets an activation runs under, named once; COUNTED_BY_API, the counted ones an act is re-run under.
-//   SOURCE   what a script's source blob is: {lang: "js", api: <API>, text}, stored by its sha256 name (§2.2).
-//   hygiene  refusals at install that teach: Trojan Source, code hidden past column 1000, a BOM.
-//   seedOf   the activation's seed = H(world ‖ act seq ‖ entity/script key): what Math.random runs from.
-//   elide    PROTOCOL §3d: dropping no-op writes in a SCRIPT batch is a stated rule, not free authority practice,
-//            because an audit re-run must drop exactly the same writes. In order, against the batch so far, by JCS of the value as the fold stores it.
-//   PARAM_NAME a `params` key: a number a script writes (world.param) for something else to read (a seat pose
-//            blends by the signal `param.<name>`).
+// Pure script rules shared byte-for-byte by authority, sandbox, and auditor (no `node:` imports):
+// frozen per-API budgets, source blob format, install hygiene, activation seed, and PROTOCOL §3d no-op elision.
 import { cowState, applyCow, foldedValue, jcs } from "./fold.js";
 import { sha256 } from "./hash.js";
 

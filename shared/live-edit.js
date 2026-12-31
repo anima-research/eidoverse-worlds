@@ -1,12 +1,6 @@
-// An edit seen while it is still being dragged, before it is written: which values may be shown that way. The browser asks
-// before it sends one and the server before it relays one (docs/reference/WIRE.md `drag`).
-//
-// Every number and colour of the inspector is shown while it is dragged (test/client/edit-commit-test.ts LE15). What waits for
-// the release, and why:
-//   - under a dragged terrain, the shoreline of the world's own water: where it lies and what kind it is are worked out over the
-//     whole ground, and its shader is made again (client/lib/water.js applyWater);
-//   - grass past twice what was planted: its meshes have no room for more (vegetation.js ROOM), so it stops there and is planted anew;
-//   - things stood on the ground at height 0: they are put on the new ground once, when the log says it.
+// Live-drag preview gate shared by browser and server (docs/reference/WIRE.md `drag`).
+// Only numeric/colour changes stream live; water shoreline rebuilds, grass past 2× planted capacity, and
+// height-0 ground re-seating wait for the logged release.
 import { baseOf } from "./protocol/component-spec.js";
 import { schemaRefusal } from "./protocol/schema-check.js";
 import { isComponent } from "./protocol/fold.js";

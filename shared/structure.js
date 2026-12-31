@@ -675,18 +675,10 @@ export function levelAt(plan, lx, lz, ly = 0) {
   return best ? { level: best.level, room: best.room } : null;
 }
 
-/** Prepare one immutable structure-plan snapshot against a supplied walking basis. The standing
- * resolver, not floor ordering or x/z overlap, owns that basis:
- * terrain {heightAt(localX,localZ), step?, scale?}; floor {height, level?, step?, scale?}.
- * A floor's level index identifies THIS structure as the support owner;
- * omit it on other structures, which can constrain walls but offer no support.
- * step is the feet-to-step obstruction band in local metres, not a grant of
- * floor ownership. Callers scale ROUTE_STEP_METRES from world metres; scale
- * (world metres per local metre, 1 when omitted) only puts a refusal's
- * figures in world metres. A preparation that can't be made (no basis, or
- * geometry that isn't finite) says why in `failed`, so a caller can tell a
- * structure it can't read from one that refuses a route; its route() refuses
- * and its clear() is false. */
+/** Prepare an immutable routing snapshot for `plan` against a caller-supplied walking `basis`:
+ *  `terrain {heightAt, step?, scale?}` or `floor {height, level?, step?, scale?}` (`level` marks support
+ *  ownership; `scale` only converts refusal figures to world metres). Unusable snapshots set `failed`
+ *  (distinguishing unreadable geometry from a blocked route) with refusing `route()` and false `clear()`. */
 export function prepareRouteLocal(plan, basis) {
   basis = basis ? { ...basis } : basis;
   const blocked = reason => ({ kind: 'blocked', reason, points: [], confined: basis?.kind === 'floor' && basis.level != null });

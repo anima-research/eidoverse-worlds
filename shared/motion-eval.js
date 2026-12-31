@@ -105,22 +105,9 @@ export function evalPath(m, t, base) {
   return { ok: true, pos, yaw: base.yaw ?? 0, quat: baseQuat(base), rot: false };
 }
 
-/**
- * Evaluate a WHOLE-ENTITY motion component at `nowMs`, composed on the
- * entity's logged base pose.
- *
- *   base:  {pos: [x,y,z], yaw}    — the spawn/place rest transform
- *   m:     the motion component's data ({type, ...params, t0?})
- *   nowMs: epoch ms on the sequencer's clock (caller's responsibility —
- *          motion.js passes serverNow(), the agent passes its own estimate)
- *
- * Returns {ok:true, pos, yaw, quat, rot} — `rot: false` means this motion
- * type leaves the entity's authored rotation alone (oscillate; face:false orbit
- * and path), which the renderer honors by not touching obj.rotation —
- * or {ok:false, why} for anything it will not vouch for: unknown types,
- * malformed paths, non-finite params. Part-frame motion (`m.part`) returns
- * the base pose unchanged with rot:false — parts swing, roots stand still.
- */
+/** Evaluate a whole-entity motion component `m` at sequencer epoch `nowMs` over `base` (`{pos, yaw}`).
+ *  Returns `{ok:true, pos, yaw, quat, rot}` (`rot: false` leaves authored rotation untouched; `m.part`
+ *  returns `base` with `rot: false`), or `{ok:false, why}` on unknown types / invalid params. */
 export function evalWholeMotion(base, m, nowMs) {
   if (!m || typeof m.type !== "string") return { ok: false, why: "no motion type" };
   if (typeof m.part === "string") {

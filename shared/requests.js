@@ -1,9 +1,6 @@
-// requests — the authority requests an edit plans, in the protocol's terms.
-// Every planner (editschema, hierarchy, the client's gestures, the agent's tools) builds these, and every
-// sender sends them as they are: {verb, args}, one per change, or one `batch` for one gesture (= one act = one undo).
-// Ids and component names arrive as the VIEW shows them (shared/protocol/view.js decodes the translator's x-- escapes)
-// and are encoded here, once. A transform is always written whole ({pos, q, scale}); for a child it is LOCAL to its
-// parent (PROTOCOL §2.3), exactly what the view shows as the child's pos/q/scale. Pure; browser, server, agent.
+// Pure protocol request builders (`{verb, args}` / `batch`), shared by browser, server, and agent.
+// Encodes view-decoded ids/component names once here; transforms are always written whole (`{pos, q, scale}`)
+// and parent-local for children (spec/PROTOCOL.md §2.3).
 import { socketsIn } from "./socket-body.js";
 import { enc, encName } from "./protocol/names.js";
 import { isPlaceholder } from "./protocol/ids.js";

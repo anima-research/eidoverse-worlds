@@ -21,15 +21,9 @@ function isFree(probe, pos, step, inside) {
   return g !== null && g <= pos.y + 1e-6 && pos.y - g <= step + 1e-6 && !(inside && inside(pos.x, pos.y, pos.z));
 }
 
-/** Where to put a body that is stuck at `pos`. `probe(x, y, z)` → {x, z, ground}: what the walker's collider resolver
- *  does to a body stood there (x/z moved: a wall shoved it). `inside(x, y, z)` → true when its feet are in something
- *  solid; `room(x, y, z)` → true when a body could stand there. → {x, y, z, how} or null (nothing near is free: the
- *  caller offers a respawn). how 'free': as the walker has it, you stand (not shoved, feet within `step` of the ground)
- *  and you aren't `inside` anything: you stay where you are, walled in or under a low lintel alike; 'on-top': the
- *  lowest top above your feet a body has room on (a slab a hand high as well as a roof), straight up; 'nearby': the
- *  first spot with room whose ground is within a step of your height, up or down, ring by ring outward (each ring's
- *  SPOKES from +x). Either is no more than REACH in 3D from `from` (where the authority has the body, which can lag
- *  the feet; default `pos`), so within one ordinary walk for it. */
+/** Find an unstuck spot for `pos` within 3D `REACH` of `from` (default `pos`, accounting for authority lag).
+ *  `probe(x,y,z)` -> `{x,z,ground}`; `inside`/`room` test solid overlap and headroom.
+ *  Returns `{x, y, z, how: 'free'|'on-top'|'nearby'}` (checks current spot, straight up, then rings/spokes), or null. */
 export function findFreeSpot(probe, pos, { step = MOVER.body.clear, inside = null, room = null, from = null } = {}) {
   if (isFree(probe, pos, step, inside)) return { x: pos.x, y: pos.y, z: pos.z, how: 'free' };
   const o = from ?? pos, near = (x, y, z) => Math.hypot(x - o.x, y - o.y, z - o.z) <= REACH;

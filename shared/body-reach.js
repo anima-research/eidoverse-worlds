@@ -1,13 +1,5 @@
-// bodyreach — Unified Non-Humanoid Reach & Gaze Solver (#14, docs/design/NON-HUMANOID-BODY-CONTRACT.md §3.3 & §4).
-//
-// Two creator-selected reach primitives sharing one pure math core across browser and headless MCPL:
-//  1. `mode: "aim"` (Multi-Aim FK): rotates each joint in the chain toward pointing its tip at the target with
-//     weighted falloff (`weights`) and per-joint angular clamps (`maxBendDeg`). Never stretches bones (covers
-//     heads, beaks, antennas, tails, ears, eyes; 1-joint aim also serves non-humanoid `gaze`).
-//  2. `mode: "ik"` (Position IK): translates/orients an unskinned floating effector (`floating: true`
-//     or `stretch: "free"`) within the hard `maxExtendM` cap (`<= MAX_REACH_EXTEND_M`), or solves an
-//     articulated multi-joint chain (`N >= 2`, non-floating) via bottom-up CCD with per-joint `maxBendDeg`
-//     limits and exact segment-length preservation.
+// Pure reach & gaze solver for non-humanoid bodies (docs/design/NON-HUMANOID-BODY-CONTRACT.md §3.3, §4):
+// `mode: "aim"` (weighted multi-aim FK, no stretch) and `mode: "ik"` (clamped floating effector or multi-joint CCD).
 
 import { qNorm, qMul, qConj, qRotate, qAxisAngle } from './rot.js';
 import { DEFAULT_FREE_EXTEND_M, MAX_REACH_EXTEND_M, normalizeAimWeights, normalizeBendLimits } from './body-tags.js';

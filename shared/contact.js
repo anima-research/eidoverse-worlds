@@ -96,19 +96,9 @@ export function normalizeContactTags(raw) {
 }
 
 /**
- * Normalize one authored contact point spec from glTF `extras.eidoverse.contacts` (or per-node `contact`).
- *
- * Public asset schema (unknown fields such as future `shape`, `sense`, or `pressure` are ignored):
- * - Anchor: `bone` (VRM humanoid bone name) or `node` (glTF node name; implicit on node-level `contact`), else root.
- * - `offset`: `[x, y, z]` metres in anchor local frame (default `[0, 0, 0]`, finite, `<= 20 m`).
- * - `normal`: `[x, y, z]` outward surface normal (default `[0, 1, 0]`, normalized).
- * - `radius`: receiver sphere radius in metres (clamped to `[MIN_RECEIVER_RADIUS, MAX_RECEIVER_RADIUS]`).
- * - `tier`: `'social' | 'familiar' | 'intimate'` (omitted/unrecognized fails closed to `'intimate'`).
- *   A tier is the author's default label; the wearer's gates decide, and a wearer may override a tier on a body they wear.
- * - `tags`: string[] (known built-in VRChat-aligned body-part tags plus author-defined tags).
- *
- * Internal landmark raycast hints (`from`, `toward`, `along`, `extendFrom`, `atBone`, `fallbackOffset`) are reserved for
- * the built-in 27 `CONTACT_POINTS` only and are ignored in authored glTF assets.
+ * Normalize one authored glTF contact spec (`extras.eidoverse.contacts` or per-node `contact`).
+ * Anchor: `bone`, `node` (or implicit node), else root; `offset` (<= 20 m), `normal`, `radius` (clamped), `tags`.
+ * Missing/unknown `tier` fails closed to `'intimate'` (wearer gates decide); internal raycast hints are ignored.
  */
 export function normalizeContactSpec(raw, { defaultNode = null, defaultNodeIndex = undefined } = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -317,19 +307,10 @@ export function boundsFallbackContacts(gltf, meshBounds = undefined) {
   return out;
 }
 
-/**
- * Parse a body's advertised contact points from its glTF JSON (`asset.extras.eidoverse.contacts`
- * and/or per-node `nodes[i].extras.eidoverse.contact(s)`).
- *
- * Merge rules:
- * - Humanoid VRMs start with the 27 default `CONTACT_POINTS`; declared entries override defaults and
- *   explicit `null` hides a default.
- * - Non-humanoid GLBs use only their declared entries, or fall back to root/bounds `{ center, top, front, back }`
- *   when none are declared.
- * - Declared points with no `tier` fail closed to `'intimate'`.
- *
- * @returns {Record<string, ContactPoint>}
- */
+/** Parse advertised contacts from `asset.extras.eidoverse.contacts` and per-node `contact(s)`.
+ *  Humanoids start from `CONTACT_POINTS` (declared entries override, `null` hides); non-humanoids fall back
+ *  to bounds `{ center, top, front, back }` if none declared. Missing `tier` fails closed to `'intimate'`.
+ *  @returns {Record<string, ContactPoint>} */
 export function contactsFromGltf(gltf, { meshBounds = undefined } = {}) {
   const humanoid = !!(gltf && typeof gltf === 'object' && humanBones(gltf));
   /** @type {Array<[string, ContactPoint | null]>} */
@@ -385,11 +366,8 @@ const receiverRadius = (spec) => (typeof spec?.radius === 'number' && Number.isF
   ? clampNum(spec.radius, MIN_RECEIVER_RADIUS, MAX_RECEIVER_RADIUS)
   : DEFAULT_RECEIVER_RADIUS);
 
-/** Parse both a body's advertised contacts and its browser-frame contact receivers from glTF JSON in one pass.
- *  Requires `anchorCtx` (from `shared/rig.js:contactAnchorCtxForGltf` / `makeContactAnchorCtx`) so there is a single
- *  headless-rig frame implementation across server and MCPL. Coordinate hits are clamped to the body box at query time
- *  in `pointClass()`, and radii are clamped to `<= 0.35 m`. Non-humanoids always keep their clamped `meshBox` (or core
- *  cylinder fallback when meshless) alongside declared receivers.
+/** Parse advertised contacts and browser-frame receivers from glTF JSON in one pass using `anchorCtx`
+ *  from `shared/rig.js`. Non-humanoids keep their clamped `meshBox` alongside declared receivers.
  *  @returns {{ contacts: Record<string, ContactPoint>, bounds: BodyBounds | null }} */
 export function bodyProfileFromGltf(gltf, anchorCtx, { strict = anchorCtx?.strict ?? true } = {}) {
   if (!anchorCtx || typeof anchorCtx.localToWorld !== 'function') {
