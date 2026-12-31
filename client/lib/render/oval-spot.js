@@ -1,16 +1,5 @@
-// ovalspot — a spotlight stretched unevenly shines an oval (Blender's way: "Non-square spot lamps are achieved by scaling the lamp",
-// its tracker #48252; Cycles draws it since 3.5). Godot, Unity, three.js and glTF have round cones only, and glTF says a scale
-// changes no light, so an even scale here changes only the drawn icon, as ever.
-//
-// Its angle is the WIDER axis's: the other narrows in proportion, tan(narrow) = tan(angle) × ratio. So nothing is lit outside the
-// round cone of that angle, which is why the shadow camera, the caster culling and the range need no word of this. In the beam a
-// point's sideways place is divided by the ratios and then judged by the round cone's own test, soft edge and all.
-//
-// Only a light that stands alone, by its own scale. On a thing with a model or a mesh the scale is the body's, and what a light
-// hangs under stretches that thing, not the beam: a streetlight made taller keeps its round pool of light.
-//
-// It is in the lit programs from the first oval spot (light-features.js 'oval'). Beside one, a round spot still takes three's own
-// cosine, not a recomputed one.
+// Oval spotlights via non-uniform scale on standalone lights (Blender convention; ignored on lights hosted by models/meshes).
+// Angle stays the wider axis so round-cone culling and shadows remain valid; shader enabled on demand (light-features.js 'oval').
 import { THREE } from '../core.js';
 import { If, float, positionWorld, renderGroup, uniform, vec3, vec4 } from 'three/tsl';
 

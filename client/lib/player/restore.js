@@ -14,13 +14,7 @@ export function restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, ho
   myState.yaw = r.yaw ?? 0;
   setCamYaw(myState.yaw + Math.PI); // camera behind you, facing your way
   setPosture(readPosture(r));   // what holds the body up is read from the world again, never restored
-  // an enacted pose is authored content: wake holding it, like the spot you stood on. A remembered ragdoll
-  // frame (pre-sanitizer entries) is wreckage: wake standing instead.
-  // A record from before the server's sanitizer still says ragdoll: its root
-  // lies below the floor the body lay on, so it wakes on that floor if the
-  // record carries it, else at its root raised by how far a root lies below
-  // its floor at its scale (shared/presence-wire.js), not at height 0.
-  // Current records arrive standing (server.ts settledPose).
+  // Pre-sanitizer ragdoll records have a root below the floor; wake standing instead (current records arrive standing).
   if (r.clip === 'ragdoll') { myState.pos.y = standingYFromLyingRoot(fin(r.p[1]), { floor: r.floor, scale: r.scale }); return; }
   if (r.pose) myState.pose = r.pose;
   setFolded(foldedIn(r) === true);   // the named pose wings-folded (or an older record's wingsFolded)

@@ -101,13 +101,9 @@ const stopOnsetWatch = () => _onset.stop();
 
 onUngatedConsent(() => gateAudio());
 
-// A synth voice has no gate (gateFor passes it through): audible is speaking, held through the gaps between sentences
-// for SYNTH_HANG_MS (mic-gate.js), longer than the mic gate's hang. When it was last audible is the source's own record where it
-// keeps one (tts.js's pacer: `audibleAt` on the synthetic stream, voice-source.js), because the generator reaches WebRTC
-// without the AudioContext, whose clock can stall while it plays. A source without one is sampled through the analyser
-// on each read. Only sound after _synthFrom counts: a mute or a new synth lane starts the hang afresh (strictly after,
-// so a frame stamped in the same millisecond as the boundary is the old side's). Times are performance.now(): a
-// monotonic clock, so a wall-clock step can't hold the hang open or put new sound before the boundary.
+// Synth voices bypass the mic gate and hold speaking for SYNTH_HANG_MS across sentence gaps.
+// Prefers _lane.audibleAt() (monotonic performance.now()) since synth streams reach WebRTC without an AudioContext;
+// only sound strictly after _synthFrom counts so mute/lane switches reset the hang cleanly.
 let _synthFrom = 0, _synthAt = 0;
 function synthHeardAt(level) {
   const at = _lane.audibleAt?.();
@@ -158,12 +154,8 @@ export const roomHears = () => hears(false);
  *  roomHeardAt({ despiteModerator: true }). */
 export const roomHearsDespiteModerator = () => hears(true);
 
-// THE ONE WATCH ON roomHears(), at its source (as LiveKit's IsSpeakingChanged and hark's speaking/stopped_speaking
-// are): it looks after every decision the gate applies (each 20 ms tick on a device lane, and at once on a press, a
-// release, a mute, a consent change), after every change made here, and on a synth lane, which has no gate, on its own
-// 20 ms timer. A change is told on the bus as 'audio:room-hears' (true/false); when each answer was last true is kept,
-// so a reader asks when, with no hook of its own and no poll. A time is only ever a look that saw it true: the look that
-// sees it stop may come long after (a stalled tab, a sleep), so it stamps nothing.
+// Single emitter for 'audio:room-hears' and last-heard timestamps (updated on gate/state changes + 20ms synth timer).
+// Timestamps are only updated when hears() is true (never on a false read after a stalled tab/sleep).
 let _hearing = false, _heardAt = -Infinity, _heardAtDespite = -Infinity;
 function watchRoom() {
   const now = performance.now(), d = hears(true), h = d && !_modMuted;

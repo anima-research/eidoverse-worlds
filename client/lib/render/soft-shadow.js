@@ -1,21 +1,5 @@
-// softshadow — shadows by the size of the light (Godot's light_size and light_angular_distance, its PCSS): a shadow is sharp where
-// it touches what throws it and wider the further it falls. Percentage-closer soft shadows (Fernando, NVIDIA 2005; Godot's
-// scene_forward_lights_inc.glsl): look round the receiver for what is nearer the light, take the penumbra its distance gives,
-// and average the shadow map over a disk that wide.
-//
-// A lamp of radius s, a blocker at depth b and a receiver at depth r: seen from the lamp the penumbra is s (1/b − 1/r) wide each
-// way, in tangent units. The sun's: tan(half its angular size) × (r − b), in metres. Never narrower than the fixed filter's
-// disk (shadow-filter.js), so a contact is as sharp as any other shadow's and never sharper than the map can hold.
-//
-// No noise. Godot turns its disk by a random angle at each pixel, which looks like frosted glass here,
-// and a pattern fixed to the screen crawls when things move. The disk is a fixed Vogel spiral instead, whose taps fall at even
-// steps along any straight edge, each a bilinear compare: TAPS steps from light to dark.
-//
-// The receiver is taken as a plane through its normal, so a disk on a slope compares each tap with the depth the surface has
-// there and needs no bias that grows with the disk.
-//
-// WebGPU only, as Godot leaves this out of its Compatibility renderer: the search reads the shadow map's depths beside its
-// compares, and WebGL 2 reads one texture as one or the other.
+// PCSS soft shadows (Godot light_size / light_angular_distance) using a fixed Vogel spiral and receiver-plane depth comparison.
+// WebGPU only: WebGL 2 cannot read a depth texture as both raw depth (blocker search) and depth-compare in the same shader.
 import { Fn, If, Loop, abs, float, ivec2, normalWorld, reference, renderGroup, select, sqrt, texture, textureLoad, uniform, vec2, vec3 } from 'three/tsl';
 import { renderer } from '../core.js';
 import { settings } from '../settings.js';

@@ -1,35 +1,6 @@
-// autoexposure — Godot 3's auto exposure (Environment auto_exposure_*: the `environment` component's autoExposure* fields),
-// measured and adapted on the GPU, read by the output pass on the GPU: nothing is read back to the CPU, so nothing stalls.
-// render/post.js builds one of these into the post pipeline while a world asks for it and the viewer has not turned it off.
-//
-// Godot's chain (drivers/gles3/shaders/exposure.glsl and rasterizer_scene_gles3.cpp, 3.x; Godot 4's
-// luminance_reduce.glsl and renderer_scene_render_rd.cpp do the same with a compute reduction), with a log average in it:
-//   · measure: the scene's colour BEFORE exposure (scene-linear), the brightest channel max(r, g, b), held
-//     to [minLuma, maxLuma], then exp2(the mean of its log2) over the whole view. By Godot 3's raster path: shrink the view to
-//     243 × 243, each texel the mean of its block of the view, then 3 × 3 means down to 81, 27, 9, 3 and 1.
-//   · adapt, in luminance: lum = clamp(prev + (measured − prev) × k, minLuma, maxLuma); the first frame (and after more than
-//     a second without one) takes the measured value at once.
-//   · apply: exposure × scale / lum, in the tone map pass, where tonemapExposure is applied: the adapted exposure multiplies with
-//     tonemapExposure × the sky's. Glow (post.js) reads the same factor, since Godot's glow threshold is on the exposed colour.
-// Where we differ from Godot, each on purpose:
-//   · a log average, as Unreal's and Unity's, where Godot takes a plain mean: the average counts stops. The basic sky's dome is 9
-//     to 20 at noon over ground of 0.02 to 0.09, and in a plain mean it set the exposure alone and the ground went black.
-//   · each pixel is held to the world's bounds before it is averaged, not only the average after: a sun or a black corner weighs
-//     no more than the brightest and darkest view the world adapts to.
-//   · k = 1 − exp(−speed × dt), not Godot's speed × dt: the same for small steps (0.5/s at 60 Hz: 0.00830 vs 0.00833), but it
-//     never passes 1, so a high speed at a low frame rate cannot overshoot and ring (Godot's can, up to 64× past the target).
-//   · a forced set is clamped to [minLuma, maxLuma] too (Godot's EXPOSURE_FORCE_SET skips the clamp): a still and the live view
-//     it settles into agree. minLuma above maxLuma: the two are taken in order.
-//   · a still (capture.js), a new world and a view's first frame are forced; Godot 3 forces only the first frame and after a
-//     gap (Godot 4 also on any edit of its camera attributes: an edit here eases, as Godot 3's does; scale and the bounds act at once).
-//   · a luminance below LUMA_FLOOR counts as LUMA_FLOOR (Godot divides by whatever it measured; a black view with minLuma 0
-//     made infinity there).
-// What others do (not copied): Unreal and Unity HDRP can meter a log histogram with percentiles, and adapt in EV
-// per second with separate up and down speeds; three's old AdaptiveToneMappingPass (removed r1xx) took a mipmapped luminance
-// and 1 − exp(−dt × tau). The fields are Godot's, so the meaning of scale, speed and the luma bounds is Godot's.
-//
-// State: one adapted value per AutoExposureNode, i.e. per pipeline, per (scene, camera): the viewer's head. A mirror or a screen
-// that ever gets its own pipeline gets its own. Runtime only: never logged, never synced.
+// GPU auto-exposure (Godot 3 Environment auto_exposure_* fields, read by render/post.js without CPU readback).
+// Uses log2-average luminance clamped to [minLuma, maxLuma] per pixel (with LUMA_FLOOR to avoid /0) and
+// k = 1 - exp(-speed * dt) so low frame rates cannot overshoot. One adapted state per AutoExposureNode (runtime only).
 import { FloatType, RenderTarget, TempNode, QuadMesh, NodeMaterial, RendererUtils, NodeUpdateType, Vector2 } from 'three/webgpu';
 import { Fn, Loop, ivec2, int, float, vec4, uniform, texture, screenCoordinate, max, clamp, mix, log2, exp2, nodeObject } from 'three/tsl';
 

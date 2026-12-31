@@ -1,13 +1,6 @@
-// clusterbin — which lamps reach which part of the view (the arithmetic of render/cluster-lights.js; no imports, so a
-// test runs it without a renderer). The view is cut into a grid of cells: nx × ny across the picture, nz slices in depth
-// that grow with distance (each slice `ratio` times as deep as the one before, as Godot's and three's cluster builders
-// slice). Each cell lists the lamps whose reach touches it, best first, at most `per`: a pixel then pays only for the
-// lamps that can light it. Built on the CPU each time a camera draws the lit scene, as Unity URP's Forward+ builds its
-// tiles (jobs, no compute pass), because WebGL 2 has no compute and three r186's own ClusteredLighting lights nothing
-// there (measured; notes in docs/guide/LOOK.md).
-//
-// The grid's numbers: 4 to a texel (RGBA), per/4 texels to a cell, the cells in order (slice · nx·ny + row · nx + column).
-// The k-th lamp of a cell is channel k&3 of its texel k>>2, as the lamp's index + 1; 0 ends the list. So at most 255 lamps.
+// Pure CPU frustum cluster binner for render/cluster-lights.js (CPU-side because WebGL 2 has no compute shaders).
+// Packing: per/4 RGBA texels per cell (slice*nx*ny + row*nx + col); lamp k is channel k&3 of texel k>>2 as index+1,
+// 0-terminated (max 255 lamps).
 export const GRID = Object.freeze({ nx: 16, ny: 9, nz: 16, per: 32, far: 250, max: 255 });
 /** How many numbers the grid holds (4 per texel). */
 export const gridLength = (g = GRID) => g.nx * g.ny * g.nz * g.per;

@@ -1,22 +1,5 @@
-// ssil — the world's screen-space indirect light: Godot 4's Environment SSIL (the `environment` component's ssil* fields,
-// Godot's defaults), drawn as three's SSGINode. One bounce of the light already on screen: a sunlit floor tints the wall
-// beside it, a lamp's pool lights the underside of a table, an emissive sign lights the street near it. Like Godot's, it is
-// only what the screen holds (light from something off screen or behind something does not bounce) and short-range (radius).
-//
-// Where the bounce goes (Godot's scene shader: ambient_light += ssil, then ambient_light *= ao): the scene pass writes each
-// pixel's albedo (MRT diffuseColor); SSGI gathers the lit colour round each pixel from the same frame's scene pass, with the
-// screen-space pre-pass's depth and normals (render/prepass.js); the bounce added to the picture is
-//     albedo × gathered irradiance × ssilIntensity × SSIL_SCALE × the pre-pass's "takes ambient" mark × the SSAO (if drawn)
-// before exposure, so auto exposure and glow see it as they see any light. Unlit surfaces receive none.
-//
-// Godot reads the PREVIOUS frame, reprojected, and adds the bounce inside lighting; we read this frame after the scene pass
-// and add it after: no lag or ghost when the view moves, and the bounce is diffuse only (Godot's SSIL is too). It does not
-// light the next frame's bounce (one bounce, as Godot's).
-//
-// What differs from Godot: three's SSGI (visibility bitmask, SSILVB) is not Godot's SSIL, and it is denoised spatially
-// (three's DenoiseNode, twice) instead of temporally, so it is softer and costs more samples. As Godot's, at half resolution
-// from the colour's 5th mip, so a small bright emitter does not sparkle (ssil.glsl: textureLod(last_frame, uv, 5.0)). ssilSharpness has no dial here
-// (reserved). ssilNormalRejection is SSGI's backface lighting, inverted (1: a surface facing away gives no light).
+// Screen-space indirect light (Godot 4 Environment ssil* fields via Three's half-res SSGINode + spatial DenoiseNode).
+// Samples same-frame colour at mip 5, multiplies by MRT albedo and SSAO, and adds the diffuse bounce before exposure.
 import { THREE } from '../core.js';
 import { Fn, vec3, vec4, uniform, diffuseColor } from 'three/tsl';
 import { ssgi } from 'three/addons/tsl/display/SSGINode.js';

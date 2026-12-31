@@ -1,15 +1,6 @@
-// gi — the world's baked bounce light: an irradiance probe volume (three r186's LightProbeGrid: L2 SH probes in one 3D texture)
-// over a gi-volume (componentspec), as Godot's LightmapGI probes or Unity's probe volumes. A builder bakes it with the button on
-// its card and it is stored (docs/design/STORED-GI-BAKE.md); a viewer whose Global illumination setting is on downloads what is
-// stored and draws it, and never bakes. A bake sees a PROXY of the room (its opaque unskinned meshes at their world matrices and
-// the placed lights near it), never the live scene: baking the live scene hung the page.
-// No stored bake or the setting off (its default): three's grid code never loads and nothing is built.
-// A STATIC lamp (light.bakeMode) is baked whole: its bounce as any lamp's, and its own light added to the probes by rays against
-// the room's triangles (gi-direct.js), since a probe's picture never holds the lamp itself. Where a viewer is shown that bake the
-// lamp leaves the light rig (light-rig.js setBakedLamps), and where they are not (the setting off, no bake, a lamp changed since)
-// it is drawn live: nobody stands in a lit room unlit. The same bake lays a LIGHTMAP over the room's still, flat-faced meshes
-// (gi-lightmap.js): the static lamps' light and shadows texel by texel, where probes are too coarse. It is a second file the
-// bake's own file names, fetched by whoever is shown the bake; a mesh it does not fit any more keeps the probes' light.
+// Baked GI probe volume (Three r186 LightProbeGrid) + optional planar lightmap (gi-lightmap.js) per gi-volume
+// (docs/design/STORED-GI-BAKE.md). Bakes against a static proxy scene (baking live hung the page); static lamps leave
+// the live light rig only while their bake is active. Three's grid code is lazy-loaded only when GI is enabled.
 import { THREE, TSL, scene, camera, renderer, backendName } from '../core.js';
 import { bus } from '../base.js';
 import { state, onWorldChange } from '../state.js';
@@ -155,12 +146,8 @@ function lampsNow() {
   const fold = foldOfView(state.st), vol = giVolumesOf(fold).find((v) => v.id === lit.id), ids = vol ? bakedLamps(roomThings(fold, vol), lit.file) : [];
   lit.lamps = ids.length; setBakedLamps(ids.length ? new Set(ids.map(lampKey)) : null); lampsMs = performance.now() - t0;
 }
-/** Nothing to show: the grid lights nothing at once and stays in the scene until the page is left. A light fewer is another
- *  program for every lit material, built in one frame: switching GI off froze a room for 1.5 to 5 s, and making the programs
- *  ahead still left 3.7 s of it with a person there (RTX 4080). Dark, it costs its texture reads. */
-// So do its static lamps and its lightmap: the lamps are drawn live again at once (the rig brings its parked slots back with their
-// programs made ahead, and the cluster grid lights the lamps meanwhile), and the lightmap stays on its meshes at no light:
-// taking it off is another program for each of their materials.
+/** Mute the active grid and lightmap without removing them: changing the light/lightmap count triggers multi-second
+ *  shader recompilation across all lit materials. Static lamps return to the live rig immediately. */
 function darken() { free(coming); coming = null; if (lit && !lit.dark) { lit.dark = true; lampsNow(); } }
 function show(vol, bake) {
   const is = (l) => l?.id === vol.id && l.bake === vol.bake;

@@ -1,19 +1,5 @@
-// The sun's cascades in ONE atlas, as Godot draws them (light_storage.cpp: a directional light's splits are tiles of the
-// directional shadow atlas): one sampler for every cascade, where three r186's CSMShadowNode spends one per cascade.
-// Shaped on three r186's own SunShadowNode (examples/jsm/lights), which does the same for its fixed 2-cascade SunLight;
-// this one is a ShadowNode on a DirectionalLight's own shadow, with Godot's splits, blends and biases:
-//   splits  PSSM, split k ends at near + split_k × (max − near) (renderer_scene_cull.cpp), max 100 m
-//   fit     each cascade a bounding sphere of its slice of the view frustum (rotation-invariant), its centre snapped to its
-//           texel grid in light space (Valient, "Stable Cascaded Shadow Maps", ShaderX6): a still world stays still
-//           while the view strafes or turns
-//   blend   DirectionalLight3D.directional_shadow_blend_splits: the last 10% of each split's distance mixes into the
-//           next (scene_forward_clustered.glsl pssm_blend), and the far end fades out from fade_start 0.8 of the max
-//           (the same shader's fade_from / fade_to): no hard line where a cascade or the shadow ends
-//   kernel  with blend_splits Godot keeps the PCF kernel at its full texel count in every split (blur_factor term 1,
-//           scene_forward_clustered.glsl:2570): shadow-filter.js's 5×5 in texels of the atlas, the same in every tile
-//   bias    normal bias in each cascade's own texels (light_storage.cpp normal_bias × shadow_texel_size), depth bias
-//           shadow_bias / 100 × (diameter + pancake) × the disk, over the tile's depth span
-// shadow.mapSize is the atlas (shadows.sunResolution); a cascade's tile is half of it each way, as Godot's quadrants.
+// Single-atlas cascaded sun shadow node (Godot PSSM splits, blends, biases) using one sampler instead of Three's
+// per-cascade CSMShadowNode. Fits rotation-invariant bounding spheres snapped to each cascade's light-space texel grid.
 import { Compatibility, DepthTexture, GreaterEqualCompare, LessEqualCompare, LinearFilter, NearestFilter,
   RedFormat, ShadowNode, OrthographicCamera, Matrix4, Vector2, Vector3, Vector4, WebGPUCoordinateSystem } from 'three/webgpu';
 import { FOOTPRINT_TEXELS } from './shadow-filter.js';

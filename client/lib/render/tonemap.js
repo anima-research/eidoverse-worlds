@@ -1,11 +1,5 @@
-// tonemap: the world's tone curve (environment.tonemapMode, Godot's Environment.tonemap_mode), the owner's look and never
-// the viewer's. Absent = aces,
-// the curve core.js gives every renderer and every world had before the field. sky.js applyWorldEnvironment sets it where
-// it sets the exposure, so it follows an edit, a preview, a world change and the construct exactly as exposure does.
-// The in-world panels are outside it: the output pass leaves them as authored (ui-tonemap-bypass.js).
-// Each name is three's curve (ToneMappingFunctions.js), not Godot's number for number: the registry's docs say how they
-// differ. linear is three's LinearToneMapping (exposure, then a clamp), not NoToneMapping: the output pass keeps its
-// shape (a framebuffer target, MSAA inside it; core.js), only its curve changes.
+// World tone-mapping curve (environment.tonemapMode, default 'aces'); world-space UI bypasses it (ui-tonemap-bypass.js).
+// Uses Three's LinearToneMapping (not NoToneMapping) for 'linear' so the output pass keeps its framebuffer/MSAA shape.
 import * as THREE from 'three';
 import { COMPONENTS } from '../../../shared/protocol/component-spec.js';
 

@@ -65,13 +65,8 @@ export function derivePalmAnchor(avatar, side) {
   return mark?.how === 'surface' ? mark : null;
 }
 
-/**
- * Derive every contact point for one avatar from its advertised specs (`vrm.userData.contactSpecs`,
- * falling back to the 27 default humanoid `CONTACT_POINTS`). Works for humanoid bones, raw glTF nodes,
- * and root-anchored boneless bodies.
- * @returns {Map<string, {bone: string|null, nodeName: string|null, node: object, offset: THREE.Vector3,
- *          normal: THREE.Vector3, tier: string, declared: boolean, tags: string[], how: 'declared'|'bounds'|'surface'|'fallback'}>}
- */
+/** Derive contact landmarks from `specs` (default: 27 humanoid `CONTACT_POINTS`) for humanoid, raw-node, or boneless rigs.
+ *  @returns {Map<string, {bone: string|null, node: object, offset: THREE.Vector3, normal: THREE.Vector3, tier: string, how: 'declared'|'bounds'|'surface'|'fallback'}>} */
 export function deriveLandmarks(avatar, specs = avatar?.vrm?.userData?.contactSpecs ?? CONTACT_POINTS) {
   const h = avatar?.vrm?.humanoid ?? null;
   const scene = avatar?.vrm?.scene ?? avatar?.root;
@@ -232,16 +227,8 @@ export function debugMarkers(avatar, marks, scene, on = true) {
   return group;
 }
 
-/**
- * How deep the torso actually is, measured — half-depth front-to-back at chest
- * height, in metres.
- *
- * The collision model's torsoRadius is a half-WIDTH (0.42× the wider of shoulder or hip span), and a capsule is
- * isotropic, so a forearm crossing in FRONT of the belly reads as inside the body. This asks the mesh how deep it is.
- *
- * Returns null if it cannot be measured, so a caller can fall back rather than
- * silently use a guess.
- */
+/** Measure front-to-back chest half-depth (m) via mesh raycast (collision `torsoRadius` is half-width, not depth).
+ *  Returns `null` if unmeasurable. */
 export function torsoHalfDepth(avatar) {
   const h = avatar?.vrm?.humanoid;
   const scene = avatar?.vrm?.scene;

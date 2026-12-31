@@ -1,17 +1,5 @@
-// gilightmap — a gi-volume's lightmap on a page: which of the room's still meshes get one, how each is laid out, how its texels
-// are lit (a builder's bake), and how a stored one is put on the meshes it was made for (any viewer shown the bake). The file
-// and the layout arithmetic are shared/gi-lightmap.js; the rays are gi-direct.js's.
-//
-// The shape, and why:
-// - WHICH: a plain, opaque, lit mesh made of flat faces (at most MAX_CHARTS planes: a wall, a floor, a box, a column, a
-//   low-poly building). Each plane is one chart, laid flat by projection, so there is nothing to unwrap and nothing to get
-//   wrong: no dependency, no seams inside a face. A curved or dense mesh is not lightmapped. It is lit by the probes, which hold
-//   the same lamps (VRC Light Volumes' advice for props; our own unwrap test: props need 8.6× their ideal texels).
-// - LIT HOW: each texel asks every static lamp that reaches it whether it sees it (one ray; an answer, not an estimate, so
-//   there is no noise and no denoiser), and takes the room's bounce light from the probes the same bake has just made.
-// - A face no part of which is inside the volume's box (the outside of a room's walls: a third of a room's atlas) gets no
-//   texels of its own: it shares one dark texel.
-// - A mesh that holds a lightmap is not lit by the probe grid as well (gi-grid.js): the texels hold what the probes would give.
+// Planar-projected lightmap baking and attachment for flat-faced static meshes (format in shared/gi-lightmap.js, rays in
+// gi-direct.js). Lightmapped meshes skip the GI probe grid (gi-grid.js) because their texels already include bounce light.
 import { THREE } from '../core.js';
 import { chartsOf, chartTexels, pack, packRGB9E5, unpackRGB9E5, MAX_SIDE, MAX_MESHES, MAX_TRIANGLES } from '../../../shared/gi-lightmap.js';
 import { lit, HALF_MAX } from './gi-direct.js';
@@ -169,12 +157,8 @@ export function geometryWith(g, uv) {
   const out = g.index ? g.toNonIndexed() : g.clone(), uv1 = new Float32Array(uv.length); for (let i = 0; i < uv.length; i++) uv1[i] = uv[i] / 65535;
   out.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2)); out.userData = { ...out.userData, giLightmap: true }; return out;
 }
-/** What a shown lightmap has on the scene's meshes, and takes off again: make(map) → {tex, sync(wanted), intensity(x), count(), free()}.
- *  `wanted`: [{mesh, uv}] as the room stands now; a mesh no longer wanted, or whose geometry or material somebody else has
- *  since changed, gets its own back. A lightmapped material is a copy of the mesh's own, one for each material.
- *  `warmer(standIns) → Promise`: a lightmapped copy is another program (and another for each shadow it casts into); built at its
- *  first draw they froze the room for 3 to 5 s (RTX 4080, 8 meshes). So a copy is first compiled as a stand-in that is in
- *  no scene, and goes on its mesh when that is done; with no warmer it goes on at once. */
+/** Attach/detach a decoded lightmap on matching meshes (`sync(wanted)`). When `warmer` is given, cloned lightmap
+ *  materials are pre-compiled on off-scene stand-ins before swapping onto live meshes to avoid first-draw shader stalls. */
 export function makeShown(map, warmer = null) {
   const tex = textureOf(map), on = new Map(), mats = new Map(), waiting = new Map(); let want = new Set(), freed = false;   // mesh → {geo, mat, was: {geo, mat}}; the mesh's own material → its copy; mesh → what is being compiled for it
   const copyOf = (m) => { let c = mats.get(m); if (!c) { c = m.clone(); c.name = `${m.name || ''}+lightmap`; c.lightMap = tex; c.userData = { ...c.userData, giLightmap: true }; c.needsUpdate = true; mats.set(m, c); } return c; };

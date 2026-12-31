@@ -2,17 +2,12 @@ const engines = [];
 
 /**
  * @param {object} spec
- * @param {string} spec.id      stable slug, e.g. 'piper'
- * @param {string} spec.label   human name for the UI
- * @param {string[]} spec.accept  file extensions it can consume ('.onnx', '.bin')
- * @param {(files: File[]) => number} spec.match
- *        Confidence this engine owns the picked files: 0 = not mine, higher
- *        wins. A SCORE rather than a boolean, because file shapes overlap —
- *        several engines use .onnx, and the one that recognises the config too
- *        should win over one that only saw a model.
+ * @param {string} spec.id        stable slug, e.g. 'piper'
+ * @param {string} spec.label     human name for the UI
+ * @param {string[]} spec.accept  file extensions consumed ('.onnx', '.bin')
+ * @param {(files: File[]) => number} spec.match  confidence score (0 = not mine, highest wins)
  * @param {(files: File[]) => Promise<{speak: Function, label: string}>} spec.load
- *        Returns the speak fn. Throwing here is fine; the caller reports it.
- * @param {() => boolean} [spec.supported]  environment gate (WebGPU, OPFS, …)
+ * @param {() => boolean} [spec.supported]  environment gate (WebGPU, OPFS, ...)
  */
 export function registerEngine(spec) {
   for (const k of ['id', 'label', 'accept', 'match', 'load']) {

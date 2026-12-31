@@ -1,14 +1,5 @@
-// airfog — the air's fog: one curve for every surface, as Godot has one. The distance part is three's FogExp2 (scene.fog:
-// its colour and density). A world may add a layer that lies below a height (environment.fogHeight, fogHeightDensity).
-//
-// The layer is even fog of `density` per metre under `top`; what it takes from a surface is 1 − exp(−density × the metres of
-// the way from the eye to it that lie in the layer). Straight down from above that is Godot's fog_height number for number
-// (1 − exp(−depth × density)). Godot stops there and reads only the surface's height, so inside the layer your own hands
-// and the person beside you are as fogged as the far bank; three's exponentialHeightFogFactor has the same gap. Unreal and
-// Unity HDRP measure along the view, as here. The two parts are two fogs in a row, so what they let through multiplies
-// (Godot takes the greater of the two, which leaves a crease where they cross).
-//
-// In every program from boot, and passed over at density 0: added when a world first asked, it rebuilt them all in one frame.
+// Distance fog (Three FogExp2) combined multiplicatively with a height fog layer integrated along the view ray.
+// Compiled into all programs from boot (no-op at density 0) so toggling height fog never triggers shader rebuilds.
 import * as TSL from 'three/tsl';
 
 const top = TSL.uniform(0).setGroup(TSL.renderGroup), density = TSL.uniform(0).setGroup(TSL.renderGroup);

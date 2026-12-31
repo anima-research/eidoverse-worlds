@@ -38,12 +38,9 @@ export function lieAmount(headAboveFeet, restHeadAboveFeet, headOverHips = null,
   return fin(headOverHips) && fin(restHeadOverHips) ? Math.min(low, band(headOverHips, restHeadOverHips, TORSO_START, TORSO_FULL)) : low;
 }
 
-/** Where the plate wants to be this frame (WORLD, y up), before smoothing.
- *  hips, head: [x,y,z] live bone positions; feetY: the lower foot's height (or the ground under the body);
- *  rest: crownEstimate()'s result plus restHeadAboveFeet (all model units); s: the live model→world scale; gap: m;
- *  lift: the wearer's own offset over the crown (Profile › Avatar, body-scale.js plateLift — already world m), added to
- *  both the standing and the lying anchor, so it follows posture exactly as auto does. 0 = auto.
- *  → { p: [x,y,z], lie }, written into `out` when given (nameplate.js calls this per body, per frame) */
+/** Unsmoothed world nameplate anchor `{ p: [x,y,z], lie }` (written into `out`) from live `hips`/`head`/`feetY`,
+ *  `rest` metrics (model units), model->world scale `s`, `gap` (m), and world-space `lift` offset (applied to both
+ *  standing and lying anchors). */
 export function plateAnchor({ hips, head, feetY, rest, s = 1, gap, lift = 0 }, out = { p: [0, 0, 0], lie: 0 }) {
   const up = gap + (fin(lift) ? lift : 0);
   const stand = Math.max(hips[1] + rest.hipsToCrown * s, head[1] + rest.headSpan * s) + up;

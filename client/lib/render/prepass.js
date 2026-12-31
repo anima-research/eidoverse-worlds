@@ -1,15 +1,6 @@
-// prepass — the screen-space pre-pass: the opaque scene's depth and view-space normals, drawn before the scene pass each
-// frame for the screen-space effects that read them (render/ao.js: Godot's SSAO; render/ssil.js: Godot's SSIL). Godot's
-// Forward+ draws the same thing (its depth pre-pass and normal-roughness buffer) and both effects read it.
-//
-//   · ONE override material for every object (three's scene.overrideMaterial, through PassNode.overrideMaterial) and lighting
-//     off: one small graph per vertex layout, not every material's graph a second time (a lit per-material
-//     pre-pass cost 1.48 GB of JS heap in a furnished world). three copies each material's positionNode, alphaMap, alphaTest and
-//     displacement onto the override, so animated and displaced surfaces are drawn where they are.
-//   · Unlit surfaces (MeshBasic: pictures, text, screens) are marked by the length of the normal written (1 lit, 0.5 unlit), by
-//     the override's own uniform flipped for their draw: bounce light (SSIL) lands only where a material has ambient light.
-//   · Drawn by a pipeline of its own into its own one-channel target, never nested inside another pass. That pipeline's
-//     output is what AO makes of the pre-pass (ao.js setOutput), or 1 everywhere while only SSIL needs the pre-pass.
+// Screen-space depth + view-space normal pre-pass for SSAO (ao.js) and SSIL (ssil.js), drawn in its own unnested pipeline.
+// Uses one unlit overrideMaterial (avoids per-material shader duplication) and encodes receivesAmbient in normal length
+// (1 lit, 0.5 unlit) so SSIL skips MeshBasic surfaces.
 import { THREE } from '../core.js';
 import { pass, mrt, normalView, screenUV, vec4, float, materialReference, step, length } from 'three/tsl';
 

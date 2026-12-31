@@ -1,32 +1,7 @@
-// ao — the world's ambient occlusion: Godot 4's Environment SSAO (the `environment` component's ssao* fields, Godot's
-// defaults), drawn as three's GTAO. Part of the post pipeline (render/post.js), which decides when it is drawn; this file is
-// what it draws and how the scene's lighting reads it.
-//
-// Where the occlusion goes (Godot's scene shader, forward_clustered, ssao_light_affect 0 and ssao_ao_channel_affect 0, its
-// defaults): ao = min(the material's own AO, SSAO), and only the AMBIENT light is multiplied by it, i.e. three's indirect
-// diffuse and indirect specular (the sky's hemisphere and image light, the environment's ambient), the specular by Godot's
-// specular occlusion (below: smooth metal keeps its reflections). Direct light and its
-// shadows are never darkened twice. three's hook for this is the builder context's getAO (its builtinAOContext), read where
-// a lit material sets up its ambientOcclusion. Unlit materials (MeshBasic: pictures, text, screens, the sky dome) and
-// transparent ones are left alone (but a decal, realize/decals.js, whose pixels are an opaque surface's): Godot's SSAO reads an opaque depth pre-pass, and an unlit surface has no ambient term.
-//
-// Each frame, in this order and never nested inside another pass (render/post.js draw):
-//   1. the screen-space pre-pass (render/prepass.js): the opaque scene's depth and view-space normals, one override material,
-//      lighting off.
-//   2. GTAO at half resolution on that depth and those normals (gather below, in three's GTAONode: its target, its size, its dials),
-//      then a box blur matched to its tile (tileBlur, depth- and normal-aware, which is also the upsample) and Godot's mapping from obscurance to visibility (ssao.glsl):
-//        visibility = pow(clamp(1 − min(intensity × obscurance, 0.98), 0, 1), power),  obscurance = (1 − GTAO's visibility) × 0.5
-//      into the pre-pass's full-resolution one-channel target. So visibility is in [0, 1] by construction: an occlusion pass never
-//      brightens (post-pixels PXO1).
-//   3. the scene pass reads that target at its own pixel (screenUV) through the getAO context below.
-// The context is ONE node for the page (made once per renderer contextNode), so turning AO, glow or auto exposure on and
-// off reuses each material's two builds (with AO and without) instead of making new ones: three keys a material's build by
-// the context's id, and the render lab's per-pipeline context made a new build of every material on every change, never
-// freed (V8 out of memory on the third change; post-pixels PXO6 pins it).
-//
-// What differs from Godot: three's GTAO is not Godot's ASSAO; its obscurance is halved (GTAO_TO_GODOT) so the same intensity
-// and power darken about as Godot's do, a calibration inferred from ASSAO's maths, unchecked against a Godot render; Godot's horizon, detail and sharpness have no GTAO dial (reserved names); the
-// blur is ours. ssao_light_affect and ssao_ao_channel_affect are held at Godot's default 0 (reserved).
+// Screen-space ambient occlusion (Godot 4 Environment ssao* fields via Three's half-res GTAONode + depth/normal-aware blur).
+// Multiplies only indirect lighting via Three's getAO context (unlit and transparent materials skipped, except surface decals).
+// Invariant: aoContext() returns one shared node per renderer.contextNode; Three keys material builds by context id, so
+// per-pipeline contexts leak compiled material builds until OOM.
 import { THREE } from '../core.js';
 import { screenUV, screenCoordinate, context, float, pow, clamp, min, max, abs, dot, cross, length, normalize, floor, mod, mix, sin, cos, acos, vec2, vec3, vec4, ivec2, uniform, texture, textureSize, Fn, Loop, getViewPosition, roughness, metalness, PI } from 'three/tsl';
 import { unlit } from './prepass.js';

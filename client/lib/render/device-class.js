@@ -1,17 +1,5 @@
-// The device class, as a pure function: 'low' | 'medium' | 'high'. With ?autotier=1 the settings' Auto starts at it
-// (settings.js foundDevice, called by core.js once renderer.init() has a backend and its adapter);
-// test/client/device-class-test.mjs runs it over real-looking strings.
-//
-// Deliberately conservative: only what we can positively recognise moves off 'medium', so an unknown machine gets
-// what every machine got before there was a class.
-//   low    — a phone or a standalone headset (the shape of xr.js's standalone test: a headset/Android token and no
-//            desktop OS token; plus iPhone/iPad/iPod), or a software / fallback adapter (SwiftShader, llvmpipe and
-//            the other Mesa software rasterisers, WARP alias "Microsoft Basic Render Driver", isFallbackAdapter).
-//   high   — a discrete-class GPU: vendor NVIDIA; or a description / GL renderer string naming RTX, GTX, Quadro,
-//            "Radeon RX", "Radeon Pro" or a discrete Intel Arc (A### / B###). Not "Arc(TM) Graphics" or "Arc 140V":
-//            Intel brands its Meteor/Lunar Lake integrated GPUs Arc too. Not "RX Vega 11 Graphics": an APU.
-//   medium — everything else: Apple M-series, integrated Intel/AMD, anything unrecognised or missing.
-// The strings are read locally and never leave the page.
+// Pure device tier classifier ('low' | 'medium' | 'high') for ?autotier=1; defaults conservatively to 'medium' unless
+// positively matched as mobile/standalone/software ('low') or discrete GPU ('high'). Strings stay local and never leave the page.
 import { gpuName } from '../xr/pc-headset.js';
 
 const STANDALONE = /OculusBrowser|Quest|Pico|Wolvic|Android/i;   // client/lib/xr/xr.js, the fixed-foveation test

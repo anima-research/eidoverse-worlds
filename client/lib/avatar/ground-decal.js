@@ -1,19 +1,6 @@
-// The blob that meets the ground, projected as Godot's Decal is but drawn as a dark overlay after lighting, where Godot's mixes into
-// the albedo before it (so here it also darkens speculars: fine for a contact cue) (doc/classes/Decal.xml; its shading at servers/rendering/renderer_rd/
-// shaders/forward_clustered/scene_forward_clustered.glsl:1491-1503, read at 4.5-stable): a box over the ground under the
-// body, the texture projected down -Y onto what lies inside it, faded per fragment by
-//   fade = pow(1 - |y|, y > 0 ? upper_fade : lower_fade) * smoothstep(normal_fade, 1, dot(n, up) * 0.5 + 0.5)
-// where y is the surface point's height across the box (-1..1). Godot's Decal is centred on its node, and its fade assumes
-// the surface sits near that centre: ours is centred on the ground under the feet and reaches DECAL.up above it and
-// DECAL.down below (each half measured over its own extent), so a table top beside a body, or a ceiling downstairs, is
-// outside the box, and the ground itself gets the full strength. The cull mask: bodies never receive it.
-//
-// The surfaces it lands on are a patch of the receivers' own triangles, clipped by three's DecalGeometry
-// (examples/jsm/geometries/DecalGeometry.js) to a box DECAL.slack wider than the decal, and reused until the body leaves
-// it: the projection itself (where the texture sits, how big, the fades) is uniforms, so walking, jumping and growing
-// need no rebuild. Triangles that can only fade to zero (facing away: n.y <= 0 at normal_fade 0.5) are left out.
-// Terrain is read straight from its height grid. Past DECAL.triCap triangles the caller shows the flat sprite and
-// groundDecalStats counts it.
+// Projected ground contact blob (Godot Decal fade formula, drawn as a post-lighting dark overlay; bodies excluded).
+// Clips receiver triangles via Three's DecalGeometry into a DECAL.slack-padded box and updates projection via uniforms
+// until the body leaves it; terrain reads the height grid directly, and >DECAL.triCap falls back to a flat sprite.
 import { THREE, ground as coreGround } from '../core.js';
 import { texture, positionWorld, normalWorld, uniform, float, vec3, smoothstep, pow, abs, clamp, step, select } from 'three/tsl';
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';

@@ -1,12 +1,6 @@
-// panelmark — UI drawn in the world (the VR panels, the curtain, the mic plate: xr/quad-colour.js) keeps the colour its design
-// tokens say, whatever tone curve and exposure the world has. The curve runs in one pass over the finished frame, so no
-// material can opt out of it by itself, and undoing it in the panel's shader only works for colours the curve can make:
-// Khronos Neutral has no input that comes out as a bright orange, so #ffc46b came out white. Drawing panels in a pass of
-// their own after the curve (Unity's overlay UI) would lose the scene's depth, its MSAA and what is drawn over a panel.
-// So a panel writes its colour as it should be shown (linear) and a mark, and the output pass leaves marked pixels alone.
-// The mark is the frame's alpha, 1 wherever the scene is: a panel's coverage c is taken off it twice, so 1 − 2c is there after
-// blending, after a see-through thing in front, and after MSAA, and the pass mixes by the c it reads back. (three's own output
-// node clamps alpha and divides by it, so it is handed an opaque colour.) A pixel nothing was drawn on stays empty.
+// Bypass world tone mapping for world-space UI (VR panels, curtain, mic plate) while keeping scene depth and MSAA.
+// Panels write linear RGB and encode coverage c into frame alpha as 1 - 2c via ReverseSubtract blending; keepPanels()
+// recovers c and mixes un-tonemapped UI over the tonemapped scene (passing opaque alpha to Three's renderOutput).
 import * as THREE from 'three';
 import { Fn, vec4, float, max, mix, select, clamp, renderOutput } from 'three/tsl';
 import { adjust } from './adjust.js';

@@ -24,14 +24,8 @@ const jankLog = (globalThis.__loadJank = []);
 const loadSent = [], jankSent = [];
 const kindOf = (label) => String(label).split(' ')[0];
 
-/** Start a labelled piece of load work. Returns a record:
- *    phase(name)  — enter a named phase (closes the previous one)
- *    tick()       — await this inside loops; yields a frame when the current
- *                   slice is over budget, otherwise resolves immediately
- *    yield()      — unconditional yield to the next frame
- *    end()        — close and log one summary line if the work was heavy
- *  Wall time includes awaited downloads and queue waits — give them their own
- *  phases so the summary tells the truth about where time went. */
+/** Track a labelled load job: `phase(name)` tags intervals, `tick()` yields a frame when over budget,
+ *  `yield()` yields unconditionally, and `end()` logs a summary if total wall time >= LOG_THRESHOLD_MS. */
 export function beginWork(label) {
   const t0 = performance.now();
   const phases = [];
@@ -98,12 +92,9 @@ export function loadNote(label, text) {
   if (loadSent.length < 200) loadSent.push(`${kindOf(label)}: ${text}`);
 }
 
-/** Queue heavy leaf work. LEAF OPERATIONS ONLY — see the invariant at the top of this file. Errors reach the caller;
- *  the lanes never break. Two lanes, two resources:
- *    cpu — parses and skeleton passes (main-thread work).
- *    gpu — pipeline compiles: frame-yielding codegen, then seconds of WAITING on the driver. Two in flight overlap
- *          the waits; the codegen slices still interleave through the frame loop.
- *  Priority: 2 = your own body, 1 = anyone's body, 0 = objects. Reorders WAITING work only. */
+/** Queue heavy leaf work (leaf operations only; re-entering the same lane stalls).
+ *  Lanes: `cpu` (parses/skeletons), `gpu` (pipeline compiles, 2 in flight overlap driver waits).
+ *  Priority reorders queued work only: 2 = own body, 1 = other body, 0 = objects. */
 const lanes = {
   cpu: { jobs: [], running: 0, max: 2 },
   gpu: { jobs: [], running: 0, max: 2 },
@@ -165,12 +156,7 @@ try {
   }).observe({ type: 'longtask', buffered: true });
 } catch { /* not supported — the frame-gap watchdog below still measures */ }
 
-// Frame-gap watchdog (bottom of the file): Safari has no longtask observer, so frame gaps >150ms are the portable
-// truth about felt freezes, with the same attribution. Its rAF ticks double as an fps estimator.
-// ---- perf beacon ------------------------------------------------------------
-// Safari's console can't be read over WebDriver and most participants never open one, so the profile phones home: one
-// POST at 40s (the load window) and one at 120s (the compile tail) to the sequencer's /perflog, with a recent fps
-// median (a constant 25fps has no >150ms gaps).
+// Portable frame-gap watchdog (>150ms, since Safari lacks longtask) and /perflog beacon (40s/120s) with median fps.
 const fpsWindow = [];
 let fpsTick = 0;
 setInterval(() => {

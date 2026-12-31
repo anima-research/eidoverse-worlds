@@ -1,10 +1,5 @@
-// gidirect — the light a lamp throws by itself, worked out on the processor against the still room's triangles: what a static
-// lamp (light.bakeMode, Godot's BAKE_STATIC) leaves in a bake so that it need not be drawn live. Rays, not pictures: a lamp
-// either sees a point or a wall is between them, so the answer has no noise to clean, and no limit on how many lamps there are.
-// Everything is in the gi-volume's own frame, as the stored bake is (shared/gi-bake.js). gi.js adds it to the light probes (for
-// people and whatever moves); gi-lightmap.js writes it into a lightmap's texels (for still, flat surfaces).
-// The falloff and cone are three r186's own (LightUtils getDistanceAttenuation, SpotLightNode.getSpotAttenuation), as
-// light-rig.js and cluster-lights.js draw a live lamp: a lamp looks the same baked or live, but for its highlights.
+// CPU raycast direct lighting for static baked lamps (light.bakeMode === 'static') in the gi-volume's local frame.
+// Matches Three r186's distance/spot attenuation so baked lamps (probes + lightmap) match live lights.
 import { THREE } from '../core.js';
 import { MeshBVH } from 'three-mesh-bvh';
 

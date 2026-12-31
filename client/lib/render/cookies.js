@@ -1,14 +1,5 @@
-// cookies — the pictures spotlights shine through (light.cookie, Unity's and Resonite's word; Godot's light_projector, a gobo on
-// a stage): leaf shadows, a window frame, stained glass. All of them are layers of ONE array texture, so however many lamps have
-// one a lit material spends one texture unit (Godot and Unity keep an atlas; three's SpotLight.map would spend one a lamp).
-//
-// The picture fills the square round the cone, as Godot's does, upright with the lamp's +Y, read as someone looking out from the
-// lamp sees it. White lets the light through, black stops it, a colour tints it, and what is transparent stops it. It costs
-// nothing until a world has one (light-features.js 'cookies'), and works whether or not the lamp casts shadows (Godot's needs
-// them), in the pool or in the grid past it (cluster-lights.js), on both renderers.
-//
-// Spotlights only: a point lamp's picture would need a whole sphere of it (Godot folds one in two halves), another mapping to
-// draw and to explain. light.cookie is refused on one.
+// Spotlight cookie/gobo textures packed into one DataArrayTexture (one texture unit for all lamps; point lights unsupported).
+// Upright with lamp +Y; lazy-allocated on first use (light-features.js 'cookies').
 import { THREE, renderer } from '../core.js';
 import { Fn, If, dFdx, dFdy, float, int, log2, max, positionWorld, renderGroup, texture, uniform, vec2, vec4 } from 'three/tsl';
 
