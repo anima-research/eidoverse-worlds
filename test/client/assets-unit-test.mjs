@@ -467,6 +467,49 @@ console.log('\nVRM RIG POSES TABLE (loadVRM)');
   }
 }
 
+// ---- 5. loadGLB: a copy of a compiled model skips the warm queue, one wearing its own material does not ----
+console.log('\nLOADGLB CLONE COMPILE');
+{
+  const { renderer, scene, THREE } = await import('../stubs/core-stub.mjs');
+  const { lightFeatures } = await import('../../client/lib/render/light-features.js');
+  const { discardObject } = await import('../../client/lib/render/discard.js');
+  const { retainGLB, releaseGLB } = await import('../../client/lib/assets.js');
+  const glb = glbOf({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [0, 0, 0] }] });
+  fetchHandler = async () => new Response(glb, { status: 200, headers: { 'content-length': String(glb.byteLength) } });
+  const real = renderer.compileAsync; let compiles = 0;
+  renderer.compileAsync = async () => { compiles++; };
+  const dress = { beforeCompile: (o) => o.traverse((m) => { if (m.isMesh) m.material = new THREE.MeshStandardMaterial(); }) };
+  const load = (name, opts) => loadGLB(`eidoverse/assets/models/${name}.glb`, opts);
+  const draw = (o) => o.traverse((m) => { if (m.isMesh) m.onBeforeRender?.({}, {}); });
+  /** The compiles after each step, counted from none. */
+  const counts = async (...steps) => { compiles = 0; const n = []; for (const step of steps) { await step(); n.push(compiles); } return n.join(); };
+  try {
+    let n = await counts(() => Promise.all([load('copies'), load('copies')]), () => load('copies'), () => load('copies', dress));
+    check('of two copies loading at once one compiles, a later one does not, one dressed in its own material does', n === '1,1,2', n);
+    n = await counts(() => load('dressed-first', dress), () => load('dressed-first'), () => load('dressed-first'));
+    check('a dressed first copy does not count as the model compiled: the first plain one still compiles', n === '1,2,2', n);
+    const lamp = new THREE.PointLight(), copy = () => load('copies');
+    n = await counts(() => { lightFeatures.add('soft-lamp'); return copy(); }, copy, () => { scene.children = [lamp]; return copy(); }, () => { lamp.castShadow = true; return copy(); });
+    check('a new light feature makes the next copy compile again, once; so do a first light and its shadows', n === '1,1,2,3', n);
+    n = await counts(async () => discardObject(await load('undrawn')), () => load('undrawn'));
+    check('a first copy let go of before a frame drew it leaves the next one to compile', n === '1,2', n);
+    // Fault 2: copy 1 goes undrawn while copy 2 (which skipped compile) still holds a ref — copy 3 must still compile
+    { const k = 'eidoverse/assets/models/undrawn-with-ref.glb';
+      let c1;
+      n = await counts(async () => { c1 = await load('undrawn-with-ref'); }, async () => { await load('undrawn-with-ref'); retainGLB(k); },
+        async () => { discardObject(c1); await load('undrawn-with-ref'); });
+      releaseGLB(k);
+      check('copy 1 discarded undrawn clears compiledLibs even while copy 2 holds a ref', n === '1,1,2', n); }
+    // Fault 1: a drawn dressed copy evicting the parked plain copy clears compiledLibs so the next plain copy compiles
+    { let cPlain, cDress;
+      n = await counts(async () => { cPlain = await load('evict-plain'); draw(cPlain); discardObject(cPlain); },
+        async () => { cDress = await load('evict-plain', dress); draw(cDress); discardObject(cDress); },
+        () => load('evict-plain'));
+      check('a drawn dressed copy evicting the parked plain copy makes the next plain copy compile again', n === '1,2,3', n); }
+  } finally { renderer.compileAsync = real; lightFeatures.delete('soft-lamp'); delete scene.children; }
+}
+
 // ---- three's memory count, which the limits read (three's own Info; assets.js installs the count on the page's renderer) ----
 {
   const { default: Info } = await import('../../client/node_modules/three/src/renderers/common/Info.js');

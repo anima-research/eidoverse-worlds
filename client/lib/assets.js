@@ -20,6 +20,7 @@ import { cullAsOneBody } from './avatar/body-bounds.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { beginWork, enqueue, nextFrame, loadNote } from './render/load-work.js';
 import { warm } from './render/warm-queue.js';
+import { lightFeatures } from './render/light-features.js';
 import { prepareObject } from './render/materials.js';
 import { registerFoliage } from './vegetation/foliage.js';
 import { setKeeper, discardNow } from './render/discard.js';
@@ -461,33 +462,36 @@ export async function loadGLB(libPath, { tier = 'full', beforeCompile = null } =
   const obj = skeletonClone(proto);
   keepWhenDropped(obj, glbKey);
   registerFoliage(obj);
+  const meshesNow = () => { const list = []; obj.traverse((o) => { if (o.isMesh) list.push(o); }); return list; };
+  const plain = meshesNow().map((m) => m.material);
   beforeCompile?.(obj);
-  // all three compile paths go through the warm conductor (warm-queue.js): a bare compileAsync starves rAF
-  if (compiledLibs.has(glbKey)) {
-    await warm(`compile ${short}`, () => renderer.compileAsync(obj, camera, scene).catch(() => {}));
-    return obj;
-  }
-  if (!libCompiles.has(glbKey)) {
+  const meshes = meshesNow(), dressed = meshes.length !== plain.length || meshes.some((m, i) => m.material !== plain[i]);
+  if (dressed) dressedClones.add(obj);
+  // every compile goes through the warm conductor (warm-queue.js): a bare compileAsync starves rAF
+  const compile = (roots) => warm(`compile ${short}`, async (alive) => {
+    let t0 = performance.now();
+    for (const root of roots) {
+      if (performance.now() - t0 >= 4) { await nextFrame(); alive(); t0 = performance.now(); }
+      const culled = []; root.traverse((o) => { if (o.isMesh && o.frustumCulled) culled.push(o); });
+      for (const m of culled) m.frustumCulled = false;   // three skips what is out of view, and looks before its first await
+      const made = renderer.compileAsync(root, camera, scene).catch(() => {});
+      for (const m of culled) m.frustumCulled = true;
+      await made;
+    }
+  });
+  if (dressed) { await compile([obj]); return obj; }
+  // an undressed copy shares the pipelines of the first (kept alive by the keeper): one compiles, the rest wait for that one
+  // and look again, as the lights may have changed meanwhile
+  for (let key; compiledLibs.get(glbKey)?.key !== (key = compileStateKey());) {
+    if (libCompiles.has(glbKey)) { await libCompiles.get(glbKey); continue; }
     loadTrack(`compile:${glbKey}`, `⚙ ${short}`);
-    const p = warm(`compile ${short}`, async (alive) => {
-      const meshes = [];
-      obj.traverse((o) => { if (o.isMesh) meshes.push(o); });
-      for (const mesh of meshes) {
-        const culled = mesh.frustumCulled;
-        mesh.frustumCulled = false;
-        try { await renderer.compileAsync(mesh, camera, scene).catch(() => {}); }
-        finally { mesh.frustumCulled = culled; }
-        await nextFrame(); alive();
-      }
-    })
-      .then(() => compiledLibs.add(glbKey))
+    const p = compile(meshes)
+      .then(() => { compiledLibs.set(glbKey, { key, holder: obj }); })
       .finally(() => { libCompiles.delete(glbKey); loadDone(`compile:${glbKey}`); });
     libCompiles.set(glbKey, p);
     await p;
-    return obj;
+    break;
   }
-  await libCompiles.get(glbKey).catch(() => {});
-  await warm(`compile ${short}`, () => renderer.compileAsync(obj, camera, scene).catch(() => {}));
   return obj;
   } finally {
     const n = (loadsInFlight.get(glbKey) ?? 1) - 1;
@@ -523,11 +527,19 @@ export function keepWhenDropped(obj, key) {
 }
 setKeeper((root) => {
   const key = keyOf.get(root);
-  if (key === undefined || !drawn.has(root) || (!String(key).startsWith('@') && !glbCache.has(key))) return false;
+  const rec = key !== undefined ? compiledLibs.get(key) : null;
+  if (!drawn.has(root)) {
+    if (rec?.holder === root) compiledLibs.delete(key);   // the copy that compiled went undrawn: its pipelines go with it
+    return false;
+  }
+  if (key === undefined || (!String(key).startsWith('@') && !glbCache.has(key))) return false;
   const was = parked.get(key);
   if (was === root) return true;
   parked.set(key, root);
-  if (was) discardNow(was);
+  if (was) {
+    if (rec?.holder === was) { if (dressedClones.has(root)) compiledLibs.delete(key); else rec.holder = root; }
+    discardNow(was);
+  }
   return true;
 });
 export const parkedCount = () => parked.size;
@@ -535,7 +547,13 @@ export const parkedClones = () => parked.values();
 export const isParked = (o) => [...parked.values()].includes(o);
 export const wasDrawn = (o) => drawn.has(o);
 
-const compiledLibs = new Set();
+const dressedClones = new WeakSet();
+const compiledLibs = new Map();   // glbKey → { key: compileStateKey, holder: Object3D holding the plain pipelines }
+/** What of the scene a lit program's name depends on: when it changes, a model compiles again. */
+const compileStateKey = () => [
+  scene.environment?.uuid, scene.environmentNode?.id, scene.fogNode?.id, renderer.shadowMap?.enabled, renderer.shadowMap?.type,
+  [...lightFeatures].sort(), (scene.children ?? []).filter((c) => c.isLight).map((c) => c.type + c.castShadow),
+].join('|');
 const libCompiles = new Map();
 const loadsInFlight = new Map();
 

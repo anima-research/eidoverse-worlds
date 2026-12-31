@@ -62,7 +62,7 @@ const STUB = fileURLToPath(new URL('../stubs/lod-loader-stub.mjs', import.meta.u
 plugin({
   name: 'lod-loader-stub',
   setup(b) {
-    for (const f of ['^\\./core\\.js$', '^(\\.\\.?/)+(render/)?load-work\\.js$', '^(\\.\\.?/)+(render/)?warm-queue\\.js$', '^(\\.\\.?/)+(render/)?materials\\.js$', '^(\\.\\.?/)+(render/)?draw-batches\\.js$']) {
+    for (const f of ['^\\./core\\.js$', '^(\\.\\.?/)+(render/)?load-work\\.js$', '^(\\.\\.?/)+(render/)?warm-queue\\.js$', '^(\\.\\.?/)+(render/)?materials\\.js$', '^(\\.\\.?/)+(render/)?draw-batches\\.js$', '^(\\.\\.?/)+(render/)?light-features\\.js$']) {
       stubResolve(b, new RegExp(f), () => ({ path: STUB }));
     }
     // vegetation/foliage.js asks for the same two one folder up
