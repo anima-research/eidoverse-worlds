@@ -70,6 +70,7 @@ function differs(a, b) {
   for (let j = 0; j < b.marks.length && b.marks[j] <= i; j += 2) tag = b.marks[j + 1];
   return tag;
 }
+// reads pushShape's 27-slot layout by position: change both
 function standsAs(c, o) {
   const g = o.geometry, m = o.material, e = o.matrixWorld.elements;
   if (c.length !== 27 || c[21] !== m) return false;
@@ -268,6 +269,7 @@ function shadowCacheCheck(cam) {
   _suns.clear();
   if (scene.children) visitCasters(scene);
   lookAround();
+  // out-of-view lamps are ordered after, never skipped (captures render from other poses)
   const view = cam?.projectionMatrix && cam.matrixWorldInverse;
   if (view) _ckV.setFromProjectionMatrix(_ckM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
   const waiting = []; let used = 0;

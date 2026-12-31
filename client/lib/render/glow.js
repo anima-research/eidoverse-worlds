@@ -1,6 +1,6 @@
-// glow — Godot 4's Environment glow as the two pictures that draw it share it: the desktop's post pipeline (post.js, whose
-// header maps Godot's numbers) and a PC headset's eyes (vr-glow.js). The world's fields, the uniforms they land in, the high
-// pass, and the blend over the scene.
+// Godot 4 glow mapped onto three's BloomNode: level k sits at 1/2^(k+1) of screen (BloomNode mips 0..4 = 1/2..1/32),
+// weighted by glow_levels[k] * strength^k; three thresholds the half-res copy before blurring (Godot blurs first),
+// uses 6..22-tap gaussians (Godot uses 9-tap), and omits Karis firefly weighting.
 import { settings } from '../settings.js';
 import { COMPONENTS } from '../../../shared/protocol/component-spec.js';
 import { Fn, smoothstep, max, min, vec3, vec4, uniform, clamp, mix } from 'three/tsl';
