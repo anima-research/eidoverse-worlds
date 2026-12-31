@@ -54,7 +54,7 @@ globalThis.fetch = (async (input: any, init?: any) => {
 
 const STUB = fileURLToPath(new URL('../stubs/texture-filter-stub.mjs', import.meta.url));
 plugin({ name: 'texture-filter-stub', setup(b) {
-  for (const f of ['^\\./core\\.js$', '^(\\.\\.?/)+(render/)?load-work\\.js$', '^(\\.\\.?/)+(render/)?warm-queue\\.js$', '^(\\.\\.?/)+(render/)?materials\\.js$', '^(\\.\\.?/)+(render/)?draw-batches\\.js$'])
+  for (const f of ['^\\./core\\.js$', '^(\\.\\.?/)+(render/)?load-work\\.js$', '^(\\.\\.?/)+(render/)?warm-queue\\.js$', '^(\\.\\.?/)+(render/)?materials\\.js$', '^(\\.\\.?/)+(render/)?draw-batches\\.js$', '^(\\.\\.?/)+(render/)?light-features\\.js$'])
     stubResolve(b, new RegExp(f), () => ({ path: STUB }));
   stubResolve(b, /^\.\.\/(core|render\/warm-queue)\.js$/, (a) => (/\/vegetation\/foliage\.js$/.test(a.importer.replace(/\\/g, '/')) ? { path: STUB } : undefined));
 } });
