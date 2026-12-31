@@ -105,7 +105,7 @@ export function installRenderListTolerance() {
 }
 if (_choice.installTolerance) installRenderListTolerance();
 
-globalThis.__stableBufferNames = stableBufferNames(THREE);
+stableBufferNames(THREE);
 export const renderer = new THREE.WebGPURenderer({ canvas,
   antialias: CONFIG.params.has('msaa') ? CONFIG.params.get('msaa') !== '0' : settings.get('render.msaa'),
   forceWebGL: _forceWebGL });
