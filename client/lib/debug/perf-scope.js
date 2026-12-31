@@ -269,7 +269,6 @@ function ensureMaskPass() {
   Object.assign(quad.userData, { perfscopeIgnore: true, skyExempt: true });
 }
 
-/** Just before the world is drawn: render the compiled perf-lens meshes into the offscreen mask with direct material swaps. */
 function drawPerfMask() {
   const first = !maskWarm;
   quad.visible = false;
@@ -886,7 +885,6 @@ export function buildPerfPanel(stack, { toast = console.log } = {}) {
   stack.append(modeRow, loupeRow, olRow, solRow, legend, tableEl, btns);
 }
 
-/** Full teardown: overlays, loupe listeners, census timer and its references. */
 export function perfscopeOff() {
   setMode('off');
   setLoupe(false);

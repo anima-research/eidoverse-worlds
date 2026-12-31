@@ -13,12 +13,10 @@ let building = false, mesh = null, making = null;
 
 function build() {
   const xz = TSL.positionWorld.xz, toEye = TSL.cameraPosition.sub(TSL.positionWorld), far = toEye.length();
-  // how far out the eye is: the grid's reach grows with the eye's height, and only from high up do the 10 m lines show
   const up = TSL.abs(toEye.y), out = TSL.max(1, up.div(6));
   const fade = TSL.float(1).sub(TSL.smoothstep(out.mul(EDIT_GRID.fade[0]), out.mul(EDIT_GRID.fade[1]), far)).mul(grazeFade(TSL, toEye.div(far).y));
   const cells = gridLine(TSL, xz.div(EDIT_GRID.cellM), 0.5).mul(EDIT_GRID.lineA);
   const blocks = gridLine(TSL, xz.div(EDIT_GRID.blockM), 0.5).mul(EDIT_GRID.lineA * 1.6).mul(TSL.smoothstep(EDIT_GRID.blockFrom[0], EDIT_GRID.blockFrom[1], up));
-  // the axes run the length of the grid and fade with it: X red, Z blue, a pixel wide at any distance, as the grid's lines are
   const xAxis = axisLine(TSL, xz.y, EDIT_GRID.axisPx), zAxis = axisLine(TSL, xz.x, EDIT_GRID.axisPx);
   const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
     // pulled a pixel's worth towards the eye: over the default ground, and over a floor or a terrain lying at its level,
@@ -45,7 +43,6 @@ function refresh() {
 }
 
 export const editGridWanted = () => wanted;
-/** Viewport ▾ grid: this viewer's choice, kept on this device. */
 export function setEditGridShown(on) { wanted = !!on; try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* private mode */ } refresh(); }
 /** What is drawn now: {shown, y} (the test seam; `ready` resolves when a grid being made has entered the scene). */
 export const editGridShown = () => ({ shown: !!mesh?.visible, y: mesh ? mesh.position.y : null, inScene: !!mesh && mesh.parent === scene, ready: making ?? Promise.resolve() });

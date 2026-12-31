@@ -1,6 +1,5 @@
 import { Matrix4, Vector3, Quaternion } from 'three';
 
-/** Named mesh parts under `root`, in traversal order. */
 export function namedParts(root) {
   const out = [];
   root?.traverse?.((c) => { if (c !== root && c.isMesh && c.name && c.material && !out.includes(c.name)) out.push(c.name); });
@@ -98,7 +97,6 @@ export function restChainMatrix(host, node, out = new Matrix4()) {
   return n === host ? out : null;
 }
 
-/** Write `restChainMatrix(host, partNode, out)` and return the effective target (`partNode` or `host` fallback). */
 function restChainTarget(host, partNode, out) {
   if (!partNode || partNode === host) { out.identity(); return host; }
   if (restChainMatrix(host, partNode, out)) return partNode;

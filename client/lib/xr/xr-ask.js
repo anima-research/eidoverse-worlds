@@ -21,7 +21,7 @@ function paintFrame() {
   if (q.input) {
     // a few words: the VR keyboard (xr-keyboard.js) types into the last-focused text input and its ⏎ is an Enter keydown here
     const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'ask-input'; inp.autocomplete = 'off'; inp.spellcheck = false;
-    if (q.input.max != null) inp.maxLength = q.input.max;   // null: no limit
+    if (q.input.max != null) inp.maxLength = q.input.max;
     inp.placeholder = q.input.placeholder; inp.value = q.input.value;
     inp.addEventListener('input', () => { q.input.value = inp.value; });
     inp.addEventListener('keydown', (e) => { e.stopPropagation();

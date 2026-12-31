@@ -1,4 +1,3 @@
-/** The left column's top pane, one page at a time: [id, title]. */
 export const TABS = [['build', 'Build'], ['hierarchy', 'Hierarchy']];
 /** Bumped when the tab set changes meaning: a layout saved under an older TAB_V opens on Build once. */
 export const TAB_V = 2;

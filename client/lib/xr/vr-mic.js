@@ -199,7 +199,6 @@ async function askDevice() {
   }
 }
 
-// ── the in-headset note ─────────────────────────────────────────────────────────────────────────────────────────────
 // toasts are DOM and never reach the headset, so a short message gets its own head-locked plate on the camera
 let note = null;
 function vrNote(text, ms = 7000) {

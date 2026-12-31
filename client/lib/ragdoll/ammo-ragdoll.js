@@ -93,7 +93,6 @@ export class AmmoRagdoll extends BodyEngineBase {
     try { this._build(avatar, lean, rest, seedVel); } catch (e) { this.dispose(); throw e; }
   }
 
-  /** The constructor's body: the world, the bodies, the joints, the dressing, the drive table. */
   _build(avatar, lean, rest, seedVel) {
     this.pins = new Map();
     this._pinCons = new Map();
@@ -898,9 +897,7 @@ export class AmmoRagdoll extends BodyEngineBase {
     return n;
   }
 
-  /** Push WING_TUNING into the running wings, no rebuild (ammo-ragdoll-dressing.js). */
   retuneWings() { return retuneWings(this); }
-  /** Push HAIR_TUNING into the running hair, no rebuild (ammo-ragdoll-dressing.js). */
   retuneHair() { return retuneHair(this); }
 
   /** Live per-axis joint angles against their bounds, in anatomical coordinates (the centering midpoint added back). */

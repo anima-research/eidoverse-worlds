@@ -29,5 +29,4 @@ export function chooseXRLayer(xr, { webgl, standalone = false, override = null }
   return { layer: proj ? 'projection' : 'base', why };
 }
 
-/** ?xrlayer= as given, or null for anything else. */
 export const layerOverride = (v) => (v === 'base' || v === 'projection' ? v : null);

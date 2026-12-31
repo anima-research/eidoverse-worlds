@@ -21,7 +21,6 @@ const WHY_TEXT = {
   default: 'lite client \u2014 chat, the action bar, and who\u2019s here',
 };
 
-/** The way into the 3D world: the person's choice, saved, the address left clean (lite-choice.js says why). */
 export function tryFullWorld() { chooseClient(false); }
 
 let restored = null;
@@ -94,7 +93,6 @@ export function liteBanner(why) {
   return card;
 }
 
-/** The one card at the door: why, a box for the answer (none without `box`), and a link. */
 function doorCard({ title, why, box, answer, hint = '', link }) {
   document.getElementById('lite-door')?.remove();
   const host = document.createElement('div');

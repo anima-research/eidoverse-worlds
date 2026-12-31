@@ -38,7 +38,6 @@ export function* bags() {
   const es = replica.st?.entities; if (!es) return;
   for (const k in es) if (k !== '@world') { const id = dec(k) ?? k; yield [id, drawnRecord(id, es[k].c)]; }
 }
-/** A thing's model, for the panels: {model?}, read from the fold. */
 export const metaOf = (id) => { const c = componentMapOf(id); return c ? { ...(typeof c.model === 'string' ? { model: c.model } : {}) } : null; };
 const out = (k) => dec(k) ?? k;
 export const childrenOf = (id) => replica.childrenOf?.(enc(String(id))).map(out) ?? [];
@@ -97,7 +96,6 @@ export const editHolds = new Set();
  *  the surface has then (build.js: the selection, its tool, a mesh drag; gizmo.js: its drag in flight). Declarations, not
  *  consts: build.js registers while the import cycle through it is still evaluating this module. */
 export function onEditHold(fn) { (onEditHold.probes ??= []).push(fn); }
-/** Is `id` held from demotion: named in `editHolds`, or held by a surface's probe? */
 export function isEditHeld(id) { return editHolds.has(id) || (onEditHold.probes ?? []).some((f) => f(id)); }
 
 let worldBuild = Promise.resolve();
@@ -139,7 +137,6 @@ const shapingKey = (args) => { const s = shapingOf(args); return s ? `${JSON.str
 const segmentsFor = (args) => (Number.isFinite(args.segments) || !shapingOf(args)?.tiles ? 0
   : Math.min(512, Math.max(128, Math.ceil((Number.isFinite(args.size) ? args.size : 80) / SCULPT.spacing))));
 
-/** Build (or rebuild) the terrain from its authored bag; deduped by args. */
 export function applyTerrainState(args) {
   const flat = flatHeightOf(args);
   const key = args ? JSON.stringify(args) : null;
@@ -158,13 +155,12 @@ export function applyTerrainState(args) {
     return;
   }
   lastTerrainArgs = key; lastShaping = shaping; lastSegs = segs;
-  if (canRemold(args)) {   // the same ground with other numbers: the standing one takes them
+  if (canRemold(args)) {
     worldBuild = worldBuild.then(async () => { if (lastTerrainArgs !== key) return;
       const a = wanted?.full === full ? wanted.args : args; if (!canRemold(a)) { buildTerrain(args, key, segs, full); return; }
       if (await regroundBuilt(a, segs)) { builtFor = full; groundStands(a, key, full); } }).catch((e) => report('world build (terrain)', e));
   } else buildTerrain(args, key, segs, full);
 }
-/** Can the terrain that stands take these args as it is (terrain-mesh.js), without a new material? */
 const canRemold = (args) => !!built?.mesh && built.made === madeOf(args) && shapeReady(shapeParams(args));
 /** Give the standing terrain these args' numbers and colours. False: it was taken away meanwhile. */
 async function regroundBuilt(a, segs) {
@@ -173,7 +169,6 @@ async function regroundBuilt(a, segs) {
   t.shaping = shapingOf(a); terrainMoved(); return true;
 }
 let stoodFor = null, wetFor = null, grownFor = null;   // the ground args things were last stood on, the water was filled over, the grass was grown on
-/** A terrain stands as the log has it: what lies on it follows. */
 function groundStands(a, key, full) {
   if (wetFor !== full) { wetFor = full; try { applyWater(a, heightAt); } catch (e) { report('water', e); } }
   if (hasGrass() && grownFor !== full) regrowGrassSoon(50);
@@ -187,7 +182,6 @@ function groundStands(a, key, full) {
   }
 }
 
-// ---- the ground while somebody drags a number of it ----
 let draggedGround = null, groundPreviewed = false, draggedGrass = null, grassPreviewed = false, dragQueued = false;
 /** Show the terrain with `args`' numbers, or the grass with `grass`'s: the newest there is once the last has been shown, a few
  *  milliseconds a frame, so a big ground follows a drag more slowly and nobody's frames are long. The water over it waits for the release. */
@@ -202,7 +196,6 @@ function previewGround({ terrain, grass }) {
   }).catch((e) => report('ground preview', e));
 }
 
-/** Make the terrain anew, material and all, and stand on it. */
 function buildTerrain(args, key, segs, full) {
   enqueueWorldBuild('terrain', async () => {
     await loadEidoModule('terrain.js');
@@ -309,7 +302,6 @@ bus.on('defs-updated', async () => {
   }
 });
 
-/** Grow (or mow) the grass field; deduped by args. */
 export function applyGrassState(args) {
   if (!args) return;
   const key = JSON.stringify(args), shown = grassPreviewed; grassPreviewed = false; draggedGrass = null;
@@ -347,7 +339,6 @@ export function previewLook(key, value) {
   else if (key === 'sky') previewSky({ ...value, ts: serverNow() }).catch((e) => report('sky preview', e));
 }
 
-/** Which default ground a world with no terrain stands on: the plain one it was made on, or the tiled one (core.js). */
 export const applyGroundLook = (plain) => showPlainGround(plain);
 
 let skyGated = false;

@@ -24,5 +24,4 @@ export function typeable(id) {
   return handleOf(id, world.entities.keys());
 }
 export const plain = (what, r) => plainRefusal(what, r, nameOf);
-/** A door warning ({id, kind, …}) for a person. */
 export const warnPlain = (w) => warningText(w, nameOf);

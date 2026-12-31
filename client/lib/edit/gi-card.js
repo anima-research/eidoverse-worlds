@@ -16,5 +16,4 @@ const bake = (id) => { void bakeVolume(id, { write: write(id), upload }).then((r
 registerLive((id) => ({ gi: () => bakeStatus(id), giOver: () => { const v = recordFor(id)?.light ? volumeOver(id) : null; return v && bakeStatus(v); } }));
 registerHandler('gi', (id, _obj, k) => k === 'store' && bake(id));
 registerHandler('light', (id, _obj, k) => { const v = k === 'store' && volumeOver(id); return v ? bake(v) : false; });
-// the status line follows it to the end: a big room takes a while to bake, and a moment more until the new light is on screen
 bus.on('gi-status', () => { const w = giWork(); if (w) claimStatus('gi-bake', { priority: 1.5, content: w.showing ? 'lights baked, loading…' : `baking lights… ${Math.round(w.baking * 100)}%` }); else releaseStatus('gi-bake'); });

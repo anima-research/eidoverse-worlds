@@ -14,7 +14,6 @@ const orderKey = () => `ew-rotorder-${CONFIG.world ?? ''}`;
 let orders = {};
 try { const o = JSON.parse(lsGet(orderKey()) ?? '{}'); if (o && typeof o === 'object' && !Array.isArray(o)) orders = o; } catch { }
 
-/** This viewer's rotate order for a thing (XYZ when none was chosen). */
 export const rotOrderFor = (id) => (ROT_MODES.includes(orders[id]) ? orders[id] : 'XYZ');
 /** Choose it: XYZ is the absence of a choice. */
 export function setRotOrder(id, order) {

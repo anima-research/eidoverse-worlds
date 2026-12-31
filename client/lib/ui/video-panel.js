@@ -137,7 +137,7 @@ function settingRow(id, r, reset) {
     : id === 'tier' ? Object.keys(SETTINGS).some((k) => SETTINGS[k].reload && settings.source(k) === 'tier' && settings.pendingReload(k)) : false);
   const after = (v) => {
     const note = NOTE[id]?.();
-    flashHint(`${r.label}: ${said(id, v)}${pending() ? ' (on reload)' : ''}${note ? ` — ${note}` : ''}`);   // #449's hint: a reload row says when it applies
+    flashHint(`${r.label}: ${said(id, v)}${pending() ? ' (on reload)' : ''}${note ? ` — ${note}` : ''}`);
   };
   let row, paint;
   if (r.type === 'bool') {

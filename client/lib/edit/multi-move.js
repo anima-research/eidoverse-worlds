@@ -74,7 +74,6 @@ export function takes(id, mode) {
   return !!f && !f.disabled;
 }
 function carrierDrawn(obj) { for (let p = obj.parent; p; p = p.parent) if (p.userData?.entityId != null) return true; return false; }
-/** The hint for the `n` selected things a drag left out because `takes` refused them. */
 export function skippedHint(n, mode) {
   const verb = mode === 'rotate' ? 'rotate' : mode === 'scale' ? 'resize' : 'move';
   return `${n} selected ${n === 1 ? "thing can't" : "things can't"} ${verb} this way, so ${n === 1 ? 'it stays where it is' : 'they stay where they are'}.`;
@@ -84,7 +83,6 @@ export const RELAY_PER_TICK = 1, RELAY_MS = SAMPLE_MS;
 /** The most things one drag moves: the grabbed thing is relayed every tick, and every other one again within CLAIM_MS at
  *  RELAY_PER_TICK a tick. */
 export const MAX_GROUP = 1 + Math.floor(CLAIM_MS / (1.5 * RELAY_MS)) * RELAY_PER_TICK;
-/** Why a drag of `n` things (over MAX_GROUP) didn't start. */
 export const tooManyHint = (n) => `This drag would move ${n} things, but one drag moves at most ${MAX_GROUP}, so that everyone watching can see each one move. Nothing was moved.`;
 
 /** The world point a turn or a resize of `ids` goes about: unless `individual`, the average of their pivot points (each
@@ -110,7 +108,6 @@ export function axesTurn(obj, out = new THREE.Quaternion()) {
   if (obj.parent) { obj.parent.updateWorldMatrix(true, false); _ax.copy(obj.parent.matrixWorld); } else _ax.identity();
   return turnOf(_ax.multiply(_ar.makeRotationFromQuaternion(obj.quaternion)), out);
 }
-/** The turn in a matrix's linear part, made orthonormal (z kept, then y, then x; shared parts.js orthonormalTurn). */
 const turnOf = (m, out) => orthonormalTurn(m, out, 'z');
 /** A turn `d` read in a thing's handle axes (axesTurn), as a turn in its own axes. */
 export const localTurn = (d, flipped) => (flipped ? new THREE.Quaternion(d.x, -d.y, -d.z, d.w) : d.clone());
@@ -220,7 +217,6 @@ export function ops(st, opsFor) {
   return out;
 }
 
-/** The ids a drag holds. */
 export const idsOf = (st) => (st?.items ?? []).map((it) => it.id);
 /** Every way a drag ends goes through here. With `back`, first put back what generation `gen` still holds (writes.js
  *  putBack, which sends those things' last samples itself). Then the last pose sample of every other thing in the drag,

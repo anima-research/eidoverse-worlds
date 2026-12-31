@@ -19,7 +19,6 @@ export function setWaveClock(fn) { clock = fn; }
 /** Wave time now, in seconds into the period — what the shader and the floating bodies both read. */
 export const waveTime = () => waveClock(clock());
 
-/** The world's water level, or null when it has none. */
 export const waterLevel = () => current?.level ?? null;
 /** The level water's look and extent, for the underwater optics (water-volumes.js), or null. */
 export const levelWaterInfo = () => current ? { level: current.level, color: current.color, size: current.size } : null;
@@ -30,7 +29,6 @@ export function surfaceHeightAt(x, z) {
   return w ? current.level + surfaceOffset(w, x, z, waveTime()) : null;
 }
 
-/** Build (or replace, or remove) the water for terrain-verb args over the ground `heightAt`. */
 export function applyWater(args, heightAt) {
   if (current) {
     if (current.mesh) {

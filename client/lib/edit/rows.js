@@ -104,7 +104,6 @@ export function checkRow(labelText, get, set, { className = 'row', hint = '', ar
   return wrap;
 }
 
-/** Convenience wrapper for live on/off Settings toggles (pill switch style). */
 export const toggleRow = (labelText, get, set, opts = {}) =>
   checkRow(labelText, get, set, { ...opts, toggle: true });
 
@@ -155,7 +154,6 @@ export function noteRow(text, { className = 'row-note', dataNote = '' } = {}) {
   return d;
 }
 
-/** Append an inline "reload" chip inside a row's `.ctl` when a setting takes effect on page reload. */
 export function needsReload(row, title) {
   if (row.querySelector('.reload')) return;
   const b = document.createElement('button');
@@ -170,7 +168,6 @@ export function needsReload(row, title) {
   }
 }
 
-/** Toggle the inline "reload" chip to match whether a setting still differs from its boot value. */
 export function syncReload(row, needed, title) {
   if (needed) needsReload(row, title);
   else row.querySelector('.reload')?.remove();
@@ -183,7 +180,6 @@ export function btn(labelText, fn, cssText = '') {
   return b;
 }
 
-/** A row of buttons that share the width. */
 export function btnRow(...buttons) {
   const wrap = mk('div', null, 'display:flex; flex-wrap:wrap; gap:3px;');
   for (const b of buttons) { b.style.flex = '1 0 auto'; wrap.appendChild(b); }
@@ -221,7 +217,6 @@ export function infoBadge(tip, label = 'More information') {
   return frag;
 }
 
-/** A titled group of rows wrapped in a subtle card surface (.sec-group > .sec-cap + .sec-card). */
 export function sectionCard(title, ...children) {
   const group = mk('div', 'sec-group');
   if (title) group.appendChild(sectionHead(title));
@@ -238,7 +233,6 @@ export function rowHtml(label, ctl, { title = '', cls = '', tag = 'label' } = {}
   return `<${tag} class="row wide${cls ? ` ${cls}` : ''}"${t}><span class="nm"${t}>${escapeHtml(label)}</span> <span class="ctl">${ctl}</span></${tag}>`;
 }
 
-/** HTML string sibling of sectionCard() (.sec-group > .sec-cap + .sec-card). */
 export function cardHtml(title, innerHtml, { headCls = '', cardCls = '' } = {}) {
   const head = title ? `<h4 class="sec-cap${headCls ? ` ${headCls}` : ''}">${escapeHtml(title)}</h4>` : '';
   return `<div class="sec-group">${head}<div class="sec-card${cardCls ? ` ${cardCls}` : ''}">${innerHtml}</div></div>`;

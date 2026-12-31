@@ -41,10 +41,8 @@ export const bodyEngine = () => {
                    : `${engine} (loading — verlet meanwhile)`;
 };
 
-/** The selected engine's bare id (the status string above is for humans). */
 export const currentBodyEngine = () => engine;
 
-/** Registered engine ids, in panel-cycle order. */
 export const listBodyEngines = () => [...ENGINES.keys()];
 
 export function setBodyEngine(name) {

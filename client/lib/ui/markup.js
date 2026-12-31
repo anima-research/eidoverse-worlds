@@ -1,6 +1,5 @@
 const BRAND = Symbol('markup');
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-/** Escape a value for HTML text or a double/single-quoted attribute. */
 export const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 /** Wrap a string WE wrote (static markup, an svg from icons.js) as markup. Never call it on anything that came in. */
 export const markup = (s) => Object.freeze({ [BRAND]: true, html: String(s ?? ''), toString() { return this.html; } });

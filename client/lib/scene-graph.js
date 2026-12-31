@@ -12,18 +12,12 @@ import { logChat } from './ui/chat.js';
 import { called } from './ui/entity-names.js';
 import { escapeHtml as esc } from './ui/markup.js';
 
-// The scene's shared selection and its parenting verbs, and the World panel's scripts tab. Things are read and edited in
-// one place, the Hierarchy and the Inspector (edit/panels.js). The World panel's older scene tab, a second inspector
-// with its own writes and no rights gate, was retired in #543 (read-only basic inspection in #161).
-
-/** The selected thing's id, or null (edit/selection.js). */
 export const sceneSelected = () => { const s = Sel.selection(); return s.kind === 'things' ? s.ids[0] ?? null : null; };
 /** Clear the selection (Esc, Edit ▸ deselect) — sceneSelect refuses a null id. */
 export function sceneDeselect() {
   if (sceneSelected() == null) return;
   Sel.clear();
 }
-/** Select a thing (a world click, a Hierarchy row, a command). */
 export function sceneSelect(id) {
   if (id == null || (!entities.has(id) && !offIn(state.st.entities, id))) return;
   Sel.set([id]);

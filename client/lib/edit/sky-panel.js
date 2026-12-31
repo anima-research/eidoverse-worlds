@@ -143,7 +143,7 @@ export function paintSky(body) {
     preview: (color) => previewSky({ ...gather(), color: color ?? undefined }).catch((e) => report('sky preview', e)),
     commit: async (color) => { const before = loggedSky();
       const r = await sendOps([OP.set('@world', 'sky', { color }, { merge: true })], { what: 'the sky colour', expect: false });
-      if (!r?.ok && loggedSky() === before && before) { bar.set(before.args.color); previewSky({ ...gather(), color: before.args.color }).catch((e) => report('sky preview', e)); } } });   // refused: what stands
+      if (!r?.ok && loggedSky() === before && before) { bar.set(before.args.color); previewSky({ ...gather(), color: before.args.color }).catch((e) => report('sky preview', e)); } } });
   body.appendChild(bar.el);
   const BASIC_ONLY = new Set(['azimuth', 'fill']);
   const basicRows = [];

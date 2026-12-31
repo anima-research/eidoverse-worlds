@@ -3,7 +3,6 @@ import { plainRefusal } from '../../../shared/protocol/refusal.js';
 import { REPORT_REASONS, REASON_WORDS, REPORT_LINES, REPORT_WORDS, REPORT_PICTURE_BYTES } from '../../../shared/reports.js';
 import { escapeHtml as esc } from './markup.js';
 
-/** What a report holds beyond who, when and why: the reporter's words, the chat lines as the server has them, and a place for its picture. */
 export const reportHtml = (r) => `${r.words ? `<p class="rf-words">${esc(r.words)}</p>` : ''}${r.lines.length
   ? `<div class="rf-lines">${r.lines.map((l) => `<div><b>${esc(l.name)}</b>: ${esc(l.text)}</div>`).join('')}</div>` : ''}${r.picture
   ? `<button type="button" class="rp-btn" data-picture="${esc(r.id)}">Show image</button>` : ''}`;

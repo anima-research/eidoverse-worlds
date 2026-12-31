@@ -46,7 +46,6 @@ export function toggle(id, k = 'things') {
 export function pick(id, k = 'things') { return id === primary() || !isSelected(id) ? toggle(id, k) : set(ids, k, id); }
 export function clear() { return commit([], null); }
 
-/** A mark of the selection as it stands now. */
 export const mark = () => gen;
 /** Select `list` only if the selection hasn't changed since `since` (a `mark()`): a selection that follows an async step
  *  (a duplicate's reply, a placed thing appearing) must not undo what the person picked while it was in flight. */

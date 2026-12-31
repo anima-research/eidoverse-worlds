@@ -57,7 +57,6 @@ const REASONS = ['spam', 'harassment', 'other'];
 const VERB = { warn: 'Warn', mute: 'Mute', kick: 'Kick', ban: 'Ban' };
 const SAY = { warn: 'They see a notice they must dismiss.', mute: 'Nobody hears them on the chosen channels until it ends.',
   kick: "They're removed now and may come straight back. A ban keeps them out.", ban: "They're removed and kept out until it ends." };
-/** A guest has no account, so these go by address (server/moderation.ts ADDR_BAN_MS). */
 const GUEST_SAY = ' They are a guest, so this goes by their address: it lasts a day at most, and it also reaches other guests who come from there.';
 
 async function run(verb, args, what) {
@@ -97,7 +96,6 @@ const cardAnchor = (surface) => {
 const isCardSurface = (surface) => surface === 'card' || !!(surface && typeof surface === 'object' && surface.card);
 
 const menuHead = (words) => { const h = document.createElement('div'); h.className = 'sp-ctx-head'; h.textContent = words; return h; };
-/** Desktop: the house context menu at (x, y). */
 export function menuAt(display, x, y) {
   const items = menuFor(display);
   contextMenu(x, y, [menuHead(display), ...items.map((it) => ({ k: it.id, label: it.label, ...(it.dim ? { title: it.label } : {}), ...(it.danger || ['kick', 'ban'].includes(it.id) ? { danger: true } : {}) }))],
@@ -233,7 +231,6 @@ function reachPointMenu(display, limb, surface) {
 }
 
 const LIST_ITEMS = [['consent-allow', 'allow', 'Always allow'], ['consent-block', 'block', 'Never allow'], ['consent-default', null, 'Default']];
-/** What Default comes to now: my two switches, the ones that answer anyone on neither list. */
 const defaultWords = () => (gate('touch') ? (gate('move') ? 'both' : 'touch only') : gate('move') ? 'move only' : 'neither');
 function consentItems(id) {
   const now = listOf(id);

@@ -45,9 +45,7 @@ export function carriedLines(R) {
   if (R.source?.unparsedLines) carried.push(`${R.source.unparsedLines} line(s) of the old log don't parse and are dropped`);
   return carried;
 }
-/** The report's owner warning as reportView shows it: the hashed field as written, its controls escaped for the screen. */
 export const warningLine = (R) => `Warning: ${escapedText(R.ownerWarning)}`;
-/** The report's people with a role, one line each, as reportView shows them. */
 export const peopleLines = (R) => (R.people ?? []).map((p) => p.account ? `${p.role} ${nameShown(p.name)}: bound to their account (${p.account}, from ${p.from})` : `${p.role} ${nameShown(p.name)}: no account yet (${p.why}); bind with ${p.bind}`);
 function reportView(report, hash) {
   const R = report ?? {}, box = el('div', 'sp-up-report');
