@@ -12,7 +12,6 @@ export interface WorldOptions {
   actor: string;
   /** Its agent token (tokens.json), proving that reserved name: its identity is what the screen's captioners list. */
   agentToken?: string;
-  /** The entity that owns the screen. */
   screenId: string;
   /** What is showing, for look(); rides the first line of each session. */
   title?: string;
@@ -50,7 +49,6 @@ export class WorldClient {
   private open = false;
   private stageSpeaker: string | undefined;
   private readonly log: (m: string) => void;
-  /** FIFO of lines the world has not confirmed. */
   private pending: Pending[] = [];
   private inflight: Pending | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -99,7 +97,6 @@ export class WorldClient {
     };
     ws.onclose = () => {
       this.open = false;
-      // whatever was in flight is unconfirmed: back to the head of the queue
       if (this.inflight) { this.pending.unshift(this.inflight); this.inflight = null; }
       if (this.ackTimer) { clearTimeout(this.ackTimer); this.ackTimer = null; }
       if (refusedWith) { this.log(`join refused (${refusedWith}); stopping reconnects`); this.opts.onRefused?.(refusedWith); return; }
@@ -138,7 +135,6 @@ export class WorldClient {
   /** The screen as this client's fold holds it (the view record), or null. */
   private screen(): any { return this.replica.active ? (this.replica.view()?.entities?.[this.opts.screenId] ?? null) : null; }
 
-  /** The operator's stage cue, if any. */
   speaker(): string | undefined { return this.stageSpeaker; }
 
   /** One final line: numbered, queued, spooled; sent when its turn comes. */
@@ -234,7 +230,6 @@ export class WorldClient {
     this.schedule();
   }
 
-  /** The door wrote it: the world holds it. */
   private onEcho(args: Args): void {
     const key = keyOf(args);
     const p = this.inflight;

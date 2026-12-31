@@ -210,8 +210,6 @@ export class AgentAudioPipe {
     this.close();
   }
 
-  // ---- World WebSocket (bound surface: "voice" aux leg) ----
-
   private connectWorld(): void {
     if (this.closed) return;
     const url = new URL(this.cfg.worldUrl);
@@ -386,8 +384,6 @@ export class AgentAudioPipe {
     if (this.joined) this.sendWorld({ type: "voice-consent", recv });
   }
 
-  // ---- Outbound audio ingestion & barge-in ----
-
   private ensureEncoder(): OpusEncoder {
     if (!this.encoder) {
       this.encoderGen = this.clearGen;
@@ -527,8 +523,6 @@ export class AgentAudioPipe {
     return dropped;
   }
 
-  // ---- Inbound audio (opt-in --hear) ----
-
   setHear(recv: boolean): void {
     this.hearEnabled = recv;
     this.sendConsent(recv);
@@ -584,8 +578,6 @@ export class AgentAudioPipe {
       if (!this.decoders.has(id) && now - startedAt > SPEAKER_IDLE_MS) this.decoderLastStart.delete(id);
     }
   }
-
-  // ---- Loopback WS + /status server (strictly 127.0.0.1, Origin CSRF refused) ----
 
   private startLoopbackServer(port: number): void {
     this.httpServer = Bun.serve({

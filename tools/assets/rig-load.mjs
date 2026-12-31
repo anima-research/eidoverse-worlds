@@ -128,8 +128,6 @@ export function makeAvatar(P, { stride = 0, ...options } = {}) {
   return av;
 }
 
-// ---- geometry helpers shared by the measuring tools -----------------------
-
 /** The lean goLimp actually passes: you fall the way you are facing, harder the faster you were moving. Tests must use
  *  this or they measure a path production never takes. */
 export function toppleLean(yaw = 0, speed = 0) {
@@ -154,7 +152,6 @@ export function footKick(Ragdoll, av, rest, lean, { maxSteps = 900 } = {}) {
   return { rd, steps, peak };
 }
 
-/** Closest distance between two segments. */
 export function segDist(p1, q1, p2, q2) {
   const d1 = q1.clone().sub(p1), d2 = q2.clone().sub(p2), r = p1.clone().sub(p2);
   const a = d1.dot(d1), e = d2.dot(d2), f = d2.dot(r);

@@ -107,7 +107,6 @@ async function observe(s: Source): Promise<void> {
   } catch { /* unreachable: leave it to go stale (unknown), never guess */ }
 }
 
-/** Read every source's state from its appliance once. */
 export async function observeAll(): Promise<void> { await Promise.all([...SOURCES.values()].map(observe)); }
 
 /** What each world is told: every admitted source's last observation, as an age. */
@@ -192,7 +191,6 @@ async function connect(c: any, msg: any, src: Source, token: string, inFlight: M
   return { type: "video-answer", req, id: msg.id, session: s.id, sdp: answer };
 }
 
-/** A viewer closes its own session. */
 export async function close(c: any, msg: any): Promise<void> {
   const s = typeof msg?.session === "string" ? SESSIONS.get(msg.session) : undefined;
   if (s && s.client === c) await closeSession(s, "closed by the viewer", "closed-by-viewer");

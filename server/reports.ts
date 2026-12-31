@@ -28,7 +28,6 @@ type Rec = ReportView & { rank: number; forOperator: boolean; addr?: string; blo
 const DAY_MS = 24 * 3600 * 1000, KEEP_CLOSED_MS = 90 * DAY_MS, AGAIN_MS = 10 * 60_000;
 export const FILE_MAX = 16_000_000, PICTURES_MAX = 400_000_000, LINE_MAX = 500;
 export const PER_DAY = { account: 10, address: 3, block: 12, guestsInWorld: 20 };
-/** Where a refusal sends people. */
 const OPERATOR_AT = REPORT_EMAIL || "whoever runs this server", ELSEWHERE = REPORT_EMAIL || "whoever runs this server another way";
 const refuse = (code: string, reason: string, fix: string) => ({ ok: false, refused: { code, reason, fix } });
 

@@ -21,15 +21,12 @@ export const roleConflictWhy = (ids: string[]) => {
   if (ids.includes(REDACTED_ID)) out.push("A change to its roles was redacted from its log, so the roles this world saved can't be checked.");
   return out.join(" ");
 };
-/** What anyone trying to join is told. */
 export const roleConflictVisitorText = (name: string, ids: string[]) => `The world "${name}" can't open on this server. ${roleConflictWhy(ids)} Nothing is lost: its log is kept as it was. To fix it, whoever runs this server can ask for an offline repair.`;
-/** The boot notice's line for one such world. */
 export const roleConflictBootLine = (name: string, ids: string[]) => `[boot] world "${name}" is NOT being served (PROTOCOL §7). ${roleConflictWhy(ids)} Nothing is deleted. Keep its directory as it is, and ask the Eidoverse maintainers for an offline repair (an issue on eidoverse-worlds).`;
 
 const dquoted = (xs: string[]) => xs.map((x) => `"${x}"`);
 /** Why a case-conflict world isn't served, and how an operator resolves it (nothing is deleted). */
 export const caseConflictOperatorText = (name: string, siblings: string[]) =>
   `The world "${name}" is not being served because multiple directories share the same name ignoring case (${and(dquoted(siblings))}). ${siblings.length === 2 ? "Neither is" : "None are"} served and nothing was deleted. Rename or move/archive one directory so world names are unique ignoring case, then restart the server.`;
-/** The boot notice's line for one case-conflicting group of world directories. */
 export const caseConflictBootLine = (siblings: string[]) =>
   `[boot] worlds ${and(dquoted(siblings))} are NOT being served: their names differ only in letter case. ${siblings.length === 2 ? "Neither is" : "None are"} served and nothing was deleted. Rename or move/archive one directory so world names are unique ignoring case, then restart the server.`;

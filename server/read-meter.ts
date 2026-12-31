@@ -1,6 +1,6 @@
 import { envNumber } from "./limits.ts";
 export const METER_SCALE = envNumber("EIDO_METER_SCALE", 1, (n) => n >= 1);
-/** A time cap × METER_SCALE, kept under its window: a cap past it never refuses (Carbon 12-16, ruling 1). */
+/** A time cap × METER_SCALE, kept under its window: a cap past it never refuses. */
 export const scaledMs = (ms: number, window: number) => Math.min(ms * METER_SCALE, 0.8 * window);
 export const READ = { n: 300, ms: scaledMs(1500, 10_000), window: 10_000 };
 

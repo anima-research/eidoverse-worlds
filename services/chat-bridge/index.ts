@@ -19,8 +19,6 @@ const RATE_BACKOFF_MS = 2000;  // a say refused `rate` anyway goes back to the f
 
 const log = (m: string) => console.log(`[chatbridge ${new Date().toISOString().slice(11, 19)}] ${m}`);
 
-// ---------------------------------------------------------------- world → discord
-
 type Out = { actor: string; text: string; at: number };
 const toDiscord: Out[] = [];
 let postChannel: { send: (o: unknown) => Promise<unknown> } | null = null;
@@ -91,8 +89,6 @@ async function pumpDiscord() {
   posting = false;
 }
 
-// ---------------------------------------------------------------- discord → world
-
 type In = { author: string; text: string; at: number };
 const toWorld: In[] = [];
 let worldWs: WebSocket | null = null;
@@ -123,8 +119,6 @@ async function pumpWorld() {
   }
   speaking = false;
 }
-
-// ---------------------------------------------------------------- world socket
 
 let lastSeq = -Infinity; // dedupe guard across reconnects (a log re-delivery overlaps live)
 let myId: string | null = null; // the bridge's own identity (opaque), from the snapshot
@@ -180,7 +174,7 @@ function connectWorld() {
       const seq = msg.from + i;
       if (seq <= lastSeq) return;
       lastSeq = seq;
-      if (myId && e.actor === myId) return; // our own speech echoing back
+      if (myId && e.actor === myId) return;
       const text = String(e.body?.text ?? "").trim();
       if (!text) return;
       const actor = names[e.actor] ?? String(e.actor);
@@ -189,8 +183,6 @@ function connectWorld() {
     });
   };
 }
-
-// ---------------------------------------------------------------- discord
 
 /** The Discord → world loop gate: our own posts always (the webhook mirror, or the bot account's plain posts); other
  *  bots and webhooks unless ALLOW_BOTS. */

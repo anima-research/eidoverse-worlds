@@ -3,7 +3,6 @@ import fs from "node:fs"; import { spawn, spawnSync } from "node:child_process";
 /** `born` is when the process started, on Windows only: read for comparing within one table, so its unit doesn't matter. */
 export type Row = { pid: number; pgid: number; ppid: number; zombie: boolean; born?: number };
 
-// ---- Windows: the process table from the kernel's own list, in process (the same processes Win32_Process reports) ----
 /** Which source answered the last Windows table read: "kernel" (in process) or "powershell" (Win32_Process). */
 export const winTable = { source: "" as "" | "kernel" | "powershell" };
 /** The rows of a SystemProcessInformation buffer (64-bit Windows). Each entry holds the distance to the next one at 0 (0: the
@@ -32,7 +31,6 @@ export function kernelTable(): Row[] | null {
   return tableFailed("the list is over 64 MB");
 }
 
-/** Every process on this machine, as far as this OS lets us see it. */
 export function processTable(platform: NodeJS.Platform = process.platform): Row[] {
   const proc = platform === "linux" ? procTable() : null; if (proc) return proc;
   if (platform === "win32") {
@@ -95,7 +93,7 @@ export function killSuite(root: number, sig: NodeJS.Signals, platform: NodeJS.Pl
   for (const pid of (members.length ? members : [root]).reverse()) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", timeout: 15_000 });
 }
 
-// ---- the gate's kill path, asynchronous end to end: on Windows a synchronous WMI query or taskkill can block forever when a
+// Asynchronous kill path: on Windows a synchronous WMI query or taskkill can block forever when a
 // grandchild holds its pipe. Each child call here has a bound, past which we give up on the answer and say so.
 
 function outputOf(cmd: string, args: string[], ms: number): Promise<string | null> {
@@ -137,7 +135,7 @@ export async function stillRunning(read: () => number[] | null | Promise<number[
 }
 let unlistedSaid = false;
 
-// ---- Windows: a job object. A process id and a parent id are not proof of ancestry there: ids are reused and a parent id is
+// Windows job object: a process id and a parent id are not proof of ancestry there: ids are reused and a parent id is
 // never updated, so a walk from a suite's id can claim processes that ran long before it (CI run 46055310133: 127 of them,
 // the runner's own ancestors among them). A job is the kernel's own record of what a process started, whoever has exited since.
 type Job32 = { CreateJobObjectW(a: null, n: null): bigint; OpenProcess(access: number, inherit: number, pid: number): bigint; AssignProcessToJobObject(j: bigint, h: bigint): number;

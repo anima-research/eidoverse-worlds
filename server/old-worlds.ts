@@ -85,7 +85,6 @@ export function oldWorldAt(dir: string, name: string): OldWorld | null {
     approve: `${claimHead} translate ${name} --no-founder-key --approved ${HASH_PLACEHOLDER} --operator-only-no-owner --claim`, visitor: visitorText(name, "translatable") };
 }
 
-/** Every old world in `dir`, by name. */
 export function oldWorldsIn(dir: string): OldWorld[] {
   let names: string[]; try { names = fs.readdirSync(dir).sort(); } catch { return []; }
   return names.map((n) => oldWorldAt(dir, n)).filter((o): o is OldWorld => !!o);

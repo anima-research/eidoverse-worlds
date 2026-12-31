@@ -20,11 +20,9 @@ type ActorState = {
   worlds: Map<string, CachedSay[]>;
   /** Total lines currently on disk in `<actorId>.jsonl` (triggers compaction past 2 * maxPerBucket). */
   diskLines: number;
-  /** Unflushed JSONL lines queued for O(1) append. */
   pending: string[];
   /** True when compaction or redaction requires an atomic rewrite of this actor's file. */
   needsRewrite: boolean;
-  /** True once loaded from disk (if cacheDir is set). */
   loaded: boolean;
 };
 
@@ -278,7 +276,6 @@ export class ChatCache {
             await appendFile(file, batch.join(""), { mode: 0o600 });
             st.diskLines += batch.length;
           } catch (e) {
-            // Re-queue failed lines at the front so a subsequent flush retries.
             st.pending.unshift(...batch);
             console.error("[mcpl] chat-cache append failed:", (e as Error).message);
           }

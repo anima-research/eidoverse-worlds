@@ -390,7 +390,7 @@ export class FfmpegOpusDecoder {
     }
 
     const seqDelta = (seq - this.lastSeq) & 0xffff;
-    if (seqDelta === 0) return; // exact duplicate
+    if (seqDelta === 0) return;
 
     // Outside normal forward window (late packet or sender sequence restart under the same SSRC):
     // RFC 3550 two-consecutive-packet resync prevents permanent deafness after an encoder restart.

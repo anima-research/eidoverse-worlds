@@ -25,8 +25,6 @@ if (!ELEVEN_KEY) console.warn("⚠ no ELEVEN_KEY — synthesis will fail");
 
 const log = (m: string) => console.log(`[voicebot ${new Date().toISOString().slice(11, 19)}] ${m}`);
 
-// ---------------------------------------------------------------- synthesis
-
 async function synth(actor: string, text: string): Promise<ArrayBuffer | null> {
   const voice = voices[actor] ?? voices["*"];
   if (!voice || voice.startsWith("REPLACE")) { log(`no voice for "${actor}" — skipped${DRY_RUN ? `: ${text.slice(0, 60)}` : ""}`); return null; }   // DRY_RUN names the line (voicebot-test greps it)
@@ -39,12 +37,10 @@ async function synth(actor: string, text: string): Promise<ArrayBuffer | null> {
   return await r.arrayBuffer();
 }
 
-// ---------------------------------------------------------------- playback
-
 type Line = { actor: string; text: string; at: number };
 const queue: Line[] = [];
 let playing = false;
-let player: any = null; // AudioPlayer when Discord is up
+let player: any = null;
 
 async function playDiscord(mp3: ArrayBuffer) {
   const { createAudioResource, StreamType, AudioPlayerStatus, entersState } = await import("@discordjs/voice");
@@ -80,8 +76,6 @@ async function pump() {
   playing = false;
 }
 
-// ---------------------------------------------------------------- discord
-
 async function connectDiscord() {
   if (DRY_RUN) { log("DRY_RUN — skipping Discord"); return; }
   const TOKEN = process.env.DISCORD_TOKEN ?? "";
@@ -102,8 +96,6 @@ async function connectDiscord() {
   conn.subscribe(player);
   log(`voice: joined channel ${CHANNEL_ID} in ${guild.name}`);
 }
-
-// ---------------------------------------------------------------- world
 
 const names: Record<string, string> = {}; // identity → display name, as the world sends them
 let head = -1;                             // the log's head at join: lines at or before it are history

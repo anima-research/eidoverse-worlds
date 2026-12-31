@@ -7,7 +7,6 @@ import { heapStats } from "bun:jsc";
 import { processTableAsync, suiteMembers, suiteMembersAsync, killSuiteAsync, winJob } from "./proc-group.ts";
 import { killFirstOnOom } from "./oom-killable.ts";
 
-// ---- the child's side --------------------------------------------------------------------------------------------------
 // The event-loop handles this process holds, as Bun's heap sees them (process.getActiveResourcesInfo is a stub in Bun).
 // Not seen (checked, Bun 1.4.4 on Linux and Windows): fs.watch and Worker, so HANDLE's Watcher|Worker match nothing today.
 const HANDLE = /Timeout|Immediate|Listener|Socket|Server|Watcher|Subprocess|Worker/;

@@ -137,7 +137,6 @@ export class NoiseGate {
     this.emit({ kind: "act", who: id, text, ts });
   }
 
-  /** Cancel all held narration (session ending). */
   dispose() {
     for (const s of this.ids.values()) {
       if (s.pending) { clearTimeout(s.pending.timer); s.pending = null; }

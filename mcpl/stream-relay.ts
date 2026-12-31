@@ -7,7 +7,6 @@ import { graphemeList } from "../shared/text.js";
 
 export type CaptionState = "streaming" | "aborted";
 
-/** What the relay signals through: the body the host's stream belongs to. */
 export interface StreamBody {
   caption(text: string, utt: number, state?: CaptionState): void;
 }
@@ -82,7 +81,6 @@ interface StreamEntry {
 }
 
 export class StreamRelay {
-  /** Single source of truth for every `toolCallId`'s lifecycle phase. */
   private entries = new Map<string, StreamEntry>();
   /** ToolCallIds aborted by door-side barge-in whose paired `tools/call` has not yet arrived (maps id -> shown text). */
   private interrupted = new Map<string, string>();

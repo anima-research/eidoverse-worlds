@@ -331,7 +331,6 @@ async function skeletonFor(httpBase: string, avatarPath: string): Promise<Record
   return P;
 }
 
-/** The skeleton in this glTF, or null for one with none. */
 async function skeletonOf(g: any, key: string): Promise<Record<string, any> | null> {
   const m = await loadSim();
   if (!m) return null;

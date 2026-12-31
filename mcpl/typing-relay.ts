@@ -1,6 +1,5 @@
 /** Keeps an agent's typing dots alive during MCPL `channels/typing` turns by re-signalling the latest `start`'s body until `stop` or `overdueMs`. */
 
-/** What the relay signals through: the body the host's `start` was for. */
 export interface TypingBody {
   typing(): void;
 }
@@ -43,7 +42,6 @@ export class TypingRelay {
     this.body = null;
   }
 
-  /** Whether the relay is keeping the dots up. */
   get active(): boolean {
     return this.timer !== null;
   }

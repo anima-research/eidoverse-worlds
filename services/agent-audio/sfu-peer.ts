@@ -174,7 +174,6 @@ export class SfuPeer {
       await myPc.setRemoteDescription({ type: "offer", sdp });
       if (this.pc !== myPc || this.closed) return;
 
-      // Bind our outbound audio track to the server's recvonly floor m-line (the publish slot).
       const offerDirs = offerAudioDirections(sdp);
       const transceivers = myPc.getTransceivers();
       let attached = false;

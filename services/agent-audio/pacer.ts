@@ -68,7 +68,6 @@ export class RtpPacer {
     return dropped;
   }
 
-  /** Approximate queued audio duration in ms. */
   queuedMs(): number {
     let samples = 0;
     for (const item of this.queue) if (item.kind === "rtp") samples += item.samples;

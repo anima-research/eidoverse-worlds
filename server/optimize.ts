@@ -41,7 +41,6 @@ function endEncoder(p: { pid: number; exitCode: number | null; signalCode: strin
   else p.kill("SIGKILL");
 }
 
-// ---- ONE libvips per process ------------------------------------------------
 // Never import "sharp" by bare specifier here: a second libvips in-process corrupts encoder output into bytes that
 // are not images. Use getSharp(), which resolves gltf-transform's own copy (resolveNestedSharp, tools-stamp.ts) and
 // fails closed. Why: docs/research/optimize-design-notes.md#one-libvips-per-process
@@ -529,7 +528,6 @@ export async function optimizeGlbLod(bytes: Uint8Array, encoder: string | null, 
   return { out: await io.writeBinary(doc), verdict: null, before, after, permissive, texOnly, texRatio, ...tally };
 }
 
-// ---- output validation ------------------------------------------------------
 // An optimizer may give up, but may not emit bytes it has not checked: an intact GLB can still carry image bytes that
 // are not images (the two-libvips hazard, docs/research/optimize-design-notes.md#one-libvips-per-process), and every
 // consumer trusts the mimeType. So each embedded image's magic is checked against its declared type.
@@ -568,7 +566,6 @@ export function findImageLies(bytes: Uint8Array): ImageLie[] {
   return out;
 }
 
-// ---- KTX2 for VRMs: the surgical container rewrite -------------------
 // gltf-transform drops unknown extensions on read, and a VRM is mostly unknown extensions, so a VRM never touches a
 // Document: the only mutations are image bytes → KTX2, the bufferView offsets that implies, and the JSON declaring them.
 // validateVrmRewrite checks the output and throws (CLI exit 1) rather than return anything questionable.

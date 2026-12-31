@@ -284,7 +284,6 @@ export class BodyStateReader {
     };
     const profileOf = (o?: BodyObservation | null, body?: ReachBody) => (body ? { specs: body.contactSpecs, chains: body.bodyTags?.ok ? body.bodyTags.chains : null } : cachedReachProfile(this.httpBase, o?.avatar ?? ""));
     const unread = detail !== "summary" && postureUnavailable(initial);
-    /** Why this body couldn't be solved, or null. */
     let unsolved = unread ? unevaluated(initial) : null;
     /** The limbs of `o` that reach for one that reaches back (heldLimbs), and how far apart those that don't hold are, once
      *  they're solved. */

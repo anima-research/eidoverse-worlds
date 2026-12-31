@@ -73,7 +73,6 @@ export function measureSeat(occupantId, { localAvatar = null } = {}) {
   };
 }
 
-/** Every mounted occupant at once — the table row generator. */
 export function measureAllSeats(opts = {}) {
   return [...avatarMounts.keys()].map((id) => measureSeat(id, opts));
 }

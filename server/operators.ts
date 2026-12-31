@@ -26,7 +26,6 @@ const raw = [...current, ...legacy, ...stored].filter((s) => s.includes(":"));
 if (legacy.length) console.warn(`[operators] WORLD_ADMIN is deprecated and will stop being read: rename it to SERVER_OPERATORS (same accounts, comma-separated)`);
 /** Every operator, live: the env's and the stored ones (a setup-link claim adds here, no restart). */
 export const OPERATORS: Set<string> = new Set(raw);
-/** Is this connection's proven account a server operator here? */
 export const isOperator = (account: string | null | undefined): boolean => !!account && OPERATORS.has(account);
 
 let setupToken: Buffer | null = null;
@@ -36,7 +35,6 @@ export function mintSetupToken(): string | null {
   if (OPERATORS.size) { setupToken = null; return null; }
   const t = randomBytes(32).toString("base64url"); setupToken = digest(t); return t;
 }
-/** Is a setup link open (no operator yet, a token minted)? */
 export const setupOpen = () => !!setupToken && OPERATORS.size === 0;
 /** Claim with the token: the account is stored first, then is the operator; the token dies. Synchronous: two claims can't both win. */
 export function claimSetup(token: string, account: string): "ok" | "refused" | "unsaved" {

@@ -3,9 +3,7 @@ import { compass } from "../shared/water-kind.js";
 
 type View = { terrain?: any; terrainFeatures?: Record<string, any>; terrainTiles?: Record<string, number[]> };
 export type GroundChange = {
-  /** the terrain itself: made (there was none), gone, or changed */
   terrain?: "made" | "gone" | "changed";
-  /** named features set, changed or removed */
   features: { name: string; was?: any; now?: any }[];
   /** what the sculpted layer did: the box [x0, z0, x1, z1] (m) round every sample that moved, and the most any rose or fell (mm) */
   sculpt?: { box: [number, number, number, number]; up: number; down: number };
@@ -14,7 +12,6 @@ export type GroundChange = {
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const LEVEL: number[] = [];
 
-/** What differs in the ground from `prev` to `next`, or null when nothing does. */
 export function groundChange(prev: View, next: View): GroundChange | null {
   const out: GroundChange = { features: [] };
   if (!same(prev.terrain, next.terrain)) out.terrain = !prev.terrain ? "made" : !next.terrain ? "gone" : "changed";

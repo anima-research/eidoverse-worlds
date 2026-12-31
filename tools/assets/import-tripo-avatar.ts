@@ -13,7 +13,6 @@ import { ALL_EXTENSIONS, KHRMaterialsClearcoat, KHRMaterialsIridescence } from '
 import { prune, weld, simplify } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 
-// ---- args -------------------------------------------------------------------
 const args = process.argv.slice(2);
 const input = args.find((a) => !a.startsWith('--'));
 const opt = (k: string, d: string | null = null) => {
@@ -33,7 +32,6 @@ const DONOR = opt('donor', join(dirname(resolve(input!)), 'mythos-PAINT2.glb'));
 const say = (s: string) => console.log(`  ${s}`);
 console.log(`import-tripo-avatar: ${input} → ${NAME}.vrm`);
 
-// ---- 1-3: gltf-transform stages --------------------------------------------
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const doc = await io.read(input!);
 const root = doc.getRoot();
@@ -143,7 +141,7 @@ await doc.transform(prune());
 const tmpGlb = join(OUT_DIR, `.${NAME}.tmp.glb`);
 await io.write(tmpGlb, doc);
 
-// ---- 4: vrmify (JSON-chunk surgery — gltf-transform would strip VRMC_vrm) --
+// JSON-chunk surgery: gltf-transform would strip VRMC_vrm
 const buf = readFileSync(tmpGlb);
 const jsonLen = buf.readUInt32LE(12);
 const g = JSON.parse(buf.subarray(20, 20 + jsonLen).toString());
@@ -286,7 +284,6 @@ say(`vrmified: ${Object.keys(humanBones).length} humanoid bones`);
   }
 }
 
-// ---- 5: scale bake ----------------------------------------------------------
 // height from the hips..head span by a full TRS walk (translations alone once read a negative height on a rotated armature)
 let wpReset = () => {};
 let wq: (i: number) => number[] = () => [0, 0, 0, 1];
@@ -392,7 +389,7 @@ if (sparseScaled) say(`scaled ${sparseScaled} sparse morph-target accessor(s)`);
 for (const sk of g.skins ?? []) {
   const a = g.accessors[sk.inverseBindMatrices];
   const loc = accBytes(a);
-  if (!loc) continue;                 // a skin with no bind matrices to scale
+  if (!loc) continue;
   const { base, stride } = loc;
   const step = stride || 64;
   for (let i = 0; i < a.count; i++) for (const e of [12, 13, 14]) {
@@ -400,7 +397,7 @@ for (const sk of g.skins ?? []) {
     bin.writeFloatLE(bin.readFloatLE(off) * S, off);
   }
 }
-// ---- 5b: collider fit — a springbone collider must not intersect the authored rest pose (an eyeballed head sphere once
+// Collider fit: a springbone collider must not intersect the authored rest pose (an eyeballed head sphere once
 // expelled every back lock at idle). The largest safe sphere is a property of the rig: min rest-tail distance to the
 // center, minus the joint hitRadius and a margin, clamped. After the scale bake, so units match the emitted radii.
 {
@@ -449,7 +446,6 @@ writeFileSync(outPath, out);
 await Bun.file(tmpGlb).unlink?.() ?? Bun.spawnSync(['rm', tmpGlb]);
 say(`wrote ${outPath} (${(out.length / 1048576).toFixed(1)}MB)`);
 
-// ---- 6: verify with the fleet fixtures + both engines -----------------------
 const { glbJson, humanBones: hb, worldPositions, makeAvatar, toppleLean } = await import('./rig-load.mjs');
 const { AmmoRagdoll } = await import('../../client/lib/ragdoll/ammo-ragdoll.js');
 const { ensureAmmo } = await import('../../client/lib/ragdoll/ammo-load.js');

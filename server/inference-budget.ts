@@ -8,14 +8,11 @@ export interface HostBudgetConfig {
   allowSoftwareStream: boolean;
   /** Aggregate render/inference wall-time budget normalized to ms/s over the rolling smoothing window. */
   frameBudgetMsPerSec: number;
-  /** Hard per-frame dimension ceilings. */
   maxWidth: number;
   maxHeight: number;
-  /** Hard per-stream fps ceiling. */
   maxStreamFps: number;
   /** Server-side minimum per-wake coalescing interval (ms); callers cannot request below this floor. */
   minPerWakeCoalesceMs: number;
-  /** Maximum simultaneous active vision streams across all agents. */
   maxActiveStreams: number;
   /** Estimated render cost (ms) per 640x360 stream frame (scaled by pixel count for admission accounting). */
   estStreamFrameMs: number;

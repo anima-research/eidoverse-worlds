@@ -12,7 +12,6 @@ export const gzConfig = {
 const cache = new Map<string, { mtime: number; gz: Uint8Array }>();
 let held = 0;
 
-/** Whether a file of `size` bytes may be gzipped here at all. */
 export const gzipsAt = (size: number) => gzConfig.maxFile <= 0 || size <= gzConfig.maxFile;
 const budget = () => gzConfig.maxBytes > 0 ? gzConfig.maxBytes : Infinity;
 
