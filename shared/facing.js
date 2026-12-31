@@ -39,7 +39,6 @@ export function relativeBearing(fromPos, fromYaw, toPos) {
   if (!(dist >= MIN_SEP_M)) return null;
   const sinY = Math.sin(fromYaw);
   const cosY = Math.cos(fromYaw);
-  // Dot with viewer forward (sinY, cosY) and viewer right (-cosY, sinY)
   const fwd = (dx * sinY + dz * cosY) / dist;
   const right = (dx * -cosY + dz * sinY) / dist;
   const ang = Math.atan2(right, fwd); // 0 = ahead, +pi/2 = right, ±pi = behind, -pi/2 = left

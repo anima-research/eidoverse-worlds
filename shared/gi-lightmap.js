@@ -9,7 +9,6 @@ const HEAD = 16, ENTRY = 16, LITTLE = new Uint8Array(new Uint32Array([1]).buffer
 /** The longest file there can be, in bytes: what the server reads of one before it says no. */
 export const MAX_BYTES = HEAD + ENTRY * MAX_MESHES + 12 * MAX_TRIANGLES + 4 * MAX_SIDE * MAX_SIDE;
 
-// ---- RGB9E5 ----
 const N = 9, B = 15, EMAX = 31, MAXV = ((2 ** N - 1) / 2 ** N) * 2 ** (EMAX - B);
 /** r, g, b ≥ 0 → the u32 (the OpenGL spec's own rounding). */
 export function packRGB9E5(r, g, b) {
@@ -52,7 +51,6 @@ export function decodeLightmap(bytes) {
   return { width, height, density, meshes, texels };
 }
 
-// ---- charts: a mesh's flat faces, each laid flat ----
 /** The most flat faces a mesh may have and still be lightmapped. A box has 6, a 32-sided column 34; a ball has hundreds, and is lit by the probes. */
 export const MAX_CHARTS = 64;
 const QN = 1e3, QD = 1e3;   // a plane's normal to a thousandth, its offset to a millimetre

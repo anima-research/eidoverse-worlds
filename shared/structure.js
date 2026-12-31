@@ -57,13 +57,11 @@ export function edgeBetween(ax, az, bx, bz) {
 /** Grid-local compass: a rotated grid has its own north, so a describer composes these with the grid's yaw (§13). */
 export const SIDES = Object.freeze({ N: 'north', E: 'east', S: 'south', W: 'west' });
 
-/** Which local side of `cell` this edge lies on. */
 export function sideOfCell(axis, x, z, cx, cz) {
   if (axis === 0) return cz === z ? 'N' : 'S';
   return cx === x ? 'W' : 'E';
 }
 
-/** The diagonal cutting a cell, or null. */
 export function diagOf(level, x, z) {
   if (level.walls.has(edgeKey(2, x, z))) return 2;
   if (level.walls.has(edgeKey(3, x, z))) return 3;
@@ -78,7 +76,6 @@ export function halfFor(level, x, z, side) {
   return (side === 'N' || side === 'W') ? ':A' : ':B';
 }
 
-/** Every node a cell contributes to the room/route graph. */
 export function cellNodes(level, x, z) {
   const k = cellKey(x, z);
   if (!diagOf(level, x, z)) return [k];
@@ -93,7 +90,6 @@ export function halfFloored(level, x, z, half) {
   return !only || only === half.replace(':', '');
 }
 
-/** The node of cell (x,z) that touches `side`. */
 export const nodeOnSide = (level, x, z, side) => cellKey(x, z) + halfFor(level, x, z, side);
 
 /** Which half a grid-local point falls in — the describer's and router's way
@@ -129,7 +125,6 @@ export function nodeNeighbours(level, x, z) {
   return out;
 }
 
-/** The whole node graph for a level. */
 export function nodeGraph(level) {
   const adj = new Map();
   const add = (a, b) => {

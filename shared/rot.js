@@ -38,7 +38,6 @@ export function qRotate(q, v, out = [0, 0, 0]) {
   return out;
 }
 
-/** The conjugate: a unit quaternion's inverse. */
 export const qConj = (q) => [-q[0], -q[1], -q[2], q[3]];
 
 /** The rotation of `angle` radians about the unit vector `axis`. */

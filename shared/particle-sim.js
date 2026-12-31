@@ -177,7 +177,6 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     ratio: 1, dropped: 0, driven: false };   // ratio: the share born (quality); dropped: emits a full pool refused; driven: drive()
   const rgba = new Float64Array(4);
   let S, V, F, R, Z, C, SH, FB, lifetime, ramp, initRamp, dirN, bin, nrm, gN, gx, gy, gz, hueOn, RADIAL, INHERIT, COL, SUBS, BURSTS;
-  /** What the document says, as the steps read it. */
   function read() {
     ({ spawn: S, velocity: V, forces: F, rotation: R, size: Z, color: C, shape: SH } = em); FB = em.render.flipbook; lifetime = S.lifetime; BURSTS = S.bursts ?? [];
     ramp = decodeRamp(C.ramp); initRamp = decodeRamp(C.initialRamp); hueOn = C.hue[0] !== 0 || C.hue[1] !== 0;
@@ -286,10 +285,10 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
         const ha = c.heightAt(A[0], A[2]); if (ha == null) continue;   // a shore's edge: no crossing
         s = sides[i * NH + ci] ||= A[1] >= ha ? 1 : -1;   // its side, from where it was first seen; under it now: the surface came past
         const dA = A[1] - ha - s * r, dB = W[1] - hb - s * r;
-        if (s * dB >= 0) continue;   // ends on its own side
+        if (s * dB >= 0) continue;
         t = s * dA <= 0 ? 0 : dA / (dA - dB);
       } else {
-        if (W[1] >= hb + r) continue;   // ends above it (most steps: one lookup)
+        if (W[1] >= hb + r) continue;
         const ha = c.heightAt(A[0], A[2]);
         t = 0;   // began under it, as a wave rose past it (Godot: under a heightfield is inside it): out at its start
         if (ha == null) t = 1;
@@ -303,9 +302,9 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     const arrived = rest[i] !== bi;
     hit.x = A[0] + (W[0] - A[0]) * first; hit.y = hy; hit.z = A[2] + (W[2] - A[2]) * first; hit.collider = by.name; hit.size = size;
     if (arrived) onCollision?.(hit);
-    const cy = hy + side * r;   // its centre, on its side of the surface
+    const cy = hy + side * r;
     if (framed && !WORLD) lin(Li, hit.x - T[0], cy - T[1], hit.z - T[2], A); else { A[0] = hit.x; A[1] = cy; A[2] = hit.z; }
-    const lx = A[0], ly = A[1], lz = A[2];   // where it meets the surface, in this sim's coordinates
+    const lx = A[0], ly = A[1], lz = A[2];
     if (COL.mode === 'hide') { kill(i); if (arrived) subEmit(i, lx, ly, lz, 'collision'); return; }   // not a death (Godot: hide_on_contact deactivates; at_end is a lifetime's end)
     // rigid (Godot's response): at the surface, the normal part of the velocity out, friction across it, bounce back
     ox[i] = lx; oy[i] = ly; oz[i] = lz;
@@ -318,7 +317,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
     for (let k = 0; k < 3; k++) v[k] = (v[k] - N[k] * vn) * f - N[k] * vn * bounce;
     if (framed && !WORLD) lin(Li, v[0], v[1], v[2], W); else { W[0] = v[0]; W[1] = v[1]; W[2] = v[2]; }
     vx[i] = W[0]; vy[i] = W[1]; vz[i] = W[2];
-    rest[i] = bounce === 0 ? bi : 0;   // no bounce: it stays on the surface, in contact from now on
+    rest[i] = bounce === 0 ? bi : 0;
     if (arrived) subEmit(i, lx, ly, lz, 'collision');   // after the response, as Godot: a rigid parent's targets leave with its bounced velocity
   }
   /** Still on the collider it rests on (within CONTACT of its surface, on its side)? Leaving it ends the contact. */
@@ -363,7 +362,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
   function births(delta) {
     const t0 = spawnClock, end = t0 + delta, t1 = end; spawnClock = end;
     if (S.rate > 0) { const r = S.rate * sim.ratio, a0 = rateAcc, a1 = a0 + r * (t1 - t0);
-      const k = Math.floor(a1), want = Math.min(k, n - live); sim.dropped += k - want;   // past the free slots: dropped in one count, never a call each
+      const k = Math.floor(a1), want = Math.min(k, n - live); sim.dropped += k - want;
       for (let m = 1; m <= want; m++) bornAt(end - (t0 + (m - a0) / r));
       rateAcc = a1 - Math.floor(a1); }
     for (const [j, B] of BURSTS.entries()) {
@@ -405,7 +404,7 @@ export function makeSim(em, { seed = 0, colliders = [], onCollision = null } = {
       }
       let tv = 0;
       if (restart) {
-        if (active[i] && ON_DEATH) subEmit(i, ox[i], oy[i], oz[i], 'death');   // its life is over: the slot is reborn (or rests)
+        if (active[i] && ON_DEATH) subEmit(i, ox[i], oy[i], oz[i], 'death');
         if (!sim.emitting) { kill(i); continue; }
         if (keep < n && Math.floor((i + 1) * keep / n) === Math.floor(i * keep / n)) { kill(i); continue; }
         spawnOne(i, null, localDelta / S.speedScale);   // its age in this step, on the viewer's clock (a world birth's place on the emitter's way)

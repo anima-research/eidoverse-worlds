@@ -16,7 +16,6 @@ export const sha256Bytes = BunHasher
 
 export const sha256Portable = sha256hex;
 
-/** hex string → bytes */
 export const hexBytes = (h) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
 
 /** Lowercase hex of a string's UTF-8 bytes (what node's Buffer.from(s).toString("hex") gives). */

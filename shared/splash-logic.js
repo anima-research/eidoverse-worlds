@@ -1,5 +1,4 @@
 // splashlogic — which bodies in the water ring it and throw it, and how hard. Pure; client/lib/realize/splashes.js draws it.
-// From socketteer's #265 (with nissa-seru's fixes); the rules, case by case: test/water/splash-test.ts.
 import { isNum, isFiniteVec3 } from './protocol/is.js';
 
 /** Tunables, in metres and seconds. */
@@ -57,7 +56,7 @@ export function makeSplashTracker(surfaceAt, emit) {
     const seen = new Set();
     for (const b0 of bodies) {
       seen.add(b0.key);
-      if (!isFiniteVec3(b0.root)) continue;   // kept as it was
+      if (!isFiniteVec3(b0.root)) continue;
       const rawParts = Object.fromEntries(Object.entries(b0.parts ?? {}).filter(([, p]) => isFiniteVec3(p)));
       // Non-humanoid fallback: when humanoid PARTS (hips/hands/feet) are absent, sample the body's root/center so entry plunges splash & ripple too
       if (!Object.keys(rawParts).length) {
@@ -74,7 +73,7 @@ export function makeSplashTracker(surfaceAt, emit) {
         // a far body's bones are re-posed every 2nd or 4th frame (remotes.js lodTick): its speed is over the time since its last pose
         if (prev && p[0] === prev.x && p[1] === prev.y && p[2] === prev.z) continue;
         const ps = surfaceAt(p[0], p[2]);
-        const h = ps == null ? null : p[1] - ps;   // height above the surface; null where there is no water
+        const h = ps == null ? null : p[1] - ps;
         const el = prev ? clock - prev.t : 0;
         const jumped = prev && Math.hypot(p[0] - prev.x, p[1] - prev.y, p[2] - prev.z) > Math.max(SPLASH.JUMP, SPLASH.FASTEST * Math.min(el, SPLASH.REPOSE * dt));
         let splashT = prev?.splashT;
@@ -91,7 +90,7 @@ export function makeSplashTracker(surfaceAt, emit) {
         }
         s.parts[name] = { h, x: p[0], y: p[1], z: p[2], t: clock, splashT };
       }
-      if (surf == null || ry > surf || surf - ry > b.height + SPLASH.DEEP) { s.wake = null; continue; }   // dry, or wholly under
+      if (surf == null || ry > surf || surf - ry > b.height + SPLASH.DEEP) { s.wake = null; continue; }
       const w = s.wake;
       // just in the water (walked in, or arrived): its first idle ring waits
       const settle = () => { s.idleT = clock + SPLASH.IDLE_GAP * (0.5 + 0.5 * Math.random()); };
@@ -105,8 +104,8 @@ export function makeSplashTracker(surfaceAt, emit) {
         if ((w.d >= SPLASH.WAKE_STEP || clock - w.t >= gap * 2) && clock - w.t >= SPLASH.WAKE_MIN_GAP) {
           w.d = 0; w.t = clock;
           const strength = Math.min(1, 0.3 + speed / 4);
-          if (b.swimming) emit.ripple(rx, rz, strength);   // a swimmer's chest pushes the wake
-          else {   // a wader sheds rings at whichever legs are in the water
+          if (b.swimming) emit.ripple(rx, rz, strength);
+          else {
             let any = false;
             for (const leg of ['leftFoot', 'rightFoot']) {
               const f = b.parts[leg];
@@ -121,7 +120,7 @@ export function makeSplashTracker(surfaceAt, emit) {
         emit.ripple(rx, rz, 0.18);
       }
     }
-    for (const k of state.keys()) if (!seen.has(k)) state.delete(k);   // a body gone: forget it
+    for (const k of state.keys()) if (!seen.has(k)) state.delete(k);
   }
   return { update, get size() { return state.size; } };
 }

@@ -1,4 +1,3 @@
-/** Bones every humanoid rig has. */
 export const REQUIRED_BONES = [
   'hips', 'spine', 'chest', 'neck', 'head',
   'leftUpperLeg', 'leftLowerLeg', 'leftFoot',
@@ -32,7 +31,6 @@ export const FINGER_BONES = (() => {
   return out;
 })();
 
-/** Every bone name a VRM humanoid can carry. */
 export const HUMANOID_BONES = [...REQUIRED_BONES, ...OPTIONAL_BONES, ...FINGER_BONES];
 const HUMANOID_SET = new Set(HUMANOID_BONES);
 

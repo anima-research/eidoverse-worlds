@@ -127,7 +127,6 @@ export function bodyBox(p, scale = 1, level = null) {
 }
 /** Step height at `scale`: small avatars keep the full 0.4 m so standard stairs stay walkable; larger bodies step higher. */
 export const stepFor = (scale = 1, law = MOVER) => law.body.step * Math.max(1, clampScale(scale));
-/** The body's capsule for a client's collider pass: radius and height for its size. */
 export function capsule(scale = 1) {
   const s = clampScale(scale);
   return { r: MOVER.body.radius * s, tall: MOVER.body.height * s, step: stepFor(s) };

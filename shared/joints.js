@@ -132,7 +132,6 @@ export function torsoRadius(P) {
   return Math.min(0.25, Math.max(0.05, (Math.max(shoulderW, hipW) * 0.42) || spineLen * 0.26));
 }
 
-/** Capsule radius for one bone on a body of the given torso radius. */
 export const boneRadius = (bone, torsoR) => torsoR * (RADIUS_FRAC[bone] ?? 0.4);
 
 /** The segments a reaching arm must not pass through: torso column, head, thighs, and the OTHER arm (the caller drops

@@ -78,7 +78,7 @@ const HOST_STOPS = new Set(["time", "unavailable"]);
  * @param {{run?: Function, depth?: number}} opts run = the sandbox's runScript (omit to skip re-runs)
  */
 export function auditScripts(L, getBlob, { run = null, depth: maxD = 8 } = {}) {
-  const FD = featureDecision(L, KNOWN_FEATURES);   // the log's feature declarations, read once
+  const FD = featureDecision(L, KNOWN_FEATURES);
   const flags = [], skipped = []; let acts = 0, maxDepth = 0, reran = 0;
   L.forEach((a, seq) => {
     if (!isKinded(a) || a.kind !== "request" || !isScriptActor(a.actor) || a.verb !== "script") return; acts++;

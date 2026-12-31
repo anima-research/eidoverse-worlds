@@ -2,7 +2,6 @@
 export const GLB_MAX_JSON = 16 * 1024 * 1024;
 /** Upper bound on glTF nodes for synchronous authoritative body profiling (well above any real avatar). */
 export const MAX_GLTF_NODES = 8192;
-/** The JSON chunk of a .glb / .vrm. */
 export function glbJson(buf) {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   if (dv.getUint32(0, true) !== 0x46546c67) throw new Error('not a GLB');
@@ -170,7 +169,6 @@ export function walkGltfGraph(g, { strict = false } = {}) {
 
 /** The helpers that need vector maths, bound to the host's THREE (so this file imports none). */
 export function rigMath(THREE) {
-  /** World rest position of any node, by walking the TRS tree. */
   function worldPositions(g) {
     const world = worldMatrices(g);
     return (i) => new THREE.Vector3().setFromMatrixPosition(world(i));

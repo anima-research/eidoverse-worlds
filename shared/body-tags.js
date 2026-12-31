@@ -74,7 +74,6 @@ export function normalizeBendLimits(raw, count, defaultDeg = DEFAULT_AIM_BEND_DE
   return Array.from({ length: count }, () => defaultDeg);
 }
 
-/** Normalize one `reach:<name>` chain/effector declaration. */
 export function normalizeReachChain(name, raw, fallbackNode = null) {
   const src = raw && typeof raw === 'object' ? raw : {};
   let nodes = Array.isArray(src.nodes)
@@ -188,7 +187,6 @@ export function bodyTagsFromGltf(gltf) {
     return null;
   };
 
-  // 1) Per-node `node.extras.eidoverse.tags`
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
     const nm = nodeNames[i];
@@ -224,7 +222,6 @@ export function bodyTagsFromGltf(gltf) {
     }
   }
 
-  // 2) Asset-level `asset.extras.eidoverse.body`
   const assetBody = gltf?.asset?.extras?.eidoverse?.body;
   if (assetBody && typeof assetBody === 'object') {
     if (assetBody.tags && typeof assetBody.tags === 'object') {

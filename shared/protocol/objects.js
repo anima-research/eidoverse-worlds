@@ -22,7 +22,7 @@ export function rootOf(rec, id) {
   let at = id;
   for (let n = 0; n < 64; n++) {
     const c = rec(at); if (c === undefined || c === null) return id;
-    if (c.socket !== undefined || c[ROOT] !== undefined) return isRootC(c) ? at : id;   // the climb stops at a root or a socket
+    if (c.socket !== undefined || c[ROOT] !== undefined) return isRootC(c) ? at : id;
     const up = c.parent?.to; if (typeof up !== "string" || up === id) return id;
     at = up;
   }

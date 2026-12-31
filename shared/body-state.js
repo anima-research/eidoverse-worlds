@@ -28,7 +28,7 @@ export function bodyStateWire({ support, posture, v }) {
   return out;
 }
 
-// ---- samples from before these fields: they said `bodyMode` (a fact or a choice, in one word), and before that only a clip
+// Legacy samples used `bodyMode`, or before that only `clip`.
 const OLD_MODES = { stand: null, sit: null, lie: null, swim: 'water', fly: 'air', fall: 'none' };
 export const isOldBodyMode = (m) => typeof m === 'string' && Object.hasOwn(OLD_MODES, m);
 const CLIP_SUPPORT = { swim: 'water', tread: 'water', fly: 'air', soar: 'air', glide: 'air', flap: 'air', hover: 'air', fall: 'none', jump: 'none' };

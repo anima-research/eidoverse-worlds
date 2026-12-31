@@ -104,7 +104,6 @@ export function whoWords(raw) {
   if (isObj(who) && Array.isArray(who.people)) return who.people.length === 1 ? who.people[0] : `${who.people.length} named people`;
   return "anyone";
 }
-/** A world's role definitions: @world.role-defs (or {} ). */
 export const defsOf = (worldComp) => (isObj(worldComp?.["role-defs"]) ? worldComp["role-defs"] : {});
 
 /** A name that reads as "owner" once width, case and a few look-alikes are folded and every non-letter dropped. Only a

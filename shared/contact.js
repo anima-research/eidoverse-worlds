@@ -441,7 +441,6 @@ export function bodyProfileFromGltf(gltf, anchorCtx, { strict = anchorCtx?.stric
   return { contacts, bounds };
 }
 
-/** Return point names from `specs` whose tags intersect any requested tag. */
 export function contactsMatchingTags(specs, tags) {
   const want = new Set(normalizeContactTags(tags));
   if (!want.size || !specs) return [];

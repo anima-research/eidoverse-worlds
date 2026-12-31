@@ -238,7 +238,6 @@ export function solvePositionIK({
   // Single-node non-floating effector: never detach — delegate to in-place aim.
   if (N === 1) return solveAimChain({ joints, target, maxBendDeg });
 
-  // Articulated multi-joint chain (N >= 2): bottom-up CCD with per-joint angular limits and zero stretch.
   const restOff = [];
   let totalLen = 0;
   for (let i = 0; i < N - 1; i++) {
@@ -317,7 +316,6 @@ export function floatingLimb(chain, points) {
   return { root: points[0], tip: points[points.length - 1], length: Math.min(MAX_REACH_EXTEND_M, chain.maxExtendM ?? DEFAULT_FREE_EXTEND_M) };
 }
 
-/** Dispatch one tagged chain (`bodyTags.chains[name]`) to either `solveAimChain` or `solvePositionIK`. */
 export function solveTaggedChain(chain, joints, target, { targetNormal = null, tipOffset = null, start = null } = {}) {
   if (!chain || !Array.isArray(joints) || !joints.length) {
     return { ok: false, why: 'chain has no resolvable joints on this body' };

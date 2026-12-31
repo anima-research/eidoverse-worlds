@@ -21,7 +21,6 @@ export function undeclared(ids) {
   return { reason: one ? "This world was made before objects had roots, so nothing in it can be marked as the root of an object." : `This world was made without ${ids.join(" and ")}, so nothing in it can use ${ids.length > 1 ? "them" : "it"}.`,
     fix: `A world chooses its features when it is founded. This world was founded without ${one ? "object roots" : ids.length > 1 ? "these" : "this one"}, so it works as it is without ${one || ids.length > 1 ? "them" : "it"}.` };
 }
-/** The feature a set op uses through FEATURE_COMPONENTS, or null. */
 export const featureOfOp = (op) => (op?.op === "set" ? FEATURE_COMPONENTS.get(op.comp) ?? null : null);
 
 const sortedUnique = (xs) => xs.every((x, i) => i === 0 || xs[i - 1] < x);
@@ -72,7 +71,6 @@ export function featureDecision(entries, known) {
 export const declaredBefore = (decision, id, seq) => decision.declaredAt[id] !== undefined && decision.declaredAt[id] <= seq;
 
 const DECLARES = new WeakMap();
-/** Does world `w` have objects (object-root), so what is made gets a root? */
 export const objectsOn = (w) => worldDeclares(w, OBJECT_ROOTS);
 /** featureDecision of world `w`'s log (w.entries) as it stands. Kept per world and extended by the entries appended since
  *  it was last asked, so a request or a join pays for those, not for the whole log. */
@@ -83,7 +81,6 @@ export function worldDecision(w) {
   else if (m.n < E.length) { if (E.slice(m.n).some((e) => e?.kind === "governance")) m.d = featureDecision(E, KNOWN_FEATURES); m.n = E.length; }
   return m.d;
 }
-/** Does world `w` declare feature `id` now? */
 export function worldDeclares(w, id) {
   const d = worldDecision(w);
   return !d.unsupported && !d.malformed && declaredBefore(d, id, w?.entries?.length ?? 0);

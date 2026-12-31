@@ -29,5 +29,4 @@ export function modelWord(model, nameOf = null) {
 }
 /** What a thing shows, by its model's file name. A name of more than two words is marked: a file name can say anything. */
 export const modelName = (model) => nameWords(modelWord(model), /^[\p{L}\p{N}][\p{L}\p{M}\p{N}.]*(?:[ _-]+[\p{L}\p{M}\p{N}.]+)?$/u);
-/** Is this model a VRM (a body)? By its path. */
 export const isVrmModel = (model) => /\.vrm(\?|#|$)/i.test(String(model ?? ""));
