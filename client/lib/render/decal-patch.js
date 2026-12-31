@@ -1,13 +1,8 @@
-// decalpatch — the piece of the world's own surfaces a decal lies on: every triangle that faces the projector, cut to its box
-// (the maths of realize/decals.js; three's vectors only, so a test runs it without a renderer). The same way the body's ground
-// patch is made (avatar/ground-decal.js, three's DecalGeometry), for a box at any angle, with the surfaces' own normals kept, so a
-// poster on a round pillar is lit as the pillar is.
 import * as THREE from 'three';
 
 export const PATCH = Object.freeze({ triangles: 20000 });
 const _v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], _n = new THREE.Vector3(), _e = new THREE.Vector3(), _box = new THREE.Box3(), _inv = new THREE.Matrix4(), _nm = new THREE.Matrix3();
 
-/** Cut a polygon (vertices of `W` numbers, the first three its place) to one side of a plane: axis `a`, sign `s`, half-size `h`. */
 function cut(poly, W, a, s, h) {
   const out = [];
   for (let i = 0, n = poly.length; i < n; i++) {
@@ -23,7 +18,6 @@ function cut(poly, W, a, s, h) {
  *  out. False when the patch has more than PATCH.triangles. */
 export function clipInto(out, geometry, toDecal, half) {
   const pos = geometry?.attributes?.position; if (!pos) return true;
-  // the box in the geometry's own frame: most triangles of a big mesh are turned away here, on their raw numbers
   _box.min.set(-half.x, -half.y, -half.z); _box.max.copy(half); _box.applyMatrix4(_inv.copy(toDecal).invert());
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   if (!_box.intersectsBox(geometry.boundingBox)) return true;

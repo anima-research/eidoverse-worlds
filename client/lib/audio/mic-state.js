@@ -128,13 +128,11 @@ export const micGateInfo = () => {
   // only while its audio graph runs: a suspended AudioContext sends silence
   return { ...info, speaking: gateRunning() && (!!info.speaking || gateSending()) };
 };
-/** Is the lane on the wire a synthesized voice (a synth provider, not a microphone)? */
 export const laneSynthetic = () => !!_lane?.synthetic;
 
 let _carrier = null;
 export const setLaneCarrier = (fn) => { _carrier = fn; };
 const carried = () => !!_lane && !!_carrier?.(_lane);   // may throw: roomHears() is where a throw is told
-/** Does the transport carry the lane? (the mic tests read it) */
 export const laneCarried = () => { try { return carried(); } catch { return false; } };
 
 /** THE ONE ANSWER TO "IS MY VOICE GOING OUT TO THE ROOM RIGHT NOW". The lane is sending (micGateInfo), its track is
@@ -177,7 +175,6 @@ const watchSynth = (on) => {
   if (on) _synthWatch = setInterval(watchRoom, 20);
 };
 
-/** Live mic level 0..1 for UI. */
 export function micAnalyserLevel() { return _meter(); }
 /** The sensitivity bar's level 0..1. A device lane: the device while it is on, muted or not (the bar still moves while
  *  muted, so it can be tuned), and 0 once the mic is off. A synth lane: the source's own level where it keeps one. */
@@ -225,7 +222,6 @@ export function gateFor(rawStream) {
 export const gateIsUnavailable = () => gateUnavailable();
 export const ungatedAllowed = () => ungatedConsent();
 export const rawMicStream = () => _raw;
-/** The transport has let go of its stream: stop the device and say it is not capturing. */
 export function dropDevice() { stopDevice(_raw); _raw = null; setMicLive(false); }
 
 /** Stop the onset watcher and forget the lane (device release is the caller's). */
@@ -237,7 +233,6 @@ export function gateRelease() {
   watchRoom();
 }
 
-/** Turn the mic on or off. The ONE entry point every UI uses. */
 export async function toggleMic() {
   const fn = typeof window !== 'undefined' ? window.__sfuMic : null;
   if (!fn || (typeof window !== 'undefined' && window.__voiceRelayAbsent && !micOn())) {

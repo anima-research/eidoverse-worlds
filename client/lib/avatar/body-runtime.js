@@ -18,7 +18,6 @@ export async function bodyDefFor(libPath) {
   return defForBody(reg?.avatars, libPath);
 }
 
-/** Cap a body's emissive strength (its def's `emissiveMax`): every material of the VRM, once per load. */
 export function capEmissive(vrm, max) {
   if (typeof max !== 'number' || !vrm?.scene) return;
   vrm.scene.traverse((o) => {

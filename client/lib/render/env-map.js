@@ -1,6 +1,3 @@
-// envmap — the reflection map: the one texture that metal and ambient light read (scene.environment), and everything that
-// writes it: a copy of a finished bake (copyEnvironment), a sky's own shader laid flat (paintSkyEnvironment) and the dim
-// gradient of a world with no sky (paintEnvironment). docs/design/SKY-SERVICES.md.
 import { THREE, TSL, scene, renderer } from '../core.js';
 
 // scene.environment is a dedicated small target each fresh bake is blitted into (PMREM from the full bake stalled).

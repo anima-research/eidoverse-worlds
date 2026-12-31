@@ -59,7 +59,6 @@ settings.subscribe('avatars.updateRate', (v) => { setLodBias(LOD_BIAS[v]);
 });
 if (settings.effective('avatars.updateRate') !== 'full') setLodBias(LOD_BIAS[settings.effective('avatars.updateRate')]);
 
-/** Everything the governor has lowered, given back at once. */
 function giveBack(why) {
   for (let i = LEVERS.length - 1; i >= 0; i--) {
     for (let n = 0; n < 16 && LEVERS[i].restore(true); n++) { }
@@ -283,7 +282,6 @@ export function whenCalm() {
   return new Promise((res) => calmWaiters.push(res));
 }
 
-/** Feed once per second with the measured fps. */
 export function governPerformance(fps) {
   pulse++;
   if (presentingNow() !== backoffPresenting) { backoffPresenting = presentingNow(); restoreNeed = RESTORE_STREAK; restoredAt.clear(); }

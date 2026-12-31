@@ -1,7 +1,3 @@
-// skycolor — a world's own sky colour (@world.sky.color: a flat colour or a gradient, shared/gradient.js), one ramp read by
-// all three skies: the detailed sky (dressDetailedSky: the asset library's own shader, unedited, handed the ramp through its
-// hooks), the built-in sky (a dome of ours in SkyMesh's place, with a sun and SkyMesh's clouds) and the plain stand-in of a
-// weak card (sky-interim.js, the ramp painted on its dome). How bright it is at an hour is one rule, shared/gradient.js skyBrightness.
 import { THREE, TSL, scene, camera } from '../core.js';
 import { atFarPlane } from './sky-far.js';
 import { gradientRamp, skyBrightness } from '../../../shared/gradient.js';
@@ -18,7 +14,6 @@ export function setSkyColor(color) {
   key = k; on = next !== null;
   if (!on) return true;
   ramp = next;
-  // the soft light a colour all round gives level ground: its mean over the half sphere, by the cosine of the angle from up
   soft = [0, 0, 0]; let w = 0;
   for (let i = 0; i < N; i++) { const e = (i / (N - 1)) * Math.PI / 2, x = Math.sin(e) * Math.cos(e); w += x; for (let c = 0; c < 3; c++) soft[c] += ramp[i * 4 + c] * x; }
   soft = soft.map((v) => v / w);
@@ -43,10 +38,8 @@ const uniforms = () => (G ??= { bright: TSL.uniform(vec([1, 1, 1])), sunDir: TSL
 // 0 at the horizon and under it, 1 straight up, by the angle: 0.5 is 45° up (Godot's ProceduralSky measures it the same way)
 const heightOf = (dir) => TSL.asin(TSL.clamp(dir.y, 0, 1)).mul(2 / Math.PI);
 const rampAt = (at) => TSL.texture(tex, TSL.vec2(at.mul((N - 1) / N).add(0.5 / N), 0.5)).level(0).rgb.mul(uniforms().bright);
-/** The colour alone along a direction node, at the brightness of the hour. */
 const skyColorNode = (dir) => rampAt(heightOf(dir));
 
-// ---- the detailed sky -----------------------------------------------------------------------------------------------
 /** The options the library's sky is built with, so that its own shader draws our colour: `celestial` is its hook over the
  *  background, under the sun's disc and the clouds, in the picture and in its reflection bake alike. It takes the library's
  *  two-colour blend out and puts the ramp in, greyed and darkened as weather_system.js does the blend (mixG). */
@@ -85,7 +78,7 @@ export function dressDetailedSky(sys, weatherOf, tint) {
     const low = mixG(p.hor, hor, w, k, t), high = mixG(p.zen, 1, w, k, t);
     u.baseLow.value.set(...low); u.baseHigh.value.set(...high); u.tint.value.set(...t);
     u.weather.value.set((w.grey ?? 0) * k, 1 - (1 - (w.dark ?? 1)) * k, hor, Math.min(1, Math.max(0, vis)));
-    if (!on) {   // the colour was taken away: nothing out, nothing in
+    if (!on) {
       u.bright.value.set(0, 0, 0); u.baseLow.value.set(0, 0, 0); u.baseHigh.value.set(0, 0, 0);
     }
   };
@@ -138,14 +131,12 @@ export function showColorSky({ sunPos, sunColor, bright, clouds }) {
 /** What the built-in sky puts in the reflection map, by world direction (render/env-map.js paintSkyEnvironment). */
 export const colorSkyReflected = () => (TSL?.uniform ? (reflected ??= plainSky(TSL.positionWorld.normalize(), false)) : null);
 export const colorSkyObject = () => mesh;
-/** Each frame: the dome rides the eye. */
 export function updateColorSky() { mesh?.position.copy(camera.getWorldPosition(_eye)); }
 export function hideColorSky() {
   if (!mesh) return;
   mesh.removeFromParent(); mesh.geometry?.dispose?.(); mesh.material?.dispose?.(); mesh = null;
 }
 
-// ---- the stand-in (sky-interim.js) ------------------------------------------------------------------------------------
 /** For a painted dome: the brightness now, and the colour (linear, at that brightness) at a height y = -1..1 on a unit sphere. */
 export function paintedAt() {
   const bright = TSL?.uniform ? uniforms().bright.value.toArray() : [1, 1, 1];

@@ -1,5 +1,5 @@
 import { bus } from '../base.js';
-import { chooseCenter } from '../edit/confirm-center.js';   // the house question: the centre card, or the ask quad in a headset
+import { chooseCenter } from '../edit/confirm-center.js';
 import { clampMaxHearingRadius, SPEECH_DEFAULTS } from '../../../shared/speech.js';
 
 const KEY = 'eido.audio.prefs';
@@ -15,7 +15,7 @@ const migrateHearingCap = (p) => (p.maxHearingRadius === undefined && p.earmuffs
   ? { ...p, maxHearingRadius: clampMaxHearingRadius(p.earmuffs) } : p);
 const read = () => { try { const raw = localStorage.getItem(KEY); const parsed = raw ? JSON.parse(raw) : {}; return answered({ ...DEFAULTS, ...migrateHearingCap(parsed) }); } catch { return { ...DEFAULTS }; } };
 let prefs = read();
-if (typeof addEventListener === 'function') addEventListener('storage', (e) => {   // another tab's change
+if (typeof addEventListener === 'function') addEventListener('storage', (e) => {
   if (e.key !== KEY && e.key !== null) return;
   const was = prefs.sttConsent; prefs.sttConsent = read().sttConsent;
   if (prefs.sttConsent !== was) bus.emit('audio:stt-consent', prefs.sttConsent);
@@ -100,7 +100,7 @@ export function setSttConsent(on) {
  *  for a question nobody answered (Esc, the backdrop, another question replacing it, leaving the headset). That one
  *  says no for now and saves nothing, so the next mic-on asks again. Asked again while the question is open, it
  *  returns the open question's answer (asking it once). */
-let asking = null;   // the question in flight: a second ask while it is open (mic on → off → on) shares its answer
+let asking = null;
 export function ensureSttConsent(ask = defaultAsk) {
   if (sttAsked()) return Promise.resolve(prefs.sttConsent === true);
   // one question, one answer: a second copy would be asked again after the first was answered, and its answer would
@@ -108,7 +108,7 @@ export function ensureSttConsent(ask = defaultAsk) {
   if (asking) return asking;
   asking = (async () => {
     const yes = await ask();
-    if (yes !== true && yes !== false) return false;   // dismissed: not an answer
+    if (yes !== true && yes !== false) return false;
     setSttConsent(yes);
     return prefs.sttConsent === true;
   })().finally(() => { asking = null; });
@@ -130,5 +130,4 @@ function defaultAsk() {
 
 const gateThresholdDb = () => -60 + Math.min(1, Math.max(0, prefs.micFloor / 0.2)) * 60;
 
-/** Same threshold as a linear amplitude, for comparing against an RMS reading. */
 export const gateThreshold = () => Math.pow(10, gateThresholdDb() / 20);

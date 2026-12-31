@@ -46,7 +46,6 @@ if (THREE.PhysicalLightingModel) {
   };
 }
 
-/** The full-size pixel an AO texel stands on: the gather and the blur ask of the same one. */
 const pixelOf = (texel, half, full) => floor(texel.add(0.5).div(half).mul(full));
 
 /** GTAO by the published method (Jimenez et al. 2016), in place of three's gather. Three's starts each texel's steps at a random
@@ -61,16 +60,16 @@ function gather(occl, depth, normal, camera) {
     const P = at(here).toConst(), V = normalize(P.negate()).toConst(), N = normalize(normal.load(ivec2(here)).xyz).toConst();
     const c = floor(screenCoordinate).toConst(), a = mod(c.x.add(c.y.mul(2)), AO_TILE), b = mod(c.x.mul(2).add(c.y), AO_TILE);
     const turn = a.mul(AO_TILE).add(b).div(AO_TILE * AO_TILE).toConst(), start = b.mul(AO_TILE).add(a).add(0.5).div(AO_TILE * AO_TILE).toConst();
-    const reach = occl.radius.mul(proj[1][1]).mul(full.y).mul(0.5).div(proj.mul(vec4(P, 1)).w).toConst();   // the radius in pixels, here
+    const reach = occl.radius.mul(proj[1][1]).mul(full.y).mul(0.5).div(proj.mul(vec4(P, 1)).w).toConst();
     const sum = float(0).toVar();
     Loop({ start: 0, end: SLICES, type: 'int', name: 'i' }, ({ i }) => {
       const angle = float(i).add(turn).mul(Math.PI / SLICES).toConst(), dir = vec2(cos(angle), sin(angle)).toConst();   // y up in view, down on screen
       const D = vec3(dir, 0).toConst(), T = normalize(D.sub(V.mul(dot(D, V)))).toConst(), axis = normalize(cross(T, V)).toConst();
       const pn = N.sub(axis.mul(dot(N, axis))).toConst(), len = length(pn).toConst(), nCos = clamp(dot(pn, V).div(max(len, 1e-4)), 0, 1).toConst();
-      const g = acos(nCos).mul(dot(pn, T).lessThan(0).select(-1, 1)).toConst();   // the normal's angle from the view, towards T
-      const low = vec2(sin(g).negate(), sin(g)).toConst(), top = low.toVar();   // cosines of the surface's own horizons: along T, and back
+      const g = acos(nCos).mul(dot(pn, T).lessThan(0).select(-1, 1)).toConst();
+      const low = vec2(sin(g).negate(), sin(g)).toConst(), top = low.toVar();
       Loop({ start: 0, end: STEPS, type: 'int', name: 'j' }, ({ j }) => {
-        const off = (sign) => { const t = float(j).add(start).div(STEPS); return dir.mul(vec2(sign, -sign)).mul(t.mul(t).mul(reach).add(1)); };   // closer together near the pixel, and never the pixel
+        const off = (sign) => { const t = float(j).add(start).div(STEPS); return dir.mul(vec2(sign, -sign)).mul(t.mul(t).mul(reach).add(1)); };
         const one = (sign, k) => {
           const d = at(floor(here.add(0.5).add(off(sign)))).sub(P).toConst(), l = length(d).toConst();
           const far = max(l.div(occl.radius), abs(d.z)).toConst();   // faded out at the radius, and at a metre nearer or farther (three's thickness, without its edge)
@@ -125,7 +124,6 @@ export function makeAo(pre, camera) {
   return {
     occl, u,
     set(p) { u.radius.value = p.radius; u.intensity.value = p.intensity; u.power.value = p.power; },
-    /** After the pre-pass drew: the scene's context reads this view's AO. */
     bind() { aoTexture().value = pre.target.texture; },
     dispose() { occl.dispose(); },
   };

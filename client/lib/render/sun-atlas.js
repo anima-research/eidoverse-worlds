@@ -42,7 +42,6 @@ export class CascadedSunShadowNode extends ShadowNode {
       this.data.push(new Vector4()); this.bias.push(0); this.texel.push(0); this.softBox.push(new Vector4()); this.softSpan.push(new Vector2());
     }
   }
-  /** Cascade i's tile: its column and its row, from the bottom. */
   at(i) { return [i % this.cols, Math.floor(i / this.cols)]; }
   tile() { return Math.max(16, Math.round(this.shadow.mapSize.x / 2)); }
   setupRenderTarget(shadow, builder) {
@@ -64,7 +63,7 @@ export class CascadedSunShadowNode extends ShadowNode {
     const near = view.near, max = Math.max(near + 1e-3, Math.min(this.maxFar, view.far));
     const ends = splitEnds(n, near, max);
     const L = this.light;
-    L.getWorldPosition(_dir).sub(L.target.getWorldPosition(_a)).normalize();   // toward the sun
+    L.getWorldPosition(_dir).sub(L.target.getWorldPosition(_a)).normalize();
     _up.set(0, 1, 0); if (Math.abs(_up.dot(_dir)) > 0.99) _up.set(0, 0, 1);
     _m.lookAt(_c.set(0, 0, 0), _a.copy(_dir).negate(), _up);           // light space: +z toward the sun, a pure rotation
     _m.extractBasis(...this.axes);
@@ -79,10 +78,9 @@ export class CascadedSunShadowNode extends ShadowNode {
       const end = ends[i], begin = i === 0 ? near : this.data[i - 1].z;   // a cascade covers the blend band before it
       const blendFrom = i === n - 1 ? FADE_START * max : end - BLEND * end;
       this.data[i].set(i === 0 ? -1e10 : begin, end, blendFrom, 0);
-      // the slice's 8 corners, in view space, then light space
       _c.set(0, 0, 0);
       for (let j = 0; j < 4; j++) {
-        _p.set(j === 0 || j === 1 ? 1 : -1, j === 0 || j === 3 ? 1 : -1, zN).applyMatrix4(inv);   // a near-plane corner, view space
+        _p.set(j === 0 || j === 1 ? 1 : -1, j === 0 || j === 3 ? 1 : -1, zN).applyMatrix4(inv);
         const at = (v, d) => (view.isPerspectiveCamera ? v.copy(_p).multiplyScalar(d / -_p.z) : v.set(_p.x, _p.y, -d));
         at(_corner[2 * j], begin); at(_corner[2 * j + 1], end);
       }
@@ -94,7 +92,7 @@ export class CascadedSunShadowNode extends ShadowNode {
       const texel = (2 * r) / res;
       _c.x = Math.round(_c.x / texel) * texel;
       _c.y = Math.round(_c.y / texel) * texel;
-      _c.z = top + this.margin;                                          // the caster ceiling, toward the sun
+      _c.z = top + this.margin;
       const cam = this.cams[i];
       cam.position.copy(_c).applyMatrix4(_m);
       cam.quaternion.setFromRotationMatrix(_m);
@@ -138,7 +136,7 @@ export class CascadedSunShadowNode extends ShadowNode {
       const intensity = reference('intensity', 'float', this.shadow).setGroup(renderGroup);
       const world = shadowPositionWorld.toVar(), nrm = normalWorld.toVar();
       const depth = positionView.z.negate().toVar();
-      const value = float(1).toVar('sunShadow'), left = float(1).toVar();   // left: the share no cascade has taken yet
+      const value = float(1).toVar('sunShadow'), left = float(1).toVar();
       // near to far, each blend band leaving the rest to the cascade behind it (the last one's to no shadow). The tiles are fitted
       // to one view and read by others too (a mirror, the desktop view of a headset): a point that is not in a cascade's own tile
       // goes to the next that has it (reading the neighbour's tile, a mirror showed no shadows 9 to 18 m behind you)

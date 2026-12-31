@@ -31,7 +31,6 @@ const giOn = () => settings.effective('gi.enabled');
 const GI_BOUNDS = Object.freeze({ lights: 16, meshes: 256 });
 const CUBE = 16;   // px a side of the six pictures each light probe takes
 
-// ---- pure: what to bake ----
 const MIN_EXTENT = 0.01;   // m: a side thinner than this is no room, and three divides by the grid's extent in every lit shader
 /** The light probes along a volume's box, or null (no extent): on its faces and `spacing` apart, wider past MAX_PROBES. */
 export function probeCounts({ size, spacing }) {
@@ -68,29 +67,27 @@ export function gridNodeProblem(Base) {
 // the ceiling, and an id in every lit pipeline's key.
 let lit = null, coming = null;   // { id, bake, grid, energy, dark? }: in the scene (dark: it lights nothing); and its successor, while the programs it needs are made
 let dirty = false, plannedAt = -Infinity, retryAt = Infinity, starting = false, LPG = null, failed = null, replans = 0;
-let candidates = [], wanted = null, viewCheckAt = 0;   // the volumes with a bake to draw; the one chosen; when the view was last asked
-let chain = new Set();   // every volume and what it hangs under: a change to any may move or change one
+let candidates = [], wanted = null, viewCheckAt = 0;
+let chain = new Set();
 const PLAN_MS = 250, RETRY_MS = 30000;   // a dragged volume follows at this pace; a server that was down is asked again after
 const touch = () => { dirty = true; };
-let changes = 0;   // counts what may change a bake's standing, so a card asks again after one
+let changes = 0;
 onWorldChange((ev) => {
   if (ev.type === 'world') return;
   if (ev.type === 'reset') { clear(); candidates = []; chain = new Set(); }
   if (ev.type !== 'change' || !(ev.what === 'pose' || ev.what === 'born') || !moves(ev.id)) changes++;
   if (ev.type !== 'change' || chain.has(ev.id) || state.st.entities?.[ev.id]?.['gi-volume'] !== undefined) touch();
-  if (ev.type !== 'change' || lampChain.has(ev.id) || state.st.entities?.[ev.id]?.light !== undefined) lampChanges++;   // a lamp, or what one hangs under
-  if (ev.type !== 'change' || mapChain.has(ev.id)) mapChanges++;   // a thing that wears the lightmap, or what one hangs under
+  if (ev.type !== 'change' || lampChain.has(ev.id) || state.st.entities?.[ev.id]?.light !== undefined) lampChanges++;
+  if (ev.type !== 'change' || mapChain.has(ev.id)) mapChanges++;
 });
 settings.subscribe('gi.enabled', () => { touch(); bus.emit?.('gi-status'); });
 
-/** A grid's box (three's LightProbeGrid: width/height/depth, and the box its node reads), about its own origin; where that is, `toLocal`. */
 function place(grid, vol, counts) {
   [grid.width, grid.height, grid.depth] = vol.size; grid.falloff = falloffOf(vol, counts);
   grid.userData.toLocal = toLocalOf(vol); grid.updateMatrixWorld(true); grid.updateBoundingBox?.();
 }
 function free(l) { if (!l) return; l.shown?.free(); l.shown = null; scene.remove(l.grid); l.grid.texture?.dispose?.(); l.grid.texture = null; l.grid.dispose(); }
 function clear() { free(lit); free(coming); lit = coming = null; lampsNow(); }
-// ---- the lightmap of the bake in the scene ----
 const maps = new Map();   // address -> a promise of {map} | {error}
 function mapOf(address) {
   if (!maps.has(address)) {
@@ -110,7 +107,7 @@ function mapOf(address) {
 // mapChanges counts what may change which meshes wear the lightmap: a change to a thing that has worn it (or to what one hangs
 // under), never a person walking by: working the room's hashes out again is tens of milliseconds in a big room.
 const stamps = { grid: 0, map: 0 };   // when the grid joined the scene and when the lightmap last went on or off a mesh (ms, performance.now): for whoever times a freeze
-let mapChanges = 0, mapAt = -1, mapAsked = 0, mapFull = 0, mapHeld = false, mapThings = null, mapChain = new Set(), mapMs = 0;   // held: a bake is looking at the room
+let mapChanges = 0, mapAt = -1, mapAsked = 0, mapFull = 0, mapHeld = false, mapThings = null, mapChain = new Set(), mapMs = 0;
 async function mapNow() {
   const l = lit; if (!l?.file.lightmap || l.shown) return;
   const f = await mapOf(l.file.lightmap); if (lit !== l || l.shown) return;
@@ -133,7 +130,6 @@ function mapSync(t) {
   }
   l.shown.sync(wanted); const n = l.shown.count(); if (n !== l.mapped) stamps.map = Math.round(performance.now()); l.mapped = n;
 }
-// ---- the static lamps the grid in the scene holds ----
 const lampKey = (id) => `complight:${id}`;   // realize/models.js's request for a thing's light
 let lampChanges = 0, lampsAt = -1, lampsAsked = 0, lampChain = new Set(), lampsMs = 0;
 /** Tell the rig which lamps the shown bake holds (none: no grid, or no static lamp in the world). Asked again when a lamp, or
@@ -159,7 +155,6 @@ function show(vol, bake) {
   const next = coming = { id: vol.id, bake: vol.bake, file: bake, grid, energy: vol.energy, lamps: 0 };
   void warmTwin({ light: grid, without: lit?.grid ?? null }, () => coming === next).catch(() => {}).then(() => { if (coming === next) { free(lit); lit = next; coming = null; scene.add(grid); stamps.grid = Math.round(performance.now()); lampsNow(); void mapNow(); } });
 }
-// off for this page, and said where the capture rig looks (giDebug().off): what throws once throws every time
 function giOff(why) {
   failed = `${why} (${backendName?.() ?? '?'})`;
   console.warn(`[gi] ${failed}; bounce light off on this page`); clear();
@@ -183,7 +178,6 @@ async function ready() {
 }
 
 const files = new Map();   // address -> what it holds, or a promise of it: {bake} | {error}. A few: a world's rooms, not its history
-/** A stored bake's file, fetched once and checked against its name. A server that is down is asked again (`later`). */
 function fileOf(address) {
   if (!files.has(address)) {
     const missed = (error, later) => { if (files.get(address) === got) files.delete(address); return { error, later }; };
@@ -205,14 +199,12 @@ async function replan() {
   const vol = nearestView(candidates); wanted = vol?.id ?? null;
   if (!vol) { darken(); return; }
   if (!await ready()) return;
-  const f = await fileOf(vol.bake); if (dirty) return;   // the world moved on meanwhile: this runs again
+  const f = await fileOf(vol.bake); if (dirty) return;
   if (f.later) retryAt = performance.now() + RETRY_MS;
   if (f.error || !fitsBox(f.bake, vol)) darken(); else show(vol, f.bake);
 }
 
-// ---- the bake: a builder's button (edit/gi-card.js) ----
 let making = null, waited = 0;   // { id, vol, grid, room, steps, i, done(error?) }
-/** The room as it stands round the volume (gi-grid.js), copied: {meshes, lights} of static-room.js. */
 function roomCopy({ meshes, lights }, toLocal) {
   const sc = new THREE.Scene(); sc.background = new THREE.Color(0, 0, 0);
   for (const x of meshes) {
@@ -250,7 +242,7 @@ export async function bakeVolume(id, { write, upload }) {
   mapHeld = true; if (lit?.shown) mapSync(performance.now());   // a bake sees the room's own geometry and materials, never a lightmap that is on them
   const bakeIt = making = { id, vol, counts, i: 0, steps: counts[0] * counts[1] * counts[2] * (vol.bounces + 1) }; bus.emit?.('gi-status', id);
   try {
-    const may = await write(`sha256:${'0'.repeat(64)}`, { dry: true }); if (!may.ok) return no(may.refused?.reason ?? 'the world refused it');   // asked before anything is baked or uploaded
+    const may = await write(`sha256:${'0'.repeat(64)}`, { dry: true }); if (!may.ok) return no(may.refused?.reason ?? 'the world refused it');
     if (!await ready()) return no(failed);
     const set = staticSet([worldBox(vol)], { meshes: GI_BOUNDS.meshes, lights: Infinity }, (L) => L.bakeMode !== 'disabled'), seen = new Set([...set.meshes, ...set.lights.map((L) => L.obj)].map((o) => o && entityOf(o)).filter(Boolean));
     // a bake is drawn at one brightness: at noon too when every lamp in it burns by day, else dimmed by day. In a room with both kinds a
@@ -275,7 +267,6 @@ export async function bakeVolume(id, { write, upload }) {
     bakeIt.room?.traverse((o) => { if (o.isMesh) discardNow(o); }); bakeIt.grid?.dispose(); making = null; mapHeld = false; mapAsked = 0; bus.emit?.('gi-status', id);
   }
 }
-/** Add the static lamps' own light to a finished grid's coefficients (stored order), a few milliseconds a turn so the page lives. */
 async function lampLight(half, vol, counts, set, lights, bakeIt) {
   const toLocal = toLocalOf(vol), ids = set.meshes.map((x) => entityOf(x)), own = (L) => { const id = L.obj && entityOf(L.obj); return id == null ? null : new Set(ids.flatMap((e, i) => (e === id ? [i] : []))); };
   const room = roomTriangles(set.meshes, toLocal), lamps = lampsIn(lights, toLocal, own), bounce = fromHalf(half), sh = bounce.slice(), n = counts[0] * counts[1] * counts[2];
@@ -285,7 +276,6 @@ async function lampLight(half, vol, counts, set, lights, bakeIt) {
   }
   bakeIt.late = 0.3; return { sh: toHalf(sh), bounce, room, lamps, toLocal };
 }
-/** The room's lightmap (gi-lightmap.js): {bytes, width, height, density, meshes} or null when no still mesh of flat faces stands in the box. */
 async function lightmapFor(vol, counts, set, things, { bounce, room, lamps, toLocal }, bakeIt) {
   const objs = roomObjects(), roots = new Set([...objs.values()].filter(Boolean)), hashOf = new Map(things.map((x) => [x.id, x.hash])), under = new Map();
   const found = set.meshes.filter(mappable).map((mesh) => { const id = entityOf(mesh), obj = id != null ? objs.get(id) : null; if (!obj || !hashOf.has(id)) return null;
@@ -308,13 +298,11 @@ function stepBake() {
   if (m.i >= m.steps) m.done();
 }
 
-// ---- where a volume's bake stands, for the builder ----
 let settling = 0;   // when this page stored a bake, until it draws it: fetched, and every lit material made again
 /** What this page is doing about baked light, for the builder's status line: {baking: 0..1}, {showing: true}, or null. */
 export const giWork = () => (making ? { baking: making.steps ? making.i / making.steps : 0 } : settling ? { showing: true } : null);
-/** Why this viewer is shown no baked light at all, or null. */
 const unseen = () => (giOn() ? failed ?? giSupport(renderer) : 'Global illumination is off');
-const known = new Map();   // volume id -> { key, at, standing }
+const known = new Map();
 /** {is: 'none' | 'baking' | 'baked' | 'stale' | 'refused', why?, done? (0..1), unseen?} (shared/gi-bake.js bakeStanding), or null until its file is here. Asked again
  *  at most once a second while the world changes; 'gi-status' says when the answer is another. */
 export function bakeStatus(id) {
@@ -332,9 +320,8 @@ export function volumeOver(id) {
   const size = (v) => v.size[0] * v.size[1] * v.size[2];
   return giVolumesOf(foldOfView(state.st)).filter((v) => worldBox(v).containsPoint(at)).sort((a, b) => size(a) - size(b))[0]?.id ?? null;
 }
-// builder mode: every gi-volume's box, coloured by where its bake stands
 let building = false, outlineAt = 0;
-const outlines = new Map();   // volume id -> { obj, key }
+const outlines = new Map();
 bus.on?.('build-mode', (on) => { building = !!on; outlineAt = 0; });
 function dropOutline(id) { const o = outlines.get(id); if (!o) return; o.obj.parent?.remove(o.obj); disposeGiBoxLines(o.obj); outlines.delete(id); }
 function syncOutlines() {
@@ -352,7 +339,7 @@ function syncOutlines() {
 /** The frame loop's step: show what is stored when the volumes, the setting or the view changed; bake one probe when the frame
  *  budget allows. Neither while a headset session presents: a grid that is there goes on lighting the room. */
 export function updateGi() {
-  if (globalThis.__gpuLost?.fired) return;   // a lost device draws nothing (gpu-lost.js)
+  if (globalThis.__gpuLost?.fired) return;
   const t = performance.now(), xr = renderer.xr?.isPresenting === true;
   if (candidates.length > 1 && !starting && t - viewCheckAt > 500) { viewCheckAt = t; if (nearestView(candidates).id !== wanted) touch(); }
   if (!xr && making?.room && making.i < making.steps) stepBake();
@@ -360,7 +347,7 @@ export function updateGi() {
     starting = true; plannedAt = t; void replan().catch((e) => giOff(`bounce light failed: ${e?.message ?? e}`)).finally(() => { starting = false; });
   }
   if (settling && !dirty && !starting && !coming && t - settling > 500) { settling = 0; bus.emit?.('gi-status'); }
-  const shine = !lit || lit.dark ? 0 : lit.energy * (lit.file.burns ? 1 : glowScale());   // its lamps dim by day as the rig's do
+  const shine = !lit || lit.dark ? 0 : lit.energy * (lit.file.burns ? 1 : glowScale());
   if (lit) lit.grid.intensity = shine;
   if (lit && lampsAt !== lampChanges && t - lampsAsked > 500) lampsNow();
   if (lit?.shown) { lit.shown.intensity(shine); if (t - mapAsked > (mapAt !== mapChanges ? 250 : 1000)) mapSync(t); }

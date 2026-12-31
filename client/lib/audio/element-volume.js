@@ -2,7 +2,7 @@
  *  the old one back in a later task (HTMLMediaElement::setVolume in WebKit). So the look comes later, once, on an element of
  *  its own. Never write a volume where this isn't true: a 0 written while a voice starts keeps it silent for good
  *  (https://bugs.webkit.org/show_bug.cgi?id=335012). `muted` works everywhere. */
-let works = null;   // null until looked: then nobody is heard yet
+let works = null;
 export const volumeWorks = () => works;
 export function lookAtVolume(ms = 250) {
   works = null;

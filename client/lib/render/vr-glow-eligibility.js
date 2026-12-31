@@ -4,7 +4,6 @@
 export const EARN_S = 3;
 export const fresh = () => ({ warmed: false, warming: false, smooth: 0, since: 0, shed: false });
 let session = null;
-/** The session being drawn, or null when none is. */
 export const eyeSession = () => session;
 export function setEyeSession(s) { session = s; return s; }
 /** The governor: this second held the headset's rate (or not), with nothing loading. */

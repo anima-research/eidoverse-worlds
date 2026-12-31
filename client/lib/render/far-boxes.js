@@ -1,12 +1,9 @@
-// farboxes — everything too far away to load, as one draw: a solid box each, the size of its model. A box apiece was a draw
-// apiece, about 2,600 a frame in a world of ten thousand things over 2 km. realize/models.js holds the box of each stand-in
-// here: it is drawn while it is visible. The box itself stays in the scene, undrawn, for what clicks, frames or measures the thing.
 import { THREE, scene } from '../core.js';
 
 /** What a far thing's own mesh wears: never drawn, still hit by a ray. */
 export const UNDRAWN = new THREE.MeshBasicNodeMaterial({ visible: false });
 
-const held = new Set(), fresh = new Set();   // fresh: not placed in the world yet
+const held = new Set(), fresh = new Set();
 let boxes = null, geometry = null, material = null;
 
 function room(n) {
@@ -19,7 +16,7 @@ function room(n) {
   boxes = new THREE.InstancedMesh(geometry, material, size);
   boxes.name = 'far boxes'; boxes.count = 0;
   boxes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  boxes.frustumCulled = false;   // they stand all round you
+  boxes.frustumCulled = false;
   boxes.castShadow = boxes.receiveShadow = false;
   boxes.raycast = () => {};
   boxes.userData = { noWet: true, noCloudShadow: true, noCamCollide: true, noSupportCheck: true, noPick: true, noMaterialOverride: true, skyExempt: true, collision: false };

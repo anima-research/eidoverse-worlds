@@ -39,7 +39,7 @@ export const interimSkyObject = () => mesh;
 /** Show the stand-in, fed by the sky system's {zenith, horizon} vec3 uniforms. */
 export function showInterimSky(uniforms) {
   uni = uniforms ?? null;
-  if (mesh && own !== skyColorOn()) { mesh.removeFromParent(); mesh.geometry.dispose(); mesh.material.dispose(); mesh = null; }   // the world's colour came or went
+  if (mesh && own !== skyColorOn()) { mesh.removeFromParent(); mesh.geometry.dispose(); mesh.material.dispose(); mesh = null; }
   if (!mesh) {
     own = skyColorOn();
     const g = new THREE.SphereGeometry(R, 32, own ? 64 : 16);
@@ -54,7 +54,6 @@ export function showInterimSky(uniforms) {
   paint();
 }
 
-/** Per frame while shown: follow the eye, repaint when the palette moved. */
 export function updateInterimSky() {
   if (!mesh?.parent) return;
   camera.getWorldPosition(mesh.position); mesh.position.y = 0;

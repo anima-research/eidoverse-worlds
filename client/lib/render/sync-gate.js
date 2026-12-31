@@ -17,9 +17,7 @@ const readMarks = (store) => { try { const m = JSON.parse(store?.getItem(INFLIGH
   return m; } catch { return {}; } };
 const writeMarks = (store, m) => { try { if (Object.keys(m).length) store?.setItem(INFLIGHT_KEY, JSON.stringify(m)); else store?.removeItem(INFLIGHT_KEY); } catch {} };
 const mine = (k, page) => !!page && k.startsWith(`${page}:`);
-/** Put a mark up before an over-default program is submitted. */
 export function markInflight(store, token, now = Date.now()) { const m = readMarks(store); m[token] = { t: now }; writeMarks(store, m); }
-/** Take a mark down: its program linked or failed to. */
 export function clearInflight(store, token) { const m = readMarks(store); if (token in m) { delete m[token]; writeMarks(store, m); } }
 /** On a context loss: sets SAFE_KEY if a mark counts (this page's, or another page's unseen or seen less than STALE_MS
  *  ago) and returns whether the flag was written. */
@@ -28,7 +26,6 @@ export function noteContextLost(store, page = '', now = Date.now()) {
   if (!any) return false;
   try { store?.setItem(SAFE_KEY, '1'); return store?.getItem(SAFE_KEY) === '1'; } catch { return false; }
 }
-/** Whether SAFE_KEY is set. It stays set until clearSafeBoot. */
 export function readSafeBoot(store) { try { return store?.getItem(SAFE_KEY) === '1'; } catch { return false; } }
 export function clearSafeBoot(store) { try { store?.removeItem(SAFE_KEY); } catch {} }
 /** Stamps other pages' unseen marks `seen` at `now` and drops those seen STALE_MS ago or later. Returns how many were dropped. */

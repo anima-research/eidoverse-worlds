@@ -16,7 +16,6 @@ const GOLDEN = Math.PI * (3 - Math.sqrt(5)), C = Math.cos(GOLDEN), S = Math.sin(
 /** The disk's radius at a receiver, in the lamp's tangent units (the maths of the shader below; render-shadow-test). */
 export const penumbra = (size, blocker, receiver) => (blocker >= receiver ? 0 : size * (1 / blocker - 1 / receiver));
 
-// ---- who is soft ----
 const asked = new Set();
 const sync = () => { for (const k of ['lamp', 'sun']) wantLightFeature(`soft-${k}`, asked.has(k) && settings.get('shadows.soft') && renderer.backend?.isWebGLBackend !== true); };
 settings.subscribe('shadows.soft', sync);
@@ -34,7 +33,6 @@ const disk = (n, body, dense = false) => {
   const d = vec2(1, 0).toVar();
   Loop(n, ({ i }) => { const r = float(i).add(0.5).div(n); body(d.mul(dense ? r : sqrt(r))); d.assign(vec2(d.x.mul(C).sub(d.y.mul(S)), d.x.mul(S).add(d.y.mul(C)))); });
 };
-/** `sharp` for a light with no size, `soft` for one with */
 const either = (size, sharp, soft) => { const out = float(1).toVar(); If(size.greaterThan(0), () => { out.assign(soft(size)); }).Else(() => { out.assign(sharp()); }); return out; };
 
 /** The receiver's plane: how much further along a tap's ray than the receiver itself the surface is (k0, k: the two rays on the
@@ -51,14 +49,13 @@ export function softLamp(builder, { ray, size, texel, project, compare, inverse 
     const T = select(abs(dir.y).lessThan(0.9), vec3(0, 1, 0), vec3(1, 0, 0)).cross(dir).normalize().toVar(), B = dir.cross(T).toVar();
     // one texel of slack on the plane: a compare reads the four texels round its tap
     const slack = float(1).sub(texel.mul(sqrt(k0.mul(k0).oneMinus().max(0)).div(k0.negate().max(0.1)).add(1)).min(0.2)).toVar();
-    // the point where a tap's ray meets the surface
     const at = (o) => { const w = dir.add(T.mul(o.x)).add(B.mul(o.y)).toVar(); return project(w.mul(zr.mul(along(k0, w.dot(normalWorld))).mul(slack))); };
     const widest = size.mul(NEAREST).div(zr).min(WIDEST).max(texel.mul(REACH_TEXELS)).toVar();
     // the disk's middle, compared before anything is read: three gives a depth texture the sampler its first use asks for
     const c = at(vec2(0, 0)), mid = compare(c, c.z).toVar(), sum = float(0).toVar(), found = float(0).toVar();
     disk(SEARCH, (o) => { const t = at(o.mul(widest)), u = t.z.mul(inverse(t)).sub(1).toVar(); If(u.greaterThan(0), () => { sum.addAssign(u); found.addAssign(1); }); }, true);   // u: receiver / blocker − 1
     const lit = float(1).toVar();
-    If(found.greaterThanEqual(SEARCH), () => { lit.assign(0); })   // blocked wherever it looked: full shadow
+    If(found.greaterThanEqual(SEARCH), () => { lit.assign(0); })
     .ElseIf(found.greaterThan(0).or(mid.lessThan(1)), () => {   // a blocker thinner than the search's steps is still seen under the middle
       const r = size.mul(sum.div(found.max(1))).div(zr).clamp(texel.mul(REACH_TEXELS), widest).toVar(), s = mid.toVar();
       disk(TAPS, (o) => { const t = at(o.mul(r)); s.addAssign(compare(t, t.z)); });
@@ -68,7 +65,6 @@ export function softLamp(builder, { ray, size, texel, project, compare, inverse 
   });
 }
 
-/** Does the program being built hold the sun's soft filter? */
 export const softSunIn = (builder) => softly(builder, 'sun');
 /** One cascade of the sun's atlas, in a program that holds the filter (sun-atlas.js): `node` the cascades, `i` which. */
 export const softSun = (node, i, sharp) => Fn(({ depthTexture, shadowCoord, shadow, depthLayer }) => {
@@ -85,7 +81,7 @@ export const softSun = (node, i, sharp) => Fn(({ depthTexture, shadowCoord, shad
     const sum = float(0).toVar(), found = float(0).toVar();
     disk(SUN_SEARCH, (o) => { const t = at(o.mul(widest)), gap = t.z.sub(textureLoad(depthTexture, ivec2(t.uv.mul(px)).min(ivec2(px).sub(1))).mul(span.y)).toVar(); If(gap.greaterThan(0), () => { sum.addAssign(gap); found.addAssign(1); }); }, true);
     const lit = float(1).toVar();
-    If(found.greaterThanEqual(SUN_SEARCH), () => { lit.assign(0); })   // blocked wherever it looked: full shadow
+    If(found.greaterThanEqual(SUN_SEARCH), () => { lit.assign(0); })
     .ElseIf(found.greaterThan(0).or(mid.lessThan(1)), () => {   // a blocker thinner than the search's steps is still seen under the middle
       const r = size.mul(sum.div(found.max(1))).clamp(least, widest).toVar(), s = mid.toVar();
       disk(TAPS, (o) => { const t = at(o.mul(r)); s.addAssign(texture(depthTexture, t.uv).compare(t.z.div(span.y))); });

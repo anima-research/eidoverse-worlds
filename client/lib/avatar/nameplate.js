@@ -198,15 +198,13 @@ export class Nameplate {
     liveAvatars.add(this);
   }
 
-  /** Per frame, last (avatar.js update says why). */
   update(dt, now) {
     const d = this.a.root.position.distanceTo(camera.getWorldPosition(_plateEye));   // WORLD: in XR camera.position is rig-local
     this._placePlate(dt);
     const mode = namesMode(), rk = revealLevel(), at = this.label.position;
     const looked = mode === 'looking' && this.a.id !== CONFIG.name && lookedAt(this, this.a.root.position, _plateAt.copy(at).applyMatrix4(this.a.root.matrixWorld), d, this.a.userScale ?? 1, now);
     this._looked = lookRamp(this._looked, looked, dt);
-    const { lw, vis } = plateSize(d, Math.max(rk, revealEase(this._looked)), mode === 'range' ? 1 : 0);   // Always is a reveal (name-reveal.js)
-    // near enough for their card, whether or not the name shows (plate-card.js)
+    const { lw, vis } = plateSize(d, Math.max(rk, revealEase(this._looked)), mode === 'range' ? 1 : 0);
     const cardVis = this.label.userData.cardVis = Math.max(vis, plateSize(d, rk).vis);
     if (this._ownClear == null) this._ownClear = this._measureOwnClear();
     const ownHidden = this.a.ownPlateHidden;
@@ -214,7 +212,7 @@ export class Nameplate {
     this._liftPlateForView(camera);
     this.label.userData.plateClear = this._ownClear;
     const typingNow = now < this._typingUntil && (this._typingState === 'mic' || !this.bubble);
-    this._shown = Math.min(1, Math.max(0, this._shown + (cardVis > 0.02 && this._inSight(now) ? dt : -dt) / 0.1));   // past a fence it fades, it doesn't blink
+    this._shown = Math.min(1, Math.max(0, this._shown + (cardVis > 0.02 && this._inSight(now) ? dt : -dt) / 0.1));
     const name = this.label.material.opacity = vis * this._shown;
     this.label.visible = cardVis * this._shown > 0.02 && !ownHidden;
 
@@ -247,7 +245,6 @@ export class Nameplate {
     }
   }
 
-  /** The avatar's dispose(): off the Style repaint list, every sprite freed. */
   dispose() {
     liveAvatars.delete(this);
     if (this.bubble) disposeSprite(this.bubble);
@@ -255,7 +252,6 @@ export class Nameplate {
     disposeSprite(this.label);
   }
 
-  /** Rename the body: the nameplate is redrawn, nothing else is touched. */
   setName(name) {
     this.a.id = name;
     this._labelName = name;
@@ -358,7 +354,7 @@ export class Nameplate {
    *  drawn nearer than it is (plateClear), so a wall close before it wouldn't cut it by itself. */
   _inSight(now) {
     if (now - this._sightAt < SIGHT_MS) return this._sight;
-    this._sightAt = now - (now - this._sightAt) % SIGHT_MS;   // it keeps its turn, also after a slow frame
+    this._sightAt = now - (now - this._sightAt) % SIGHT_MS;
     return (this._sight = !sightBlocked(camera.getWorldPosition(_plateEye), _plateAt.copy(this.label.position).applyMatrix4(this.a.root.matrixWorld)));
   }
 

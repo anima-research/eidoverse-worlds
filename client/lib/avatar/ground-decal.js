@@ -14,7 +14,6 @@ export const DECAL = Object.freeze({ up: 0.3, down: 0.8, upperFade: 0.3, lowerFa
 const stats = { builds: 0, fallbacks: 0, deferred: 0, trianglesLast: 0, msLast: 0 };
 export const groundDecalStats = () => ({ ...stats });
 
-// at most DECAL.rebuildsPerFrame patch builds per frame across every body; the rest keep their patch a frame longer
 let budgetFrame = -1, budgetUsed = 0;
 export function takeRebuild(frame) {
   if (frame !== budgetFrame) { budgetFrame = frame; budgetUsed = 0; }
@@ -24,7 +23,6 @@ export function takeRebuild(frame) {
 
 const grids = new WeakMap();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _n = new THREE.Vector3(), _e = new THREE.Vector3();
-/** A receiver's triangles bucketed by world XZ cell; rebuilt when its geometry or world matrix changes. */
 function gridOf(mesh) {
   const g = mesh.geometry, pos = g?.attributes?.position;
   if (!pos) return null;
@@ -68,7 +66,6 @@ function heightfieldTris(mesh, x0, x1, z0, z1, out) {
   const at = (i, j) => _e.fromBufferAttribute(pos, j * (n + 1) + i).applyMatrix4(mw).toArray();
   for (let j = lo(Math.min(jA, jB)); j <= lo(Math.max(jA, jB)); j++) {
     for (let i = lo(Math.min(iA, iB)); i <= lo(Math.max(iA, iB)); i++) {
-      // PlaneGeometry's two triangles per cell over a = (i, j), b = (i, j + 1), c = (i + 1, j + 1), d = (i + 1, j)
       const a = at(i, j), b = at(i, j + 1), c = at(i + 1, j + 1), d = at(i + 1, j);
       out.push(...a, ...b, ...d, ...b, ...c, ...d);
     }

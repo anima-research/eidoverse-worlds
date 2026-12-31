@@ -18,7 +18,6 @@ const lsDel = (k) => { try { localStorage.removeItem(k); } catch { /* private mo
 const plainList = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([id, n]) => typeof id === 'string' && typeof n === 'string')) : {});
 
 export const TOUCH_NOTICE = "Your old \u201callow posing\u201d setting couldn't carry over, because Allow being posed and touched also lets people touch you. It is off; turn it on in Settings ▸ Body.";
-/** Said once to somebody who had touch on when it still opened intimate places to everybody (until 12-27). */
 export const INTIMATE_NOTICE = 'Touch has changed: people may still touch you, but intimate places are now only for people you always allow. To allow someone, open their menu and choose Always allow.';
 export const BLOCK_FOLLOW_MS = 30 * 86_400_000;
 export const BLOCK_FOLLOW_WORDS = `follows you into worlds you visit from this browser for ${BLOCK_FOLLOW_MS / 86_400_000} days, and stays in each world until you remove it`;
@@ -59,7 +58,6 @@ export function takeNotice() { const { notice } = current; if (!notice) return n
  *  everyone's start the same, and where mine are; `chord` is the lantern's key */
 export const introWords = (chord) => `Everyone starts with ${GATE_WORDS.move.label} (on) and ${GATE_WORDS.touch.label} (off), unless a world sets its own. Change yours in Settings ▸ Body or search 'touch' (${chord}).`;
 let world = '';
-/** the world this page syncs with (its authority's lists are the ones shown and sent to) */
 export function useWorld(name) { world = String(name ?? ''); }
 
 let heldGates = null, heldOff = {}, heldSpace = undefined, worldGatesDefault = {};

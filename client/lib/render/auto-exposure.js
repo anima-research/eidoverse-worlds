@@ -11,7 +11,6 @@ const FORCE_AFTER_S = 1;      // Godot 3: a frame more than a second after the l
 const LUMA_FLOOR = 1e-4;
 
 // the shader's twins (test/client/post-test.mjs holds the GPU to them through post-pixels)
-/** this frame's share of the way to the measured value */
 export const adaptK = (speed, dt) => (dt > 0 ? 1 - Math.exp(-speed * dt) : 0);
 /** the exposure factor for an adapted luminance (× tonemapExposure × the sky's) */
 export const exposureOf = (scale, lum) => scale / Math.max(lum, LUMA_FLOOR);
@@ -33,18 +32,17 @@ export class AutoExposureNode extends TempNode {
     this.speed = AE_ABSENT.speed;
     this.shrink = SHRINK.map(target);
     this.adapted = [target(1), target(1)]; this.cur = 0;
-    this.force = true;          // the next frame takes the measured value at once (a new view, a still: settle())
+    this.force = true;
     this.last = null;           // the last frame's time, ms
     this.clock = () => performance.now();
     this.frames = 0; this.k = null; this.forced = 0;
     this._src = texture(null); this._prev = texture(null); this._lastLum = texture(this.adapted[0].texture);
-    this._read = texture(this.adapted[0].texture);   // what the output pass reads: the frame's adapted luminance
+    this._read = texture(this.adapted[0].texture);
     /** the exposure factor as a node, for other materials of the same pipeline (glow's high pass): no updateBefore of its own */
     this.factor = this.uScale.div(max(this._read.load(ivec2(0, 0)).r, LUMA_FLOOR));
     this._mats = null;
   }
 
-  /** The world's fields (post.js setAutoExposure; already held to the registry's ranges). */
   setParams({ scale, speed, minLuma, maxLuma }) {
     this.uScale.value = scale; this.speed = speed;
     this.uLo.value = Math.min(minLuma, maxLuma); this.uHi.value = Math.max(minLuma, maxLuma);
@@ -122,5 +120,4 @@ export class AutoExposureNode extends TempNode {
   }
 }
 
-/** the scene colour's exposure factor, adapted (a float node: scale / the adapted luminance) */
 export const autoExposure = (node) => nodeObject(new AutoExposureNode(nodeObject(node)));

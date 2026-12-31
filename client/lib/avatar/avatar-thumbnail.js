@@ -4,7 +4,7 @@ import { clipFor } from '../assets.js';
 import { beginWork, enqueue } from '../render/load-work.js';
 import { renderAside } from '../render/render.js';
 
-const refused = new Set();   // bodies whose picture the server didn't take this visit
+const refused = new Set();
 const thumbAuth = (token) => (token ? { authorization: `Bearer ${token}` } : {});
 
 async function stampAvatarPerf(name, vrm, token, path) {
@@ -20,7 +20,6 @@ async function stampAvatarPerf(name, vrm, token, path) {
   if (j?.perf === true) { localStorage.setItem(key, '1'); bus.emit('avatar-perf', { name }); }
 }
 
-/** Have three draw every part of `root`, wherever it last saw it, until the function this returns is called. */
 function cullNothing(root) {
   const culled = [];
   root.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
@@ -32,7 +31,6 @@ export async function contributeThumbnail(name, vrm, token = '', { force = false
   try {
     if (!name) return false;
     try { await stampAvatarPerf(name, vrm, token, path); } catch (e) { console.warn('avatar perf stamp skipped', e); }
-    // 3: until 12-27 a picture the server refused was marked here as sent
     if (!force && (refused.has(name) || localStorage.getItem(`ew-thumb3-${name}`))) return false;
     if (!force) {
       const head = await fetch(`/thumb/${encodeURIComponent(name)}.png`, { method: 'HEAD' });

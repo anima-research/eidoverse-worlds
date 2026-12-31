@@ -86,7 +86,6 @@ function fail(e) { failed = String(e?.message ?? e).slice(0, 300); tee(`[xr] glo
 let hardware = null;
 const onPc = () => (hardware ??= pcHeadset({ ua: navigator.userAgent, gpu: gpuName(renderer.backend?.gl) }));
 
-/** Why the eyes get no glow now, or null. `G` the world's glow (glow.js glowOf). */
 function whyNot(G, session) {
   if (!G.enabled || !(G.intensity > 0)) return 'no glow asked: the world\'s environment';
   if (!(viewerGlow() > 0)) return 'off: this viewer\'s glow';

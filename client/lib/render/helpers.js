@@ -10,7 +10,6 @@ import { drawnLast } from './layers.js';
 const SAME_SURFACE = 0.03;   // within 3% of the distance
 const IDLE_FRAMES = 120;   // this long with none to draw, and the target's memory is given back
 
-/** One view's helper pass on `scenePass` (post.js, with TAA). */
 export function makeHelperPass(renderer, scene, camera, scenePass) {
   const rt = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }); rt.texture.name = 'helpers'; rt.isWorldPass = true;   // syncgate: a WebGL link met here defers a frame
   renderer.initRenderTarget(rt);

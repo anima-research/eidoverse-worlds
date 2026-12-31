@@ -118,7 +118,7 @@ export function makeLampShadows() {
       cam.quaternion.copy(spot ? w.q : FACES[f]); cam.updateMatrixWorld(true);
       if (bounds && !spot && !faceSeesAny(cam, bounds)) continue;
       rt.viewport.set(x0 + (f % 3) * n, y0 + Math.floor(f / 3) * n, n, n);
-      renderer.autoClear = clear && p.side === 1 && f === 0;   // the first face's pass clears the layer
+      renderer.autoClear = clear && p.side === 1 && f === 0;
       renderer.render(scene, cam); S.drawn++;
       if (isDyn) S.dynamicFaces++; else S.staticFaces++;
     }
@@ -155,7 +155,6 @@ export function makeLampShadows() {
             renderFaces(renderer, scene, staticTarget, p, w, spot, n, x0, y0, false, p.cache.todoBounds, false);
             filterDyn = p.cache.dynSet;
           }
-          // Restore static depth into live target (1 quad covers the whole near layer or far sub-square)
           renderer.setRenderTarget(target, p.layer);
           copyLayer.value = p.layer;
           renderQuad(renderer, target, copyScene, x0, y0, p.side); S.copies++;
@@ -176,7 +175,6 @@ export function makeLampShadows() {
     }
   }
 
-  // ---- reading: five rows of the lamps' table from ROW on, a column a lamp ----
   /** Fill a lamp's column: `put(row, channel, value)`. `d`: how its map was drawn, or null for a lamp that throws no shadow. */
   function write(put, d, strength, size) {
     if (!d || !(strength > 0)) { put(0, 0, 0); return; }

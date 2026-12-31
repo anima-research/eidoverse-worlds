@@ -22,11 +22,10 @@ export function binLights(out, count, view, proj, camNear, lamps, n, g = GRID, a
   for (let i = 0; i < n && i < g.max; i++) {
     const x = lamps[i * 4], y = lamps[i * 4 + 1], z = lamps[i * 4 + 2], r = lamps[i * 4 + 3] > 0 ? lamps[i * 4 + 3] : Infinity;
     const cx = view[0] * x + view[4] * y + view[8] * z + view[12], cy = view[1] * x + view[5] * y + view[9] * z + view[13];
-    const d = -(view[2] * x + view[6] * y + view[10] * z + view[14]);   // depth in front of the eye
-    if (persp && d + r <= 0) continue;                                   // wholly behind the eye
+    const d = -(view[2] * x + view[6] * y + view[10] * z + view[14]);
+    if (persp && d + r <= 0) continue;
     const z0 = sliceOf(d - r), z1 = sliceOf(d + r);
     for (let s = z0; s <= z1; s++) {
-      // the part of the lamp's sphere inside this slice: depths lo..hi, and its widest circle there
       const zn = s === 0 ? -Infinity : near * ratio ** s, zf = s === nz - 1 ? Infinity : near * ratio ** (s + 1);
       const lo = Math.max(zn, d - r), hi = Math.min(zf, d + r);
       const dz = d < lo ? lo - d : d > hi ? d - hi : 0, rr = r === Infinity ? Infinity : Math.sqrt(Math.max(0, r * r - dz * dz));

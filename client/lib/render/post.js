@@ -21,26 +21,22 @@ export { GLOW_ABSENT, GLOW_LEVELS } from './glow.js';
 const WATCH_FRAMES = 3;
 
 let G = glowOf(null);
-/** Set world glow parameters from the `environment` component (null disables). */
 export function setGlow(e) { G = glowOf(e); if (built) tune(built); }
 
 const AE_FIELD = { scale: 'autoExposureScale', speed: 'autoExposureSpeed', minLuma: 'autoExposureMinLuma', maxLuma: 'autoExposureMaxLuma' };
 let AE = { ...AE_ABSENT };
-/** Set world auto-exposure parameters from the `environment` component (null disables). */
 export function setAutoExposure(e) {
   AE = { enabled: e?.autoExposureEnabled === true, ...held(e, AE_FIELD, AE_ABSENT) };
   if (built?.ae) built.ae.setParams(AE);
 }
 const SSAO_FIELD = { radius: 'ssaoRadius', intensity: 'ssaoIntensity', power: 'ssaoPower' };
 let SSAO = { ...SSAO_ABSENT };
-/** Set world ambient-occlusion parameters from the `environment` component (null disables). */
 export function setSsao(e) {
   SSAO = { enabled: e?.ssaoEnabled === true, ...held(e, SSAO_FIELD, SSAO_ABSENT) };
   if (built) tune(built);
 }
 const SSIL_FIELD = { radius: 'ssilRadius', intensity: 'ssilIntensity', normalRejection: 'ssilNormalRejection' };
 let SSIL = { ...SSIL_ABSENT };
-/** Set world screen-space indirect-light parameters from the `environment` component (null disables). */
 export function setSsil(e) {
   SSIL = { enabled: e?.ssilEnabled === true, ...held(e, SSIL_FIELD, SSIL_ABSENT) };
   if (built) tune(built);
@@ -274,7 +270,6 @@ export function postPass(renderer, scene, camera) {
 export const sceneDrawnWith = (renderer) => (built && !renderer.xr?.isPresenting
   ? { target: built.scenePass.renderTarget, mrt: built.scenePass.getMRT(), shading: built.ao ? aoContext(renderer) : renderer.contextNode } : null);
 
-/** Return current post-processing pipeline diagnostics. */
 export const postDebug = () => ({
   active, why, glow: { ...G }, viewer: viewerGlow(), ssao: { ...SSAO, viewer: viewerAo() }, ssil: { ...SSIL, viewer: viewerSsil() }, adjust: adjustDebug(), built: !!built, passes: built?.key ?? '', builds, failed,
   autoExposure: { ...AE, viewer: !!settings.effective('post.enabled') && !!settings.effective('post.autoExposure'),

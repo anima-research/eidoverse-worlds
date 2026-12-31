@@ -8,7 +8,6 @@ import { lit, HALF_MAX } from './gi-direct.js';
 export const DENSITY = 20;
 const MESH_TRIANGLES = 20000, EDGE = 0.05, LIFT = 0.005;   // m: a face this close to the box counts as in it; a texel's rays start this far off its face
 
-/** May this mesh hold a lightmap (before its faces are counted)? */
 export function mappable(x) {
   const g = x.geometry, m = x.material, p = g?.attributes?.position;
   if (!x.isMesh || x.isInstancedMesh || x.isSkinnedMesh || x.isBatchedMesh || !p || !m || Array.isArray(m) || m.transparent || m.lights === false || !('lightMap' in m) || m.lightMap) return false;
@@ -16,7 +15,6 @@ export function mappable(x) {
   return Math.floor((g.index ? g.index.count : p.count) / 3) <= MESH_TRIANGLES;
 }
 const _v = new THREE.Vector3(), _m = new THREE.Matrix4();
-/** A mesh's triangles in the volume's frame, in the order it draws them: Float32Array, triangles × 9. */
 function trianglesOf(x, toLocal) {
   const g = x.geometry, p = g.attributes.position, ix = g.index, n = Math.floor((ix ? ix.count : p.count) / 3), out = new Float32Array(n * 9);
   _m.multiplyMatrices(toLocal, x.matrixWorld);
@@ -38,7 +36,7 @@ export function layout(found, toLocal, size, density = DENSITY) {
       const t = c.tris[0] * 9; c.d = c.n[0] * pos[t] + c.n[1] * pos[t + 1] + c.n[2] * pos[t + 2]; c.dark = true;
       for (let a = 0; a <= 4 && c.dark; a++) for (let b = 0; b <= 4; b++) { at3(c, c.min[0] + (c.max[0] - c.min[0]) * a / 4, c.min[1] + (c.max[1] - c.min[1]) * b / 4, _v); if (Math.abs(_v.x) <= half[0] && Math.abs(_v.y) <= half[1] && Math.abs(_v.z) <= half[2]) { c.dark = false; break; } }
     }
-    if (charts.every((c) => c.dark)) { skipped++; continue; }   // wholly outside the box: the probes fade there, and so does it
+    if (charts.every((c) => c.dark)) { skipped++; continue; }
     tris += pos.length / 9; meshes.push({ ...f, pos, charts });
   }
   if (!meshes.length) return null;
@@ -62,9 +60,7 @@ export function cornersOf(m, plan) {
   return uv;
 }
 
-// ---- the room's bounce light at a point, from the probes just baked (what gi-grid.js's shader reads, on the processor) ----
 const _sh = new Float64Array(27);
-/** `sh`: Float32Array probes × 27 (stored order), the bounce alone. out[0..2] += what a surface at `p` facing `n` receives. */
 function addBounce(sh, counts, size, falloff, p, n, out) {
   const [nx, ny, nz] = counts, f = [0, 0, 0], i0 = [0, 0, 0]; let fade = 1, past = 0;
   for (let k = 0; k < 3; k++) {
@@ -80,7 +76,6 @@ function addBounce(sh, counts, size, falloff, p, n, out) {
   for (let ch = 0; ch < 3; ch++) { let e = 0; for (let k = 0; k < 9; k++) e += _sh[k * 3 + ch] * b[k]; if (e > 0) out[ch] += e * fade; }
 }
 
-// ---- lighting the texels ----
 const TILE = 16, _p = new THREE.Vector3(), _q = new THREE.Vector3(), _n = new THREE.Vector3(), _d = new THREE.Vector3(), _ray = new THREE.Ray(), _e = [0, 0, 0];
 /** Light a laid-out room, a chart's row at a time: a generator that yields its progress (0..1) and returns the atlas (Uint32Array,
  *  RGB9E5). `lamps`: gi-direct.js lampsIn's, each with `own` as indices into the ROOM's meshes; `room`: roomTriangles's;
@@ -90,18 +85,16 @@ export function* light(plan, room, lamps, bounce) {
   const charts = plan.meshes.flatMap((m) => m.charts.filter((c) => !c.dark).map((c) => ({ c, m }))), total = charts.reduce((a, { c }) => a + c.size[1], 0); let rows = 0;
   for (const { c, m } of charts) {
     const [w, h] = c.size, eu = c.max[0] - c.min[0], ev = c.max[1] - c.min[1], cov = new Uint8Array(w * h);
-    // which texels a triangle of the chart covers (to within a texel: the filter reads one past every edge)
     for (const t of c.tris) {
       const P = [0, 1, 2].map((k) => { const o = t * 9 + k * 3, x = m.pos[o], y = m.pos[o + 1], z = m.pos[o + 2]; return [eu > 0 ? ((x * c.u[0] + y * c.u[1] + z * c.u[2] - c.min[0]) / eu) * (w - 1) : 0, ev > 0 ? ((x * c.v[0] + y * c.v[1] + z * c.v[2] - c.min[1]) / ev) * (h - 1) : 0]; });
       const x0 = Math.max(0, Math.floor(Math.min(P[0][0], P[1][0], P[2][0]) - 1)), x1 = Math.min(w - 1, Math.ceil(Math.max(P[0][0], P[1][0], P[2][0]) + 1)), y0 = Math.max(0, Math.floor(Math.min(P[0][1], P[1][1], P[2][1]) - 1)), y1 = Math.min(h - 1, Math.ceil(Math.max(P[0][1], P[1][1], P[2][1]) + 1));
       const edge = (a, b2, x, y) => { const ex = b2[0] - a[0], ey = b2[1] - a[1], l = Math.hypot(ex, ey) || 1; return ((x - a[0]) * ey - (y - a[1]) * ex) / l; }, turn = Math.sign(edge(P[0], P[1], P[2][0], P[2][1])) || 1;
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!cov[y * w + x] && edge(P[0], P[1], x, y) * turn >= -1 && edge(P[1], P[2], x, y) * turn >= -1 && edge(P[2], P[0], x, y) * turn >= -1) cov[y * w + x] = 1;
     }
-    // the lamps that can light this face at all, then those that reach each tile of it
     _n.set(...c.n); at3(c, (c.min[0] + c.max[0]) / 2, (c.min[1] + c.max[1]) / 2, _p); const reach = Math.hypot(eu, ev) / 2;
     const mine = lamps.filter((L) => L.pos.dot(_n) - c.d > 0 && (!(L.range > 0) || L.pos.distanceTo(_p) <= L.range + reach)), tiles = new Map(), tileR = Math.SQRT2 * TILE * step / 2 + step;
     const lampsAt = (x, y) => { const k = (y >> 4) * 4096 + (x >> 4); let l = tiles.get(k); if (!l) { at3(c, c.min[0] + ((x >> 4) * TILE + TILE / 2) * step, c.min[1] + ((y >> 4) * TILE + TILE / 2) * step, _q); l = mine.filter((L) => !(L.range > 0) || L.pos.distanceTo(_q) <= L.range + tileR); tiles.set(k, l); } return l; };
-    const own = new Float32Array(w * h * 3), moved = new Uint8Array(w * h);   // the lamps' light alone at each texel's centre; texels moved out of a wall
+    const own = new Float32Array(w * h * 3), moved = new Uint8Array(w * h);
     const lamplight = (x, y, ls, out) => { out[0] = out[1] = out[2] = 0; for (const L of ls) { const e = lit(room, L, _p, _n); if (e > 0) { out[0] += L.rgb[0] * e; out[1] += L.rgb[1] * e; out[2] += L.rgb[2] * e; } } };
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
@@ -136,14 +129,11 @@ export function* light(plan, room, lamps, bounce) {
     for (let i = 0; i < add.length; i += 4) { const o = add[i]; rgb[o * 3] = add[i + 1]; rgb[o * 3 + 1] = add[i + 2]; rgb[o * 3 + 2] = add[i + 3]; have[o] = 1; }
     yield 1;
   }
-  // the dark texel's block stays dark, whatever stood beside it
   for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) { const o = (plan.dark[1] + y) * W + plan.dark[0] + x; rgb[o * 3] = rgb[o * 3 + 1] = rgb[o * 3 + 2] = 0; }
   const texels = new Uint32Array(W * H); for (let i = 0; i < W * H; i++) texels[i] = packRGB9E5(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]);
   return texels;
 }
 
-// ---- showing a stored one ----
-/** A stored lightmap (shared/gi-lightmap.js decodeLightmap's) as a texture three's material.lightMap reads through the second UVs. */
 function textureOf({ width, height, texels }) {
   const data = new Uint16Array(width * height * 4), c = [0, 0, 0], one = THREE.DataUtils.toHalfFloat(1);
   for (let i = 0; i < texels.length; i++) { unpackRGB9E5(texels[i], c); for (let k = 0; k < 3; k++) data[i * 4 + k] = THREE.DataUtils.toHalfFloat(Math.min(HALF_MAX, c[k])); data[i * 4 + 3] = one; }
@@ -160,7 +150,7 @@ export function geometryWith(g, uv) {
 /** Attach/detach a decoded lightmap on matching meshes (`sync(wanted)`). When `warmer` is given, cloned lightmap
  *  materials are pre-compiled on off-scene stand-ins before swapping onto live meshes to avoid first-draw shader stalls. */
 export function makeShown(map, warmer = null) {
-  const tex = textureOf(map), on = new Map(), mats = new Map(), waiting = new Map(); let want = new Set(), freed = false;   // mesh → {geo, mat, was: {geo, mat}}; the mesh's own material → its copy; mesh → what is being compiled for it
+  const tex = textureOf(map), on = new Map(), mats = new Map(), waiting = new Map(); let want = new Set(), freed = false;
   const copyOf = (m) => { let c = mats.get(m); if (!c) { c = m.clone(); c.name = `${m.name || ''}+lightmap`; c.lightMap = tex; c.userData = { ...c.userData, giLightmap: true }; c.needsUpdate = true; mats.set(m, c); } return c; };
   const off = (mesh) => { const a = on.get(mesh); if (!a) return; if (mesh.geometry === a.geo) mesh.geometry = a.was.geo; if (mesh.material === a.mat) mesh.material = a.was.mat; a.geo.dispose(); on.delete(mesh); };
   return {

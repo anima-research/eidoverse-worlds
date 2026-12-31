@@ -224,7 +224,6 @@ export const monitoring = () => !!_mon;
 /** Is any signal reaching the wire right now? Reports the gate's intent, not the mid-fade .value, so the indicator
  *  never flickers through an envelope. */
 export const gateOpenness = () => (_gain ? _wanted : (_gateUnavailable && _rawStream ? _rawWanted : 0));
-/** What the gain node holds this moment (the mic tests read it). */
 export const gateGainNow = () => (_gain ? _gain.gain.value : 0);
 
 
@@ -359,7 +358,7 @@ export function makeOnsetGate({ level, threshold, drive, held = () => null }) {
       _openUntil = now + HANG_MS;
       _above = true; _word = now;
     // a word trailing off keeps its hang, for as long as a word trails: a fan just under the line would hold it for good
-    } else if (_above && _low >= OPEN_TICKS && now - _word < TRAIL_MS) _openUntil = now + HANG_MS;   // a click is one tick
+    } else if (_above && _low >= OPEN_TICKS && now - _word < TRAIL_MS) _openUntil = now + HANG_MS;
     else if (_above && now > _openUntil) _above = false;
     apply();
   }

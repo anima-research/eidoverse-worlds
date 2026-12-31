@@ -8,13 +8,12 @@ let wanted = 0, muted = false;
 export function setFogLayer(height, perMetre) {
   top.value = height; wanted = perMetre; density.value = muted ? 0 : wanted;
 }
-/** While the eye is under water there is no air for the layer to lie in: the water's own optics are what is seen. */
 export function muteFogLayer(mute) { muted = !!mute; density.value = muted ? 0 : wanted; }
 /** The share of the light from `at` that the layer takes on its way to the eye, 0..1. */
 export function fogLayerShare(at) {
   const eye = TSL.cameraPosition, side = TSL.sign(density);
-  const a = top.sub(eye.y).mul(side).toVar(), b = top.sub(at.y).mul(side).toVar();   // how deep in the layer each end is
-  const inside = TSL.max(a, b).div(TSL.max(a.sub(b).abs(), 1e-4)).clamp(0, 1);         // the share of the way that is in it
+  const a = top.sub(eye.y).mul(side).toVar(), b = top.sub(at.y).mul(side).toVar();
+  const inside = TSL.max(a, b).div(TSL.max(a.sub(b).abs(), 1e-4)).clamp(0, 1);
   return TSL.float(1).sub(TSL.exp(TSL.abs(density).mul(TSL.distance(eye, at)).mul(inside).negate()));
 }
 /** `gone` (the distance fog's share) with the layer's added. */

@@ -22,7 +22,6 @@ export function wantLightFeature(name, on = true, { now = false } = {}) {
   if (!settled || now) { apply(); return; }
   void warmTwin({ features: new Set(wanted) }, () => mine === ask).catch(() => {}).then(() => { if (mine === ask) apply(); });
 }
-/** The frame's step (light-rig.js updateRig): has the world finished arriving once? */
 export function stepLightFeatures() { if (!settled && state.hydrated && !laneBusy() && pending(P.FAR) === 0) settled = true; }
 
 /** Does the program being built hold `name`? A twin of the scene (shader-prewarm.js) is asked for its own. */

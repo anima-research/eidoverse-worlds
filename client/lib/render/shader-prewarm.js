@@ -14,7 +14,7 @@ function layer(on, name, how) {
   if (!f.layers) { const base = f, layers = []; f = on[name] = function (...a) { const at = (i) => (i < 0 ? (...b) => base.apply(on, b) : (...b) => layers[i](at(i - 1), b)); return layers.length ? at(layers.length - 1)(...a) : base.apply(on, a); }; f.layers = layers; }
   f.layers.push(how); return () => { f.layers.splice(f.layers.indexOf(how), 1); };
 }
-let looking = null;   // one look at a time, shared
+let looking = null;
 /** What the live scene is drawn into (three's render context): part of a program's name, and another one while a post effect draws.
  *  Seen from the next frames that draw the scene, with the target, the outputs and the shading context (ambient
  *  occlusion: post.js) it is drawn with. One for each way it is drawn: a mirror's picture has no ambient occlusion, so its programs
@@ -110,7 +110,7 @@ async function makeAhead({ environmentNode = scene.environmentNode, fogNode = nu
   const gone = new Set([].concat(without ?? [])), come = [].concat(light ?? []);
   // in each job and not before: a change that was called off may still be compiling against the twin (taa-pixels TW12)
   const fill = () => {
-    twin.userData.lightFeatures = features;   // lit as the world is (cluster-lights.js)
+    twin.userData.lightFeatures = features;
     for (const k of ['environment', 'fog', 'fogNode', 'background', 'backgroundNode', 'environmentIntensity']) twin[k] = scene[k];
     if (fogNode) twin.fogNode = fogNode;
     twin.environmentNode = environmentNode; twin.traverseVisible = (f) => { scene.traverseVisible((o) => { if (!gone.has(o)) f(o); }); for (const l of come) f(l); };
@@ -148,7 +148,7 @@ export async function warmMeshes(meshes, live) {
 
 const ALONE = { visible: true, frustumCulled: false, children: [] };   // seen, and by itself: what hangs from it has a turn of its own
 const MAKE_MS = 10000;   // once it is a thing's turn, it is kept back no longer than this for its own shaders: past it a frame makes them, as it would have
-const unmade = new Map();   // mesh → the layers it is drawn on, and what waits for it
+const unmade = new Map();
 // out of the picture, not out of reach: a ray (a press, an aim) meets what is kept back as if it were drawn
 for (const k of ['intersectObject', 'intersectObjects']) { const cast = THREE.Raycaster.prototype[k];
   THREE.Raycaster.prototype[k] = function (...a) { for (const [o, u] of unmade) o.layers.mask = u.layers; try { return cast.apply(this, a); } finally { for (const o of unmade.keys()) o.layers.mask = 0; } }; }

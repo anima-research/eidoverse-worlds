@@ -1,17 +1,13 @@
 // WebGL 2 sets a sampler's anisotropy when the texture uploads; WebGPU builds its sampler later, at first bind. A level
 // written after the load is lost on one backend and wins on the other, so every caller sets it before the upload.
 import { settings, SETTINGS } from '../settings.js';
-// The viewer's level is the settings table's textures.anisotropy row (settings.js: a reload row; an old ew-anisotropy is
-// read into it once, as every row's old key is)
 const ROW = 'textures.anisotropy';
 export const ANISO_LEVELS = SETTINGS[ROW].values;
 // Read once, when the page boots: a change applies on reload, so the image cache, the model cache and the VRM pool only
 // ever hold textures at one level.
 let booted = settings.get(ROW);
-/** The level this page's textures upload at. */
 export const anisotropy = () => booted;
 export function __resetForTest() { booted = settings.get(ROW); }
-/** The most a texture may state: "as high as the viewer's dial goes". */
 export const ANISO_MAX = ANISO_LEVELS[ANISO_LEVELS.length - 1];
 /** A caller's own level, when it stated one: a finite number of at least 1, rounded down (WebGPU's maxAnisotropy is an
  *  integer). Anything else (absent, 0, NaN, a string) is not a statement. */

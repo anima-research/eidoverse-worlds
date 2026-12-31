@@ -23,7 +23,6 @@ export function makePlaces({ near, far }) {
 
 const free = (places, near) => places.find((p) => p.near === near && p.lamp === null) ?? null;
 const take = (s, p) => { p.lamp = s; p.drawn = p.cache = null; s.next = p; };   // cache: what its map showed (shadow-cache.js)
-/** Give up what a lamp holds. */
 export function letGo(s) { for (const p of [s.place, s.next]) if (p?.lamp === s) { p.lamp = null; p.drawn = null; } s.place = s.next = null; }
 /** The map a lamp was waiting for is drawn: it reads that one from now on. */
 export function arrive(s) { const old = s.place; s.place = s.next; s.next = null; if (old) { old.lamp = null; old.drawn = null; } }

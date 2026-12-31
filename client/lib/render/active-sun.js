@@ -15,7 +15,7 @@ onWorldChange((ev) => { if (lookChangeTouches(ev, ids)) dirty = true; });
 
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _d = new THREE.Vector3();
 function poseFor(f, id) {
-  const obj = roomObjects().get(id);   // the realized thing: its live pose
+  const obj = roomObjects().get(id);
   if (!obj) return worldPose(f, id);
   obj.updateWorldMatrix(true, false); obj.matrixWorld.decompose(_p, _q, _s);
   return { pos: _p.toArray(), q: _q.toArray(), scale: _s.toArray() };
@@ -46,7 +46,6 @@ export function applyWorldLook(L = sun) {
   wrote = snap(L);
   return light.id;
 }
-// The light the sky draws its sun at (light.skyMode), told to the sky when it comes, goes or turns by more than half a degree.
 function followSky() {
   const pose = follow ? poseFor(fold, follow.id) : null;
   const to = pose ? _d.set(0, 0, 1).applyQuaternion(_q.fromArray(pose.q ?? [0, 0, 0, 1])).normalize().toArray() : null;

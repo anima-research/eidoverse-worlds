@@ -108,7 +108,6 @@ export async function turn(lane, opts = {}) {
 /** How much LOADING work `lane` holds (queued + running). */
 export function reportPending(lane, n) { laneOf(lane).pending = Math.max(0, n | 0); }
 
-/** Is anything loading? */
 export function busy() {
   for (const l of lanes.values()) if (l.pending > 0) return true;
   return false;

@@ -1,5 +1,3 @@
-// looked-at — who the viewer looks at, for the names that show only then (name-reveal.js): the mouse on somebody, the crosshair
-// (the middle of the screen, also on a phone), or a headset's gaze. One person at a time, the nearest of those in line.
 import { THREE, camera } from '../core.js';
 import { bus } from '../base.js';
 
@@ -15,7 +13,7 @@ const _c = new THREE.Raycaster(), _mid = new THREE.Vector2(), _q = new THREE.Qua
 let frame = null, on = false, who = null, whoD = Infinity, seen = 0;
 function aim(now) {
   if (now === frame) return;
-  frame = now; if (now - seen > GONE_MS) who = null;   // they left, or are no longer drawn
+  frame = now; if (now - seen > GONE_MS) who = null;
   const middle = xr || !!globalThis.document?.pointerLockElement || mouse === null;
   on = middle || !!mouse; if (!on) return;
   if (xr) { camera.getWorldPosition(_c.ray.origin); _c.ray.direction.set(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(_q)); }

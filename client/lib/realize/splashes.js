@@ -1,8 +1,3 @@
-// splashes — the water answering the bodies in it: samples every drawn body once a frame (shared/splash-logic.js says what
-// it does), rings the water (ripples.js) and throws drops from it: bursts emitted into three world-wide particlesim pools
-// (particle-fx.js) whose drops streak along their flight, keep a share of the thrower's way, and ring the water where they
-// land. From socketteer's #265. Visual only, per viewer, nothing on the wire.
-
 import { THREE, scene, renderer, camera } from '../core.js';
 import { surfaceHeightAt, waterLevel } from '../water.js';
 import { hasEntityWaters, entityWaterSurfaceAt, levelAt } from './water-volumes.js';
@@ -17,13 +12,12 @@ import { addRipple, liveRipples, ripplesMade } from './ripples.js';
 import { warm, P_AMBIENT } from '../render/warm-queue.js';
 
 const PARTS = ['hips', 'leftHand', 'rightHand', 'leftFoot', 'rightFoot'];
-const LAND_RING = 0.18;   // the share of landing drops that ring the water (#265)
-// the drops: shared/splash-logic.js SPLASH_EFFECT, read through the same door as any stored effect, never playing on its own
+const LAND_RING = 0.18;
 const SPLASH_ADDRESS = effectAddress(SPLASH_EFFECT);
 const SPLASH = resolveParticles({ effect: SPLASH_ADDRESS, playing: false }, { entityId: 'splash', lookup: (h) => (h === SPLASH_ADDRESS ? SPLASH_EFFECT : null) });
 const landed = (hit) => { if (hit.collider === 'water' && Math.random() < LAND_RING) addRipple(hit.x, hit.z, 0.12 + hit.size * 2); };
 
-let pool = null, poolGroup = null, building = false, ready = false;   // built when the water first appears, warmed before its first burst
+let pool = null, poolGroup = null, building = false, ready = false;
 async function buildPool() {
   if (!SPLASH.ok) { console.warn(`[splashes] ${SPLASH.why}`); return; }
   const { group, parts } = await buildEffect(SPLASH, { name: 'splash-drops', onCollision: landed, far: null });
@@ -44,7 +38,7 @@ const _at = [0, 0, 0], _vel = [0, 0, 0], _c = new THREE.Vector3(), _d = new THRE
 /** Throw water from (x, y, z), power 0..1, (vx, vz) the thrower's way: the drops only (the tracker has rung the water). */
 export function throwWater(x, y, z, power, vx = 0, vz = 0, scaleMul = 1) {
   if (!pool || !ready) return false;
-  if (camera.getWorldPosition(_c).distanceToSquared(_d.set(x, y, z)) > FAR * FAR) return true;   // too far to see
+  if (camera.getWorldPosition(_c).distanceToSquared(_d.set(x, y, z)) > FAR * FAR) return true;
   _at[0] = x; _at[1] = y + 0.02; _at[2] = z; _vel[0] = vx; _vel[2] = vz;
   for (const [i, n, scale] of splashBursts(Math.max(0, Math.min(1, power)))) pool[i].sim.emit(n, { at: _at, scale: scale * scaleMul, emitterVelocity: _vel, space: 'world' });
   return true;
@@ -68,7 +62,7 @@ function cachedWaterInfoAt(x, z) {
 }
 const anySurfaceAt = (x, z) => cachedWaterInfoAt(x, z)?.y ?? null;
 
-const recent = [];   // the last few splashes and why (probes)
+const recent = [];
 const tracker = makeSplashTracker(anySurfaceAt, {
   ripple: (x, z, s) => {
     const rp = cachedWaterInfoAt(x, z)?.ripples;
@@ -86,7 +80,7 @@ const tracker = makeSplashTracker(anySurfaceAt, {
   },
 });
 const _w = new THREE.Vector3();
-const samples = new WeakMap();   // avatar -> its reusable sample
+const samples = new WeakMap();
 function sample(av) {
   let s = samples.get(av);
   if (!s) { s = { key: av, root: [0, 0, 0], height: 1.7, parts: {}, swimming: false }; samples.set(av, s); }
@@ -116,7 +110,7 @@ export function updateSplashes(dt) {
     for (const r of remotes.values()) if (r.avatar?.root) bodies.push(sample(r.avatar));
     tracker.update(bodies, dt);
   }
-  if (pool) updateEffect(poolGroup, pool, performance.now());   // an idle pool only moves its clock
+  if (pool) updateEffect(poolGroup, pool, performance.now());
 }
 
 /** Probes / the console: drops in the air (and how many a full pool refused), rings on the water. */
