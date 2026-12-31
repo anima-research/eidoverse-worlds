@@ -16,7 +16,7 @@ import { Mesh, NodeMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometr
 import { Fn, If, abs, cross, float, int, ivec2, max, mix, normalWorld, positionGeometry, positionWorld, screenCoordinate, select, texture, textureLoad, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import { taps5, slopeTo, REACH_TEXELS, FOOTPRINT_TEXELS } from './shadow-filter.js';
 import { softLamp } from './soft-shadow.js';
-import { castsInto } from './layers.js';
+import { castsInto, sunShows } from './layers.js';
 import { layersOf } from './shadow-places.js';
 
 export const NEAR = 0.03, GUARD = FOOTPRINT_TEXELS;
@@ -75,7 +75,7 @@ export function makeLampShadows() {
   // ---- drawing ----
   const cam = new PerspectiveCamera(), wipe = new Scene(), flat = new OrthographicCamera();
   const _faceF = new Frustum(), _faceM = new Matrix4(), _faceS = new Sphere();
-  let material = null, mask = 0xFFFFFFFF, filterMode = 0, filterDyn = null;   // filterMode: 0 all, 1 static-only, 2 dynamic-only
+  let material = null, mask = 0xFFFFFFFF, filterMode = 0, filterDyn = null, shows = sunShows;   // filterMode: 0 all, 1 all but filterDyn, 2 filterDyn only; shows: how much of a thing this lamp's map has
   function build() {   // as three's own shadow material (ShadowBaseNode): warm-queue.js warms programs for this very state
     material = new NodeMaterial(); material.name = 'ShadowMaterial'; material.colorNode = vec4(0, 0, 0, 1); material.isShadowPassMaterial = true; material.blending = NoBlending; material.fog = false;
     // a smaller square of a layer cannot be cleared by its pass: it is wiped to the far plane by a sheet across it
@@ -95,12 +95,14 @@ export function makeLampShadows() {
     const sheet = new Mesh(new PlaneGeometry(1, 1), cm); sheet.frustumCulled = false; copyScene.userData.layer = copyLayer; copyScene.add(sheet);
   }
   function drawObject(renderer, object, scene, camera, geometry, mat, group, lightsNode, clip, pass) {
-    if (object.castShadow !== true || !castsInto(object, mask)) return;
     if (filterMode === 1 && filterDyn.has(object)) return;
     if (filterMode === 2 && !filterDyn.has(object)) return;
+    const as = shows(object); if (!(as > 0) || !castsInto(object, mask)) return;
+    const u = object.userData, own = u.shadowFade; if (as !== (own ?? 1)) u.shadowFade = as;   // the shader reads it there (materials.js)
     object.onBeforeShadow(renderer, object, camera, camera, geometry, scene.overrideMaterial, group);
     renderer.renderObject(object, scene, camera, geometry, mat, group, lightsNode, clip, pass);
     object.onAfterShadow(renderer, object, camera, camera, geometry, scene.overrideMaterial, group);
+    if (u.shadowFade !== own) u.shadowFade = own;
   }
   function faceSeesAny(c, bounds) {
     if (!bounds || !bounds.length) return false;
@@ -145,17 +147,24 @@ export function makeLampShadows() {
       for (const p of places) {
         const w = p.want, spot = w.angle > 0, n = faceTexels(S.size, p, spot), tan = faceTan(w.angle, n), x0 = Math.round(p.at[0] * S.size), y0 = Math.round(p.at[1] * S.size);
         const mode = p.cache?.mode ?? 'full';
-        mask = w.mask; filterDyn = p.cache?.dynSet ?? null;
+        mask = w.mask; filterDyn = p.cache?.dynSet ?? null; shows = p.cache?.shows ?? sunShows;
         cam.fov = Math.atan(tan) * 360 / Math.PI; cam.aspect = 1; cam.near = NEAR; cam.far = w.far; cam.position.copy(w.pos); cam.updateProjectionMatrix();
         if (mode === 'full') {
           filterMode = 0;
           renderFaces(renderer, scene, target, p, w, spot, n, x0, y0, true, null, false);
+        } else if (mode === 'add' && !p.cache.staticCached) {   // nothing moves in it: what is kept is the map itself
+          filterMode = 2; filterDyn = p.cache.todo;
+          renderFaces(renderer, scene, target, p, w, spot, n, x0, y0, false, p.cache.todoBounds, false);
         } else {
           ensureStatic(renderer);
           if (!copyScene) buildCopy();
           if (mode === 'static+dynamic') {
             filterMode = 1;
             renderFaces(renderer, scene, staticTarget, p, w, spot, n, x0, y0, true, null, false);
+          } else if (mode === 'add') {
+            filterMode = 2; filterDyn = p.cache.todo;
+            renderFaces(renderer, scene, staticTarget, p, w, spot, n, x0, y0, false, p.cache.todoBounds, false);
+            filterDyn = p.cache.dynSet;
           }
           // Restore static depth into live target (1 quad covers the whole near layer or far sub-square)
           renderer.setRenderTarget(target, p.layer);
@@ -170,7 +179,7 @@ export function makeLampShadows() {
         d.pos.copy(w.pos); if (spot) d.q.copy(w.q); else d.q.identity(); d.spot = spot; d.far = w.far; d.tan = tan; d.n = n; d.x = x0; d.y = y0; d.layer = p.layer; d.bias = w.bias; d.normalBias = w.normalBias; d.px = S.size;
       }
     } finally {
-      filterMode = 0; filterDyn = null;
+      filterMode = 0; filterDyn = null; shows = sunShows;
       target.viewport.set(0, 0, S.size, S.size);
       if (staticTarget) staticTarget.viewport.set(0, 0, S.size, S.size);
       scene.background = was.bg; scene.backgroundNode = was.bgNode; scene.overrideMaterial = was.over; scene.name = was.name; scene.matrixWorldAutoUpdate = was.auto;

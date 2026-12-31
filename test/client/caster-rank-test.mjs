@@ -18,23 +18,28 @@
 //     a lantern frame lets the frame cast and not the pane, and a thing with no surface that casts holds no budget place.
 //     Cut-outs (alphaTest, alphaHash) cast. A blended surface whose see-through is in its texture (opacity >= 0.99: the
 //     palm's leaves, a mesh panel) casts, as on main: only a uniformly see-through one (glass, wrap, tint) does not.
+//   - the budget is the sun's list (castShadow). The lamps are offered every still thing one of them reaches, however many there are, a few
+//     a frame, the largest to the eye first (LS rows; what their maps then hold: shadow-cache-test ST rows).
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 GlobalRegistrator.register();
 HTMLCanvasElement.prototype.getContext = function () { const a = new Proxy(function () {}, { get: (_t, k) => (k === 'width' ? 100 : a), apply: () => a, set: () => true }); return new Proxy({}, { get: (_t, k) => (k === 'measureText' ? () => ({ width: 100 }) : a), set: () => true }); };
 import { plugin } from 'bun';
-import { stubResolve } from '../harness/stub.ts';
+import { stubResolve, stubModule } from '../harness/stub.ts';
 import { suite } from "../gate/suite.ts";
 const HERE = import.meta.dir; const here = (p) => `${HERE}/${p.replace(/^\.\//, '')}`;
 plugin({ name: 'core-stub', setup(build) {
   stubResolve(build, /^(\.\.?\/)+core\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
   stubResolve(build, /^(\.\.?\/)+base\.js$/, () => ({ path: here('../stubs/core-stub.mjs') }));
-  stubResolve(build, /^(\.\.?\/)+(render\/)?warm-queue\.js$/, () => ({ path: here('../stubs/lod-client-stub.mjs') }));   // warmDepth resolves at once
+  stubModule(build, /\/warm-queue\.js$/, 'export const warmed = []; export const warmDepth = (_l, get) => { warmed.push(...get()); return Promise.resolve(); };');
+  stubModule(build, /\/shader-prewarm\.js$/, 'export const warmTwin = async () => {}, drawWhenMade = (_o, then) => then(), drawnLayers = (o) => o.layers.mask;');
+  stubModule(build, /\/world\.js$/, 'export const entities = new Map(), bags = {}, drawnBagOf = (id) => bags[id];');   // what instances-draft.js reads of a world (LS1)
+  stubModule(build, /\/terrain\.js$/, 'export const heightAt = () => 0;'); stubModule(build, /\/material-draft\.js$/, 'export const meshes = (o) => o.children;');
 } });
 const { THREE, camera } = await import('../stubs/core-stub.mjs');
 localStorage.setItem('ew-settings', JSON.stringify({ v: 1, set: { 'shadows.casters': 48 } }));   // a viewer's stored ceiling, read at boot
 const rig = await import('../../client/lib/render/light-rig.js');
 const { updateRig, registerCaster, releaseCaster, setCasterBudget, rigDebug } = rig;
-const { settings } = await import('../../client/lib/settings.js');
+const { settings } = await import('../../client/lib/settings.js'), { offeredToLamps } = await import('../../client/lib/render/shadow-cache.js'), FB = await import('../../client/lib/render/frame-budget.js');
 
 const S = suite("caster-rank");
 const check = (name, ok, note) => S.check(name, ok, note);
@@ -90,7 +95,7 @@ rig.requestLight('complight:lantern', { authored: true, intensity: 20, range: 9,
 thing('monolith', [-2, 1, -5], [[new THREE.BoxGeometry(1, 2, 1), glowing()]]);
 await passes();
 { const l = list();
-  check('the lantern glass around its own light never casts, with budget to spare', l.lantern?.casting !== true, JSON.stringify(l.lantern));
+  check('the lantern glass around its own light never casts, with budget to spare', l.lantern?.casting !== true && l.lantern?.lamps === false, JSON.stringify(l.lantern));
   check('a glowing thing with no light inside it casts like any other thing', l.monolith?.casting === true, JSON.stringify(l.monolith));
   check('a bead with no light in it casts once the budget has room (size ranks it, glow does not bar it)', l.bead0?.casting === true, JSON.stringify(l.bead0));
   check('the pebbles do cast once the budget has room', l.pebble0?.casting === true && l.pebble1?.casting === true, JSON.stringify(casting()));
@@ -138,6 +143,51 @@ console.log('OUT OF REACH — a thing no shadow map can hold takes no slot from 
   check('a thing within the casting lamp\'s range is in reach, far outside the sun\'s box', casting().join() === 'statue', JSON.stringify(casting()));
   rig.releaseLight('lamp:body:far:0');
   clear(); }
+
+console.log('LAMPS SHOW MORE THAN THE SUN — walls held every place, and the armchair, the table and the cat cast nothing (12-28)');
+{ setCasterBudget(1);
+  const box = (id, at, size, mat = plain()) => { ids.push(id); return thing(id, at, [[new THREE.BoxGeometry(...size), mat]]); }, to = (o, i = 0) => offeredToLamps(o.children[i]), sun = (o, i = 0) => o.children[i].castShadow;
+  const lamp = (id, pos, range = 6) => rig.requestLight(id, { keep: true, intensity: 8, range, shadows: true, pos }), some = async (n) => { for (let i = 0; i < n; i++) { updateRig(t += 17); await settle(); } };
+  const wall = box('wall', [0, 2, -6], [8, 4, 0.2]), chair = box('chair', [-1, 0.5, -3], [1, 1, 1]), cat = box('cat', [1, 0.5, -3], [0.3, 0.2, 0.2]), yard = box('yard', [30, 0.5, 0], [1, 1, 1]); lamp('lamp:room', [0, 2.2, -3]);
+  ids.push('stove'); const stove = thing('stove', [2, 0.5, -2], [[new THREE.BoxGeometry(0.5, 0.5, 0.5), plain()], [new THREE.PlaneGeometry(1, 1), plain()]]); stove.children[1].userData.emitterOf = 'fire'; registerCaster('stove', stove);
+  await passes(4); await some(4);
+  check('LS2 past the sun\'s one place the lamp is offered the chair, the cat and the stove, not the crate in the yard; castShadow is still the sun\'s list', to(wall) && to(chair) && to(cat) && to(stove) && !to(yard) && sun(wall) && !sun(chair) && !sun(cat), [wall, chair, cat, stove, yard].map((o) => [to(o), sun(o)]).join(' '));
+  setCasterBudget(24); await passes(); check('LS3 what a particle effect draws (emitterOf: realize/emitters.js) casts neither from the sun nor from lamps', sun(stove) && !sun(stove, 1) && !to(stove, 1), [sun(stove, 1), to(stove, 1)]);
+  setCasterBudget(1); let kept = true, part = 0; for (let i = 0; i < 40; i++) { await some(1); kept &&= to(chair); if (list().chair.fade > 0 && list().chair.fade < 1) part++; }
+  check('LS4 losing its place in the sun\'s list the chair fades out of the sun\'s shadow, and the lamps have it throughout', kept && part > 3 && !sun(chair), { kept, part, sun: sun(chair) });
+  chair.children[0].material = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.2 }); await passes(1); const glass = to(chair); chair.children[0].material = plain(); await passes(1);
+  check('LS5 made of glass the lamps let go of it, made solid they have it again', !glass && to(chair), [glass, to(chair)]);
+  let blink = 0; chair.children[0].geometry = new THREE.BoxGeometry(1, 1.2, 1); registerCaster('chair', chair); for (let i = 0; i < 60; i++) { await some(1); if (!to(chair)) blink++; }
+  check('LS14 a chair that is reshaped where it stands (realize/models.js registers it again) is the lamps\' throughout', blink === 0 && to(chair), blink);
+  const host = new THREE.Group(); ids.push('host'); host.add(cat); host.updateMatrixWorld(true); registerCaster('host', host); await passes(3); await some(2); releaseCaster('host'); let had = true; for (let i = 0; i < 20; i++) { await some(1); had &&= to(cat); }
+  check('LS6 a cat held by two things stays when one of them goes', had);
+  wall.visible = false; await passes(6); check('LS7 a hidden wall takes no place in the sun\'s list, and the lamps need not be offered it again', !sun(wall) && sun(chair) && to(wall), [sun(wall), sun(chair), to(wall)]);
+  clear(); await passes(1); check('LS8 what is let go of is the lamps\' no longer', ![wall, chair, cat, stove].some((o) => to(o))); rig.releaseLight('lamp:room');
+  // a room: eighteen of shell, a sofa, seven cups, and a lamp whose light goes through into the next
+  setCasterBudget(6); const mine = [], room = (k, x, z) => { const put = (...a) => { const o = box(`${k}.${a[0]}`, ...a.slice(1)); if (k === 'me') mine.push(o); }; for (let i = 0; i < 18; i++) put(`wall${i}`, [x + (i % 3) * 2 - 2, 1.4, z + (i < 9 ? -3 : 3) + (i % 9) * 0.02], [2, 2.8, 0.1]); put('sofa', [x, 0.4, z + 1.5], [2, 0.8, 0.9]); for (let i = 0; i < 7; i++) put(`cup${i}`, [x + i * 0.3 - 1, 0.9, z], [0.15, 0.2, 0.15]); lamp(`lamp:${k}`, [x, 2.4, z], 8); };
+  for (let i = 0; i < 25; i++) room(i === 12 ? 'me' : `r${i}`, (i % 5) * 6.2 - 12.4, Math.floor(i / 5) * 6.2 - 12.4);
+  for (let i = 0; i < 25; i++) rig.updateRequest(i === 12 ? 'lamp:me' : `lamp:r${i}`, { intensity: 0 });
+  const begun = [], busy = []; let n0 = rigDebug().lampThings; await passes(3); for (let i = 0; i < 120; i++) { await some(1); const n = rigDebug().lampThings; begun.push(n - n0); n0 = n; busy.push(FB.busy()); }
+  check('LS9 one of twenty-five furnished rooms: every still thing in it is the lamps\', with the lamps dark (they are there when one is switched on)', mine.length === 26 && mine.every((o) => to(o)) && n0 > 300, [mine.filter((o) => to(o)).length, n0]);
+  const last = begun.findLastIndex((n) => n > 0);
+  check('LS10 they come a few a frame, and count as loading till the last has come', Math.max(...begun.slice(1)) <= 8 && last > 20 && busy.slice(0, last).every(Boolean) && !busy.at(-1), { begun: begun.join(), last });
+  clear(); for (let i = 0; i < 25; i++) rig.releaseLight(`lamp:r${i}`); rig.releaseLight('lamp:me'); await passes(2);
+  lamp('lamp:room', [0, 1.6, 0], 9); await passes(1); const row = []; for (let i = 0; i < 24; i++) row.push(box(`q${i}`, [4 * Math.cos(i / 4), 1.6, 4 * Math.sin(i / 4)], [0.1 + ((i * 7) % 24) * 0.02, 0.1, 0.1])); const size = (o) => o.children[0].geometry.parameters.width;
+  let first = []; for (let i = 0; i < 60 && !first.length; i++) { await some(1); first = row.filter((o) => to(o)); } await some(8);
+  check('LS11 the largest to the eye come first', first.length === 8 && Math.min(...first.map(size)) > 0.4 && row.every((o) => to(o)), [first.map(size).join(), row.filter((o) => to(o)).length]);
+  clear(); rig.releaseLight('lamp:room'); await passes(2); }
+
+console.log('INSTANCED COPIES — drawn many times, a thing\'s copies follow its shadow setting (realize/instances-draft.js)');
+{ const { initInstances, tickInstances } = await import('../../client/lib/realize/instances-draft.js'), { entities, bags } = await import('../../client/lib/world.js'), { bus, scene } = await import('../stubs/core-stub.mjs'), { warmed } = await import('../../client/lib/render/warm-queue.js');
+  const added = [], heard = {}, { add } = scene, { on } = bus; bus.on = (k, f) => { heard[k] = f; }; scene.add = (o) => added.push(o); setCasterBudget(0); ids.push('post');
+  const post = thing('post', [0, 0.5, -3], [[new THREE.BoxGeometry(1, 1, 1), plain()]]), src = post.children[0]; entities.set('post', post); bags.post = { 'antra/instances': { scatter: { count: 5, shape: 'ring', radius: 30 } } };
+  rig.requestLight('lamp:far', { keep: true, intensity: 8, range: 6, shadows: true, pos: [30, 2.2, -3] });
+  initInstances(); heard.comp({ id: 'post', type: 'antra/instances' }); const copies = added[0]; src.castShadow = true; tickInstances(); const before = copies.castShadow; await settle();
+  src.userData.shadowFade = 0.5; tickInstances(); const cast = copies.castShadow && copies.userData.shadowFade === 0.5; src.castShadow = false; tickInstances();
+  check('LS12 the copies are made ready in their own form before they cast, and then cast, fade and stop with their thing', !before && warmed.includes(copies) && cast && !copies.castShadow, [before, warmed.includes(copies), cast, copies.castShadow]);
+  await passes(4); tickInstances(); const lit = offeredToLamps(copies); heard.entity({ id: 'post', kind: 'remove' });
+  check('LS13 a lamp that reaches the copies and not the thing itself is offered both, and the copies no longer once they are taken away', lit && !offeredToLamps(copies), [lit, offeredToLamps(copies)]);
+  rig.releaseLight('lamp:far'); scene.add = add; bus.on = on; clear(); setCasterBudget(24); }
 
 console.log('PARTLY EMISSIVE — a lamp with a glowing bulb and a plain shade is offered, whole');
 { ids.push('lamp');

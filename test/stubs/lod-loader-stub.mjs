@@ -38,6 +38,7 @@ export const within = (_ms, p) => ({ end: p }), asIf = (_o, _as, f) => f();
 export const P_GATE = 0, P_MODEL = 1, P_AMBIENT = 2;
 export const warmStats = () => ({ pending: 0, running: false });
 
-// ---- materials.js / draw-batches.js ----------------------------------------
+// ---- materials.js / draw-batches.js / light-features.js --------------------
 export const prepareObject = () => {};
 export const markDrawBatchSource = () => {};
+export const lightFeatures = new Set();

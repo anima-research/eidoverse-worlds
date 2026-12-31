@@ -11,6 +11,7 @@
 //   WR6 two clones of one material: whichever is discarded before the warm runs, the other's core is warmed
 //   WR7 warmLit stops for a body let go mid-warm, as warmDepth does
 //   WR8 a shadow shader is written for the shadow map, though three writes it after the warm has put the renderer's target back
+//   WR9 a shadow program that is there is not made again, one that would differ is, and one three has let go of is
 // Real warm-queue.js and foliage.js over the core stub; renderer.compileAsync records what it was handed.
 //   bun test/client/warm-release-test.mjs
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
@@ -105,7 +106,19 @@ for (const drop of ['first', 'second']) {
   Object.assign(renderer, { getRenderTarget: () => target, setRenderTarget: (t) => { target = t; }, compileAsync: async (object, _cam, sc) => {
     const r = { context: renderer._renderContexts.get(target, null), object, scene: sc, material: sc.overrideMaterial };
     await new Promise((f) => setTimeout(f)); await renderer._nodes.getForRenderAsync(r); renderer._pipelines.getForRender(r, []); } });
-  renderer._nodes.getForRender = renderer._pipelines.getForRender = () => { into.push(!!target?.isRenderTarget); };
+  renderer._nodes.getForRender = renderer._pipelines.getForRender = () => { into.push(!!target?.isRenderTarget); return {}; };
   await wq.warmDepth('late', () => [m]); Object.assign(renderer, was);
   check('WR8 a shadow shader is written for the shadow map, and the renderer is left as it was', into.join() === 'true,true' && target === null && !scene.overrideMaterial, { into, target }); }
+// WR9: 65 ms a thing: a world of 1,750 took two minutes to have its shadows
+{ const was = { ...renderer }, caches = new Map(); let n = 0;
+  Object.assign(renderer, { _pipelines: { caches, getForRender: () => { const p = { cacheKey: `p${++n}` }; caches.set(p.cacheKey, p); return p; } }, compileAsync: async (object, _c, sc) => {
+    compiled.push(object.name); renderer._pipelines.getForRender({ context: renderer._renderContexts.get(null), object, scene: sc, material: sc.overrideMaterial }, []); } });
+  const into = {}; renderer._renderContexts = { get: () => into };
+  const mat = new THREE.MeshStandardMaterial(), like = (name, change = () => {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(), mat); m.name = name; change(m); m.updateMatrixWorld(true); return m; };
+  const own = (set) => (m) => { m.material = new THREE.MeshStandardMaterial(set); }, made = async (m) => { compiled.length = 0; await wq.warmDepth(m.name, () => [m]); return compiled.length; };
+  const got = {}; for (const [name, change] of Object.entries({ first: undefined, again: undefined, 'another size': (m) => { m.scale.setScalar(2); }, 'another colour': own({ color: 0xff0000 }), mirrored: (m) => { m.scale.x = -1; }, 'two-sided': own({ side: THREE.DoubleSide }),
+    'cut out': own({ alphaTest: 0.5 }), 'see-through': own({ transparent: true }), 'no uv': (m) => { m.geometry.deleteAttribute('uv'); }, 'no index': (m) => { m.geometry = m.geometry.toNonIndexed(); }, morphs: (m) => { m.geometry.morphAttributes.position = [m.geometry.attributes.position.clone()]; } })) got[name] = await made(like(name, change));
+  caches.clear(); got['let go of'] = await made(like('let go of')); Object.assign(renderer, was);
+  const free = Object.keys(got).filter((k) => got[k] === 0);
+  check('WR9 a thing whose shadow program is there makes none; one that is mirrored, cut out, laid out otherwise makes its own; and so does the next one once three let the first go', free.join() === 'again,another size,another colour' && Object.values(got).every((k) => k < 2), got); }
 done();

@@ -1,11 +1,12 @@
 import { THREE, scene } from '../core.js';
 import { CONFIG } from '../base.js';
 import { settings, lightBudget } from '../settings.js';
-import { castsInto, RENDER_LAYER_BODY } from './casters.js';
+import { castsInto, sunShows, RENDER_LAYER_BODY } from './layers.js';
 
 // A lamp's map is drawn when something it shows has changed, and not otherwise (Godot redraws a positional shadow only when it is
 // dirty). Stationary lamps separate static casters from dynamic ones (Unity HDRP "mixed cached shadows"): static depth is baked
 // into a cached layer once, and while only dynamic casters move, each frame restores static depth and draws only the movers on top.
+// A map only ever gains depth by a thing drawn over it, so a thing that comes, or fades in, is drawn onto what is kept: nothing else is drawn again.
 const SHADOW_CACHE = CONFIG.params.get('shadowcache') !== '0';
 export const shadowCacheOn = () => SHADOW_CACHE;
 let _shadowBudget = lightBudget().shadowUpdates;
@@ -14,14 +15,17 @@ export const shadowUpdateBudget = () => _shadowBudget;
 settings.subscribe('tier', () => { _shadowBudget = lightBudget().shadowUpdates; });
 let _places = () => [], _draw = () => {}, _skip = null;
 /** A place's record (shadow-places.js), born with its map undrawn. */
-const newRecord = () => ({
+const newRecord = (was) => { const c = {
   drawn: null, headerEnd: 0, cur: [], marks: [],
   dynDrawn: null, dynCur: [], dynSet: new Set(), dynBounds: [],
   staticCached: false, mode: null, staticDraws: 0, dynamicDraws: 0,
   force: 'first', staleSince: -1, reason: null, deforming: false,
-  handoffs: 0, deferred: 0, times: [], deferTimes: [],
-});
-const recordOf = (p) => (p.cache ??= newRecord());
+  handoffs: 0, deferred: 0, times: [], deferTimes: [], addDraws: 0,
+  // of the things offered to the lamps (below): those kept in its map, those still to be drawn onto it, and why they must all be drawn again
+  still: new Set(), todo: new Set(), todoBounds: [], again: null,
+  head: [], rest: was?.rest ?? 1, movedAt: was?.movedAt ?? -Infinity, since: was?.since ?? 0,
+}; c.shows = (o) => showsIn(o, c); return c; };
+const recordOf = (p) => (p.cache ??= newRecord(p.lamp?.place?.cache));   // a lamp that changes places goes on moving, or standing
 /** A map lost with its texture, and a lamp reading it: drawn in the next frame whatever the budget. */
 export const drawAtOnce = (p) => { recordOf(p).force = 'map'; };
 let _cacheHold = 0, _cacheArmed = false, _cacheFrame = 0, _rigNow = 0;
@@ -37,6 +41,10 @@ const _ckS = new THREE.Sphere(), _ckV = new THREE.Frustum(), _ckM = new THREE.Ma
 const VIEW_FIRST_FRAMES = 30;
 // a regular mesh promoted to dynamic after consecutive changes within PROMOTE_MS stays dynamic until still for SETTLE_MS
 const PROMOTE_MS = 150, SETTLE_MS = 500;
+export const FADE_MS = 300;
+/** `s` (a mesh's shape, a lamp's record) changed now. `since`: when it began to, with no pause long enough to have faded back in. */
+function moved(s) { if (_rigNow - s.movedAt > SETTLE_MS + FADE_MS) s.since = _rigNow; s.movedAt = _rigNow; }
+const ran = (s) => s.movedAt - s.since, back = (s) => Math.max(0, Math.min(1, (_rigNow - s.movedAt - SETTLE_MS) / FADE_MS));
 const _on = [], _axis = new THREE.Vector3(), _to = new THREE.Vector3();
 /** Whether a sphere at `at` (radius r) meets a lamp's light (`w`: a place's `want`): within its range, and a spot's cone. */
 export function lampReaches(w, at, r) {
@@ -100,10 +108,10 @@ function shapeOf(o) {
       if (why === 'matrix' || why === 'instances' || why === 'morph') {
         s.streak = _rigNow - s.movedAt <= PROMOTE_MS ? s.streak + 1 : 0;
         if (s.streak >= 3) s.dynUntil = _rigNow + SETTLE_MS;
-        s.movedAt = _rigNow;
       }
+      moved(s);
     } else {
-      _shapes.set(o, s = { frame: _cacheFrame, is: null, movedAt: -Infinity, streak: 0, dynUntil: -Infinity });
+      _shapes.set(o, s = { frame: _cacheFrame, is: null, movedAt: -Infinity, since: 0, streak: 0, dynUntil: -Infinity });
     }
     s.is = _look; _look = { cur: [], marks: [], deforming: false };
   }
@@ -121,11 +129,98 @@ function boundsOf(o) {
   if (o.isSkinnedMesh) _ckS.radius *= 2;
 }
 let _seenMask = 1;
+
+// ---- the still things ----
+// The sun draws its casters again every frame, so the world has a budget of them (castShadow: casters.js). A lamp keeps its map, so it shows every
+// still thing it reaches: those offered here, on the sun's list or not. Nearly all of them stand as they stood, so an eighth of them is looked
+// at in a frame, and never more than MOST_LOOKS: in a bigger world a nudge is seen later, and a frame costs the same. Every frame, one that has
+// changed lately or bends, and what is on the sun's list.
+// Drawing a kept map again is drawing everything in it, so what changes a second time within OUT_MS (somebody walking, a clock's hand, a blinking
+// sign) is kept out of it until it has been quiet for that long, and drawn over it when it changes: standing still out there it costs nothing.
+// Past the sun's list, what goes on moving for longer than a door takes (SWING_MS), or bends, fades out until it stands again: drawn every
+// frame, it would cost what the sun's do. For the same reason a lamp that moves itself shows the sun's list alone until it has stood for SETTLE_MS.
+const LOOKS = 8, MOST_LOOKS = 256, OUT_MS = 10000, SWING_MS = 1200, REST_STEPS = 3;   // the still things come back to a lamp in three drawings, not one a frame
+const _things = new Map(), _hot = new Set(), _suns = new Map(); let _order = null, _next = 0;
+export function offerToLamps(o) {
+  if (_things.has(o)) return;
+  _things.set(o, { is: null, shown: false, moving: false, changedAt: -Infinity, out: false, at: new THREE.Sphere(), from: _rigNow, frame: -1 }); _hot.add(o); _order = null;
+}
+export function takeFromLamps(o) {
+  if (!_things.delete(o)) return;
+  _hot.delete(o); _suns.delete(o); _order = null;
+  for (const { cache: c } of _places()) if (c?.still.delete(o)) { c.todo.delete(o); c.again ??= 'casters'; }
+}
+export const offeredToLamps = (o) => _things.has(o);
+/** How much of a thing that moves is shown past the sun's list, 0 to 1. */
+const stands = (s) => (ran(s) <= SWING_MS ? 1 : Math.max(back(s), 1 - (ran(s) - SWING_MS) / FADE_MS));
+/** How much of `o` the map of the lamp of record `c` shows, 0 to 1. */
+function showsIn(o, c) {
+  if (c.rest === 0 && o.castShadow !== true) return 0;   // carried: asked of everything in its light, every frame
+  const t = _things.get(o); if (!t?.is) return sunShows(o);
+  if (!c.still.has(o) && !c.dynSet.has(o)) return 0;   // out of its light
+  return fadeIn(o, t, c);
+}
+function fadeIn(o, t, c) {
+  const sun = sunShows(o); if (sun === 1 || c.rest === 0 || t.is.deforming) return sun;
+  return Math.max(sun, Math.min(c.rest, stands(_shapes.get(o)), (_rigNow - t.from) / FADE_MS));
+}
+function inScene(o) {
+  if ((o.layers.mask & _seenMask) === 0 || !o.geometry || (o.isInstancedMesh && o.count === 0)) return false;
+  for (; o.visible && o !== _skip; o = o.parent) if (!o.parent) return o.isScene === true;
+  return false;
+}
+const keeps = (c, w, o, t) => t.shown && !t.moving && (c.rest > 0 || o.castShadow) && castsInto(o, w.mask) && lampReaches(w, t.at.center, t.at.radius);
+/** Look at one thing, and tell the lamps if it changed; one that moves is drawn over their maps (dynCur). */
+function look(o, t = _things.get(o)) {
+  if (t.frame === _cacheFrame) return;
+  t.frame = _cacheFrame;
+  const s = shapeOf(o), shown = inScene(o), recent = _rigNow - s.movedAt < SETTLE_MS, quiet = _rigNow - t.changedAt >= OUT_MS;
+  if (t.is && (t.is !== s.is || t.shown !== shown)) { t.out = !quiet; t.changedAt = _rigNow; } else if (quiet) t.out = false;
+  const moving = s.is.deforming || t.out || stands(s) < 1;
+  if (t.is !== s.is || t.shown !== shown || t.moving !== moving) {
+    const why = (t.is && differs(t.is, s.is)) ?? 'casters';
+    boundsOf(o); t.at.copy(_ckS); t.is = s.is; t.shown = shown; t.moving = moving;
+    for (const { lamp, cache: c, want: w } of _places()) {
+      if (!lamp || !c || !w) continue;
+      if (c.still.has(o)) c.again ??= why;
+      if (keeps(c, w, o, t)) { c.still.add(o); c.todo.add(o); } else if (c.still.delete(o)) c.todo.delete(o);
+    }
+  }
+  if (moving || recent) _hot.add(o); else _hot.delete(o);
+  if (moving && shown) for (const p of _on) {
+    const c = p.cache; if (!castsInto(o, p.want.mask) || !lampReaches(p.want, t.at.center, t.at.radius)) continue;
+    const as = fadeIn(o, t, c); if (as > 0) pushDynamic(c, o, s.is, as, t.at);
+  }
+}
+function lookAround() {
+  _order ??= [..._things.keys()];
+  for (let i = Math.min(MOST_LOOKS, Math.ceil(_order.length / LOOKS)); i > 0; i--) look(_order[_next = (_next + 1) % _order.length]);
+  for (const o of _hot) look(o);
+}
+/** Whether the lamp of `p` moves, and which still things its map keeps: worked out again when it stands otherwise than a frame ago. */
+function lookAtLamp(p) {
+  const c = p.cache, was = c.rest; let i = 0; while (i < c.headerEnd && c.head[i] === c.cur[i]) i++;
+  const other = i < c.headerEnd || c.head.length !== c.headerEnd;
+  if (other) {
+    let tag = null; for (let j = 0; j < c.marks.length && c.marks[j] <= i; j += 2) tag = c.marks[j + 1];
+    if (c.head.length && (tag === 'light' || tag === 'cone' || tag === 'range')) moved(c);
+    c.head = c.cur.slice();
+  }
+  c.rest = ran(c) > 0 ? Math.floor(back(c) * REST_STEPS) / REST_STEPS : 1;   // moved once, it was put somewhere: that is one drawing
+  if (other || (was === 0 && c.rest > 0)) { c.still.clear(); for (const [o, t] of c.rest > 0 ? _things : _suns) if (keeps(c, p.want, o, t)) c.still.add(o); }
+  if (other || c.rest > was) c.todo = new Set(c.still);
+}
+function pushDynamic(c, o, is, fade, at) {
+  c.dynCur.push(o, is, fade); c.dynSet.add(o);
+  if (is.deforming) c.deforming = true;
+  c.dynBounds.push(at.center.x, at.center.y, at.center.z, o.frustumCulled === false ? Infinity : at.radius);
+}
 // What three's shadow pass draws: its _projectObject skips an invisible object's subtree, and a shadow camera left on
 // layer 0 borrows the frame camera's layer mask.
 function visitCasters(o) {
   if (!o.visible || o === _skip) return;
   if (o.castShadow && o.geometry && (o.isMesh || o.isLine || o.isPoints) && (o.layers.mask & _seenMask) !== 0 && !(o.isInstancedMesh && o.count === 0)) {
+    const t = _things.get(o); if (t) { look(o, t); _suns.set(o, t); } else {
     boundsOf(o);
     let s = null, fade, dyn = false;
     for (const p of _on) {
@@ -135,15 +230,8 @@ function visitCasters(o) {
         dyn = s.is.deforming || o.userData.renderLayers === RENDER_LAYER_BODY || (fade !== undefined && fade < 1) || _rigNow < s.dynUntil;
       }
       const c = p.cache;
-      if (dyn) {
-        c.dynCur.push(o, s.is, fade);
-        if (s.is.deforming) c.deforming = true;
-        c.dynSet.add(o);
-        c.dynBounds.push(_ckS.center.x, _ckS.center.y, _ckS.center.z, o.frustumCulled === false ? Infinity : _ckS.radius);
-      } else {
-        c.cur.push(o, s.is, fade);
-      }
-    }
+      if (dyn) pushDynamic(c, o, s.is, fade, _ckS); else c.cur.push(o, s.is, fade);
+    } }
   }
   const ch = o.children;
   for (let i = 0; i < ch.length; i++) visitCasters(ch[i]);
@@ -172,7 +260,10 @@ function handOff(p, mode) {
   const c = p.cache; c.mode = mode; _toDraw.push(p);
   c.handoffs++; c.times.push(_rigNow);
   if (mode === 'dynamic') c.dynamicDraws++;
-  else c.staticDraws++;
+  else if (mode === 'add') c.addDraws++;
+  else { c.staticDraws++; c.again = null; }
+  c.todoBounds.length = 0;
+  if (mode === 'add') for (const o of c.todo) { const { center, radius } = _things.get(o).at; c.todoBounds.push(center.x, center.y, center.z, o.frustumCulled === false ? Infinity : radius); }
   if (mode === 'static+dynamic') c.staticCached = true;
   else if (mode === 'full') c.staticCached = false;
   const d = c.drawn ?? []; c.drawn = c.cur; c.cur = d;
@@ -200,21 +291,27 @@ function shadowCacheCheck(cam) {
     mark(c.cur, c.marks, 'range'); c.cur.push(w.far, w.bias, w.normalBias);
     mark(c.cur, c.marks, 'layers'); c.cur.push(_seenMask, w.mask);
     c.headerEnd = c.cur.length;
+    lookAtLamp(p);
   }
+  _suns.clear();   // what of the things is on the sun's list, for the next frame's carried lamps
   if (scene.children) visitCasters(scene);
+  lookAround();
   // never left undrawn for being out of view (captures draw from other poses, render-real LS5); only ordered after
   const view = cam?.projectionMatrix && cam.matrixWorldInverse;
   if (view) _ckV.setFromProjectionMatrix(_ckM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth);
   const waiting = []; let used = 0;
   for (const p of _on) {
     const c = p.cache;
-    const staticReason = c.force ?? (!SHADOW_CACHE ? 'off' : diffList(c.drawn, c.cur, c.headerEnd, c.marks));
+    const staticReason = c.force ?? (!SHADOW_CACHE ? 'off' : diffList(c.drawn, c.cur, c.headerEnd, c.marks) ?? c.again);
     const dynReason = c.deforming ? 'deforming' : diffList(c.dynDrawn, c.dynCur, 0, null);
     let reason = null, mode = null;
     if (staticReason) {
       reason = staticReason;
       const lampMoved = staticReason === 'light' || staticReason === 'cone' || staticReason === 'range';
       mode = (!SHADOW_CACHE || c.dynSet.size === 0 || lampMoved) ? 'full' : 'static+dynamic';
+    } else if (c.todo.size) {
+      reason = 'added';
+      mode = c.staticCached || (!dynReason && c.dynSet.size === 0) ? 'add' : c.dynSet.size === 0 ? 'full' : 'static+dynamic';
     } else if (dynReason) {
       reason = dynReason;
       mode = c.staticCached ? 'dynamic' : (c.dynSet.size === 0 ? 'full' : 'static+dynamic');
@@ -241,9 +338,11 @@ export function initShadowCache({ places, draw, skip }) {
     _cacheArmed = false;
     shadowCacheCheck(cam);
     _draw(r, sc, cam, _toDraw);
+    for (const { cache: c } of _toDraw) for (const o of c.todo) if (showsIn(o, c) >= c.rest) c.todo.delete(o);   // the rest are fading in
   };
 }
 export const cacheRow = (p) => { const c = recordOf(p); return { handoffs: c.handoffs, redraws1s: c.times.length, deferred: c.deferred,
   deferred1s: c.deferTimes.length, reason: c.reason, stale: c.staleSince >= 0, deforming: c.deforming,
-  mode: c.mode, staticCached: c.staticCached, staticDraws: c.staticDraws, dynamicDraws: c.dynamicDraws, dynamicCount: c.dynSet.size }; };
+  mode: c.mode, staticCached: c.staticCached, staticDraws: c.staticDraws, dynamicDraws: c.dynamicDraws, dynamicCount: c.dynSet.size,
+  addDraws: c.addDraws, still: c.still.size, todo: c.todo.size, rest: c.rest }; };
 export const cacheState = () => ({ on: SHADOW_CACHE, budget: _shadowBudget, held: _cacheHold });

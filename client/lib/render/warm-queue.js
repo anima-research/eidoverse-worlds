@@ -34,7 +34,8 @@ export function asIf(o, as, f) {
 
 /** Enqueue an async warm. Runs fn() alone — highest class first, arrival order
  *  within a class — one nextFrame yield between items. Resolves when the item has
- *  RUN, or is stuck (STUCK_MS; a long job calls the `alive` it is given at each step); never rejects (errors are swallowed and counted). */
+ *  RUN, or is stuck (STUCK_MS; a long job calls the `alive` it is given at each step); never rejects (errors are swallowed and counted).
+ *  A job that answers false found nothing to make, and the next one doesn't wait for another frame. */
 export function warm(label, fn, { p = P_MODEL } = {}) {
   return new Promise((resolve) => {
     const work = beginWork(label);
@@ -57,13 +58,14 @@ async function pump() {
     const item = queue.shift();
     if (!item) continue;
     stats.lastLabel = item.label;
-    item.work.phase('warm');
+    item.work.phase('warm'); let was = null;
     try {
       const t0 = performance.now();
       let wait = null; const p = item.fn(() => wait?.again());
       spent('warm', performance.now() - t0, t0, grant);
       wait = within(STUCK_MS, p);
-      if (await wait.end === LATE) { stats.stuck++; console.warn(`[warm] ${item.label}: nothing for ${STUCK_MS / 1000} s, going on without it`); }
+      was = await wait.end;
+      if (was === LATE) { stats.stuck++; console.warn(`[warm] ${item.label}: nothing for ${STUCK_MS / 1000} s, going on without it`); }
       else stats.done++;
     } catch (e) {
       stats.failed++;
@@ -72,7 +74,7 @@ async function pump() {
       item.resolve();
     }
     reportPending('warm', queue.length + 1);
-    await nextFrame();
+    if (was !== false) await nextFrame();
   }
   running = false;
   reportPending('warm', 0);
@@ -95,8 +97,9 @@ let warmMat = null;
 let baseColorNode = null;
 let scratchRT = null;
 let compileInto = null;
-/** shader-prewarm.js hands its compileInto over as it loads: it imports this module, so this one is told. */
-export const setCompileInto = (f) => { compileInto = f; };
+let meshKey = null;
+/** shader-prewarm.js hands its compileInto and meshKey over as it loads: it imports this module, so this one is told. */
+export const setCompileInto = (f, key) => { compileInto = f; meshKey = key; };
 let depthWarmBroken = new URLSearchParams(globalThis.location?.search ?? '').has('nodepthwarm');
 
 function ensureDepthWarm() {
@@ -148,16 +151,27 @@ function configureFor(m) {
   warmMat.needsUpdate = true;
 }
 
+// A shadow program is made once for all that share it. Its pipeline is named, as three names it (RenderObject getCacheKey, WebGPUBackend
+// getRenderCacheKey), by what configureFor sets, how the mesh is laid out, and whether it is mirrored. Kept here is three's own pipeline: three
+// lets go of it with the last thing that used it (its things or its material disposed), and then it is made again.
+const made = new Map();
+const standing = (key) => made.get(key)?.every((p) => renderer._pipelines?.caches?.get(p.cacheKey) === p);
+const depthKey = (mesh) => [warmMat.customProgramCacheKey(), warmMat.side, warmMat.transparent, warmMat.alphaTest > 0, warmMat.alphaMap?.uuid, mesh.matrixWorld.determinant() < 0, meshKey(mesh)].join();
 // three writes a shader some tasks after it was asked for, for whatever is being drawn into then. Not told the shadow map (one channel),
 // it wrote every one for the canvas, and the map's first draw made them all again inside its frame.
+/** Make `mesh`'s shadow program for `material`; false when it is there already. */
 async function compileDepthRound(mesh, material) {
   configureFor(material);
-  const target = warmTarget(), into = { target, mrt: null, shading: renderer.contextNode, main: true, context: renderer._renderContexts.get(target, null) };
+  const key = depthKey(mesh); if (standing(key)) return false;
+  for (const k of made.keys()) if (!standing(k)) made.delete(k);
+  const target = warmTarget(), into = { made: [], target, mrt: null, shading: renderer.contextNode, main: true, context: renderer._renderContexts.get(target, null) };
   await compileInto(into, () => {
     const prevOverride = scene.overrideMaterial; scene.overrideMaterial = warmMat;
     try { return asIf(mesh, { visible: true, frustumCulled: false }, () => renderer.compileAsync(mesh, sun.shadow.camera, scene)); }   // projectObject skips what is invisible or out of the frustum
     finally { scene.overrideMaterial = prevOverride; }
   }, (o, sc) => o === mesh && sc === scene && !renderer._currentRenderContext).catch(() => {});
+  if (into.made.length) made.set(key, into.made);
+  return true;
 }
 
 /** Warm the lit pipelines a body needs once it receives shadows: receiveShadow is in the render-object cache key, so
@@ -183,6 +197,7 @@ export function warmLit(label, getMeshes) {
 export function warmDepth(label, getMeshes) {
   if (!ensureDepthWarm()) return Promise.resolve();
   return warm(label, async (alive) => {
+    let any = false;
     for (const mesh of getMeshes() ?? []) {
       if (!mesh?.isMesh) continue;
       const mats = Array.isArray(mesh.material)
@@ -190,9 +205,10 @@ export function warmDepth(label, getMeshes) {
         : mesh.material ? [mesh.material] : [];
       for (const m of mats) {
         if (!(getMeshes() ?? []).includes(mesh)) return;
-        await compileDepthRound(mesh, m);
-        await nextFrame(); alive();
+        if (!(await compileDepthRound(mesh, m))) continue;
+        any = true; await nextFrame(); alive();
       }
     }
+    return any;
   }, { p: P_AMBIENT });
 }

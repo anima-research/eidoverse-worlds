@@ -1,6 +1,8 @@
 import { THREE } from '../core.js';
 import { warmDepth } from './warm-queue.js';
 import { settings } from '../settings.js';
+import { offerToLamps, takeFromLamps, lampReaches, FADE_MS } from './shadow-cache.js';
+import { reportPending } from './frame-budget.js';
 
 export function emitterGlow(m) {
   const glow = (m?.emissiveIntensity ?? 1) * Math.max(m?.emissive?.r ?? 0, m?.emissive?.g ?? 0, m?.emissive?.b ?? 0);
@@ -43,8 +45,9 @@ function localBounds(obj, meshes) {
  *  from their own lamp as before; they do not register. */
 export function registerCaster(id, obj, { body = false, skip = null } = {}) {
   const meshes = [];
-  obj.traverse((o) => { if (o.isMesh && !(skip && skip.test(o.name || ''))) { o.castShadow = false; if (body) o.userData.renderLayers = RENDER_LAYER_BODY; meshes.push(o); } });
-  casters.set(id, { id, obj, meshes, body, casting: false, warm: 'none', released: false, fade: 0, ...localBounds(obj, meshes) });
+  obj.traverse((o) => { if (o.isMesh && o.userData.emitterOf == null && !(skip && skip.test(o.name || ''))) { o.castShadow = false; if (body) o.userData.renderLayers = RENDER_LAYER_BODY; meshes.push(o); } });
+  const kept = !!casters.get(id)?.lamps && meshes.length > 0 && meshes.every((m) => offered.has(m));   // reshaped where it stands: the lamps go on showing it
+  casters.set(id, { id, obj, meshes, body, casting: false, lamps: kept, warm: 'none', released: false, fade: 0, ...localBounds(obj, meshes) });
 }
 /** Whether the caster `id` casts now (its shadow drawn or fading in). */
 export const casterCasting = (id) => !!casters.get(id)?.casting;
@@ -57,7 +60,7 @@ export const casterCount = () => casters.size;
 export function setCasterBudget(k) { casterBudget = Math.max(0, Math.min(casterCeiling, k)); }
 export const getCasterBudget = () => casterBudget;
 
-export const FADE_MS = 300;
+export { FADE_MS };
 const fading = new Set();
 let lastFadeTick = 0;
 const canFade = (m) => {
@@ -107,22 +110,58 @@ const materialCasts = (m) => !m || (!(m.transmission > 0) && !m.transmissionNode
   && !(m.transparent && !(m.alphaTest > 0) && !m.alphaHash && (m.opacity ?? 1) < OPAQUE_UNIFORM));
 const surfaceCasts = (m) => (Array.isArray(m.material) ? m.material.some(materialCasts) : materialCasts(m.material));
 const isGlowBody = (c) => c.meshes.length > 0 && c.meshes.every((m) => emitterGlow(m.material) > 0);
+/** Its depth programs are made, or being made from now on. */
+function warmed(c) {
+  if (c.warm === 'none') {
+    c.warm = 'pending';
+    warmDepth(`depth ${String(c.id).slice(0, 24)}`, () => (c.released ? [] : c.meshes)).then(() => { c.warm = 'done'; });
+    return false;
+  }
+  return c.warm === 'done';
+}
+// The budget is the sun's, which draws its list again every frame. The lamps are offered every thing one of them has reached (shadow-cache.js), and
+// keep it. A thing's first drawing is work (three makes its records), so new ones take turns, the largest to the eye first.
+const NEW_A_FRAME = 8;   // meshes
+let waiting = [], offered = new Set();
+/** A thing's copies, drawn beside it (realize/instances-draft.js): mesh → InstancedMesh. */
+export const copiesOf = new WeakMap();
+const _copyS = new THREE.Sphere();
+const reached = (lamps, c, r) => lamps.some((p) => lampReaches(p.want, _at, r)) || c.meshes.some((m) => { const k = copiesOf.get(m); if (!k?.boundingSphere) return false;
+  _copyS.copy(k.boundingSphere).applyMatrix4(k.matrixWorld); return lamps.some((p) => lampReaches(p.want, _copyS.center, _copyS.radius)); });
+/** Every frame: the next few of the new ones. They count as loading, which the governor waits for: it would take the sun's shadows for a slow second here. */
+export function beginSome() {
+  for (let n = 0; n < NEW_A_FRAME && waiting.length;) {
+    const c = waiting.shift(); if (c.released) continue;
+    c.lamps = true; n += c.meshes.length;
+    for (const m of c.meshes) if (surfaceCasts(m)) { offered.add(m); offerToLamps(m); }
+  }
+  reportPending('shadows', waiting.length);
+}
 /** One pass of the budget: `eye` is the camera's world position, `lightsAt[0..nLights)` where every requested light is
- *  (for the glow bodies), and `inReach(at, r, eye)` whether any shadow map can hold a sphere there. */
-export function casterPass(eye, lightsAt, nLights, inReach) {
+ *  (for the glow bodies), `inReach(at, r, eye)` whether any shadow map can hold a sphere there, and `places` the lamps' (shadow-places.js),
+ *  dark ones too: the shadows are there when a lamp is switched on. */
+export function casterPass(eye, lightsAt, nLights, inReach, places = []) {
+  const lamps = places.filter((p) => p.lamp && p.want && p.cache?.rest !== 0), offers = new Set();   // one that is carried past shows no new thing
   const holdsALight = (at, r) => { for (let i = 0; i < nLights; i++) if (lightsAt[i].distanceTo(at) <= r + GLOW_BODY_MARGIN) return true; return false; };
   const ranked = [...casters.values()]
     .map((c) => {
       const r = placeOf(c);
       if (nLights && holdsALight(_at, r) && isGlowBody(c)) return { c, s: -1 };
-      if (!c.meshes.some(surfaceCasts)) return { c, s: -1 };
+      let casts = false;
+      for (const m of c.meshes) if (surfaceCasts(m)) { casts = true; if (!c.lamps) break; offers.add(m); }
+      if (!casts) return { c, s: -1 };
+      const size = (r * r) / Math.max(1e-4, _at.distanceToSquared(eye)), fresh = !c.body && !c.lamps && reached(lamps, c, r);
+      if (!shownChain(c.obj)) return { c, s: -1, size, fresh };   // hidden (your own body in first person, a thing switched off): no place on the sun's list
       if (c.body && settings.get('shadows.groundCue') !== 'real') return { c, s: -1 };
       // a body casts from the sun and spots only (point lamps' shadowCasterMask leaves it out): it is offered only where
-      // one of them reaches it, so a seat always means a shadow; one hidden (your own, in first person) takes no seat
-      if (c.body && (!shownChain(c.obj) || !inReach(_at, r, eye, 'sunspot'))) return { c, s: -1 };
-      return { c, s: inReach(_at, r, eye) ? (r * r) / Math.max(1e-4, _at.distanceToSquared(eye)) : 0 };
+      // one of them reaches it, so a seat always means a shadow
+      if (c.body && !inReach(_at, r, eye, 'sunspot')) return { c, s: -1 };
+      return { c, s: inReach(_at, r, eye) ? size : 0, size, fresh };
     })
     .sort((a, b) => b.s - a.s);
+  for (const m of offered) if (!offers.has(m)) takeFromLamps(m);   // let go, or see-through now
+  for (const m of offers) offerToLamps(m);
+  offered = offers;
   let enables = 0;
   const edge = casterBudget === 0 ? Infinity : ranked.length >= casterBudget ? ranked[casterBudget - 1].s / 1.5625 : 0;
   for (let i = 0; i < ranked.length; i++) {
@@ -135,13 +174,7 @@ export function casterPass(eye, lightsAt, nLights, inReach) {
       beginFade(c);
       continue;
     }
-    if (c.warm === 'none') {
-      c.warm = 'pending';
-      warmDepth(`depth ${String(c.id).slice(0, 24)}`, () => (c.released ? [] : c.meshes))
-        .then(() => { c.warm = 'done'; });
-      continue;
-    }
-    if (c.warm !== 'done') continue;
+    if (!warmed(c)) continue;
     if (c.fade > 0) { c.casting = true; beginFade(c); continue; }
     if (enables >= 2) continue;
     enables++;
@@ -150,10 +183,11 @@ export function casterPass(eye, lightsAt, nLights, inReach) {
     for (const m of c.meshes) m.castShadow = surfaceCasts(m);
     beginFade(c);
   }
+  waiting = ranked.filter((x) => x.fresh).sort((a, b) => b.size - a.size).map((x) => x.c).filter(warmed);
 }
 
 export const casterDebug = () => ({
-  casters: casters.size, casterBudget,
+  casters: casters.size, casterBudget, lampThings: offered.size, waiting: waiting.length,
   casting: [...casters.values()].filter((c) => c.casting).length,
-  casterList: [...casters.values()].map((c) => ({ id: String(c.id).slice(0, 24), body: c.body, casting: c.casting, warm: c.warm, fade: +c.fade.toFixed(3), meshes: c.meshes.length })),
+  casterList: [...casters.values()].map((c) => ({ id: String(c.id).slice(0, 24), body: c.body, casting: c.casting, lamps: c.lamps, warm: c.warm, fade: +c.fade.toFixed(3), meshes: c.meshes.length })),
 });
