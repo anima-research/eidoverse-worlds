@@ -1,5 +1,17 @@
 // Show voice bot: streams world `say` log entries for configured display names (SPEAKERS) through ElevenLabs TTS to a Discord voice channel.
-// Env: WORLD_URL, WORLD_TOKEN, AGENT_TOKEN, WORLD_NAME, SPEAKERS ("*" or comma list), VOICES_FILE, ELEVEN_KEY, ELEVEN_MODEL, DISCORD_TOKEN, GUILD_ID, CHANNEL_ID, DRY_RUN=1.
+//
+// Env:
+//   WORLD_URL      ws(s)://host/ws          (default ws://127.0.0.1:8940/ws)
+//   WORLD_TOKEN    join token                (if the world server has one; JOIN_TOKEN accepted too, #41)
+//   WORLD_NAME     world to watch            (default commons)
+//   SPEAKERS       comma list of display names (the stream's `names`, not identity ids) to voice, or "*" for everyone who says
+//   VOICES_FILE    display name→voiceId map  (default voices.json beside this file)
+//   ELEVEN_KEY     ElevenLabs API key
+//   ELEVEN_MODEL   default eleven_turbo_v2_5
+//   DISCORD_TOKEN  bot token                 (omit with DRY_RUN=1)
+//   GUILD_ID / CHANNEL_ID  the show voice channel
+//   DRY_RUN=1      synthesize to /tmp/voicebot-*.mp3 instead of Discord —
+//                  lets the TTS half be rehearsed before bot credentials exist
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";

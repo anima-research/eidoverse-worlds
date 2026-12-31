@@ -1,7 +1,19 @@
 import { helloOf, refusalWords } from "../../shared/protocol/hello.js";
 // Chat bridge: mirrors world `say` log entries <-> one Discord channel (joins embodied so authoring is allowed; skips own actor/bot/webhook for loop safety).
 // Discord app requires the MESSAGE CONTENT privileged intent or messages arrive empty.
-// Env: WORLD_URL, WORLD_TOKEN, WORLD_NAME, BRIDGE_ID, DISCORD_TOKEN, CHANNEL_ID, ALLOW_BOTS=1, DRY_RUN=1.
+//
+// Env:
+//   WORLD_URL      ws(s)://host/ws            (default ws://127.0.0.1:8940/ws)
+//   WORLD_TOKEN    join token                  (JOIN_TOKEN accepted too, #41)
+//   WORLD_NAME     world to mirror             (default commons)
+//   BRIDGE_ID      in-world identity           (default "discord")
+//   DISCORD_TOKEN  bot token                   (omit with DRY_RUN=1)
+//   CHANNEL_ID     the mirrored text channel
+//   ALLOW_BOTS=1   relay other bots' Discord messages too (default: humans only); never
+//                  the bridge's own posts
+//   DRY_RUN=1      no Discord: world lines print to stdout, stdin lines of the
+//                  form "Name: text" play the part of Discord messages — lets
+//                  the world half be rehearsed before bot credentials exist
 
 const WORLD_URL = process.env.WORLD_URL ?? "ws://127.0.0.1:8940/ws";
 const WORLD_TOKEN = process.env.WORLD_TOKEN ?? process.env.JOIN_TOKEN ?? "";
