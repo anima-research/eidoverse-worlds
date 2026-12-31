@@ -78,17 +78,7 @@ export function measureAllSeats(opts = {}) {
   return [...avatarMounts.keys()].map((id) => measureSeat(id, opts));
 }
 
-/** Measure one avatar instance's sit-pose geometry, with animation receipts
- *  and a MEASURED contact candidate: the lowest skinned vertex weighted
- *  ≥ minWeight to the pelvis bone set, under the settled pose. Root is
- *  neutralized to the origin, so every Y is the signed gap above an authored
- *  seat once mounted.
- *
- *  The winner is recorded (mesh, vertex index, coordinate) with its support
- *  patch — the pelvis-set vertices within radiusXZ and the contact band above
- *  it. A healthy underside is a cluster; a skirt hem or accessory is an
- *  isolated winner, which seatcore.validateProfile and a human reviewer both
- *  see in the patch statistics. No minimum is auto-promoted. */
+/** Measure one avatar's settled sit-pose geometry with root neutralized to origin; returns the lowest pelvis-weighted vertex and its XZ support-patch stats (never auto-promoted). */
 export function labAvatar(av, { pose = 'sitchair', settleMs = 1200, steps = 72, radiusXZ = 0.1 } = {}) {
   if (!av?.root) return { error: 'no avatar' };
   const vrm = av.vrm ?? null;

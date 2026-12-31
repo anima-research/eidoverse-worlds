@@ -121,12 +121,8 @@ export function bodyTagsFor(httpBase: string, avatarPath: string): Promise<Retur
   return readingOf(httpBase, avatarPath).then((r) => r.bodyTags, () => null);
 }
 
-/** A GLB's header and JSON chunk, the bytes server/vrm-height.ts reads from disk: 20 bytes say how long the JSON
- *  chunk is, past GLB_MAX_JSON refused. Identity-encoded so /library answers ranged instead of gzipping the whole
- *  file; a server that ignores Range answers 200 (or an oversized 206), of which only the header and JSON chunk are
- *  read off the stream before it is cancelled and aborted, so the deadline and memory never cover a multi-megabyte
- *  body. Throws when the download fails, which may pass; ModelRefusal for a stably truncated body; null for a file
- *  this won't read (or 404/410/416 unless notFoundThrows is set). */
+/** Reads only a GLB's 20-byte header and JSON chunk (≤ GLB_MAX_JSON) using `Accept-Encoding: identity` Range requests
+ *  (cancelling the stream early if the server ignores Range). Throws on fetch failure, `ModelRefusal` on truncation, or returns `null` if unread/404/410/416 (unless `notFoundThrows`). */
 export async function headerAndJson(url: string, opts: { timeoutMs?: number; notFoundThrows?: boolean; cache?: RequestCache } = {}): Promise<Uint8Array | null> {
   const { timeoutMs = WORLD_READ_MS, notFoundThrows = false, cache } = opts;
   const upTo = (end: number) => fetch(url, {

@@ -1,11 +1,6 @@
-// server/one-shot.ts — a one-shot child (tools/world.ts) run to its answer and ended the same way wherever it runs (Bun on
-// Windows can sit in ExitProcess after a complete answer; this bounds the consequence).
-//   The child frames its answer (frameAtExit, only when EIDO_ONESHOT_FRAME=<nonce>, which runOneShot sets): the last line of
-//   stdout and stderr is "[oneshot <nonce>] answered (exit N); open handles: <none | Kind×n, …>".
-//   exited, framed on both streams, no handle, group empty → accepted;
-//   framed, no handle, still alive graceMs on → group killed and checked empty → accepted, receipt logged;
-//   anything else → not accepted, `why` says which. Being alive is never an answer.
-// Its group: POSIX, its own process group (spawned detached); Windows, a job object.
+// server/one-shot.ts — runs a one-shot child (tools/world.ts) in its own POSIX pgid / Windows job object.
+// Bun on Windows can hang in ExitProcess after finishing; when EIDO_ONESHOT_FRAME=<nonce> is set, the child frames
+// stdout/stderr at exit (`[oneshot <nonce>] answered (exit N); open handles: ...`) so the parent can safely reap it after graceMs.
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { heapStats } from "bun:jsc";

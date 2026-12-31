@@ -1,16 +1,5 @@
-// import-tripo-avatar — a Blender export of a Tripo-rigged character becomes a wearable VRM, in one command.
-//   bun tools/assets/import-tripo-avatar.ts <in.glb> --name mythos_paint3 [--donor path.glb] [--max-verts 200000] [--height 1.7] [--out dir] [--no-hair-springs] [--no-wing-springs]
-// Stages, each detect-and-repair (a clean export passes through untouched):
-//   1. STRIP: the BODY_PROXY collision hull some exports carry.
-//   2. MATERIALS: tripo_* materials that lost their textures get a known-good donor's set (same mesh, UVs hold);
-//      PORCELAIN/RAVEN get factor materials, GOLD only double-sided; one with its own colour factor or extensions keeps
-//      it (a texture alone doesn't count: PORCELAIN drops it).
-//   3. DIET: weld + meshopt-simplify toward --max-verts; skipped when under budget.
-//   4. VRMIFY: a VRMC_vrm 1.0 humanoid map (Tripo→VRM; twist bones and finger metacarpals stay unmapped), hair and
-//      wing chains as VRMC_springBone (each on its own: --no-hair-springs, --no-wing-springs).
-//   5. SCALE: a uniform bake to --height into translations, positions and inverse-bind rows (no scale nodes).
-//   6. VERIFY: a fall under both the ammo and verlet engines with the fleet suite's fixtures.
-// Output: <out>/<name>.vrm + a report. Install is a copy into the opt store's vrms/; this tool never touches a box.
+// import-tripo-avatar — convert a Blender-exported Tripo GLB into a verified VRM 1.0 (strip proxy, fix materials, simplify, vrmify, scale, verify).
+// Usage: bun tools/assets/import-tripo-avatar.ts <in.glb> --name <name> [--donor path.glb] [--max-verts 200000] [--height 1.7] [--out dir] [--no-hair-springs] [--no-wing-springs]
 
 import { fileURLToPath } from "node:url";
 import { plugin } from 'bun';

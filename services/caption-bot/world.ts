@@ -1,37 +1,5 @@
-// The world client: joins EMBODIED (any role that may join is enough) as an identity the
-// screen names in its `captioners {ids}` (whoever may edit the screen sets
-// that), and sends one door `caption` request per final line. It reads the
-// stage cue (a `stage` component on the screen) off its own fold of the
-// world (shared/protocol/replica.js): `speaker` is the operator's word where a
-// cue names one, else the transcriber's own label, if it gives one (captioner.ts).
-//
-// RECEIPTS. A line is done when the door answers ok, not when it is sent.
-// Until then it is PENDING: in memory, on disk in the spool, and resent after
-// a disconnect or a silent timeout. The door refuses any n at or below its
-// high-water (shared/captions.js captionRefusal), and that refusal is read as the
-// receipt: right for a duplicate, wrong for a lower n that never landed (a line
-// replayed after a later one), which is counted acked though it isn't history.
-//
-// ORDER. One line in flight at a time, FIFO, paced under the door's rate
-// (600 requests per 10 s, each caption one). The server stamps the captioner's
-// leg generation on every line; a restart's old-session tail drains first.
-//
-// BACKPRESSURE. The queue is bounded (`maxPending`, default 600 lines). Past
-// it the OLDEST lines are dropped, each written to the spool as `overflow`
-// and counted out loud. The spool (JSONL, append-only) is the durable record
-// of what was tried and confirmed; a restart re-queues each line never seen
-// confirmed, except one whose overflow or refused row is on disk.
-//
-// THE SPOOL FAILS CLOSED. A line is queued only once its `queued` row is on
-// disk; if that write fails the line is REFUSED and intake halts until a
-// restart (what is already queued still drains). `end` is a perception
-// clear, idempotent at the door, so it goes through with the spool down
-// (counted in `endMissed`). The bookkeeping rows (acked, refused, overflow)
-// log and continue: a lost one means at worst a resend the door dedupes (not
-// once an `end` has cleared the bag: then it is history twice), or
-// a resend of a line this run reported dropped. `spoolBestEffort`
-// (SPOOL_BEST_EFFORT=1) queues a line whose row failed anyway, counted in
-// `spoolMissed`: a restart before confirmation loses it.
+// World client for caption-bot: joins embodied, sends one door `caption` at a time (FIFO), and spools pending lines to JSONL.
+// Traps: door high-water refusal is treated as an ack; spool fails closed on `queued` write errors (halts intake) unless `spoolBestEffort` is set.
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { normalizeCaptionArgs, mintSession } from '../../shared/captions.js';
 import { makeReplica } from '../../shared/protocol/replica.js';

@@ -814,13 +814,8 @@ export async function transcodeVrmKtx2(bytes: Uint8Array, encoder: string):
   return { out, converted: newImageBytes.size, etc1s, uastc: uastcN };
 }
 
-// ---- KTX2 for loose library images -----------------------------------
-// Vegetation, sky and particle textures otherwise reach the client as raw RGBA uploads. three's KTX2Loader ignores KTX
-// orientation metadata and the client trusts the container, so two contracts are baked at encode time:
-//   1. the flip: loadImageTexture bakes the vertical flip into the pixels, so every encode here flips rows first (pure-JS
-//      decoders; a flip that silently failed is a mirrored meadow);
-//   2. the transfer: the DFD's OETF must match the call site's opts.srgb, classified by filename against the consumers
-//      (vegetation.js loadMap, sky_worlds.js readTex, emitters.js spriteTexture).
+// Loose library KTX2 textures: three's KTX2Loader ignores orientation metadata, so rows are flipped at encode time,
+// and the DFD OETF must match each consumer's `opts.srgb` (classified by filename below).
 
 const isPow2 = (n: number) => n > 0 && (n & (n - 1)) === 0;
 

@@ -29,16 +29,7 @@ export function framer(tap: AudioTap): { write(chunk: Buffer): void; end(): void
   };
 }
 
-/** The appliance: ffmpeg decodes whatever mediamtx serves on RTSP into PCM16LE
- *  mono at the tap's rate. The exact command deploy/projector/smoke.sh checks.
- *
- *  Source loss is OWNED here, not a silent one-shot: when ffmpeg exits
- *  without being asked (the stream ended, the appliance restarted, the
- *  network blinked), the tap is flushed, `onReattach` is told — that is the
- *  caller's cue to rotate the caption session, because "seconds since
- *  attach" starts over — and ffmpeg is respawned after a backoff that
- *  doubles from 2 s to 30 s and resets on a healthy minute. `close()` ends
- *  it for good. */
+/** Decodes RTSP audio via ffmpeg to PCM16LE mono (command checked by `deploy/projector/smoke.sh`), respawning with exponential backoff and invoking `onReattach` on exit so callers rotate the caption session. */
 export function ffmpegSource(url: string, tap: AudioTap, log: (m: string) => void,
   opts: { onReattach?: () => void; spawnFn?: typeof spawn; minBackoffMs?: number; maxBackoffMs?: number } = {}): { close(): void; attempts: number } {
   const args = ['-hide_banner', '-loglevel', 'error', '-rtsp_transport', 'tcp', '-i', url,

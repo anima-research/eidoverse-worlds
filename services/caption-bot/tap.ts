@@ -1,10 +1,5 @@
-// The audio tap: ONE PCM feed, many consumers, none of which can see the
-// transport. STT+VAD is the first consumer; another attaches here without
-// touching ffmpeg, mediamtx, or the STT.
-//
-// Frames are PCM16LE mono at `rateHz`. `mediaTime` is seconds of AUDIO fed
-// since attach, not the stream's own clock: the two agree only while the
-// source never stalls. Consumers must not assume otherwise.
+// Fan-out tap for PCM16LE mono frames at `rateHz`.
+// `mediaTime` counts audio samples fed since attach, not wall/stream clock (they diverge on stalls).
 
 export interface PcmConsumer {
   onPcm(frame: Buffer, mediaTime: number): void;

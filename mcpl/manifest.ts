@@ -1,13 +1,6 @@
 /**
- * §17 server side for the eidoverse door (RFC-003 / SPEC 0.5, eidoverse#2): the canonical digest (§17.2), the complete-manifest
- * answer (§17.4).
- *
- * Digest rules follow the frozen mcpl conformance corpus (its conformance/README): revision = "sha256:" +
- * base64url_unpadded(SHA-256(JCS(manifest minus root revision))); set semantics only for all-string arrays at the
- * three set paths, everything else hashed verbatim; the corpus's sole refusal is identifier_charset (a value JCS can't hold
- * also throws: non_finite_number, unserializable).
- *
- * The declared surface is static, so the door never sends mcpl/manifestChanged (§17.3).
+ * MCPL §17 manifest digest (§17.2) and answer (§17.4, RFC-003 / SPEC 0.5): `sha256:` + unpadded base64url
+ * of JCS(manifest minus root `revision`), with set semantics only at the three set paths. Static surface: never emits `mcpl/manifestChanged`.
  */
 
 import { createHash } from "node:crypto";

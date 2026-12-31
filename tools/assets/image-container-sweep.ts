@@ -1,10 +1,5 @@
-// image-container-sweep — a tool, not a gate test: every bufferView image in every GLB/VRM under the host's serving
-// roots, checked against its declared mimeType (an image by uri, a data: URI included, isn't read: findImageLies). The optimizer refuses to write such a file (server/optimize.ts
-// findImageLies, #122); this finds the variants written before that guard.
-//   bun run tools/assets/image-container-sweep.ts              # PATCH_DIR + OPT_DIR + LIBRARY_DIR (config.ts LADDER)
-//   bun run tools/assets/image-container-sweep.ts <dir|file>…  # explicit roots
-//   bun run tools/assets/image-container-sweep.ts --host https://…  # a live server: /library-list, each entry fetched with the ktx2 key its /version publishes
-// Exit 1 if anything lies about its own bytes, else 0 (an unreadable file is printed and counted, not failed).
+// image-container-sweep — checks bufferView images in GLB/VRMs against declared mimeType via `findImageLies` (#122; exits 1 on mismatch).
+// Usage: bun run tools/assets/image-container-sweep.ts [<dir|file>... | --host https://...]   (default: config.ts LADDER)
 
 import { readdirSync, statSync, existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";

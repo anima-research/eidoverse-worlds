@@ -208,18 +208,7 @@ export async function killSuiteAsync(root: number, sig: NodeJS.Signals, platform
 /** What the POSIX at-exit wait saw: how many of its groups still had a member at its last answered read (0: all gone; null:
  *  no read answered), after `polls` reads of the table. */
 export type AtExitWait = { left: number | null; polls: number };
-/** At exit, nothing async: signal each group and wait for it (POSIX), or kill every still-running root's tree with one bounded synchronous
- *  taskkill (Windows). It has to end before we do: a child spawned attached is in Bun's kill-on-close job and dies with us,
- *  and then /T finds nothing of what it started (a non-Bun grandchild, a detached leaf): a kill started and left running
- *  orphaned both (PG24). One taskkill names every root, so the wait is one bound, not one per root. On Windows the caller
- *  passes only roots it knows are still running (an exited root's id may be someone else's by now); on POSIX it may pass an
- *  exited leader too, since its group outlives it while a member runs (run-client). On POSIX a SIGKILL is only delivered,
- *  not done: a member still runs until the kernel schedules its exit (a big heap takes ~100 ms a GB to free), so this waits,
- *  up to `ms`, until no group has a member that isn't a zombie (PG24, CI run 46298736909: both grandchildren still up after
- *  run-client exited); a `ps` that fails or doesn't answer in the time left counts as unknown, so the wait goes on (review
- *  #395); when the bound runs out first, one line on stderr names the groups left, or all of them when no read answered.
- *  A zombie is ps's sense of gone: on Linux a multithreaded process whose leading thread has exited reads as one while its
- *  other threads still free its memory (cold read, 11-29). */
+/** Synchronous at-exit kill: SIGKILLs each POSIX group and polls up to `ms` until no non-zombie members remain (SIGKILL delivery isn't exit completion, and Linux reports exiting multithreaded leaders as zombies while sibling threads free memory); on Windows, runs one bounded `taskkill /T /F` over still-running roots (pass only live PIDs to avoid PID reuse). */
 export function killSuiteAtExit(roots: number | number[], platform: NodeJS.Platform = process.platform, ms = platform === "win32" ? 5000 : 2000): AtExitWait | undefined {
   const ids = [roots].flat();
   if (platform !== "win32") {

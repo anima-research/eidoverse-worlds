@@ -1,13 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Deterministic generator for `#14` non-humanoid resident-body test fixtures:
- *   - `test/fixtures/dumb-cloud.glb`: faceted low-poly white puff cloud with dark gem eyes, rosy cheeks,
- *     smile, two floating knit red-and-cream mittens (`reach:mitten_l`, `reach:mitten_r`, `mode: "ik"`,
- *     `stretch: "free"`, capped `maxExtendM: 2.0`), and a 3-joint top antenna (`reach:antenna`,
- *     `mode: "aim"`, weighted FK with per-joint clamps). Zero VRM, zero humanBones, zero animation clips.
- *   - `test/fixtures/dumb-cloud-single.glb`: minimal single-effector variant with only `reach:antenna`
- *     (proving pairing is never assumed).
- *
+ * Generates deterministic `#14` non-humanoid test fixtures (`test/fixtures/dumb-cloud.glb` and `dumb-cloud-single.glb`).
  * Run: bun tools/build-dumb-cloud.ts
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -203,19 +196,6 @@ function buildCloudGlb({ withMittens }: { withMittens: boolean }): Uint8Array {
     meshes.push({ name: md.name, primitives });
   }
 
-  // Node hierarchy:
-  // 0: CloudRoot (tags: root, seat)
-  // 1: CloudBody (mesh 0)
-  // 2: CloudHead (tags: head, gaze) @ (0, 0.97, 0.20)
-  // 3: Antenna_1 (mesh 1) @ (0, 1.43, 0)
-  // 4: Antenna_2 (mesh 1) @ (0, 0.13, 0) [child of 3]
-  // 5: Antenna_Tip (mesh 2, tag reach:antenna) @ (0, 0.13, 0) [child of 4]
-  // 6: NameplateAnchor (tag nameplate) @ (0, 1.92, 0)
-  // If withMittens:
-  // 7: MittenL_Anchor @ (-0.42, 0.96, 0.06)
-  // 8: MittenL (mesh 3, tag reach:mitten_l) @ (-0.18, 0.04, 0.08) [child of 7]
-  // 9: MittenR_Anchor @ (0.42, 0.96, 0.06)
-  // 10: MittenR (mesh 4, tag reach:mitten_r) @ (0.18, -0.04, 0.08) [child of 9]
   const rootChildren = withMittens ? [1, 2, 3, 6, 7, 9] : [1, 2, 3, 6];
   const nodes: any[] = [
     { name: "CloudRoot", children: rootChildren, extras: { eidoverse: { tags: ["root", "seat"] } } },

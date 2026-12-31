@@ -1,18 +1,6 @@
 /**
- * Source-agnostic Opus RTP encoder/decoder seam.
- *
- * Outbound:
- *   - `FfmpegOpusEncoder`: ONE persistent ffmpeg subprocess encoding s16le PCM (at `inRate`/`inChannels`,
- *     resampled by ffmpeg to 48 kHz mono) to Opus 48 kHz RTP on a loopback ephemeral UDP port.
- *     No `-re` flag: pacing belongs to RtpPacer.
- *   - `OpusPacketizer`: zero-ffmpeg helper wrapping raw 20 ms Opus payloads directly into
- *     monotonically sequenced RTP packets (payloadType 111, 960 samples/frame).
- *
- * Inbound (optional `--hear`):
- *   - `FfmpegOpusDecoder`: lazy per-speaker ffmpeg Ogg/Opus->PCM16LE decoder fed directly over
- *     stdin (zero loopback UDP ports; reaped on speaker silence/departure) so STT / Live API
- *     consumers receive clean mono PCM16LE at their chosen sample rate (default 16 kHz) without
- *     linking native C++ Opus.
+ * Opus RTP codec seam: persistent ffmpeg PCM->Opus encoder (no `-re`; RtpPacer paces),
+ * zero-ffmpeg raw-Opus RTP packetizer (PT 111, 960 samples/20 ms), and lazy per-speaker ffmpeg stdin decoder.
  */
 import { createSocket, type Socket } from "node:dgram";
 import { existsSync } from "node:fs";

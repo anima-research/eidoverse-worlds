@@ -1,14 +1,4 @@
-/**
- * First-class headless WebRTC SFU peer for agents (werift, zero Chromium).
- *
- * Speaks the exact same SFU signaling protocol as browser clients
- * (`client/lib/audio/voice-sfu.js` + `server/sfu-adapter.ts`):
- *   relay-cred -> sfu-want-negotiate -> sfu-offer -> sfu-answer + sfu-ice
- *   + sfu-route + voice-consent (fail-closed by default)
- *
- * Rides the exact same spatial/proximity/earmuff/consent/moderation SFU lane
- * as human microphones.
- */
+/** Headless WebRTC SFU peer (werift) speaking the browser signaling protocol (`client/lib/audio/voice-sfu.js` + `server/sfu-adapter.ts`; fail-closed voice consent). */
 import {
   RTCPeerConnection,
   RTCRtpCodecParameters,

@@ -1,41 +1,6 @@
-// The projector's captioner — voicebot run backwards.
-//
-//   mediamtx (RTSP audio) ──▶ ffmpeg ──▶ AudioTap ──▶ Captioner (VAD + STT)
-//        ──▶ the world's door: caption {id: <screen>, session, n, t0, t1, text, speaker?}
-//
-// One door `caption` per final line (resent until a receipt comes; the door dedupes); the door folds the current
-// line on the screen (shared/captions.js; history is the log). Captions are durable world
-// testimony like `say`; `end` clears current perception, not history.
-// The bot needs to be one of its screen's captioners — whoever may edit the
-// screen sets `captioners {ids: [<the bot's identity>]}` on it (the bot logs
-// its identity when it joins) — and nothing more: it joins with whatever role the world gives it.
-//
-// Env:
-//   STREAM_URL     rtsp://127.0.0.1:8554/screen   (deploy/projector; or FILE=path.wav, 16 kHz mono PCM16, to rehearse,
-//                  or FILE=path.jsonl to replay a saved TRANSCRIPT's lines with no audio and no STT)
-//   WORLD_URL      ws(s)://host/ws               (default ws://127.0.0.1:8940/ws)
-//   WORLD_TOKEN    the door's join key, if it has one (JOIN_TOKEN accepted too, #41)
-//   AGENT_TOKEN    the bot's own token (mcpl/tokens.json): its reserved name, its identity
-//   WORLD_NAME     world                           (default commons)
-//   ACTOR          the bot's actor id              (default captioner)
-//   SCREEN_ID      the entity that owns the screen (required)
-//   TITLE          what is showing, for look()     (optional)
-//   STT            scribe | assemblyai             (default scribe)
-//   ELEVEN_KEY / ASSEMBLYAI_KEY                    the provider's key
-//   LANGUAGE       BCP-47 hint                     (optional)
-//   VAD_DB         voiced threshold dBFS           (default -45; raise for noisy feeds)
-//   SPOOL          JSONL path of every line tried and every receipt (default
-//                  ./captionbot.spool.jsonl; SPOOL= empty for none). A restart
-//                  re-queues what the world never confirmed, except lines it
-//                  dropped as overflow or refused. Append-only:
-//                  rotate it between events. Fails closed: an unwritable row
-//                  refuses the line and halts intake until a restart (see world.ts).
-//   SPOOL_BEST_EFFORT=1  queue the line anyway on a spool failure (a restart may miss it)
-//   MAX_PENDING    queue bound in lines (default 600); past it the oldest are
-//                  dropped into the spool as overflow
-//   DRY_RUN=1      no world: print each line as it would be sent
-//   TRANSCRIPT     optional local JSONL copy of every final line (the world log is the record)
-//   A FILE run exits non-zero when the spool's promise was not kept or lines were dropped.
+// Projector captioner: mediamtx RTSP (or FILE=.wav/.jsonl) -> ffmpeg -> AudioTap -> Captioner (VAD+STT) -> door `caption`.
+// Bot identity must be listed in the target screen's `captioners {ids}`; fails closed on spool write errors unless SPOOL_BEST_EFFORT=1.
+// Env: STREAM_URL|FILE, WORLD_URL, WORLD_TOKEN, AGENT_TOKEN, WORLD_NAME, ACTOR, SCREEN_ID (req), TITLE, STT (scribe|assemblyai), ELEVEN_KEY|ASSEMBLYAI_KEY, LANGUAGE, VAD_DB, SPOOL, SPOOL_BEST_EFFORT, MAX_PENDING, DRY_RUN, TRANSCRIPT.
 import { appendFileSync, readFileSync } from 'node:fs';
 import { ScribeSttProvider, AssemblyAiSttProvider } from '@animalabs/voice-kit';
 import { AudioTap } from './tap.ts';

@@ -1,10 +1,4 @@
-/**
- * Local inference host budget ledger for vision capture modes (on-demand, per-wake, stream)
- * (docs/design/LOCAL-INFERENCE-STACK.md §2.3).
- *
- * Enforces hardware-vs-software stream admission, active stream caps, pixel-scaled frame-ms
- * accounting, server-floored per-wake coalescing, and per-stream FPS ceilings.
- */
+/** Local inference host budget ledger for vision capture modes (docs/design/LOCAL-INFERENCE-STACK.md §2.3). */
 import { clampVisionToBudget, DEFAULT_HOST_VISION_BUDGET } from "../shared/vision.js";
 
 export interface HostBudgetConfig {

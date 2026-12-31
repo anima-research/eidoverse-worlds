@@ -1,16 +1,6 @@
 /**
- * Drift-free wall-clock Opus RTP pacer (20 ms / 960 samples @ 48 kHz).
- *
- * Learned from eido-agent-sidecar (Hesperus, 2026-08-10):
- *   - ffmpeg `-re` bursts at 222-342 pkt/s on short clips, overflowing receivers' jitter buffers.
- *   - A plain 20 ms setInterval drifts slow (~21-25 ms/tick), making WebRTC NetEQ stretch words.
- *   - Solution: tick fast (5 ms) and schedule each RTP packet against an absolute monotonic clock
- *     derived from its 48 kHz RTP timestamp, rebasing cleanly after silence (> 2 s gap).
- *
- * Also supports:
- *   - Utterance completion markers (`mark(fn)`), firing ONLY after every packet queued before the
- *     marker has actually been emitted — never early, and cancelled on `clear()` (barge-in).
- *   - `onActiveChange(speaking)` so the caller can drive the avatar's `mic`/`off` cue honestly.
+ * Wall-clock Opus RTP pacer (20 ms / 960 samples @ 48 kHz).
+ * Ticks at 5 ms against an absolute monotonic clock rather than ffmpeg `-re` (bursts) or 20 ms setInterval (drifts slow for WebRTC NetEQ).
  */
 import type { RtpPacket } from "werift";
 

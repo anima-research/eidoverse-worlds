@@ -1,15 +1,5 @@
-// The captions consumer: VAD segments the tap's audio; each segment's audio from its onset on
-// goes to one STT session (the onset window's frames went by before the session opened: the segment's TIME
-// starts before them, its audio doesn't); the session's FINAL transcript becomes one
-// caption stamped with the segment's media time. Partials never leave this
-// file — a log is not a place for text that will be revised.
-//
-// The provider seam is voice-kit's: SttProvider / SttSession / SttTranscript
-// (Scribe, AssemblyAI, the test's fake). Settle policy: a caption is emitted
-// when its utterance is `final` and no revision has arrived for `settleMs`
-// (a revision before then replaces it, segment ended or not). A revision of an
-// emitted caption is counted and dropped, segment open or ended, never applied
-// (the world log is append-only).
+// VAD -> STT consumer: emits one caption per settled final utterance (never partials, never retroactive revisions).
+// Note: audio sent to STT starts after the VAD onset window, while the caption's `t0` includes it.
 import { EnergyVad } from '@animalabs/voice-kit';
 import type { SttProvider, SttSession, SttTranscript } from '@animalabs/voice-kit';
 import type { PcmConsumer } from './tap.ts';
