@@ -42,13 +42,19 @@ function countScene(root) {
   visit(root);
   return { calls, triangles };
 }
+let currentRt = null;
 export const renderer = {
   domElement: canvas,
   info,
   shadowMap: { enabled: false, type: 0 },
   backend: { isWebGLBackend: true },
   xr: { enabled: false, isPresenting: false, getCamera: () => null, updateCamera() {}, addEventListener() {}, removeEventListener() {} },
-  getRenderTarget: () => null, setRenderTarget() {},
+  getRenderTarget: () => currentRt, setRenderTarget(rt) { currentRt = rt; },
+  getDrawingBufferSize: (v) => v.set(640, 360),
+  getPixelRatio: () => 1,
+  getClearColor: (c) => c.set(0),
+  getClearAlpha: () => 1,
+  setClearColor() {},
   getSize: () => ({ width: 640, height: 360 }), setSize() {}, setAnimationLoop() {},
   compileAsync: async () => {}, _getShadowNodes: () => ({}),
   extensions: { has: () => false }, capabilities: { isWebGL2: true },

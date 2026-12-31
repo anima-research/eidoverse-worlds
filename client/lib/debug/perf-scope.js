@@ -1,10 +1,14 @@
 import { PERF_THRESHOLDS, TIER_NAMES, TIER_COLORS, rankOf } from '../../../shared/perf-rank.js';
 import { THREE, scene, camera, renderer, canvas } from '../core.js';
-import { positionLocal, normalLocal, positionWorld, cameraPosition, modelScale } from 'three/tsl';
+import { Fn, If, Discard, bool, float, mix, smoothstep, vec2, vec3, vec4, uniform, texture, positionGeometry, positionView, screenUV, viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar } from 'three/tsl';
 import { entities, metaOf } from '../world.js';
 import * as icons from '../ui/icons.js';
 import { modelWord } from '../../../shared/eido.js';
 import { escapeHtml as esc } from '../ui/markup.js';
+import { drawnLayers, meshKey } from '../render/shader-prewarm.js';
+import { renderAside, setBeforeWorld } from '../render/render.js';
+import { warm, within, asIf, P_IDLE } from '../render/warm-queue.js';
+import { nextFrame } from '../render/load-work.js';
 const fsvg = (name, size) => (typeof icons.fsvg === 'function' ? icons.fsvg(name, size) : '');
 
 
@@ -106,6 +110,7 @@ function collect() {
   scene.traverse((o) => {
     if (!o.isMesh && !o.isSkinnedMesh) return;
     if (o.userData?.perfscopeIgnore) return;
+    if (Array.isArray(o.material) ? o.material.every((m) => m?.visible === false) : o.material?.visible === false) return;
 
     let rec = null, vis = true;
     for (let p = o; p; p = p.parent) {
@@ -158,110 +163,191 @@ export const MODES = {
 
 let mode = 'off';
 let solidOn = false;
-export function setSolid(on) { solidOn = !!on; if (mode !== 'off') applyTint(); onSolidChange?.(); }
+export function setSolid(on) {
+  solidOn = !!on;
+  veilAlpha.value = solidOn ? 1.0 : VEIL_OPACITY;
+  if (mode !== 'off') applyTint();
+  onSolidChange?.();
+}
 export const isSolid = () => solidOn;
 let onSolidChange = null;
-const solidMats = TIERS.map((c) => {
-  const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(c), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  m.name = `perfscope-solid-${c}`;
-  return m;
-});
-const VEIL_OPACITY = 0.25;
-const tintMats = TIERS.map((c) => {
-  const m = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(c), transparent: true, opacity: VEIL_OPACITY,
-    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  });
-  m.name = `perfscope-tint-${c}`;
-  return m;
-});
-const HULL_K = 0.0022, HULL_K_HOT = 0.0060;
-const hullMats = new Map();
-function hullMatFor(tier, k = HULL_K) {
-  const key = `${tier}:${k}`;
-  let m = hullMats.get(key);
-  if (m) return m;
-  m = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(TIERS[tier]), side: THREE.BackSide, toneMapped: false });
-  const ws = modelScale.x.abs().add(modelScale.y.abs()).add(modelScale.z.abs()).div(3).max(1e-4);
-  const w = cameraPosition.sub(positionWorld).length().mul(k).div(ws);
-  m.positionNode = positionLocal.add(normalLocal.normalize().mul(w));
-  m.name = `perfscope-hull-${tier}`;
-  hullMats.set(key, m);
+const VEIL_OPACITY = 0.4;
+const MASK_LAYER = 29, NONE = 99, OUTLINE_PX = 2, OUTLINE_HOT_PX = 4, WARM_SLICE_MS = 4, MAKE_MS = 10000;
+const TIER_RGB = TIERS.map((c) => new THREE.Color(c));
+const ALONE = { frustumCulled: false, visible: true };
+const texel = uniform(new THREE.Vector2(1, 1)), veilAlpha = uniform(VEIL_OPACITY), hotId = uniform(0);
+const size = new THREE.Vector2(), clearColor = new THREE.Color(), BLACK = new THREE.Color(0);
+
+const idOf = new Map();
+const tierOfMesh = new Map();
+const warmedMeshes = new WeakSet();
+const readyMeshes = () => [...idOf.keys()].filter((m) => warmedMeshes.has(m));
+let warmGen = 0;
+
+let quad = null, mask = null, maskMat = null, maskWarm = false, maskFailed = false;
+const customMaskMats = new WeakMap();
+function maskMatFor(srcMat) {
+  const pn = srcMat?.positionNode?.isNode ? srcMat.positionNode : null;
+  if (!pn) return maskMat;
+  let m = customMaskMats.get(pn);
+  if (!m) {
+    m = maskMat.clone();
+    m.positionNode = pn;
+    m.name = 'perfscope-mask-pos';
+    customMaskMats.set(pn, m);
+  }
   return m;
 }
-const overlays = new Map();
 const outlines = new Set();
 let outlinesOn = false;
 const _box = new THREE.Box3();
+const _meshBox = new THREE.Box3();
+const _v = new THREE.Vector3();
+
+function tierColorNode(t) {
+  const c = vec3(...TIER_RGB[4].toArray()).toVar();
+  for (let i = 3; i >= 0; i--) If(t.lessThan(i + 1.5), () => { c.assign(vec3(...TIER_RGB[i].toArray())); });
+  return c;
+}
+
+function ensureMaskPass() {
+  if (quad) return;
+  mask = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
+  maskMat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, fog: false, forceSinglePass: true });
+  maskMat.name = 'perfscope-mask';
+  maskMat.allowOverride = false;
+  maskMat.fragmentNode = vec4(
+    1,
+    positionView.z.negate(),
+    uniform(0).onObjectUpdate(({ object }) => idOf.get(object) ?? 0),
+    uniform(0).onObjectUpdate(({ object }) => tierOfMesh.get(object) ?? 0),
+  );
+  const world = viewportDepthTexture();
+  const pickedNode = texture(mask.texture);
+  const at = (off) => {
+    const uv = screenUV.add(vec2(...off).mul(texel)), m = pickedNode.sample(uv);
+    const front = perspectiveDepthToViewZ(world.sample(uv).r, cameraNear, cameraFar).negate();
+    return { z: m.g, id: m.b, tier: m.a, seen: m.r.greaterThan(0.5).and(m.g.lessThan(front.add(m.g.mul(0.01)).add(0.02))) };
+  };
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
+  m.name = 'perfscope-quad';
+  m.allowOverride = false;
+  m.vertexNode = vec4(positionGeometry.xy, 0, 1);
+  m.colorNode = Fn(() => {
+    const here = at([0, 0]);
+    // The mask is sharp so two tiers never mix. The line is softened here: how much of a small disc round this pixel is in front of it, or past its own edge.
+    const front = float(0).toVar(), hot = float(0).toVar(), past = float(0).toVar();
+    const edgeTier = float(0).toVar(), bestD = float(NONE).toVar();
+    const disc = (r) => (d) => Math.min(1, Math.max(0, r + 0.5 - d));
+    const line = disc(OUTLINE_PX + 1), hotLine = disc(OUTLINE_HOT_PX), rim = disc(2.5);
+    const total = { line: 0, hotLine: 0, rim: 0 };
+    for (let x = -OUTLINE_HOT_PX; x <= OUTLINE_HOT_PX; x++) for (let y = -OUTLINE_HOT_PX; y <= OUTLINE_HOT_PX; y++) {
+      const d = Math.hypot(x, y), w = { line: line(d), hotLine: hotLine(d), rim: rim(d) };
+      for (const k in w) total[k] += w[k];
+      if (!d || !w.hotLine) continue;
+      const s = at([x, y]);
+      const other = s.id.sub(here.id).abs().greaterThan(0.5);
+      const isHot = hotId.greaterThan(0.5).and(s.id.sub(hotId).abs().lessThan(0.5));
+      If(s.seen.and(here.seen.not().or(other.and(s.z.lessThan(here.z.mul(0.99).sub(0.01))))), () => {
+        front.addAssign(w.line);
+        hot.addAssign(isHot.select(float(w.hotLine), float(0)));
+        If(float(d).lessThan(bestD).and(isHot.or(bool(w.line > 0))), () => { bestD.assign(d); edgeTier.assign(s.tier); });
+      });
+      if (w.rim) If(here.seen.and(s.seen.not().or(other.and(s.z.greaterThan(here.z.mul(1.01).add(0.01))))), () => { past.addAssign(w.rim); });
+    }
+    const edgeA = smoothstep(0.04, 0.2, front.div(total.line)).max(smoothstep(0.01, 0.07, hot.div(total.hotLine))).toVar();
+    const ownA = here.seen.select(mix(veilAlpha, 1, smoothstep(0.3, 0.55, past.div(total.rim))), 0).toVar();
+    const outA = edgeA.max(ownA).toVar();
+    If(outA.lessThan(0.01), () => { Discard(); });
+    const outCol = tierColorNode(edgeA.greaterThan(ownA).select(edgeTier, here.tier));
+    return vec4(outCol, outA);
+  })();
+  quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
+  quad.frustumCulled = false;
+  quad.raycast = () => {};
+  quad.renderOrder = 97;   // before select-outline (98) and name labels (99)
+  Object.assign(quad.userData, { perfscopeIgnore: true, skyExempt: true });
+}
+
+/** Just before the world is drawn: render the compiled perf-lens meshes into the offscreen mask with direct material swaps. */
+function drawPerfMask() {
+  const first = !maskWarm;
+  quad.visible = false;
+  if (renderer.xr?.isPresenting) return;
+  maskWarm = true;
+  const drawList = readyMeshes().filter((m) => m.parent);
+  if (!drawList.length || maskFailed) { quad.visible = first; return; }
+  renderer.getDrawingBufferSize(size);
+  if (mask.width !== size.x || mask.height !== size.y) mask.setSize(size.x, size.y);
+  const ratio = renderer.getPixelRatio();
+  texel.value.set(1 / size.x, 1 / size.y).multiplyScalar(ratio);
+  const was = { over: scene.overrideMaterial, bg: scene.background, bgNode: scene.backgroundNode, cam: camera.layers.mask, alpha: renderer.getClearAlpha(), on: drawList.map((m) => m.layers.mask), mat: drawList.map((m) => m.material) };
+  renderer.getClearColor(clearColor);
+  renderer.setClearColor(BLACK, 0);
+  scene.overrideMaterial = null;
+  scene.background = null;
+  scene.backgroundNode = null;
+  camera.layers.set(MASK_LAYER);
+  for (let i = 0; i < drawList.length; i++) { drawList[i].layers.enable(MASK_LAYER); drawList[i].material = maskMatFor(was.mat[i]); }
+  maskFailed = true;
+  try { renderAside(scene, camera, mask); maskFailed = false; } finally {
+    scene.overrideMaterial = was.over;
+    scene.background = was.bg;
+    scene.backgroundNode = was.bgNode;
+    renderer.setClearColor(clearColor, was.alpha);
+    camera.layers.mask = was.cam;
+    drawList.forEach((m, i) => { m.layers.mask = was.on[i]; m.material = was.mat[i]; });
+  }
+  quad.visible = true;
+}
+
+function meshWorldBox(mesh, out) {
+  out.makeEmpty();
+  if (mesh.isSkinnedMesh && mesh.skeleton?.bones?.length) {
+    for (const b of mesh.skeleton.bones) out.expandByPoint(_v.setFromMatrixPosition(b.matrixWorld));
+    if (!out.isEmpty()) { out.expandByScalar(0.2); return true; }
+  }
+  if (mesh.isInstancedMesh) {
+    if (!mesh.boundingBox) mesh.computeBoundingBox();
+    if (mesh.boundingBox && !mesh.boundingBox.isEmpty()) { out.copy(mesh.boundingBox).applyMatrix4(mesh.matrixWorld); return true; }
+  }
+  const g = mesh.geometry;
+  if (!g) return false;
+  if (!g.boundingBox) g.computeBoundingBox();
+  if (!g.boundingBox || g.boundingBox.isEmpty()) return false;
+  out.copy(g.boundingBox).applyMatrix4(mesh.matrixWorld);
+  return true;
+}
 
 let hotKey = null;
-function hullable(mesh) {
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return mats.every((m) => !m || !(m.transparent || m.alphaTest > 0 || m.alphaHash || m.alphaToCoverage || m.depthWrite === false));
-}
 function setEmphasis(rec) {
   const next = rec?.key ?? null;
   if (next === hotKey) return;
   hotKey = next;
-  for (const o of overlays.values()) {
-    if (o.hull) o.hull.material = hullMatFor(o.tier, o.key === hotKey ? HULL_K_HOT : HULL_K);
-  }
-}
-function overlayFor(mesh, mat, orderBump) {
-  let ov = null;
-  if (mesh.isSkinnedMesh) {
-    ov = new THREE.SkinnedMesh(mesh.geometry, mat);
-    ov.bindMode = mesh.bindMode;
-    ov.bind(mesh.skeleton, mesh.bindMatrix);
-    ov.frustumCulled = false;
-  } else if (mesh.isInstancedMesh) {
-    ov = new THREE.InstancedMesh(mesh.geometry, mat, mesh.count);
-    ov.instanceMatrix = mesh.instanceMatrix;
-  } else {
-    ov = new THREE.Mesh(mesh.geometry, mat);
-  }
-  ov.userData.perfscopeIgnore = true;
-  ov.renderOrder = (mesh.renderOrder || 0) + orderBump;
-  ov.raycast = () => {};
-  mesh.add(ov);
-  return ov;
-}
-function dropOverlay(mesh) {
-  const o = overlays.get(mesh);
-  if (!o) return;
-  o.veil.parent?.remove(o.veil);
-  o.hull?.parent?.remove(o.hull);
-  overlays.delete(mesh);
+  hotId.value = rec?.sid ?? 0;
 }
 
 function applyTint() {
   clearOutlines();
-  const keep = new Set();
+  ensureMaskPass();
+  if (!quad.parent) { scene.add(quad); setBeforeWorld(drawPerfMask, 'perfscope'); }
+  idOf.clear(); tierOfMesh.clear();
+  let sid = 0;
+  const toWarm = [];
+  const sync = !!(globalThis.__syncGate || typeof renderer.compileAsync !== 'function');
   for (const rec of subjects.values()) {
     const t = Math.min(4, MODES[mode].tier?.(rec) ?? 0);
     const fabric = rec.kind === 'fabric';
     if (fabric && !solidOn) continue;
-    const veilMat = solidOn ? solidMats[t] : tintMats[t];
-    _box.makeEmpty();
+    rec.sid = ++sid;
+    if (outlinesOn) _box.makeEmpty();
     for (const mesh of rec.meshList) {
       if (!mesh.parent) continue;
-      keep.add(mesh);
-      const wantHull = !fabric && hullable(mesh);
-      let o = overlays.get(mesh);
-      if (o && (!!o.hull !== wantHull || o.geo !== mesh.geometry || o.n !== mesh.count || o.skel !== mesh.skeleton)) { dropOverlay(mesh); o = null; }
-      if (!o) {
-        o = { veil: overlayFor(mesh, veilMat, 1), hull: null, tier: t, key: rec.key,
-          geo: mesh.geometry, n: mesh.count, skel: mesh.skeleton };
-        if (wantHull) o.hull = overlayFor(mesh, hullMatFor(t, rec.key === hotKey ? HULL_K_HOT : HULL_K), 0);
-        overlays.set(mesh, o);
-      } else {
-        const migrated = o.key !== rec.key;
-        o.key = rec.key;
-        if (o.veil.material !== veilMat) o.veil.material = veilMat;
-        if (o.hull && (o.tier !== t || migrated)) o.hull.material = hullMatFor(t, rec.key === hotKey ? HULL_K_HOT : HULL_K);
-        o.tier = t;
-      }
-      _box.expandByObject(mesh);
+      idOf.set(mesh, sid);
+      tierOfMesh.set(mesh, t + 1);
+      if (sync) warmedMeshes.add(mesh);
+      else if (!warmedMeshes.has(mesh)) toWarm.push(mesh);
+      if (outlinesOn && meshWorldBox(mesh, _meshBox)) _box.union(_meshBox);
     }
     if (outlinesOn && !_box.isEmpty()) {
       const o = new THREE.Box3Helper(_box.clone(), new THREE.Color(TIERS[t]));
@@ -271,7 +357,45 @@ function applyTint() {
       scene.add(o);
     }
   }
-  for (const mesh of [...overlays.keys()]) if (!keep.has(mesh) || !mesh.parent) dropOverlay(mesh);
+  hotId.value = subjects.get(hotKey)?.sid ?? 0;
+  if (toWarm.length) {
+    const gen = ++warmGen;
+    const camPos = camera.getWorldPosition(new THREE.Vector3());
+    const distSq = (m) => (meshWorldBox(m, _meshBox) ? _meshBox.getCenter(_v).distanceToSquared(camPos) : Infinity);
+    toWarm.sort((a, b) => distSq(a) - distSq(b));
+    const groups = [];
+    const byKey = new Map();
+    for (const mesh of toWarm) {
+      const k = `${meshKey(mesh)}#${maskMatFor(mesh.material).id}`;
+      let g = byKey.get(k);
+      if (!g) { g = { rep: mesh, list: [] }; byKey.set(k, g); groups.push(g); }
+      g.list.push(mesh);
+    }
+    const MAX_IN_FLIGHT = 8;
+    void warm('perf mask', async () => {
+      const inFlight = new Set();
+      let idx = 0, t0 = performance.now();
+      while (idx < groups.length || inFlight.size > 0) {
+        if (warmGen !== gen || mode === 'off') return;
+        while (idx < groups.length && inFlight.size < MAX_IN_FLIGHT) {
+          if (warmGen !== gen || mode === 'off') return;
+          const g = groups[idx++];
+          const rep = g.list.find((m) => idOf.has(m) && m.parent);
+          if (!rep) continue;
+          const mat = maskMatFor(rep.material);
+          const prevRt = renderer.getRenderTarget();
+          let made;
+          renderer.setRenderTarget(mask);
+          try { made = asIf(rep, { ...ALONE, material: mat }, () => renderer.compileAsync(rep, camera, scene)); }
+          finally { renderer.setRenderTarget(prevRt); }
+          const p = within(MAKE_MS, made).end.catch(() => {}).then(() => { inFlight.delete(p); for (const m of g.list) warmedMeshes.add(m); });
+          inFlight.add(p);
+          if (performance.now() - t0 >= WARM_SLICE_MS) { await nextFrame(); t0 = performance.now(); }
+        }
+        if (inFlight.size > 0) { await Promise.race(inFlight); t0 = performance.now(); }
+      }
+    }, { p: P_IDLE });
+  }
 }
 
 function clearOutlines() {
@@ -279,9 +403,14 @@ function clearOutlines() {
   outlines.clear();
 }
 function clearTint() {
-  for (const mesh of [...overlays.keys()]) dropOverlay(mesh);
+  warmGen++;
+  idOf.clear();
+  tierOfMesh.clear();
+  maskFailed = false;
+  if (quad?.parent) { quad.removeFromParent(); setBeforeWorld(null, 'perfscope'); mask.dispose(); }
   clearOutlines();
 }
+export const perfScopeDebug = () => ({ readyMeshes: readyMeshes(), activeCount: idOf.size, idOf, tierOfMesh, hotId: hotId.value, veilAlpha: veilAlpha.value, quad, maskMat, shown: !!(quad?.parent && quad.visible) });
 
 let timer = null, idleRelease = null;
 function syncCycle() {
@@ -405,7 +534,19 @@ function castAt(ev) {
   const r = canvas.getBoundingClientRect();
   ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  const hits = ray.intersectObjects(visibleMeshes, false);
+  const rigid = [], skinned = [];
+  for (const m of visibleMeshes) (m.isSkinnedMesh ? skinned : rigid).push(m);
+  const hits = rigid.length ? ray.intersectObjects(rigid, false) : [];
+  const nRigid = hits.length;
+  for (const m of skinned) {
+    if (!(drawnLayers(m) & ray.layers.mask)) continue;
+    if (!meshWorldBox(m, _meshBox) || _meshBox.containsPoint(ray.ray.origin)) continue;
+    const pt = ray.ray.intersectBox(_meshBox, _v);
+    if (!pt) continue;
+    const d = ray.ray.origin.distanceTo(pt);
+    if (d >= ray.near && d <= ray.far) hits.push({ distance: d, object: m });
+  }
+  if (hits.length > nRigid && hits.length > 1) hits.sort((a, b) => a.distance - b.distance);
   for (const h of hits) {
     let root = h.object, shown = true;
     for (; root.parent; root = root.parent) if (!root.visible) shown = false;
