@@ -146,13 +146,30 @@ const check = (name: string, ok: unknown, detail?: unknown) => S.check(name, ok,
 {
   const cam = { x: 1.2, y: 2.0, z: 4.2 };
   const dir = { x: 0, y: 0, z: -1 };
-  const body = { x: 0, y: 1.5, z: 0 };
+  const body = { x: 0, y: 0, z: 0 };
   const unlockedMin = minAimRayDistance(cam, dir, body, { locked: false, near: 0.15 });
   const lockedMin = minAimRayDistance(cam, dir, body, { locked: true, near: 0.15 });
   const fpMin = minAimRayDistance({ x: 0, y: 1.6, z: -0.16 }, dir, body, { locked: true, near: 0.15 });
   check('unlocked ray keeps NEAR=0.15; locked third-person skips occluders between camera and body; first-person keeps NEAR',
     unlockedMin === 0.15 && Math.abs(lockedMin - 4.05) < 1e-6 && fpMin === 0.15,
     JSON.stringify({ unlockedMin, lockedMin, fpMin }));
+
+  // Looking down at a cup on a table from first person and from 60 deg above must not skip the cup
+  const aimAt = (from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }) => {
+    const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+    const dist = Math.hypot(dx, dy, dz);
+    return { dir: { x: dx / dist, y: dy / dist, z: dz / dist }, dist };
+  };
+  const cup = { x: 0, y: 0.87, z: -0.7 };
+  const fpCam = { x: 0, y: 1.6, z: -0.16 };
+  const fpRay = aimAt(fpCam, cup);
+  const fpCupMin = minAimRayDistance(fpCam, fpRay.dir, body, { locked: true, near: 0.15 });
+  const aboveCam = { x: 1.2, y: 4.9, z: 2.3 };
+  const aboveRay = aimAt(aboveCam, cup);
+  const aboveCupMin = minAimRayDistance(aboveCam, aboveRay.dir, body, { locked: true, near: 0.15 });
+  check('looking down at a cup in front of the player hits in first person and from 60 deg above',
+    fpCupMin === 0.15 && fpCupMin < fpRay.dist && aboveCupMin < aboveRay.dist,
+    JSON.stringify({ fpCupMin, fpDist: +fpRay.dist.toFixed(3), aboveCupMin: +aboveCupMin.toFixed(3), aboveDist: +aboveRay.dist.toFixed(3) }));
 }
 
 S.done();

@@ -83,11 +83,17 @@ export function cameraShoulderFrame({ camDist, halfWidth = DEFAULT_HALF_WIDTH, b
   };
 }
 
-// Under pointer lock, reject hits behind the player's body plane so an occluder
-// standing between the camera and avatar cannot hijack a center-reticle click.
+/** Minimum hit distance along a camera aim ray under pointer lock (rejects camera-to-body occluders
+ *  behind the body's horizontal XZ plane without clipping first-person or steep downward aims). */
 export function minAimRayDistance(camPos, rayDir, bodyPos, { locked = false, near = 0.15, margin = RAY_BODY_MARGIN } = {}) {
   if (!locked || !camPos || !rayDir || !bodyPos) return near;
-  const depth = (bodyPos.x - camPos.x) * rayDir.x + (bodyPos.y - camPos.y) * rayDir.y + (bodyPos.z - camPos.z) * rayDir.z;
-  if (!Number.isFinite(depth)) return near;
-  return Math.max(near, depth - margin);
+  const dx = bodyPos.x - camPos.x;
+  const dz = bodyPos.z - camPos.z;
+  const horizDist = Math.hypot(dx, dz);
+  if (!Number.isFinite(horizDist) || horizDist <= Math.max(margin, 0.35)) return near;
+  const h = Math.hypot(rayDir.x, rayDir.z);
+  if (!Number.isFinite(h) || h <= 0.05) return near;
+  const fwd = (dx * rayDir.x + dz * rayDir.z) / h;
+  if (!Number.isFinite(fwd) || fwd <= margin) return near;
+  return Math.max(near, (fwd - margin) / h);
 }

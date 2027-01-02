@@ -182,7 +182,7 @@ document.addEventListener?.('pointerlockchange', () => updateReticle(performance
 
 let hoverAt = 0, hand = '';
 canvas.addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement === canvas) { updateReticle(performance.now()); return; }
+  if (document.pointerLockElement === canvas) return;
   const now = performance.now(); if (now - hoverAt < HOVER_MS) return; hoverAt = now;
   const id = !off() && !e.buttons ? thingAt(e.clientX, e.clientY) : null, k = id ? offersOf(id)[0]?.k : null;
   const cur = !k ? '' : k === 'grab' ? 'grab' : k === 'put' ? 'grabbing' : 'pointer';
