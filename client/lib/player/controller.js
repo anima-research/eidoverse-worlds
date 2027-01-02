@@ -422,8 +422,6 @@ export function releaseMouseCam() {
   return true;
 }
 
-export const mouseCamState = () => ({ locked, blend: mouseCamBlend, halfWidth: avatarWidthCache.halfWidth });
-
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (locked) {

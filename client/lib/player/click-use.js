@@ -149,7 +149,7 @@ export function reticleTarget() {
   const heldNow = physicsApi.mine()[0];
   const offers = !own.length && heldNow ? offersOf(hit.id, { spot: aimPoint() }) : own;
   if (!offers.length) return null;
-  return { kind: 'thing', id: hit.id, action: offers[0].k, label: offers[0].label };
+  return { kind: 'thing', id: hit.id, label: offers[0].label };
 }
 
 let reticleAt = 0, lastReticle = null;
