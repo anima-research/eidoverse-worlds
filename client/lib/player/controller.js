@@ -40,6 +40,7 @@ import { yawTowardNearest } from '../../../shared/facing.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
 import { groundStep } from '../../../shared/ground-step.js';
 import { easeEye, makeEyeEase, resetEye, makeEyeRest, restEye } from './eye-ease.js';
+import { createWidthCache, measureAvatarHalfWidth, stepMouseCamBlend, cameraShoulderFrame } from './mouse-cam.js';
 
 let flight = null, flightCfg = null, flightProv = null;
 let lastFlightEnd = null;
@@ -409,6 +410,17 @@ addEventListener('mouseup', () => { dragging = false; });
 // the edit-mode behaviour. While locked `mouse` pins to (0,0): hover and picking read the screen centre. M toggles
 // (browsers refuse to grant a lock from Esc); clicking the world never enters mouselook.
 let locked = false, lockHinted = false;
+let mouseCamBlend = 0;
+const avatarWidthCache = createWidthCache();
+const _avatarBox = new THREE.Box3();
+
+/** Exit Mouse cam pointer lock cleanly without triggering F1 HUD-restore. */
+export function releaseMouseCam() {
+  if (document.pointerLockElement !== canvas) return false;
+  Win.noteOwnPointerLockExit?.();
+  document.exitPointerLock?.();
+  return true;
+}
 
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
@@ -886,6 +898,7 @@ export function updateFollowCamera(dt, me, carried = false, { moving = false, po
   if (buildingNow() && !firstPerson) focus.add(editPan);
 
   if (firstPerson) {
+    mouseCamBlend = stepMouseCamBlend(mouseCamBlend, false, dt);
     _facing.set(Math.sin(camYaw), 0, Math.cos(camYaw));
     camera.position.copy(focus).addScaledVector(_facing, 0.16);
     _dir.set(
@@ -903,8 +916,10 @@ export function updateFollowCamera(dt, me, carried = false, { moving = false, po
   const dirX = Math.sin(camYaw) * Math.cos(camPitch);
   const dirY = Math.sin(camPitch);
   const dirZ = Math.cos(camYaw) * Math.cos(camPitch);
-  const shoulder = _shoulder.set(Math.cos(camYaw), 0, -Math.sin(camYaw))
-    .multiplyScalar(THREE.MathUtils.clamp(camDist * 0.16, 0, 0.62));
+  mouseCamBlend = stepMouseCamBlend(mouseCamBlend, locked && !buildingNow() && !photoMode && !free, dt);
+  const halfWidth = measureAvatarHalfWidth(me, avatarWidthCache, _avatarBox);
+  const { offset: shoulderOffset, lookFraction } = cameraShoulderFrame({ camDist, halfWidth, blend: mouseCamBlend });
+  const shoulder = _shoulder.set(Math.cos(camYaw), 0, -Math.sin(camYaw)).multiplyScalar(shoulderOffset);
   const want = _camWant.set(dirX, dirY, dirZ).multiplyScalar(camDist).add(focus).add(shoulder);
 
   const farD = focus.distanceTo(want);
@@ -917,8 +932,9 @@ export function updateFollowCamera(dt, me, carried = false, { moving = false, po
   }
   if (!off) want.y = Math.max(want.y, heightAt(want.x, want.z) + 0.35);
 
+  const lookScale = farD > 1e-4 ? (allowed / farD) * lookFraction : lookFraction;
   camera.position.lerp(want, 1 - Math.exp(-(allowed < farD ? 26 : 14) * dt));
-  camera.lookAt(focus.x + shoulder.x * 0.5, focus.y - 0.1, focus.z + shoulder.z * 0.5);
+  camera.lookAt(focus.x + shoulder.x * lookScale, focus.y - 0.1, focus.z + shoulder.z * lookScale);
 }
 const _shoulder = new THREE.Vector3();
 const _camWant = new THREE.Vector3();

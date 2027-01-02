@@ -108,17 +108,17 @@ check('spectator cannot enter builder mode or read-only inspector', build.isBuil
   } };
   build.setSeePickFilter((id: string) => id === 'wall' || id === 'chair');
   // Hidden object hit (visible=false) is skipped; visible chair picks cleanly
-  stub.setRayHits([{ object: hiddenGem }, { object: chair }]);
+  stub.setRayHits([{ object: hiddenGem, distance: 1 }, { object: chair, distance: 1 }]);
   check('read-only pick skips hidden objects and selects visible thing', build.pickVisibleThing(0, 0) === 'chair');
   // Hidden collider proxy (even if obj.visible were forced true) is rejected by levelFor
-  stub.setRayHits([{ object: proxyWall }]);
+  stub.setRayHits([{ object: proxyWall, distance: 1 }]);
   check('read-only pick refuses hidden collider proxy via levelFor', build.pickVisibleThing(0, 0) === null);
   // Solid visible wall in front occludes a thing behind it (nearest visible hit wins)
-  stub.setRayHits([{ object: wall }, { object: chair }]);
+  stub.setRayHits([{ object: wall, distance: 1 }, { object: chair, distance: 1 }]);
   check('read-only pick stops at nearest visible wall (no picking behind walls)', build.pickVisibleThing(0, 0) === 'wall');
   // Unlisted id rejected by server see allowlist
   build.setSeePickFilter((id: string) => id === 'wall');
-  stub.setRayHits([{ object: chair }]);
+  stub.setRayHits([{ object: chair, distance: 1 }]);
   check('read-only pick respects server see allowlist', build.pickVisibleThing(0, 0) === null);
   build.setSeePickFilter(null);
   build.setReadOnlyMode(false, { quiet: true });
@@ -293,7 +293,7 @@ check('demotion losing inspect (keeping build) also closes active builder mode',
     const lamp = new stub.THREE.Group(); lamp.userData.entityId = 'lamp';
     stub.entities.set('lamp', lamp);
     stub.replica.st = { entities: { lamp: { born: 1, c: { label: 'Lamp', mesh: { shape: 'box', size: [1, 1, 1] } } } } };
-    stub.setRayHits([{ object: lamp }]);
+    stub.setRayHits([{ object: lamp, distance: 1 }]);
     Sel.clear();
     // Touch drag (> 10px) must NOT select
     stub.canvas.dispatch('touchstart', { touches: [{ identifier: 1, clientX: 100, clientY: 100 }] });

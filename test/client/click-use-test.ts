@@ -38,7 +38,7 @@ const STUBS: Record<string, string> = {
   'up/markup': `export const html = (s, ...v) => s.reduce((a, x, i) => a + x + (i < v.length ? v[i] : ''), '');`,
   'ui/use-prompt': `export const actionsOf = (id) => (globalThis.__cu.world.bags[id]?.openable ? [{ action: 'open', verb: 'open' }] : []); export const useEntity = (id, action) => globalThis.__cu.tp.calls.push(['use', id, action]);`,
   'local-body': `export const trySitOn = () => {};`,
-  controller: `export const walkTo = async () => 'arrived'; export const clampToBounds = (x, z) => [x, z];`,
+  controller: `export const walkTo = async () => 'arrived'; export const clampToBounds = (x, z) => [x, z]; export const released = []; export const releaseMouseCam = () => { released.push(true); globalThis.document.pointerLockElement = null; return true; }; globalThis.__cu.ctrl = { released };`,
 };
 plugin({
   name: 'clickuse-stubs',
@@ -185,6 +185,39 @@ check('control: the same swing with no seat below is out of reach', UPm.usable()
   scene.remove(world.entities.get('ball')); world.entities.delete('ball'); delete world.bags.ball;
   check('right-clicking a 3D remote person opens the person menu, while a closer usable prop still wins',
     openedSolo && propWon, JSON.stringify({ openedSolo, propWon, opened, menus: panels.menus.length }));
+}
+
+// ---- Mouse cam (pointer lock): center reticle names the primary offer, occluder between camera and body is skipped,
+// and right-click releases pointer lock before opening the menu at screen center.
+{
+  const { ctrl } = (globalThis as any).__cu;
+  (globalThis as any).innerWidth = 1280;
+  (globalThis as any).innerHeight = 720;
+  core.camera.position.set(0, 1.6, 4.2);
+  core.camera.lookAt(0, 1.5, -5);
+  core.camera.updateMatrixWorld(true);
+  cu.initClickUse({ editing: () => false, busy: () => false, myPos: () => new THREE.Vector3(0, 1.5, 0) });
+  // Occluder between camera (z=4.2) and body (z=0) at z=2.0, plus usable door ahead of body at z=-4.0
+  thing('behind-crate', [0.8, 0.8, 0.8], [0, 1.55, 2.0], { label: 'behind crate', openable: {} });
+  thing('ahead-door', [1.2, 2.0, 0.3], [0, 1.5, -4.0], { label: 'front door', openable: {} });
+  // Unlocked: cursor mode still hits the closer crate
+  (globalThis as any).document.pointerLockElement = null;
+  check('unlocked cursor mode hits a prop between camera and body', cu.thingAt(50, 50) === 'behind-crate', cu.thingAt(50, 50));
+  // Locked (Mouse cam): skips the occluder behind the player and aims at the door ahead
+  (globalThis as any).document.pointerLockElement = core.canvas;
+  const hitLocked = cu.thingAt(0, 0);
+  const reticle = cu.reticleTarget();
+  check('Mouse cam skips an occluder between camera and body and targets the usable door ahead',
+    hitLocked === 'ahead-door' && reticle?.kind === 'thing' && reticle?.id === 'ahead-door' && reticle?.label === 'open front door',
+    JSON.stringify({ hitLocked, reticle }));
+  // Right-click under Mouse cam releases pointer lock and opens the menu
+  ctrl.released.length = 0; panels.menus.length = 0;
+  click(2, 10, 10);
+  check('right-clicking a usable thing under Mouse cam releases pointer lock and opens the context menu',
+    ctrl.released.length === 1 && (globalThis as any).document.pointerLockElement === null && panels.menus.length === 1,
+    JSON.stringify({ released: ctrl.released.length, lock: (globalThis as any).document.pointerLockElement, menus: panels.menus.length }));
+  for (const id of ['behind-crate', 'ahead-door']) { scene.remove(world.entities.get(id)); world.entities.delete(id); delete world.bags[id]; }
+  core.camera.position.set(0, 1.6, 0); core.camera.lookAt(0, 0.4, -3); core.camera.updateMatrixWorld(true);
 }
 
 S.done();

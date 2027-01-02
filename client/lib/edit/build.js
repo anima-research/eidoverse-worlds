@@ -14,6 +14,7 @@ import { scaleOf } from '../../../shared/scale3.js';
 import { MESH_DEFAULT, ghostMeshSize } from '../mesh-defaults.js';
 import { engage, release } from './key-hints.js';
 import { myState, mouse, setPointerClaim, setBuildingProbe } from '../player/controller.js';
+import { minAimRayDistance } from '../player/mouse-cam.js';
 import { flashHint, collapseAll, panelFrame, html, claimStatus, releaseStatus } from '../ui/ui.js';
 import { paint, escapeHtml } from '../ui/markup.js';
 import { pushHostHook } from '../render/auto-hooks.js';
@@ -678,9 +679,10 @@ function isVisibleInScene(o) {
 export function pickVisibleThing(nx, ny) {
   mouse.set(nx, ny);
   raycaster.setFromCamera(mouse, camera);
+  const minDist = minAimRayDistance(raycaster.ray.origin, raycaster.ray.direction, myState.pos, { locked: document.pointerLockElement === canvas, near: 0 });
   const targets = [];
   for (const o of entities.values()) if (o && isVisibleInScene(o)) targets.push(o);
-  const hit = raycaster.intersectObjects(targets, true).find((h) => isVisibleInScene(h.object));
+  const hit = raycaster.intersectObjects(targets, true).find((h) => h.distance > minDist && isVisibleInScene(h.object));
   if (!hit) return null;
   const eid = entityIdOf(hit.object);
   if (!eid) return null;

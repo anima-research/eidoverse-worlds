@@ -40,7 +40,7 @@ const me = {
   headWorldPosition: () => null, restBonePositions: () => new Map(),
 };
 
-const REAL = new Set(['avatar/locomotion-clip.js', 'edit/selection.js', 'base.js', 'player/device-label.js', 'player/input.js', 'player/controller.js', 'player/eye-ease.js', 'player/local-body.js', 'edit/build.js', 'ui/use-prompt.js', 'ui/markup.js', 'ui/windows.js', 'edit/multi-move.js', 'edit/dropdown.js']);
+const REAL = new Set(['avatar/locomotion-clip.js', 'edit/selection.js', 'base.js', 'player/device-label.js', 'player/input.js', 'player/controller.js', 'player/mouse-cam.js', 'player/eye-ease.js', 'player/local-body.js', 'edit/build.js', 'ui/use-prompt.js', 'ui/markup.js', 'ui/windows.js', 'edit/multi-move.js', 'edit/dropdown.js']);
 const overrides: Record<string, Record<string, unknown>> = {
   'core.js': { THREE, scene, camera, canvas, renderer: null },
   'ui/ui.js': {
