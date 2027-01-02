@@ -9,7 +9,8 @@ import { bodyOf } from '../../../shared/components.js';
 import { physicsApi } from '../hand-actions.js';
 import { actionsOf, useEntity } from '../ui/use-prompt.js';
 import { trySitOn } from './local-body.js';
-import { walkTo, clampToBounds } from './controller.js';
+import { walkTo, clampToBounds, releaseMouseCam } from './controller.js';
+import { minAimRayDistance } from './mouse-cam.js';
 
 const CLICK_TRAVEL = 5, CLICK_MS = 500, HOVER_MS = 100, NEAR = 0.15;
 let hooks = null;
@@ -37,16 +38,19 @@ export function offersOf(id, { spot = null } = {}) {
 }
 
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+const aimMinDist = (raycaster, lock) => minAimRayDistance(raycaster.ray.origin, raycaster.ray.direction, hooks?.myPos?.(), { locked: lock, near: NEAR });
+
 function thingHit(clientX, clientY) {
   const lock = document.pointerLockElement === canvas, r = canvas.getBoundingClientRect();
   if (lock) ndc.set(0, 0); else ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
+  const minDist = aimMinDist(ray, lock);
   const targets = [];
   const through = (id) => componentMapOf(id)?.clickthrough === true;
   const holding = physicsApi.mine().length > 0;
   for (const [id, o] of entities) if (o && !through(id) && (holding || canGrab(id) || actionsOf(id).length || occupiableOf(id) || physicsApi.mine().includes(id))) targets.push(o);
   if (!targets.length) return null;
-  const hit = ray.intersectObjects(targets, true).find((h) => h.distance > NEAR && !outOfMyView(h.object));
+  const hit = ray.intersectObjects(targets, true).find((h) => h.distance > minDist && !outOfMyView(h.object));
   if (!hit) return null;
   let root = hit.object;
   while (root && !root.userData.entityId) root = root.parent;
@@ -75,10 +79,11 @@ export function aimPoint(clientX = lastXY?.[0], clientY = lastXY?.[1]) {
   const lock = document.pointerLockElement === canvas, r = canvas.getBoundingClientRect();
   if (lock) aimNdc.set(0, 0); else if (clientX == null) return null; else aimNdc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
   aimRay.setFromCamera(aimNdc, camera);
+  const minDist = aimMinDist(aimRay, lock);
   const mine = new Set(physicsApi.mine()), targets = []; for (const [id, o] of entities) if (o && !mine.has(id)) targets.push(o);
-  const h = aimRay.intersectObjects(targets, true).find((x) => x.distance > NEAR);
+  const h = aimRay.intersectObjects(targets, true).find((x) => x.distance > minDist);
   const feetY = hooks?.myPos?.()?.y ?? 0; aimPlane.constant = -feetY;
-  const g = aimRay.ray.intersectPlane(aimPlane, aimHit) ? aimHit.clone() : null;
+  const g = aimRay.ray.intersectPlane(aimPlane, aimHit) && aimRay.ray.origin.distanceTo(aimHit) > minDist ? aimHit.clone() : null;
   const p = h && (!g || h.distance < aimRay.ray.origin.distanceTo(g)) ? h.point : g;
   return p ? [p.x, p.y, p.z] : null;
 }
@@ -103,17 +108,21 @@ canvas.addEventListener('mousedown', (e) => { press = (e.button === 0 || e.butto
 addEventListener('mouseup', (e) => {
   const p = press; press = null;
   if (!p || e.button !== p.b || off() || Math.hypot(e.clientX - p.x, e.clientY - p.y) > CLICK_TRAVEL || performance.now() - p.t > CLICK_MS) return;
+  const lock = document.pointerLockElement === canvas;
+  const menuX = lock ? (globalThis.innerWidth ?? 0) / 2 : e.clientX;
+  const menuY = lock ? (globalThis.innerHeight ?? 0) / 2 : e.clientY;
   const hit = thingHit(e.clientX, e.clientY), over = hit?.id ?? null, heldNow = physicsApi.mine()[0];
   if (p.b === 2) {
     const person = hooks?.personAt?.(e.clientX, e.clientY) ?? null;
     if (person?.id && (!hit || person.distance < hit.distance)) {
-      hooks.openPersonMenu?.(person.id, e.clientX, e.clientY);
+      if (lock) releaseMouseCam();
+      hooks.openPersonMenu?.(person.id, menuX, menuY);
       return;
     }
   }
   if (!over && heldNow && p.b === 0) { const spot = aimPoint(e.clientX, e.clientY); void (spot ? putAtSpot(heldNow, spot) : physicsApi.put(heldNow)); return; }
   const canLook = typeof hooks.look === 'function' && hooks.canLook?.() !== false;
-  const pickedLook = p.b === 2 && !over && !heldNow && canLook && document.pointerLockElement !== canvas ? (hooks.pickLook?.(e.clientX, e.clientY) ?? null) : null;
+  const pickedLook = p.b === 2 && !over && !heldNow && canLook ? (hooks.pickLook?.(e.clientX, e.clientY) ?? null) : null;
   const id = over ?? pickedLook ?? heldNow; if (!id) return;
   const own = offersOf(id), spotted = over && heldNow && (p.b === 2 || !own.length) ? offersOf(id, { spot: aimPoint(e.clientX, e.clientY) }) : null;
   const base = spotted ?? own;
@@ -121,16 +130,62 @@ addEventListener('mouseup', (e) => {
   const offers = [...base];
   if (canLook && (over || pickedLook || id === heldNow) && hooks.canLookAt?.(id) !== false) {
     const L = componentMapOf(id)?.label, name = typeof L === 'string' && L.trim() ? L.trim().slice(0, 40) : (nameOf(id) ?? id);
-    offers.push({ k: 'look', label: `look at ${name}`, parts: ['look at ', name, ''], run: () => hooks.look(id, e.clientX, e.clientY) });
+    offers.push({ k: 'look', label: `look at ${name}`, parts: ['look at ', name, ''], run: () => hooks.look(id, menuX, menuY) });
   }
   if (!offers.length) return;
-  contextMenu(e.clientX, e.clientY, offers.map((o) => ({ k: o.k, label: o.label, parts: o.parts })), (k) => { const o = offers.find((x) => x.k === k); if (o) void (o.reach ? fetchIt(id, o) : o.run()); });
+  if (lock) releaseMouseCam();
+  contextMenu(menuX, menuY, offers.map((o) => ({ k: o.k, label: o.label, parts: o.parts })), (k) => { const o = offers.find((x) => x.k === k); if (o) void (o.reach ? fetchIt(id, o) : o.run()); });
 });
+
+export function reticleTarget() {
+  if (off()) return null;
+  const hit = thingHit(0, 0);
+  const person = hooks?.personAt?.(0, 0) ?? null;
+  if (person?.id && (!hit || person.distance < hit.distance)) {
+    return { kind: 'person', id: person.id, label: `${person.id} (right-click)` };
+  }
+  if (!hit?.id) return null;
+  const own = offersOf(hit.id);
+  const heldNow = physicsApi.mine()[0];
+  const offers = !own.length && heldNow ? offersOf(hit.id, { spot: aimPoint() }) : own;
+  if (!offers.length) return null;
+  return { kind: 'thing', id: hit.id, action: offers[0].k, label: offers[0].label };
+}
+
+let reticleAt = 0, lastReticle = null;
+export function updateReticle(now = performance.now(), { force = false } = {}) {
+  const el = typeof document !== 'undefined' ? document.getElementById?.('mouse-reticle') : null;
+  const active = document.pointerLockElement === canvas && !off();
+  if (!active) {
+    if (el) {
+      el.classList.remove('on', 'lit');
+      const lbl = el.querySelector('.mr-label');
+      if (lbl && lbl.textContent) lbl.textContent = '';
+    }
+    reticleAt = 0; lastReticle = null;
+    return null;
+  }
+  if (!force && now - reticleAt < HOVER_MS) return lastReticle;
+  reticleAt = now;
+  const target = reticleTarget();
+  lastReticle = target;
+  if (el) {
+    el.classList.add('on');
+    el.classList.toggle('lit', !!target);
+    const lbl = el.querySelector('.mr-label');
+    const text = target?.label ?? '';
+    if (lbl && lbl.textContent !== text) lbl.textContent = text;
+  }
+  return target;
+}
+document.addEventListener?.('pointerlockchange', () => updateReticle(performance.now(), { force: true }));
+
 let hoverAt = 0, hand = '';
 canvas.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement === canvas) { updateReticle(performance.now()); return; }
   const now = performance.now(); if (now - hoverAt < HOVER_MS) return; hoverAt = now;
   const id = !off() && !e.buttons ? thingAt(e.clientX, e.clientY) : null, k = id ? offersOf(id)[0]?.k : null;
   const cur = !k ? '' : k === 'grab' ? 'grab' : k === 'put' ? 'grabbing' : 'pointer';
   if (cur !== hand) { hand = cur; canvas.style.cursor = cur; }
 });
-export const clickUseApi = { offersOf, thingAt, aimPoint, close: closeContextMenu, hint: flashHint };
+export const clickUseApi = { offersOf, thingAt, aimPoint, reticleTarget, updateReticle, close: closeContextMenu, hint: flashHint };

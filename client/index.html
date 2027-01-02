@@ -2948,6 +2948,35 @@ html.lite #lite-action-host #menu-button.emark svg { width: 30px; height: 30px; 
 }
 .lite-door-login { color: var(--brand); font-size: var(--fs-sm, 12px); text-align: center; }
 
+#mouse-reticle {
+  position: fixed; left: 50%; top: 50%; z-index: 25;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  display: none;
+  flex-direction: column; align-items: center;
+}
+#mouse-reticle.on { display: flex; }
+#mouse-reticle .mr-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: rgb(255 255 255 / .88);
+  box-shadow: 0 0 0 1.5px rgb(0 0 0 / .62), 0 0 6px rgb(0 0 0 / .45);
+  transition: width var(--speed), height var(--speed), background var(--speed), box-shadow var(--speed);
+}
+#mouse-reticle.lit .mr-dot {
+  width: 10px; height: 10px;
+  background: var(--brand);
+  box-shadow: 0 0 0 2px rgb(0 0 0 / .68), 0 0 12px color-mix(in srgb, var(--brand) 75%, transparent);
+}
+#mouse-reticle .mr-label {
+  position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%);
+  white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis;
+  padding: 3px 9px; border-radius: var(--r-pill);
+  background: var(--pill-bg); border: 1px solid var(--pill-edge);
+  color: var(--pill-fg); font: var(--fw-med) var(--fs-xs)/1.35 var(--font);
+  box-shadow: 0 2px 10px rgb(0 0 0 / .4);
+}
+#mouse-reticle .mr-label:empty { display: none; }
+
 /* The chat frame is the whole view here: no world behind it to leave room for. */
 html.lite .frame.panel { max-width: 100%; }
 </style>
@@ -3004,6 +3033,7 @@ html.lite .frame.panel { max-width: 100%; }
 </div>
 
 <div id="hintbar" class="panel"></div>
+<div id="mouse-reticle" aria-hidden="true"><span class="mr-dot"></span><span class="mr-label"></span></div>
 
 <div id="touch">
   <div id="stick"><div class="nub"></div></div>

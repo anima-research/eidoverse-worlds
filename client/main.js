@@ -49,7 +49,8 @@ import {
 } from './lib/player/controller.js';
 import { initUsePrompt } from './lib/ui/use-prompt.js';
 import { setClimbObjects } from './lib/player/climb.js';
-import { initClickUse, clickUseApi } from './lib/player/click-use.js';
+import { initClickUse, clickUseApi, updateReticle } from './lib/player/click-use.js';
+import { minAimRayDistance } from './lib/player/mouse-cam.js';
 import { lookAt } from './lib/ui/look-tip.js';
 import { remotes, updateRemotes, updateGaze, serverNow } from './lib/player/remotes.js';
 import { bodyAvoidRadius } from '../shared/spawn.js';
@@ -394,12 +395,13 @@ function personAt(clientX, clientY) {
   if (lock) _personNdc.set(0, 0);
   else _personNdc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
   _personRay.setFromCamera(_personNdc, camera);
+  const minDist = minAimRayDistance(_personRay.ray.origin, _personRay.ray.direction, myState.pos, { locked: lock, near: 0.15 });
   let best = null;
   for (const [id, rem] of remotes) {
     const av = rem?.avatar;
     const target = av?.vrm?.scene;
     if (!av || !target || av._bodyHidden || !av.root?.visible || !target.visible) continue;
-    const h = _personRay.intersectObject(target, true).find((x) => x.distance > 0.15 && visibleUpTo(x.object, av.root));
+    const h = _personRay.intersectObject(target, true).find((x) => x.distance > minDist && visibleUpTo(x.object, av.root));
     if (h && (!best || h.distance < best.distance)) best = { id, distance: h.distance };
   }
   return best ?? (lock ? null : plateAt(clientX, clientY));
@@ -536,7 +538,7 @@ setMirrorHost({ objects: () => entities, shown: (fn) => { const me = getMe(), bo
   try { return withHeadShown(fn); } finally { if (body) body.visible = was; } } });
 registerSystem('gi', updateGi);
 registerSystem('reflection-probe', updateReflectionProbes);
-registerSystem('me-drive', (dt) => {
+registerSystem('me-drive', (dt, t, now) => {
   updateInput(dt);
   updateGetUp();
   if (CONFIG.renderer) { }
@@ -545,6 +547,7 @@ registerSystem('me-drive', (dt) => {
   else if (avatarMounts.has(CONFIG.name) || seatLeaving()) { if (updateHelm(dt) && photoMode) togglePhotoMode(); updateMountedMe(dt); }
   else updateMe(dt, getMe());
   updateSeatHint(dt);
+  updateReticle(now);
 });
 registerSystem('held-pose', () => {
   const me = getMe();
