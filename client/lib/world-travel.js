@@ -2,7 +2,6 @@ import { CONFIG, bus } from './base.js';
 import { isWorldName } from '../../shared/world-name.js';
 
 export const DEFAULT_FALLBACK_WORLD = 'commons';
-export const DEFAULT_MAX_INPLACE_HOPS = 50;
 
 export function worldUrl(world, loc = globalThis.location) {
   const base = loc?.href ?? 'http://localhost/';
@@ -25,12 +24,14 @@ export function accessRefusalMessage(world, status, data) {
   return `You can't enter "${world}".`;
 }
 
+export function popstateTarget(state, search, initialWorld) {
+  return state?.world || new URLSearchParams(search ?? '').get('world') || initialWorld || DEFAULT_FALLBACK_WORLD;
+}
+
 export function createWorldTravel(deps) {
   let travelling = false;
-  let hops = 0;
 
   const currentWorld = () => deps.getWorld();
-  const maxHops = () => deps.maxHops ?? DEFAULT_MAX_INPLACE_HOPS;
 
   async function checkAccess(world) {
     const asGuest = !deps.isAuthed();
@@ -77,7 +78,16 @@ export function createWorldTravel(deps) {
     if (!pushHistory && currentWorld()) syncAddress(currentWorld(), { replace: true });
   }
 
-  async function travelTo(rawWorld, { spawn = null, pushHistory = true, replaceHistory = false, noReload = false } = {}) {
+  function handOffReconnect(target, pushHistory, message, reason) {
+    deps.setWorld?.(target);
+    if (!pushHistory) syncAddress(target, { replace: true });
+    deps.prepareSpawn?.(null);
+    deps.reconnect?.(target);
+    deps.notify?.(message, 'warn');
+    return { ok: false, reason, message, reconnecting: target };
+  }
+
+  async function travelTo(rawWorld, { spawn = null, pushHistory = true } = {}) {
     const world = String(rawWorld ?? '').trim();
     if (!isWorldName(world)) {
       restoreAddressIfPopstate(pushHistory);
@@ -104,22 +114,20 @@ export function createWorldTravel(deps) {
         return { ok: false, reason: access.reason, message: access.message, refused: access.data ?? null };
       }
 
-      const inVR = !!deps.isPresenting?.();
-      if (!inVR && !noReload && hops >= maxHops() && typeof deps.navigate === 'function') {
-        deps.navigate(deps.worldUrl(world));
-        return { ok: true, world, reloaded: true };
-      }
-
       const origin = currentWorld();
       await depart();
       deps.prepareSpawn?.(spawn);
       const res = await deps.joinWorld(world, { skipRestore: Boolean(spawn) });
       if (res?.ok) {
-        hops++;
         deps.setWorld?.(world);
-        syncAddress(world, { push: pushHistory && !replaceHistory, replace: replaceHistory, spawn });
+        syncAddress(world, { push: pushHistory, spawn });
         Promise.resolve(deps.afterArrival?.({ from: origin, to: world, spawn })).catch(() => {});
         return { ok: true, world, from: origin, spawn };
+      }
+
+      const home = origin && isWorldName(origin) ? origin : DEFAULT_FALLBACK_WORLD;
+      if (!res?.refused) {
+        return handOffReconnect(home, pushHistory, `Lost connection while moving to "${world}" — reconnecting to "${home}".`, res?.reason || 'disconnected');
       }
 
       const why = res?.text || res?.reason || 'the world refused the join';
@@ -134,6 +142,9 @@ export function createWorldTravel(deps) {
         deps.prepareSpawn?.(null);
         const back = await deps.joinWorld(fb, { skipRestore: false });
         if (back?.ok) { landed = fb; break; }
+        if (!back?.refused) {
+          return handOffReconnect(home, pushHistory, `Lost connection while returning to "${home}" — reconnecting.`, back?.reason || 'disconnected');
+        }
       }
 
       if (landed) {
@@ -145,101 +156,66 @@ export function createWorldTravel(deps) {
         return { ok: false, reason: res?.reason || 'join-failed', message, rolledBackTo: landed };
       }
 
-      const message = `Couldn't enter "${world}" (${why}), and couldn't return to "${origin || DEFAULT_FALLBACK_WORLD}".`;
-      deps.notify?.(message, 'warn');
-      return { ok: false, reason: 'rollback-failed', message };
+      return handOffReconnect(home, pushHistory, `Couldn't enter "${world}" (${why}) — reconnecting to "${home}".`, 'rollback-failed');
     } finally {
       travelling = false;
     }
   }
 
-  return {
-    travelTo,
-    checkAccess,
-    syncAddress,
-    isTravelling: () => travelling,
-    hopCount: () => hops,
-  };
+  return { travelTo, syncAddress };
 }
 
-let hooks = {
-  isJoined: () => false,
-  worldAboutName: () => null,
-  joinWorld: async () => ({ ok: false, reason: 'unwired', text: 'World travel is not ready yet.' }),
-  closeVoice: null,
-  stopMove: null,
-  dismount: null,
-  releaseHolds: null,
-  clearEdit: null,
-  clearReach: null,
-  isPresenting: () => false,
-  prepareSpawn: null,
-  afterArrival: null,
-  notify: null,
-};
-
-const controller = createWorldTravel({
-  getWorld: () => CONFIG.world,
-  setWorld: (w) => { CONFIG.world = w; CONFIG.worldRemembered = false; },
-  isJoined: () => !!hooks.isJoined?.(),
-  isAuthed: () => !!CONFIG.authed,
-  getToken: () => CONFIG.token || '',
-  fetch: (...args) => globalThis.fetch(...args),
-  history: globalThis.history,
-  worldUrl: (w) => worldUrl(w, globalThis.location),
-  setTitle: (t) => { if (typeof document !== 'undefined') document.title = t; },
-  worldAboutName: () => hooks.worldAboutName?.() ?? null,
-  navigate: (url) => { globalThis.location?.assign?.(url); },
-  joinWorld: (w, opts) => hooks.joinWorld(w, opts),
-  closeVoice: () => hooks.closeVoice?.(),
-  stopMove: () => hooks.stopMove?.(),
-  dismount: () => hooks.dismount?.(),
-  releaseHolds: () => hooks.releaseHolds?.(),
-  clearEdit: () => hooks.clearEdit?.(),
-  clearReach: () => hooks.clearReach?.(),
-  isPresenting: () => !!hooks.isPresenting?.(),
-  prepareSpawn: (s) => hooks.prepareSpawn?.(s),
-  afterArrival: (info) => {
-    hooks.afterArrival?.(info);
-    bus.emit('world-traveled', info);
-  },
-  notify: (msg, kind) => hooks.notify?.(msg, kind),
-});
-
+let controller = null;
+let notifyFn = null;
 let popstateWired = false;
 
-export function initWorldTravel(nextHooks = {}) {
-  hooks = { ...hooks, ...nextHooks };
+export function initWorldTravel(deps = {}) {
+  notifyFn = deps.notify ?? null;
+  const initialWorld = CONFIG.world;
+  controller = createWorldTravel({
+    getWorld: () => CONFIG.world,
+    setWorld: (w) => { CONFIG.world = w; CONFIG.worldRemembered = false; },
+    isJoined: () => false,
+    isAuthed: () => !!CONFIG.authed,
+    getToken: () => CONFIG.token || '',
+    fetch: (...args) => globalThis.fetch(...args),
+    history: globalThis.history,
+    worldUrl: (w) => worldUrl(w, globalThis.location),
+    setTitle: (t) => { if (typeof document !== 'undefined') document.title = t; },
+    worldAboutName: () => null,
+    joinWorld: async () => ({ ok: false, reason: 'unwired', text: 'World travel is not ready yet.', refused: true }),
+    ...deps,
+    afterArrival: (info) => {
+      deps.afterArrival?.(info);
+      bus.emit('world-traveled', info);
+    },
+  });
   if (typeof window === 'undefined' || popstateWired) return;
   popstateWired = true;
-  if (CONFIG.world && isWorldName(CONFIG.world)) {
-    controller.syncAddress(CONFIG.world, { replace: true });
-  }
   bus.on('hydrated', () => {
     if (typeof document !== 'undefined') {
-      document.title = worldTitle(CONFIG.world, hooks.worldAboutName?.() ?? null);
+      document.title = worldTitle(CONFIG.world, deps.worldAboutName?.() ?? null);
     }
   });
   window.addEventListener('popstate', (ev) => {
-    const target = ev.state?.world || new URLSearchParams(location.search).get('world') || DEFAULT_FALLBACK_WORLD;
+    const target = popstateTarget(ev.state, location.search, initialWorld);
     if (!target || target === CONFIG.world) return;
     void controller.travelTo(target, { spawn: ev.state?.spawn ?? null, pushHistory: false });
   });
 }
 
-export const travelTo = (world, opts) => controller.travelTo(world, opts);
-export const checkWorldAccess = (world) => controller.checkAccess(world);
-export const isTravelling = () => controller.isTravelling();
-export const hopCount = () => controller.hopCount();
+export const travelTo = (world, opts) => (controller
+  ? controller.travelTo(world, opts)
+  : Promise.resolve({ ok: false, reason: 'unwired', message: 'World travel is not ready yet.' }));
 
 export async function copyWorldLink(world = CONFIG.world) {
   const link = `${location.origin}/?world=${encodeURIComponent(world)}`;
   try {
     await navigator.clipboard?.writeText?.(link);
-    hooks.notify?.(`Copied link to "${world}"`, 'info');
+    notifyFn?.(`Copied link to "${world}"`, 'info');
     return { ok: true, link };
   } catch {
-    hooks.notify?.(link, 'info');
+    notifyFn?.(link, 'info');
     return { ok: false, link };
   }
 }

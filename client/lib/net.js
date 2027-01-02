@@ -479,7 +479,7 @@ export function joinWorld(world, { timeoutMs = 15000, skipRestore = false } = {}
       try { net.ws?.close(1000, 'travel-timeout'); } catch { }
       net.joined = false;
       resetPoseGate();
-      settleTravel({ ok: false, code: 'timeout', reason: 'timeout', text: `Timed out joining "${world}".` });
+      settleTravel({ ok: false, code: 'timeout', reason: 'timeout', text: `Timed out joining "${world}".`, refused: false });
     }, timeoutMs);
     pendingTravel = { world, resolve, timer };
     rejoin();
@@ -708,6 +708,7 @@ function onSocketClosed(ev) {
   if (intentionalClose && (intentionalClose === true || intentionalClose === sock || !sock)) { intentionalClose = false; return; }
   if (pendingTravel) {
     const why = String(ev.reason ?? '');
+    const refused = ev.code >= 4000 && ev.code !== 4011;
     const text = joinRefusal || (
       ev.code === 4005 && why === 'full' ? `"${CONFIG.world}" is full`
       : /world-unavailable/i.test(why) ? `No accessible world named "${CONFIG.world}"`
@@ -715,7 +716,7 @@ function onSocketClosed(ev) {
       : ev.code === 4010 ? `You don't have access to "${CONFIG.world}"`
       : ev.code === 4006 ? `You can't enter "${CONFIG.world}"`
       : why || `Couldn't join "${CONFIG.world}"`);
-    settleTravel({ ok: false, code: ev.code, reason: why || String(ev.code), text, refused: joinRefused });
+    settleTravel({ ok: false, code: ev.code, reason: why || String(ev.code), text, refused, detail: joinRefused });
     return;
   }
   if (ev.code === 4002) {

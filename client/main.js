@@ -62,7 +62,7 @@ import { updateSplashes, throwWater, splashDebug } from './lib/realize/splashes.
 import { addRipple } from './lib/realize/ripples.js';
 import { myReachBag, myReachLimbs, myDefaultReachLimb, limbLabel, contactSpecsOf, myReachesAt, reachToward, releaseReachAt } from './lib/player/reach-net.js';
 import {
-  replica, net, connect, enterAs, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
+  replica, net, connect, rejoin, enterAs, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
   setPoseOverride, sendPuppet, sendAnim, builtIn, joinWorld,
 } from './lib/net.js';
 import { poseCommands } from './lib/debug/pose-commands.js';
@@ -70,7 +70,6 @@ import { updateBuild, toggleBuildMode, setBuildMode, setReadOnlyMode, isBuilding
 import * as EditSel from './lib/edit/selection.js';
 import { initWorldTravel, travelTo } from './lib/world-travel.js';
 import { evictIdleProtos } from './lib/assets.js';
-import { setMicLive } from './lib/audio/mic-state.js';
 import { setSTT } from './lib/audio/stt.js';
 import { hasBuildRights, plannedView, send as sendEdit } from './lib/edit/writes.js';
 import { initPalette } from './lib/edit/catalog.js';
@@ -481,9 +480,9 @@ initWorldTravel({
   isJoined: () => !!net.joined,
   worldAboutName: () => replica.st?.entities?.['@world']?.c?.about?.name ?? null,
   joinWorld: (w, opts) => joinWorld(w, opts),
+  reconnect: (w) => { CONFIG.world = w; rejoin(); },
   closeVoice: async () => {
     try { setSTT(false); } catch { }
-    try { setMicLive(false); } catch { }
     try {
       const { sfuClose } = await import('./lib/audio/voice-sfu.js');
       sfuClose({ muteMic: true });
@@ -506,7 +505,6 @@ initWorldTravel({
     EditSel.clear();
   },
   clearReach: () => clearMyReach(null),
-  isPresenting: () => isPresenting(),
   prepareSpawn: (spawn) => { pendingTravelSpawn = spawn ?? null; },
   afterArrival: () => { void evictIdleProtos().catch(() => {}); },
   notify: (msg, kind) => { toast(msg, kind ?? 'info', 8000); logChat('*', msg); },
