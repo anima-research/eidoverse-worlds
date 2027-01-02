@@ -250,7 +250,6 @@ function topItems() {
   const rights = !!menuSrc.buildRights?.();
   return [
     { id: 'travel', icon: 'globe', label: 'Go to world…', title: 'Switch to another world in place (/travel).', away: true, run: () => { void promptTravel(); } },
-    { id: 'copy-link', icon: 'link', label: 'Copy world link', title: 'Copy a link to this world.', away: true, run: () => { void copyWorldLink(); } },
     'sep',
     { id: 'save', icon: 'floppy-disk', label: 'Save world', dead: rights ? SAVE_WHY : NEEDS_RIGHTS, tag: rights ? 'not yet' : 'builders' },
     { id: 'load', icon: 'folder-open', label: 'Load world', dead: rights ? LOAD_WHY : NEEDS_RIGHTS, tag: rights ? 'not yet' : 'builders' },

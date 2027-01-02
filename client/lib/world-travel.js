@@ -76,7 +76,7 @@ export function createWorldTravel(deps) {
   }
 
   function restoreAddressIfPopstate(pushHistory) {
-    if (!pushHistory && currentWorld()) syncAddress(currentWorld(), { replace: true });
+    if (!pushHistory && !pendingPopstate && currentWorld()) syncAddress(currentWorld(), { replace: true });
   }
 
   function handOffReconnect(target, pushHistory, message, reason) {
@@ -173,7 +173,7 @@ export function createWorldTravel(deps) {
     }
   }
 
-  return { travelTo, syncAddress };
+  return { travelTo, syncAddress, busy: () => travelling };
 }
 
 let controller = null;
@@ -213,7 +213,7 @@ export function initWorldTravel(deps = {}) {
   });
   window.addEventListener('popstate', (ev) => {
     const target = popstateTarget(ev.state, location.search, initialWorld);
-    if (!target || target === CONFIG.world) return;
+    if (!target || (target === CONFIG.world && !controller.busy())) return;
     void controller.travelTo(target, { spawn: ev.state?.spawn ?? null, pushHistory: false });
   });
 }

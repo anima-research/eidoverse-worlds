@@ -192,6 +192,67 @@ check('popstate back to plain / (no ?world=, null state) resolves to initialWorl
     !rPop.ok && h.replaced.length === 0 && h.getWorld() === 'gamma');
 }
 
+{
+  const savedLoc = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  const savedHist = globalThis.history;
+  const savedWin = globalThis.window;
+  const savedDoc = globalThis.document;
+  const savedFetch = globalThis.fetch;
+  const listeners = [];
+  const stack = [{ state: null, url: 'http://x/' }];
+  let at = 0;
+  Object.defineProperty(globalThis, 'location', { configurable: true, get: () => new URL(stack[at].url) });
+  const fire = () => { for (const f of listeners) f({ state: stack[at].state }); };
+  globalThis.history = {
+    get state() { return stack[at].state; },
+    pushState(s, _, u) { stack.length = at + 1; stack.push({ state: s, url: String(u) }); at++; },
+    replaceState(s, _, u) { stack[at] = { state: s, url: String(u) }; },
+  };
+  globalThis.window = { addEventListener: (t, f) => { if (t === 'popstate') listeners.push(f); } };
+  globalThis.document = { title: '' };
+  const back = () => { if (at > 0) { at--; fire(); } };
+  const forward = () => { if (at < stack.length - 1) { at++; fire(); } };
+  const defer = () => { let res; const p = new Promise((r) => { res = r; }); return { p, res }; };
+  const flush = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
+  let fetchGate = null;
+  let deny = null;
+  globalThis.fetch = async (u) => {
+    if (fetchGate) { const g = fetchGate; fetchGate = null; await g.p; }
+    const w = new URL(u, 'http://x').searchParams.get('world');
+    return new Response(JSON.stringify({ you: w === deny ? 'no' : 'enter' }), { status: w === deny ? 403 : 200 });
+  };
+  const { CONFIG } = await import('../../client/lib/base.js');
+  const prevWorld = CONFIG.world;
+  CONFIG.world = 'z0';
+  const { travelTo: liveTravel } = await import('../../client/lib/world-travel.js');
+  initWorldTravel({ isJoined: () => true, joinWorld: async (w) => { CONFIG.world = w; return { ok: true }; } });
+  await liveTravel('z1');
+  const g1 = defer();
+  fetchGate = g1;
+  back();
+  forward();
+  g1.res();
+  await flush();
+  const bfEarlyOk = CONFIG.world === 'z1' && new URLSearchParams(location.search).get('world') === 'z1';
+  await liveTravel('z2');
+  deny = 'z1';
+  const g2 = defer();
+  fetchGate = g2;
+  back();
+  back();
+  g2.res();
+  await flush();
+  const doubleBackRefusedOk = CONFIG.world === 'z0' && (new URLSearchParams(location.search).get('world') ?? 'z0') === 'z0';
+  CONFIG.world = prevWorld;
+  if (savedLoc) Object.defineProperty(globalThis, 'location', savedLoc);
+  globalThis.history = savedHist;
+  globalThis.window = savedWin;
+  globalThis.document = savedDoc;
+  globalThis.fetch = savedFetch;
+  check('early Back then Forward while /access is in flight settles on the latest address', bfEarlyOk);
+  check('early double Back where middle world refuses /access does not overwrite history and lands on final target', doubleBackRefusedOk);
+}
+
 check('accessRefusalMessage handles watch-only cleanly', /watch/.test(accessRefusalMessage('gallery', 200, { you: 'watch' })));
 
 done();
