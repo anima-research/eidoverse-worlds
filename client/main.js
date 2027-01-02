@@ -45,7 +45,7 @@ import { tickOpenables } from './lib/realize/openable.js';
 import {
   myState, updateMe, updateInput, updateSpectator, setCamYaw, setPosture, togglePhotoMode,
   setRightsHook, setMeHook, setFolded, photoMode, setBoundsHook, setRespawnHooks, respawnMe, respawnAsked, flying as flyingNow, capSpeed,
-  camView, setCamView,
+  camView, setCamView, stopAutoWalk,
 } from './lib/player/controller.js';
 import { initUsePrompt } from './lib/ui/use-prompt.js';
 import { setClimbObjects } from './lib/player/climb.js';
@@ -75,7 +75,7 @@ import { setSTT } from './lib/audio/stt.js';
 import { hasBuildRights, plannedView, send as sendEdit } from './lib/edit/writes.js';
 import { initPalette } from './lib/edit/catalog.js';
 import { initConjure } from './lib/edit/generate.js';
-import { state as worldState, reset as shadowReset } from './lib/state.js';
+import { state as worldState } from './lib/state.js';
 import { micLive, earOn } from './lib/audio/mic-toggle.js';
 import { initAudioPanel } from './lib/audio/audio-panel.js';
 import { initSceneGraph, sceneSelect } from './lib/scene-graph.js';
@@ -354,7 +354,7 @@ wireNet({
   myState,
   me: () => getMe(),
   myVoice: () => ({ mic: micLive(), hear: earOn() }),
-  onRestore: (r) => { placed = true; restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }); const v = takeCamView({ world: CONFIG.world }); if (v) setCamView(v); },
+  onRestore: (r) => { placed = true; pendingTravelSpawn = null; needsWorldSpawn = false; restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }); const v = takeCamView({ world: CONFIG.world }); if (v) setCamView(v); },
   onSnapshotDone: () => {},
 });
 
@@ -481,7 +481,6 @@ initWorldTravel({
   isJoined: () => !!net.joined,
   worldAboutName: () => replica.st?.entities?.['@world']?.c?.about?.name ?? null,
   joinWorld: (w, opts) => joinWorld(w, opts),
-  resetWorld: () => { shadowReset(); bus.emit('world-reset'); },
   closeVoice: async () => {
     try { setSTT(false); } catch { }
     try { setMicLive(false); } catch { }
@@ -491,6 +490,7 @@ initWorldTravel({
     } catch { }
     bus.emit('audio:mic', false);
   },
+  stopMove: () => stopAutoWalk(),
   dismount: () => {
     if (avatarMounts.has(CONFIG.name)) dismountMe('script');
     if (isDowned()) getUp();
@@ -507,14 +507,14 @@ initWorldTravel({
   },
   clearReach: () => clearMyReach(null),
   isPresenting: () => isPresenting(),
-  prepareSpawn: (spawn) => { pendingTravelSpawn = spawn ?? null; needsWorldSpawn = true; placed = false; },
+  prepareSpawn: (spawn) => { pendingTravelSpawn = spawn ?? null; },
   afterArrival: () => { void evictIdleProtos().catch(() => {}); },
   notify: (msg, kind) => { toast(msg, kind ?? 'info', 8000); logChat('*', msg); },
 });
 
 bus.on('hydrated', () => {
   updateWater();
-  if (!placed) {
+  if (!placed || pendingTravelSpawn) {
     const snap = net.arrivalSpread ?? { byId: new Map(), arrivingSlot: 0 };
     // Merge by participant id: keep synchronous snapshot poses for remotes still loading, and prefer live
     // positions only once a remote has actually received a pose (avoiding pre-pushPose [0,0,0] artifacts).
@@ -526,7 +526,7 @@ bus.on('hydrated', () => {
       }
     }
     const spawn = pendingTravelSpawn;
-    const forceSpawn = needsWorldSpawn;
+    const forceSpawn = needsWorldSpawn || Boolean(spawn);
     pendingTravelSpawn = null;
     needsWorldSpawn = false;
     respawnMe(replica.st, undefined, { occupied: [...merged.values()], arrivingSlot: snap.arrivingSlot }, { spawn, forceSpawn });
@@ -535,7 +535,7 @@ bus.on('hydrated', () => {
   }
   hydrated = true; checkReady();
 });
-bus.on('world-reset', () => { placed = false; needsWorldSpawn = true; myState.q = undefined; myState.locomotion = undefined; });
+bus.on('world-reset', () => { stopAutoWalk(); placed = false; needsWorldSpawn = true; myState.q = undefined; myState.locomotion = undefined; });
 
 bus.on('hydrated', () => {
   if (entities.size > 0 || builtIn(worldState.st)) return;

@@ -275,6 +275,7 @@ export function walkTo(x, z, { until = null, ms = 12000 } = {}) {
   return new Promise((done) => { const now = performance.now(); autoWalk = { x, z, until, ms, t0: now, best: Infinity, bestAt: now, done, run: Math.hypot(x - myState.pos.x, z - myState.pos.z) > 3.5 }; });
 }
 function endAutoWalk(why) { const a = autoWalk; if (!a) return; autoWalk = null; a.done(why); }
+export function stopAutoWalk() { endAutoWalk('cancelled'); myState.speed = 0; myState.wish = [0, 0, 0]; }
 export const isAutoWalking = () => !!autoWalk;
 const freeCam = { on: false, focus: new THREE.Vector3(), dist: 6, yaw: 0, pitch: 0.32, saved: false };
 export const isFreeCam = () => freeCam.on && buildingNow();

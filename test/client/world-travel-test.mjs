@@ -85,12 +85,19 @@ function makeHarness(overrides = {}) {
 {
   const h = makeHarness({ aboutName: 'Beta Plaza' });
   const r = await h.wt.travelTo('beta', { spawn: 'north-gate' });
-  check('successful travel cleans voice/seat/holds/edit/reach/world before join',
+  check('successful travel cleans voice/seat/holds/edit/reach without emptying world before join, and skips restore when spawn is named',
     r.ok
-    && h.log.slice(0, 8).join(',') === 'closeVoice,dismount,releaseHolds,clearEdit,clearReach,resetWorld,spawn:north-gate,join:beta:spawn');
+    && h.log.slice(0, 7).join(',') === 'closeVoice,dismount,releaseHolds,clearEdit,clearReach,spawn:north-gate,join:beta:spawn');
   check('successful travel updates address bar via pushState and preserves other params',
     h.pushed.length === 1 && h.pushed[0].u === 'https://example.test/?world=beta&name=ty' && h.pushed[0].s.world === 'beta');
   check('successful travel updates document title', h.getTitle() === worldTitle('beta', 'Beta Plaza'));
+}
+
+{
+  const h = makeHarness();
+  const r = await h.wt.travelTo('beta');
+  check('travel without explicit spawn allows saved pose restore (skipRestore: false)',
+    r.ok && h.log.includes('join:beta:restore'));
 }
 
 {
@@ -101,10 +108,21 @@ function makeHarness(overrides = {}) {
 
 {
   const h = makeHarness({
+    aboutName: 'Alpha Home',
+    fetch: async () => ({ ok: false, status: 403, json: async () => ({ you: 'no', why: 'closed tonight' }) }),
+  });
+  const r = await h.wt.travelTo('beta', { pushHistory: false });
+  check('popstate travel refused by /access restores address bar and title to current world via replaceState',
+    !r.ok && h.replaced.length === 1 && /world=alpha/.test(h.replaced[0].u) && h.getTitle() === worldTitle('alpha', 'Alpha Home'));
+}
+
+{
+  const h = makeHarness({
     joinWorld: async (w) => (w === 'beta' ? { ok: false, code: 4005, reason: 'full', text: '"beta" is full' } : { ok: true, world: w }),
   });
   const r = await h.wt.travelTo('beta');
-  check('destination join refusal rolls back to origin world', !r.ok && r.rolledBackTo === 'alpha' && h.getWorld() === 'alpha');
+  check('destination join refusal rolls back to origin without calling resetWorld or forcing spawn',
+    !r.ok && r.rolledBackTo === 'alpha' && h.getWorld() === 'alpha' && !h.log.includes('resetWorld') && h.log.includes('join:alpha:restore'));
   check('rollback updates URL via replaceState (never pushes failed destination) and shows one status sentence',
     h.pushed.length === 0 && h.replaced.length === 1 && /world=alpha/.test(h.replaced[0].u) && h.notices.length === 1 && /returned to "alpha"/.test(h.notices[0].msg));
 }
@@ -142,10 +160,11 @@ function makeHarness(overrides = {}) {
   });
   const p1 = h.wt.travelTo('beta');
   await joinStarted;
-  const r2 = await h.wt.travelTo('gamma');
+  const r2 = await h.wt.travelTo('gamma', { pushHistory: false });
   releaseJoin();
   const r1 = await p1;
-  check('concurrent travelTo is refused cleanly while one is in flight', r1.ok && !r2.ok && r2.reason === 'busy');
+  check('concurrent popstate travelTo is refused cleanly while one is in flight and restores URL via replaceState',
+    r1.ok && !r2.ok && r2.reason === 'busy' && h.replaced.length === 1 && /world=alpha/.test(h.replaced[0].u));
 }
 
 check('accessRefusalMessage handles watch-only cleanly', /watch/.test(accessRefusalMessage('gallery', 200, { you: 'watch' })));

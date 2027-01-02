@@ -66,23 +66,27 @@ export function createWorldTravel(deps) {
 
   async function depart() {
     await Promise.resolve(deps.closeVoice?.()).catch(() => {});
+    try { deps.stopMove?.(); } catch { }
     try { deps.dismount?.(); } catch { }
     try { deps.releaseHolds?.(); } catch { }
     try { deps.clearEdit?.(); } catch { }
     try { deps.clearReach?.(); } catch { }
-    try { deps.resetWorld?.(); } catch { }
   }
 
-  /** Travel in place to `world` (optionally landing at `spawn`). Checks `/access` before leaving;
-   *  rolls back to the origin world (or `commons`) if the destination join fails after departure. */
+  function restoreAddressIfPopstate(pushHistory) {
+    if (!pushHistory && currentWorld()) syncAddress(currentWorld(), { replace: true });
+  }
+
   async function travelTo(rawWorld, { spawn = null, pushHistory = true, replaceHistory = false, noReload = false } = {}) {
     const world = String(rawWorld ?? '').trim();
     if (!isWorldName(world)) {
+      restoreAddressIfPopstate(pushHistory);
       const message = `"${world}" is not a valid world name.`;
       deps.notify?.(message, 'warn');
       return { ok: false, reason: 'invalid-name', message };
     }
     if (travelling) {
+      restoreAddressIfPopstate(pushHistory);
       const message = 'Already travelling to another world.';
       deps.notify?.(message, 'info');
       return { ok: false, reason: 'busy', message };
@@ -95,6 +99,7 @@ export function createWorldTravel(deps) {
     try {
       const access = await checkAccess(world);
       if (!access.ok) {
+        restoreAddressIfPopstate(pushHistory);
         deps.notify?.(access.message, 'warn');
         return { ok: false, reason: access.reason, message: access.message, refused: access.data ?? null };
       }
@@ -108,7 +113,7 @@ export function createWorldTravel(deps) {
       const origin = currentWorld();
       await depart();
       deps.prepareSpawn?.(spawn);
-      const res = await deps.joinWorld(world, { skipRestore: true });
+      const res = await deps.joinWorld(world, { skipRestore: Boolean(spawn) });
       if (res?.ok) {
         hops++;
         deps.setWorld?.(world);
@@ -126,9 +131,8 @@ export function createWorldTravel(deps) {
 
       let landed = null;
       for (const fb of fallbacks) {
-        await depart();
         deps.prepareSpawn?.(null);
-        const back = await deps.joinWorld(fb, { skipRestore: true });
+        const back = await deps.joinWorld(fb, { skipRestore: false });
         if (back?.ok) { landed = fb; break; }
       }
 
@@ -162,8 +166,8 @@ let hooks = {
   isJoined: () => false,
   worldAboutName: () => null,
   joinWorld: async () => ({ ok: false, reason: 'unwired', text: 'World travel is not ready yet.' }),
-  resetWorld: () => { bus.emit('world-reset'); },
   closeVoice: null,
+  stopMove: null,
   dismount: null,
   releaseHolds: null,
   clearEdit: null,
@@ -188,11 +192,11 @@ const controller = createWorldTravel({
   navigate: (url) => { globalThis.location?.assign?.(url); },
   joinWorld: (w, opts) => hooks.joinWorld(w, opts),
   closeVoice: () => hooks.closeVoice?.(),
+  stopMove: () => hooks.stopMove?.(),
   dismount: () => hooks.dismount?.(),
   releaseHolds: () => hooks.releaseHolds?.(),
   clearEdit: () => hooks.clearEdit?.(),
   clearReach: () => hooks.clearReach?.(),
-  resetWorld: () => hooks.resetWorld?.(),
   isPresenting: () => !!hooks.isPresenting?.(),
   prepareSpawn: (s) => hooks.prepareSpawn?.(s),
   afterArrival: (info) => {

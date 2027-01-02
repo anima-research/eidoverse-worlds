@@ -466,14 +466,11 @@ export function rejoin() {
   connect();
 }
 
-/** Switch the live WebSocket to `world` in place and resolve with `{ ok: true, world }` on snapshot
- *  or `{ ok: false, code, reason, text }` on refusal/close/timeout, without triggering the fatal boot splash. */
-export function joinWorld(world, { timeoutMs = 15000, skipRestore = true } = {}) {
+export function joinWorld(world, { timeoutMs = 15000, skipRestore = false } = {}) {
   if (pendingTravel) settleTravel({ ok: false, code: 'superseded', reason: 'superseded', text: 'Replaced by another travel request.' });
   failSays();
   dragsSent.clear();
   CONFIG.world = world;
-  restoredPose = false;
   skipRestoreOnNextSnapshot = !!skipRestore;
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
@@ -1094,6 +1091,7 @@ async function onSnapshot(msg) {
   onSnapshot._actorId = nextActorId;
   if (scopeSwitched) {
     lastSeq = -1;
+    restoredPose = false;
     if (shadowState.hydrated) { shadowReset(); bus.emit('world-reset'); }
   }
   const rejoin = lastSeq >= 0;
