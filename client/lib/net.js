@@ -43,6 +43,15 @@ export const net = {
 };
 
 let restoredPose = false;
+let skipRestoreOnNextSnapshot = false;
+let pendingTravel = null;
+function settleTravel(result) {
+  const t = pendingTravel;
+  if (!t) return;
+  pendingTravel = null;
+  clearTimeout(t.timer);
+  t.resolve(result);
+}
 let lastSeq = -1;
 const redial = redialer();
 
@@ -457,6 +466,26 @@ export function rejoin() {
   connect();
 }
 
+export function joinWorld(world, { timeoutMs = 15000, skipRestore = false } = {}) {
+  if (pendingTravel) settleTravel({ ok: false, code: 'superseded', reason: 'superseded', text: 'Replaced by another travel request.' });
+  failSays();
+  dragsSent.clear();
+  CONFIG.world = world;
+  skipRestoreOnNextSnapshot = !!skipRestore;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (!pendingTravel || pendingTravel.resolve !== resolve) return;
+      intentionalClose = net.ws ?? true;
+      try { net.ws?.close(1000, 'travel-timeout'); } catch { }
+      net.joined = false;
+      resetPoseGate();
+      settleTravel({ ok: false, code: 'timeout', reason: 'timeout', text: `Timed out joining "${world}".`, refused: false });
+    }, timeoutMs);
+    pendingTravel = { world, resolve, timer };
+    rejoin();
+  });
+}
+
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('pagehide', () => {
     try {
@@ -677,6 +706,19 @@ function onSocketClosed(ev) {
   const downSince = net.downSince;
   net.downSince = null;
   if (intentionalClose && (intentionalClose === true || intentionalClose === sock || !sock)) { intentionalClose = false; return; }
+  if (pendingTravel) {
+    const why = String(ev.reason ?? '');
+    const refused = ev.code >= 4000 && ev.code !== 4011;
+    const text = joinRefusal || (
+      ev.code === 4005 && why === 'full' ? `"${CONFIG.world}" is full`
+      : /world-unavailable/i.test(why) ? `No accessible world named "${CONFIG.world}"`
+      : /old-format/i.test(why) ? `"${CONFIG.world}" needs a format upgrade by the server operator`
+      : ev.code === 4010 ? `You don't have access to "${CONFIG.world}"`
+      : ev.code === 4006 ? `You can't enter "${CONFIG.world}"`
+      : why || `Couldn't join "${CONFIG.world}"`);
+    settleTravel({ ok: false, code: ev.code, reason: why || String(ev.code), text, refused, detail: joinRefused });
+    return;
+  }
   if (ev.code === 4002) {
     net.status = 'rejected';
     bus.emit('net', net);
@@ -1000,7 +1042,7 @@ async function handle(msg, at) {
     case 'error':
       if (/no voice relay/i.test(String(msg.error ?? ''))) window.__voiceRelayAbsent = true;
       noteRefusal(msg.error, msg.refused ?? msg);
-      if (!nameRefused(msg)) toast(msg.refused?.code === 'consent' ? `${msg.refused.reason}. ${refusalFix(msg.refused.class, CHORD)}` : msg.error, 'warn');
+      if (!nameRefused(msg) && !pendingTravel) toast(msg.refused?.code === 'consent' ? `${msg.refused.reason}. ${refusalFix(msg.refused.class, CHORD)}` : msg.error, 'warn');
       bus.emit('verb-refused', { error: String(msg.error ?? '') });
       break;
   }
@@ -1048,7 +1090,11 @@ async function onSnapshot(msg) {
     || (onSnapshot._actorId !== undefined && onSnapshot._actorId !== nextActorId);
   onSnapshot._worldId = nextWorldId;
   onSnapshot._actorId = nextActorId;
-  if (scopeSwitched) lastSeq = -1;
+  if (scopeSwitched) {
+    lastSeq = -1;
+    restoredPose = false;
+    if (shadowState.hydrated) { shadowReset(); bus.emit('world-reset'); }
+  }
   const rejoin = lastSeq >= 0;
   if (rejoin) void resyncChatAfter(lastSeq);
   if (typeof msg.throughSeq === 'number' && msg.throughSeq > lastSeq) lastSeq = msg.throughSeq;
@@ -1063,7 +1109,9 @@ async function onSnapshot(msg) {
   }
 
   const s = hooks.myState;
-  if (msg.restore && !restoredPose && (!s || s.speed === 0)) {
+  const skipRestore = skipRestoreOnNextSnapshot;
+  skipRestoreOnNextSnapshot = false;
+  if (msg.restore && !restoredPose && !skipRestore && (!s || s.speed === 0)) {
     restoredPose = true;
     hooks.onRestore(msg.restore);
   }
@@ -1130,5 +1178,6 @@ async function onSnapshot(msg) {
   bus.emit('hydrated');
   bus.emit('roster');
   hooks.onSnapshotDone();
+  settleTravel({ ok: true, world: nextWorldId ?? CONFIG.world });
   flushSays();
 }

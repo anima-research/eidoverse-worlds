@@ -45,7 +45,7 @@ import { tickOpenables } from './lib/realize/openable.js';
 import {
   myState, updateMe, updateInput, updateSpectator, setCamYaw, setPosture, togglePhotoMode,
   setRightsHook, setMeHook, setFolded, photoMode, setBoundsHook, setRespawnHooks, respawnMe, respawnAsked, flying as flyingNow, capSpeed,
-  camView, setCamView,
+  camView, setCamView, stopAutoWalk,
 } from './lib/player/controller.js';
 import { initUsePrompt } from './lib/ui/use-prompt.js';
 import { setClimbObjects } from './lib/player/climb.js';
@@ -62,11 +62,15 @@ import { updateSplashes, throwWater, splashDebug } from './lib/realize/splashes.
 import { addRipple } from './lib/realize/ripples.js';
 import { myReachBag, myReachLimbs, myDefaultReachLimb, limbLabel, contactSpecsOf, myReachesAt, reachToward, releaseReachAt } from './lib/player/reach-net.js';
 import {
-  replica, net, connect, enterAs, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
-  setPoseOverride, sendPuppet, sendAnim, builtIn,
+  replica, net, connect, rejoin, enterAs, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
+  setPoseOverride, sendPuppet, sendAnim, builtIn, joinWorld,
 } from './lib/net.js';
 import { poseCommands } from './lib/debug/pose-commands.js';
-import { updateBuild, toggleBuildMode, isBuilding, isReadOnly, isWorkspaceOpen, workspaceMode, editSurface, mayEdit, maySee, inspectThing, canInspectThing, pickVisibleAt } from './lib/edit/build.js';
+import { updateBuild, toggleBuildMode, setBuildMode, setReadOnlyMode, isBuilding, isReadOnly, isWorkspaceOpen, workspaceMode, editSurface, mayEdit, maySee, inspectThing, canInspectThing, pickVisibleAt } from './lib/edit/build.js';
+import * as EditSel from './lib/edit/selection.js';
+import { initWorldTravel, travelTo } from './lib/world-travel.js';
+import { evictIdleProtos } from './lib/assets.js';
+import { setSTT } from './lib/audio/stt.js';
 import { hasBuildRights, plannedView, send as sendEdit } from './lib/edit/writes.js';
 import { initPalette } from './lib/edit/catalog.js';
 import { initConjure } from './lib/edit/generate.js';
@@ -349,7 +353,7 @@ wireNet({
   myState,
   me: () => getMe(),
   myVoice: () => ({ mic: micLive(), hear: earOn() }),
-  onRestore: (r) => { placed = true; restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }); const v = takeCamView({ world: CONFIG.world }); if (v) setCamView(v); },
+  onRestore: (r) => { placed = true; pendingTravelSpawn = null; needsWorldSpawn = false; restoreMyBody(r, { myState, setCamYaw, setPosture, setFolded, holdHeightUntilSolid }); const v = takeCamView({ world: CONFIG.world }); if (v) setCamView(v); },
   onSnapshotDone: () => {},
 });
 
@@ -471,9 +475,44 @@ function people() {
 }
 
 let hydrated = false, propsWait = false;
+let pendingTravelSpawn = null, needsWorldSpawn = false;
+initWorldTravel({
+  isJoined: () => !!net.joined,
+  worldAboutName: () => replica.st?.entities?.['@world']?.c?.about?.name ?? null,
+  joinWorld: (w, opts) => joinWorld(w, opts),
+  reconnect: (w) => { CONFIG.world = w; rejoin(); },
+  closeVoice: async () => {
+    try { setSTT(false); } catch { }
+    try {
+      const { sfuClose } = await import('./lib/audio/voice-sfu.js');
+      sfuClose({ muteMic: true });
+    } catch { }
+    bus.emit('audio:mic', false);
+  },
+  stopMove: () => stopAutoWalk(),
+  dismount: () => {
+    if (avatarMounts.has(CONFIG.name)) dismountMe('script');
+    if (isDowned()) getUp();
+  },
+  releaseHolds: () => {
+    for (const id of physicsApi.mine?.() ?? []) {
+      try { physicsApi.drop?.(id); } catch { }
+    }
+  },
+  clearEdit: () => {
+    if (isBuilding()) setBuildMode(false, { quiet: true });
+    if (isReadOnly()) setReadOnlyMode(false, { quiet: true });
+    EditSel.clear();
+  },
+  clearReach: () => clearMyReach(null),
+  prepareSpawn: (spawn) => { pendingTravelSpawn = spawn ?? null; },
+  afterArrival: () => { void evictIdleProtos().catch(() => {}); },
+  notify: (msg, kind) => { toast(msg, kind ?? 'info', 8000); logChat('*', msg); },
+});
+
 bus.on('hydrated', () => {
   updateWater();
-  if (!placed) {
+  if (!placed || pendingTravelSpawn) {
     const snap = net.arrivalSpread ?? { byId: new Map(), arrivingSlot: 0 };
     // Merge by participant id: keep synchronous snapshot poses for remotes still loading, and prefer live
     // positions only once a remote has actually received a pose (avoiding pre-pushPose [0,0,0] artifacts).
@@ -484,13 +523,17 @@ bus.on('hydrated', () => {
         merged.set(id, { x: p[0], y: p[1], z: p[2], r: bodyAvoidRadius(r.avatar?.bodyHalfWidth?.(), remoteScale(r)) });
       }
     }
-    respawnMe(replica.st, undefined, { occupied: [...merged.values()], arrivingSlot: snap.arrivingSlot });
+    const spawn = pendingTravelSpawn;
+    const forceSpawn = needsWorldSpawn || Boolean(spawn);
+    pendingTravelSpawn = null;
+    needsWorldSpawn = false;
+    respawnMe(replica.st, undefined, { occupied: [...merged.values()], arrivingSlot: snap.arrivingSlot }, { spawn, forceSpawn });
     net.arrivalSpread = null;
     placed = true;   // a dropped connection or a new body brings this again, and I stay where I am
   }
   hydrated = true; checkReady();
 });
-bus.on('world-reset', () => { placed=false;myState.q=undefined;myState.locomotion=undefined; });
+bus.on('world-reset', () => { stopAutoWalk(); placed = false; needsWorldSpawn = true; myState.q = undefined; myState.locomotion = undefined; });
 
 bus.on('hydrated', () => {
   if (entities.size > 0 || builtIn(worldState.st)) return;
@@ -702,7 +745,7 @@ globalThis.__bodies = () => [
 setWaveClock(() => participants.serverNow());
 
 const EW = globalThis.EW = {
-  me: () => getMe(), remotes, entities, myState, THREE, net, scene, camera, renderer, bus, sendRequest,
+  me: () => getMe(), remotes, entities, myState, THREE, net, scene, camera, renderer, bus, sendRequest, travelTo,
   avatarMounts, serverNow, componentMapOf, bags,
   seatSocket, socketsOn,
   skyArgs, setPosable, get posable() { return posable(); },

@@ -112,7 +112,7 @@ try {
     && await pg.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#main-menu'), [mic.cx, mic.cy]), JSON.stringify({ m, mic }));
   check('…and opening it is not HUD layout mode', !(await state(pg)).arranging);
   const items = await pg.evaluate(() => [...document.getElementById('main-menu').children].map((c) => c.dataset.item ?? (c.className === 'msep' ? '|' : '?')).join(' '));
-  check('top level: save load | panels lite | unstuck respawn | login help keys about', items === 'save load | panels lite | unstuck respawn | login help keys about', items);
+  check('top level: travel | save load | panels lite | unstuck respawn | login help keys about', items === 'travel | save load | panels lite | unstuck respawn | login help keys about', items);
   await shot(pg, '02-open-1280x720.png');
 
   // PANELS ▸

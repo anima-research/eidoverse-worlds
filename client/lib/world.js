@@ -386,6 +386,7 @@ export function applyGrantState(id, rec) {
 }
 
 const worldRoles = new Map();
+bus.on('world-reset', () => { worldRoles.clear(); });
 export const roleOf = (id) => worldRoles.get(id) ?? null;
 export const worldHasOwner = () => [...worldRoles.values()].some(isOwner);
 

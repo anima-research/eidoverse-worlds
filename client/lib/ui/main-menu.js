@@ -1,5 +1,6 @@
 import { chooseClient } from './lite-choice.js';
-import { confirmCenter } from '../edit/confirm-center.js';
+import { confirmCenter, askCenter } from '../edit/confirm-center.js';
+import { travelTo, copyWorldLink } from '../world-travel.js';
 import { bus, CONFIG, forgetRememberedWorlds } from '../base.js';
 import { versionReady } from '../version.js';
 import { resizeZoneAt, getFrame, isLocked, setLocked } from './windows.js';
@@ -89,6 +90,25 @@ function initMainMenu() {
   document.addEventListener('pointerout', (e) => { if (!m.hidden && e.pointerType === 'mouse' && !e.relatedTarget) arm(); }, true);
   m.addEventListener('pointerenter', disarm);
 
+async function promptTravel() {
+  const raw = await askCenter({
+    title: 'Go to world',
+    body: `Currently in "${CONFIG.world}". Enter a world name to switch without reloading.`,
+    placeholder: 'commons',
+    ok: 'Go',
+    cancel: 'Stay',
+  });
+  if (!raw) return;
+  const parts = raw.trim().split(/\s+/).filter(Boolean);
+  const world = parts[0];
+  const spawn = parts.slice(1).join(' ') || null;
+  if (world) await travelTo(world, { spawn });
+}
+
+  registerAction({ id: 'menu:travel', title: 'go to world…', group: 'world', icon: 'globe', keywords: ['travel', 'world', 'switch', 'portal', 'go'],
+    detail: 'switch worlds in place without reloading', run: () => { void promptTravel(); } });
+  registerAction({ id: 'world:copy-link', title: 'copy world link', group: 'world', icon: 'link', keywords: ['copy', 'link', 'url', 'share', 'world'],
+    detail: 'copy a link to this world', run: () => { void copyWorldLink(); } });
   registerAction({ id: 'menu:save', title: 'save world', group: 'world', icon: 'floppy-disk', keywords: ['save', 'snapshot', 'world', 'file'],
     detail: 'not yet — it tells you why', run: () => toast(menuSrc.buildRights() ? SAVE_WHY : `save world — ${NEEDS_RIGHTS}`, 'info', 9000) });
   registerAction({ id: 'menu:load', title: 'load world', group: 'world', icon: 'folder-open', keywords: ['load', 'open', 'restore', 'world', 'file'],
@@ -229,6 +249,8 @@ async function logOut() {
 function topItems() {
   const rights = !!menuSrc.buildRights?.();
   return [
+    { id: 'travel', icon: 'globe', label: 'Go to world…', title: 'Switch to another world in place (/travel).', away: true, run: () => { void promptTravel(); } },
+    'sep',
     { id: 'save', icon: 'floppy-disk', label: 'Save world', dead: rights ? SAVE_WHY : NEEDS_RIGHTS, tag: rights ? 'not yet' : 'builders' },
     { id: 'load', icon: 'folder-open', label: 'Load world', dead: rights ? LOAD_WHY : NEEDS_RIGHTS, tag: rights ? 'not yet' : 'builders' },
     'sep',
