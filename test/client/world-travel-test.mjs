@@ -1,0 +1,153 @@
+import { suite } from '../gate/suite.ts';
+import { createWorldTravel, worldUrl, worldTitle, accessRefusalMessage } from '../../client/lib/world-travel.js';
+
+const { check, done } = suite('world-travel');
+
+function makeHarness(overrides = {}) {
+  const log = [];
+  const pushed = [];
+  const replaced = [];
+  const notices = [];
+  const navigated = [];
+  const fetchCalls = [];
+  let world = overrides.world ?? 'alpha';
+  let joined = overrides.joined ?? true;
+  let title = '';
+  let lastSpawn = undefined;
+
+  const deps = {
+    getWorld: () => world,
+    setWorld: (w) => { world = w; },
+    isJoined: () => joined,
+    isAuthed: () => overrides.authed ?? false,
+    getToken: () => overrides.token ?? 'tok123',
+    fetch: async (url, init) => {
+      fetchCalls.push({ url, init });
+      if (overrides.fetch) return overrides.fetch(url, init);
+      return { ok: true, status: 200, json: async () => ({ world: 'beta', exists: true, you: 'enter' }) };
+    },
+    history: {
+      pushState: (s, _t, u) => pushed.push({ s, u }),
+      replaceState: (s, _t, u) => replaced.push({ s, u }),
+    },
+    worldUrl: (w) => worldUrl(w, { href: `https://example.test/?world=${encodeURIComponent(world)}&name=ty` }),
+    setTitle: (t) => { title = t; },
+    worldAboutName: () => overrides.aboutName ?? null,
+    navigate: (u) => navigated.push(u),
+    joinWorld: async (w, opts) => {
+      log.push(`join:${w}:${opts?.skipRestore ? 'spawn' : 'restore'}`);
+      if (overrides.joinWorld) return overrides.joinWorld(w, opts);
+      joined = true;
+      return { ok: true, world: w };
+    },
+    closeVoice: async () => { log.push('closeVoice'); },
+    dismount: () => { log.push('dismount'); },
+    releaseHolds: () => { log.push('releaseHolds'); },
+    clearEdit: () => { log.push('clearEdit'); },
+    clearReach: () => { log.push('clearReach'); },
+    resetWorld: () => { log.push('resetWorld'); },
+    isPresenting: () => overrides.presenting ?? false,
+    prepareSpawn: (s) => { lastSpawn = s; log.push(`spawn:${s ?? ''}`); },
+    afterArrival: (info) => { log.push(`arrived:${info.to}`); },
+    notify: (msg, kind) => notices.push({ msg, kind }),
+    maxHops: overrides.maxHops ?? 50,
+  };
+
+  const wt = createWorldTravel(deps);
+  return { wt, log, pushed, replaced, notices, navigated, fetchCalls, getWorld: () => world, getTitle: () => title, getLastSpawn: () => lastSpawn };
+}
+
+{
+  const h = makeHarness();
+  const r = await h.wt.travelTo('../bad world!');
+  check('invalid world name is refused before /access or departure', !r.ok && r.reason === 'invalid-name' && h.fetchCalls.length === 0 && h.log.length === 0);
+}
+
+{
+  const h = makeHarness({
+    fetch: async () => ({ ok: false, status: 404, json: async () => ({ error: 'No accessible world named "secret".' }) }),
+  });
+  const r = await h.wt.travelTo('secret');
+  check('refused /access stays put without releasing anything', !r.ok && h.log.length === 0 && h.getWorld() === 'alpha' && h.pushed.length === 0);
+  check('refused /access reports the server reason', /secret/.test(r.message) && h.notices.length === 1);
+}
+
+{
+  const hGuest = makeHarness({ authed: false, token: 'join-k' });
+  await hGuest.wt.travelTo('beta');
+  check('guest /access passes guest=1 and Bearer token', hGuest.fetchCalls[0].url === '/access?world=beta&guest=1' && hGuest.fetchCalls[0].init.headers.authorization === 'Bearer join-k');
+
+  const hAuth = makeHarness({ authed: true, token: '' });
+  await hAuth.wt.travelTo('beta');
+  check('signed-in /access omits guest=1', hAuth.fetchCalls[0].url === '/access?world=beta');
+}
+
+{
+  const h = makeHarness({ aboutName: 'Beta Plaza' });
+  const r = await h.wt.travelTo('beta', { spawn: 'north-gate' });
+  check('successful travel cleans voice/seat/holds/edit/reach/world before join',
+    r.ok
+    && h.log.slice(0, 8).join(',') === 'closeVoice,dismount,releaseHolds,clearEdit,clearReach,resetWorld,spawn:north-gate,join:beta:spawn');
+  check('successful travel updates address bar via pushState and preserves other params',
+    h.pushed.length === 1 && h.pushed[0].u === 'https://example.test/?world=beta&name=ty' && h.pushed[0].s.world === 'beta');
+  check('successful travel updates document title', h.getTitle() === worldTitle('beta', 'Beta Plaza'));
+}
+
+{
+  const h = makeHarness();
+  const r = await h.wt.travelTo('beta', { pushHistory: false });
+  check('popstate travel (pushHistory: false) does not push history', r.ok && h.pushed.length === 0);
+}
+
+{
+  const h = makeHarness({
+    joinWorld: async (w) => (w === 'beta' ? { ok: false, code: 4005, reason: 'full', text: '"beta" is full' } : { ok: true, world: w }),
+  });
+  const r = await h.wt.travelTo('beta');
+  check('destination join refusal rolls back to origin world', !r.ok && r.rolledBackTo === 'alpha' && h.getWorld() === 'alpha');
+  check('rollback updates URL via replaceState (never pushes failed destination) and shows one status sentence',
+    h.pushed.length === 0 && h.replaced.length === 1 && /world=alpha/.test(h.replaced[0].u) && h.notices.length === 1 && /returned to "alpha"/.test(h.notices[0].msg));
+}
+
+{
+  const h = makeHarness({
+    joinWorld: async (w) => (w === 'commons' ? { ok: true, world: 'commons' } : { ok: false, code: 4005, reason: 'world-unavailable', text: `No accessible world named "${w}"` }),
+  });
+  const r = await h.wt.travelTo('beta');
+  check('if origin is also gone on rollback, falls back to commons', !r.ok && r.rolledBackTo === 'commons' && h.getWorld() === 'commons' && /returned to "commons"/.test(h.notices[0].msg));
+}
+
+{
+  const h = makeHarness({ presenting: true, maxHops: 1 });
+  await h.wt.travelTo('beta');
+  const r2 = await h.wt.travelTo('alpha');
+  check('in VR (isPresenting), safety valve NEVER triggers a page reload', r2.ok && !r2.reloaded && h.navigated.length === 0 && h.getWorld() === 'alpha');
+}
+
+{
+  const h = makeHarness({ presenting: false, maxHops: 1 });
+  await h.wt.travelTo('beta');
+  const r2 = await h.wt.travelTo('alpha');
+  check('outside VR past maxHops, safety valve navigates to target URL', r2.ok && r2.reloaded && h.navigated.length === 1 && /world=alpha/.test(h.navigated[0]));
+}
+
+{
+  let releaseJoin, markJoinStarted;
+  const joinStarted = new Promise((res) => { markJoinStarted = res; });
+  const h = makeHarness({
+    joinWorld: () => new Promise((res) => {
+      releaseJoin = () => res({ ok: true, world: 'beta' });
+      markJoinStarted();
+    }),
+  });
+  const p1 = h.wt.travelTo('beta');
+  await joinStarted;
+  const r2 = await h.wt.travelTo('gamma');
+  releaseJoin();
+  const r1 = await p1;
+  check('concurrent travelTo is refused cleanly while one is in flight', r1.ok && !r2.ok && r2.reason === 'busy');
+}
+
+check('accessRefusalMessage handles watch-only cleanly', /watch/.test(accessRefusalMessage('gallery', 200, { you: 'watch' })));
+
+done();

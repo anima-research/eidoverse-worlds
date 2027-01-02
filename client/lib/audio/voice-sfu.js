@@ -415,7 +415,11 @@ export function sfuRestoreSpeaker(id) {
   return true;
 }
 
-export function sfuClose() {
+export function sfuClose({ muteMic = false } = {}) {
+  if (muteMic) {
+    wantMic = false;
+    setMicLive(false);
+  }
   releaseMic();
   closePc();
   _myAn = null; _myStream = null;

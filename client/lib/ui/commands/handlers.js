@@ -43,6 +43,7 @@ import { canonicalLimb } from '../../../../shared/reach-wire.js';
 import { endedWords, heldWords } from '../../../../shared/reach-meet.js';
 import { declaredLabel } from '../../../../shared/declares.js';
 import { panelAlpha, setPanelAlpha } from '../style-panel.js';
+import { travelTo } from '../../world-travel.js';
 
 register('help', () => toggleHelp());
 register('flight', () => { for (const line of flightReport().split('\n')) logChat('*', line); });
@@ -491,6 +492,15 @@ register('respawn', async () => {
   const r = await respawnAsked();
   if (r.ok) return logChat('*', 'You\'re back at the world\'s arrival place.');
   logChat('*', r.unloaded ? 'This world hasn\'t loaded yet.' : refusedWords(r));
+});
+
+register('travel', async (arg) => {
+  const parts = (arg || '').trim().split(/\s+/).filter(Boolean);
+  const world = parts[0] ?? '';
+  const spawn = parts.slice(1).join(' ') || null;
+  if (!world) return logChat('*', 'usage: /travel <world> [spawn] — switch to another world in place');
+  const r = await travelTo(world, { spawn });
+  if (r.ok && r.already) logChat('*', `You're already in "${world}".`);
 });
 
 register('occupy', (arg) => {   // /ride and /drive too: any station; its action only names what you do there

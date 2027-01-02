@@ -63,14 +63,19 @@ import { addRipple } from './lib/realize/ripples.js';
 import { myReachBag, myReachLimbs, myDefaultReachLimb, limbLabel, contactSpecsOf, myReachesAt, reachToward, releaseReachAt } from './lib/player/reach-net.js';
 import {
   replica, net, connect, enterAs, initIdentity, loginUrl, wireNet, sendRequest, sendPose, sendTyping,
-  setPoseOverride, sendPuppet, sendAnim, builtIn,
+  setPoseOverride, sendPuppet, sendAnim, builtIn, joinWorld,
 } from './lib/net.js';
 import { poseCommands } from './lib/debug/pose-commands.js';
-import { updateBuild, toggleBuildMode, isBuilding, isReadOnly, isWorkspaceOpen, workspaceMode, editSurface, mayEdit, maySee, inspectThing, canInspectThing, pickVisibleAt } from './lib/edit/build.js';
+import { updateBuild, toggleBuildMode, setBuildMode, setReadOnlyMode, isBuilding, isReadOnly, isWorkspaceOpen, workspaceMode, editSurface, mayEdit, maySee, inspectThing, canInspectThing, pickVisibleAt } from './lib/edit/build.js';
+import * as EditSel from './lib/edit/selection.js';
+import { initWorldTravel, travelTo } from './lib/world-travel.js';
+import { evictIdleProtos } from './lib/assets.js';
+import { setMicLive } from './lib/audio/mic-state.js';
+import { setSTT } from './lib/audio/stt.js';
 import { hasBuildRights, plannedView, send as sendEdit } from './lib/edit/writes.js';
 import { initPalette } from './lib/edit/catalog.js';
 import { initConjure } from './lib/edit/generate.js';
-import { state as worldState } from './lib/state.js';
+import { state as worldState, reset as shadowReset } from './lib/state.js';
 import { micLive, earOn } from './lib/audio/mic-toggle.js';
 import { initAudioPanel } from './lib/audio/audio-panel.js';
 import { initSceneGraph, sceneSelect } from './lib/scene-graph.js';
@@ -471,6 +476,42 @@ function people() {
 }
 
 let hydrated = false, propsWait = false;
+let pendingTravelSpawn = null, needsWorldSpawn = false;
+initWorldTravel({
+  isJoined: () => !!net.joined,
+  worldAboutName: () => replica.st?.entities?.['@world']?.c?.about?.name ?? null,
+  joinWorld: (w, opts) => joinWorld(w, opts),
+  resetWorld: () => { shadowReset(); bus.emit('world-reset'); },
+  closeVoice: async () => {
+    try { setSTT(false); } catch { }
+    try { setMicLive(false); } catch { }
+    try {
+      const { sfuClose } = await import('./lib/audio/voice-sfu.js');
+      sfuClose({ muteMic: true });
+    } catch { }
+    bus.emit('audio:mic', false);
+  },
+  dismount: () => {
+    if (avatarMounts.has(CONFIG.name)) dismountMe('script');
+    if (isDowned()) getUp();
+  },
+  releaseHolds: () => {
+    for (const id of physicsApi.mine?.() ?? []) {
+      try { physicsApi.drop?.(id); } catch { }
+    }
+  },
+  clearEdit: () => {
+    if (isBuilding()) setBuildMode(false, { quiet: true });
+    if (isReadOnly()) setReadOnlyMode(false, { quiet: true });
+    EditSel.clear();
+  },
+  clearReach: () => clearMyReach(null),
+  isPresenting: () => isPresenting(),
+  prepareSpawn: (spawn) => { pendingTravelSpawn = spawn ?? null; needsWorldSpawn = true; placed = false; },
+  afterArrival: () => { void evictIdleProtos().catch(() => {}); },
+  notify: (msg, kind) => { toast(msg, kind ?? 'info', 8000); logChat('*', msg); },
+});
+
 bus.on('hydrated', () => {
   updateWater();
   if (!placed) {
@@ -484,13 +525,17 @@ bus.on('hydrated', () => {
         merged.set(id, { x: p[0], y: p[1], z: p[2], r: bodyAvoidRadius(r.avatar?.bodyHalfWidth?.(), remoteScale(r)) });
       }
     }
-    respawnMe(replica.st, undefined, { occupied: [...merged.values()], arrivingSlot: snap.arrivingSlot });
+    const spawn = pendingTravelSpawn;
+    const forceSpawn = needsWorldSpawn;
+    pendingTravelSpawn = null;
+    needsWorldSpawn = false;
+    respawnMe(replica.st, undefined, { occupied: [...merged.values()], arrivingSlot: snap.arrivingSlot }, { spawn, forceSpawn });
     net.arrivalSpread = null;
     placed = true;   // a dropped connection or a new body brings this again, and I stay where I am
   }
   hydrated = true; checkReady();
 });
-bus.on('world-reset', () => { placed=false;myState.q=undefined;myState.locomotion=undefined; });
+bus.on('world-reset', () => { placed = false; needsWorldSpawn = true; myState.q = undefined; myState.locomotion = undefined; });
 
 bus.on('hydrated', () => {
   if (entities.size > 0 || builtIn(worldState.st)) return;
@@ -702,7 +747,7 @@ globalThis.__bodies = () => [
 setWaveClock(() => participants.serverNow());
 
 const EW = globalThis.EW = {
-  me: () => getMe(), remotes, entities, myState, THREE, net, scene, camera, renderer, bus, sendRequest,
+  me: () => getMe(), remotes, entities, myState, THREE, net, scene, camera, renderer, bus, sendRequest, travelTo,
   avatarMounts, serverNow, componentMapOf, bags,
   seatSocket, socketsOn,
   skyArgs, setPosable, get posable() { return posable(); },

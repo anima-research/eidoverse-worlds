@@ -4,6 +4,7 @@
 // World dials write each change as it is made; Card and Places write on Save, a section at a time (the card's name and
 // text together; spawn and bounds together). In a headset these are quads: buttons, selects, checkboxes and text fields.
 import { bus, report, CONFIG } from '../base.js';
+import { copyWorldLink } from '../world-travel.js';
 import { net, sendRequest, replica, identities, personName } from '../net.js';
 import { makeSection, worldSettingsFrame, toast } from './ui.js';
 import { setDockEntry } from './dock.js';
@@ -341,11 +342,12 @@ function paintCard(body) {
   body.innerHTML = cardHtml('World card',
     rowHtml('Name', `<input data-k="name" value="${esc(ab.name ?? '')}" ${edit ? '' : 'disabled'}>`)
     + rowHtml('Description', `<textarea data-k="text" rows="4" ${edit ? '' : 'disabled'}>${esc(ab.text ?? '')}</textarea>`, { cls: 'rp-wide' })
-    + rowHtml('Address', `<code>${esc(CONFIG.params.get('world') ?? '')}</code>`))
+    + rowHtml('Address', `<code>${esc(CONFIG.world ?? '')}</code> <button type="button" class="rp-btn" data-copy-link>Copy link</button>`))
     + (edit ? '<div class="rp-actions rp-foot"><button type="button" class="rp-btn rp-primary" data-save>Save</button></div>' : ro('the owner (or someone with world-editing permission)'));
   // what was painted, as the field holds it (an input drops a newline its attribute kept): the repaint's draft test reads this
   body.querySelectorAll('[data-k]').forEach((x) => { x.defaultValue = x.value; });
   body.querySelectorAll('input,textarea').forEach((x) => x.addEventListener('keydown', (e) => e.stopPropagation()));
+  body.querySelector('[data-copy-link]')?.addEventListener('click', () => { void copyWorldLink(); });
   body.querySelector('[data-save]')?.addEventListener('click', () => {
     const sent = { name: body.querySelector('[data-k=name]').value, text: body.querySelector('[data-k=text]').value };
     act('set', { id: '@world', component: 'about', value: sent }, 'the card').then((r) => { if (r?.ok) refreshCard(body, sent); });   // a refusal keeps the draft (G2-047)
@@ -434,6 +436,8 @@ export function initRolesPanels() {
     }
     if (sections.bans?.isOpen) paintBans(sections.bans.body); }, 150); };
   bus.on('log-applied', repaint);
+  bus.on('hydrated', repaint);
+  bus.on('world-traveled', repaint);
   bus.on('your-rights', () => { syncRoleDock(); repaint(); });
   let had = 0; bus.on('reports-open', (n) => { syncRoleDock(); if (sections.reports?.isOpen) paintReports(sections.reports.body);
     else if (n > had) toast(`${n} ${n === 1 ? 'report' : 'reports'} to look at: Manage world › Reports`, 'info', 12000);

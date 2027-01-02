@@ -35,7 +35,7 @@ import { worldFlightProvider, resolveFlight } from '../../../shared/flight-cap.j
 import { FOLD_RELEASED, inspectBody } from '../../../shared/flight-body.js';
 import { applyOwnedWingFold } from '../../../shared/wing-presence.js';
 import { nearbyClimb, startClimb, stepOnClimb, climbing, cancelClimb, climbPresence } from './climb.js';
-import { spawnOf, fallBackOf, pickSpawnPos, pickBesidePos, autoWalkStep, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from '../../../shared/spawn.js';
+import { spawnOf, spawnsOf, fallBackOf, pickSpawnPos, pickBesidePos, autoWalkStep, BODY_SIT_OVERLAP_M, BODY_SIT_STEP_M, belowWorld, FELL } from '../../../shared/spawn.js';
 import { yawTowardNearest } from '../../../shared/facing.js';
 import { findFreeSpot, colliderProbes } from '../../../shared/unstuck.js';
 import { groundStep } from '../../../shared/ground-step.js';
@@ -1049,17 +1049,29 @@ function placeMe(pos, yaw = null) {
   myState.pos.fromArray(pos); resetEye(eyeEase);
   if (yaw !== null) { myState.yaw = yaw; setCamYaw(yaw + Math.PI); }
 }
+function namedSpawnOf(fold, name, who) {
+  if (!fold || !name) return null;
+  const q = String(name).trim();
+  if (!q) return null;
+  const all = spawnsOf(fold);
+  const low = q.toLowerCase();
+  return all.find((s) => s.id === q || (s.title && s.title.toLowerCase() === low))
+    ?? spawnOf(fold, { group: q, ...who })
+    ?? spawnOf(fold, { team: q, ...who })
+    ?? null;
+}
 /** Put my body at the world's arrival place, spreading within radius so arrivals don't stack; with a reason, the authority records it. */
-export function respawnMe(fold = worldFold(), reason, spread = null) {
+export function respawnMe(fold = worldFold(), reason, spread = null, { spawn = null, forceSpawn = false } = {}) {
   const who = { actor: actorHook() };
-  const explicit = fold ? spawnOf(fold, who) : null;
+  const named = spawn ? namedSpawnOf(fold, spawn, who) : null;
+  const explicit = named ?? (fold ? spawnOf(fold, who) : null);
   const hasCrowd = !!(spread && ((spread.occupied?.length ?? 0) > 0 || (spread.arrivingSlot ?? 0) > 0));
-  const sp = fold && (reason ? fallBackOf(fold, who) : (explicit ?? (hasCrowd ? fallBackOf(fold, who) : null)));
+  const sp = fold && (reason || forceSpawn ? (explicit ?? fallBackOf(fold, who)) : (explicit ?? (hasCrowd ? fallBackOf(fold, who) : null)));
   if (!sp) return null;
   const opts = spread ?? { occupied: occupiedHook() };
   const pos = pickSpawnPos(sp, { ...opts, bounds: fold?.entities?.['@world']?.c?.bounds ?? null });
   const faceTargets = spread ? opts.occupied : liveOccupiedHook();
-  const yaw = yawTowardNearest(pos, faceTargets, explicit || reason ? sp.yaw : null);
+  const yaw = yawTowardNearest(pos, faceTargets, explicit || reason || forceSpawn ? sp.yaw : null);
   placeMe(pos, yaw);
   if (reason) { flashHint('you fell out of the world: back at the start'); bus.emit('respawned', { reason, at: pos, spawn: sp.id }); Promise.resolve().then(() => respawnSend({ to: pos, teleport: true, reason })).catch(() => {}); }
   return { ...sp, pos };

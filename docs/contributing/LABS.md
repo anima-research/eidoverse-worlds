@@ -124,6 +124,9 @@ Five checks need things that a gate host lacks (or take too long for one), so th
   it once the world is realized, in a real browser. It needs a GPU, so a GPU-less host fails it at the first
   screenshot (docs/operator/REMOTE-SCREENSHOTS.md). The broker and the watchdog's verdict are gated (screenshots,
   render-health).
+- `test/labs/world-hop-memory.lab.mjs` hops a real headless browser 20 times in place between two populated worlds and
+  records `renderer.info.memory` (`geometries`, `textures`, `total`), `protoStats`, DOM nodes, and JS heap at hops 0,
+  1, 5, 10, 15, and 20 to check for leaks across in-place world switches.
 - `test/labs/win-tree-kill.lab.ts` (Windows) asks whether `taskkill /T` kills a stranger: an old process whose dead parent's id
   a new process now has. It gets Windows to reuse such an id, which takes about 15 s and some 25,000 short threads. Run it on a
   Windows version nobody has tried, or when `killSuite` in `server/proc-group.ts` is doubted. Windows 10 (19045) and 11 (26300) spared it.
