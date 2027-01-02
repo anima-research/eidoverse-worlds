@@ -30,6 +30,7 @@ export function popstateTarget(state, search, initialWorld) {
 
 export function createWorldTravel(deps) {
   let travelling = false;
+  let pendingPopstate = null;
 
   const currentWorld = () => deps.getWorld();
 
@@ -96,7 +97,10 @@ export function createWorldTravel(deps) {
       return { ok: false, reason: 'invalid-name', message };
     }
     if (travelling) {
-      restoreAddressIfPopstate(pushHistory);
+      if (!pushHistory) {
+        pendingPopstate = { world, spawn };
+        return { ok: false, reason: 'queued', message: 'Pending navigation.' };
+      }
       const message = 'Already travelling to another world.';
       deps.notify?.(message, 'info');
       return { ok: false, reason: 'busy', message };
@@ -120,7 +124,7 @@ export function createWorldTravel(deps) {
       const res = await deps.joinWorld(world, { skipRestore: Boolean(spawn) });
       if (res?.ok) {
         deps.setWorld?.(world);
-        syncAddress(world, { push: pushHistory, spawn });
+        if (!pendingPopstate) syncAddress(world, { push: pushHistory, spawn });
         Promise.resolve(deps.afterArrival?.({ from: origin, to: world, spawn })).catch(() => {});
         return { ok: true, world, from: origin, spawn };
       }
@@ -159,6 +163,13 @@ export function createWorldTravel(deps) {
       return handOffReconnect(home, pushHistory, `Couldn't enter "${world}" (${why}) — reconnecting to "${home}".`, 'rollback-failed');
     } finally {
       travelling = false;
+      if (pendingPopstate) {
+        const next = deps.readPopstate?.() ?? pendingPopstate;
+        pendingPopstate = null;
+        if (next?.world && next.world !== currentWorld()) {
+          void travelTo(next.world, { spawn: next.spawn ?? null, pushHistory: false });
+        }
+      }
     }
   }
 
@@ -184,6 +195,9 @@ export function initWorldTravel(deps = {}) {
     setTitle: (t) => { if (typeof document !== 'undefined') document.title = t; },
     worldAboutName: () => null,
     joinWorld: async () => ({ ok: false, reason: 'unwired', text: 'World travel is not ready yet.', refused: true }),
+    readPopstate: () => (typeof location !== 'undefined' && typeof history !== 'undefined'
+      ? { world: popstateTarget(history.state, location.search, initialWorld), spawn: history.state?.spawn ?? null }
+      : null),
     ...deps,
     afterArrival: (info) => {
       deps.afterArrival?.(info);

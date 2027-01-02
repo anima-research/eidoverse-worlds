@@ -46,7 +46,7 @@ function makeHarness(overrides = {}) {
     clearEdit: () => { log.push('clearEdit'); },
     clearReach: () => { log.push('clearReach'); },
     prepareSpawn: (s) => { lastSpawn = s; log.push(`spawn:${s ?? ''}`); },
-    afterArrival: (info) => { log.push(`arrived:${info.to}`); },
+    afterArrival: (info) => { log.push(`arrived:${info.to}`); overrides.afterArrival?.(info); },
     notify: (msg, kind) => notices.push({ msg, kind }),
   };
 
@@ -162,21 +162,34 @@ check('popstate back to plain / (no ?world=, null state) resolves to initialWorl
 }
 
 {
-  let releaseJoin, markJoinStarted;
-  const joinStarted = new Promise((res) => { markJoinStarted = res; });
+  let releaseFirst, markFirstStarted;
+  const firstStarted = new Promise((res) => { markFirstStarted = res; });
+  let resolveSecond;
+  const secondDone = new Promise((res) => { resolveSecond = res; });
+  let joins = 0;
   const h = makeHarness({
-    joinWorld: () => new Promise((res) => {
-      releaseJoin = () => res({ ok: true, world: 'beta' });
-      markJoinStarted();
-    }),
+    joinWorld: (w) => {
+      joins++;
+      if (joins === 1) {
+        return new Promise((res) => {
+          releaseFirst = () => res({ ok: true, world: w });
+          markFirstStarted();
+        });
+      }
+      return Promise.resolve({ ok: true, world: w });
+    },
+    afterArrival: (info) => { if (info.to === 'gamma') resolveSecond(info); },
   });
   const p1 = h.wt.travelTo('beta');
-  await joinStarted;
-  const r2 = await h.wt.travelTo('gamma', { pushHistory: false });
-  releaseJoin();
+  await firstStarted;
+  const rBusy = await h.wt.travelTo('delta');
+  const rPop = await h.wt.travelTo('gamma', { pushHistory: false });
+  releaseFirst();
   const r1 = await p1;
-  check('concurrent popstate travelTo is refused cleanly while one is in flight and restores URL via replaceState',
-    r1.ok && !r2.ok && r2.reason === 'busy' && h.replaced.length === 1 && /world=alpha/.test(h.replaced[0].u));
+  await secondDone;
+  check('explicit travelTo while one is in flight is refused as busy', r1.ok && !rBusy.ok && rBusy.reason === 'busy');
+  check('popstate mid-trip does not overwrite history via replaceState and follows through to the latest target once the first trip finishes',
+    !rPop.ok && h.replaced.length === 0 && h.getWorld() === 'gamma');
 }
 
 check('accessRefusalMessage handles watch-only cleanly', /watch/.test(accessRefusalMessage('gallery', 200, { you: 'watch' })));
